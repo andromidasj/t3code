@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   MessageId,
@@ -8,6 +9,7 @@ import { useGT } from "gt-react";
 import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import {
   captureAssistantTextSelection,
   type AssistantCitationSourceAnchor,
@@ -19,6 +21,7 @@ import {
   resolveSelectionToolbarPosition,
 } from "~/lib/selectionActions";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { Button } from "../ui/button";
 import { usePortalContainer } from "../ui/portal-container";
 import { BackgroundThreadContext } from "./backgroundThread";
@@ -29,6 +32,7 @@ export function AssistantSelectionToolbar({
   onCite,
   onAskInSideChat,
   readFromHere,
+  getShortcutContext,
 }: {
   viewport: HTMLElement | null;
   threadRef: ScopedThreadRef;
@@ -40,6 +44,7 @@ export function AssistantSelectionToolbar({
     readonly canRead: (messageId: MessageId) => boolean;
     readonly read: (messageId: MessageId, node: Node, offset: number) => void;
   };
+  getShortcutContext?: (() => ShortcutMatchContext) | undefined;
 }) {
   const [selection, setSelection] = useState<{
     citation: AssistantCitation;
@@ -55,6 +60,7 @@ export function AssistantSelectionToolbar({
   const gt = useGT();
   const view = useOwnerWindow();
   const portalContainer = usePortalContainer();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint; its size follows the actions shown
   useLayoutEffect(() => {
@@ -165,6 +171,21 @@ export function AssistantSelectionToolbar({
     actionsRef.current = actions;
     const focusActions = (event: KeyboardEvent) => {
       const toolbar = toolbarRef.current;
+      const citeAction = toolbar?.querySelector<HTMLButtonElement>(
+        "button[data-cite-action]:enabled",
+      );
+      if (
+        citeAction &&
+        !event.isComposing &&
+        !event.defaultPrevented &&
+        resolveShortcutCommand(event, keybindings, { context: getShortcutContext?.() ?? {} }) ===
+          "chat.citeSelection"
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        citeAction.click();
+        return;
+      }
       if (
         event.key !== "Tab" ||
         event.shiftKey ||
@@ -193,7 +214,7 @@ export function AssistantSelectionToolbar({
       actions.dispose();
       actionsRef.current = null;
     };
-  }, [backgroundThread, threadRef, view, viewport]);
+  }, [backgroundThread, getShortcutContext, keybindings, threadRef, view, viewport]);
 
   if (!selection) return null;
   const tooLong = selection.citation.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
@@ -242,6 +263,7 @@ export function AssistantSelectionToolbar({
           size="sm"
           variant="ghost"
           disabled={tooLong}
+          data-cite-action=""
           aria-label={tooLong ? gt`Selection is too long to cite` : gt`Cite selection in composer`}
           onClick={cite}
         >

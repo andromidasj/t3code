@@ -145,4 +145,5 @@ export const RESET_THREAD_DETAILS_ITEMS = {
   threadDetailsItems: {},
   threadDetailsOrder: [],
   threadDetailsUsageEnabled: false,
+  threadDetailsOpenByDefault: true,
 } satisfies Partial<ClientSettings>;

@@ -20,8 +20,16 @@ export function ThreadDetailsItemsMenuItems() {
   const visibility = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const m = useMessages();
+  const openByDefault = useClientSettings((settings) => settings.threadDetailsOpenByDefault);
   return (
     <>
+      <MenuCheckboxItem
+        checked={openByDefault}
+        onCheckedChange={(checked) => updateClientSettings({ threadDetailsOpenByDefault: checked })}
+      >
+        <T>Open in new threads</T>
+      </MenuCheckboxItem>
+      <MenuSeparator />
       <MenuGroup>
         <MenuGroupLabel>
           <T>Show in thread details</T>
@@ -43,7 +51,9 @@ export function ThreadDetailsItemsMenuItems() {
       <MenuSeparator />
       <MenuItem
         disabled={
-          isDefaultThreadDetailsVisibility(visibility) && isDefaultThreadDetailsOrder(order)
+          openByDefault &&
+          isDefaultThreadDetailsVisibility(visibility) &&
+          isDefaultThreadDetailsOrder(order)
         }
         onClick={() => updateClientSettings(RESET_THREAD_DETAILS_ITEMS)}
       >

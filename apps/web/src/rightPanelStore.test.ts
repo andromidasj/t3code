@@ -12,6 +12,7 @@ import {
   withPullRequestUrlHost,
   selectActiveRightPanel,
   selectActiveRightPanelSurface,
+  selectThreadPanelOpen,
   selectThreadRightPanelState,
   useRightPanelStore,
 } from "./rightPanelStore";
@@ -891,5 +892,28 @@ describe("rightPanelStore", () => {
       "diff",
       "file:src/next.ts",
     ]);
+  });
+
+  it("follows the thread details default until the thread gets its own choice", async () => {
+    const inlineOpen = (ref: typeof refA, openByDefault: boolean) =>
+      selectThreadPanelOpen(
+        useRightPanelStore.getState().threadPanelVisibilityByThreadKey,
+        ref,
+        "inline",
+        openByDefault,
+      );
+
+    useRightPanelStore.getState().toggleThreadPanel(refA, "inline", false);
+    useRightPanelStore.getState().setThreadPanelOpen(refB, "inline", true);
+    await reloadRightPanelStore();
+
+    const refC = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-C"));
+    expect(inlineOpen(refC, false)).toBe(false);
+    expect(inlineOpen(refC, true)).toBe(true);
+    expect(inlineOpen(refA, false)).toBe(true);
+    expect(inlineOpen(refB, false)).toBe(true);
+
+    useRightPanelStore.getState().toggleThreadPanel(refA, "inline", false);
+    expect(inlineOpen(refA, true)).toBe(false);
   });
 });

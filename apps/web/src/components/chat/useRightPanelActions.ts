@@ -9,6 +9,7 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   type DeviceServiceState,
+  RIGHT_PANEL_JUMP_KEYBINDING_COMMANDS,
   type ScopedThreadRef,
   type PreviewSessionSnapshot,
   type ServerSettings,
@@ -26,6 +27,7 @@ import { useDiffPanelStore } from "../../diffPanelStore";
 import { type ThreadPanelPresentation } from "../../rightPanelLayout";
 import {
   selectAdjacentRightPanelSurface,
+  selectRightPanelSurfaceAt,
   selectThreadPanelOpen,
   type FileTabMode,
   type RightPanelSurface,
@@ -268,6 +270,22 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const activateAdjacentRightPanelSurfaceStable = useStableCallback(
     activateAdjacentRightPanelSurface,
   );
+  const activateRightPanelSurfaceAt = (position: number) => {
+    const surface = selectRightPanelSurfaceAt(
+      useRightPanelStore.getState().byThreadKey,
+      activeThreadRef,
+      position,
+    );
+    if (!surface) return false;
+    activateRightPanelSurface(surface);
+  };
+  const activateRightPanelSurfaceAtStable = useStableCallback(activateRightPanelSurfaceAt);
+  const rightPanelJumpShortcuts: ChatShortcutCommands = Object.fromEntries(
+    RIGHT_PANEL_JUMP_KEYBINDING_COMMANDS.map((command, index) => [
+      command,
+      () => activateRightPanelSurfaceAt(index + 1),
+    ]),
+  );
   const toggleRightPanel = () => {
     if (!activeThreadRef) return;
     if (rightPanelOpen) {
@@ -376,6 +394,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     "threadPanel.toggle": () => toggleThreadPanel(),
     "rightPanel.nextTab": () => activateAdjacentRightPanelSurface(1),
     "rightPanel.previousTab": () => activateAdjacentRightPanelSurface(-1),
+    ...rightPanelJumpShortcuts,
     "diff.toggle": () => onToggleDiff(),
   } satisfies ChatShortcutCommands;
 
@@ -383,6 +402,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     shortcuts,
     activateRightPanelSurfaceStable,
     activateAdjacentRightPanelSurfaceStable,
+    activateRightPanelSurfaceAtStable,
     addDeviceSurfaceStable,
     addDiffSurfaceStable,
     addFilesSurfaceStable,

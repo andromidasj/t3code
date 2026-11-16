@@ -9,6 +9,7 @@ import {
 import {
   EnvironmentId,
   type OrchestrationV2ThreadFamily,
+  RIGHT_PANEL_JUMP_KEYBINDING_COMMANDS,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { linkOptions, useNavigate, useParams, useRouter } from "@tanstack/react-router";
@@ -78,6 +79,7 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "thread.copyReference",
   "rightPanel.nextTab",
   "rightPanel.previousTab",
+  ...RIGHT_PANEL_JUMP_KEYBINDING_COMMANDS,
   "preview.focusUrl",
   "preview.zoomIn",
   "preview.zoomOut",

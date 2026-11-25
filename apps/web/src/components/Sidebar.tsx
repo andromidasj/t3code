@@ -276,7 +276,7 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
-import { SidebarBoardRow } from "~/fork/SidebarBoardRow";
+import { SidebarPagesNav } from "~/fork/SidebarPagesNav";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -3563,7 +3563,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
-            <SidebarBoardRow />
+            <SidebarPagesNav />
           </SidebarGroup>
         }
       >

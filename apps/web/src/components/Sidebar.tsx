@@ -277,6 +277,15 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import { SidebarPagesNav } from "~/fork/SidebarPagesNav";
+import { SidebarBotDrawerHeader, SidebarFilterBar } from "~/fork/SidebarFilterBar";
+import {
+  sidebarBotRows,
+  sidebarDrawerCount,
+  sidebarFolderThreads,
+  sidebarSettledCount,
+  withBotDrawerMarker,
+} from "~/fork/sidebarHierarchy";
+import { useForkSidebarHierarchy } from "~/fork/useSidebarHierarchy";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -542,7 +551,7 @@ function useSidebarThreads(input: {
       ? settledTail.count
       : THREAD_LIST_SETTLED_INITIAL_COUNT;
 
-  const partition = partitionSidebarThreads({
+  const upstreamPartition = partitionSidebarThreads({
     threads,
     scopedProjectKeys,
     delegatedUnderParent,
@@ -553,6 +562,7 @@ function useSidebarThreads(input: {
     sortActiveBySend: folderGroups !== null,
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
+  const partition = useForkSidebarHierarchy(upstreamPartition, routeRowThreadKey);
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
@@ -579,8 +589,12 @@ function useSidebarThreads(input: {
     unloadedSettledCount: olderSettledShelf.unloadedCount(partition.visibleThreads),
   });
   useOlderSettledShelfGrowth(olderSettledShelf, shelves.listedSettledThreads);
+  const settledCount = sidebarSettledCount(
+    partition.forkHierarchy,
+    settledThreads.length,
+    shelves.settledCount,
+  );
   const {
-    settledCount,
     hiddenSettledCount,
     renderedSettledThreads,
     visibleSnoozedThreads,
@@ -589,7 +603,11 @@ function useSidebarThreads(input: {
   const projectFolders =
     folderGroups === null
       ? null
-      : groupSidebarThreadsByProject(folderGroups, activeThreads, keepEmpty).map((folder) => {
+      : groupSidebarThreadsByProject(
+          folderGroups,
+          sidebarFolderThreads(activeThreads, partition.forkHierarchy),
+          keepEmpty,
+        ).map((folder) => {
           const collapsed = !resolveProjectExpanded(
             projectExpandedById,
             sidebarFolderExpansionKeys(folder.group),
@@ -618,6 +636,7 @@ function useSidebarThreads(input: {
     ...(projectFolders === null
       ? activeThreads
       : projectFolders.flatMap((folder) => folder.threads)),
+    ...(projectFolders === null ? [] : sidebarBotRows(activeThreads, partition.forkHierarchy)),
     ...visibleWorkingThreads,
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
@@ -641,6 +660,7 @@ function useSidebarThreads(input: {
       ...workingThreads,
       ...snoozedThreads,
       ...settledThreads,
+      ...partition.forkHierarchy.hiddenThreads,
     ],
     settledVisibleCount,
     settledCount,
@@ -1384,6 +1404,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     activeKeys,
     pinnedKeysById,
     activeKeysById,
+    forkHierarchy,
   } = useSidebarThreads({
     projectScopeKey,
     scopedProjectKeys,
@@ -2259,7 +2280,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         activeThreads.length +
         workingThreads.length +
         snoozedThreads.length +
-        settledCount ===
+        settledCount +
+        sidebarDrawerCount(forkHierarchy) ===
         0
     ) {
       return [];
@@ -2283,7 +2305,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const settledRows = rowsOf(renderedSettledThreads, "settled");
     items.push({ kind: "marker", marker: "settled-placeholder" });
     items.push(...settledRows);
-    return items;
+    return withBotDrawerMarker(items, forkHierarchy);
   })();
   // Preserve the list while streamed updates leave order unchanged to retain row memoization.
   const sidebarListItemsKey = sidebarListItemsFresh
@@ -3564,6 +3586,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onClearSearch={clearThreadSearch}
             />
             <SidebarPagesNav />
+            <SidebarFilterBar
+              needsMeCount={forkHierarchy.needsMeCount}
+              hidden={isSearchingThreads}
+              projectScopeKeys={projectScopeKeys}
+              onProjectScopeChange={setProjectScopeKeys}
+            />
           </SidebarGroup>
         }
       >
@@ -3971,7 +3999,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       }
                       if (item.kind === "thread") {
                         // Folders draw active rows in their own place below.
-                        if (projectFolders !== null && item.section === "active") continue;
+                        if (
+                          projectFolders !== null &&
+                          item.section === "active" &&
+                          !forkHierarchy.botRowKeys.has(item.key)
+                        )
+                          continue;
                         if (!item.hidden)
                           items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
                         continue;
@@ -4030,6 +4063,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         continue;
                       }
                       switch (item.marker) {
+                        case "bot-header":
+                          if (forkHierarchy.drawer !== null) {
+                            items.push(
+                              <SidebarBotDrawerHeader
+                                key="bot-header"
+                                drawer={forkHierarchy.drawer}
+                                onToggle={forkHierarchy.toggleBotDrawer}
+                              />,
+                            );
+                          }
+                          break;
                         case "pinned-header":
                           items.push(
                             <SidebarDragBoundary

@@ -91,6 +91,7 @@ import {
 import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
 import type { ChatMarkdownContextReference } from "../ChatMarkdown";
 import { cn } from "~/lib/utils";
+import { withoutScheduledDeliveryDirective } from "~/fork/scheduledDelivery";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
@@ -479,7 +480,9 @@ function AutomationMessageRow({
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
   const revealRef = findRevealRef(() => setExpanded(true));
-  const { text, scheduledTaskId } = resolveUserMessagePresentation(row.message);
+  const { text, scheduledTaskId } = withoutScheduledDeliveryDirective(
+    resolveUserMessagePresentation(row.message),
+  );
   const summary =
     useScheduledTaskTitle(ctx.activeThreadEnvironmentId, scheduledTaskId) ??
     text.trim().split(/\r?\n/, 1)[0] ??

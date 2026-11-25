@@ -43,6 +43,7 @@ import {
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import { threadPopoutsSupported } from "~/threadPopoutStore";
+import { ForkSettingsSection } from "~/fork/ForkSettingsSection";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -134,6 +135,7 @@ function LabsSettings() {
         <FastWorktreeCheckoutRow />
         <AgentFeedbackRow />
       </SettingsSection>
+      <ForkSettingsSection />
     </SettingsPageContainer>
   );
 }

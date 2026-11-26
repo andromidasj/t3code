@@ -37,6 +37,8 @@ import {
 } from "../ui/combobox";
 import { TooltipScrollDismissArea } from "../ui/tooltip";
 import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
+import { ProjectScopeMultiSelectHint } from "~/fork/SidebarFilterBar";
+import { isProjectScopeMultiSelectClick } from "~/fork/sidebarHierarchy";
 
 const ALL_PROJECTS_SCOPE_VALUE = "all";
 
@@ -227,7 +229,7 @@ export function SidebarProjectScopeMenu({
           key !== ADD_PROJECT_SCOPE_ITEM_VALUE &&
           key !== ALL_PROJECTS_SCOPE_VALUE &&
           eventDetails.event instanceof MouseEvent &&
-          eventDetails.event.shiftKey
+          isProjectScopeMultiSelectClick(eventDetails.event)
         ) {
           // Canceling skips Base UI's commit, which would freeze the search query, and its close.
           eventDetails.cancel();
@@ -434,6 +436,7 @@ export function SidebarProjectScopeMenu({
             );
           }}
         />
+        <ProjectScopeMultiSelectHint />
       </ComboboxPopup>
     </Combobox>
   );

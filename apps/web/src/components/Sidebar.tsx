@@ -243,6 +243,7 @@ import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sid
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
+  completeSidebarRouteReveal,
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
   useActiveRowReveal,
@@ -282,6 +283,10 @@ import {
   withoutBotRows,
 } from "~/fork/sidebarHierarchy";
 import { useForkLineageScope, useForkSidebarHierarchy } from "~/fork/useSidebarHierarchy";
+import { SpaceFrame } from "~/fork/SpaceFrame";
+import { SpaceHeader } from "~/fork/SpaceHeader";
+import { SpaceSwitcherStrip } from "~/fork/SpaceSwitcherStrip";
+import { isSpaceGridMenuId, useSidebarSpaces } from "~/fork/useSidebarSpaces";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
@@ -1247,10 +1252,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeDraftRedirect,
   );
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
+  const forkSpaces = useSidebarSpaces({
+    groups: projectGroups,
+    routeThreadRef,
+    routeDraftProject: routeDraftThread ?? null,
+    routeReveal,
+  });
 
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
   const setProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
+    // Fork: a reveal still pending from an earlier route must not widen the scope just picked.
+    completeSidebarRouteReveal(routeReveal);
     clearSelection();
     setPersistedProjectScopeKeys(keys);
     scrollSidebarToTop(sidebarContentRef.current);
@@ -1259,16 +1272,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
   const scopeGroups = pickableProjectGroups(projectGroups);
-  const {
-    projectScopeKeys: chosenProjectScopeKeys,
-    projectGroups: chosenProjectGroups,
-    scopedProjectKeys: chosenScopeProjectKeys,
-  } = resolveSidebarProjectScope({
+  const upstreamProjectScope = resolveSidebarProjectScope({
     groups: projectGroups,
     keys: persistedProjectScopeKeys,
     settings: projectGroupingSettings,
     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
   });
+  // Fork: with Spaces on, the shown Space's projects are the scope.
+  const forkSpaceScopeKeys = forkSpaces.scopeKeys;
+  const chosenProjectScopeKeys = forkSpaceScopeKeys ?? upstreamProjectScope.projectScopeKeys;
+  const chosenProjectGroups =
+    forkSpaceScopeKeys === null
+      ? upstreamProjectScope.projectGroups
+      : scopeGroups.filter((project) => forkSpaceScopeKeys.includes(project.projectKey));
+  const chosenScopeProjectKeys =
+    forkSpaceScopeKeys === null
+      ? upstreamProjectScope.scopedProjectKeys
+      : new Set(
+          chosenProjectGroups.flatMap((project) =>
+            project.memberProjectRefs.map(
+              (projectRef) => `${projectRef.environmentId}:${projectRef.projectId}`,
+            ),
+          ),
+        );
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
@@ -1304,6 +1330,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : routeUtilityPathname === null
         ? null
         : `page:${routeUtilityPathname}`);
+  const botDock = useBotDock({
+    groups: projectGroups,
+    threads: listedThreads,
+    routeThreadKey: routeRowThreadKey,
+    projectScopeKeys: chosenProjectScopeKeys,
+  });
+  // Fork: the dock's main threads or the Space's grid, which the list leaves out.
+  const forkShownAboveThreadKeys = forkSpaces.enabled
+    ? forkSpaces.gridThreadKeys
+    : botDock.mainThreadKeys;
 
   // History, the palette and links can open a thread the scope hides or the list
   // scrolled away; a remount starts at the top, so each mount scrolls to the open
@@ -1317,9 +1353,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectKeys: chosenScopeProjectKeys,
     delegatedUnderParent,
     // An unsent draft's key names no thread, so it never scans the list.
-    // Fork: a delegated lane the scope lists through its parent needs no widening.
+    // Fork: a delegated lane the scope lists through its parent, or a thread shown above the
+    // list, needs no widening; with Spaces on, the sidebar follows the route to its Space instead.
     findThread: (key) =>
-      key === routeRowThreadKey && !forkLineageScope?.has(key)
+      key === routeRowThreadKey &&
+      !forkSpaces.enabled &&
+      !forkLineageScope?.has(key) &&
+      !forkShownAboveThreadKeys.has(key)
         ? threads.find((candidate) => threadShellKey(candidate) === key)
         : undefined,
   });
@@ -1340,12 +1380,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       sidebarExcludedEnvironmentIds: [...next],
       sidebarProjectScopeKeys: [...keys],
     });
-  });
-  const botDock = useBotDock({
-    groups: projectGroups,
-    threads: listedThreads,
-    routeThreadKey: routeRowThreadKey,
-    projectScopeKeys,
   });
   const toggleProjectScopeKey = useStableCallback((key: string) =>
     setProjectScopeKeys(
@@ -1540,7 +1574,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectScopeKey,
     scopedProjectKeys,
     forkLineageScope: revealWidensScope ? null : forkLineageScope,
-    forkDockedThreadKeys: botDock.mainThreadKeys,
+    forkDockedThreadKeys: forkShownAboveThreadKeys,
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
@@ -3426,7 +3460,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
         const clicked = await settlePromise(() =>
-          api.contextMenu.show(
+          forkSpaces.threadMenu(api, threadKey).show(
             buildSidebarThreadMenuItems(
               {
                 canOperate: readEnvironmentScope(
@@ -3477,6 +3511,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
+        if (isSpaceGridMenuId(clicked.value)) {
+          forkSpaces.toggleGrid(threadKey);
+          return;
+        }
         if (
           threadActionRequiresOperate(clicked.value) &&
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value), messages)
@@ -3746,6 +3784,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectGroups.length,
   );
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
+    const startedInSpace = forkSpaces.newThread({
+      event,
+      viewed: newThreadContext.activeThread ?? newThreadContext.activeDraftThread,
+      onProjectRef: (projectRef) => {
+        if (isMobile) setOpenMobile(false);
+        void handleNewThread(projectRef);
+      },
+      onGroup: startThreadInProjectFolder,
+    });
+    if (startedInSpace) return;
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
       scopedProjectGroups:
@@ -3783,7 +3831,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     (canReuseCurrentProject ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
   return (
-    <SidebarFolderDrop>
+    <SidebarFolderDrop className={forkSpaces.enabled ? "isolate" : undefined}>
+      <SpaceFrame spaces={forkSpaces} />
       <SidebarChromeHeader isElectron={isElectron} />
       <SidebarContent
         ref={sidebarContentRef}
@@ -3813,7 +3862,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             }}
           >
             <SidebarThreadHeader
-              hasProjects={projects.length > 0 || excludedIds.length > 0}
+              // Fork: Spaces replace the project menu.
+              hasProjects={(projects.length > 0 || excludedIds.length > 0) && !forkSpaces.enabled}
               projectScope={
                 <SidebarProjectScopeMenu
                   environments={environments}
@@ -3848,6 +3898,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onClearSearch={clearThreadSearch}
             />
             <SidebarPagesNav />
+            <SpaceHeader
+              spaces={forkSpaces}
+              providerEntriesByEnvironment={providerEntriesByEnvironment}
+              environmentLabelById={environmentLabelById}
+              showEnvironments={showProjectEnvironments}
+              onOpenThread={navigateToThread}
+              onNewThread={startThreadInProjectFolder}
+            />
             <BotDock
               dock={botDock}
               projectScopeKeys={projectScopeKeys}
@@ -3871,7 +3929,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
-        <SidebarGroup className="flex-1" role="presentation">
+        <SidebarGroup className="flex-1" role="presentation" data-fork-space-slide>
           {showRecentSearches ? (
             <>
               <ul
@@ -4062,6 +4120,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   </span>
                   <button
                     type="button"
+                    // Fork: a Space has no "all projects" to show.
+                    hidden={forkSpaces.enabled}
                     onClick={() => setProjectScopeKeys([])}
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
                   >
@@ -4593,6 +4653,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
+      <SpaceSwitcherStrip spaces={forkSpaces} />
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );

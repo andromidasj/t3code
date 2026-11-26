@@ -28,6 +28,8 @@ import { isProjectPinShortcut, ProjectPinButton } from "../ProjectPinButton";
 import { ADD_PROJECT_SCOPE_ITEM_VALUE, reduceSidebarProjectScopeMenuState } from "../Sidebar.logic";
 import { useVirtualizedCombobox, VirtualizedComboboxList } from "../VirtualizedComboboxList";
 import { Button } from "../ui/button";
+import { ProjectScopeMultiSelectHint } from "~/fork/SidebarFilterBar";
+import { isProjectScopeMultiSelectClick } from "~/fork/sidebarHierarchy";
 import {
   Combobox,
   ComboboxEmpty,
@@ -228,7 +230,7 @@ export function SidebarProjectScopeMenu({
           key !== ADD_PROJECT_SCOPE_ITEM_VALUE &&
           key !== ALL_PROJECTS_SCOPE_VALUE &&
           eventDetails.event instanceof MouseEvent &&
-          eventDetails.event.shiftKey
+          isProjectScopeMultiSelectClick(eventDetails.event)
         ) {
           // Canceling skips Base UI's commit, which would freeze the search query, and its close.
           eventDetails.cancel();
@@ -440,6 +442,7 @@ export function SidebarProjectScopeMenu({
             );
           }}
         />
+        <ProjectScopeMultiSelectHint />
       </ComboboxPopup>
     </Combobox>
   );

@@ -276,9 +276,9 @@ import { SidebarBotDrawerHeader, SidebarFilterBar } from "~/fork/SidebarFilterBa
 import {
   sidebarBotRows,
   sidebarDrawerCount,
-  sidebarFolderThreads,
   sidebarSettledCount,
   withBotDrawerMarker,
+  withoutBotRows,
 } from "~/fork/sidebarHierarchy";
 import { useForkSidebarHierarchy } from "~/fork/useSidebarHierarchy";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -603,7 +603,7 @@ function useSidebarThreads(input: {
       ? null
       : groupSidebarThreadsByProject(
           folderGroups,
-          sidebarFolderThreads(activeThreads, partition.forkHierarchy),
+          withoutBotRows(activeThreads, partition.forkHierarchy),
           keepEmpty,
         ).map((folder) => {
           const collapsed = !resolveProjectExpanded(
@@ -632,10 +632,10 @@ function useSidebarThreads(input: {
   const orderedThreads = [
     ...pinnedThreads,
     ...(projectFolders === null
-      ? activeThreads
+      ? withoutBotRows(activeThreads, partition.forkHierarchy)
       : projectFolders.flatMap((folder) => folder.threads)),
-    ...(projectFolders === null ? [] : sidebarBotRows(activeThreads, partition.forkHierarchy)),
     ...visibleWorkingThreads,
+    ...sidebarBotRows(activeThreads, partition.forkHierarchy),
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
   ];
@@ -2418,6 +2418,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     snoozedShelfExpanded,
     settledShelfExpanded,
     showEmptyState,
+    // Fork: the Bot / Background drawer is a bottom shelf too, so its toggle skips list motion.
+    forkHierarchy.drawer?.expanded,
   ].join(":");
   const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records moved rows and updates list motion after each layout-affecting commit
@@ -4057,6 +4059,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               <SidebarBotDrawerHeader
                                 key="bot-header"
                                 drawer={forkHierarchy.drawer}
+                                anchored={workingThreads.length === 0}
                                 onToggle={forkHierarchy.toggleBotDrawer}
                               />,
                             );
@@ -4122,7 +4125,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="snoozed-shelf-header"
                               marker="snoozed-header"
-                              className={cn(workingThreads.length === 0 && "mt-auto")}
+                              className={cn(
+                                workingThreads.length + sidebarDrawerCount(forkHierarchy) === 0 &&
+                                  "mt-auto",
+                              )}
                               label={gt({ context: "sidebar section" })`Snoozed`}
                               count={snoozedThreads.length}
                               toggle={{
@@ -4138,7 +4144,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key="settled-shelf-header"
                               marker="settled-header"
                               className={cn(
-                                workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
+                                workingThreads.length +
+                                  snoozedThreads.length +
+                                  sidebarDrawerCount(forkHierarchy) ===
+                                  0 && "mt-auto",
                               )}
                               label={gt({ context: "sidebar section" })`Settled`}
                               count={settledCount}

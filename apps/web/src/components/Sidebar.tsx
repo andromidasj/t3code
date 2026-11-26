@@ -273,6 +273,7 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarPagesNav } from "~/fork/SidebarPagesNav";
 import { SidebarBotDrawerHeader, SidebarFilterBar } from "~/fork/SidebarFilterBar";
+import { BotDock, useBotDock } from "~/fork/BotDock";
 import {
   sidebarBotRows,
   sidebarDrawerCount,
@@ -280,7 +281,7 @@ import {
   withBotDrawerMarker,
   withoutBotRows,
 } from "~/fork/sidebarHierarchy";
-import { useForkSidebarHierarchy } from "~/fork/useSidebarHierarchy";
+import { useForkLineageScope, useForkSidebarHierarchy } from "~/fork/useSidebarHierarchy";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
@@ -433,6 +434,8 @@ type SidebarOptimisticDrop = {
 interface SidebarThreadPartitionInput {
   readonly threads: readonly EnvironmentThreadShell[];
   readonly scopedProjectKeys: ReadonlySet<string> | null;
+  /** Fork: the scope's threads with delegated lanes following their parent; null for upstream's. */
+  readonly forkLineageScope: ReadonlySet<string> | null;
   /** Tasks linked environments run for a listed thread; they show under it. */
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
@@ -482,6 +485,8 @@ function routeThreadOnly(
 function useSidebarThreads(input: {
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
+  readonly forkLineageScope: ReadonlySet<string> | null;
+  readonly forkDockedThreadKeys: ReadonlySet<string>;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
@@ -497,6 +502,8 @@ function useSidebarThreads(input: {
   const {
     projectScopeKey,
     scopedProjectKeys,
+    forkLineageScope,
+    forkDockedThreadKeys,
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
@@ -552,6 +559,7 @@ function useSidebarThreads(input: {
   const upstreamPartition = partitionSidebarThreads({
     threads,
     scopedProjectKeys,
+    forkLineageScope,
     delegatedUnderParent,
     serverConfigs,
     connectedEnvironmentIds,
@@ -560,7 +568,11 @@ function useSidebarThreads(input: {
     sortActiveBySend: folderGroups !== null,
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
-  const partition = useForkSidebarHierarchy(upstreamPartition, routeRowThreadKey);
+  const partition = useForkSidebarHierarchy(
+    upstreamPartition,
+    routeRowThreadKey,
+    forkDockedThreadKeys,
+  );
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
@@ -723,12 +735,17 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     sortActiveBySend,
   } = input;
   const preciseNow = new Date().toISOString();
+  const { forkLineageScope } = input;
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
   // Availability gates dragging only; sorting stays consistent across clients.
   const partition = partitionThreadList({
-    threads,
+    // Fork: the lineage scope lists delegated lanes beside their parent, whatever their project.
+    threads:
+      forkLineageScope === null
+        ? threads
+        : threads.filter((thread) => forkLineageScope.has(threadShellKey(thread))),
     now: preciseNow,
-    scopedProjectKeys,
+    scopedProjectKeys: forkLineageScope === null ? scopedProjectKeys : null,
     delegatedUnderParent,
     snoozeEnvironmentIds: serverConfigs,
     settlementEnvironmentIds: serverConfigs,
@@ -1206,6 +1223,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeThreadRef === null
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
+  const forkLineageScope = useForkLineageScope(threads, chosenScopeProjectKeys);
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -1232,13 +1250,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectKeys: chosenScopeProjectKeys,
     delegatedUnderParent,
     // An unsent draft's key names no thread, so it never scans the list.
+    // Fork: a delegated lane the scope lists through its parent needs no widening.
     findThread: (key) =>
-      key === routeRowThreadKey
+      key === routeRowThreadKey && !forkLineageScope?.has(key)
         ? threads.find((candidate) => threadShellKey(candidate) === key)
         : undefined,
   });
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
   const projectScopeKey = projectScopeKeys.length === 0 ? null : projectScopeKeys.join("\n");
+  const botDock = useBotDock({
+    groups: projectGroups,
+    threads: listedThreads,
+    routeThreadKey: routeRowThreadKey,
+    projectScopeKeys,
+  });
   const toggleProjectScopeKey = useStableCallback((key: string) =>
     setProjectScopeKeys(
       projectScopeKeys.includes(key)
@@ -1406,6 +1431,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } = useSidebarThreads({
     projectScopeKey,
     scopedProjectKeys,
+    forkLineageScope: revealWidensScope ? null : forkLineageScope,
+    forkDockedThreadKeys: botDock.mainThreadKeys,
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
@@ -3577,6 +3604,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onClearSearch={clearThreadSearch}
             />
             <SidebarPagesNav />
+            <BotDock
+              dock={botDock}
+              projectScopeKeys={projectScopeKeys}
+              routeThreadKey={routeRowThreadKey}
+              providerEntriesByEnvironment={providerEntriesByEnvironment}
+              environmentLabelById={environmentLabelById}
+              showEnvironments={showProjectEnvironments}
+              canUnpin={canPinProject}
+              onProjectScopeChange={setProjectScopeKeys}
+              onOpenThread={navigateToThread}
+              onNewThread={startThreadInProjectFolder}
+              onOpenProjectSettings={openProjectSettings}
+              onUnpin={toggleProjectGroupPin}
+            />
             <SidebarFilterBar
               needsMeCount={forkHierarchy.needsMeCount}
               hidden={isSearchingThreads}

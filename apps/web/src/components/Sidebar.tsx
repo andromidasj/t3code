@@ -3831,13 +3831,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     (canReuseCurrentProject ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
   return (
-    <SidebarFolderDrop className={forkSpaces.enabled ? "isolate" : undefined}>
+    <SidebarFolderDrop className={forkSpaces.enabled ? "isolate overflow-x-clip" : undefined}>
       <SpaceFrame spaces={forkSpaces} />
       <SidebarChromeHeader isElectron={isElectron} />
       <SidebarContent
         ref={sidebarContentRef}
         className={cn(
           "min-h-full",
+          forkSpaces.enabled && "overflow-x-clip",
           // dnd-kit scrolls by the labels that open above the lifted row; a short list must have that room.
           dragState !== null &&
             !isContextDrag &&

@@ -282,7 +282,6 @@ import {
   isProjectScopeMultiSelectClick,
   sidebarBotRows,
   sidebarDrawerCount,
-  sidebarSettledCount,
   withBotDrawerMarker,
   withoutBotRows,
 } from "~/fork/sidebarHierarchy";
@@ -590,12 +589,8 @@ function useSidebarThreads(input: {
     unloadedSettledCount: olderSettledShelf.unloadedCount(partition.visibleThreads),
   });
   useOlderSettledShelfGrowth(olderSettledShelf, shelves.listedSettledThreads);
-  const settledCount = sidebarSettledCount(
-    partition.forkHierarchy,
-    settledThreads.length,
-    shelves.settledCount,
-  );
   const {
+    settledCount,
     hiddenSettledCount,
     renderedSettledThreads,
     visibleSnoozedThreads,
@@ -3001,7 +2996,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             {
               thread,
               eligible:
-                forkHierarchy.lens !== null &&
+                forkHierarchy.enabled &&
                 !isSettled &&
                 !isSnoozed &&
                 !isPinned &&
@@ -3672,7 +3667,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onUnpin={toggleProjectGroupPin}
             />
             <SidebarFilterBar
-              needsMeCount={forkHierarchy.needsMeCount}
               hidden={isSearchingThreads}
               projectScopeKeys={projectScopeKeys}
               onProjectScopeChange={setProjectScopeKeys}

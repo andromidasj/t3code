@@ -10,6 +10,18 @@ import {
 } from "@t3tools/shared/composerInlineTokens";
 import { markdownMathRanges } from "./markdownMath.ts";
 
+type ComposerInlineTokenExtension = (
+  text: string,
+  tokens: ReadonlyArray<ComposerInlineToken>,
+) => ReadonlyArray<ComposerInlineToken>;
+
+let inlineTokenExtension: ComposerInlineTokenExtension | null = null;
+
+/** Fork: lets the web app read `@Project` names as mentions (apps/web/src/fork). */
+export function setComposerInlineTokenExtension(extension: ComposerInlineTokenExtension | null) {
+  inlineTokenExtension = extension;
+}
+
 export type ComposerPromptSegment =
   | {
       type: "text";
@@ -125,9 +137,10 @@ function withPastedSecretFiles(text: string, tokens: ReadonlyArray<ComposerInlin
 }
 
 export function collectComposerPromptInlineTokens(text: string) {
+  const collected = collectComposerInlineTokens(text, { findMath: markdownMathRanges });
   const inlineTokens = withPastedSecretFiles(
     text,
-    collectComposerInlineTokens(text, { findMath: markdownMathRanges }),
+    inlineTokenExtension === null ? collected : inlineTokenExtension(text, collected),
   );
   const models = collectModelTokens(text, inlineTokens);
   const tokens =

@@ -19,6 +19,8 @@ import {
 import type { ReactElement, ReactNode } from "react";
 
 import { splitPromptIntoComposerSegments } from "@t3tools/client-runtime/composer-editor/mentions";
+import { findComposerProjectMention } from "~/fork/composerProjectMentionRegistry";
+import { ComposerProjectMentionChip } from "~/fork/ComposerProjectMentionChip";
 import { composerFileNeedsReattach } from "~/composerDraftStore";
 import type {
   ComposerDraftContextRecord,
@@ -96,7 +98,11 @@ function renderSegments(
             </ContextChipLabel>
           </ContextChip>
         );
-      case "mention":
+      case "mention": {
+        const projectMention = findComposerProjectMention(segment.path);
+        if (projectMention) {
+          return <ComposerProjectMentionChip key={key} mention={projectMention} inert />;
+        }
         return (
           <ContextChipShell
             key={key}
@@ -105,6 +111,7 @@ function renderSegments(
             label={fileDisplayName(segment.path)}
           />
         );
+      }
       case "context-reference": {
         const entry = resolvedContextRecord(props.contextRecords, segment.kind, segment.contextId);
         return entry ? (

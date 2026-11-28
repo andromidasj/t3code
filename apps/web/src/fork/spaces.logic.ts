@@ -330,3 +330,50 @@ export function resolveSpaceNewThreadProjectRef<
     null
   );
 }
+
+/** The thread last open in each Space, by Space id; kept on this Mac apart from fork settings. */
+export type SpaceLastThreads = Readonly<Record<string, string>>;
+
+export function normalizeSpaceLastThreads(raw: unknown): SpaceLastThreads {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+  return Object.fromEntries(
+    Object.entries(raw).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "",
+    ),
+  );
+}
+
+export function rememberSpaceThread(
+  last: SpaceLastThreads,
+  spaceId: string,
+  threadKey: string,
+): SpaceLastThreads {
+  return last[spaceId] === threadKey ? last : { ...last, [spaceId]: threadKey };
+}
+
+/** Drops the entries of Spaces that no longer exist. */
+export function pruneSpaceLastThreads(
+  last: SpaceLastThreads,
+  spaceIds: ReadonlyArray<string>,
+): SpaceLastThreads {
+  const kept = Object.entries(last).filter(([spaceId]) => spaceIds.includes(spaceId));
+  return kept.length === Object.keys(last).length ? last : Object.fromEntries(kept);
+}
+
+/**
+ * The thread a switch to a Space opens: the one last open there, while it is live and still in
+ * that Space. Null leaves the open chat as it is: a first visit, or a thread since settled,
+ * archived, deleted or moved, or the thread already open.
+ */
+export function resolveSpaceReturnThread(input: {
+  readonly last: SpaceLastThreads;
+  readonly spaceId: string;
+  readonly currentThreadKey: string | null;
+  readonly spaceIdsByThreadKey: ReadonlyMap<string, ReadonlyArray<string>>;
+  readonly isLive: (threadKey: string) => boolean;
+}): string | null {
+  const threadKey = input.last[input.spaceId];
+  if (threadKey === undefined || threadKey === input.currentThreadKey) return null;
+  if (!(input.spaceIdsByThreadKey.get(threadKey) ?? []).includes(input.spaceId)) return null;
+  return input.isLive(threadKey) ? threadKey : null;
+}

@@ -10,8 +10,12 @@ import {
   neighborSpaceId,
   nextSpaceLook,
   normalizeSidebarSpaces,
+  normalizeSpaceLastThreads,
+  pruneSpaceLastThreads,
+  rememberSpaceThread,
   removeProjectFromSpace,
   resolveSpaceNewThreadProjectRef,
+  resolveSpaceReturnThread,
   resolveSpaces,
   setActiveSpace,
   setDefaultSpace,
@@ -227,5 +231,43 @@ describe("new threads in a Space", () => {
       ref("chief"),
     );
     expect(resolveSpaceNewThreadProjectRef([], null)).toBeNull();
+  });
+});
+
+describe("Space last threads", () => {
+  it("keeps string entries, records each Space's thread and forgets deleted Spaces", () => {
+    expect(normalizeSpaceLastThreads({ home: "env:a", eye: 3, work: "" })).toEqual({
+      home: "env:a",
+    });
+    expect(normalizeSpaceLastThreads(["env:a"])).toEqual({});
+    const last = rememberSpaceThread({ home: "env:a" }, "eye", "env:q");
+    expect(last).toEqual({ home: "env:a", eye: "env:q" });
+    expect(rememberSpaceThread(last, "eye", "env:q")).toBe(last);
+    expect(pruneSpaceLastThreads(last, ["home"])).toEqual({ home: "env:a" });
+    expect(pruneSpaceLastThreads(last, ["home", "eye"])).toBe(last);
+  });
+
+  it("returns to a Space's last thread only while it is live, in that Space and not open", () => {
+    const spaceIdsByThreadKey = new Map([
+      ["env:a", ["home"]],
+      ["env:lane", ["work", "eye"]],
+      ["env:moved", ["work"]],
+      ["env:settled", ["home"]],
+    ]);
+    const resolve = (spaceId: string, last: Record<string, string>, current = "env:q") =>
+      resolveSpaceReturnThread({
+        last,
+        spaceId,
+        currentThreadKey: current,
+        spaceIdsByThreadKey,
+        isLive: (key) => key !== "env:settled",
+      });
+    expect(resolve("home", { home: "env:a" })).toBe("env:a");
+    expect(resolve("eye", { eye: "env:lane" })).toBe("env:lane");
+    expect(resolve("eye", {})).toBeNull();
+    expect(resolve("home", { home: "env:moved" })).toBeNull();
+    expect(resolve("home", { home: "env:settled" })).toBeNull();
+    expect(resolve("home", { home: "env:gone" })).toBeNull();
+    expect(resolve("home", { home: "env:a" }, "env:a")).toBeNull();
   });
 });

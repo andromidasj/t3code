@@ -60,9 +60,11 @@ keeps your sign-in, settings and threads.
      the threads delegated from them, and a grid of threads you pinned there (right-click a
      thread: Pin to top grid). Switch with the strip above Settings (shown once there are two
      Spaces; amber dot: something waits on you there; blue: unread), a two-finger sideways
-     swipe, or Ctrl+1 to Ctrl+9. Switching never changes the open chat; opening a thread from
-     elsewhere shows its Space. The ••• next to the Space's name edits its name, icon, tint and
-     projects and has New Space (so do the strip's + and Settings, Labs, Customizations).
+     swipe, or Ctrl+1 to Ctrl+9. Switching opens the thread last open in that Space (kept on this
+     Mac) while it is still live and still in it, else keeps the open chat; opening a thread from
+     elsewhere shows its Space and becomes that Space's last thread. The ••• next to the Space's
+     name edits its name, icon, tint and projects and has New Space (so do the strip's + and
+     Settings, Labs, Customizations).
      ⌘1–9 jump to the grid's tiles first (holding ⌘ numbers them), then on down
      the list. While on, it replaces the project menu, saved views and the Bot Dock.
      Spaces are saved on this Mac only.

@@ -150,6 +150,8 @@ async function setup(
     sidebarFilterPresets: [{ id: "view", name: "Saved view", projectKeys: [projectKey(chief)] }],
   });
   stack.defer(() => updateForkSettings({ ...DEFAULT_FORK_SETTINGS, spacesEnabled: false }));
+  localStorage.removeItem("t3code:fork:space-last-threads");
+  stack.defer(() => localStorage.removeItem("t3code:fork:space-last-threads"));
   vi.mocked(useProjects).mockReturnValue([chief, penny, eagle, repo]);
   vi.mocked(useQuietThreadShells).mockReturnValue(threads);
   const handleNewThread = vi.fn();
@@ -297,6 +299,77 @@ describe("Spaces sidebar", () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(readForkSettings().activeSpaceId).toBe("eye");
     expect(reveal.pendingKey).toBeNull();
+  });
+
+  it("returns each Space to the thread last open there, and keeps the chat for a Space without one", async () => {
+    using stack = new DisposableStack();
+    await setup(stack);
+    stack.defer(() => vi.mocked(useThreadRouteTarget).mockRestore());
+    const openRoute = (entry: { readonly id: ThreadId }) =>
+      vi.mocked(useThreadRouteTarget).mockReturnValue({
+        kind: "server",
+        threadRef: scopeThreadRef(bots, entry.id),
+      });
+    openRoute(chiefBrief);
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    stack.defer(() => platform.mockRestore());
+    const reveal = newReveal();
+    await using screen = await renderSidebar(reveal);
+    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+    await expect.element(page.getByText("Chief brief")).toBeInTheDocument();
+    const lastThreads = () =>
+      JSON.parse(localStorage.getItem("t3code:fork:space-last-threads") ?? "{}") as Record<
+        string,
+        string
+      >;
+    await vi.waitFor(() => expect(lastThreads()).toEqual({ home: threadKey(chiefBrief) }));
+
+    // Eagle Eye has no thread to return to yet: the chat stays and the sidebar stays on Eagle Eye.
+    await userEvent.click(strip("eye"));
+    await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
+    expect(navigate).not.toHaveBeenCalled();
+    await expect.element(page.getByText("Eagle main")).toBeInTheDocument();
+
+    // Opening a thread there makes it Eagle Eye's.
+    openRoute(eagleMain);
+    await screen.rerender(
+      <div style={{ width: 268, height: 820, display: "flex" }}>
+        <SidebarProvider style={{ height: 820, minHeight: 820 }}>
+          <Sidebar routeReveal={reveal} />
+        </SidebarProvider>
+      </div>,
+    );
+    await vi.waitFor(() =>
+      expect(lastThreads()).toEqual({ home: threadKey(chiefBrief), eye: threadKey(eagleMain) }),
+    );
+
+    // The router is mocked, so the route the switch opens is set up front.
+    openRoute(chiefBrief);
+    await userEvent.click(strip("home"));
+    await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
+    expect(navigate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: bots, threadId: chiefBrief.id },
+      }),
+    );
+    expect(readForkSettings().activeSpaceId).toBe("home");
+
+    // Work was never visited: no jump, and no snapping back to Home's or Eagle Eye's chat.
+    navigate.mockClear();
+    await userEvent.keyboard("{Control>}3{/Control}");
+    await vi.waitFor(() => expect(shownSpace()).toContain("Work"));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(readForkSettings().activeSpaceId).toBe("work");
+
+    // A remembered thread that has left the Space is not reopened.
+    localStorage.setItem(
+      "t3code:fork:space-last-threads",
+      JSON.stringify({ ...lastThreads(), home: threadKey(repoAsk) }),
+    );
+    await userEvent.click(strip("home"));
+    await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("aligns the bottom Space pill evenly with the second and third icons at non-16px root font sizes", async () => {

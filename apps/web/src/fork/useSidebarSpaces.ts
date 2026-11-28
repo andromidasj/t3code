@@ -1,4 +1,8 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  parseScopedThreadKey,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 import type {
@@ -8,6 +12,7 @@ import type {
   ScopedProjectRef,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
   useEffect,
@@ -29,14 +34,19 @@ import { useQuietThreadShells } from "~/state/entities";
 import { useThreadSelectionStore } from "~/threadSelectionStore";
 import { useUiStateStore } from "~/uiStateStore";
 
+import { isLiveThread } from "./botDock.logic";
 import {
   addForkSpace,
   readForkSettings,
   updateForkSettings,
   useForkSettings,
 } from "./forkSettings";
+import { readSpaceLastThreads, writeSpaceLastThreads } from "./spaceLastThreads";
 import {
+  pruneSpaceLastThreads,
+  rememberSpaceThread,
   resolveSpaceNewThreadProjectRef,
+  resolveSpaceReturnThread,
   setActiveSpace,
   setGridThread,
   type SidebarSpacesState,
@@ -135,6 +145,7 @@ export function useSidebarSpaces(input: {
   readonly routeReveal: SidebarRouteReveal;
 }): ForkSidebarSpaces {
   const gt = useGT();
+  const navigate = useNavigate();
   const settings = useForkSettings();
   const threads = useQuietThreadShells();
   // `YYYY-MM-DDTHH:mm` in UTC; badges only need snooze wakes to the minute.
@@ -192,6 +203,27 @@ export function useSidebarSpaces(input: {
     }
   }, [enabled, routeInGrid, routeOwnerKnown, routeReveal, routeSpaceId, routeThreadKey]);
 
+  const shownSpaceIdForRoute = view?.shownSpace.id ?? null;
+  const routeInShownSpace =
+    routeThreadKey !== null &&
+    shownSpaceIdForRoute !== null &&
+    (view?.spaceIdsByThreadKey.get(routeThreadKey) ?? []).includes(shownSpaceIdForRoute);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the open thread as the shown Space's last one, which a later switch back to that Space reopens
+  useEffect(() => {
+    if (!enabled || !routeInShownSpace || routeThreadKey === null || shownSpaceIdForRoute === null)
+      return;
+    const last = readSpaceLastThreads();
+    writeSpaceLastThreads(rememberSpaceThread(last, shownSpaceIdForRoute, routeThreadKey), last);
+  }, [enabled, routeInShownSpace, routeThreadKey, shownSpaceIdForRoute]);
+
+  const spaceIdsKey = view?.resolved.spaces.map((space) => space.id).join("\n") ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- forgets the last thread of a deleted Space
+  useEffect(() => {
+    if (spaceIdsKey === null) return;
+    const last = readSpaceLastThreads();
+    writeSpaceLastThreads(pruneSpaceLastThreads(last, spaceIdsKey.split("\n")), last);
+  }, [spaceIdsKey]);
+
   const save = (next: SidebarSpacesState) =>
     updateForkSettings({
       spaces: next.spaces,
@@ -217,12 +249,37 @@ export function useSidebarSpaces(input: {
     const from = spaces.indexOf(shownSpace);
     const to = spaces.findIndex((space) => space.id === id);
     if (to < 0) return;
-    // A Space switch never moves the open chat, and the sidebar must not snap back to it.
+    const returnKey = resolveSpaceReturnThread({
+      last: readSpaceLastThreads(),
+      spaceId: id,
+      currentThreadKey: routeThreadKey,
+      spaceIdsByThreadKey: view.spaceIdsByThreadKey,
+      isLive: (key) => {
+        const thread = threads.find(
+          (entry) => scopedThreadKey(scopeThreadRef(entry.environmentId, entry.id)) === key,
+        );
+        return (
+          thread !== undefined &&
+          thread.deletedAt === null &&
+          isLiveThread(thread, new Date().toISOString())
+        );
+      },
+    });
+    const returnRef = returnKey === null ? null : parseScopedThreadKey(returnKey);
+    // The open chat stays unless the Space has a thread to return to, and the sidebar must not
+    // snap back to the Space of the chat it leaves.
     completeSidebarRouteReveal(routeReveal);
-    if (routeThreadKey !== null) followedRouteKeys.set(routeReveal, routeThreadKey);
+    const followedKey = returnRef === null ? routeThreadKey : returnKey;
+    if (followedKey !== null) followedRouteKeys.set(routeReveal, followedKey);
     clearSelection();
     pendingSlideRef.current = { targetId: id, direction: to > from ? 1 : -1 };
     save(setActiveSpace(state, id));
+    if (returnRef !== null) {
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: returnRef.environmentId, threadId: returnRef.threadId },
+      });
+    }
   };
   const addSpace = () => {
     if (view === null) return;

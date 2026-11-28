@@ -163,6 +163,9 @@ export async function reopenClosedView(
     case "linked-thread":
       panels.openLinkedThread(ref, surface);
       break;
+    case "board":
+      panels.openBoard(ref, { itemKey: surface.itemKey ?? null, scope: surface.scope ?? null });
+      break;
     default:
       panels.open(ref, surface.kind);
   }

@@ -1,12 +1,20 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
-import { isListedThreadLineage } from "@t3tools/contracts";
+import { isListedThreadLineage, type ScopedThreadRef } from "@t3tools/contracts";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 
 import type { BoardData, BoardDesk, BoardItem, BoardTodayEvent } from "./boardData";
+import {
+  indexLineageThreads,
+  lineageAncestorKeys,
+  lineageProjectKey,
+  resolveLineageScopedThreadKeys,
+  type LineageThread,
+} from "./sidebarLineage";
 
 export type BoardThreadInput = Pick<
   EnvironmentThreadShell,
@@ -455,6 +463,66 @@ export function deskProjectKeys(
     matchDeskProjects(desk, projects).map((project) =>
       boardProjectKey(project.environmentId, project.id),
     ),
+  );
+}
+
+export type BoardLineageThread = BoardThreadInput & LineageThread;
+
+/**
+ * The desk a thread talks to: its own project's desk, else that of the nearest thread it was
+ * delegated or spawned from, so a coding lane shows its bot's items. Null for any other thread.
+ */
+export function findThreadDesk<T extends BoardLineageThread>(
+  data: BoardData | null,
+  projects: ReadonlyArray<BoardProjectInput>,
+  threads: ReadonlyArray<T>,
+  ref: ScopedThreadRef,
+): BoardDesk | null {
+  if (data === null || data.desks.length === 0) return null;
+  const index = indexLineageThreads(threads);
+  const thread = index.get(scopedThreadKey(ref));
+  if (thread === undefined) return null;
+  const desks = data.desks.map((desk) => ({ desk, keys: deskProjectKeys(desk, projects) }));
+  for (const candidate of [
+    thread,
+    ...lineageAncestorKeys(thread, index).map((key) => index.get(key)),
+  ]) {
+    if (candidate === undefined) continue;
+    const key = boardProjectKey(candidate.environmentId, candidate.projectId);
+    const match = desks.find((entry) => entry.keys.has(key));
+    if (match !== undefined) return match.desk;
+  }
+  return null;
+}
+
+/**
+ * The desk a Board tab shows, or null for every desk. An unset scope follows the thread's own
+ * desk; a chosen desk the board no longer has shows every desk once the board has loaded.
+ */
+export function resolveBoardTabDesk(
+  scope: string | null | undefined,
+  threadDeskSlug: string | null,
+  deskSlugs: ReadonlyArray<string> | null,
+): string | null {
+  if (scope === "all") return null;
+  if (scope === null || scope === undefined) return threadDeskSlug;
+  return deskSlugs === null || deskSlugs.includes(scope) ? scope : null;
+}
+
+/** Threads in a desk's projects or delegated from one, for a Board tab's live rows. */
+export function deskLineageThreads<T extends BoardLineageThread>(
+  desk: BoardDesk,
+  projects: ReadonlyArray<BoardProjectInput>,
+  threads: ReadonlyArray<T>,
+): ReadonlyArray<T> {
+  const projectKeys = new Set(
+    matchDeskProjects(desk, projects).map((project) =>
+      lineageProjectKey({ environmentId: project.environmentId, projectId: project.id }),
+    ),
+  );
+  const keys = resolveLineageScopedThreadKeys(threads, projectKeys) ?? new Set<string>();
+  return threads.filter((thread) =>
+    keys.has(scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id })),
   );
 }
 

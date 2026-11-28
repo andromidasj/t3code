@@ -50,6 +50,7 @@ import {
   FileDiff,
   Files,
   Globe2,
+  LayoutGrid,
   MessagesSquare,
   Plus,
   TerminalSquare,
@@ -160,6 +161,8 @@ export interface RightPanelTabsProps {
   onAddDevice: () => void;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  /** Fork: the bot Board tab; absent where it is not offered. */
+  onAddBoard?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -341,6 +344,8 @@ function RightPanelEmptyState(props: {
   onAddDevice: () => void;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  /** Fork: the bot Board tab; absent where it is not offered. */
+  onAddBoard?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -413,6 +418,18 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
+    ...(props.onAddBoard
+      ? [
+          {
+            label: msg("Board", { $context: "right panel tab with the bot board" }),
+            icon: LayoutGrid,
+            shortcut: "O",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddBoard,
+          },
+        ]
+      : []),
     ...(props.onAddSideChat
       ? [
           {
@@ -621,6 +638,8 @@ function surfaceTitle(
     case "thread":
       // Until the thread's own title loads.
       return resolve(msg("Thread"));
+    case "board":
+      return resolve(msg("Board", { $context: "right panel tab with the bot board" }));
     case "linked-thread":
       return linkedThreadTitle(
         surface,
@@ -720,6 +739,8 @@ function SurfaceIcon({
       return <SideChatTabIcon environmentId={environmentId} threadId={surface.threadId} />;
     case "linked-thread":
       return <MessagesSquare className="size-3 shrink-0" />;
+    case "board":
+      return <LayoutGrid className="size-3 shrink-0" />;
     case "device":
       return surface.target?.platform === "ios" ? (
         <AppleIcon className="size-3 shrink-0" />
@@ -1213,6 +1234,18 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
     },
+    ...(props.onAddBoard
+      ? [
+          {
+            label: msg("Board", { $context: "right panel tab with the bot board" }),
+            icon: LayoutGrid,
+            shortcut: "O",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddBoard,
+          },
+        ]
+      : []),
     ...(props.onAddSideChat
       ? [
           {
@@ -1688,6 +1721,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
             onAddSideChat={props.onAddSideChat}
+            onAddBoard={props.onAddBoard}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}

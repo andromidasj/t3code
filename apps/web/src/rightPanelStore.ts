@@ -32,6 +32,7 @@ const RIGHT_PANEL_KINDS = [
   "issue",
   "thread",
   "linked-thread",
+  "board",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -109,7 +110,18 @@ export type RightPanelSurface =
    */
   | ThreadSurface
   /** A linked environment's thread, read through `viaEnvironmentId`; it has no thread here. */
-  | LinkedThreadSurface;
+  | LinkedThreadSurface
+  /** Fork: the bot Board beside a thread (apps/web/src/fork/BoardRightPanelTab). */
+  | BoardSurface;
+
+export interface BoardSurfacePatch {
+  /** The drilled-in item's key (`<desk slug>/<item id>`); null shows the list. */
+  itemKey?: string | null;
+  /** `"all"` or a desk slug; null follows the open thread's bot when it has one. */
+  scope?: string | null;
+}
+
+export type BoardSurface = { id: "board"; kind: "board" } & BoardSurfacePatch;
 
 export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
 
@@ -276,6 +288,12 @@ interface RightPanelStoreState {
     inlineOpenByDefault: boolean,
   ) => void;
   removeThread: (ref: ScopedThreadRef) => void;
+  /** Opens or focuses the Board tab, applying the fields `patch` sets. */
+  openBoard: (ref: ScopedThreadRef, patch?: BoardSurfacePatch) => void;
+  /** Closes the panel while it shows the Board, else opens the Board tab, like `toggle`. */
+  toggleBoard: (ref: ScopedThreadRef) => void;
+  /** Changes an open Board tab's item or scope in place. */
+  updateBoardSurface: (ref: ScopedThreadRef, patch: BoardSurfacePatch) => void;
 }
 
 const EMPTY_THREAD_STATE: ThreadRightPanelState = {
@@ -301,7 +319,34 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "device":
       return { id: "device", kind };
+    case "board":
+      return { id: "board", kind };
   }
+};
+
+const patchBoardSurface = (
+  current: ThreadRightPanelState,
+  patch: BoardSurfacePatch,
+): ThreadRightPanelState => {
+  const { itemKey, scope } = patch;
+  const changes = (surface: BoardSurface) =>
+    (itemKey !== undefined && itemKey !== (surface.itemKey ?? null)) ||
+    (scope !== undefined && scope !== (surface.scope ?? null));
+  if (!current.surfaces.some((surface) => surface.kind === "board" && changes(surface))) {
+    return current;
+  }
+  return {
+    ...current,
+    surfaces: current.surfaces.map((surface) =>
+      surface.kind === "board"
+        ? {
+            ...surface,
+            ...(itemKey === undefined ? {} : { itemKey }),
+            ...(scope === undefined ? {} : { scope }),
+          }
+        : surface,
+    ),
+  };
 };
 
 const browserSurface = (tabId: string | null): RightPanelSurface =>
@@ -591,6 +636,22 @@ function normalizeRevealLine(line: number | undefined): number | null {
   return Math.max(1, Math.trunc(line));
 }
 
+const optionalString = (value: unknown) =>
+  typeof value === "string" || value === null ? { value } : null;
+
+/** A saved Board tab with only the fields it knows, each a string or null. */
+function decodeBoardSurface(surface: object): BoardSurface {
+  const { itemKey, scope } = surface as Record<string, unknown>;
+  const item = optionalString(itemKey);
+  const chosen = optionalString(scope);
+  return {
+    id: "board",
+    kind: "board",
+    ...(item === null ? {} : { itemKey: item.value }),
+    ...(chosen === null ? {} : { scope: chosen.value }),
+  };
+}
+
 export function migratePersistedRightPanelState(persistedState: unknown): {
   byThreadKey: Record<string, ThreadRightPanelState>;
   threadPanelVisibilityByThreadKey: Record<string, ThreadPanelVisibility>;
@@ -622,6 +683,7 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                       const decoded = decodeLinkedThreadSurface(surface);
                       return decoded === null ? [] : [decoded];
                     }
+                    if (surface.kind === "board") return [decodeBoardSurface(surface)];
                     if (
                       (surface.kind === "file" || surface.kind === "files") &&
                       "folderTrail" in surface &&
@@ -1379,6 +1441,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             closeRevisionByThreadKey,
           };
         }),
+      openBoard: (ref, patch = {}) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) =>
+            patchBoardSurface(upsertSurface(current, singletonSurface("board")), patch),
+          ),
+        ),
+      toggleBoard: (ref) => get().toggle(ref, "board"),
+      updateBoardSurface: (ref, patch) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => patchBoardSurface(current, patch)),
+        ),
     }),
     {
       name: RIGHT_PANEL_STORAGE_KEY,

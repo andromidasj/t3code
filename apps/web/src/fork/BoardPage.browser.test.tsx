@@ -307,3 +307,90 @@ it("groups ready items under Needs me and keeps every count in step", async () =
   await needsMe.click();
   await expect.element(page.getByRole("button", { name: /^View:\s*Needs me/ })).toBeVisible();
 });
+
+it("opens the Board tab beside a thread from the sidebar, ⌥⇧⌘B and the panel's + menu", async () => {
+  const environmentFetch = globalThis.fetch;
+  const board = {
+    built: "2026-11-28T08:00:00-06:00",
+    desks: [
+      {
+        // Its slug is the fake project's folder, so the open thread is this desk's.
+        name: "Render scenarios",
+        slug: "render",
+        items: [{ id: "shipBoardTab", type: "decide", ask: "Ship the Board tab?", when: "now" }],
+        rows: [],
+        today: [],
+        errors: [],
+      },
+      {
+        name: "Chief",
+        slug: "chief",
+        items: [{ id: "renewDomain", type: "do", ask: "Renew the domain?", when: "now" }],
+        rows: [],
+        today: [],
+        errors: [],
+      },
+    ],
+  };
+  globalThis.fetch = async (input, init) =>
+    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
+      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
+      : environmentFetch(input, init);
+  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
+  updateForkSettings({
+    boardUrl: "https://board.test/data.json",
+    sidebarPages: DEFAULT_FORK_SETTINGS.sidebarPages,
+  });
+  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  useRightPanelStore.setState({
+    byThreadKey: {},
+    threadPanelVisibilityByThreadKey: {},
+    userActionRevisionByThreadKey: {},
+    closeRevisionByThreadKey: {},
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await page.viewport(1400, 900);
+  const threadPath = `/${ENVIRONMENT_ID}/${THREAD.id}`;
+  const router = getRouter(createMemoryHistory({ initialEntries: [threadPath] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const threadRef = { environmentId: ENVIRONMENT_ID, threadId: THREAD.id };
+  const panel = () => useRightPanelStore.getState().byThreadKey[`${ENVIRONMENT_ID}:${THREAD.id}`];
+  // The tab strip's Board tab shares the name; the sidebar's carries the count.
+  const boardButton = page.getByRole("button", { name: "Board, 2 need you" });
+
+  await expect.element(boardButton).toBeVisible();
+  await boardButton.click();
+  await vi.waitFor(() => expect(panel()?.activeSurfaceId).toBe("board"));
+  expect(router.state.location.pathname).toBe(threadPath);
+  // The thread's own desk first; the other desk waits behind All.
+  await expect.element(page.getByRole("button", { name: /Ship the Board tab\?/ })).toBeVisible();
+  expect(page.getByRole("button", { name: /Renew the domain\?/ }).elements()).toHaveLength(0);
+  await expect.element(boardButton).toHaveAttribute("data-active", "true");
+
+  await userEvent.keyboard("{Meta>}{Alt>}{Shift>}b{/Shift}{/Alt}{/Meta}");
+  await vi.waitFor(() => expect(panel()?.isOpen).toBe(false));
+  await expect.element(boardButton).not.toHaveAttribute("data-active", "true");
+  await userEvent.keyboard("{Meta>}{Alt>}{Shift>}b{/Shift}{/Alt}{/Meta}");
+  await vi.waitFor(() => expect(panel()?.isOpen).toBe(true));
+  expect(router.state.location.pathname).toBe(threadPath);
+
+  // From the + menu, next to the panel's other surfaces.
+  await act(() => useRightPanelStore.getState().closeSurface(threadRef, "board"));
+  await act(() => useRightPanelStore.getState().open(threadRef, "files"));
+  await page.getByRole("button", { name: "Add panel surface" }).click();
+  await page.getByRole("menuitem", { name: /^Board/ }).click();
+  await vi.waitFor(() =>
+    expect(panel()?.surfaces.map((surface) => surface.id)).toEqual(["files", "board"]),
+  );
+  expect(panel()?.activeSurfaceId).toBe("board");
+
+  // Away from a thread, the button and the shortcut open the Board page.
+  await act(() => router.navigate({ to: "/settings/labs" }));
+  await userEvent.keyboard("{Meta>}{Alt>}{Shift>}b{/Shift}{/Alt}{/Meta}");
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/board"));
+});

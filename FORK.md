@@ -79,6 +79,13 @@ keeps your sign-in, settings and threads.
      waiting on you plus ready bot-desk items, the same number as the sidebar's Board button and
      the bot chips; items not ready yet and later ones fold below it. Group (kept on this Mac)
      sorts ready items by priority, type, bot or not at all.
+     On a thread, the sidebar's Board button and ⌥⇧⌘B open or close a Board tab beside the chat
+     instead (also in the right panel's + menu); elsewhere they open the Board page. The tab shows
+     the thread's bot's items (a lane delegated from a bot counts as that bot's) with a
+     `<bot> | All` switch, or every bot with a Bot picker; its View menu picks Needs me, All,
+     Today or Jobs, and ⤢ opens the full Board. Click an item for its details in the tab
+     (← Board goes back, pull request links open as tabs beside it); another bot's item has
+     Open in <bot>, which opens that bot's thread with the item's details beside it.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a
      trailing `[t3-delivery: <mode>]` line on its prompt, which the agent reads and the app hides.
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;
@@ -137,3 +144,4 @@ reinstalls the current release.
 | Running threads pill in the footer, by machine        | none (fork-only)           | upstream shows running threads         |
 | Native in-app image preview from Board items          | none (fork-only)           | the Board patch is dropped             |
 | Only fold explicitly routine bot turns & keep images  | none (fork-only)           | the folding patch is dropped           |
+| Board tab beside a thread (sidebar, ⌥⇧⌘B, + menu)     | none (fork-only)           | the Board patch is dropped             |

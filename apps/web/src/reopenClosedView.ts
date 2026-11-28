@@ -165,6 +165,9 @@ export async function reopenClosedView(
       break;
     case "workflow-run":
       return false;
+    case "board":
+      panels.openBoard(ref, { itemKey: surface.itemKey ?? null, scope: surface.scope ?? null });
+      break;
     default:
       panels.open(ref, surface.kind);
   }

@@ -1,7 +1,12 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate, type AnyRouter } from "@tanstack/react-router";
 
 import { isAppModalPage } from "~/components/sidebar/mainAppLocation";
 import { withoutAssistantCitationHash } from "~/lib/assistantCitationNavigation";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { resolveThreadRouteRef } from "~/threadRoutes";
+
+import { useForkSettings } from "./forkSettings";
 
 export const BOARD_PATH = "/board";
 
@@ -22,4 +27,34 @@ export function startBoardReturnTracking(router: AnyRouter): () => void {
 export function useLeaveBoard() {
   const navigate = useNavigate();
   return () => navigate({ href: boardReturnHref ?? "/" });
+}
+
+/** The server thread the router shows now, or null on any other page. */
+function routeThreadRefOf(router: AnyRouter): ScopedThreadRef | null {
+  return resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
+}
+
+/**
+ * The Board button and shortcut: on a thread, the Board tab beside it opens or closes; on the
+ * Board, back to where it came from; anywhere else, the Board page.
+ */
+export function useToggleBoard(router: AnyRouter) {
+  const navigate = useNavigate();
+  const leaveBoard = useLeaveBoard();
+  return () => {
+    if (router.state.location.pathname === BOARD_PATH) {
+      void leaveBoard();
+      return;
+    }
+    const threadRef = routeThreadRefOf(router);
+    if (threadRef !== null) useRightPanelStore.getState().toggleBoard(threadRef);
+    else void navigate({ to: BOARD_PATH });
+  };
+}
+
+/** Opens the Board tab from the right panel's + menu; undefined while this Mac has no Board. */
+export function useAddBoardSurface(threadRef: ScopedThreadRef | null): (() => void) | undefined {
+  const { boardEnabled } = useForkSettings();
+  if (!boardEnabled || threadRef === null) return undefined;
+  return () => useRightPanelStore.getState().openBoard(threadRef);
 }

@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 
 import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
@@ -10,11 +10,14 @@ import {
   useSidebar,
 } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { cn } from "~/lib/utils";
+import { selectActiveRightPanel, useRightPanelStore } from "~/rightPanelStore";
 import { useVisibleThreadShells } from "~/state/entities";
 
 import { countNeedsMe, countReadyBoardItems } from "./board.logic";
 import { useBoardData } from "./boardData";
+import { useToggleBoard } from "./boardNavigation";
 import { boardShortcutLabel } from "./boardShortcut";
 import { useForkSettings, type SidebarPageId } from "./forkSettings";
 import {
@@ -46,14 +49,12 @@ export function SidebarPagesNav() {
 function useOpenSidebarPage() {
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebar();
-  return (id: SidebarPageId) => {
+  return (id: Exclude<SidebarPageId, "board">) => {
     if (isMobile) setOpenMobile(false);
     if (id === "pull-requests") {
       void navigate({ to: "/pull-requests", search: readPullRequestListPreferences() });
     } else if (id === "issues") {
       void navigate({ to: "/issues", search: readIssueListPreferences() });
-    } else {
-      void navigate({ to: SIDEBAR_PAGE_PATHS.board });
     }
   };
 }
@@ -75,13 +76,22 @@ function SidebarPageRow(props: { id: Exclude<SidebarPageId, "board"> }) {
   );
 }
 
-/** The Board's row, with how many things wait on the user. */
+/**
+ * The Board's row, with how many things wait on the user. On a thread it opens the Board tab
+ * beside it, and shows as active while that tab does.
+ */
 function SidebarBoardRow() {
   const gt = useGT();
-  const openPage = useOpenSidebarPage();
-  const active = useLocation({
+  const { isMobile, setOpenMobile } = useSidebar();
+  const toggleBoard = useToggleBoard(useRouter());
+  const threadRef = useThreadRouteRef();
+  const boardTabShown = useRightPanelStore(
+    (state) => selectActiveRightPanel(state.byThreadKey, threadRef) === "board",
+  );
+  const onBoardPage = useLocation({
     select: (location) => location.pathname === SIDEBAR_PAGE_PATHS.board,
   });
+  const active = onBoardPage || boardTabShown;
   const { boardUrl } = useForkSettings();
   const board = useBoardData(boardUrl);
   const liveCount = countNeedsMe(useVisibleThreadShells());
@@ -97,7 +107,10 @@ function SidebarBoardRow() {
             <SidebarMenuButton
               isActive={active}
               aria-label={label}
-              onClick={() => openPage("board")}
+              onClick={() => {
+                if (isMobile) setOpenMobile(false);
+                toggleBoard();
+              }}
             >
               <Icon />
               <span className="min-w-0 flex-1 truncate">{name}</span>

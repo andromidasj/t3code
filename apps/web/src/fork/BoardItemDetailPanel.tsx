@@ -1,6 +1,7 @@
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { ArrowUpRightIcon, CheckIcon, CopyIcon, TriangleAlertIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { RelativeTime } from "~/components/RelativeTime";
@@ -31,6 +32,10 @@ export function BoardItemDetailPanel(props: {
   /** The Board panel's entry that pull request links open in. */
   panelRef: ScopedThreadRef | null;
   onSelectItem: (key: string) => void;
+  /** Before the desk badge, such as the Board tab's way back to its list. */
+  leading?: ReactNode;
+  /** After Open in, such as the Board tab's way to the full Board. */
+  actions?: ReactNode;
 }) {
   const gt = useGT();
   const { row } = props;
@@ -40,6 +45,7 @@ export function BoardItemDetailPanel(props: {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-4 py-1.5">
+        {props.leading}
         {row ? <DeskBadge desk={row.desk} color={props.deskColor} /> : null}
         <span className="min-w-0 truncate font-mono text-muted-foreground text-xs">{itemId}</span>
         <IconAction
@@ -55,6 +61,7 @@ export function BoardItemDetailPanel(props: {
             {gt("Open in {desk}", { desk: row.desk.name })}
           </Button>
         ) : null}
+        {props.actions}
       </div>
       <div className="min-h-0 flex-1">
         {row === null ? (

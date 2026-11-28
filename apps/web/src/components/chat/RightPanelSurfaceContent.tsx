@@ -39,6 +39,9 @@ const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
+const BoardRightPanelTab = lazy(() =>
+  import("~/fork/BoardRightPanelTab").then((module) => ({ default: module.BoardRightPanelTab })),
+);
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -235,6 +238,12 @@ export function RightPanelSurfaceContent(props: {
       );
     case "pull-requests":
       return <ThreadPullRequestsPanel threadRef={threadRef} />;
+    case "board":
+      return (
+        <Suspense fallback={null}>
+          <BoardRightPanelTab threadRef={threadRef} surface={surface} />
+        </Suspense>
+      );
     case "thread":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
       return (

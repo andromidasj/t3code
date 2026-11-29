@@ -302,9 +302,12 @@ describe("threads shown above the list", () => {
           listed: [lane],
           expanded: true,
           runningCount: 1,
+          groups: [],
         },
         botRowKeys: new Set([sidebarThreadKey(lane)]),
         hiddenThreads: [otherBot] as Thread[],
+        nestedByParentKey: new Map(),
+        unlistedChildKeys: new Set<string>(),
       },
     };
     const shown = new Set([main, lane, settled].map(sidebarThreadKey));
@@ -335,9 +338,11 @@ describe("threads shown above the list", () => {
       settledThreads: [],
       forkHierarchy: {
         enabled: true,
-        drawer: { threads: [lane], listed: [], expanded: false, runningCount: 0 },
+        drawer: { threads: [lane], listed: [], expanded: false, runningCount: 0, groups: [] },
         botRowKeys: new Set<string>(),
         hiddenThreads: [lane] as Thread[],
+        nestedByParentKey: new Map(),
+        unlistedChildKeys: new Set<string>(),
       },
     };
     const result = withoutThreadsShownAbove(partition, new Set([sidebarThreadKey(lane)]));

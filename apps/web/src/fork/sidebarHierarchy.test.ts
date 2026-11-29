@@ -1,4 +1,4 @@
-import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { SidebarListItem } from "~/components/Sidebar.logic";
@@ -42,6 +42,7 @@ function thread(
   return {
     environmentId: EnvironmentId.make("env"),
     id: ThreadId.make(id),
+    projectId: ProjectId.make("desk"),
     title: id,
     delegatedFrom: lane
       ? { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("parent"), title: "p" }
@@ -135,9 +136,12 @@ describe("classification", () => {
     expect(isHumanThread(thread("lane", { lane: true }))).toBe(false);
   });
 
-  it("keeps lanes that need the user, and every other thread, in the sidebar", () => {
-    expect(isHumanThread(thread("failed", { lane: true, run: "failed" }))).toBe(true);
-    expect(isHumanThread(thread("waiting", { lane: true, hasPendingUserInput: true }))).toBe(true);
+  it("keeps a waiting or failed lane with its parent, and every other thread in the sidebar", () => {
+    // A lane that waits or failed still follows its parent: nested under it, or in the drawer.
+    expect(isBackgroundBotThread(thread("failed", { lane: true, run: "failed" }))).toBe(true);
+    expect(
+      isBackgroundBotThread(thread("waiting", { lane: true, hasPendingUserInput: true })),
+    ).toBe(true);
     expect(isHumanThread(thread("pointer", { lane: true, title: "👉 Review" }))).toBe(true);
     expect(isHumanThread(thread("mine", { lane: true, createdBy: "user" }))).toBe(true);
     expect(
@@ -189,7 +193,7 @@ describe("placement overrides", () => {
     expect(isBackgroundBotThread(mine)).toBe(false);
   });
 
-  it("never hides a thread that waits on the user or failed, whatever the override", () => {
+  it("lets an override place a thread that waits on the user, which Action needed then shows", () => {
     for (const waiting of [
       thread("approval", { hasPendingApprovals: true }),
       thread("input", { hasPendingUserInput: true }),
@@ -197,7 +201,8 @@ describe("placement overrides", () => {
       thread("failed", { run: "failed" }),
       thread("pointer", { title: "👉 Pick" }),
     ]) {
-      expect(isBackgroundBotThread(waiting, { [key(waiting)]: "background" })).toBe(false);
+      expect(isBackgroundBotThread(waiting, { [key(waiting)]: "background" })).toBe(true);
+      expect(isBackgroundBotThread(waiting, { [key(waiting)]: "main" })).toBe(false);
     }
   });
 
@@ -272,19 +277,19 @@ describe("applySidebarHierarchy", () => {
     expect(result.visibleThreads).toBe(base.visibleThreads);
   });
 
-  it("folds bots' quiet lanes into a closed drawer, keeping reports and failures", () => {
+  it("folds bots' lanes into a closed drawer, keeping reports in the list", () => {
     const result = applySidebarHierarchy(base, options);
     expect(ids(result.pinnedThreads)).toEqual(["pinned", "pinned-waiting"]);
-    expect(ids(result.activeThreads)).toEqual(["human", "report", "bot-failed"]);
+    expect(ids(result.activeThreads)).toEqual(["human", "report"]);
     expect(ids(result.workingThreads)).toEqual(["human-running"]);
     expect(ids(result.snoozedThreads)).toEqual(["snoozed"]);
     expect(ids(result.settledThreads)).toEqual(["settled"]);
     const drawer = result.forkHierarchy.drawer!;
-    expect(ids(drawer.threads)).toEqual(["bot-running", "bot"]);
+    expect(ids(drawer.threads)).toEqual(["bot-running", "bot", "bot-failed"]);
     expect(drawer.listed).toEqual([]);
     expect(drawer).toMatchObject({ expanded: false, runningCount: 1 });
-    expect(ids(result.forkHierarchy.hiddenThreads)).toEqual(["bot-running", "bot"]);
-    expect(sidebarDrawerCount(result.forkHierarchy)).toBe(2);
+    expect(ids(result.forkHierarchy.hiddenThreads)).toEqual(["bot-running", "bot", "bot-failed"]);
+    expect(sidebarDrawerCount(result.forkHierarchy)).toBe(3);
   });
 
   it("lists the drawer's rows after the user's threads when open", () => {
@@ -292,18 +297,20 @@ describe("applySidebarHierarchy", () => {
     expect(ids(result.activeThreads)).toEqual([
       "human",
       "report",
-      "bot-failed",
       "bot-running",
       "bot",
+      "bot-failed",
     ]);
-    expect([...result.forkHierarchy.botRowKeys]).toEqual([botRunning, bot].map(sidebarThreadKey));
+    expect([...result.forkHierarchy.botRowKeys]).toEqual(
+      [botRunning, bot, botFailed].map(sidebarThreadKey),
+    );
     expect(result.forkHierarchy.hiddenThreads).toEqual([]);
   });
 
   it("keeps the open bot thread listed while the drawer is closed", () => {
     const routeThreadKey = sidebarThreadKey(bot);
     const result = applySidebarHierarchy(base, { ...options, routeThreadKey });
-    expect(ids(result.activeThreads)).toEqual(["human", "report", "bot-failed", "bot"]);
+    expect(ids(result.activeThreads)).toEqual(["human", "report", "bot"]);
     expect([...result.forkHierarchy.botRowKeys]).toEqual([routeThreadKey]);
   });
 
@@ -320,11 +327,11 @@ describe("applySidebarHierarchy", () => {
     expect(ids(withoutBotRows(result.activeThreads, result.forkHierarchy))).toEqual([
       "human",
       "report",
-      "bot-failed",
     ]);
     expect(ids(sidebarBotRows(result.activeThreads, result.forkHierarchy))).toEqual([
       "bot-running",
       "bot",
+      "bot-failed",
     ]);
   });
 });

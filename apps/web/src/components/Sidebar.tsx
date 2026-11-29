@@ -3397,12 +3397,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
   const forkNesting = useForkSidebarNesting({
     hierarchy: forkHierarchy,
+    threads,
+    unlistedChildren: forkUnlistedChildren,
+    renderedRowKeys: orderedThreadKeys,
+    spaces: forkSpaces,
     routeThreadKey,
     routeRowThreadKey,
     revealActiveRow,
     projectByKey,
     environmentLabelById,
     showEnvironments: showProjectEnvironments,
+    isSearching: isSearchingThreads,
     onOpenThread: navigateToThread,
     onThreadContextMenu: handleThreadContextMenu,
   });
@@ -3712,6 +3717,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               projectScopeKeys={projectScopeKeys}
               onProjectScopeChange={setProjectScopeKeys}
             />
+            {forkNesting.strip}
           </SidebarGroup>
         }
       >

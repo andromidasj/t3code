@@ -37,7 +37,7 @@ function isPointedAtUser(thread: Pick<SidebarHierarchyThread, "title">): boolean
 }
 
 /** An approval, question, plan or subagent request is waiting on the user. */
-function isWaitingOnUser(thread: SidebarHierarchyThread): boolean {
+export function isWaitingOnUser(thread: SidebarHierarchyThread): boolean {
   return (
     thread.hasPendingApprovals ||
     thread.hasPendingUserInput ||

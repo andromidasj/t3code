@@ -46,14 +46,20 @@ keeps your sign-in, settings and threads.
      their parent (favicon, title, count, spinner while one runs), with Scheduled and Other
      background last; its header shows `running / total` while any are running. Tasks
      delegated from a listed thread, which upstream shows only inside it, nest and group the
-     same way. A thread a bot opened on its own, such as a digest, stays in the list. While
-     any thread is
+     same way. A thread a bot opened on its own, such as a digest, stays in the list.
+     "Action needed", above the list (under the Space's grid), lists background lanes waiting
+     on you that the sidebar does not show right now: under a closed parent, in the shelf, in a
+     closed tile drawer or in another Space. Approvals come first, then questions and plans,
+     newest first; each row names its parent, its Space when it is elsewhere, and how long ago
+     it changed. A click switches to that Space (to the parent's, without reopening the Space's
+     last thread), opens the parent row, tile drawer or shelf group, and opens the lane. It
+     takes no room while nothing waits. While any thread is
      running on any connected machine, a small pill with a spinner and the count appears in the
      footer beside Settings and Usage; click it for the running threads grouped by machine
      (bots' background lanes tagged `bg`), and click a row to open that thread. It hides when
      nothing runs. Right-click a thread in the list: "Move to
      Bot / Background" or "Move to main sidebar" overrides that rule for the one thread (kept on
-     this Mac). Shift-,
+     this Mac; one waiting on you in the shelf shows under Action needed). Shift-,
      ⌘- or Ctrl-click in the sidebar's project menu picks several projects; with projects
      picked, "Save view" keeps that set as a chip; rename or delete views here. A project scope
      (menu, view or dock) also lists threads delegated or spawned from its threads, across
@@ -159,3 +165,4 @@ reinstalls the current release.
 | Only fold explicitly routine bot turns & keep images  | none (fork-only)           | the folding patch is dropped           |
 | Board tab beside a thread (sidebar, ⌥⇧⌘B, + menu)     | none (fork-only)           | the Board patch is dropped             |
 | Active bot lanes nest under their parent row/tile     | none (fork-only)           | the sidebar filter patch is dropped    |
+| Action needed strip for hidden waiting bot lanes      | none (fork-only)           | the sidebar filter patch is dropped    |

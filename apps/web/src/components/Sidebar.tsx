@@ -285,7 +285,13 @@ import {
   withBotDrawerMarker,
   withoutBotRows,
 } from "~/fork/sidebarHierarchy";
-import { useForkLineageScope, useForkSidebarHierarchy } from "~/fork/useSidebarHierarchy";
+import { useForkSidebarNesting } from "~/fork/useForkSidebarNesting";
+import {
+  forkRouteRowThreadKey,
+  useForkLineageScope,
+  useForkSidebarHierarchy,
+  useForkUnlistedChildren,
+} from "~/fork/useSidebarHierarchy";
 import { SpaceFrame } from "~/fork/SpaceFrame";
 import { SpaceHeader } from "~/fork/SpaceHeader";
 import { SpaceSwitcherStrip } from "~/fork/SpaceSwitcherStrip";
@@ -477,6 +483,10 @@ function useSidebarThreads(input: {
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly forkLineageScope: ReadonlySet<string> | null;
   readonly forkDockedThreadKeys: ReadonlySet<string>;
+  /** Fork: live tasks delegated from a listed thread, which nest or group under their parent. */
+  readonly forkUnlistedChildren: readonly EnvironmentThreadShell[];
+  /** Fork: the Space's grid tiles, which children nest under. */
+  readonly forkTileParentKeys: ReadonlySet<string>;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
@@ -494,6 +504,8 @@ function useSidebarThreads(input: {
     scopedProjectKeys,
     forkLineageScope,
     forkDockedThreadKeys,
+    forkUnlistedChildren,
+    forkTileParentKeys,
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
@@ -562,6 +574,17 @@ function useSidebarThreads(input: {
     upstreamPartition,
     routeRowThreadKey,
     forkDockedThreadKeys,
+    {
+      lineageThreads: threads,
+      // The scope the partition used, so a child lists only where its parent can.
+      unlistedChildren: forkUnlistedChildren.filter((thread) =>
+        forkLineageScope === null
+          ? scopedProjectKeys === null ||
+            scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)
+          : forkLineageScope.has(threadShellKey(thread)),
+      ),
+      tileParentKeys: forkTileParentKeys,
+    },
   );
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
@@ -1222,10 +1245,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? asLaunchingThread(thread)
             : thread,
         );
+  // Fork: a delegated task the fork lists is its own row, not its parent's.
+  const forkUnlistedChildren = useForkUnlistedChildren(threads, delegatedUnderParent);
   const routeRowThreadKey =
     routeThreadRef === null
       ? null
-      : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
+      : (forkRouteRowThreadKey(routeThreadKey, forkUnlistedChildren) ??
+        scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads)));
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const forkLineageScope = useForkLineageScope(threads, chosenScopeProjectKeys);
   // The open draft's first send names its thread in place; a finalized draft reached by
@@ -1501,6 +1527,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectKeys,
     forkLineageScope: revealWidensScope ? null : forkLineageScope,
     forkDockedThreadKeys: forkShownAboveThreadKeys,
+    forkUnlistedChildren,
+    forkTileParentKeys: forkSpaces.gridThreadKeys,
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
@@ -3000,7 +3028,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 !isSettled &&
                 !isSnoozed &&
                 !isPinned &&
-                !forkSpaces.gridThreadKeys.has(threadKey),
+                !forkSpaces.gridThreadKeys.has(threadKey) &&
+                !forkHierarchy.unlistedChildKeys.has(threadKey),
             },
           ),
         );
@@ -3366,6 +3395,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? shortcutLabelForCommand(keybindings, "chat.newLocal")
       : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+  const forkNesting = useForkSidebarNesting({
+    hierarchy: forkHierarchy,
+    routeThreadKey,
+    routeRowThreadKey,
+    revealActiveRow,
+    projectByKey,
+    environmentLabelById,
+    showEnvironments: showProjectEnvironments,
+    onOpenThread: navigateToThread,
+    onThreadContextMenu: handleThreadContextMenu,
+  });
   return (
     <SidebarFolderDrop className={forkSpaces.enabled ? "isolate overflow-x-clip" : undefined}>
       <SpaceFrame spaces={forkSpaces} />
@@ -3651,6 +3691,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               jumpLabelByKey={showJumpHints ? jumpLabelByKey : null}
               onOpenThread={navigateToThread}
               onNewThread={startThreadInProjectFolder}
+              nesting={forkNesting.grid}
             />
             <BotDock
               dock={botDock}
@@ -3947,6 +3988,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onUnpin={attemptUnpin}
                           onAcknowledgeWoke={acknowledgeWoke}
                           onFileDropThreads={handleThreadFileDrop}
+                          forkChildPill={forkNesting.rowPill(threadKey)}
                         />
                       );
                     };
@@ -3976,7 +4018,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           !forkHierarchy.botRowKeys.has(item.key)
                         )
                           continue;
-                        items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
+                        // Fork: the drawer draws its rows under its header, by group.
+                        if (item.section === "active" && forkHierarchy.botRowKeys.has(item.key))
+                          continue;
+                        const thread = threadByKey.get(item.key)!;
+                        items.push(renderThreadRow(thread, item.section));
+                        items.push(forkNesting.rowChildren(thread));
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
@@ -3995,7 +4042,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             />,
                           );
                           for (const thread of folder.threads) {
-                            items.push(renderThreadRow(thread, "active", folderRow));
+                            items.push(
+                              renderThreadRow(thread, "active", folderRow),
+                              forkNesting.rowChildren(thread),
+                            );
                           }
                           if (showMore || folder.canShowLess) {
                             items.push(
@@ -4042,6 +4092,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 anchored={workingThreads.length === 0}
                                 onToggle={forkHierarchy.toggleBotDrawer}
                               />,
+                              ...forkNesting.drawerRows((thread) =>
+                                renderThreadRow(thread, "active"),
+                              ),
                             );
                           }
                           break;

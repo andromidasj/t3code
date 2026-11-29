@@ -1,0 +1,152 @@
+import { useGT } from "gt-react";
+import { ChevronRightIcon, MessageCircleQuestionIcon, ShieldQuestionIcon } from "lucide-react";
+
+import { ProjectFavicon, type ProjectFaviconProject } from "~/components/ProjectFavicon";
+import { RelativeTime } from "~/components/RelativeTime";
+import { cn } from "~/lib/utils";
+
+import type { ActionNeededRow, ActionNeededThread } from "./actionNeeded.logic";
+import { SpaceGlyph, tintedStyle } from "./spaceLook";
+import type { SidebarSpace } from "./spaces.logic";
+
+type Row = ActionNeededRow<ActionNeededThread>;
+
+// The sidebar row's Approval and Input status colors.
+const KIND_BADGE_CLASS = {
+  approval: "bg-warning-surface text-warning-foreground",
+  input: "bg-indigo-500/12 text-indigo-600 dark:text-indigo-300",
+} as const;
+
+/**
+ * Background threads waiting on the user that the sidebar does not show right now, above the
+ * list. Takes no room while there are none.
+ */
+export function ActionNeededStrip(props: {
+  readonly rows: readonly Row[];
+  readonly projectByKey: ReadonlyMap<string, ProjectFaviconProject>;
+  readonly spaceById: ReadonlyMap<string, SidebarSpace>;
+  readonly onOpen: (row: Row) => void;
+}) {
+  const gt = useGT();
+  const { rows } = props;
+  if (rows.length === 0) return null;
+  const approvals = rows.filter((row) => row.kind === "approval").length;
+  const inputs = rows.length - approvals;
+  const summary =
+    approvals > 0 && inputs > 0
+      ? gt("approvals first", { $context: "how the waiting threads are ordered" })
+      : approvals > 0
+        ? gt("{count, plural, one {# approval} other {# approvals}}", { count: approvals })
+        : gt("{count, plural, one {# question} other {# questions}}", { count: inputs });
+  return (
+    <section
+      data-testid="action-needed-strip"
+      aria-label={gt("Action needed")}
+      className="mx-2 mb-1.5 overflow-hidden rounded-lg border border-sidebar-border bg-sidebar-control-surface/50"
+    >
+      <div className="flex h-7 items-center gap-1.5 px-2.5 text-xs">
+        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+        <span className="font-medium text-sidebar-foreground">
+          {gt("Action needed", { $context: "sidebar strip of threads waiting on the user" })}
+        </span>
+        <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-warning-surface px-1 text-2xs font-semibold tabular-nums leading-none text-warning-foreground">
+          {rows.length}
+        </span>
+        <span className="ms-auto truncate text-2xs text-sidebar-muted-foreground">{summary}</span>
+      </div>
+      <ul className="flex max-h-64 flex-col gap-px overflow-y-auto px-1 pb-1">
+        {rows.map((row) => (
+          <ActionNeededRowView
+            key={row.key}
+            row={row}
+            project={
+              row.parent === null
+                ? (props.projectByKey.get(projectKeyOf(row.thread)) ?? null)
+                : (props.projectByKey.get(projectKeyOf(row.parent)) ?? null)
+            }
+            space={row.spaceId === null ? null : (props.spaceById.get(row.spaceId) ?? null)}
+            onOpen={props.onOpen}
+          />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const projectKeyOf = (thread: ActionNeededThread) => `${thread.environmentId}:${thread.projectId}`;
+
+function ActionNeededRowView(props: {
+  readonly row: Row;
+  readonly project: ProjectFaviconProject | null;
+  readonly space: SidebarSpace | null;
+  readonly onOpen: (row: Row) => void;
+}) {
+  const gt = useGT();
+  const { row, project, space } = props;
+  const title = row.thread.title.trim() === "" ? gt("Untitled thread") : row.thread.title;
+  const parentTitle =
+    row.parent === null
+      ? null
+      : row.parent.title.trim() === ""
+        ? gt("Untitled thread")
+        : row.parent.title;
+  const approval = row.kind === "approval";
+  const KindIcon = approval ? ShieldQuestionIcon : MessageCircleQuestionIcon;
+  const kindLabel = approval
+    ? gt("Approval", { $context: "thread status: needs approval" })
+    : gt("Input", { $context: "thread status: needs user input" });
+  return (
+    <li className="list-none">
+      <button
+        type="button"
+        data-testid="action-needed-row"
+        data-kind={row.kind}
+        data-thread-key={row.key}
+        aria-label={gt("{kind}: {title}", { kind: kindLabel, title })}
+        className="group/action flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-start outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        onClick={() => props.onOpen(row)}
+      >
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span
+              className={cn(
+                "inline-flex h-4.5 shrink-0 items-center gap-0.5 rounded-sm px-1 text-2xs font-medium",
+                KIND_BADGE_CLASS[row.kind],
+              )}
+            >
+              <KindIcon aria-hidden className="size-3" />
+              {kindLabel}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-sm text-sidebar-foreground">{title}</span>
+          </span>
+          <span className="flex min-w-0 items-center gap-1 text-2xs text-sidebar-muted-foreground">
+            {project !== null ? (
+              <ProjectFavicon project={project} className="size-3 shrink-0" />
+            ) : null}
+            {parentTitle !== null ? <span className="min-w-0 truncate">{parentTitle}</span> : null}
+            {space !== null ? (
+              <span
+                data-testid="action-needed-space"
+                style={tintedStyle(space.tint, { fill: 16, edge: 28, text: 66 })}
+                className="inline-flex h-3.5 max-w-24 shrink-0 items-center gap-0.5 rounded-sm px-1 leading-none"
+              >
+                <SpaceGlyph icon={space.icon} className="size-2.5 shrink-0" />
+                <span className="truncate">{space.name}</span>
+              </span>
+            ) : null}
+            <span aria-hidden className="shrink-0">
+              ·
+            </span>
+            <span className="shrink-0 tabular-nums">
+              <RelativeTime timestamp={row.thread.updatedAt} />
+            </span>
+          </span>
+        </span>
+        <ChevronRightIcon
+          aria-hidden
+          className="size-3.5 shrink-0 text-sidebar-muted-foreground transition-transform group-hover/action:translate-x-0.5 motion-reduce:transition-none"
+        />
+      </button>
+    </li>
+  );
+}

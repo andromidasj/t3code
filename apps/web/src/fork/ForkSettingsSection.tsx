@@ -113,7 +113,7 @@ export function ForkSettingsSection() {
         devicePreference
         title={gt("Bot / Background drawer")}
         description={gt(
-          "Nest bots' background threads (that you never wrote in) under the thread they came from while they run, wait or fail, fold the rest into a collapsible Bot / Background section grouped by that thread, and show how many threads are running beside Settings.",
+          "Nest bots' background threads (that you never wrote in) under the thread they came from while they run, wait or fail, fold the rest into a collapsible Bot / Background section grouped by that thread, list hidden ones waiting on you under Action needed, and show how many threads are running beside Settings.",
         )}
         control={
           <Switch

@@ -13,6 +13,7 @@ export type SidebarHierarchyThread = Pick<
   EnvironmentThreadShell,
   | "environmentId"
   | "id"
+  | "projectId"
   | "title"
   | "latestUserAuthoredMessageAt"
   | "hasPendingApprovals"
@@ -52,6 +53,11 @@ function isBotOpened(thread: SidebarHierarchyThread): boolean {
 
 const SCHEDULED_JOBS_TITLE = /·\s*scheduled jobs\b/i;
 
+/** A desk's scheduled-jobs thread (`<desk> · scheduled jobs`). */
+export function isScheduledJobsThread(thread: Pick<SidebarHierarchyThread, "title">): boolean {
+  return SCHEDULED_JOBS_TITLE.test(thread.title);
+}
+
 /**
  * Work a bot runs out of the user's sight: a delegated or subagent lane, a workflow step, an
  * agent's worktree, or a desk's scheduled-jobs thread (`Chief · scheduled jobs`).
@@ -63,24 +69,23 @@ function isBackgroundLane(thread: SidebarHierarchyThread): boolean {
     thread.lineage.relationshipToParent === "subagent" ||
     thread.workflowRun != null ||
     thread.worktreePath != null ||
-    SCHEDULED_JOBS_TITLE.test(thread.title)
+    isScheduledJobsThread(thread)
   );
 }
 
 /**
- * What the Bot / Background drawer holds: a bot's background lane the user never wrote in, with
- * nothing waiting on them and no failed run. A per-thread placement override (right-click: Move
- * to main sidebar / Move to Bot / Background) beats the lane rule, but a thread that waits on the
- * user or failed never hides in the drawer.
+ * A bot's background lane the user never wrote in, which follows its parent: nested under it
+ * while it runs, waits or failed, else in the Bot / Background drawer. A 👉 title stays in the
+ * list. A per-thread placement override (right-click: Move to main sidebar / Move to Bot /
+ * Background) beats the lane rule.
  */
 export function isBackgroundBotThread(
   thread: SidebarHierarchyThread,
   placementOverrides?: ThreadPlacementOverrides,
 ): boolean {
   const override = placementOverrides?.[sidebarThreadKey(thread)];
-  if (override === "main") return false;
-  if (override === "background") return !needsAttention(thread);
-  return isBotOpened(thread) && !needsAttention(thread) && isBackgroundLane(thread);
+  if (override !== undefined) return override === "background";
+  return isBotOpened(thread) && !isPointedAtUser(thread) && isBackgroundLane(thread);
 }
 
 /** Something waits on the user, the title points at them (👉) or the last run failed. */
@@ -164,13 +169,43 @@ export interface SidebarPartitionLists<T> {
   readonly settledThreads: readonly T[];
 }
 
+export type SidebarBotDrawerGroupKind = "parent" | "scheduled" | "other";
+
+/** A run of drawer rows under the thread they came from, or under Scheduled / Other background. */
+export interface SidebarBotDrawerGroup<T> {
+  readonly key: string;
+  readonly kind: SidebarBotDrawerGroupKind;
+  /** The thread the rows were delegated or spawned from; null for Scheduled and Other. */
+  readonly parent: T | null;
+  readonly threads: readonly T[];
+  readonly listed: readonly T[];
+  readonly collapsed: boolean;
+  readonly runningCount: number;
+}
+
 export interface SidebarBotDrawer<T> {
   /** Every thread in the drawer, running ones first. */
   readonly threads: readonly T[];
-  /** The rows the sidebar lists under the drawer's header. */
+  /** The rows the sidebar lists under the drawer's header, in group order. */
   readonly listed: readonly T[];
   readonly expanded: boolean;
   readonly runningCount: number;
+  /** The drawer's rows by parent; empty until the threads are grouped. */
+  readonly groups: readonly SidebarBotDrawerGroup<T>[];
+}
+
+/** What keeps a background child in sight under its parent. */
+export type ActiveChildStatus = "approval" | "input" | "failed" | "working";
+
+/** A parent's background children that are running, waiting on the user or failed. */
+export interface NestedChildThreads<T> {
+  readonly parentKey: string;
+  /** Under a row of the list, or a tile of the Space's grid. */
+  readonly placement: "row" | "tile";
+  /** Approvals first, then questions and plans, failures, and running ones. */
+  readonly threads: readonly T[];
+  /** The most urgent child's status, which the parent's pill shows. */
+  readonly status: ActiveChildStatus;
 }
 
 export interface SidebarHierarchyView<T> {
@@ -182,12 +217,27 @@ export interface SidebarHierarchyView<T> {
   readonly botRowKeys: ReadonlySet<string>;
   /** Threads the closed drawer leaves out, which search still finds. */
   readonly hiddenThreads: readonly T[];
+  /** Active background children by the parent they nest under. */
+  readonly nestedByParentKey: ReadonlyMap<string, NestedChildThreads<T>>;
+  /**
+   * Tasks delegated from a listed thread, which upstream lists nowhere and the fork nests under
+   * their parent or groups in the drawer. Their placement cannot be overridden.
+   */
+  readonly unlistedChildKeys: ReadonlySet<string>;
 }
 
 const NO_KEYS: ReadonlySet<string> = new Set();
+const NO_NESTED: ReadonlyMap<string, never> = new Map<string, never>();
 
 function disabledSidebarHierarchy<T>(): SidebarHierarchyView<T> {
-  return { enabled: false, drawer: null, botRowKeys: NO_KEYS, hiddenThreads: [] };
+  return {
+    enabled: false,
+    drawer: null,
+    botRowKeys: NO_KEYS,
+    hiddenThreads: [],
+    nestedByParentKey: NO_NESTED,
+    unlistedChildKeys: NO_KEYS,
+  };
 }
 
 /**
@@ -240,10 +290,13 @@ export function applySidebarHierarchy<
             listed: listedBots,
             expanded: options.botExpanded,
             runningCount: bots.filter(isThreadRunning).length,
+            groups: [],
           }
         : null,
       botRowKeys: new Set(listedBots.map(sidebarThreadKey)),
       hiddenThreads: hidden,
+      nestedByParentKey: NO_NESTED,
+      unlistedChildKeys: NO_KEYS,
     },
   };
 }

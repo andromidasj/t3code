@@ -32,17 +32,28 @@ keeps your sign-in, settings and threads.
      starting with 🤖 or `FYI:`, or short "nothing new" acks) and non-`Always` scheduled check-ins
      into one "Bot activity" strip; running, failed, waiting, 👉/⚠️, `?`, embedded Markdown image,
      visual and substantive agent handoff turns stay open at any position.
-     "Bot / Background drawer" (on by default) folds bots' background lanes you never wrote in
-     (delegated, subagent, workflow or worktree threads and `· scheduled jobs` threads; no 👉
-     title, nothing waiting on you, no failed run) into a collapsible Bot / Background shelf
-     above Snoozed and Settled; its header shows `running / total` while any are running. A
-     thread a bot opened on its own, such as a digest, stays in the list. While any thread is
+     "Bot / Background drawer" (on by default) sorts bots' background lanes you never wrote in
+     (delegated, forked, workflow or worktree threads and `· scheduled jobs` threads; no 👉
+     title) by the thread they came from, found through `delegatedFrom` and
+     `lineage.parentThreadId`. A lane that is running, waiting on you or failed nests under the
+     nearest parent the sidebar shows: a pill on the parent row (amber shield for an approval,
+     indigo question for input or a plan, red for a failure, else a spinner, plus the count)
+     opens the lanes on a connector line under the row, and a grid tile gets a corner badge
+     that opens them in one drawer under the grid (× or the badge closes it; it closes itself
+     once they finish). Opening a nested lane opens its parent for it unless you closed it. A
+     parent with no active lanes shows nothing. Finished lanes, and lanes with no shown parent,
+     go into a collapsible Bot / Background shelf above Snoozed and Settled, grouped under
+     their parent (favicon, title, count, spinner while one runs), with Scheduled and Other
+     background last; its header shows `running / total` while any are running. Tasks
+     delegated from a listed thread, which upstream shows only inside it, nest and group the
+     same way. A thread a bot opened on its own, such as a digest, stays in the list. While
+     any thread is
      running on any connected machine, a small pill with a spinner and the count appears in the
      footer beside Settings and Usage; click it for the running threads grouped by machine
      (bots' background lanes tagged `bg`), and click a row to open that thread. It hides when
      nothing runs. Right-click a thread in the list: "Move to
      Bot / Background" or "Move to main sidebar" overrides that rule for the one thread (kept on
-     this Mac; a thread waiting on you or failed never hides). Shift-,
+     this Mac). Shift-,
      ⌘- or Ctrl-click in the sidebar's project menu picks several projects; with projects
      picked, "Save view" keeps that set as a chip; rename or delete views here. A project scope
      (menu, view or dock) also lists threads delegated or spawned from its threads, across
@@ -147,3 +158,4 @@ reinstalls the current release.
 | Native in-app image preview from Board items          | none (fork-only)           | the Board patch is dropped             |
 | Only fold explicitly routine bot turns & keep images  | none (fork-only)           | the folding patch is dropped           |
 | Board tab beside a thread (sidebar, ⌥⇧⌘B, + menu)     | none (fork-only)           | the Board patch is dropped             |
+| Active bot lanes nest under their parent row/tile     | none (fork-only)           | the sidebar filter patch is dropped    |

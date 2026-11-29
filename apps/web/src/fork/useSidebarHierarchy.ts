@@ -1,11 +1,15 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import * as Schema from "effect/Schema";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { useNowMinute } from "~/hooks/useNowMinute";
 
 import { withoutThreadsShownAbove } from "./botDock.logic";
 import { useForkSettings } from "./forkSettings";
+import { applyHybridThreads, selectUnlistedChildren } from "./hybridThreads.logic";
 import {
   applySidebarHierarchy,
+  sidebarThreadKey,
   type SidebarHierarchyThread,
   type SidebarHierarchyView,
   type SidebarPartitionLists,
@@ -13,14 +17,30 @@ import {
 import { resolveLineageScopedThreadKeys, type LineageThread } from "./sidebarLineage";
 
 const SIDEBAR_BOT_EXPANDED_KEY = "t3code:fork:sidebar-bot-expanded";
+const SIDEBAR_BOT_COLLAPSED_GROUPS_KEY = "t3code:fork:sidebar-bot-collapsed-groups";
+const CollapsedGroupKeys = Schema.Array(Schema.String);
+
+const NO_THREADS: readonly never[] = [];
+const NO_KEYS: ReadonlySet<string> = new Set();
+const NO_GROUP_KEYS: readonly string[] = [];
 
 export type ForkSidebarHierarchy<T> = SidebarHierarchyView<T> & {
   readonly toggleBotDrawer: () => void;
+  readonly toggleBotGroup: (groupKey: string) => void;
 };
 
+export interface ForkSidebarHierarchyInput<T> {
+  /** Every loaded thread, so a lane finds its parent through threads the list leaves out. */
+  readonly lineageThreads?: readonly T[];
+  /** Live tasks delegated from a listed thread, which upstream lists nowhere. */
+  readonly unlistedChildren?: readonly T[];
+  /** The shown Space's grid tiles, which children nest under. */
+  readonly tileParentKeys?: ReadonlySet<string>;
+}
+
 /**
- * The sidebar's partition with bots' background lanes folded away; upstream's when the hierarchy
- * is off.
+ * The sidebar's partition with bots' background lanes nested under their parent while active,
+ * the rest in the Bot / Background drawer; upstream's when the hierarchy is off.
  * Threads the Bot Dock or the Space's grid shows leave the list.
  */
 export function useForkSidebarHierarchy<
@@ -30,6 +50,7 @@ export function useForkSidebarHierarchy<
   partition: P & SidebarPartitionLists<T>,
   routeThreadKey: string | null,
   shownAboveThreadKeys: ReadonlySet<string>,
+  input: ForkSidebarHierarchyInput<T> = {},
 ): P & { readonly forkHierarchy: ForkSidebarHierarchy<T> } {
   const { sidebarHierarchyEnabled, threadPlacementOverrides } = useForkSettings();
   const [botExpanded, setBotExpanded] = useLocalStorage(
@@ -37,22 +58,74 @@ export function useForkSidebarHierarchy<
     false,
     Schema.Boolean,
   );
+  const [collapsedGroups, setCollapsedGroups] = useLocalStorage(
+    SIDEBAR_BOT_COLLAPSED_GROUPS_KEY,
+    NO_GROUP_KEYS,
+    CollapsedGroupKeys,
+  );
+  const hierarchy = applySidebarHierarchy<T, P>(partition, {
+    enabled: sidebarHierarchyEnabled,
+    botExpanded,
+    routeThreadKey,
+    placementOverrides: threadPlacementOverrides,
+  });
   const result = withoutThreadsShownAbove(
-    applySidebarHierarchy<T, P>(partition, {
-      enabled: sidebarHierarchyEnabled,
+    applyHybridThreads<T, P>(hierarchy, {
+      lineageThreads: input.lineageThreads ?? NO_THREADS,
+      unlistedChildren: input.unlistedChildren ?? NO_THREADS,
+      tileParentKeys: input.tileParentKeys ?? NO_KEYS,
+      shownAboveKeys: shownAboveThreadKeys,
       botExpanded,
+      collapsedGroupKeys: new Set(collapsedGroups),
       routeThreadKey,
       placementOverrides: threadPlacementOverrides,
     }),
     shownAboveThreadKeys,
   );
+  const view = result.forkHierarchy;
   return {
     ...result,
     forkHierarchy: {
-      ...result.forkHierarchy,
+      ...view,
       toggleBotDrawer: () => setBotExpanded((value) => !value),
+      toggleBotGroup: (groupKey) => {
+        // Keeps only groups the drawer still has, so finished parents do not pile up in storage.
+        const live = new Set(view.drawer?.groups.map((group) => group.key) ?? []);
+        setCollapsedGroups((keys) => {
+          const kept = keys.filter((key) => key !== groupKey && live.has(key));
+          return keys.includes(groupKey) ? kept : [...kept, groupKey];
+        });
+      },
     },
   };
+}
+
+/**
+ * Live tasks delegated from a listed thread, which the fork nests or groups under their parent;
+ * none while the hierarchy is off.
+ */
+export function useForkUnlistedChildren<T extends EnvironmentThreadShell>(
+  threads: readonly T[],
+  delegatedUnderParent: ReadonlySet<string>,
+): readonly T[] {
+  const { sidebarHierarchyEnabled } = useForkSettings();
+  const nowMinute = useNowMinute();
+  if (!sidebarHierarchyEnabled) return NO_THREADS;
+  return selectUnlistedChildren(threads, delegatedUnderParent, `${nowMinute}:00.000Z`);
+}
+
+/**
+ * The open thread's own row when the fork lists it (a delegated task upstream shows only inside
+ * its parent); null leaves upstream's listed ancestor in charge.
+ */
+export function forkRouteRowThreadKey(
+  routeThreadKey: string | null,
+  unlistedChildren: readonly SidebarHierarchyThread[],
+): string | null {
+  if (routeThreadKey === null) return null;
+  return unlistedChildren.some((thread) => sidebarThreadKey(thread) === routeThreadKey)
+    ? routeThreadKey
+    : null;
 }
 
 /**

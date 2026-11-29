@@ -125,18 +125,25 @@ describe("Bot / Background drawer", () => {
     const drawerToggle = screen.getByTestId("sidebar-bot-shelf-toggle");
     await vi.waitFor(() =>
       expect(drawerToggle.element().textContent?.replace(/\s+/g, " ")).toMatch(
-        /^Bot \/ Background ?2$/,
+        /^Bot \/ Background ?3$/,
       ),
     );
     await expect.element(drawerToggle).toHaveAttribute("aria-expanded", "false");
     expect(document.body.textContent).not.toContain("Nightly scan");
     expect(document.body.textContent).not.toContain("Desk · scheduled jobs");
+    // A failed lane with no parent to nest under stays with the other lanes.
+    expect(document.body.textContent).not.toContain("Broken watcher");
 
     await userEvent.click(drawerToggle);
     await expect.element(screen.getByText("Nightly scan")).toBeInTheDocument();
     await expect.element(screen.getByText("Desk · scheduled jobs")).toBeInTheDocument();
-    // A lane whose run failed leaves the drawer (it is not a quiet lane).
-    expect(document.body.textContent).not.toContain("Broken watcher");
+    await expect.element(screen.getByText("Broken watcher")).toBeInTheDocument();
+    // Parentless lanes group under Scheduled and Other background.
+    expect(
+      [...document.querySelectorAll<HTMLElement>('[data-testid^="sidebar-bot-group-"]')].map(
+        (group) => group.dataset.groupKind,
+      ),
+    ).toEqual(["scheduled", "other"]);
     await expect.element(drawerToggle).toHaveAttribute("aria-expanded", "true");
     // The drawer's rows are full thread rows below its header.
     const header = document.querySelector('[data-testid="sidebar-bot-header"]')!;
@@ -234,7 +241,7 @@ describe("Bot / Background drawer", () => {
     const drawerToggle = screen.getByTestId("sidebar-bot-shelf-toggle");
     await vi.waitFor(() =>
       expect(drawerToggle.element().textContent?.replace(/\s+/g, " ")).toMatch(
-        /^Bot \/ Background ?2$/,
+        /^Bot \/ Background ?3$/,
       ),
     );
 
@@ -244,7 +251,7 @@ describe("Bot / Background drawer", () => {
     await vi.waitFor(() => expect(placementLabel()).toBe("Move to Bot / Background"));
     await vi.waitFor(() =>
       expect(drawerToggle.element().textContent?.replace(/\s+/g, " ")).toMatch(
-        /^Bot \/ Background ?3$/,
+        /^Bot \/ Background ?4$/,
       ),
     );
     await vi.waitFor(() => expect(document.body.textContent).not.toContain("My own thread"));
@@ -260,7 +267,7 @@ describe("Bot / Background drawer", () => {
     await vi.waitFor(() => expect(placementLabel()).toBe("Move to main sidebar"));
     await vi.waitFor(() =>
       expect(drawerToggle.element().textContent?.replace(/\s+/g, " ")).toMatch(
-        /^Bot \/ Background ?2$/,
+        /^Bot \/ Background ?3$/,
       ),
     );
     const header = document.querySelector('[data-testid="sidebar-bot-header"]')!;

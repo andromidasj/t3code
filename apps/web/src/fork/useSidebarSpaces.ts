@@ -85,6 +85,11 @@ export interface ForkSidebarSpaces {
   readonly state: SidebarSpacesState;
   readonly save: (next: SidebarSpacesState) => void;
   readonly switchTo: (id: string) => void;
+  /**
+   * Shows `spaceId` and opens `ref` there, without the Space's last thread taking over and
+   * without the route pulling the sidebar to another Space that also lists the thread.
+   */
+  readonly openThreadInSpace: (ref: ScopedThreadRef, spaceId: string) => void;
   readonly addSpace: () => void;
   readonly toggleGrid: (threadKey: string) => void;
   readonly editorOpen: boolean;
@@ -281,6 +286,25 @@ export function useSidebarSpaces(input: {
       });
     }
   };
+  const openThreadInSpace = (ref: ScopedThreadRef, id: string) => {
+    if (view === null || shownSpace === null) return;
+    const { spaces } = view.resolved;
+    const from = spaces.indexOf(shownSpace);
+    const to = spaces.findIndex((space) => space.id === id);
+    if (to < 0) return;
+    const key = scopedThreadKey(resolveListedAncestorThreadRef(ref, threads));
+    completeSidebarRouteReveal(routeReveal);
+    followedRouteKeys.set(routeReveal, key);
+    clearSelection();
+    if (id !== shownSpace.id) {
+      pendingSlideRef.current = { targetId: id, direction: to > from ? 1 : -1 };
+      save(setActiveSpace(state, id));
+    }
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ref.environmentId, threadId: ref.threadId },
+    });
+  };
   const addSpace = () => {
     if (view === null) return;
     completeSidebarRouteReveal(routeReveal);
@@ -315,6 +339,7 @@ export function useSidebarSpaces(input: {
     state,
     save,
     switchTo,
+    openThreadInSpace,
     addSpace,
     toggleGrid,
     editorOpen: enabled && editorOpen,

@@ -164,8 +164,14 @@ export function SpacePinnedGrid(props: SpacePinnedGridProps) {
 }
 
 // The badge sits in a hole cut out of the avatar and its ring, so it stays crisp on any tint.
-const AVATAR_CUTOUT = "radial-gradient(circle at 42px 42px, transparent 11px, #000 11.5px)";
-const RING_CUTOUT = "radial-gradient(circle at 46px 46px, transparent 11px, #000 11.5px)";
+// In spacing units like the avatar (size-12), ring (-inset-1) and badge (size-4.5 at -0.75),
+// so the hole stays on the badge at any interface font size: its centre is 10.5 units into
+// the avatar, 11.5 into the ring.
+const unit = (count: number) => `calc(var(--spacing) * ${count})`;
+const cutout = (center: number) =>
+  `radial-gradient(circle at ${unit(center)} ${unit(center)}, transparent ${unit(2.75)}, #000 ${unit(2.875)})`;
+const AVATAR_CUTOUT = cutout(10.5);
+const RING_CUTOUT = cutout(11.5);
 const RING_BAND =
   "radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px))";
 

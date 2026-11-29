@@ -6,7 +6,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 
 import { withoutThreadsShownAbove } from "./botDock.logic";
 import { useForkSettings } from "./forkSettings";
-import { applyHybridThreads, selectUnlistedChildren } from "./hybridThreads.logic";
+import { applyHybridThreads, findDrawerGroup, selectUnlistedChildren } from "./hybridThreads.logic";
 import {
   applySidebarHierarchy,
   sidebarThreadKey,
@@ -27,6 +27,8 @@ const NO_GROUP_KEYS: readonly string[] = [];
 export type ForkSidebarHierarchy<T> = SidebarHierarchyView<T> & {
   readonly toggleBotDrawer: () => void;
   readonly toggleBotGroup: (groupKey: string) => void;
+  /** Opens the drawer and the thread's group, if the thread is in the drawer. */
+  readonly revealInDrawer: (threadKey: string) => void;
 };
 
 export interface ForkSidebarHierarchyInput<T> {
@@ -95,6 +97,14 @@ export function useForkSidebarHierarchy<
           const kept = keys.filter((key) => key !== groupKey && live.has(key));
           return keys.includes(groupKey) ? kept : [...kept, groupKey];
         });
+      },
+      revealInDrawer: (threadKey) => {
+        const group = findDrawerGroup(view, threadKey);
+        if (group === null) return;
+        setBotExpanded(true);
+        if (group.collapsed) {
+          setCollapsedGroups((keys) => keys.filter((key) => key !== group.key));
+        }
       },
     },
   };

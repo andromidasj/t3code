@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import { findNestedParent } from "./hybridThreads.logic";
 import {
+  sidebarThreadKey,
   type NestedChildThreads,
   type SidebarHierarchyThread,
   type SidebarHierarchyView,
@@ -81,12 +82,18 @@ export interface ForkNestedThreads {
   /** The grid tile whose children show in the drawer under the grid. */
   readonly openTileKey: string | null;
   readonly toggleTile: (parentKey: string) => void;
+  /** Opens the parent row or tile a child nests under, so it shows. */
+  readonly reveal: (parentKey: string) => void;
+  /** Children the sidebar shows right now: under an open, listed row or in the tile drawer. */
+  readonly visibleChildKeys: ReadonlySet<string>;
 }
 
 export function useForkNestedThreads<T extends SidebarHierarchyThread>(input: {
   readonly hierarchy: SidebarHierarchyView<T>;
   /** The open thread itself, not the row standing in for it. */
   readonly routeThreadKey: string | null;
+  /** The thread rows the list renders, so children of a row hidden in a closed shelf do not count. */
+  readonly renderedRowKeys: readonly string[];
 }): ForkNestedThreads {
   const current = useSyncExternalStore(subscribe, getState, getState);
   const { hierarchy, routeThreadKey } = input;
@@ -105,6 +112,17 @@ export function useForkNestedThreads<T extends SidebarHierarchyThread>(input: {
     const latest = getState();
     setState({ ...latest, tile: { key: null, routeKey: latest.tile?.routeKey ?? null } });
   }, [staleTile]);
+
+  const rendered = new Set(input.renderedRowKeys);
+  const visibleChildKeys = new Set<string>();
+  for (const nested of nestedByParentKey.values()) {
+    const shown =
+      nested.placement === "row"
+        ? rendered.has(nested.parentKey) && expanded(nested.parentKey)
+        : openTileKey === nested.parentKey;
+    if (!shown) continue;
+    for (const thread of nested.threads) visibleChildKeys.add(sidebarThreadKey(thread));
+  }
 
   return {
     isRowExpanded: expanded,
@@ -128,5 +146,20 @@ export function useForkNestedThreads<T extends SidebarHierarchyThread>(input: {
         ...current,
         tile: { key: openTileKey === parentKey ? null : parentKey, routeKey: routeThreadKey },
       }),
+    reveal: (parentKey) => {
+      const placement = nestedByParentKey.get(parentKey)?.placement;
+      if (placement === "tile") {
+        // Stamped with no route, so the tile wins over whatever thread opens next.
+        setState({ ...current, tile: { key: parentKey, routeKey: null } });
+        return;
+      }
+      if (current.expandedRows.has(parentKey)) return;
+      setState({
+        ...current,
+        expandedRows: new Set([...current.expandedRows, parentKey]),
+        rowClosedForRoute: null,
+      });
+    },
+    visibleChildKeys,
   };
 }

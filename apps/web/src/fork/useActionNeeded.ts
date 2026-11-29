@@ -1,0 +1,84 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+
+import { useNowMinute } from "~/hooks/useNowMinute";
+
+import {
+  buildActionNeeded,
+  type ActionNeededRow,
+  type ActionNeededThread,
+} from "./actionNeeded.logic";
+import { useForkSettings } from "./forkSettings";
+import { findNestedParent } from "./hybridThreads.logic";
+import { sidebarThreadKey } from "./sidebarHierarchy";
+import type { SidebarSpace } from "./spaces.logic";
+import type { ForkNestedThreads } from "./useNestedThreads";
+import type { ForkSidebarHierarchy } from "./useSidebarHierarchy";
+import type { ForkSidebarSpaces } from "./useSidebarSpaces";
+
+export interface ForkActionNeeded<T extends ActionNeededThread> {
+  readonly rows: ReadonlyArray<ActionNeededRow<T>>;
+  readonly spaceById: ReadonlyMap<string, SidebarSpace>;
+  readonly open: (row: ActionNeededRow<T>) => void;
+}
+
+/**
+ * The Action needed strip's rows, and its click: switch to the thread's Space if it is in
+ * another one, open its parent row, tile drawer or drawer group, and open the thread.
+ */
+export function useForkActionNeeded<T extends ActionNeededThread>(input: {
+  readonly threads: readonly T[];
+  readonly unlistedChildKeys: ReadonlySet<string>;
+  readonly hierarchy: ForkSidebarHierarchy<T>;
+  readonly nested: ForkNestedThreads;
+  /** Thread rows the list renders. */
+  readonly renderedRowKeys: readonly string[];
+  readonly spaces: ForkSidebarSpaces;
+  /** The open thread itself. */
+  readonly routeThreadKey: string | null;
+  readonly onNavigate: (ref: ScopedThreadRef) => void;
+}): ForkActionNeeded<T> {
+  const { threadPlacementOverrides } = useForkSettings();
+  const nowMinute = useNowMinute();
+  const { hierarchy, nested, spaces, routeThreadKey } = input;
+  const view = spaces.view;
+
+  if (!hierarchy.enabled) {
+    return { rows: [], spaceById: new Map(), open: () => undefined };
+  }
+  const visibleKeys = new Set([
+    ...input.renderedRowKeys,
+    ...nested.visibleChildKeys,
+    ...spaces.gridThreadKeys,
+  ]);
+  const rows = buildActionNeeded({
+    threads: input.threads,
+    unlistedChildKeys: input.unlistedChildKeys,
+    visibleKeys,
+    routeThreadKey,
+    now: `${nowMinute}:00.000Z`,
+    placementOverrides: threadPlacementOverrides,
+    spaces:
+      view === null
+        ? null
+        : { shownSpaceId: view.shownSpace.id, spaceIdsByThreadKey: view.spaceIdsByThreadKey },
+  });
+  return {
+    rows,
+    spaceById: new Map(view?.resolved.spaces.map((space) => [space.id, space]) ?? []),
+    open: (row) => {
+      const ref = scopeThreadRef(row.thread.environmentId, row.thread.id);
+      if (row.spaceId !== null) {
+        // The other Space's nesting is not known yet: open the parent's row there, and the
+        // open thread opens its tile drawer, or stays listed in the drawer, by itself.
+        if (row.parent !== null) nested.reveal(sidebarThreadKey(row.parent));
+        spaces.openThreadInSpace(ref, row.spaceId);
+        return;
+      }
+      const parent = findNestedParent(hierarchy, row.key);
+      if (parent !== null) nested.reveal(parent.parentKey);
+      else hierarchy.revealInDrawer(row.key);
+      input.onNavigate(ref);
+    },
+  };
+}

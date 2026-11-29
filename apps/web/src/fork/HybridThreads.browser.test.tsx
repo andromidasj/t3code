@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import Sidebar from "~/components/Sidebar";
-import { SidebarProvider } from "~/components/ui/sidebar";
+import { SidebarMenu, SidebarProvider } from "~/components/ui/sidebar";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
@@ -24,7 +24,8 @@ import { makeThreadFixture } from "~/test-fixtures";
 import type { Project } from "~/types";
 
 import { render } from "../../test/render";
-import { DEFAULT_FORK_SETTINGS, updateForkSettings } from "./forkSettings";
+import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./forkSettings";
+import { RunningThreadsIndicator } from "./RunningThreadsIndicator";
 import type { SidebarSpace } from "./spaces.logic";
 import { resetNestedThreadsState } from "./useNestedThreads";
 
@@ -57,6 +58,7 @@ function project(id: string, title: string): Project {
 const desk = project("desk", "Desk");
 const lab = project("lab", "Lab");
 const repo = project("repo", "Repo");
+const projectKey = (entry: Project) => `${env}:${entry.workspaceRoot}`;
 
 type Status = "running" | "completed" | "approval" | "input";
 
@@ -178,11 +180,16 @@ function setup(
   return createWorld(threads);
 }
 
-async function renderSidebar() {
+async function renderSidebar(options: { readonly runningPill?: boolean } = {}) {
   return render(
     <div style={{ width: 280, height: 900, display: "flex" }}>
       <SidebarProvider style={{ height: 900, minHeight: 900 }}>
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        {options.runningPill ? (
+          <SidebarMenu className="flex-row items-center">
+            <RunningThreadsIndicator />
+          </SidebarMenu>
+        ) : null}
       </SidebarProvider>
     </div>,
   );
@@ -195,6 +202,11 @@ const pillOf = (entry: { readonly id: ThreadId }) =>
 const nestedTitles = () =>
   [...document.querySelectorAll<HTMLElement>('[data-testid="fork-nested-child"]')].map(
     (element) => element.dataset.threadKey,
+  );
+const strip = () => document.querySelector<HTMLElement>('[data-testid="action-needed-strip"]');
+const stripRows = () =>
+  [...document.querySelectorAll<HTMLElement>('[data-testid="action-needed-row"]')].map(
+    (element) => [element.dataset.kind, element.dataset.threadKey],
   );
 const navigatedTo = (navigate: ReturnType<typeof vi.fn>) =>
   navigate.mock.calls.map(
@@ -224,12 +236,16 @@ describe("Hybrid nested threads", () => {
     // Nothing of the lanes in the list or the drawer.
     expect(row(running)).toBeNull();
     expect(document.querySelector('[data-testid="sidebar-bot-header"]')).toBeNull();
+    // The closed parent hides the approval, so Action needed shows it.
+    await vi.waitFor(() => expect(stripRows()).toEqual([["approval", key(asks)]]));
 
     // The pill opens the children without opening the parent.
     await userEvent.click(pill);
     await vi.waitFor(() => expect(nestedTitles()).toEqual([key(asks), key(running)]));
     expect(navigate).not.toHaveBeenCalled();
     expect(pillOf(parent)!.getAttribute("aria-expanded")).toBe("true");
+    // The approval shows under its parent now: the strip takes no room.
+    await vi.waitFor(() => expect(strip()).toBeNull());
     // The children sit right below the parent row, on the connector.
     const parentItem = row(parent)!.closest("li")!;
     expect(
@@ -349,5 +365,165 @@ describe("Hybrid nested threads", () => {
       expect(document.querySelector('[data-testid="space-grid-children-drawer"]')).toBeNull(),
     );
     expect(document.querySelector('[data-testid^="space-grid-child-badge-"]')).toBeNull();
+  });
+});
+
+describe("Action needed strip", () => {
+  const home = {
+    id: "home",
+    name: "Home",
+    icon: "home" as const,
+    tint: "indigo" as const,
+    projectKeys: [],
+    gridThreadKeys: [],
+    gridLabels: {},
+  } satisfies SidebarSpace;
+  const labSpace: SidebarSpace = {
+    ...home,
+    id: "lab",
+    name: "Lab",
+    icon: "star",
+    tint: "emerald",
+    projectKeys: [projectKey(lab)],
+  };
+  const repoSpace: SidebarSpace = {
+    ...home,
+    id: "repo",
+    name: "Repo",
+    icon: "terminal",
+    tint: "sky",
+    projectKeys: [projectKey(repo)],
+  };
+
+  it("lists hidden waiting lanes, approvals first, and jumps across Spaces to open one", async () => {
+    using stack = new DisposableStack();
+    const brief = shell("Desk brief");
+    const deskAsks = shell("Desk lane asks", {
+      from: "Desk brief",
+      bot: true,
+      status: "input",
+      updatedAt: "2026-11-28T11:00:00.000Z",
+    });
+    const labMain = shell("Lab main", { project: lab });
+    const labOld = shell("Lab other", { project: lab });
+    // The lane runs in Repo's project but was delegated from Lab's thread.
+    const labApproves = shell("Lab lane approves", {
+      project: repo,
+      from: "Lab main",
+      bot: true,
+      status: "approval",
+      updatedAt: "2026-11-28T09:00:00.000Z",
+    });
+    const world = setup(stack, [brief, deskAsks, labMain, labOld, labApproves], {
+      spacesEnabled: true,
+      spaces: [home, labSpace, repoSpace],
+      defaultSpaceId: "home",
+      activeSpaceId: "home",
+    });
+    // Lab's last thread must not win over the thread picked in the strip.
+    localStorage.setItem("t3code:fork:space-last-threads", JSON.stringify({ lab: key(labOld) }));
+    await using screen = await renderSidebar();
+    const navigate = vi.spyOn(screen.router!, "navigate").mockImplementation(async (options) => {
+      const threadId = (options as { params?: { threadId?: string } }).params?.threadId;
+      if (threadId !== undefined) world.open(ThreadId.make(threadId));
+    });
+    await vi.waitFor(() => expect(row(brief)).not.toBeNull());
+
+    await vi.waitFor(() =>
+      expect(stripRows()).toEqual([
+        ["approval", key(labApproves)],
+        ["input", key(deskAsks)],
+      ]),
+    );
+    const stripElement = strip()!;
+    expect(stripElement.textContent).toContain("Action needed");
+    expect(stripElement.textContent).toContain("approvals first");
+    // The other Space's lane names its parent and its Space.
+    const approvalRow = page.getByRole("button", { name: "Approval: Lab lane approves" });
+    expect(approvalRow.element().textContent).toContain("Lab main");
+    expect(
+      approvalRow.element().querySelector('[data-testid="action-needed-space"]')?.textContent,
+    ).toBe("Lab");
+
+    // Jumps to the parent's Space and opens the lane under its parent, not Lab's last thread.
+    await userEvent.click(approvalRow);
+    await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("lab"));
+    expect(navigatedTo(navigate)).toEqual(["Lab lane approves"]);
+    await vi.waitFor(() => expect(nestedTitles()).toEqual([key(labApproves)]));
+    expect(pillOf(labMain)!.getAttribute("aria-expanded")).toBe("true");
+    expect(readForkSettings().activeSpaceId).toBe("lab");
+    // The Desk lane is in another Space now too; the strip still offers it.
+    await vi.waitFor(() => expect(stripRows()).toEqual([["input", key(deskAsks)]]));
+
+    // Back in Desk's Space, a click opens the lane's parent row and the lane.
+    await userEvent.click(page.getByRole("button", { name: "Input: Desk lane asks" }));
+    await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("home"));
+    await vi.waitFor(() => expect(nestedTitles()).toEqual([key(deskAsks)]));
+    expect(navigatedTo(navigate)).toEqual(["Lab lane approves", "Desk lane asks"]);
+    // Lab's lane is in the other Space again.
+    await vi.waitFor(() => expect(stripRows()).toEqual([["approval", key(labApproves)]]));
+    // The parent stays open after the lane is left: the Desk lane stays out of the strip.
+    world.open(brief.id);
+    await vi.waitFor(() => expect(nestedTitles()).toEqual([key(deskAsks)]));
+    expect(stripRows()).toEqual([["approval", key(labApproves)]]);
+
+    // Once nothing waits, the strip takes no room at all.
+    world.setThreads([
+      brief,
+      shell("Desk lane asks", { from: "Desk brief", bot: true, status: "completed" }),
+      labMain,
+      labOld,
+      shell("Lab lane approves", {
+        project: repo,
+        from: "Lab main",
+        bot: true,
+        status: "completed",
+      }),
+    ]);
+    await vi.waitFor(() => expect(strip()).toBeNull());
+  });
+
+  it("keeps a Running threads pick over the last thread its Space remembers", async () => {
+    using stack = new DisposableStack();
+    const brief = shell("Desk brief");
+    const labMain = shell("Lab main", { project: lab, status: "running" });
+    const labOld = shell("Lab other", { project: lab });
+    const world = setup(stack, [brief, labMain, labOld], {
+      spacesEnabled: true,
+      spaces: [home, labSpace],
+      defaultSpaceId: "home",
+      activeSpaceId: "home",
+    });
+    localStorage.setItem("t3code:fork:space-last-threads", JSON.stringify({ lab: key(labOld) }));
+    await using screen = await renderSidebar({ runningPill: true });
+    const navigate = vi.spyOn(screen.router!, "navigate").mockImplementation(async (options) => {
+      const threadId = (options as { params?: { threadId?: string } }).params?.threadId;
+      if (threadId !== undefined) world.open(ThreadId.make(threadId));
+    });
+    await vi.waitFor(() => expect(row(brief)).not.toBeNull());
+    await userEvent.click(page.getByTestId("running-threads-pill"));
+    await userEvent.click(page.getByRole("button", { name: /Lab main/ }).last());
+    await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("lab"));
+    await vi.waitFor(() => expect(row(labMain)).not.toBeNull());
+    expect(navigatedTo(navigate)).toEqual(["Lab main"]);
+  });
+
+  it("offers a waiting lane in the closed drawer, and opens the drawer for it", async () => {
+    using stack = new DisposableStack();
+    const mine = shell("My thread");
+    const orphan = shell("Orphan lane asks", { from: "Gone parent", bot: true, status: "input" });
+    setup(stack, [mine, orphan]);
+    await using screen = await renderSidebar();
+    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+    await vi.waitFor(() => expect(stripRows()).toEqual([["input", key(orphan)]]));
+    // A waiting lane no longer lands loose in the list.
+    expect(row(orphan)).toBeNull();
+    await userEvent.click(page.getByRole("button", { name: "Input: Orphan lane asks" }));
+    expect(navigatedTo(navigate)).toEqual(["Orphan lane asks"]);
+    await expect
+      .element(page.getByTestId("sidebar-bot-shelf-toggle"))
+      .toHaveAttribute("aria-expanded", "true");
+    await vi.waitFor(() => expect(row(orphan)).not.toBeNull());
+    await vi.waitFor(() => expect(strip()).toBeNull());
   });
 });

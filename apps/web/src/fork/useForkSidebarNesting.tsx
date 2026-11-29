@@ -5,6 +5,7 @@ import type {
 import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 
+import { ActionNeededStrip } from "./ActionNeededStrip";
 import {
   BotDrawerGroupHeader,
   NestedChildrenItem,
@@ -12,8 +13,10 @@ import {
   type NestedChildListProps,
 } from "./NestedThreads";
 import { sidebarThreadKey, type NestedChildThreads } from "./sidebarHierarchy";
+import { useForkActionNeeded } from "./useActionNeeded";
 import { useForkNestedThreads } from "./useNestedThreads";
 import type { ForkSidebarHierarchy } from "./useSidebarHierarchy";
+import type { ForkSidebarSpaces } from "./useSidebarSpaces";
 
 type Thread = EnvironmentThreadShell;
 
@@ -33,14 +36,22 @@ export interface ForkSidebarNesting {
   /** The drawer's rows under its header, each group under its parent's header. */
   readonly drawerRows: (renderRow: (thread: Thread) => ReactNode) => ReactNode[];
   readonly grid: SpaceGridNesting;
+  /** The Action needed strip above the list; null while nothing waits or search is open. */
+  readonly strip: ReactNode;
 }
 
 /**
  * The fork's nesting in the sidebar list: active background children under their parent row or
- * grid tile, and the drawer grouped by parent.
+ * grid tile, the drawer grouped by parent, and the Action needed strip above the list.
  */
 export function useForkSidebarNesting(input: {
   readonly hierarchy: ForkSidebarHierarchy<Thread>;
+  /** Every loaded thread, for the strip, which also covers other Spaces. */
+  readonly threads: readonly Thread[];
+  readonly unlistedChildren: readonly Thread[];
+  /** Thread rows the list renders. */
+  readonly renderedRowKeys: readonly string[];
+  readonly spaces: ForkSidebarSpaces;
   /** The open thread itself. */
   readonly routeThreadKey: string | null;
   readonly revealActiveRow: NestedChildListProps["revealRef"];
@@ -48,6 +59,7 @@ export function useForkSidebarNesting(input: {
   readonly projectByKey: ReadonlyMap<string, EnvironmentProject>;
   readonly environmentLabelById: ReadonlyMap<EnvironmentId, string | null>;
   readonly showEnvironments: boolean;
+  readonly isSearching: boolean;
   readonly onOpenThread: (ref: ScopedThreadRef) => void;
   readonly onThreadContextMenu: (
     ref: ScopedThreadRef,
@@ -56,7 +68,21 @@ export function useForkSidebarNesting(input: {
   ) => void;
 }): ForkSidebarNesting {
   const { hierarchy, routeThreadKey } = input;
-  const nested = useForkNestedThreads({ hierarchy, routeThreadKey });
+  const nested = useForkNestedThreads({
+    hierarchy,
+    routeThreadKey,
+    renderedRowKeys: input.renderedRowKeys,
+  });
+  const actionNeeded = useForkActionNeeded({
+    threads: input.threads,
+    unlistedChildKeys: new Set(input.unlistedChildren.map(sidebarThreadKey)),
+    hierarchy,
+    nested,
+    renderedRowKeys: input.renderedRowKeys,
+    spaces: input.spaces,
+    routeThreadKey,
+    onNavigate: input.onOpenThread,
+  });
   const projectOf = (thread: Thread | null) =>
     thread === null
       ? null
@@ -125,5 +151,13 @@ export function useForkSidebarNesting(input: {
       toggleTile: nested.toggleTile,
       listProps,
     },
+    strip: input.isSearching ? null : (
+      <ActionNeededStrip
+        rows={actionNeeded.rows}
+        projectByKey={input.projectByKey}
+        spaceById={actionNeeded.spaceById}
+        onOpen={actionNeeded.open}
+      />
+    ),
   };
 }

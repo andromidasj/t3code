@@ -12,8 +12,11 @@ import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuS
 import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
 
+import { TileChildrenBadge, TileChildrenDrawer } from "./NestedThreads";
+import type { NestedChildThreads } from "./sidebarHierarchy";
 import { setGridLabel, setGridThread } from "./spaces.logic";
 import type { SpaceGridTile } from "./spacesView.logic";
+import type { SpaceGridNesting } from "./useForkSidebarNesting";
 import type { ForkSidebarSpaces, SpacesGroup, SpacesThread } from "./useSidebarSpaces";
 
 type GridTile = SpaceGridTile<SpacesThread, SpacesGroup>;
@@ -31,9 +34,14 @@ export interface SpacePinnedGridProps {
   readonly jumpLabelByKey: ReadonlyMap<string, string> | null;
   readonly onOpenThread: (ref: ScopedThreadRef) => void;
   readonly onNewThread: (group: SpacesGroup) => void;
+  /** Tiles with active background children get a badge that opens them under the grid. */
+  readonly nesting?: SpaceGridNesting | null;
 }
 
-/** The shown Space's pinned threads as avatars, three across; nothing at all when it has none. */
+/**
+ * The shown Space's pinned threads as avatars, three across, and the open tile's active
+ * background children under them; nothing at all when it has none.
+ */
 export function SpacePinnedGrid(props: SpacePinnedGridProps) {
   const gt = useGT();
   const [renamingKey, setRenamingKey] = useState<string | null>(null);
@@ -91,42 +99,67 @@ export function SpacePinnedGrid(props: SpacePinnedGridProps) {
       }
     })();
   };
+  const nesting = props.nesting ?? null;
+  const openTile =
+    nesting?.openTileKey == null
+      ? null
+      : (view.tiles.find((tile) => tile.key === nesting.openTileKey) ?? null);
+  const tileNested = (key: string) => {
+    const nested = nesting?.byParentKey.get(key);
+    return nested?.placement === "tile" ? nested : null;
+  };
+  const openNested = openTile === null ? null : tileNested(openTile.key);
   return (
-    <div
-      role="group"
-      aria-label={gt("Pinned threads in {space}", { space: space.name })}
-      data-testid="space-grid"
-      className="flex flex-wrap justify-center gap-x-2 gap-y-0.5 px-2 pb-1"
-    >
-      {view.tiles.map((tile) => (
-        <SpaceGridTileView
-          key={tile.key}
-          tile={tile}
-          jumpLabel={props.jumpLabelByKey?.get(tile.key) ?? null}
-          renaming={renamingKey === tile.key}
-          providerEntry={
-            props.providerEntriesByEnvironment
-              .get(tile.thread.environmentId)
-              ?.get(tile.thread.providerInstanceId) ?? null
-          }
-          environmentLabel={
-            props.showEnvironments
-              ? (props.environmentLabelById.get(tile.thread.environmentId) ?? null)
-              : null
-          }
-          onOpen={() =>
-            props.onOpenThread(scopeThreadRef(tile.thread.environmentId, tile.thread.id))
-          }
-          onRename={() => setRenamingKey(tile.key)}
-          onCommitLabel={(value) => commitLabel(tile, value)}
-          onCancelRename={() => setRenamingKey(null)}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            showMenu(tile, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
-          }}
+    <>
+      <div
+        role="group"
+        aria-label={gt("Pinned threads in {space}", { space: space.name })}
+        data-testid="space-grid"
+        className="flex flex-wrap justify-center gap-x-2 gap-y-0.5 px-2 pb-1"
+      >
+        {view.tiles.map((tile) => (
+          <SpaceGridTileView
+            key={tile.key}
+            tile={tile}
+            childNested={tileNested(tile.key)}
+            childrenOpen={nesting?.openTileKey === tile.key}
+            onToggleChildren={() => nesting?.toggleTile(tile.key)}
+            jumpLabel={props.jumpLabelByKey?.get(tile.key) ?? null}
+            renaming={renamingKey === tile.key}
+            providerEntry={
+              props.providerEntriesByEnvironment
+                .get(tile.thread.environmentId)
+                ?.get(tile.thread.providerInstanceId) ?? null
+            }
+            environmentLabel={
+              props.showEnvironments
+                ? (props.environmentLabelById.get(tile.thread.environmentId) ?? null)
+                : null
+            }
+            onOpen={() =>
+              props.onOpenThread(scopeThreadRef(tile.thread.environmentId, tile.thread.id))
+            }
+            onRename={() => setRenamingKey(tile.key)}
+            onCommitLabel={(value) => commitLabel(tile, value)}
+            onCancelRename={() => setRenamingKey(null)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              showMenu(tile, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
+            }}
+          />
+        ))}
+      </div>
+      {nesting !== null && openTile !== null && openNested !== null ? (
+        <TileChildrenDrawer
+          {...nesting.listProps}
+          nested={openNested}
+          navigationParent={`space-grid:${openTile.key}`}
+          tileLabel={openTile.label}
+          project={openTile.group}
+          onClose={() => nesting.toggleTile(openTile.key)}
         />
-      ))}
-    </div>
+      ) : null}
+    </>
   );
 }
 
@@ -153,6 +186,10 @@ const WORKING_SWEEP: CSSProperties = {
 
 function SpaceGridTileView(props: {
   readonly tile: GridTile;
+  /** The tile's active background children, which its corner badge counts. */
+  readonly childNested: NestedChildThreads<unknown> | null;
+  readonly childrenOpen: boolean;
+  readonly onToggleChildren: () => void;
   readonly jumpLabel: string | null;
   readonly renaming: boolean;
   readonly providerEntry: SidebarProviderEntry | null;
@@ -339,6 +376,14 @@ function SpaceGridTileView(props: {
             </div>
           </TooltipPopup>
         </Tooltip>
+      )}
+      {props.renaming || props.childNested === null ? null : (
+        <TileChildrenBadge
+          nested={props.childNested}
+          open={props.childrenOpen}
+          tileLabel={tile.label}
+          onToggle={props.onToggleChildren}
+        />
       )}
     </div>
   );

@@ -1,3 +1,4 @@
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { isListedThreadLineage } from "@t3tools/contracts";
 
@@ -15,7 +16,12 @@ import {
   type SidebarHierarchyView,
   type SidebarPartitionLists,
 } from "./sidebarHierarchy";
-import { indexLineageThreads, lineageAncestorKeys, type LineageIndex } from "./sidebarLineage";
+import {
+  indexLineageThreads,
+  isDelegatedTaskThread,
+  lineageAncestorKeys,
+  type LineageIndex,
+} from "./sidebarLineage";
 
 export type HybridThread = SidebarHierarchyThread;
 
@@ -235,20 +241,25 @@ export function findDrawerGroup<T extends HybridThread>(
 }
 
 /**
- * Live tasks delegated from a thread the sidebar lists. Upstream shows them only inside their
- * parent; the fork nests them under it while active and groups them in the drawer after.
+ * Live tasks delegated from a thread the sidebar lists: from a linked environment's thread
+ * (`delegatedFrom`), or with `delegate_task`. Upstream shows them only inside their parent; the
+ * fork nests them under it while active and groups them in the drawer after.
+ * `delegatedUnderParent` holds upstream's `threadKey`s, not the sidebar's row keys.
  */
 export function selectUnlistedChildren<T extends EnvironmentThreadShell>(
   threads: readonly T[],
   delegatedUnderParent: ReadonlySet<string>,
   now: string,
 ): readonly T[] {
-  if (delegatedUnderParent.size === 0) return [];
+  const isUnderParent = (thread: T) =>
+    delegatedUnderParent.has(
+      threadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+    );
   return threads.filter(
     (thread) =>
-      delegatedUnderParent.has(sidebarThreadKey(thread)) &&
       thread.deletedAt === null &&
-      isListedThreadLineage(thread.lineage) &&
+      (isDelegatedTaskThread(thread) ||
+        (isListedThreadLineage(thread.lineage) && isUnderParent(thread))) &&
       isLiveThread(thread, now),
   );
 }

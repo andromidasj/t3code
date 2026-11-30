@@ -20,6 +20,7 @@ import {
   indexLineageThreads,
   isDelegatedTaskThread,
   lineageAncestorKeys,
+  type LauncherEdges,
   type LineageIndex,
 } from "./sidebarLineage";
 
@@ -68,8 +69,9 @@ export function resolveBackgroundOwner<T extends HybridThread>(
   index: LineageIndex<T>,
   isVisibleParent: (key: string) => boolean,
   isBackground: (thread: T) => boolean,
+  launchers?: LauncherEdges,
 ): BackgroundOwner {
-  const ancestors = lineageAncestorKeys(thread, index);
+  const ancestors = lineageAncestorKeys(thread, index, launchers);
   const visibleKey = ancestors.find(isVisibleParent) ?? null;
   const groupKey =
     visibleKey ?? ancestors.find((key) => !isBackground(index.get(key)!)) ?? ancestors[0] ?? null;
@@ -89,6 +91,8 @@ export interface HybridThreadsOptions<T> {
   readonly collapsedGroupKeys: ReadonlySet<string>;
   readonly routeThreadKey: string | null;
   readonly placementOverrides?: ThreadPlacementOverrides;
+  /** Same-environment launched lanes' launchers, a parent where nothing else names one. */
+  readonly launcherEdges?: LauncherEdges;
 }
 
 /**
@@ -134,7 +138,13 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
   const other: T[] = [];
   for (const thread of bots) {
     if (shownAboveKeys.has(keyOf(thread))) continue;
-    const owner = resolveBackgroundOwner(thread, index, isVisibleParent, isBackground);
+    const owner = resolveBackgroundOwner(
+      thread,
+      index,
+      isVisibleParent,
+      isBackground,
+      options.launcherEdges,
+    );
     const status = activeChildStatus(thread);
     if (status !== null && owner.visibleKey !== null) {
       const list = nestedLists.get(owner.visibleKey) ?? [];

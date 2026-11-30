@@ -48,6 +48,14 @@ export function lineageProjectKey(thread: Pick<LineageThread, "environmentId" | 
 
 export type LineageIndex<T extends LineageThread> = ReadonlyMap<string, T>;
 
+/**
+ * Parents the shells do not carry: a lane's key to its launcher's key, in the same environment
+ * (see `launchedLanes.ts`). Used only for a thread whose lineage and `delegatedFrom` name none.
+ */
+export type LauncherEdges = ReadonlyMap<string, string>;
+
+const NO_EDGES: LauncherEdges = new Map();
+
 export function indexLineageThreads<T extends LineageThread>(
   threads: readonly T[],
 ): LineageIndex<T> {
@@ -57,9 +65,20 @@ export function indexLineageThreads<T extends LineageThread>(
 /**
  * The threads one step up: the linked environment's thread that delegated this one, and the
  * parent in its own environment. A parent this client has not loaded falls back to the root.
+ * A thread with neither steps up to its launcher, when `launchers` knows it.
  */
-function parentKeys(thread: LineageThread, index: LineageIndex<LineageThread>): string[] {
+function parentKeys(
+  thread: LineageThread,
+  index: LineageIndex<LineageThread>,
+  launchers: LauncherEdges,
+): string[] {
   const keys: string[] = [];
+  if (thread.delegatedFrom == null && thread.lineage.parentThreadId === null) {
+    const ownKey = threadKeyOf(thread.environmentId, thread.id);
+    const launcherKey = launchers.get(ownKey);
+    if (launcherKey !== undefined && launcherKey !== ownKey) keys.push(launcherKey);
+    return keys;
+  }
   if (thread.delegatedFrom != null) {
     keys.push(threadKeyOf(thread.delegatedFrom.environmentId, thread.delegatedFrom.threadId));
   }
@@ -81,10 +100,11 @@ function parentKeys(thread: LineageThread, index: LineageIndex<LineageThread>): 
 export function lineageProjectKeys<T extends LineageThread>(
   thread: T,
   index: LineageIndex<T>,
+  launchers: LauncherEdges = NO_EDGES,
 ): ReadonlySet<string> {
   const projectKeys = new Set<string>([lineageProjectKey(thread)]);
   const visited = new Set<string>([threadKeyOf(thread.environmentId, thread.id)]);
-  const queue = parentKeys(thread, index);
+  const queue = parentKeys(thread, index, launchers);
   while (queue.length > 0) {
     const key = queue.shift()!;
     if (visited.has(key)) continue;
@@ -92,7 +112,7 @@ export function lineageProjectKeys<T extends LineageThread>(
     const ancestor = index.get(key);
     if (ancestor === undefined) continue;
     projectKeys.add(lineageProjectKey(ancestor));
-    queue.push(...parentKeys(ancestor, index));
+    queue.push(...parentKeys(ancestor, index, launchers));
   }
   return projectKeys;
 }
@@ -101,10 +121,11 @@ export function lineageProjectKeys<T extends LineageThread>(
 export function lineageAncestorKeys<T extends LineageThread>(
   thread: T,
   index: LineageIndex<T>,
+  launchers: LauncherEdges = NO_EDGES,
 ): string[] {
   const ancestors: string[] = [];
   const visited = new Set<string>([threadKeyOf(thread.environmentId, thread.id)]);
-  const queue = parentKeys(thread, index);
+  const queue = parentKeys(thread, index, launchers);
   while (queue.length > 0) {
     const key = queue.shift()!;
     if (visited.has(key)) continue;
@@ -112,7 +133,7 @@ export function lineageAncestorKeys<T extends LineageThread>(
     const ancestor = index.get(key);
     if (ancestor === undefined) continue;
     ancestors.push(key);
-    queue.push(...parentKeys(ancestor, index));
+    queue.push(...parentKeys(ancestor, index, launchers));
   }
   return ancestors;
 }
@@ -124,6 +145,7 @@ export function lineageAncestorKeys<T extends LineageThread>(
 export function resolveLineageScopedThreadKeys<T extends LineageThread>(
   threads: readonly T[],
   scopedProjectKeys: ReadonlySet<string> | null,
+  launchers: LauncherEdges = NO_EDGES,
 ): ReadonlySet<string> | null {
   if (scopedProjectKeys === null) return null;
   const index = indexLineageThreads(threads);
@@ -133,7 +155,7 @@ export function resolveLineageScopedThreadKeys<T extends LineageThread>(
       inScope.add(threadKeyOf(thread.environmentId, thread.id));
       continue;
     }
-    for (const projectKey of lineageProjectKeys(thread, index)) {
+    for (const projectKey of lineageProjectKeys(thread, index, launchers)) {
       if (scopedProjectKeys.has(projectKey)) {
         inScope.add(threadKeyOf(thread.environmentId, thread.id));
         break;

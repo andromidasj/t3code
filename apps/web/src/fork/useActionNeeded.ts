@@ -11,6 +11,7 @@ import {
 import { useForkSettings } from "./forkSettings";
 import { findNestedParent } from "./hybridThreads.logic";
 import { sidebarThreadKey } from "./sidebarHierarchy";
+import type { LauncherEdges } from "./sidebarLineage";
 import type { SidebarSpace } from "./spaces.logic";
 import type { ForkNestedThreads } from "./useNestedThreads";
 import type { ForkSidebarHierarchy } from "./useSidebarHierarchy";
@@ -36,6 +37,7 @@ export function useForkActionNeeded<T extends ActionNeededThread>(input: {
   readonly spaces: ForkSidebarSpaces;
   /** The open thread itself. */
   readonly routeThreadKey: string | null;
+  readonly launcherEdges?: LauncherEdges;
   readonly onNavigate: (ref: ScopedThreadRef) => void;
 }): ForkActionNeeded<T> {
   const { threadPlacementOverrides } = useForkSettings();
@@ -58,6 +60,7 @@ export function useForkActionNeeded<T extends ActionNeededThread>(input: {
     routeThreadKey,
     now: `${nowMinute}:00.000Z`,
     placementOverrides: threadPlacementOverrides,
+    ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
     spaces:
       view === null
         ? null

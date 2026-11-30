@@ -49,8 +49,12 @@ keeps your sign-in, settings and threads.
      delegated from a listed thread, which upstream shows only inside it, nest and group the
      same way: those from a linked environment's thread (`delegatedFrom`) and `delegate_task`
      tasks (subagent lineage not created by the provider). A provider's own subagents, side
-     chats and workflow steps stay inside their parent. A thread a bot opened on its own, such
-     as a digest, stays in the list.
+     chats and workflow steps stay inside their parent. A lane an agent launched on the same
+     environment (`t3_thread_launch`, which names its launcher only as the sender of its first
+     message) nests and groups under that launcher, walking up past a launcher the sidebar does
+     not show; the sidebar reads each such lane's first message once per app session, two at a
+     time, and until then the lane stays in Other background. A thread a bot opened on its own,
+     such as a digest, stays in the list.
      "Action needed", above the list (under the Space's grid), lists background lanes waiting
      on you that the sidebar does not show right now: under a closed parent, in the shelf, in a
      closed tile drawer or in another Space. Approvals come first, then questions and plans,
@@ -66,8 +70,8 @@ keeps your sign-in, settings and threads.
      this Mac; one waiting on you in the shelf shows under Action needed). Shift-,
      ⌘- or Ctrl-click in the sidebar's project menu picks several projects; with projects
      picked, "Save view" keeps that set as a chip; rename or delete views here. A project scope
-     (menu, view or dock) also lists threads delegated or spawned from its threads, across
-     environments (`delegatedFrom`, `lineage.parentThreadId`).
+     (menu, view or dock) also lists threads delegated, spawned or launched from its threads,
+     across environments (`delegatedFrom`, `lineage.parentThreadId`, the launch message's sender).
      "Bot Dock (pinned projects grid)" (on by default) shows pinned projects as avatars, three
      across, above the saved views: provider badge, a blue arc while working, an amber ring when one
      needs you, a blue dot when unread, a thread count on topic desks. A project's top pinned
@@ -170,3 +174,4 @@ reinstalls the current release.
 | Board tab beside a thread (sidebar, ⌥⇧⌘B, + menu)     | none (fork-only)           | the Board patch is dropped             |
 | Active bot lanes nest under their parent row/tile     | none (fork-only)           | the sidebar filter patch is dropped    |
 | Action needed strip for hidden waiting bot lanes      | none (fork-only)           | the sidebar filter patch is dropped    |
+| Same-env launched lanes nest under their launcher     | none (fork-only)           | the sidebar filter patch is dropped    |

@@ -1,0 +1,261 @@
+import {
+  presentThreadShell,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/shell";
+import {
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  TurnItemId,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationV2TurnItem,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  isLaunchedLane,
+  launcherLookupTargets,
+  launchMessageItemId,
+  resolveLauncherEdges,
+  senderFromFirstItem,
+} from "./launchedLanes";
+import { sidebarThreadKey } from "./sidebarHierarchy";
+
+const AT = DateTime.makeUnsafe("2026-11-29T12:00:00.000Z");
+const env = EnvironmentId.make("bots");
+const key = sidebarThreadKey;
+
+/** A same-environment `t3_thread_launch` lane, as the shell reports it. */
+function launched(
+  id: string,
+  overrides: Partial<OrchestrationV2ThreadShell> = {},
+): EnvironmentThreadShell {
+  const threadId = ThreadId.make(id);
+  const instance = ProviderInstanceId.make("claude");
+  return presentThreadShell(env, {
+    id: threadId,
+    projectId: ProjectId.make("repo"),
+    title: id,
+    providerInstanceId: instance,
+    modelSelection: { instanceId: instance, model: "claude-opus" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+    forkedFrom: null,
+    createdBy: "agent",
+    creationSource: "mcp",
+    latestRunId: RunId.make(`${id}-run`),
+    latestRunCompletedAt: AT,
+    activeRunId: null,
+    activityRunStatus: null,
+    status: "completed",
+    pendingRuntimeRequest: null,
+    latestVisibleMessage: null,
+    latestUserMessageAt: AT,
+    latestUserAuthoredMessageAt: null,
+    hasActionableProposedPlan: false,
+    pendingBackgroundTasks: [],
+    providerInstanceHistory: [],
+    itemCount: 2,
+    visibleItemCount: 2,
+    createdAt: AT,
+    updatedAt: AT,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    deletedAt: null,
+    ...overrides,
+  });
+}
+
+function firstItem(
+  threadId: string,
+  fields: Partial<Extract<OrchestrationV2TurnItem, { type: "user_message" }>> = {},
+): OrchestrationV2TurnItem {
+  return {
+    id: launchMessageItemId(ThreadId.make(threadId)),
+    threadId: ThreadId.make(threadId),
+    runId: null,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 100,
+    status: "completed",
+    title: null,
+    createdAt: AT,
+    updatedAt: AT,
+    type: "user_message",
+    createdBy: "agent",
+    creationSource: "mcp",
+    messageId: MessageId.make(threadId),
+    inputIntent: "turn_start",
+    text: "Brief",
+    attachments: [],
+    ...fields,
+  } as OrchestrationV2TurnItem;
+}
+
+describe("launchMessageItemId", () => {
+  it("is the server's item id for a launch message, whose id is the thread's", () => {
+    expect(launchMessageItemId(ThreadId.make("mcp:launch:ab12"))).toBe(
+      TurnItemId.make("turn-item:message:mcp%3Alaunch%3Aab12"),
+    );
+  });
+});
+
+describe("senderFromFirstItem", () => {
+  const lane = ThreadId.make("mcp:launch:lane");
+  it("reads the agent sender of the first message", () => {
+    expect(
+      senderFromFirstItem(lane, firstItem(lane, { senderThreadId: ThreadId.make("bot") })),
+    ).toBe("bot");
+  });
+
+  it("names none for a user's message, a linked sender, the lane itself or another item", () => {
+    const bot = ThreadId.make("bot");
+    expect(senderFromFirstItem(lane, null)).toBeNull();
+    expect(senderFromFirstItem(lane, firstItem(lane))).toBeNull();
+    expect(
+      senderFromFirstItem(lane, firstItem(lane, { createdBy: "user", senderThreadId: bot })),
+    ).toBeNull();
+    expect(
+      senderFromFirstItem(
+        lane,
+        firstItem(lane, {
+          senderThreadId: bot,
+          linkedSender: { environmentId: EnvironmentId.make("mac"), threadId: bot, title: "" },
+        }),
+      ),
+    ).toBeNull();
+    expect(senderFromFirstItem(lane, firstItem(lane, { senderThreadId: lane }))).toBeNull();
+    expect(
+      senderFromFirstItem(lane, {
+        ...firstItem(lane),
+        type: "notification",
+      } as unknown as OrchestrationV2TurnItem),
+    ).toBeNull();
+  });
+});
+
+describe("isLaunchedLane", () => {
+  it("is an untouched agent thread from MCP with no parent", () => {
+    expect(isLaunchedLane(launched("lane"))).toBe(true);
+  });
+
+  it("is not a user's, pinned, touched, deleted, workflow, delegated or child thread", () => {
+    const bot = ThreadId.make("bot");
+    for (const thread of [
+      launched("user", { createdBy: "user", creationSource: "web" }),
+      launched("web", { creationSource: "web" }),
+      launched("pinned", { pinnedAt: AT }),
+      launched("touched", { latestUserAuthoredMessageAt: AT }),
+      launched("deleted", { deletedAt: AT }),
+      launched("delegated", { delegatedFrom: { environmentId: env, threadId: bot, title: "" } }),
+      launched("task", {
+        lineage: { rootThreadId: bot, parentThreadId: bot, relationshipToParent: "subagent" },
+      }),
+    ]) {
+      expect(isLaunchedLane(thread), thread.id).toBe(false);
+    }
+    const step = launched("step");
+    expect(
+      isLaunchedLane({
+        ...step,
+        workflowRun: { environmentId: env, runId: "run", workflow: "w", step: "s" },
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("launcherLookupTargets", () => {
+  const lane = launched("lane");
+  const middle = launched("middle");
+  const bot = launched("bot", { createdBy: "user", creationSource: "web" });
+  const threads = [lane, middle, bot];
+
+  it("asks for candidates not answered yet", () => {
+    expect(launcherLookupTargets([lane], threads, new Map())).toEqual([
+      { environmentId: env, threadId: lane.id },
+    ]);
+  });
+
+  it("walks up answered lanes to the next launched lane, and stops at one not launched", () => {
+    const senders = new Map([[key(lane), middle.id]]);
+    expect(launcherLookupTargets([lane], threads, senders)).toEqual([
+      { environmentId: env, threadId: middle.id },
+    ]);
+    const both = new Map([
+      [key(lane), middle.id],
+      [key(middle), bot.id],
+    ]);
+    expect(launcherLookupTargets([lane], threads, both)).toEqual([]);
+  });
+
+  it("asks nothing for misses, unknown launchers or cycles", () => {
+    expect(launcherLookupTargets([lane], threads, new Map([[key(lane), null]]))).toEqual([]);
+    expect(
+      launcherLookupTargets([lane], threads, new Map([[key(lane), ThreadId.make("gone")]])),
+    ).toEqual([]);
+    const loop = new Map([
+      [key(lane), middle.id],
+      [key(middle), lane.id],
+    ]);
+    expect(launcherLookupTargets([lane, middle], threads, loop)).toEqual([]);
+  });
+});
+
+describe("resolveLauncherEdges", () => {
+  const bot = launched("bot", { createdBy: "user", creationSource: "web" });
+
+  it("links a launched lane to its launcher in the same environment", () => {
+    const lane = launched("lane");
+    expect(resolveLauncherEdges([bot, lane], new Map([[key(lane), bot.id]]))).toEqual(
+      new Map([[key(lane), key(bot)]]),
+    );
+  });
+
+  it("drops misses, self-references and deleted or missing launchers", () => {
+    const lane = launched("lane");
+    const gone = launched("gone", { deletedAt: AT });
+    expect(resolveLauncherEdges([bot, lane], new Map([[key(lane), null]])).size).toBe(0);
+    expect(resolveLauncherEdges([bot, lane], new Map([[key(lane), lane.id]])).size).toBe(0);
+    expect(resolveLauncherEdges([lane, gone], new Map([[key(lane), gone.id]])).size).toBe(0);
+    expect(
+      resolveLauncherEdges([lane], new Map([[key(lane), ThreadId.make("unknown")]])).size,
+    ).toBe(0);
+  });
+
+  it("drops a loop's edges but keeps a lane that leads into it", () => {
+    const a = launched("a");
+    const b = launched("b");
+    const c = launched("c");
+    const edges = resolveLauncherEdges(
+      [a, b, c],
+      new Map([
+        [key(a), b.id],
+        [key(b), a.id],
+        [key(c), a.id],
+      ]),
+    );
+    expect(edges).toEqual(new Map([[key(c), key(a)]]));
+  });
+
+  it("drops the edge once the user pins the lane or writes in it", () => {
+    const pinned = launched("pinned", { pinnedAt: AT });
+    const touched = launched("touched", { latestUserAuthoredMessageAt: AT });
+    const senders = new Map([
+      [key(pinned), bot.id],
+      [key(touched), bot.id],
+    ]);
+    expect(resolveLauncherEdges([bot, pinned, touched], senders).size).toBe(0);
+  });
+});

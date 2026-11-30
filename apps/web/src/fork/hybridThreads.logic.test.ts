@@ -31,6 +31,7 @@ import {
   type SidebarHierarchyThread,
   type SidebarPartitionLists,
 } from "./sidebarHierarchy";
+import { resolveLauncherEdges, type LauncherSenders } from "./launchedLanes";
 import { indexLineageThreads } from "./sidebarLineage";
 
 type Thread = SidebarHierarchyThread;
@@ -127,6 +128,7 @@ function hybrid(
     collapsedGroupKeys: options.collapsedGroupKeys ?? new Set(),
     routeThreadKey: options.routeThreadKey ?? null,
     ...(options.placementOverrides ? { placementOverrides: options.placementOverrides } : {}),
+    ...(options.launcherEdges ? { launcherEdges: options.launcherEdges } : {}),
   });
 }
 
@@ -606,5 +608,267 @@ describe("real lane shapes", () => {
     );
     expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
     expect(result.forkHierarchy.drawer).toBeNull();
+  });
+});
+
+// Same-environment t3_thread_launch lanes: no lineage parent, no delegatedFrom. Only their first
+// message's senderThreadId names the launcher; the tests inject that lookup's answers.
+describe("same-environment launched lanes", () => {
+  const RUNNING = {
+    status: "running",
+    activityRunStatus: "running",
+    activeRunId: null,
+    latestRunCompletedAt: null,
+  } as const;
+  // A bot's main thread the user pinned, itself running.
+  const bot = laneShell(bots, "bot-main", {
+    createdBy: "user",
+    creationSource: "web",
+    pinnedAt: AT,
+    ...RUNNING,
+  });
+  // A coding lane in another project and its own worktree, launched by the bot.
+  const lane = (id: string, overrides: Partial<OrchestrationV2ThreadShell> = {}) =>
+    laneShell(bots, id, {
+      projectId: ProjectId.make("repo"),
+      worktreePath: `/worktrees/${id}`,
+      ...RUNNING,
+      ...overrides,
+    });
+  const laneA = lane("mcp:launch:aaa");
+  const laneB = lane("mcp:launch:bbb", { pendingBackgroundTasks: [...AWAITED_COMMAND] });
+  const senders = (entries: ReadonlyArray<[EnvironmentThreadShell, EnvironmentThreadShell]>) =>
+    new Map(entries.map(([child, launcher]) => [key(child), launcher.id])) as LauncherSenders;
+  const edgesFor = (all: readonly EnvironmentThreadShell[], answers: LauncherSenders) =>
+    resolveLauncherEdges(all, answers);
+
+  it("starts in Other background with nothing naming a parent", () => {
+    expect(laneA.lineage.parentThreadId).toBeNull();
+    expect(laneA.delegatedFrom ?? null).toBeNull();
+    const result = hybrid({ pinnedThreads: [bot], workingThreads: [laneA, laneB] });
+    expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
+    expect(findDrawerGroup(result.forkHierarchy, key(laneA))?.key).toBe(OTHER_GROUP_KEY);
+  });
+
+  it("(a) nests under the launcher's row, and the pill counts it", () => {
+    const all = [bot, laneA, laneB];
+    const result = hybrid(
+      { pinnedThreads: [bot], workingThreads: [laneA, laneB] },
+      {
+        all,
+        launcherEdges: edgesFor(
+          all,
+          senders([
+            [laneA, bot],
+            [laneB, bot],
+          ]),
+        ),
+      },
+    );
+    const nested = result.forkHierarchy.nestedByParentKey.get(key(bot))!;
+    expect(nested.placement).toBe("row");
+    expect(nested.status).toBe("working");
+    expect(ids(nested.threads).toSorted()).toEqual([laneA.id, laneB.id].toSorted());
+    expect(result.forkHierarchy.drawer).toBeNull();
+  });
+
+  it("(b) nests under a launcher shown as a pinned grid tile, and the badge counts it", () => {
+    const all = [bot, laneA, laneB];
+    const result = hybrid(
+      { pinnedThreads: [bot], workingThreads: [laneA, laneB] },
+      {
+        all,
+        tileParentKeys: new Set([key(bot)]),
+        shownAboveKeys: new Set([key(bot)]),
+        launcherEdges: edgesFor(
+          all,
+          senders([
+            [laneA, bot],
+            [laneB, bot],
+          ]),
+        ),
+      },
+    );
+    const nested = result.forkHierarchy.nestedByParentKey.get(key(bot))!;
+    expect(nested.placement).toBe("tile");
+    expect(nested.threads).toHaveLength(2);
+    expect(result.forkHierarchy.drawer).toBeNull();
+  });
+
+  it("groups a finished launched lane under its launcher in the drawer", () => {
+    const done = lane("mcp:launch:done", {
+      status: "completed",
+      activityRunStatus: null,
+      latestRunCompletedAt: AT,
+    });
+    const all = [bot, done];
+    const result = hybrid(
+      { pinnedThreads: [bot], activeThreads: [done] },
+      { all, launcherEdges: edgesFor(all, senders([[done, bot]])) },
+    );
+    expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
+    const group = findDrawerGroup(result.forkHierarchy, key(done))!;
+    expect(group.key).toBe(key(bot));
+    expect(group.parent?.id).toBe(bot.id);
+  });
+
+  describe("(c) a two-hop chain", () => {
+    // The bot launched a backlog thread, which launched the coding lane.
+    const backlog = laneShell(bots, "mcp:launch:backlog", { title: "Backlog" });
+    const eng = lane("mcp:launch:eng");
+    const all = [bot, backlog, eng];
+    const answers = senders([
+      [eng, backlog],
+      [backlog, bot],
+    ]);
+
+    it("nests under the middle thread while the list shows it", () => {
+      const result = hybrid(
+        { pinnedThreads: [bot], activeThreads: [backlog], workingThreads: [eng] },
+        { all, launcherEdges: edgesFor(all, answers) },
+      );
+      expect(ids(result.forkHierarchy.nestedByParentKey.get(key(backlog))!.threads)).toEqual([
+        eng.id,
+      ]);
+      expect(result.forkHierarchy.nestedByParentKey.has(key(bot))).toBe(false);
+    });
+
+    it("walks up to the visible grand-launcher when the middle one is settled", () => {
+      const result = hybrid(
+        { pinnedThreads: [bot], settledThreads: [backlog], workingThreads: [eng] },
+        { all, launcherEdges: edgesFor(all, answers) },
+      );
+      expect(ids(result.forkHierarchy.nestedByParentKey.get(key(bot))!.threads)).toEqual([eng.id]);
+    });
+  });
+
+  it("(d) stays where it lands today until the lookup answers, or when it misses", () => {
+    const all = [bot, laneA];
+    for (const answers of [new Map(), new Map([[key(laneA), null]])] as LauncherSenders[]) {
+      const result = hybrid(
+        { pinnedThreads: [bot], workingThreads: [laneA] },
+        { all, launcherEdges: edgesFor(all, answers) },
+      );
+      expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
+      expect(findDrawerGroup(result.forkHierarchy, key(laneA))?.key).toBe(OTHER_GROUP_KEY);
+    }
+  });
+
+  it("(e) ignores a self-reference and a launch loop", () => {
+    const loopA = lane("mcp:launch:loop-a");
+    const loopB = lane("mcp:launch:loop-b");
+    const all = [bot, laneA, loopA, loopB];
+    const result = hybrid(
+      { pinnedThreads: [bot], workingThreads: [laneA, loopA, loopB] },
+      {
+        all,
+        launcherEdges: edgesFor(
+          all,
+          senders([
+            [laneA, laneA],
+            [loopA, loopB],
+            [loopB, loopA],
+          ]),
+        ),
+      },
+    );
+    expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
+    for (const thread of [laneA, loopA, loopB]) {
+      expect(findDrawerGroup(result.forkHierarchy, key(thread))?.key).toBe(OTHER_GROUP_KEY);
+    }
+    // A raw loop edge still ends the walk instead of spinning.
+    const index = indexLineageThreads(all);
+    const raw = new Map([
+      [key(loopA), key(loopB)],
+      [key(loopB), key(loopA)],
+    ]);
+    expect(
+      resolveBackgroundOwner(
+        loopA,
+        index,
+        () => false,
+        () => true,
+        raw,
+      ),
+    ).toEqual({
+      visibleKey: null,
+      groupKey: key(loopB),
+    });
+  });
+
+  it("(f) leaves a launched thread the user pinned or wrote in alone", () => {
+    const touched = lane("mcp:launch:touched", { latestUserAuthoredMessageAt: AT });
+    const pinned = lane("mcp:launch:pinned", { pinnedAt: AT });
+    const all = [bot, touched, pinned];
+    const answers = senders([
+      [touched, bot],
+      [pinned, bot],
+    ]);
+    expect(edgesFor(all, answers).size).toBe(0);
+    const result = hybrid(
+      { pinnedThreads: [bot, pinned], activeThreads: [touched] },
+      { all, launcherEdges: edgesFor(all, answers) },
+    );
+    expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
+    expect(result.forkHierarchy.drawer).toBeNull();
+    expect(ids(result.activeThreads)).toEqual([touched.id]);
+    expect(ids(result.pinnedThreads)).toEqual([bot.id, pinned.id]);
+  });
+
+  describe("(g) other lanes keep their parents", () => {
+    const tile = laneShell(bots, "tile-parent", {
+      createdBy: "user",
+      creationSource: "web",
+      pinnedAt: AT,
+      ...RUNNING,
+    });
+    const delegated = laneShell(bots, "thread:delegated-task:cmd-1", {
+      lineage: { rootThreadId: tile.id, parentThreadId: tile.id, relationshipToParent: "subagent" },
+      pendingBackgroundTasks: [...AWAITED_COMMAND],
+    });
+    const fromRemote = laneShell(mac, "mcp:coding-lane", {
+      delegatedFrom: { environmentId: bots, threadId: tile.id, title: tile.title },
+      ...RUNNING,
+    });
+    const native = laneShell(bots, "subagent:explore-1", {
+      lineage: { rootThreadId: tile.id, parentThreadId: tile.id, relationshipToParent: "subagent" },
+      creationSource: "provider",
+      ...RUNNING,
+    });
+    const all = [bot, tile, delegated, fromRemote, native];
+    // Answers naming the wrong thread for every one of them change nothing.
+    const answers = senders([
+      [delegated, bot],
+      [fromRemote, bot],
+      [native, bot],
+    ]);
+
+    it("ignores the launcher answers for them", () => {
+      expect(edgesFor(all, answers).size).toBe(0);
+    });
+
+    it("nests delegate_task and delegatedFrom lanes under their parent, not native subagents", () => {
+      const unlistedChildren = selectUnlistedChildren(all, new Set([upstreamKey(fromRemote)]), NOW);
+      const options = {
+        all,
+        unlistedChildren,
+        tileParentKeys: new Set([key(tile)]),
+        shownAboveKeys: new Set([key(tile)]),
+      };
+      const without = hybrid({ pinnedThreads: [bot, tile] }, options);
+      const withAnswers = hybrid(
+        { pinnedThreads: [bot, tile] },
+        { ...options, launcherEdges: edgesFor(all, answers) },
+      );
+      expect(withAnswers.forkHierarchy.nestedByParentKey).toEqual(
+        without.forkHierarchy.nestedByParentKey,
+      );
+      expect(ids(withAnswers.forkHierarchy.nestedByParentKey.get(key(tile))!.threads)).toEqual([
+        delegated.id,
+        fromRemote.id,
+      ]);
+      expect(withAnswers.forkHierarchy.nestedByParentKey.has(key(bot))).toBe(false);
+      expect(withAnswers.forkHierarchy.drawer).toBeNull();
+    });
   });
 });

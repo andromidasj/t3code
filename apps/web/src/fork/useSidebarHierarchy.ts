@@ -14,7 +14,11 @@ import {
   type SidebarHierarchyView,
   type SidebarPartitionLists,
 } from "./sidebarHierarchy";
-import { resolveLineageScopedThreadKeys, type LineageThread } from "./sidebarLineage";
+import {
+  resolveLineageScopedThreadKeys,
+  type LauncherEdges,
+  type LineageThread,
+} from "./sidebarLineage";
 
 const SIDEBAR_BOT_EXPANDED_KEY = "t3code:fork:sidebar-bot-expanded";
 const SIDEBAR_BOT_COLLAPSED_GROUPS_KEY = "t3code:fork:sidebar-bot-collapsed-groups";
@@ -38,6 +42,8 @@ export interface ForkSidebarHierarchyInput<T> {
   readonly unlistedChildren?: readonly T[];
   /** The shown Space's grid tiles, which children nest under. */
   readonly tileParentKeys?: ReadonlySet<string>;
+  /** Same-environment launched lanes' launchers. */
+  readonly launcherEdges?: LauncherEdges;
 }
 
 /**
@@ -76,6 +82,7 @@ export function useForkSidebarHierarchy<
       lineageThreads: input.lineageThreads ?? NO_THREADS,
       unlistedChildren: input.unlistedChildren ?? NO_THREADS,
       tileParentKeys: input.tileParentKeys ?? NO_KEYS,
+      ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
       shownAboveKeys: shownAboveThreadKeys,
       botExpanded,
       collapsedGroupKeys: new Set(collapsedGroups),
@@ -145,8 +152,9 @@ export function forkRouteRowThreadKey(
 export function useForkLineageScope(
   threads: ReadonlyArray<LineageThread>,
   scopedProjectKeys: ReadonlySet<string> | null,
+  launcherEdges?: LauncherEdges,
 ): ReadonlySet<string> | null {
   const { sidebarHierarchyEnabled, botDockEnabled, spacesEnabled } = useForkSettings();
   if (!sidebarHierarchyEnabled && !botDockEnabled && !spacesEnabled) return null;
-  return resolveLineageScopedThreadKeys(threads, scopedProjectKeys);
+  return resolveLineageScopedThreadKeys(threads, scopedProjectKeys, launcherEdges);
 }

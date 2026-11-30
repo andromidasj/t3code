@@ -13,6 +13,7 @@ import {
   type NestedChildListProps,
 } from "./NestedThreads";
 import { sidebarThreadKey, type NestedChildThreads } from "./sidebarHierarchy";
+import type { LauncherEdges } from "./sidebarLineage";
 import { useForkActionNeeded } from "./useActionNeeded";
 import { useForkNestedThreads } from "./useNestedThreads";
 import type { ForkSidebarHierarchy } from "./useSidebarHierarchy";
@@ -49,6 +50,8 @@ export function useForkSidebarNesting(input: {
   /** Every loaded thread, for the strip, which also covers other Spaces. */
   readonly threads: readonly Thread[];
   readonly unlistedChildren: readonly Thread[];
+  /** Same-environment launched lanes' launchers. */
+  readonly launcherEdges?: LauncherEdges;
   /** Thread rows the list renders. */
   readonly renderedRowKeys: readonly string[];
   readonly spaces: ForkSidebarSpaces;
@@ -81,6 +84,7 @@ export function useForkSidebarNesting(input: {
     renderedRowKeys: input.renderedRowKeys,
     spaces: input.spaces,
     routeThreadKey,
+    ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
     onNavigate: input.onOpenThread,
   });
   const projectOf = (thread: Thread | null) =>

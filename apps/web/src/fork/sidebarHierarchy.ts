@@ -1,5 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
 import type { SidebarListItem } from "~/components/Sidebar.logic";
 
@@ -25,7 +26,10 @@ export type SidebarHierarchyThread = Pick<
   | "lineage"
   | "workflowRun"
   | "worktreePath"
-> & { readonly source: { readonly createdBy: string } };
+> &
+  Partial<Pick<EnvironmentThreadShell, "pendingBackgroundTasks">> & {
+    readonly source: { readonly createdBy: string };
+  };
 
 export function sidebarThreadKey(thread: Pick<SidebarHierarchyThread, "environmentId" | "id">) {
   return scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
@@ -155,10 +159,18 @@ const RUNNING_RUN_STATUSES: ReadonlySet<string> = new Set([
   "waiting",
 ]);
 
-/** A run is underway: queued, starting, running or waiting on another thread. */
+/**
+ * The thread's run is still open: queued, starting, running or waiting on another thread, or
+ * its turn ended but background work it waits on holds it (an awaited command, a subagent).
+ * The shell reports that last state as a completed run, and the agent tools as `waiting`.
+ * A run whose provider turn ended (`turnEnded`) stays open until the server settles it.
+ */
 export function isThreadRunning(thread: SidebarHierarchyThread): boolean {
   const run = thread.latestRun;
-  return run != null && RUNNING_RUN_STATUSES.has(run.status) && run.turnEnded !== true;
+  if (run != null && RUNNING_RUN_STATUSES.has(run.status)) return true;
+  return (
+    run?.status !== "failed" && backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
+  );
 }
 
 export interface SidebarPartitionLists<T> {

@@ -17,6 +17,7 @@ import {
   lineageAncestorKeys,
   lineageProjectKey,
   lineageProjectKeys,
+  type LauncherEdges,
   type LineageIndex,
 } from "./sidebarLineage";
 import {
@@ -70,9 +71,10 @@ function threadSpaceIds<T extends SpacesThread>(
   thread: T,
   lineage: LineageIndex<T>,
   spaceByRefKey: ReadonlyMap<string, string>,
+  launchers: LauncherEdges | undefined,
 ): ReadonlyArray<string> {
   const ids: string[] = [];
-  for (const projectKey of lineageProjectKeys(thread, lineage)) {
+  for (const projectKey of lineageProjectKeys(thread, lineage, launchers)) {
     const spaceId = spaceByRefKey.get(projectKey);
     if (spaceId !== undefined && !ids.includes(spaceId)) ids.push(spaceId);
   }
@@ -138,13 +140,18 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   readonly now: string;
   readonly localLastVisitedAt: Readonly<Record<string, string>>;
   readonly placementOverrides?: ThreadPlacementOverrides;
+  /** Same-environment launched lanes' launchers. */
+  readonly launcherEdges?: LauncherEdges;
 }): SpacesView<T, G> {
   const resolved = resolveSpaces(input.state);
   const projects = indexSpaceProjects(resolved, input.groups);
   const lineage = indexLineageThreads(input.threads);
   const spaceIdsByThreadKey = new Map<string, ReadonlyArray<string>>();
   for (const [key, thread] of lineage) {
-    spaceIdsByThreadKey.set(key, threadSpaceIds(thread, lineage, projects.spaceByRefKey));
+    spaceIdsByThreadKey.set(
+      key,
+      threadSpaceIds(thread, lineage, projects.spaceByRefKey, input.launcherEdges),
+    );
   }
 
   const routeOwners =
@@ -185,7 +192,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
     }
     const running = isThreadRunning(thread);
     if (!needs && !running) continue;
-    for (const ancestor of lineageAncestorKeys(thread, lineage)) {
+    for (const ancestor of lineageAncestorKeys(thread, lineage, input.launcherEdges)) {
       if (needs) lanesNeedMe.add(ancestor);
       if (running) lanesRunning.add(ancestor);
     }

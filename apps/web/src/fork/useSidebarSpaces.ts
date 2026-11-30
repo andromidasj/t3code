@@ -51,6 +51,7 @@ import {
   setGridThread,
   type SidebarSpacesState,
 } from "./spaces.logic";
+import type { LauncherEdges } from "./sidebarLineage";
 import { buildSpacesView, type SpacesView } from "./spacesView.logic";
 import {
   withThreadPlacementItem,
@@ -145,6 +146,8 @@ function playSpaceSlide(frame: HTMLElement | null, direction: -1 | 1): void {
 
 export function useSidebarSpaces(input: {
   readonly groups: ReadonlyArray<SpacesGroup>;
+  /** Same-environment launched lanes' launchers, whose Spaces list them too. */
+  readonly launcherEdges?: LauncherEdges;
   readonly routeThreadRef: ScopedThreadRef | null;
   readonly routeDraftProject: Pick<ScopedProjectRef, "environmentId" | "projectId"> | null;
   readonly routeReveal: SidebarRouteReveal;
@@ -181,6 +184,7 @@ export function useSidebarSpaces(input: {
         routeChanged:
           routeThreadKey !== null && followedRouteKeys.get(routeReveal) !== routeThreadKey,
         routeDraftProject: input.routeDraftProject,
+        ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
         now: `${nowMinute}:00.000Z`,
         localLastVisitedAt,
         placementOverrides: settings.threadPlacementOverrides,

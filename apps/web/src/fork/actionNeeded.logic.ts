@@ -4,7 +4,7 @@ import { isLiveThread } from "./botDock.logic";
 import type { ThreadPlacementOverrides } from "./forkSettings";
 import { resolveBackgroundOwner } from "./hybridThreads.logic";
 import { isBackgroundBotThread, isWaitingOnUser, sidebarThreadKey } from "./sidebarHierarchy";
-import { indexLineageThreads, type LineageIndex } from "./sidebarLineage";
+import { indexLineageThreads, type LauncherEdges, type LineageIndex } from "./sidebarLineage";
 
 export type ActionNeededThread = EnvironmentThreadShell;
 export type ActionNeededKind = "approval" | "input";
@@ -46,6 +46,8 @@ export function buildActionNeeded<T extends ActionNeededThread>(input: {
   readonly routeThreadKey: string | null;
   readonly now: string;
   readonly placementOverrides?: ThreadPlacementOverrides;
+  /** Same-environment launched lanes' launchers. */
+  readonly launcherEdges?: LauncherEdges;
   /** Null when Spaces are off. */
   readonly spaces: {
     readonly shownSpaceId: string;
@@ -70,7 +72,13 @@ export function buildActionNeeded<T extends ActionNeededThread>(input: {
       continue;
     }
     index ??= indexLineageThreads(input.threads);
-    const owner = resolveBackgroundOwner(thread, index, () => false, isBackground);
+    const owner = resolveBackgroundOwner(
+      thread,
+      index,
+      () => false,
+      isBackground,
+      input.launcherEdges,
+    );
     const parent = owner.groupKey === null ? null : (index.get(owner.groupKey) ?? null);
     rows.push({
       key,

@@ -291,7 +291,9 @@ import {
 import { SpaceFrame } from "~/fork/SpaceFrame";
 import { SpaceHeader } from "~/fork/SpaceHeader";
 import { SpaceSwitcherStrip } from "~/fork/SpaceSwitcherStrip";
+import type { LauncherEdges } from "~/fork/sidebarLineage";
 import { applyThreadPlacement, isThreadPlacementMenuId } from "~/fork/threadPlacementMenu";
+import { useForkLauncherEdges } from "~/fork/useLaunchedLanes";
 import { isSpaceGridMenuId, useSidebarSpaces } from "~/fork/useSidebarSpaces";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
@@ -502,6 +504,8 @@ function useSidebarThreads(input: {
   readonly forkUnlistedChildren: readonly EnvironmentThreadShell[];
   /** Fork: the Space's grid tiles, which children nest under. */
   readonly forkTileParentKeys: ReadonlySet<string>;
+  /** Fork: same-environment launched lanes' launchers, which they nest or group under. */
+  readonly forkLauncherEdges: LauncherEdges;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
@@ -521,6 +525,7 @@ function useSidebarThreads(input: {
     forkDockedThreadKeys,
     forkUnlistedChildren,
     forkTileParentKeys,
+    forkLauncherEdges,
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
@@ -599,6 +604,7 @@ function useSidebarThreads(input: {
           : forkLineageScope.has(threadShellKey(thread)),
       ),
       tileParentKeys: forkTileParentKeys,
+      launcherEdges: forkLauncherEdges,
     },
   );
 
@@ -1210,8 +1216,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeDraftRedirect,
   );
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
+  // Fork: a lane launched in the same environment follows the thread that launched it.
+  const forkLauncherEdges = useForkLauncherEdges();
   const forkSpaces = useSidebarSpaces({
     groups: projectGroups,
+    launcherEdges: forkLauncherEdges,
     routeThreadRef,
     routeDraftProject: routeDraftThread ?? null,
     routeReveal,
@@ -1271,7 +1280,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? null
       : (forkRouteRowThreadKey(routeThreadKey, forkUnlistedChildren) ??
         scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads)));
-  const forkLineageScope = useForkLineageScope(threads, chosenScopeProjectKeys);
+  const forkLineageScope = useForkLineageScope(threads, chosenScopeProjectKeys, forkLauncherEdges);
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -1491,6 +1500,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     forkDockedThreadKeys: forkShownAboveThreadKeys,
     forkUnlistedChildren,
     forkTileParentKeys: forkSpaces.gridThreadKeys,
+    forkLauncherEdges,
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
@@ -3653,6 +3663,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     hierarchy: forkHierarchy,
     threads,
     unlistedChildren: forkUnlistedChildren,
+    launcherEdges: forkLauncherEdges,
     renderedRowKeys: orderedThreadKeys,
     spaces: forkSpaces,
     routeThreadKey,

@@ -1,0 +1,81 @@
+import type { ThreadId } from "@t3tools/contracts";
+
+import type { LaunchedLaneRef, LauncherSenders } from "./launchedLanes";
+import { sidebarThreadKey } from "./sidebarHierarchy";
+
+/** Reads a lane's launcher: the thread id, or null when its first message names none. */
+export type LauncherReader = (ref: LaunchedLaneRef) => Promise<ThreadId | null>;
+
+export interface LauncherCache {
+  /** Every answer so far, by lane key. A new map only when an answer arrives. */
+  readonly snapshot: () => LauncherSenders;
+  readonly subscribe: (listener: () => void) => () => void;
+  /**
+   * Queues the lanes not answered, queued or in flight yet, at most `concurrency` reads at a
+   * time. A lane whose read failed waits `retryAfterMs` before another try.
+   */
+  readonly request: (refs: readonly LaunchedLaneRef[], read: LauncherReader) => void;
+}
+
+/**
+ * A lane's launcher never changes, so each answer, a miss included, is kept for the app session
+ * and the lane is never read again.
+ */
+export function createLauncherCache(options: {
+  readonly concurrency: number;
+  readonly retryAfterMs: number;
+  readonly now?: () => number;
+}): LauncherCache {
+  const now = options.now ?? Date.now;
+  let senders: ReadonlyMap<string, ThreadId | null> = new Map();
+  const queued: Array<{ key: string; ref: LaunchedLaneRef; read: LauncherReader }> = [];
+  const pending = new Set<string>();
+  const failedAt = new Map<string, number>();
+  const listeners = new Set<() => void>();
+  let inFlight = 0;
+
+  const settle = (key: string, sender: ThreadId | null) => {
+    senders = new Map(senders).set(key, sender);
+    for (const listener of listeners) listener();
+  };
+  const pump = () => {
+    while (inFlight < options.concurrency && queued.length > 0) {
+      const { key, ref, read } = queued.shift()!;
+      inFlight += 1;
+      void read(ref).then(
+        (sender) => {
+          inFlight -= 1;
+          pending.delete(key);
+          failedAt.delete(key);
+          settle(key, sender);
+          pump();
+        },
+        () => {
+          inFlight -= 1;
+          pending.delete(key);
+          failedAt.set(key, now());
+          pump();
+        },
+      );
+    }
+  };
+
+  return {
+    snapshot: () => senders,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    request: (refs, read) => {
+      for (const ref of refs) {
+        const key = sidebarThreadKey({ environmentId: ref.environmentId, id: ref.threadId });
+        if (senders.has(key) || pending.has(key)) continue;
+        const failed = failedAt.get(key);
+        if (failed !== undefined && now() - failed < options.retryAfterMs) continue;
+        pending.add(key);
+        queued.push({ key, ref, read });
+      }
+      pump();
+    },
+  };
+}

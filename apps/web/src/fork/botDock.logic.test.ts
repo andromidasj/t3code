@@ -101,7 +101,10 @@ function thread(
             completedAt: options.completedAt ?? null,
             assistantMessageId: null,
           },
-    source: { ...base.source, createdBy: options.bot ? ("agent" as const) : ("user" as const) },
+    // A provider's own subagent: the provider created it for the agent.
+    source: options.subagentOf
+      ? { ...base.source, createdBy: "agent" as const, creationSource: "provider" as const }
+      : { ...base.source, createdBy: options.bot ? ("agent" as const) : ("user" as const) },
   };
 }
 

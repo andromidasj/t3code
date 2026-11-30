@@ -1,5 +1,4 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { isListedThreadLineage } from "@t3tools/contracts";
 
 import { isLiveThread } from "./botDock.logic";
 import type { ThreadPlacementOverrides } from "./forkSettings";
@@ -65,7 +64,6 @@ export function buildActionNeeded<T extends ActionNeededThread>(input: {
     if (
       kind === null ||
       thread.deletedAt !== null ||
-      !isListedThreadLineage(thread.lineage) ||
       !isLiveThread(thread, input.now) ||
       !isBackground(thread)
     ) {

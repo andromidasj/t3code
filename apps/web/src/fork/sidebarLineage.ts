@@ -1,11 +1,42 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  isListedThreadLineage,
+  isProviderNativeSubagentThread,
+  type EnvironmentId,
+  type ThreadId,
+} from "@t3tools/contracts";
 
 export type LineageThread = Pick<
   EnvironmentThreadShell,
   "environmentId" | "id" | "projectId" | "lineage" | "delegatedFrom"
 >;
+
+export type ListingThread = Pick<EnvironmentThreadShell, "lineage"> & {
+  readonly source: Pick<EnvironmentThreadShell["source"], "creationSource">;
+};
+
+/**
+ * A task an agent started with T3's `delegate_task` tool. The server gives it subagent lineage
+ * under the delegating thread and drops `delegatedFrom`, so upstream shows it only inside its
+ * parent. A provider-native subagent (a provider's own Agent or Explore tool) has the same
+ * lineage but `creationSource: "provider"`; side chats and workflow steps carry their own flags.
+ */
+export function isDelegatedTaskThread(thread: ListingThread): boolean {
+  const { lineage } = thread;
+  return (
+    lineage.relationshipToParent === "subagent" &&
+    lineage.parentThreadId !== null &&
+    lineage.sideChat !== true &&
+    lineage.workflowStep !== true &&
+    !isProviderNativeSubagentThread({ lineage, creationSource: thread.source.creationSource })
+  );
+}
+
+/** Threads the fork's sidebar can list: upstream's, plus `delegate_task` lanes. */
+export function isForkListedLineage(thread: ListingThread): boolean {
+  return isListedThreadLineage(thread.lineage) || isDelegatedTaskThread(thread);
+}
 
 const threadKeyOf = (environmentId: EnvironmentId, threadId: ThreadId) =>
   scopedThreadKey(scopeThreadRef(environmentId, threadId));

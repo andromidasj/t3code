@@ -6,6 +6,8 @@ import {
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   type LocalApi,
+  MessageId,
+  type OrchestrationV2TurnItem,
   ProjectId,
   RunId,
   ThreadId,
@@ -26,14 +28,18 @@ import type { Project } from "~/types";
 
 import { render } from "../../test/render";
 import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./forkSettings";
+import { launchMessageItemId } from "./launchedLanes";
+import { readFirstTurnItem } from "./launcherLookup";
 import { RunningThreadsIndicator } from "./RunningThreadsIndicator";
 import type { SidebarSpace } from "./spaces.logic";
+import { resetLauncherCache } from "./useLaunchedLanes";
 import { resetNestedThreadsState } from "./useNestedThreads";
 
 vi.mock("../state/entities", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
 vi.mock("../localApi", { spy: true });
+vi.mock("./launcherLookup", { spy: true });
 vi.mock("../components/sidebar/SidebarChrome", () => ({
   SidebarChromeHeader: () => null,
   SidebarChromeFooter: () => null,
@@ -513,6 +519,128 @@ describe("Real bot lanes", () => {
       expect(nestedTitles().toSorted()).toEqual([key(threads[1]!), key(threads[2]!)].toSorted()),
     );
     expect(document.body.textContent).not.toContain("Explore agent");
+  });
+
+  describe("launched in the same environment", () => {
+    // t3_thread_launch from a bot's thread on this environment: another project, its own
+    // worktree, no lineage parent and no delegatedFrom. Only its first message names the bot.
+    const launchedLane = (id: string): EnvironmentThreadShell => {
+      const base = makeThreadFixture({
+        environmentId: env,
+        id: ThreadId.make(`mcp:launch:${id}`),
+        projectId: lab.id,
+        title: id,
+        worktreePath: `/worktrees/${id}`,
+        latestRun: {
+          runId: RunId.make(`${id}-run`),
+          status: "completed",
+          requestedAt: at,
+          startedAt: at,
+          completedAt: at,
+          assistantMessageId: null,
+        },
+      });
+      return {
+        ...base,
+        delegatedFrom: null,
+        pendingBackgroundTasks: [...awaited],
+        source: { ...base.source, createdBy: "agent", creationSource: "mcp" },
+      };
+    };
+    // The getTurnItem read of each lane's first message, sent by `launcher`.
+    const mockFirstItems = (stack: DisposableStack, launcher: ThreadId) => {
+      resetLauncherCache();
+      stack.defer(resetLauncherCache);
+      vi.mocked(useDelegatedUnderParent).mockReturnValue(new Set());
+      stack.defer(() => vi.mocked(useDelegatedUnderParent).mockReset());
+      vi.mocked(readFirstTurnItem).mockImplementation(
+        async (_registry, ref) =>
+          ({
+            id: launchMessageItemId(ref.threadId),
+            threadId: ref.threadId,
+            runId: null,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 100,
+            status: "completed",
+            title: null,
+            createdAt: at,
+            updatedAt: at,
+            type: "user_message",
+            createdBy: "agent",
+            creationSource: "mcp",
+            senderThreadId: launcher,
+            messageId: MessageId.make(ref.threadId),
+            inputIntent: "turn_start",
+            text: "Brief",
+            attachments: [],
+          }) as unknown as OrchestrationV2TurnItem,
+      );
+      stack.defer(() => vi.mocked(readFirstTurnItem).mockReset());
+    };
+
+    it("badges a pinned, running grid tile with its two launched lanes", async () => {
+      using stack = new DisposableStack();
+      const parent = parentShell("Pinned bot");
+      const other = shell("Other pinned");
+      const lanes = [launchedLane("ENG-1"), launchedLane("ENG-2")];
+      const threads = [parent, ...lanes, other];
+      const space = {
+        id: "home",
+        name: "Home",
+        icon: "home" as const,
+        tint: "indigo" as const,
+        projectKeys: [],
+        gridThreadKeys: [key(parent), key(other)],
+        gridLabels: {},
+      } satisfies SidebarSpace;
+      setup(stack, threads, {
+        spacesEnabled: true,
+        spaces: [space],
+        defaultSpaceId: "home",
+        activeSpaceId: "home",
+      });
+      mockFirstItems(stack, parent.id);
+      await using _screen = await renderSidebar();
+
+      const badge = page.getByTestId(`space-grid-child-badge-${key(parent)}`);
+      await expect.element(badge).toBeInTheDocument();
+      expect(badge.element().textContent).toBe("2");
+      // Each lane's first item was read once, whatever the renders.
+      expect(
+        vi
+          .mocked(readFirstTurnItem)
+          .mock.calls.map(([, ref]) => ref.threadId)
+          .toSorted(),
+      ).toEqual(lanes.map((lane) => lane.id).toSorted());
+      await userEvent.click(badge);
+      const drawer = page.getByTestId("space-grid-children-drawer");
+      await expect.element(drawer).toBeInTheDocument();
+      expect(drawer.element().textContent).toContain("2 active");
+      expect(nestedTitles().toSorted()).toEqual(lanes.map(key).toSorted());
+      // Out of Other background.
+      expect(document.querySelector('[data-testid="sidebar-bot-header"]')).toBeNull();
+    });
+
+    it("puts a launched lane behind a pill on its launcher's row", async () => {
+      using stack = new DisposableStack();
+      const parent = parentShell("Pinned bot");
+      const lane = launchedLane("ENG-3");
+      setup(stack, [parent, lane]);
+      mockFirstItems(stack, parent.id);
+      await using _screen = await renderSidebar();
+
+      await vi.waitFor(() => expect(pillOf(parent)).not.toBeNull());
+      const pill = pillOf(parent)!;
+      expect(pill.textContent).toBe("1");
+      expect(pill.dataset.status).toBe("working");
+      await userEvent.click(pill);
+      await vi.waitFor(() => expect(nestedTitles()).toEqual([key(lane)]));
+      expect(vi.mocked(readFirstTurnItem)).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

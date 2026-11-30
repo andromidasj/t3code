@@ -1,5 +1,6 @@
 import appCss from "../index.css?inline";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   DEFAULT_CLIENT_SETTINGS,
@@ -19,7 +20,7 @@ import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { readLocalApi } from "~/localApi";
-import { useProjects, useQuietThreadShells } from "~/state/entities";
+import { useDelegatedUnderParent, useProjects, useQuietThreadShells } from "~/state/entities";
 import { makeThreadFixture } from "~/test-fixtures";
 import type { Project } from "~/types";
 
@@ -365,6 +366,153 @@ describe("Hybrid nested threads", () => {
       expect(document.querySelector('[data-testid="space-grid-children-drawer"]')).toBeNull(),
     );
     expect(document.querySelector('[data-testid^="space-grid-child-badge-"]')).toBeNull();
+  });
+});
+
+describe("Real bot lanes", () => {
+  const at = "2026-11-29T12:00:00.000Z";
+  const awaited = [{ taskId: "bash-1", kind: "command", awaited: true }] as const;
+  // A running thread the user pinned upstream.
+  const parentShell = (id: string): EnvironmentThreadShell => {
+    const base = makeThreadFixture({
+      environmentId: env,
+      id: ThreadId.make(id),
+      projectId: desk.id,
+      title: id,
+      latestRun: {
+        runId: RunId.make(`${id}-run`),
+        status: "running",
+        requestedAt: at,
+        startedAt: at,
+        completedAt: null,
+        assistantMessageId: null,
+      },
+    });
+    return {
+      ...base,
+      pinnedAt: at,
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make(`${id}-run`),
+        providerInstanceId: base.providerInstanceId,
+        providerName: null,
+        lastError: null,
+        updatedAt: at,
+      },
+    };
+  };
+  // An agent's lane whose turn ended while an awaited command holds it: the agent tools call it
+  // `waiting`, the shell a completed run.
+  const laneShell = (
+    id: string,
+    parentId: ThreadId,
+    kind: "launched" | "delegate_task" | "native",
+  ): EnvironmentThreadShell => {
+    const base = makeThreadFixture({
+      environmentId: env,
+      id: ThreadId.make(id),
+      projectId: desk.id,
+      title: id,
+      latestRun: {
+        runId: RunId.make(`${id}-run`),
+        status: "completed",
+        requestedAt: at,
+        startedAt: at,
+        completedAt: at,
+        assistantMessageId: null,
+      },
+      ...(kind === "launched"
+        ? {}
+        : {
+            lineage: {
+              rootThreadId: parentId,
+              parentThreadId: parentId,
+              relationshipToParent: "subagent" as const,
+            },
+          }),
+    });
+    return {
+      ...base,
+      delegatedFrom:
+        kind === "launched" ? { environmentId: env, threadId: parentId, title: "" } : null,
+      pendingBackgroundTasks: [...awaited],
+      source: {
+        ...base.source,
+        createdBy: "agent",
+        creationSource: kind === "native" ? "provider" : "mcp",
+      },
+    };
+  };
+  const lanes = (parent: EnvironmentThreadShell) => [
+    laneShell("Lane A launched", parent.id, "launched"),
+    laneShell("thread:delegated-task:cmd-1", parent.id, "delegate_task"),
+    laneShell("Explore agent", parent.id, "native"),
+  ];
+  // Upstream's set: tasks from a linked environment's thread, by upstream's threadKey.
+  const delegateUnder = (threads: readonly EnvironmentThreadShell[]) => {
+    const keys = new Set(
+      threads
+        .filter((thread) => thread.delegatedFrom !== null)
+        .map((thread) => threadKey({ environmentId: thread.environmentId, threadId: thread.id })),
+    );
+    vi.mocked(useDelegatedUnderParent).mockReturnValue(keys);
+  };
+
+  it("badges a pinned, running grid tile with its waiting delegated and delegate_task lanes", async () => {
+    using stack = new DisposableStack();
+    const parent = parentShell("Pinned bot");
+    const other = shell("Other pinned");
+    const threads = [parent, ...lanes(parent), other];
+    const space = {
+      id: "home",
+      name: "Home",
+      icon: "home" as const,
+      tint: "indigo" as const,
+      projectKeys: [],
+      gridThreadKeys: [key(parent), key(other)],
+      gridLabels: {},
+    } satisfies SidebarSpace;
+    setup(stack, threads, {
+      spacesEnabled: true,
+      spaces: [space],
+      defaultSpaceId: "home",
+      activeSpaceId: "home",
+    });
+    delegateUnder(threads);
+    stack.defer(() => vi.mocked(useDelegatedUnderParent).mockReset());
+    await using _screen = await renderSidebar();
+
+    const badge = page.getByTestId(`space-grid-child-badge-${key(parent)}`);
+    await expect.element(badge).toBeInTheDocument();
+    expect(badge.element().textContent).toBe("2");
+    await userEvent.click(badge);
+    const drawer = page.getByTestId("space-grid-children-drawer");
+    await expect.element(drawer).toBeInTheDocument();
+    expect(drawer.element().textContent).toContain("2 active");
+    expect(nestedTitles().toSorted()).toEqual([key(threads[1]!), key(threads[2]!)].toSorted());
+    // The provider's own subagent stays inside its parent, out of the list and the drawer.
+    expect(document.body.textContent).not.toContain("Explore agent");
+    expect(document.querySelector('[data-testid="sidebar-bot-header"]')).toBeNull();
+  });
+
+  it("puts the same lanes behind a pill on the pinned row", async () => {
+    using stack = new DisposableStack();
+    const parent = parentShell("Pinned bot");
+    const threads = [parent, ...lanes(parent)];
+    setup(stack, threads);
+    delegateUnder(threads);
+    stack.defer(() => vi.mocked(useDelegatedUnderParent).mockReset());
+    await using _screen = await renderSidebar();
+
+    await vi.waitFor(() => expect(pillOf(parent)).not.toBeNull());
+    const pill = pillOf(parent)!;
+    expect(pill.textContent).toBe("2");
+    expect(pill.dataset.status).toBe("working");
+    await userEvent.click(pill);
+    await vi.waitFor(() =>
+      expect(nestedTitles().toSorted()).toEqual([key(threads[1]!), key(threads[2]!)].toSorted()),
+    );
+    expect(document.body.textContent).not.toContain("Explore agent");
   });
 });
 

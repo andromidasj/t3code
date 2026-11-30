@@ -1,12 +1,7 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
-import {
-  isListedThreadLineage,
-  type EnvironmentId,
-  type ProviderInstanceId,
-  type ScopedProjectRef,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProviderInstanceId, ScopedProjectRef } from "@t3tools/contracts";
 
 import {
   hasUnseenCompletion,
@@ -25,7 +20,12 @@ import {
   type SidebarHierarchyView,
   type SidebarPartitionLists,
 } from "./sidebarHierarchy";
-import { indexLineageThreads, lineageProjectKey, lineageProjectKeys } from "./sidebarLineage";
+import {
+  indexLineageThreads,
+  isForkListedLineage,
+  lineageProjectKey,
+  lineageProjectKeys,
+} from "./sidebarLineage";
 
 export type BotDockThread = EnvironmentThreadShell;
 
@@ -85,12 +85,15 @@ function activityMs(thread: BotDockThread): number {
   return Number.isNaN(ms) ? Number.NEGATIVE_INFINITY : ms;
 }
 
-/** Listed in the sidebar's Pinned, Active or Working: not archived, settled or snoozed. */
+/**
+ * Listed in the sidebar's Pinned, Active or Working, or as a `delegate_task` lane: not archived,
+ * settled or snoozed.
+ */
 export function isLiveThread(thread: BotDockThread, now: string): boolean {
   return (
     thread.archivedAt === null &&
     thread.settledOverride !== "settled" &&
-    isListedThreadLineage(thread.lineage) &&
+    isForkListedLineage(thread) &&
     !effectiveSnoozed(thread, { now })
   );
 }

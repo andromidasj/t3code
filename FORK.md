@@ -36,17 +36,21 @@ keeps your sign-in, settings and threads.
      (delegated, forked, workflow or worktree threads and `· scheduled jobs` threads; no 👉
      title) by the thread they came from, found through `delegatedFrom` and
      `lineage.parentThreadId`. A lane that is running, waiting on you or failed nests under the
-     nearest parent the sidebar shows: a pill on the parent row (amber shield for an approval,
-     indigo question for input or a plan, red for a failure, else a spinner, plus the count)
-     opens the lanes on a connector line under the row, and a grid tile gets a corner badge
-     that opens them in one drawer under the grid (× or the badge closes it; it closes itself
-     once they finish). Opening a nested lane opens its parent for it unless you closed it. A
-     parent with no active lanes shows nothing. Finished lanes, and lanes with no shown parent,
+     nearest parent the sidebar shows (a lane whose turn ended but that waits on an awaited
+     command or a subagent counts as running, here and in every running count): a pill on the
+     parent row (amber shield for an approval, indigo question for input or a plan, red for a
+     failure, else a spinner, plus the count) opens the lanes on a connector line under the
+     row, and a grid tile gets a corner badge that opens them in one drawer under the grid (×
+     or the badge closes it; it closes itself once they finish). Opening a nested lane opens
+     its parent for it unless you closed it. A parent with no active lanes shows nothing. Finished lanes, and lanes with no shown parent,
      go into a collapsible Bot / Background shelf above Snoozed and Settled, grouped under
      their parent (favicon, title, count, spinner while one runs), with Scheduled and Other
      background last; its header shows `running / total` while any are running. Tasks
      delegated from a listed thread, which upstream shows only inside it, nest and group the
-     same way. A thread a bot opened on its own, such as a digest, stays in the list.
+     same way: those from a linked environment's thread (`delegatedFrom`) and `delegate_task`
+     tasks (subagent lineage not created by the provider). A provider's own subagents, side
+     chats and workflow steps stay inside their parent. A thread a bot opened on its own, such
+     as a digest, stays in the list.
      "Action needed", above the list (under the Space's grid), lists background lanes waiting
      on you that the sidebar does not show right now: under a closed parent, in the shelf, in a
      closed tile drawer or in another Space. Approvals come first, then questions and plans,

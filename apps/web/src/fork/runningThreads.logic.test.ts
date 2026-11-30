@@ -24,7 +24,9 @@ function thread(
     readonly deleted?: boolean;
     readonly createdBy?: "user" | "agent";
     readonly lane?: boolean;
-    readonly subagent?: boolean;
+    /** A subagent lineage: the provider's own, or a `delegate_task` lane. */
+    readonly subagent?: boolean | "delegated";
+    readonly pendingBackgroundTasks?: RunningThreadInput["pendingBackgroundTasks"];
   } = {},
 ): RunningThreadInput {
   const run = options.run === undefined ? "running" : options.run;
@@ -64,7 +66,14 @@ function thread(
             assistantMessageId: null,
             ...(options.turnEnded === undefined ? {} : { turnEnded: options.turnEnded }),
           },
-    source: { createdBy: options.createdBy ?? "user" },
+    ...(options.pendingBackgroundTasks === undefined
+      ? {}
+      : { pendingBackgroundTasks: options.pendingBackgroundTasks }),
+    source: {
+      createdBy: options.createdBy ?? "user",
+      creationSource:
+        options.subagent === true ? "provider" : options.subagent === "delegated" ? "mcp" : "web",
+    },
   } as RunningThreadInput;
 }
 
@@ -96,29 +105,32 @@ const ids = (group: { readonly threads: ReadonlyArray<{ readonly thread: { id: s
   group.threads.map((row) => row.thread.id as string);
 
 describe("buildRunningThreads", () => {
-  it("counts every active run status and skips finished, failed and idle threads", () => {
+  it("counts every open run and skips finished, failed and idle threads", () => {
     const statuses: RunStatus[] = ["preparing", "queued", "starting", "running", "waiting"];
     const live = statuses.map((status) => thread(dev, `live-${status}`, { run: status }));
+    const awaited = [{ taskId: "bash-1", kind: "command", awaited: true }] as const;
     const model = build([
       ...live,
+      thread(dev, "ended", { run: "waiting", turnEnded: true }),
+      thread(dev, "held", { run: "completed", pendingBackgroundTasks: awaited }),
       thread(dev, "done", { run: "completed" }),
-      thread(dev, "failed", { run: "failed" }),
+      thread(dev, "failed", { run: "failed", pendingBackgroundTasks: awaited }),
       thread(dev, "never-ran", { run: null }),
-      thread(dev, "ended", { run: "running", turnEnded: true }),
     ]);
-    expect(model.totalCount).toBe(5);
-    expect(ids(model.groups[0]!)).toHaveLength(5);
+    expect(model.totalCount).toBe(7);
+    expect(ids(model.groups[0]!)).toHaveLength(7);
   });
 
-  it("leaves out archived, deleted and subagent threads", () => {
+  it("leaves out archived, deleted and provider subagent threads, not delegate_task lanes", () => {
     const model = build([
       thread(dev, "main"),
       thread(dev, "archived", { archived: true }),
       thread(dev, "deleted", { deleted: true }),
       thread(dev, "subagent", { subagent: true }),
+      thread(dev, "delegated", { subagent: "delegated", createdBy: "agent" }),
     ]);
-    expect(model.groups.flatMap(ids)).toEqual(["main"]);
-    expect(model.totalCount).toBe(1);
+    expect(model.groups.flatMap(ids).toSorted()).toEqual(["delegated", "main"]);
+    expect(model.totalCount).toBe(2);
   });
 
   it("is empty when nothing runs", () => {

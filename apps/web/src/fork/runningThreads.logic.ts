@@ -1,5 +1,4 @@
 import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
-import { isListedThreadLineage } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 
 import type { ThreadPlacementOverrides } from "./forkSettings";
@@ -9,9 +8,15 @@ import {
   sidebarThreadKey,
   type SidebarHierarchyThread,
 } from "./sidebarHierarchy";
+import { isForkListedLineage } from "./sidebarLineage";
 
 export type RunningThreadInput = SidebarHierarchyThread &
-  Pick<EnvironmentThreadShell, "projectId" | "archivedAt" | "deletedAt" | "runtime" | "updatedAt">;
+  Pick<
+    EnvironmentThreadShell,
+    "projectId" | "archivedAt" | "deletedAt" | "runtime" | "updatedAt"
+  > & {
+    readonly source: Pick<EnvironmentThreadShell["source"], "createdBy" | "creationSource">;
+  };
 
 export interface RunningThreadRow<T extends RunningThreadInput = RunningThreadInput> {
   readonly thread: T;
@@ -53,8 +58,9 @@ function runningSince(thread: RunningThreadInput): string {
 
 /**
  * The threads working right now across every connected environment, grouped by machine. Counts
- * what the sidebar would list (live, not archived, not a subagent, side chat or workflow step),
- * so the total agrees with the Bot / Background header's running count plus the Working shelf.
+ * what the sidebar would list (live and not archived; no provider-native subagent, side chat or
+ * workflow step, while `delegate_task` lanes count), so the total agrees with the Bot /
+ * Background header's running count plus the Working shelf.
  */
 export function buildRunningThreads<T extends RunningThreadInput>(input: {
   readonly threads: ReadonlyArray<T>;
@@ -69,7 +75,7 @@ export function buildRunningThreads<T extends RunningThreadInput>(input: {
     if (
       thread.archivedAt !== null ||
       thread.deletedAt !== null ||
-      !isListedThreadLineage(thread.lineage) ||
+      !isForkListedLineage(thread) ||
       !isThreadRunning(thread)
     ) {
       continue;

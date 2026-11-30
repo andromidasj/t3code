@@ -11,6 +11,7 @@ import {
   isProjectScopeMultiSelectClick,
   isBackgroundBotThread,
   isHumanThread,
+  isThreadRunning,
   removeSidebarFilterPreset,
   renameSidebarFilterPreset,
   sidebarBotRows,
@@ -173,6 +174,50 @@ describe("classification", () => {
     ).toBe(false);
     expect(threadNeedsMe(thread("done", { ...digest, title: "✅ Inbox digest read" }))).toBe(false);
     expect(threadNeedsMe(thread("mine", { ...digest, createdBy: "user" }))).toBe(false);
+  });
+});
+
+describe("isThreadRunning", () => {
+  const awaited = [{ taskId: "bash-1", kind: "command", awaited: true }] as const;
+
+  it("counts every open run status, a turn that ended included", () => {
+    for (const run of ["preparing", "queued", "starting", "running", "waiting"] as const) {
+      expect(isThreadRunning(thread(run, { run }))).toBe(true);
+    }
+    const ended = thread("ended", { run: "waiting" });
+    expect(isThreadRunning({ ...ended, latestRun: { ...ended.latestRun!, turnEnded: true } })).toBe(
+      true,
+    );
+  });
+
+  it("counts a finished turn its awaited background work holds, unless the run failed", () => {
+    expect(
+      isThreadRunning(thread("held", { run: "completed", pendingBackgroundTasks: awaited })),
+    ).toBe(true);
+    expect(
+      isThreadRunning(
+        thread("subagent", {
+          run: "completed",
+          pendingBackgroundTasks: [{ taskId: "agent-1", kind: "subagent" }],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isThreadRunning(thread("failed", { run: "failed", pendingBackgroundTasks: awaited })),
+    ).toBe(false);
+  });
+
+  it("leaves out finished runs and work nothing waits on", () => {
+    expect(isThreadRunning(thread("done", { run: "completed" }))).toBe(false);
+    expect(isThreadRunning(thread("never-ran"))).toBe(false);
+    expect(
+      isThreadRunning(
+        thread("dev-server", {
+          run: "completed",
+          pendingBackgroundTasks: [{ taskId: "dev-server", kind: "command" }],
+        }),
+      ),
+    ).toBe(false);
   });
 });
 

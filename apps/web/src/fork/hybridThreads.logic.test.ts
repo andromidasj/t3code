@@ -1,4 +1,17 @@
-import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import {
+  presentThreadShell,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/shell";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -9,6 +22,7 @@ import {
   OTHER_GROUP_KEY,
   resolveBackgroundOwner,
   SCHEDULED_GROUP_KEY,
+  selectUnlistedChildren,
   type HybridThreadsOptions,
 } from "./hybridThreads.logic";
 import {
@@ -353,5 +367,244 @@ describe("applyHybridThreads", () => {
       routeThreadKey: null,
     });
     expect(result).toBe(off);
+  });
+});
+
+// Shells as the server sends them, through upstream's presentThreadShell: a lane waiting on an
+// awaited command reports a completed run that its background work holds.
+const AT = DateTime.makeUnsafe("2026-11-29T12:00:00.000Z");
+const NOW = "2026-11-29T12:05:00.000Z";
+const bots = EnvironmentId.make("bots");
+const mac = EnvironmentId.make("mac");
+const AWAITED_COMMAND = [{ taskId: "bash-1", kind: "command", awaited: true }] as const;
+
+function laneShell(
+  environmentId: EnvironmentId,
+  id: string,
+  overrides: Partial<OrchestrationV2ThreadShell> = {},
+): EnvironmentThreadShell {
+  const threadId = ThreadId.make(id);
+  const instance = ProviderInstanceId.make("claude");
+  return presentThreadShell(environmentId, {
+    id: threadId,
+    projectId: ProjectId.make("desk"),
+    title: id,
+    providerInstanceId: instance,
+    modelSelection: { instanceId: instance, model: "claude-opus" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+    forkedFrom: null,
+    createdBy: "agent",
+    creationSource: "mcp",
+    latestRunId: RunId.make(`${id}-run`),
+    latestRunCompletedAt: AT,
+    activeRunId: null,
+    activityRunStatus: null,
+    status: "completed",
+    pendingRuntimeRequest: null,
+    latestVisibleMessage: null,
+    latestUserMessageAt: AT,
+    latestUserAuthoredMessageAt: null,
+    hasActionableProposedPlan: false,
+    pendingBackgroundTasks: [],
+    providerInstanceHistory: [],
+    itemCount: 2,
+    visibleItemCount: 2,
+    createdAt: AT,
+    updatedAt: AT,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    deletedAt: null,
+    ...overrides,
+  });
+}
+
+const upstreamKey = (thread: EnvironmentThreadShell) =>
+  threadKey({ environmentId: thread.environmentId, threadId: thread.id });
+
+describe("real lane shapes", () => {
+  // A grid tile that is also upstream-pinned and itself running.
+  const tile = laneShell(bots, "tile-parent", {
+    createdBy: "user",
+    creationSource: "web",
+    pinnedAt: AT,
+    status: "running",
+    activityRunStatus: "running",
+    activeRunId: RunId.make("tile-parent-run"),
+    latestRunCompletedAt: null,
+  });
+  // t3_thread_launch with delegatedFrom: listed lineage, held by an awaited command.
+  const launched = laneShell(bots, "mcp:launched-lane", {
+    delegatedFrom: { environmentId: bots, threadId: tile.id, title: tile.title },
+    pendingBackgroundTasks: [...AWAITED_COMMAND],
+  });
+  // delegate_task: subagent lineage, no delegatedFrom, created over MCP.
+  const delegated = laneShell(bots, "thread:delegated-task:cmd-1", {
+    lineage: {
+      rootThreadId: tile.id,
+      parentThreadId: tile.id,
+      relationshipToParent: "subagent",
+    },
+    pendingBackgroundTasks: [...AWAITED_COMMAND],
+  });
+  // A provider's own Agent tool: the same lineage, created by the provider.
+  const native = laneShell(bots, "subagent:explore-1", {
+    lineage: {
+      rootThreadId: tile.id,
+      parentThreadId: tile.id,
+      relationshipToParent: "subagent",
+    },
+    creationSource: "provider",
+    status: "running",
+    activityRunStatus: "running",
+    latestRunCompletedAt: null,
+  });
+  const sideChat = laneShell(bots, "side-chat", {
+    lineage: {
+      rootThreadId: tile.id,
+      parentThreadId: tile.id,
+      relationshipToParent: "subagent",
+      sideChat: true,
+    },
+    status: "running",
+    activityRunStatus: "running",
+  });
+  const workflowStep = laneShell(bots, "workflow-step", {
+    lineage: {
+      rootThreadId: tile.id,
+      parentThreadId: tile.id,
+      relationshipToParent: "subagent",
+      workflowStep: true,
+    },
+    status: "running",
+    activityRunStatus: "running",
+  });
+  const all = [tile, launched, delegated, native, sideChat, workflowStep];
+  const delegatedUnderParent = new Set([upstreamKey(launched)]);
+
+  it("counts a lane its background work holds as working, and a waiting run whose turn ended", () => {
+    expect(launched.latestRun?.status).toBe("completed");
+    expect(activeChildStatus(launched)).toBe("working");
+    const ended = {
+      ...launched,
+      latestRun: { ...launched.latestRun!, status: "waiting" as const, turnEnded: true },
+      pendingBackgroundTasks: [],
+    };
+    expect(activeChildStatus(ended)).toBe("working");
+    // A failed run stays failed, held or not; a lane with nothing left finished.
+    expect(
+      activeChildStatus({ ...launched, latestRun: { ...launched.latestRun!, status: "failed" } }),
+    ).toBe("failed");
+    expect(activeChildStatus({ ...launched, pendingBackgroundTasks: [] })).toBeNull();
+    // Unawaited commands, like a dev server, hold nothing.
+    expect(
+      activeChildStatus({
+        ...launched,
+        pendingBackgroundTasks: [{ taskId: "dev-server", kind: "command" }],
+      }),
+    ).toBeNull();
+  });
+
+  it("selects delegated and delegate_task lanes, not provider subagents, side chats or steps", () => {
+    const selected = selectUnlistedChildren(all, delegatedUnderParent, NOW);
+    expect(ids(selected)).toEqual(["mcp:launched-lane", "thread:delegated-task:cmd-1"]);
+    // delegate_task lanes need no delegatedFrom set at all.
+    expect(ids(selectUnlistedChildren(all, new Set(), NOW))).toEqual([
+      "thread:delegated-task:cmd-1",
+    ]);
+    // Upstream keys the set with threadKey; the sidebar's row key never matches it.
+    expect(ids(selectUnlistedChildren(all, new Set([key(launched)]), NOW))).toEqual([
+      "thread:delegated-task:cmd-1",
+    ]);
+  });
+
+  it("drops settled, archived and deleted lanes", () => {
+    const gone = [
+      { ...delegated, settledOverride: "settled" as const },
+      { ...delegated, archivedAt: NOW },
+      { ...delegated, deletedAt: NOW },
+    ];
+    expect(selectUnlistedChildren(gone, new Set(), NOW)).toEqual([]);
+  });
+
+  it("badges a pinned, running grid tile with both waiting lanes", () => {
+    const unlistedChildren = selectUnlistedChildren(all, delegatedUnderParent, NOW);
+    const result = hybrid(
+      { pinnedThreads: [tile] },
+      {
+        all,
+        unlistedChildren,
+        tileParentKeys: new Set([key(tile)]),
+        shownAboveKeys: new Set([key(tile)]),
+      },
+    );
+    const nested = result.forkHierarchy.nestedByParentKey.get(key(tile))!;
+    expect(nested.placement).toBe("tile");
+    expect(nested.status).toBe("working");
+    expect(ids(nested.threads)).toEqual(["mcp:launched-lane", "thread:delegated-task:cmd-1"]);
+    expect(result.forkHierarchy.drawer).toBeNull();
+  });
+
+  it("puts the same lanes behind the pinned row's pill when the parent is a list row", () => {
+    const unlistedChildren = selectUnlistedChildren(all, delegatedUnderParent, NOW);
+    const result = hybrid({ pinnedThreads: [tile] }, { all, unlistedChildren });
+    const nested = result.forkHierarchy.nestedByParentKey.get(key(tile))!;
+    expect(nested.placement).toBe("row");
+    expect(nested.threads).toHaveLength(2);
+  });
+
+  it("groups a finished delegate_task lane in the drawer under its parent", () => {
+    const finished = { ...delegated, pendingBackgroundTasks: [] };
+    const result = hybrid(
+      { pinnedThreads: [tile] },
+      {
+        all: [tile, finished],
+        unlistedChildren: selectUnlistedChildren([finished], new Set(), NOW),
+      },
+    );
+    expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
+    expect(findDrawerGroup(result.forkHierarchy, key(finished))?.key).toBe(key(tile));
+  });
+
+  it("nests a lane on another environment under the parent that delegated it", () => {
+    const remoteLane = laneShell(mac, "mcp:coding-lane", {
+      delegatedFrom: { environmentId: bots, threadId: tile.id, title: tile.title },
+      status: "running",
+      activityRunStatus: "running",
+      latestRunCompletedAt: null,
+    });
+    const threads = [tile, remoteLane];
+    const unlistedChildren = selectUnlistedChildren(
+      threads,
+      new Set([upstreamKey(remoteLane)]),
+      NOW,
+    );
+    expect(ids(unlistedChildren)).toEqual(["mcp:coding-lane"]);
+    const result = hybrid(
+      { pinnedThreads: [tile] },
+      {
+        all: threads,
+        unlistedChildren,
+        tileParentKeys: new Set([key(tile)]),
+        shownAboveKeys: new Set([key(tile)]),
+      },
+    );
+    expect(ids(result.forkHierarchy.nestedByParentKey.get(key(tile))!.threads)).toEqual([
+      "mcp:coding-lane",
+    ]);
+  });
+
+  it("keeps a provider-native subagent out of the nesting and the drawer", () => {
+    const result = hybrid(
+      { pinnedThreads: [tile] },
+      { all, unlistedChildren: selectUnlistedChildren([native], new Set(), NOW) },
+    );
+    expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
+    expect(result.forkHierarchy.drawer).toBeNull();
   });
 });

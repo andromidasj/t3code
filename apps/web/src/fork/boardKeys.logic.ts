@@ -73,21 +73,24 @@ export function boardKeyFromEvent(
 }
 
 /** Where the Board's keys act from: its list, an open item's details, the Board tab. */
-export const BOARD_KEYS_REGION = "[data-board-keys]";
+const BOARD_KEYS_REGION = "[data-board-keys]";
 
 const OPEN_MENUS = '[role="menu"], [role="listbox"]';
 const OPEN_DIALOGS = '[role="dialog"], [role="alertdialog"]';
 
 /**
- * Whether an open menu, or a dialog the key did not come from, should have the key. A dialog
- * around the target is fine: the narrow right panel is a sheet that holds the Board tab.
+ * The Board region that owns a key: the one around its target in the DOM (a React portal such as
+ * an image preview is outside it), or `bodyRegion` when nothing has focus. Null while a menu is
+ * open, or a dialog that does not hold the region: the narrow right panel is a sheet around the tab.
  */
-export function boardLayerBlocks(
-  root: Pick<Document, "querySelector" | "querySelectorAll">,
-  target: Node | null,
-): boolean {
-  if (root.querySelector(OPEN_MENUS) !== null) return true;
-  return [...root.querySelectorAll(OPEN_DIALOGS)].some(
-    (dialog) => target === null || !dialog.contains(target),
-  );
+export function boardKeyRegion(
+  root: Pick<Document, "body" | "querySelector" | "querySelectorAll">,
+  target: Element | null,
+  bodyRegion: Element | null,
+): Element | null {
+  const region =
+    target === null || target === root.body ? bodyRegion : target.closest(BOARD_KEYS_REGION);
+  if (region === null || root.querySelector(OPEN_MENUS) !== null) return null;
+  const dialogs = [...root.querySelectorAll(OPEN_DIALOGS)];
+  return dialogs.every((dialog) => dialog.contains(region)) ? region : null;
 }

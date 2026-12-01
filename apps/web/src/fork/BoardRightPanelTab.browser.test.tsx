@@ -91,7 +91,7 @@ function BoardTabHarness(props: { threadRef: ScopedThreadRef }) {
   );
 }
 
-async function setup(stack: DisposableStack) {
+async function setup(stack: DisposableStack, board: object = BOARD) {
   const style = document.createElement("style");
   style.textContent = appCss;
   document.head.append(style);
@@ -99,7 +99,7 @@ async function setup(stack: DisposableStack) {
   const environmentFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) =>
     String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
-      ? new Response(JSON.stringify(BOARD), { headers: { "content-type": "application/json" } })
+      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
       : environmentFetch(input, init);
   stack.defer(() => void (globalThis.fetch = environmentFetch));
   updateForkSettings({ boardUrl: "https://board.test/data.json" });
@@ -286,5 +286,34 @@ describe("Board tab beside a thread", () => {
     await expect.element(closeMonth).toBeVisible();
     expect(boardSurface(ref)).toMatchObject({ itemKey: null });
     expect(focusedRow()).toBe("finance/closeMonth");
+  });
+
+  it("leaves the open item alone while its image preview has the keys", async () => {
+    using stack = new DisposableStack();
+    await setup(stack, {
+      ...BOARD,
+      desks: [
+        desk("Eagle Eye", "eagle-eye", [
+          item("reviewPr", "Review the PR?", {
+            // An icon public/ already serves; ChatMarkdown drops data: URLs.
+            body: `![Board preview](${location.origin}/favicon-32x32.png)`,
+          }),
+          item("shipFix", "Ship the fix?"),
+        ]),
+      ],
+    });
+    const ref = refOf(eagleMain);
+    useRightPanelStore.getState().openBoard(ref, { itemKey: "eagle-eye/reviewPr", scope: "all" });
+    await using _screen = await render(<BoardTabHarness threadRef={ref} />);
+
+    await page.getByAltText("Board preview").click();
+    const closePreview = page.getByRole("button", { name: "Close image preview" });
+    await expect.element(closePreview).toBeVisible();
+    closePreview.element().focus();
+    await userEvent.keyboard("j");
+    expect(boardSurface(ref)).toMatchObject({ itemKey: "eagle-eye/reviewPr" });
+    closePreview.element().focus();
+    await userEvent.keyboard("{Escape}");
+    expect(boardSurface(ref)).toMatchObject({ itemKey: "eagle-eye/reviewPr" });
   });
 });

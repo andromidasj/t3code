@@ -55,7 +55,7 @@ import {
   boardItemSequence,
   boardItemStep,
   boardKeyFromEvent,
-  boardLayerBlocks,
+  boardKeyRegion,
 } from "./boardKeys.logic";
 import { countFailedBoardJobs } from "./boardJobs";
 import { IconAction } from "./boardPanels";
@@ -191,7 +191,9 @@ export function BoardRightPanelTab(props: {
     const container = containerRef.current;
     const target = event.target instanceof Element ? event.target : null;
     if (container === null || isCommandPaletteOpen()) return;
-    const key = boardKeyFromEvent(event.nativeEvent, target, boardLayerBlocks(document, target));
+    // Nothing focuses the tab through body; a portal from it (an image preview) is not its region.
+    const owned = boardKeyRegion(document, target, null) !== null;
+    const key = boardKeyFromEvent(event.nativeEvent, target, !owned);
     if (key === null || resolveShortcutCommand(event.nativeEvent, keybindings) !== null) return;
     if (key.type === "open-full") {
       if (!clickBoardRowFull(event.nativeEvent)) return;

@@ -6,7 +6,7 @@ import {
   boardItemSequence,
   boardItemStep,
   boardKeyFromEvent,
-  boardLayerBlocks,
+  boardKeyRegion,
 } from "./boardKeys.logic";
 
 const item = (id: string, overrides: Partial<BoardItem> = {}): BoardItem => ({
@@ -159,21 +159,48 @@ describe("boardKeyFromEvent", () => {
   });
 });
 
-describe("boardLayerBlocks", () => {
-  const target = { id: "target" } as unknown as Node;
-  const layer = (holdsTarget: boolean) => ({
-    contains: (node: Node) => holdsTarget && node === target,
+describe("boardKeyRegion", () => {
+  // A fake DOM: body, the Board's list region, a row in it, a PR guide button outside any region,
+  // and an image preview's Close button portaled out of the details (r2#1).
+  const list = { name: "list" };
+  const row = { closest: () => list };
+  const guide = { closest: () => null };
+  const previewClose = { closest: () => null };
+  const body = { closest: () => null };
+  type Node = typeof list | typeof row | typeof guide | typeof previewClose | typeof body;
+  const dialog = (...holds: ReadonlyArray<Node>) => ({
+    contains: (node: Node) => holds.includes(node),
   });
-  const root = (menuOpen: boolean, dialogs: ReadonlyArray<ReturnType<typeof layer>>) =>
+  const sheet = dialog(list, row);
+  const unrelated = dialog();
+  const preview = dialog(previewClose);
+  const root = (menuOpen: boolean, dialogs: ReadonlyArray<ReturnType<typeof dialog>>) =>
     ({
+      body,
       querySelector: () => (menuOpen ? {} : null),
       querySelectorAll: () => dialogs,
-    }) as unknown as Pick<Document, "querySelector" | "querySelectorAll">;
+    }) as unknown as Pick<Document, "body" | "querySelector" | "querySelectorAll">;
+  const el = (node: Node | null) => node as unknown as Element | null;
 
-  it("lets keys through inside the sheet that holds the Board, not past another dialog or a menu", () => {
-    expect(boardLayerBlocks(root(false, []), target)).toBe(false);
-    expect(boardLayerBlocks(root(false, [layer(true)]), target)).toBe(false);
-    expect(boardLayerBlocks(root(false, [layer(true), layer(false)]), target)).toBe(true);
-    expect(boardLayerBlocks(root(true, [layer(true)]), target)).toBe(true);
+  it.each([
+    ["a row with nothing open", row, list, false, [], list],
+    ["a row in the sheet that holds the Board", row, null, false, [sheet], list],
+    ["body maps to the page's list", body, list, false, [], list],
+    ["no focus maps to the page's list", null, list, false, [], list],
+    ["body in the tab, which has no body region", body, null, false, [], null],
+    ["a PR guide or chat tab outside the Board (x1#1)", guide, list, false, [], null],
+    ["a row under an unrelated dialog (r1#1)", row, list, false, [unrelated], null],
+    ["a row in the sheet under another dialog", row, null, false, [sheet, unrelated], null],
+    [
+      "an image preview portaled from the details (r2#1)",
+      previewClose,
+      null,
+      false,
+      [preview],
+      null,
+    ],
+    ["a row under an open menu", row, list, true, [sheet], null],
+  ] as const)("%s", (_case, target, bodyRegion, menuOpen, dialogs, owner) => {
+    expect(boardKeyRegion(root(menuOpen, dialogs), el(target), el(bodyRegion))).toBe(owner);
   });
 });

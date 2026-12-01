@@ -478,6 +478,8 @@ it("steps through the list and open items from the keyboard, in the view's order
   expect(focusedRow()).toBe("chief/third");
   await page.getByRole("button", { name: "Next item" }).click();
   await vi.waitFor(() => expect(openKey()).toBe("chief/fourth"));
+  // A click on the details' text, to read or select it, keeps the keys working.
+  await page.getByText("Body of fourth.").click();
   await userEvent.keyboard("j");
   await vi.waitFor(() => expect(openKey()).toBe("chief/fifth"));
   await expect.element(page.getByText("Body of fifth.")).toBeVisible();

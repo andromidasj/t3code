@@ -55,7 +55,8 @@ export function BoardItemDetailPanel(props: {
   const itemId = row?.item.id ?? props.itemKey;
 
   return (
-    <div data-board-keys className="flex h-full min-h-0 flex-col">
+    // Focusable so a click on the details' text keeps focus in a Board region and J/K keep working.
+    <div data-board-keys tabIndex={-1} className="flex h-full min-h-0 flex-col outline-none">
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-4 py-1.5">
         {props.leading}
         {row ? <DeskBadge desk={row.desk} color={props.deskColor} /> : null}

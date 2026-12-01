@@ -113,6 +113,11 @@ keeps your sign-in, settings and threads.
      Today or Jobs, and ⤢ opens the full Board. Click an item for its details in the tab
      (← Board goes back, pull request links open as tabs beside it); another bot's item has
      Open in <bot>, which opens that bot's thread with the item's details beside it.
+     An open item shows "3 of 12" with previous/next buttons, in the list's order and filter;
+     they stop at either end. Keys, on the Board page and in the tab while focus is on the
+     Board (never in a field): J/K or ↓/↑ move down the list, Enter opens, ⌘Enter opens the
+     thread (an item's bot thread) full screen, Esc closes the item. While an item is open, J/K
+     go to the next/previous item. The keyboard icon in the header lists them.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a
      trailing `[t3-delivery: <mode>]` line on its prompt, which the agent reads and the app hides.
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;
@@ -175,3 +180,4 @@ reinstalls the current release.
 | Active bot lanes nest under their parent row/tile     | none (fork-only)           | the sidebar filter patch is dropped    |
 | Action needed strip for hidden waiting bot lanes      | none (fork-only)           | the sidebar filter patch is dropped    |
 | Same-env launched lanes nest under their launcher     | none (fork-only)           | the sidebar filter patch is dropped    |
+| Board times in one column; item prev/next and keys    | none (fork-only)           | the Board patch is dropped             |

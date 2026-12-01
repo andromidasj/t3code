@@ -13,7 +13,8 @@ import {
   PlugIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { PanelLayoutControls } from "~/components/chat/PanelLayoutControls";
 import { RelativeTime } from "~/components/RelativeTime";
@@ -65,6 +66,13 @@ import { useBoardData, type BoardDataHandle } from "./boardData";
 import { BoardScheduledJobsSection, useBoardScheduledJobs } from "./BoardScheduledJobsSection";
 import { countFailedBoardJobs } from "./boardJobs";
 import { BoardItemDetailPanel } from "./BoardItemDetailPanel";
+import { BoardKeysHelp, findBoardRow, moveBoardRowFocus } from "./boardKeys";
+import {
+  boardItemSequence,
+  boardItemStep,
+  boardKeyFromEvent,
+  boardLayerBlocks,
+} from "./boardKeys.logic";
 import { useLeaveBoard } from "./boardNavigation";
 import {
   BoardGroupHeader,
@@ -154,6 +162,7 @@ export function BoardPage() {
   // One count everywhere: live threads waiting on the user plus ready Board items.
   const needsMeCount = model.needsMe.length + items.ready.length;
   const itemGroups = groupBoardItems(items.ready, grouping, data);
+  const itemSequence = boardItemSequence(itemGroups, items);
   const primaryConnectedId = connectedIds[0] ?? null;
 
   const view: BoardView =
@@ -172,6 +181,8 @@ export function BoardPage() {
   const selectedItem = selectedItemKey === null ? null : findBoardItem(data, selectedItemKey);
   const selectedDeskThread =
     selectedItem === null ? null : (deskThreads.get(selectedItem.desk.slug) ?? null);
+  const itemStep = boardItemStep(itemSequence, selectedItemKey);
+  const listRef = useRef<HTMLDivElement>(null);
   const hostEnvironmentFor = (target: BoardPanelSelection): string | null => {
     if (target.kind === "thread") return target.environmentId;
     if (target.kind === "item") {
@@ -265,6 +276,36 @@ export function BoardPage() {
     else reopenBoardPanel();
   };
 
+  // The row of what the panel showed, once Escape closed it and took focus with it.
+  const returnFocusToSelectedRow = () => {
+    const list = listRef.current;
+    const key = selectedItemKey ?? selectedThreadKey;
+    if (list === null || key === null || list.contains(document.activeElement)) return;
+    findBoardRow(list, key)?.focus();
+  };
+
+  // j/k and the arrows: with an item open they step to the next or previous item; otherwise they
+  // move focus down the list for Enter to open. Arrows only from the list, so the details scroll.
+  const onBoardKey = (event: KeyboardEvent) => {
+    const list = listRef.current;
+    const target = event.target instanceof Element ? event.target : null;
+    const key = boardKeyFromEvent(event, target, boardLayerBlocks(document, target));
+    if (list === null || key?.type !== "move") return;
+    const fromList = target === null || target === document.body || list.contains(target);
+    if (key.arrow && !fromList) return;
+    event.preventDefault();
+    if (panelOpen && itemStep !== null) {
+      const nextKey = key.step === 1 ? itemStep.nextKey : itemStep.previousKey;
+      if (nextKey === null) return;
+      flushSync(() => openItem(nextKey));
+      const row = findBoardRow(list, nextKey);
+      if (fromList) row?.focus();
+      else row?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    moveBoardRowFocus(list, key.step);
+  };
+
   const onPanelKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (isCommandPaletteOpen()) return;
     if (
@@ -277,6 +318,7 @@ export function BoardPage() {
     ) {
       event.preventDefault();
       closeBoardPanel();
+      returnFocusToSelectedRow();
       return;
     }
     if (event.defaultPrevented) return;
@@ -289,7 +331,11 @@ export function BoardPage() {
       tabIds: panelModel.tabIds,
       activeId: panelModel.activeTabId,
     });
-    if (action === null) return;
+    if (action === null) {
+      // A key the user bound to a command keeps it.
+      if (command === null) onBoardKey(event);
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
@@ -567,6 +613,7 @@ export function BoardPage() {
                       ]),
                 ]}
               />
+              {view === "web" ? null : <BoardKeysHelp />}
               {view === "all" || view === "needs-me" ? (
                 <BoardHeaderMenu
                   label={gt("Group", { $context: "board grouping menu" })}
@@ -605,7 +652,10 @@ export function BoardPage() {
               <WebBoardFrame url={webUrl} className="flex-1" />
             </div>
           ) : (
-            <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+            <div
+              ref={listRef}
+              className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
+            >
               <WorkspacePageContainer width="expanded" className="min-h-full gap-6">
                 {deskCounts.length > 1 ? (
                   <ToggleGroup
@@ -736,6 +786,7 @@ export function BoardPage() {
                     )}
                     panelRef={hostRef}
                     onSelectItem={openItem}
+                    step={itemStep}
                   />
                 );
               }

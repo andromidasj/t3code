@@ -1,17 +1,27 @@
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { ArrowUpRightIcon, CheckIcon, CopyIcon, TriangleAlertIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  CopyIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { RelativeTime } from "~/components/RelativeTime";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Kbd } from "~/components/ui/kbd";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 
 import { findBoardItemById, rewriteBoardThreadLinks, type BoardItemRow } from "./board.logic";
 import { DeskBadge, ItemTypeBadge, NotReadyBadge, WhenBadge } from "./boardBadges";
 import type { BoardData } from "./boardData";
+import type { BoardItemStep } from "./boardKeys.logic";
 import { IconAction } from "./boardPanels";
 
 /**
@@ -32,6 +42,8 @@ export function BoardItemDetailPanel(props: {
   /** The Board panel's entry that pull request links open in. */
   panelRef: ScopedThreadRef | null;
   onSelectItem: (key: string) => void;
+  /** Where the item sits in the list it was opened from; null when that list does not show it. */
+  step: BoardItemStep | null;
   /** Before the desk badge, such as the Board tab's way back to its list. */
   leading?: ReactNode;
   /** After Open in, such as the Board tab's way to the full Board. */
@@ -55,6 +67,9 @@ export function BoardItemDetailPanel(props: {
           {isCopied ? <CheckIcon /> : <CopyIcon />}
         </IconAction>
         <div className="min-w-0 flex-1" />
+        {props.step === null ? null : (
+          <BoardItemStepper step={props.step} onSelectItem={props.onSelectItem} />
+        )}
         {row !== null && props.onOpenDesk !== null ? (
           <Button size="sm" variant="outline" className="shrink-0" onClick={props.onOpenDesk}>
             <ArrowUpRightIcon />
@@ -81,6 +96,55 @@ export function BoardItemDetailPanel(props: {
           />
         )}
       </div>
+    </div>
+  );
+}
+
+/** Previous and next item buttons around "3 of 12", with their keys. Stops at either end. */
+function BoardItemStepper(props: { step: BoardItemStep; onSelectItem: (key: string) => void }) {
+  const gt = useGT();
+  const { step } = props;
+  const button = (key: string | null, label: string, hint: string, icon: ReactNode) => (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="xs"
+            variant="ghost"
+            className="shrink-0"
+            aria-label={label}
+            aria-keyshortcuts={hint}
+            // Not `disabled`: that would drop focus at either end, and the keys with it.
+            aria-disabled={key === null || undefined}
+            onClick={() => {
+              if (key !== null) props.onSelectItem(key);
+            }}
+          />
+        }
+      >
+        {icon}
+        <Kbd>{hint}</Kbd>
+      </TooltipTrigger>
+      <TooltipPopup side="bottom">
+        {label} <Kbd>{hint}</Kbd>
+      </TooltipPopup>
+    </Tooltip>
+  );
+  return (
+    <div
+      role="group"
+      aria-label={gt("Item navigation")}
+      className="flex shrink-0 items-center gap-0.5"
+    >
+      {button(step.previousKey, gt("Previous item"), "K", <ChevronUpIcon />)}
+      <span className="px-0.5 text-muted-foreground text-xs tabular-nums">
+        {gt("{position} of {total}", {
+          $context: "a board item's place in the list, like 3 of 12",
+          position: step.position,
+          total: step.total,
+        })}
+      </span>
+      {button(step.nextKey, gt("Next item"), "J", <ChevronDownIcon />)}
     </div>
   );
 }

@@ -1,7 +1,13 @@
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { ArrowUpRightIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import { useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import {
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { RelativeTime } from "~/components/RelativeTime";
@@ -37,6 +43,7 @@ import {
   type BoardUrgency,
 } from "./board.logic";
 import { DeskBadge, ItemTypeBadge, WhenBadge } from "./boardBadges";
+import { BOARD_ROW_ATTRIBUTE } from "./boardKeys";
 import { IconAction } from "./boardPanels";
 
 export type ThreadOpener = (thread: BoardThreadInput, full: boolean) => void;
@@ -156,10 +163,16 @@ export function BoardThreadRow(props: {
   return (
     <button
       type="button"
+      {...{ [BOARD_ROW_ATTRIBUTE]: boardThreadKey(thread) }}
       aria-current={selected || undefined}
       className={cn(ROW_CLASS, selected && "bg-accent")}
       onClick={(event: MouseEvent) => props.onOpen(thread, opensFullThread(event))}
       onDoubleClick={() => props.onOpen(thread, true)}
+      onKeyDown={(event) => {
+        if (!opensFullOnEnter(event)) return;
+        event.preventDefault();
+        props.onOpen(thread, true);
+      }}
     >
       <span className="flex size-4 shrink-0 items-center justify-center">{props.leading}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -176,7 +189,10 @@ export function BoardThreadRow(props: {
         </span>
       </span>
       {props.status}
-      <span className="w-14 shrink-0 text-right text-muted-foreground text-xs tabular-nums">
+      <span
+        data-board-time
+        className="w-14 shrink-0 text-right text-muted-foreground text-xs tabular-nums"
+      >
         <RelativeTime timestamp={props.timestamp} />
       </span>
     </button>
@@ -197,27 +213,29 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
   const gt = useGT();
   const { item, desk } = props.row;
   const { onOpenDesk } = props;
+  // The desk action sits over the time column on hover, so every row's time ends at one x.
   return (
     <div
       className={cn(
-        "group/row flex min-w-0 items-center rounded-md hover:bg-accent",
+        "group/row relative flex min-w-0 items-center rounded-md hover:bg-accent",
         props.selected && "bg-accent",
       )}
     >
       <button
         type="button"
+        {...{ [BOARD_ROW_ATTRIBUTE]: props.row.key }}
         aria-current={props.selected || undefined}
-        className={cn(
-          ROW_CLASS,
-          "hover:bg-transparent",
-          item.banner !== null && "opacity-75",
-          onOpenDesk !== null && "pr-1",
-        )}
+        className={cn(ROW_CLASS, "hover:bg-transparent", item.banner !== null && "opacity-75")}
         onClick={(event: MouseEvent) => {
           if (onOpenDesk !== null && opensFullThread(event)) onOpenDesk();
           else props.onOpen();
         }}
         onDoubleClick={onOpenDesk ?? undefined}
+        onKeyDown={(event) => {
+          if (onOpenDesk === null || !opensFullOnEnter(event)) return;
+          event.preventDefault();
+          onOpenDesk();
+        }}
       >
         <span className="flex size-4 shrink-0 items-center justify-center">
           <span
@@ -235,12 +253,22 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
             <span className="truncate font-mono">{item.id}</span>
           </span>
         </span>
-        <span className="w-14 shrink-0 text-right text-muted-foreground text-xs tabular-nums">
+        <span
+          data-board-time
+          className={cn(
+            "w-14 shrink-0 text-right text-muted-foreground text-xs tabular-nums",
+            onOpenDesk !== null &&
+              "group-hover/row:opacity-0 group-has-[[data-desk-action]:focus-within]/row:opacity-0",
+          )}
+        >
           {item.checked === null ? null : <CheckedTime timestamp={item.checked} />}
         </span>
       </button>
       {onOpenDesk === null ? null : (
-        <span className="mr-2 flex shrink-0 opacity-0 focus-within:opacity-100 group-hover/row:opacity-100">
+        <span
+          data-desk-action
+          className="absolute top-1/2 right-3 flex -translate-y-1/2 opacity-0 focus-within:opacity-100 group-hover/row:opacity-100"
+        >
           <IconAction label={gt("Open in {desk}", { desk: desk.name })} onClick={onOpenDesk}>
             <ArrowUpRightIcon />
           </IconAction>
@@ -248,6 +276,11 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
       )}
     </div>
   );
+}
+
+/** ⌘Enter (Ctrl+Enter off a Mac) on a row, the keyboard's ⌘-click. */
+function opensFullOnEnter(event: KeyboardEvent): boolean {
+  return event.key === "Enter" && !event.altKey && !event.shiftKey && opensFullThread(event);
 }
 
 /** When a desk last checked an item, with the full wording on hover. */
@@ -325,6 +358,7 @@ export function BoardItemFold(props: {
     <>
       <button
         type="button"
+        {...{ [BOARD_ROW_ATTRIBUTE]: `fold:${props.label}` }}
         aria-expanded={expanded}
         className={cn(ROW_CLASS, "py-1.5 text-muted-foreground text-xs")}
         onClick={() => setOpen(!expanded)}

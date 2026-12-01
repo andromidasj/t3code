@@ -134,7 +134,8 @@ export function boardPanelShortcutAction(
   return tabId === null ? null : { type: "activate", tabId };
 }
 
-const TYPING_TARGETS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+export const TYPING_TARGETS =
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 const OPEN_LAYERS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 /**

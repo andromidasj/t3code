@@ -394,3 +394,115 @@ it("opens the Board tab beside a thread from the sidebar, ⌥⇧⌘B and the pan
   await userEvent.keyboard("{Meta>}{Alt>}{Shift>}b{/Shift}{/Alt}{/Meta}");
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/board"));
 });
+
+it("steps through the list and open items from the keyboard, in the view's order", async () => {
+  const environmentFetch = globalThis.fetch;
+  const item = (id: string, when: string, banner?: string) => ({
+    id,
+    type: "do",
+    ask: `Ask about ${id}`,
+    when,
+    body: `Body of ${id}.`,
+    ...(banner === undefined ? {} : { banner }),
+  });
+  const board = {
+    built: "2026-12-01T10:00:00-06:00",
+    desks: [
+      {
+        // Named after the fake environment's project, so its items open that thread on ⌘Enter.
+        name: "Render scenarios",
+        slug: "render",
+        items: [item("first", "now"), item("second", "now")],
+        rows: [],
+        today: [],
+        errors: [],
+      },
+      {
+        name: "Chief",
+        slug: "chief",
+        items: [item("third", "now"), item("fourth", "anytime"), item("fifth", "now", "blocked")],
+        rows: [],
+        today: [],
+        errors: [],
+      },
+    ],
+  };
+  globalThis.fetch = async (input, init) =>
+    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
+      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
+      : environmentFetch(input, init);
+  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
+  updateForkSettings({ boardUrl: "https://board.test/data.json" });
+  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  const { app, router } = await mountBoard();
+  await using _app = app;
+
+  await expect.element(page.getByText("Ask about first")).toBeVisible();
+  const focusedRow = () => document.activeElement?.getAttribute("data-board-row");
+  const openKey = () => {
+    const { open, selection } = useBoardPanelStore.getState();
+    return open && selection?.kind === "item" ? selection.key : null;
+  };
+  const position = () =>
+    document.querySelector('[role="group"][aria-label="Item navigation"]')?.textContent;
+
+  // Nothing open: j/k and the arrows move focus down the list, which Enter opens.
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  await userEvent.keyboard("j");
+  expect(focusedRow()).toBe("render/first");
+  await userEvent.keyboard("jk{ArrowDown}");
+  expect(focusedRow()).toBe("render/second");
+  expect(openKey()).toBeNull();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(openKey()).toBe("render/second"));
+  await vi.waitFor(() => expect(position()).toMatch(/2\s*of\s*5/));
+
+  // Open: j/k step through Needs me as listed (Do now, Anytime, then Not ready), focus following.
+  await userEvent.keyboard("j");
+  await vi.waitFor(() => expect(openKey()).toBe("chief/third"));
+  expect(focusedRow()).toBe("chief/third");
+  await page.getByRole("button", { name: "Next item" }).click();
+  await vi.waitFor(() => expect(openKey()).toBe("chief/fourth"));
+  await userEvent.keyboard("j");
+  await vi.waitFor(() => expect(openKey()).toBe("chief/fifth"));
+  await expect.element(page.getByText("Body of fifth.")).toBeVisible();
+  expect(position()).toMatch(/5\s*of\s*5/);
+  // The last item stops there.
+  await expect
+    .element(page.getByRole("button", { name: "Next item" }))
+    .toHaveAttribute("aria-disabled", "true");
+  await userEvent.keyboard("j");
+  expect(openKey()).toBe("chief/fifth");
+
+  // Keys typed into a field stay there.
+  const field = document.createElement("input");
+  document.body.append(field);
+  using _field = { [Symbol.dispose]: () => field.remove() };
+  field.focus();
+  await userEvent.keyboard("k{ArrowUp}");
+  expect(field.value).toBe("k");
+  expect(openKey()).toBe("chief/fifth");
+
+  // Escape closes the item and puts focus back on its row.
+  await page.getByRole("button", { name: "Previous item" }).click();
+  await vi.waitFor(() => expect(openKey()).toBe("chief/fourth"));
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(useBoardPanelStore.getState().open).toBe(false));
+  expect(focusedRow()).toBe("chief/fourth");
+
+  // ⌘Enter on a row opens its desk's thread full screen, like ⌘-click.
+  await userEvent.keyboard("kkk");
+  expect(focusedRow()).toBe("render/first");
+  // The desk's thread is known once the environment's threads load.
+  await expect
+    .element(page.getByRole("button", { name: "Open in Render scenarios" }).first())
+    .toBeInTheDocument();
+  await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+  await vi.waitFor(() =>
+    expect([THREAD.id, DESK_THREAD.id].map((id) => `/${ENVIRONMENT_ID}/${id}`)).toContain(
+      router.state.location.pathname,
+    ),
+  );
+});

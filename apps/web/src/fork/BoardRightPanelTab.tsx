@@ -129,7 +129,9 @@ export function BoardRightPanelTab(props: {
   const model = buildBoardModel(listedThreads, projectNames);
   const items = rankBoardItems(data, deskSlug);
   const itemGroups = groupBoardItems(items.ready, grouping, data);
-  const itemSequence = boardItemSequence(itemGroups, items);
+  // Only the views that show Needs me have items to step through.
+  const itemSequence =
+    view === "needs-me" || view === "all" ? boardItemSequence(itemGroups, items) : [];
   const openItemKey = surface.itemKey ?? null;
   const today = collectBoardToday(data, deskSlug);
   const jobs = useBoardScheduledJobs(

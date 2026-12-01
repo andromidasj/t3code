@@ -511,6 +511,20 @@ it("steps through the list and open items from the keyboard, in the view's order
   expect(prevented).toEqual([false]);
   expect(openKey()).toBe("chief/fifth");
 
+  // A view without Needs me has no items to step through.
+  const pickView = async (name: RegExp) => {
+    await page.getByRole("button", { name: /^View:/ }).click();
+    await page.getByRole("menuitemradio", { name }).click();
+  };
+  await pickView(/^Today/);
+  await vi.waitFor(() => expect(router.state.location.search.boardView).toBe("today"));
+  await expect.element(page.getByRole("button", { name: "Previous item" })).not.toBeInTheDocument();
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  await userEvent.keyboard("k");
+  expect(openKey()).toBe("chief/fifth");
+  await pickView(/^All/);
+  await expect.element(page.getByRole("button", { name: "Previous item" })).toBeVisible();
+
   // Escape closes the item and puts focus back on its row.
   await page.getByRole("button", { name: "Previous item" }).click();
   await vi.waitFor(() => expect(openKey()).toBe("chief/fourth"));

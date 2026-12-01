@@ -163,11 +163,13 @@ export function BoardPage() {
   // One count everywhere: live threads waiting on the user plus ready Board items.
   const needsMeCount = model.needsMe.length + items.ready.length;
   const itemGroups = groupBoardItems(items.ready, grouping, data);
-  const itemSequence = boardItemSequence(itemGroups, items);
   const primaryConnectedId = connectedIds[0] ?? null;
 
   const view: BoardView =
     search.boardView === "web" && webUrl === null ? "all" : (search.boardView ?? "all");
+  // Only the views that show Needs me have items to step through.
+  const itemSequence =
+    view === "all" || view === "needs-me" ? boardItemSequence(itemGroups, items) : [];
 
   // The panel: the selection, the environment its tabs live in, and its tabs.
   const selection = panel.selection;

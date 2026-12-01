@@ -114,10 +114,11 @@ keeps your sign-in, settings and threads.
      (← Board goes back, pull request links open as tabs beside it); another bot's item has
      Open in <bot>, which opens that bot's thread with the item's details beside it.
      An open item shows "3 of 12" with previous/next buttons, in the list's order and filter,
-     in views that list items (Needs me, All); they stop at either end. Keys, on the Board page and in the tab while focus is on the
-     Board (never in a field): J/K or ↓/↑ move down the list, Enter opens, ⌘Enter opens the
-     thread (an item's bot thread) full screen, Esc closes the item. While an item is open, J/K
-     go to the next/previous item. The keyboard icon in the header lists them.
+     in views that list items (Needs me, All); they stop at either end. Keys, on the Board
+     page and in the tab while focus is on the Board (never in a field): J/K or ↓/↑ move down
+     the list, Enter opens, ⌘Enter opens the thread (an item's bot thread) full screen, Esc
+     closes the item. While an item is open, J/K go to the next/previous item. The keyboard
+     icon in the header lists them.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a
      trailing `[t3-delivery: <mode>]` line on its prompt, which the agent reads and the app hides.
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;

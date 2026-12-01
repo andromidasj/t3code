@@ -75,6 +75,9 @@ export function boardKeyFromEvent(
   }
 }
 
+/** Where the Board's keys act from: its list, an open item's details, the Board tab. */
+export const BOARD_KEYS_REGION = "[data-board-keys]";
+
 const OPEN_MENUS = '[role="menu"], [role="listbox"]';
 const OPEN_DIALOGS = '[role="dialog"], [role="alertdialog"]';
 

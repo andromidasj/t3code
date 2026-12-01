@@ -212,6 +212,7 @@ export function BoardRightPanelTab(props: {
     tabIndex: -1,
     "aria-keyshortcuts": "J K",
     "data-testid": "board-right-panel-tab",
+    "data-board-keys": true,
     onKeyDown,
   };
 

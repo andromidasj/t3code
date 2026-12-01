@@ -68,6 +68,7 @@ import { countFailedBoardJobs } from "./boardJobs";
 import { BoardItemDetailPanel } from "./BoardItemDetailPanel";
 import { BoardKeysHelp, findBoardRow, moveBoardRowFocus } from "./boardKeys";
 import {
+  BOARD_KEYS_REGION,
   boardItemSequence,
   boardItemStep,
   boardKeyFromEvent,
@@ -291,7 +292,10 @@ export function BoardPage() {
     const target = event.target instanceof Element ? event.target : null;
     const key = boardKeyFromEvent(event, target, boardLayerBlocks(document, target));
     if (list === null || key?.type !== "move") return;
-    const fromList = target === null || target === document.body || list.contains(target);
+    // Only from the list, the open item's details or nowhere; a PR guide or chat keeps its keys.
+    const fromBody = target === null || target === document.body;
+    if (!fromBody && target?.closest(BOARD_KEYS_REGION) == null) return;
+    const fromList = fromBody || (target !== null && list.contains(target));
     if (key.arrow && !fromList) return;
     event.preventDefault();
     if (panelOpen && itemStep !== null) {
@@ -654,6 +658,7 @@ export function BoardPage() {
           ) : (
             <div
               ref={listRef}
+              data-board-keys
               className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
             >
               <WorkspacePageContainer width="expanded" className="min-h-full gap-6">

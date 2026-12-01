@@ -7,6 +7,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { AppRoot } from "~/AppRoot";
+import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 // Routes load lazily; their first transform would eat the test's timeout.
 import "~/components/ChatView";
 import "./BoardPage";
@@ -483,6 +484,31 @@ it("steps through the list and open items from the keyboard, in the view's order
   field.focus();
   await userEvent.keyboard("k{ArrowUp}");
   expect(field.value).toBe("k");
+  expect(openKey()).toBe("chief/fifth");
+
+  // A dialog the Board is not inside keeps its keys.
+  {
+    await using _dialog = await render(
+      <Dialog defaultOpen>
+        <DialogPopup>
+          <DialogTitle>Another action</DialogTitle>
+          <button type="button">Choose an icon</button>
+        </DialogPopup>
+      </Dialog>,
+    );
+    await page.getByRole("button", { name: "Choose an icon" }).click();
+    await userEvent.keyboard("k");
+    expect(openKey()).toBe("chief/fifth");
+  }
+
+  // Keys from outside the list and the details, like a PR guide or the bot's chat, stay there.
+  const prevented: boolean[] = [];
+  const watch = (event: KeyboardEvent) => prevented.push(event.defaultPrevented);
+  document.addEventListener("keydown", watch);
+  using _watch = { [Symbol.dispose]: () => document.removeEventListener("keydown", watch) };
+  page.getByRole("button", { name: "Close panel" }).element().focus();
+  await userEvent.keyboard("k");
+  expect(prevented).toEqual([false]);
   expect(openKey()).toBe("chief/fifth");
 
   // Escape closes the item and puts focus back on its row.

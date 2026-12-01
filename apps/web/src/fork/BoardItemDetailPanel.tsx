@@ -55,7 +55,7 @@ export function BoardItemDetailPanel(props: {
   const itemId = row?.item.id ?? props.itemKey;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div data-board-keys className="flex h-full min-h-0 flex-col">
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-4 py-1.5">
         {props.leading}
         {row ? <DeskBadge desk={row.desk} color={props.deskColor} /> : null}

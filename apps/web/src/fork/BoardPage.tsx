@@ -293,7 +293,8 @@ export function BoardPage() {
     const target = event.target instanceof Element ? event.target : null;
     // Only from the list, the open item's details or nowhere; a PR guide or chat keeps its keys.
     const region = boardKeyRegion(document, target, list);
-    const key = boardKeyFromEvent(event, target, region === null);
+    if (region === null) return;
+    const key = boardKeyFromEvent(event, target);
     if (list === null || key === null || key.type === "close") return;
     if (key.type === "open-full") {
       if (clickBoardRowFull(event)) event.preventDefault();

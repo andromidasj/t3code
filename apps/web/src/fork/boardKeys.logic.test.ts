@@ -114,48 +114,47 @@ describe("boardKeyFromEvent", () => {
   const inField = { closest: (selector: string) => (selector.includes("textarea") ? {} : null) };
 
   it("moves on j/k and the arrows and closes on Escape", () => {
-    expect(boardKeyFromEvent(press("j"), onRow, false)).toEqual({
+    expect(boardKeyFromEvent(press("j"), onRow)).toEqual({
       type: "move",
       step: 1,
       arrow: false,
     });
-    expect(boardKeyFromEvent(press("K"), onRow, false)).toEqual({
+    expect(boardKeyFromEvent(press("K"), onRow)).toEqual({
       type: "move",
       step: -1,
       arrow: false,
     });
-    expect(boardKeyFromEvent(press("ArrowDown"), onRow, false)).toEqual({
+    expect(boardKeyFromEvent(press("ArrowDown"), onRow)).toEqual({
       type: "move",
       step: 1,
       arrow: true,
     });
-    expect(boardKeyFromEvent(press("Escape"), null, false)).toEqual({ type: "close" });
-    expect(boardKeyFromEvent(press("Enter"), onRow, false)).toBeNull();
+    expect(boardKeyFromEvent(press("Escape"), null)).toEqual({ type: "close" });
+    expect(boardKeyFromEvent(press("Enter"), onRow)).toBeNull();
   });
 
   it("opens full screen on ⌘Enter or Ctrl+Enter, not in a field or with Shift or Option", () => {
-    expect(boardKeyFromEvent(press("Enter", { metaKey: true }), onRow, false)).toEqual({
+    expect(boardKeyFromEvent(press("Enter", { metaKey: true }), onRow)).toEqual({
       type: "open-full",
     });
-    expect(boardKeyFromEvent(press("Enter", { ctrlKey: true }), onRow, false)).toEqual({
+    expect(boardKeyFromEvent(press("Enter", { ctrlKey: true }), onRow)).toEqual({
       type: "open-full",
     });
-    expect(boardKeyFromEvent(press("Enter", { metaKey: true }), inField, false)).toBeNull();
+    expect(boardKeyFromEvent(press("Enter", { metaKey: true }), inField)).toBeNull();
     const shifted = press("Enter", { metaKey: true, shiftKey: true });
-    expect(boardKeyFromEvent(shifted, onRow, false)).toBeNull();
+    expect(boardKeyFromEvent(shifted, onRow)).toBeNull();
     const optioned = press("Enter", { ctrlKey: true, altKey: true });
-    expect(boardKeyFromEvent(optioned, onRow, false)).toBeNull();
+    expect(boardKeyFromEvent(optioned, onRow)).toBeNull();
   });
 
-  it("leaves keys in fields, with modifiers, while composing or under a menu", () => {
-    expect(boardKeyFromEvent(press("j"), inField, false)).toBeNull();
-    expect(boardKeyFromEvent(press("Escape"), inField, false)).toBeNull();
-    expect(boardKeyFromEvent(press("j", { metaKey: true }), onRow, false)).toBeNull();
-    expect(boardKeyFromEvent(press("J", { shiftKey: true }), onRow, false)).toBeNull();
-    expect(boardKeyFromEvent(press("ArrowUp", { altKey: true }), onRow, false)).toBeNull();
-    expect(boardKeyFromEvent(press("j", { isComposing: true }), onRow, false)).toBeNull();
-    expect(boardKeyFromEvent(press("j", { defaultPrevented: true }), onRow, false)).toBeNull();
-    expect(boardKeyFromEvent(press("j"), onRow, true)).toBeNull();
+  it("leaves keys in fields, with modifiers or while composing", () => {
+    expect(boardKeyFromEvent(press("j"), inField)).toBeNull();
+    expect(boardKeyFromEvent(press("Escape"), inField)).toBeNull();
+    expect(boardKeyFromEvent(press("j", { metaKey: true }), onRow)).toBeNull();
+    expect(boardKeyFromEvent(press("J", { shiftKey: true }), onRow)).toBeNull();
+    expect(boardKeyFromEvent(press("ArrowUp", { altKey: true }), onRow)).toBeNull();
+    expect(boardKeyFromEvent(press("j", { isComposing: true }), onRow)).toBeNull();
+    expect(boardKeyFromEvent(press("j", { defaultPrevented: true }), onRow)).toBeNull();
   });
 });
 

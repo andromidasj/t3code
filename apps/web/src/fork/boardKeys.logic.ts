@@ -49,15 +49,11 @@ export type BoardKey =
 
 /**
  * The Board's own keys: j/k and the arrows move, Escape closes, ⌘Enter (Ctrl+Enter) opens full
- * screen. Null for anything else, with another modifier, while composing, in a field, or while
- * `layerBlocks`. Plain Enter stays with the focused row's button.
+ * screen. Null for anything else, with another modifier, while composing or in a field. Plain
+ * Enter stays with the focused row's button.
  */
-export function boardKeyFromEvent(
-  event: BoardKeyEvent,
-  target: BoardKeyTarget,
-  layerBlocks: boolean,
-): BoardKey | null {
-  if (layerBlocks || !isFreeBoardKey(event, target)) return null;
+export function boardKeyFromEvent(event: BoardKeyEvent, target: BoardKeyTarget): BoardKey | null {
+  if (!isFreeBoardKey(event, target)) return null;
   if (event.metaKey || event.ctrlKey) return event.key === "Enter" ? { type: "open-full" } : null;
   switch (event.key) {
     // Caps Lock sends capitals without Shift.

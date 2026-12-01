@@ -333,20 +333,17 @@ export function BoardItemFold(props: {
   const [open, setOpen] = useState(false);
   // Stays open once it held the selection, so closing that item leaves its row to take focus.
   if (holdsSelection && !open) setOpen(true);
-  const expanded = open || holdsSelection;
   return (
     <>
       <button
         type="button"
         data-board-row={`fold:${props.label}`}
-        aria-expanded={expanded}
+        aria-expanded={open}
         className={cn(ROW_CLASS, "py-1.5 text-muted-foreground text-xs")}
-        onClick={() => setOpen(!expanded)}
+        onClick={() => setOpen(!open)}
       >
         <span className="flex size-4 shrink-0 items-center justify-center">
-          <ChevronRightIcon
-            className={cn("size-3.5 transition-transform", expanded && "rotate-90")}
-          />
+          <ChevronRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
         </span>
         <span className="flex items-center gap-1.5">
           {props.icon}
@@ -354,7 +351,7 @@ export function BoardItemFold(props: {
           <span className="tabular-nums text-muted-foreground/70">{props.rows.length}</span>
         </span>
       </button>
-      {expanded
+      {open
         ? props.rows.map((row) => <BoardItemListRow key={row.key} {...props.rowProps(row)} />)
         : null}
     </>

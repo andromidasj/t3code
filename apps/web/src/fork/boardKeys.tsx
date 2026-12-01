@@ -6,8 +6,8 @@ import { Kbd, KbdGroup } from "~/components/ui/kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { formatShortcutLabel } from "~/keybindings";
 
-/** Marks a Board list row's button; the value is the row's item or thread key. */
-export const BOARD_ROW_ATTRIBUTE = "data-board-row";
+/** Marks a Board list row's button (boardRows.tsx); the value is the row's item or thread key. */
+const BOARD_ROW_ATTRIBUTE = "data-board-row";
 
 function boardRows(list: ParentNode): HTMLElement[] {
   return [...list.querySelectorAll<HTMLElement>(`[${BOARD_ROW_ATTRIBUTE}]`)];

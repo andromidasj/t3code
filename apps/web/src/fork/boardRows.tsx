@@ -37,7 +37,6 @@ import {
   type BoardUrgency,
 } from "./board.logic";
 import { DeskBadge, ItemTypeBadge, WhenBadge } from "./boardBadges";
-import { BOARD_ROW_ATTRIBUTE } from "./boardKeys";
 import { IconAction } from "./boardPanels";
 
 export type ThreadOpener = (thread: BoardThreadInput, full: boolean) => void;
@@ -157,7 +156,7 @@ export function BoardThreadRow(props: {
   return (
     <button
       type="button"
-      {...{ [BOARD_ROW_ATTRIBUTE]: boardThreadKey(thread) }}
+      data-board-row={boardThreadKey(thread)}
       aria-current={selected || undefined}
       className={cn(ROW_CLASS, selected && "bg-accent")}
       onClick={(event: MouseEvent) => props.onOpen(thread, opensFullThread(event))}
@@ -212,7 +211,7 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
     >
       <button
         type="button"
-        {...{ [BOARD_ROW_ATTRIBUTE]: props.row.key }}
+        data-board-row={props.row.key}
         aria-current={props.selected || undefined}
         className={cn(ROW_CLASS, "hover:bg-transparent", item.banner !== null && "opacity-75")}
         onClick={(event: MouseEvent) => {
@@ -337,7 +336,7 @@ export function BoardItemFold(props: {
     <>
       <button
         type="button"
-        {...{ [BOARD_ROW_ATTRIBUTE]: `fold:${props.label}` }}
+        data-board-row={`fold:${props.label}`}
         aria-expanded={expanded}
         className={cn(ROW_CLASS, "py-1.5 text-muted-foreground text-xs")}
         onClick={() => setOpen(!expanded)}

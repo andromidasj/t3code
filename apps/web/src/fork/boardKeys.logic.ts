@@ -1,5 +1,5 @@
 import type { BoardItemGroup, BoardItemLists, BoardItemRow } from "./board.logic";
-import { TYPING_TARGETS } from "./boardPanel.logic";
+import { isFreeBoardKey, type BoardKeyEvent, type BoardKeyTarget } from "./boardPanel.logic";
 
 /**
  * The items prev/next steps through: ready items in the order their groups show, then the Not
@@ -47,15 +47,11 @@ export type BoardKey =
  * `layerBlocks`. Plain Enter stays with the focused row's button.
  */
 export function boardKeyFromEvent(
-  event: Pick<
-    KeyboardEvent,
-    "key" | "defaultPrevented" | "isComposing" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
-  >,
-  target: { closest(selectors: string): unknown } | null,
+  event: BoardKeyEvent,
+  target: BoardKeyTarget,
   layerBlocks: boolean,
 ): BoardKey | null {
-  if (event.defaultPrevented || event.isComposing || layerBlocks) return null;
-  if (target?.closest(TYPING_TARGETS) != null || event.altKey || event.shiftKey) return null;
+  if (layerBlocks || !isFreeBoardKey(event, target)) return null;
   if (event.metaKey || event.ctrlKey) return event.key === "Enter" ? { type: "open-full" } : null;
   switch (event.key) {
     // Caps Lock sends capitals without Shift.

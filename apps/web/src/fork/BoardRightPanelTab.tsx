@@ -133,6 +133,7 @@ export function BoardRightPanelTab(props: {
   const itemSequence =
     view === "needs-me" || view === "all" ? boardItemSequence(itemGroups, items) : [];
   const openItemKey = surface.itemKey ?? null;
+  const itemStep = boardItemStep(itemSequence, openItemKey);
   const today = collectBoardToday(data, deskSlug);
   const jobs = useBoardScheduledJobs(
     connectedIds,
@@ -202,8 +203,7 @@ export function BoardRightPanelTab(props: {
     } else {
       // The arrows scroll the details.
       if (key.arrow) return;
-      const step = boardItemStep(itemSequence, openItemKey);
-      const nextKey = key.step === 1 ? step?.nextKey : step?.previousKey;
+      const nextKey = key.step === 1 ? itemStep?.nextKey : itemStep?.previousKey;
       if (nextKey != null) showItem(nextKey);
     }
     event.preventDefault();
@@ -220,12 +220,12 @@ export function BoardRightPanelTab(props: {
     onKeyDown,
   };
 
-  if (surface.itemKey != null) {
-    const row = findBoardItem(data, surface.itemKey);
+  if (openItemKey !== null) {
+    const row = findBoardItem(data, openItemKey);
     return (
       <div {...containerProps} className="h-full min-h-0 outline-none">
         <BoardItemDetailPanel
-          itemKey={surface.itemKey}
+          itemKey={openItemKey}
           row={row}
           data={data}
           deskColor={row === null ? undefined : deskColors.get(row.desk.slug)}
@@ -234,7 +234,7 @@ export function BoardRightPanelTab(props: {
           mediaThreadRef={threadRef}
           panelRef={threadRef}
           onSelectItem={showItem}
-          step={boardItemStep(itemSequence, surface.itemKey)}
+          step={itemStep}
           leading={
             <Button size="xs" variant="ghost" className="-ml-2 shrink-0" onClick={backToList}>
               <ArrowLeftIcon />
@@ -242,10 +242,7 @@ export function BoardRightPanelTab(props: {
             </Button>
           }
           actions={
-            <IconAction
-              label={gt("Open full Board")}
-              onClick={() => openFullBoard(surface.itemKey ?? null)}
-            >
+            <IconAction label={gt("Open full Board")} onClick={() => openFullBoard(openItemKey)}>
               <Maximize2Icon />
             </IconAction>
           }

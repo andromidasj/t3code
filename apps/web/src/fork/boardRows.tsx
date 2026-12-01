@@ -331,6 +331,8 @@ export function BoardItemFold(props: {
 }) {
   const holdsSelection = props.rows.some((row) => row.key === props.selectedKey);
   const [open, setOpen] = useState(false);
+  // Stays open once it held the selection, so closing that item leaves its row to take focus.
+  if (holdsSelection && !open) setOpen(true);
   const expanded = open || holdsSelection;
   return (
     <>

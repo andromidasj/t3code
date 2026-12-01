@@ -567,3 +567,50 @@ it("steps through the list and open items from the keyboard, in the view's order
     ),
   );
 });
+
+it("keeps a fold open when Escape closes the item that opened it, so focus lands on its row", async () => {
+  const environmentFetch = globalThis.fetch;
+  const item = (id: string, ask: string, extra: object = {}) => ({
+    id,
+    type: "do",
+    ask,
+    when: "now",
+    body: `${ask} details`,
+    ...extra,
+  });
+  const board = {
+    built: "2026-12-01T10:00:00-06:00",
+    desks: [
+      {
+        name: "Chief",
+        slug: "chief",
+        items: [item("first", "Ask first"), item("blocked", "Blocked", { banner: "blocked" })],
+        rows: [],
+        today: [],
+        errors: [],
+      },
+    ],
+  };
+  globalThis.fetch = async (input, init) =>
+    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
+      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
+      : environmentFetch(input, init);
+  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
+  updateForkSettings({ boardUrl: "https://board.test/data.json" });
+  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  const { app } = await mountBoard();
+  await using _app = app;
+
+  // Not ready starts folded; Next item crosses into it and unfolds it.
+  await expect
+    .element(page.getByRole("button", { name: /^Not ready/ }))
+    .toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: /Ask first/ }).click();
+  await page.getByRole("button", { name: "Next item" }).click();
+  await expect.element(page.getByText("Blocked details")).toBeVisible();
+  page.getByRole("button", { name: "Next item" }).element().focus();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(useBoardPanelStore.getState().open).toBe(false));
+  expect(document.activeElement?.getAttribute("data-board-row")).toBe("chief/blocked");
+});

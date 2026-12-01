@@ -1,5 +1,11 @@
 import type { BoardItemGroup, BoardItemLists, BoardItemRow } from "./board.logic";
-import { isFreeBoardKey, type BoardKeyEvent, type BoardKeyTarget } from "./boardPanel.logic";
+import {
+  isFreeBoardKey,
+  OPEN_DIALOGS,
+  OPEN_MENUS,
+  type BoardKeyEvent,
+  type BoardKeyTarget,
+} from "./boardPanel.logic";
 
 /**
  * The items prev/next steps through: ready items in the order their groups show, then the Not
@@ -74,9 +80,6 @@ export function boardKeyFromEvent(
 
 /** Where the Board's keys act from: its list, an open item's details, the Board tab. */
 const BOARD_KEYS_REGION = "[data-board-keys]";
-
-const OPEN_MENUS = '[role="menu"], [role="listbox"]';
-const OPEN_DIALOGS = '[role="dialog"], [role="alertdialog"]';
 
 /**
  * The Board region that owns a key: the one around its target in the DOM (a React portal such as

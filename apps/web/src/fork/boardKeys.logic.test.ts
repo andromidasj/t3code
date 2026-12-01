@@ -169,16 +169,21 @@ describe("boardKeyRegion", () => {
   const body = { closest: () => null };
   type Node = typeof list | typeof row | typeof guide | typeof previewClose | typeof body;
   const dialog = (...holds: ReadonlyArray<Node>) => ({
+    open: true,
     contains: (node: Node) => holds.includes(node),
   });
   const sheet = dialog(list, row);
   const unrelated = dialog();
   const preview = dialog(previewClose);
+  // A keepMounted popup Base UI left in the DOM, closed: the mobile sidebar, the PR composer.
+  const closed = { ...dialog(), open: false };
   const root = (menuOpen: boolean, dialogs: ReadonlyArray<ReturnType<typeof dialog>>) =>
     ({
       body,
       querySelector: () => (menuOpen ? {} : null),
-      querySelectorAll: () => dialogs,
+      // Only a selector that asks for open or closing layers skips the closed one.
+      querySelectorAll: (selector: string) =>
+        dialogs.filter((d) => d.open || !selector.includes("[data-open]")),
     }) as unknown as Pick<Document, "body" | "querySelector" | "querySelectorAll">;
   const el = (node: Node | null) => node as unknown as Element | null;
 
@@ -199,6 +204,7 @@ describe("boardKeyRegion", () => {
       [preview],
       null,
     ],
+    ["a row beside a closed, still-mounted popup (xc#1)", row, list, false, [closed], list],
     ["a row under an open menu", row, list, true, [sheet], null],
   ] as const)("%s", (_case, target, bodyRegion, menuOpen, dialogs, owner) => {
     expect(boardKeyRegion(root(menuOpen, dialogs), el(target), el(bodyRegion))).toBe(owner);

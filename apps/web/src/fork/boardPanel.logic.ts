@@ -135,7 +135,12 @@ export function boardPanelShortcutAction(
 }
 
 const TYPING_TARGETS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
-const OPEN_LAYERS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+// Base UI keeps some closed popups mounted (the mobile sidebar, the PR composer); match only open
+// or closing ones, as upstream's TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR does.
+const OPEN = ":is([data-open],[data-ending-style])";
+export const OPEN_DIALOGS = `[role="dialog"]${OPEN}, [role="alertdialog"]${OPEN}`;
+export const OPEN_MENUS = `[role="menu"]${OPEN}, [role="listbox"]${OPEN}`;
+const OPEN_LAYERS = `${OPEN_DIALOGS}, ${OPEN_MENUS}`;
 
 export type BoardKeyEvent = Pick<
   KeyboardEvent,

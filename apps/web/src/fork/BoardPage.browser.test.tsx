@@ -614,3 +614,42 @@ it("keeps a fold open when Escape closes the item that opened it, so focus lands
   await vi.waitFor(() => expect(useBoardPanelStore.getState().open).toBe(false));
   expect(document.activeElement?.getAttribute("data-board-row")).toBe("chief/blocked");
 });
+
+it("moves row focus at a narrow width, where the closed mobile sidebar stays mounted", async () => {
+  const environmentFetch = globalThis.fetch;
+  const item = (id: string) => ({ id, type: "do", ask: `Ask ${id}`, when: "now", body: id });
+  const board = {
+    built: "2026-12-01T10:00:00-06:00",
+    desks: [
+      {
+        name: "Chief",
+        slug: "chief",
+        items: [item("first"), item("second")],
+        rows: [],
+        today: [],
+        errors: [],
+      },
+    ],
+  };
+  globalThis.fetch = async (input, init) =>
+    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
+      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
+      : environmentFetch(input, init);
+  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
+  updateForkSettings({ boardUrl: "https://board.test/data.json" });
+  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  const { app } = await mountBoard();
+  await using _app = app;
+  // Under 768px the sidebar is a sheet Base UI keeps mounted, closed, with role="dialog".
+  await page.viewport(720, 900);
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-slot="sidebar"][data-mobile="true"]')).not.toBeNull(),
+  );
+
+  const first = page.getByRole("button", { name: /Ask first/ });
+  await expect.element(first).toBeVisible();
+  first.element().focus();
+  await userEvent.keyboard("j");
+  expect(document.activeElement?.getAttribute("data-board-row")).toBe("chief/second");
+});

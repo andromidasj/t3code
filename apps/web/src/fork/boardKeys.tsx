@@ -17,6 +17,15 @@ export function findBoardRow(list: ParentNode, key: string): HTMLElement | null 
   return boardRows(list).find((row) => row.getAttribute(BOARD_ROW_ATTRIBUTE) === key) ?? null;
 }
 
+/** ⌘Enter on a row is a ⌘-click on it. False when focus is not on a row. */
+export function clickBoardRowFull(event: Pick<KeyboardEvent, "target" | "metaKey" | "ctrlKey">) {
+  const row = event.target;
+  if (!(row instanceof HTMLElement) || !row.hasAttribute(BOARD_ROW_ATTRIBUTE)) return false;
+  const { metaKey, ctrlKey } = event;
+  row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey, ctrlKey }));
+  return true;
+}
+
 /**
  * Moves focus to the next or previous row the list shows. From outside the list it starts at the
  * selected row, else at the first (down) or last (up) row. Stops at either end.

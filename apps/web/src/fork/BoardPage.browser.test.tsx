@@ -1,5 +1,9 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import {
+  DEFAULT_RESOLVED_KEYBINDINGS,
+  compileResolvedKeybindingsConfig,
+} from "@t3tools/shared/keybindings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -44,7 +48,15 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 // One environment for the file: the app keeps its connection between tests.
 const THREAD = threadWithHistory("thread-b", 1);
 const DESK_THREAD = threadWithHistory("thread-desk", 1);
-installFakeEnvironment([THREAD, DESK_THREAD]);
+// A user binding on ⌘Enter while the panel is open, which Board rows must leave alone.
+installFakeEnvironment([THREAD, DESK_THREAD], {
+  keybindings: [
+    ...DEFAULT_RESOLVED_KEYBINDINGS,
+    ...compileResolvedKeybindingsConfig([
+      { key: "mod+enter", command: "rightPanel.toggle", when: "rightPanelOpen" },
+    ]),
+  ],
+});
 
 async function mountBoard() {
   __setClientSettingsForTests({
@@ -532,13 +544,22 @@ it("steps through the list and open items from the keyboard, in the view's order
   await vi.waitFor(() => expect(useBoardPanelStore.getState().open).toBe(false));
   expect(focusedRow()).toBe("chief/fourth");
 
-  // ⌘Enter on a row opens its desk's thread full screen, like ⌘-click.
-  await userEvent.keyboard("kkk");
-  expect(focusedRow()).toBe("render/first");
   // The desk's thread is known once the environment's threads load.
   await expect
     .element(page.getByRole("button", { name: "Open in Render scenarios" }).first())
     .toBeInTheDocument();
+  // A key the user bound wins over a row: here ⌘Enter toggles the open panel.
+  await userEvent.keyboard("kk");
+  expect(focusedRow()).toBe("render/second");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(openKey()).toBe("render/second"));
+  await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+  await vi.waitFor(() => expect(useBoardPanelStore.getState().open).toBe(false));
+  expect(router.state.location.pathname).toBe("/board");
+
+  // ⌘Enter on a row opens its desk's thread full screen, like ⌘-click.
+  await userEvent.keyboard("k");
+  expect(focusedRow()).toBe("render/first");
   await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
   await vi.waitFor(() =>
     expect([THREAD.id, DESK_THREAD.id].map((id) => `/${ENVIRONMENT_ID}/${id}`)).toContain(

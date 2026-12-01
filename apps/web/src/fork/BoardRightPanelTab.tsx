@@ -50,7 +50,7 @@ import {
 import type { BoardDataHandle } from "./boardData";
 import { useBoardData } from "./boardData";
 import { BoardItemDetailPanel } from "./BoardItemDetailPanel";
-import { BoardKeysHelp, findBoardRow, moveBoardRowFocus } from "./boardKeys";
+import { BoardKeysHelp, clickBoardRowFull, findBoardRow, moveBoardRowFocus } from "./boardKeys";
 import {
   boardItemSequence,
   boardItemStep,
@@ -192,7 +192,9 @@ export function BoardRightPanelTab(props: {
     if (container === null || isCommandPaletteOpen()) return;
     const key = boardKeyFromEvent(event.nativeEvent, target, boardLayerBlocks(document, target));
     if (key === null || resolveShortcutCommand(event.nativeEvent, keybindings) !== null) return;
-    if (openItemKey === null) {
+    if (key.type === "open-full") {
+      if (!clickBoardRowFull(event.nativeEvent)) return;
+    } else if (openItemKey === null) {
       if (key.type === "close") return;
       moveBoardRowFocus(container, key.step);
     } else if (key.type === "close") {

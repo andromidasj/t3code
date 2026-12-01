@@ -38,12 +38,13 @@ export function boardItemStep(
 
 export type BoardKey =
   | { readonly type: "move"; readonly step: 1 | -1; readonly arrow: boolean }
-  | { readonly type: "close" };
+  | { readonly type: "close" }
+  | { readonly type: "open-full" };
 
 /**
- * The Board's own keys: j/k and the arrows move, Escape closes. Null for anything else, with a
- * modifier, while composing, in a field, or while `layerBlocks`. Enter stays with the focused
- * row's button; ⌘Enter is the row's own handler, like ⌘-click.
+ * The Board's own keys: j/k and the arrows move, Escape closes, ⌘Enter (Ctrl+Enter) opens full
+ * screen. Null for anything else, with another modifier, while composing, in a field, or while
+ * `layerBlocks`. Plain Enter stays with the focused row's button.
  */
 export function boardKeyFromEvent(
   event: Pick<
@@ -54,8 +55,8 @@ export function boardKeyFromEvent(
   layerBlocks: boolean,
 ): BoardKey | null {
   if (event.defaultPrevented || event.isComposing || layerBlocks) return null;
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return null;
-  if (target?.closest(TYPING_TARGETS) != null) return null;
+  if (target?.closest(TYPING_TARGETS) != null || event.altKey || event.shiftKey) return null;
+  if (event.metaKey || event.ctrlKey) return event.key === "Enter" ? { type: "open-full" } : null;
   switch (event.key) {
     // Caps Lock sends capitals without Shift.
     case "j":

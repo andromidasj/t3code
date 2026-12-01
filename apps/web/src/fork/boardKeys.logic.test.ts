@@ -133,6 +133,20 @@ describe("boardKeyFromEvent", () => {
     expect(boardKeyFromEvent(press("Enter"), onRow, false)).toBeNull();
   });
 
+  it("opens full screen on ⌘Enter or Ctrl+Enter, not in a field or with Shift or Option", () => {
+    expect(boardKeyFromEvent(press("Enter", { metaKey: true }), onRow, false)).toEqual({
+      type: "open-full",
+    });
+    expect(boardKeyFromEvent(press("Enter", { ctrlKey: true }), onRow, false)).toEqual({
+      type: "open-full",
+    });
+    expect(boardKeyFromEvent(press("Enter", { metaKey: true }), inField, false)).toBeNull();
+    const shifted = press("Enter", { metaKey: true, shiftKey: true });
+    expect(boardKeyFromEvent(shifted, onRow, false)).toBeNull();
+    const optioned = press("Enter", { ctrlKey: true, altKey: true });
+    expect(boardKeyFromEvent(optioned, onRow, false)).toBeNull();
+  });
+
   it("leaves keys in fields, with modifiers, while composing or under a menu", () => {
     expect(boardKeyFromEvent(press("j"), inField, false)).toBeNull();
     expect(boardKeyFromEvent(press("Escape"), inField, false)).toBeNull();

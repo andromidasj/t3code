@@ -66,7 +66,7 @@ import { useBoardData, type BoardDataHandle } from "./boardData";
 import { BoardScheduledJobsSection, useBoardScheduledJobs } from "./BoardScheduledJobsSection";
 import { countFailedBoardJobs } from "./boardJobs";
 import { BoardItemDetailPanel } from "./BoardItemDetailPanel";
-import { BoardKeysHelp, findBoardRow, moveBoardRowFocus } from "./boardKeys";
+import { BoardKeysHelp, clickBoardRowFull, findBoardRow, moveBoardRowFocus } from "./boardKeys";
 import {
   BOARD_KEYS_REGION,
   boardItemSequence,
@@ -293,10 +293,14 @@ export function BoardPage() {
     const list = listRef.current;
     const target = event.target instanceof Element ? event.target : null;
     const key = boardKeyFromEvent(event, target, boardLayerBlocks(document, target));
-    if (list === null || key?.type !== "move") return;
+    if (list === null || key === null || key.type === "close") return;
     // Only from the list, the open item's details or nowhere; a PR guide or chat keeps its keys.
     const fromBody = target === null || target === document.body;
     if (!fromBody && target?.closest(BOARD_KEYS_REGION) == null) return;
+    if (key.type === "open-full") {
+      if (clickBoardRowFull(event)) event.preventDefault();
+      return;
+    }
     const fromList = fromBody || (target !== null && list.contains(target));
     if (key.arrow && !fromList) return;
     event.preventDefault();

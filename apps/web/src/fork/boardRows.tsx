@@ -1,13 +1,7 @@
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { ArrowUpRightIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import {
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-} from "react";
+import { useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { RelativeTime } from "~/components/RelativeTime";
@@ -168,11 +162,6 @@ export function BoardThreadRow(props: {
       className={cn(ROW_CLASS, selected && "bg-accent")}
       onClick={(event: MouseEvent) => props.onOpen(thread, opensFullThread(event))}
       onDoubleClick={() => props.onOpen(thread, true)}
-      onKeyDown={(event) => {
-        if (!opensFullOnEnter(event)) return;
-        event.preventDefault();
-        props.onOpen(thread, true);
-      }}
     >
       <span className="flex size-4 shrink-0 items-center justify-center">{props.leading}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -231,11 +220,6 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
           else props.onOpen();
         }}
         onDoubleClick={onOpenDesk ?? undefined}
-        onKeyDown={(event) => {
-          if (onOpenDesk === null || !opensFullOnEnter(event)) return;
-          event.preventDefault();
-          onOpenDesk();
-        }}
       >
         <span className="flex size-4 shrink-0 items-center justify-center">
           <span
@@ -276,11 +260,6 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
       )}
     </div>
   );
-}
-
-/** ⌘Enter (Ctrl+Enter off a Mac) on a row, the keyboard's ⌘-click. */
-function opensFullOnEnter(event: KeyboardEvent): boolean {
-  return event.key === "Enter" && !event.altKey && !event.shiftKey && opensFullThread(event);
 }
 
 /** When a desk last checked an item, with the full wording on hover. */

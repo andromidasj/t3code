@@ -24,6 +24,7 @@ import {
   NO_TAG_FILTER,
   rankBoardItems,
   type BoardGrouping,
+  type BoardTagFilter,
   rewriteBoardThreadLinks,
   type BoardProjectInput,
   type BoardThreadInput,
@@ -687,7 +688,7 @@ describe("Board desks with their own domain order", () => {
     ),
     desk("plain", [item("p-1"), item("p-2")]),
   );
-  const counts = (saved: { domains: string[]; labels: string[] }) =>
+  const counts = (saved: BoardTagFilter) =>
     boardDeskCounts(data, saved).map((entry) => [entry.desk.slug, entry.count]);
 
   it.each([

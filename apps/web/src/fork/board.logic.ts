@@ -770,7 +770,7 @@ export function boardDeskColors(data: BoardData | null): ReadonlyMap<string, str
   return new Map(
     (data?.desks ?? []).map((desk, index) => [
       desk.slug,
-      DESK_COLORS[index % DESK_COLORS.length] ?? "#8b8b93",
+      DESK_COLORS[index % DESK_COLORS.length] ?? BOARD_DOMAIN_FALLBACK_COLOR,
     ]),
   );
 }

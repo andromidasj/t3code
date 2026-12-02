@@ -288,6 +288,87 @@ describe("Board tab beside a thread", () => {
     expect(focusedRow()).toBe("finance/closeMonth");
   });
 
+  it("narrows the tab with the Board's saved domain and label picks, and shows each item's tags", async () => {
+    using stack = new DisposableStack();
+    await setup(stack, {
+      ...BOARD,
+      desks: [
+        {
+          ...desk("Eagle Eye", "eagle-eye", [
+            item("reviewPr", "Review the PR?", { domain: "web", labels: ["review"] }),
+            item("shipFix", "Ship the fix?", { domain: "ops", labels: [] }),
+          ]),
+          domains: [
+            { slug: "web", label: "Web app", color: "#2563eb" },
+            { slug: "ops", label: "Ops", color: "#64748b" },
+          ],
+          labels: ["review"],
+        },
+      ],
+    });
+    localStorage.setItem(
+      "t3code:fork:board-tag-filter",
+      JSON.stringify({ domains: ["web"], labels: [] }),
+    );
+    stack.defer(() => localStorage.removeItem("t3code:fork:board-tag-filter"));
+    const ref = refOf(eagleMain);
+    useRightPanelStore.getState().openBoard(ref);
+    await using _screen = await render(<BoardTabHarness threadRef={ref} />);
+
+    const review = page.getByRole("button", { name: /Review the PR\?/ });
+    await expect.element(review).toBeVisible();
+    expect(text()).not.toContain("Ship the fix?");
+    expect(review.element().textContent).toContain("Web app");
+    expect(review.element().textContent).toContain("#review");
+    const domains = page.getByRole("group", { name: "Filter by domain" });
+    await expect
+      .element(domains.getByRole("button", { name: /^Web app/ }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(page.getByRole("group", { name: "Filter by label" })).toBeVisible();
+
+    await domains.getByRole("button", { name: "All domains" }).click();
+    await expect.element(page.getByRole("button", { name: /Ship the fix\?/ })).toBeVisible();
+    expect(JSON.parse(localStorage.getItem("t3code:fork:board-tag-filter") ?? "null")).toEqual({
+      domains: [],
+      labels: [],
+    });
+  });
+
+  it("shows an item's domain except under its domain's heading", async () => {
+    using stack = new DisposableStack();
+    await setup(stack, {
+      ...BOARD,
+      desks: [
+        {
+          ...desk("Eagle Eye", "eagle-eye", [
+            item("reviewPr", "Review the PR?", { domain: "web" }),
+            item("shipFix", "Ship the fix?", { domain: "ops" }),
+            item("parkIt", "Park it?", { domain: "ops", when: "later" }),
+          ]),
+          domains: [
+            { slug: "web", label: "Web app", color: "#2563eb" },
+            { slug: "ops", label: "Ops", color: "#64748b" },
+          ],
+          labels: [],
+        },
+      ],
+    });
+    localStorage.setItem("t3code:fork:board-grouping", JSON.stringify("domain"));
+    stack.defer(() => localStorage.removeItem("t3code:fork:board-grouping"));
+    const ref = refOf(eagleMain);
+    useRightPanelStore.getState().openBoard(ref);
+    await using _screen = await render(<BoardTabHarness threadRef={ref} />);
+
+    const review = page.getByRole("button", { name: /Review the PR\?/ });
+    await expect.element(review).toBeVisible();
+    await expect.element(page.getByRole("group", { name: "Web app" })).toBeVisible();
+    expect(review.element().textContent).not.toContain("Web app");
+    await page.getByRole("button", { name: /^Later/ }).click();
+    const parked = page.getByRole("button", { name: /Park it\?/ });
+    await expect.element(parked).toBeVisible();
+    expect(parked.element().textContent).toContain("Ops");
+  });
+
   it("leaves the open item alone while its image preview has the keys", async () => {
     using stack = new DisposableStack();
     await setup(stack, {

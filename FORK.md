@@ -104,8 +104,13 @@ keeps your sign-in, settings and threads.
      work, and swipes still switch Spaces.
    - Board: the header's View and Group menus pick what shows. Needs me counts live threads
      waiting on you plus ready bot-desk items, the same number as the sidebar's Board button and
-     the bot chips; items not ready yet and later ones fold below it. Group (kept on this Mac)
-     sorts ready items by priority, type, bot or not at all.
+     the bot chips until a domain or label is picked (the sidebar keeps the whole board's count);
+     items not ready yet and later ones fold below it. Group (kept on this Mac)
+     sorts ready items by priority, type, bot, domain or not at all. A desk that tags its items
+     with `domains` and `labels` adds domain chips (with each one's ready count) and label chips
+     above Needs me, on the page and in the Board tab: picks in a row add up, the two rows
+     narrow each other, All clears a row, and the picks are kept on this Mac. They filter the
+     desk's items, not live threads. Untagged desks show neither row nor the Domain grouping.
      On a thread, the sidebar's Board button and ⌥⇧⌘B open or close a Board tab beside the chat
      instead (also in the right panel's + menu); elsewhere they open the Board page. The tab shows
      the thread's bot's items (a lane delegated from a bot counts as that bot's) with a

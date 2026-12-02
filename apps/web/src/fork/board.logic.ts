@@ -392,7 +392,10 @@ function boardDomains(
 }
 
 export interface BoardTagFacets {
-  /** With each domain's ready items, the count Needs me adds up. */
+  /**
+   * With each domain's ready items that pass the label picks, and each label's that pass the
+   * domain picks: what picking that chip too would add to Needs me.
+   */
   readonly domains: ReadonlyArray<{ readonly domain: BoardDomain; readonly count: number }>;
   readonly labels: ReadonlyArray<{ readonly label: string; readonly count: number }>;
 }
@@ -401,7 +404,13 @@ export interface BoardTagFacets {
  * The domain and label chips for the shown desks: only tags their items use, in the desks'
  * order, so a board without them shows no chips.
  */
-export function boardTagFacets(data: BoardData | null, deskFilter?: string | null): BoardTagFacets {
+export function boardTagFacets(
+  data: BoardData | null,
+  deskFilter?: string | null,
+  tagFilter: BoardTagFilter = NO_TAG_FILTER,
+): BoardTagFacets {
+  const domainFilter = { domains: tagFilter.domains, labels: [] };
+  const labelFilter = { domains: [], labels: tagFilter.labels };
   const domainCounts = new Map<string, number>();
   const labelCounts = new Map<string, number>();
   const vocabulary: string[] = [];
@@ -409,12 +418,14 @@ export function boardTagFacets(data: BoardData | null, deskFilter?: string | nul
     if (!deskVisible(desk, deskFilter)) continue;
     vocabulary.push(...desk.labels);
     for (const item of desk.items) {
-      const ready = isBoardItemReady(item) ? 1 : 0;
+      const ready = isBoardItemReady(item);
       if (item.domain !== null) {
-        domainCounts.set(item.domain, (domainCounts.get(item.domain) ?? 0) + ready);
+        const counts = ready && boardItemMatchesTags(item, labelFilter);
+        domainCounts.set(item.domain, (domainCounts.get(item.domain) ?? 0) + Number(counts));
       }
+      const counts = ready && boardItemMatchesTags(item, domainFilter);
       for (const label of new Set(item.labels)) {
-        labelCounts.set(label, (labelCounts.get(label) ?? 0) + ready);
+        labelCounts.set(label, (labelCounts.get(label) ?? 0) + Number(counts));
       }
     }
   }
@@ -456,8 +467,11 @@ export function boardItemView(
   savedGrouping: BoardGrouping,
   savedTagFilter: BoardTagFilter,
 ): BoardItemView {
-  const tagFacets = boardTagFacets(data, deskFilter);
-  const tagFilter = resolveBoardTagFilter(savedTagFilter, tagFacets);
+  const shownTags = boardTagFacets(data, deskFilter);
+  const tagFilter = resolveBoardTagFilter(savedTagFilter, shownTags);
+  const tagFacets = isBoardTagFilterActive(tagFilter)
+    ? boardTagFacets(data, deskFilter, tagFilter)
+    : shownTags;
   const grouping = resolveBoardGrouping(savedGrouping, tagFacets.domains.length > 0);
   const items = rankBoardItems(data, deskFilter, tagFilter);
   const itemGroups = groupBoardItems(items.ready, grouping, data);

@@ -751,6 +751,46 @@ describe("Board domains and labels", () => {
     ]);
   });
 
+  it("counts each chip row over the items the other row's picks leave", () => {
+    const counts = (saved: { domains: string[]; labels: string[] }) => {
+      const { tagFacets } = boardItemView(data, null, "priority", saved);
+      return {
+        domains: tagFacets.domains.map(({ domain, count }) => [domain.slug, count]),
+        labels: tagFacets.labels.map(({ label, count }) => [label, count]),
+      };
+    };
+    expect(counts({ domains: [], labels: ["review"] })).toEqual({
+      domains: [
+        ["web", 2],
+        ["ops", 0],
+        ["billing", 0],
+      ],
+      labels: [
+        ["review", 2],
+        ["production", 1],
+        ["look", 1],
+        ["retro", 0],
+      ],
+    });
+    expect(counts({ domains: ["ops"], labels: [] })).toEqual({
+      domains: [
+        ["web", 2],
+        ["ops", 1],
+        ["billing", 0],
+      ],
+      labels: [
+        ["review", 0],
+        ["production", 1],
+        ["look", 0],
+        ["retro", 0],
+      ],
+    });
+    // A stale pick neither narrows the counts nor drops a chip.
+    expect(counts({ domains: ["gone"], labels: ["gone"] })).toEqual(
+      counts({ domains: [], labels: [] }),
+    );
+  });
+
   it("filters every list: any picked domain, and any picked label on top", () => {
     const byDomain = rankBoardItems(data, null, { domains: ["ops", "billing"], labels: [] });
     expect(ids(byDomain.ready)).toEqual(["deploy"]);

@@ -2,7 +2,7 @@ import appCss from "../index.css?inline";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
@@ -91,7 +91,7 @@ function BoardTabHarness(props: { threadRef: ScopedThreadRef }) {
   );
 }
 
-async function setup(stack: DisposableStack) {
+async function setup(stack: DisposableStack, board: object = BOARD) {
   const style = document.createElement("style");
   style.textContent = appCss;
   document.head.append(style);
@@ -99,7 +99,7 @@ async function setup(stack: DisposableStack) {
   const environmentFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) =>
     String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
-      ? new Response(JSON.stringify(BOARD), { headers: { "content-type": "application/json" } })
+      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
       : environmentFetch(input, init);
   stack.defer(() => void (globalThis.fetch = environmentFetch));
   updateForkSettings({ boardUrl: "https://board.test/data.json" });
@@ -215,5 +215,105 @@ describe("Board tab beside a thread", () => {
     await page.getByRole("menuitemradio", { name: "Penny" }).click();
     await vi.waitFor(() => expect(text()).not.toContain("Review the PR?"));
     expect(boardSurface(ref)).toMatchObject({ scope: "finance" });
+  });
+
+  it("lines every row's time up in one column and steps through items from the keyboard", async () => {
+    using stack = new DisposableStack();
+    await setup(stack);
+    // A live thread waiting on approval, so Needs me holds a thread row too.
+    const waiting = {
+      ...shell("Eagle approval", eagle),
+      hasPendingApprovals: true,
+      updatedAt: "2026-11-28T07:00:00.000Z",
+    };
+    vi.mocked(useVisibleThreadShells).mockReturnValue([eagleMain, pennyMain, sideThread, waiting]);
+    const ref = refOf(eagleMain);
+    useRightPanelStore.getState().openBoard(ref, { itemKey: null, scope: "all" });
+    await using _screen = await render(<BoardTabHarness threadRef={ref} />);
+
+    const closeMonth = page.getByRole("button", { name: /Close the month\?/ });
+    await expect.element(closeMonth).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /Eagle approval/ })).toBeVisible();
+    // Thread rows, items with no hand-off and Penny's item with Open in Penny on hover.
+    const timeRights = () =>
+      [...document.querySelectorAll("[data-board-time]")].map((time) =>
+        Math.round(time.getBoundingClientRect().right),
+      );
+    expect(timeRights()).toHaveLength(4);
+    expect(new Set(timeRights()).size).toBe(1);
+    await closeMonth.hover();
+    const openInPenny = page.getByRole("button", { name: "Open in Penny" });
+    await expect.element(openInPenny).toBeVisible();
+    expect(new Set(timeRights()).size).toBe(1);
+    expect(Math.round(openInPenny.element().getBoundingClientRect().right)).toBe(timeRights()[0]);
+
+    // From the list: j moves focus, Enter opens, j/k step without wrapping, Escape goes back.
+    const focusedRow = () => document.activeElement?.getAttribute("data-board-row");
+    await page.getByRole("button", { name: /^View:/ }).click();
+    await page.getByRole("menuitemradio", { name: /^Needs me/ }).click();
+    await userEvent.click(page.getByTestId("board-right-panel-tab").element(), {
+      position: { x: 200, y: 700 },
+    });
+    await userEvent.keyboard("jj");
+    expect(focusedRow()).toBe("eagle-eye/reviewPr");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByText("Details for reviewPr.")).toBeVisible();
+    const position = () =>
+      document.querySelector('[role="group"][aria-label="Item navigation"]')?.textContent;
+    expect(position()).toMatch(/1\s*of\s*3/);
+    await expect
+      .element(page.getByRole("button", { name: "Previous item" }))
+      .toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("jj");
+    await expect.element(page.getByText("Details for closeMonth.")).toBeVisible();
+    expect(position()).toMatch(/3\s*of\s*3/);
+    await userEvent.keyboard("j");
+    expect(boardSurface(ref)).toMatchObject({ itemKey: "finance/closeMonth" });
+    await page.getByRole("button", { name: "Previous item" }).click();
+    await expect.element(page.getByText("Details for shipFix.")).toBeVisible();
+
+    // A field in the tab keeps its keys.
+    const field = document.createElement("input");
+    page.getByTestId("board-right-panel-tab").element().append(field);
+    field.focus();
+    await userEvent.keyboard("k{Escape}");
+    expect(field.value).toBe("k");
+    expect(boardSurface(ref)).toMatchObject({ itemKey: "eagle-eye/shipFix" });
+    field.remove();
+
+    await page.getByRole("button", { name: "Next item" }).click();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(closeMonth).toBeVisible();
+    expect(boardSurface(ref)).toMatchObject({ itemKey: null });
+    expect(focusedRow()).toBe("finance/closeMonth");
+  });
+
+  it("leaves the open item alone while its image preview has the keys", async () => {
+    using stack = new DisposableStack();
+    await setup(stack, {
+      ...BOARD,
+      desks: [
+        desk("Eagle Eye", "eagle-eye", [
+          item("reviewPr", "Review the PR?", {
+            // An icon public/ already serves; ChatMarkdown drops data: URLs.
+            body: `![Board preview](${location.origin}/favicon-32x32.png)`,
+          }),
+          item("shipFix", "Ship the fix?"),
+        ]),
+      ],
+    });
+    const ref = refOf(eagleMain);
+    useRightPanelStore.getState().openBoard(ref, { itemKey: "eagle-eye/reviewPr", scope: "all" });
+    await using _screen = await render(<BoardTabHarness threadRef={ref} />);
+
+    await page.getByAltText("Board preview").click();
+    const closePreview = page.getByRole("button", { name: "Close image preview" });
+    await expect.element(closePreview).toBeVisible();
+    closePreview.element().focus();
+    await userEvent.keyboard("j");
+    expect(boardSurface(ref)).toMatchObject({ itemKey: "eagle-eye/reviewPr" });
+    closePreview.element().focus();
+    await userEvent.keyboard("{Escape}");
+    expect(boardSurface(ref)).toMatchObject({ itemKey: "eagle-eye/reviewPr" });
   });
 });

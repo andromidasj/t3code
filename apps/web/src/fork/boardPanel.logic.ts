@@ -135,24 +135,36 @@ export function boardPanelShortcutAction(
 }
 
 const TYPING_TARGETS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
-const OPEN_LAYERS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+// Base UI keeps some closed popups mounted (the mobile sidebar, the PR composer); match only open
+// or closing ones, as upstream's TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR does.
+const OPEN = ":is([data-open],[data-ending-style])";
+export const OPEN_DIALOGS = `[role="dialog"]${OPEN}, [role="alertdialog"]${OPEN}`;
+export const OPEN_MENUS = `[role="menu"]${OPEN}, [role="listbox"]${OPEN}`;
+const OPEN_LAYERS = `${OPEN_DIALOGS}, ${OPEN_MENUS}`;
+
+export type BoardKeyEvent = Pick<
+  KeyboardEvent,
+  "key" | "defaultPrevented" | "isComposing" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
+>;
+export type BoardKeyTarget = { closest(selectors: string): unknown } | null;
+
+/** A key nothing handled yet, outside any field, without Shift or Option. */
+export function isFreeBoardKey(event: BoardKeyEvent, target: BoardKeyTarget): boolean {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return false;
+  return target?.closest(TYPING_TARGETS) == null;
+}
 
 /**
  * Whether Escape should close the Board's panel: nothing handled it yet, and focus is not in a
  * field, and no dialog, popover or menu is open to take it first.
  */
 export function shouldEscapeCloseBoardPanel(
-  event: Pick<
-    KeyboardEvent,
-    "key" | "defaultPrevented" | "isComposing" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
-  >,
-  target: { closest(selectors: string): unknown } | null,
+  event: BoardKeyEvent,
+  target: BoardKeyTarget,
   layerOpen: boolean,
 ): boolean {
-  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return false;
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
-  if (layerOpen) return false;
-  return target?.closest(TYPING_TARGETS) == null && target?.closest(OPEN_LAYERS) == null;
+  if (event.key !== "Escape" || event.metaKey || event.ctrlKey || layerOpen) return false;
+  return isFreeBoardKey(event, target) && target?.closest(OPEN_LAYERS) == null;
 }
 
 /** Whether a dialog, popover or menu is open anywhere in the document. */

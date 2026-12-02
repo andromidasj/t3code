@@ -298,10 +298,17 @@ it("groups ready items under Needs me and keeps every count in step", async () =
   const renew = itemRows().find((row) => row.textContent?.includes("renewDomain"))!;
   expect(text(renew)).toBe("AskaboutrenewDomainChiefDoDonowrenewDomain");
 
+  // Desks that don't tag their items get no domain or label chips and no Domain grouping.
+  expect(page.getByRole("group", { name: "Filter by domain" }).elements()).toHaveLength(0);
+  expect(page.getByRole("group", { name: "Filter by label" }).elements()).toHaveLength(0);
   const pickGrouping = async (name: string) => {
     await page.getByRole("button", { name: /^Group:/ }).click();
     await page.getByRole("menuitemradio", { name }).click();
   };
+  await page.getByRole("button", { name: /^Group:/ }).click();
+  await expect.element(page.getByRole("menuitemradio", { name: "Type" })).toBeVisible();
+  expect(page.getByRole("menuitemradio", { name: "Domain" }).elements()).toHaveLength(0);
+  await userEvent.keyboard("{Escape}");
   await pickGrouping("Type");
   await vi.waitFor(() => expect(groups()).toEqual(["Send1", "Decide2", "Do1"]));
   await pickGrouping("Bot");
@@ -406,6 +413,147 @@ it("opens the Board tab beside a thread from the sidebar, ⌥⇧⌘B and the pan
   await act(() => router.navigate({ to: "/settings/labs" }));
   await userEvent.keyboard("{Meta>}{Alt>}{Shift>}b{/Shift}{/Alt}{/Meta}");
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/board"));
+});
+
+it("filters by domain and label, groups by domain and shows each item's tags", async () => {
+  const environmentFetch = globalThis.fetch;
+  const item = (id: string, domain: string | null, labels: ReadonlyArray<string>, extra = {}) => ({
+    id,
+    type: "do",
+    ask: `Ask about ${id}`,
+    when: "now",
+    body: `Details for ${id}.`,
+    domain,
+    labels,
+    ...extra,
+  });
+  const board = {
+    built: "2026-12-02T09:00:00-06:00",
+    desks: [
+      {
+        name: "Work",
+        slug: "work",
+        items: [
+          item("hero", "web", ["look", "review"], { reach: 2 }),
+          item("copy", "web", ["review"], { reach: 1 }),
+          item("deploy", "ops", ["production"]),
+          item("loose", null, []),
+          item("retro", "ops", ["retro"], { when: "later" }),
+        ],
+        rows: [],
+        today: [],
+        errors: [],
+        domains: [
+          { slug: "web", label: "Web app", color: "#2563eb" },
+          { slug: "ops", label: "Ops", color: "#64748b" },
+        ],
+        labels: ["review", "look", "production", "retro"],
+      },
+    ],
+  };
+  globalThis.fetch = async (input, init) =>
+    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
+      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
+      : environmentFetch(input, init);
+  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
+  updateForkSettings({ boardUrl: "https://board.test/data.json" });
+  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  using _saved = {
+    [Symbol.dispose]: () => {
+      localStorage.removeItem("t3code:fork:board-grouping");
+      localStorage.removeItem("t3code:fork:board-tag-filter");
+    },
+  };
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  const { app } = await mountBoard();
+  await using _app = app;
+
+  await expect.element(page.getByText("Ask about hero")).toBeVisible();
+  const text = (element: Element | null | undefined) => element?.textContent?.replace(/\s+/g, "");
+  const itemRows = () =>
+    [...document.querySelectorAll("button")]
+      .filter((button) => button.textContent?.startsWith("Ask about"))
+      .map((row) => text(row));
+  const chipTexts = (name: string) =>
+    [...page.getByRole("group", { name }).element().querySelectorAll('[data-slot="toggle"]')].map(
+      (chip) => text(chip),
+    );
+  const needsMeHeading = () =>
+    text([...document.querySelectorAll("h2")].find((h2) => h2.textContent?.startsWith("Needs me")));
+
+  // One desk: no bot chips, but domain and label chips counting what's ready.
+  expect(page.getByRole("group", { name: "Filter by bot" }).elements()).toHaveLength(0);
+  expect(chipTexts("Filter by domain")).toEqual(["Alldomains", "Webapp2", "Ops1"]);
+  expect(chipTexts("Filter by label")).toEqual([
+    "Alllabels",
+    "#review2",
+    "#look1",
+    "#production1",
+    "#retro0",
+  ]);
+  await vi.waitFor(() =>
+    expect(itemRows()).toEqual([
+      "AskaboutheroWorkWebappDoDonow#look#reviewhero",
+      "AskaboutcopyWorkWebappDoDonow#reviewcopy",
+      "AskaboutdeployWorkOpsDoDonow#productiondeploy",
+      "AskaboutlooseWorkDoDonowloose",
+    ]),
+  );
+
+  const domains = page.getByRole("group", { name: "Filter by domain" });
+  await domains.getByRole("button", { name: /^Web app/ }).click();
+  await vi.waitFor(() => expect(itemRows()).toHaveLength(2));
+  expect(needsMeHeading()).toBe("Needsme2");
+  await expect
+    .element(domains.getByRole("button", { name: "All domains" }))
+    .toHaveAttribute("aria-pressed", "false");
+  expect(JSON.parse(localStorage.getItem("t3code:fork:board-tag-filter") ?? "null")).toEqual({
+    domains: ["web"],
+    labels: [],
+  });
+  // Picks add up within a row, and narrow across rows.
+  await domains.getByRole("button", { name: /^Ops/ }).click();
+  await vi.waitFor(() => expect(itemRows()).toHaveLength(3));
+  await page
+    .getByRole("group", { name: "Filter by label" })
+    .getByRole("button", { name: /^#production/ })
+    .click();
+  await vi.waitFor(() => expect(itemRows()).toEqual([expect.stringContaining("deploy")]));
+  await page
+    .getByRole("group", { name: "Filter by label" })
+    .getByRole("button", { name: "All labels" })
+    .click();
+  await domains.getByRole("button", { name: /^Ops/ }).click();
+  await domains.getByRole("button", { name: /^Web app/ }).click();
+  await vi.waitFor(() => expect(itemRows()).toHaveLength(4));
+  await expect
+    .element(domains.getByRole("button", { name: "All domains" }))
+    .toHaveAttribute("aria-pressed", "true");
+
+  // Grouped by domain, in the desk's order; rows leave out the domain their heading shows.
+  await page.getByRole("button", { name: /^Group:/ }).click();
+  await page.getByRole("menuitemradio", { name: "Domain" }).click();
+  const groups = () =>
+    [...document.querySelectorAll('[role="group"] > h3')].map((header) => text(header));
+  await vi.waitFor(() => expect(groups()).toEqual(["Webapp2", "Ops1", "Other1"]));
+  expect(itemRows()[0]).toBe("AskaboutheroWorkDoDonow#look#reviewhero");
+
+  // A filter that hides everything says so.
+  await page
+    .getByRole("group", { name: "Filter by label" })
+    .getByRole("button", { name: /^#retro/ })
+    .click();
+  await expect.element(page.getByText("Nothing here matches the filters.")).toBeVisible();
+  await page
+    .getByRole("group", { name: "Filter by label" })
+    .getByRole("button", { name: "All labels" })
+    .click();
+
+  // The open item shows its domain and labels.
+  await page.getByRole("button", { name: /^Ask about hero/ }).click();
+  await expect.element(page.getByText("Details for hero.")).toBeVisible();
+  const details = page.getByText("Details for hero.").element().closest(".overflow-y-auto");
+  expect(text(details)).toContain("WebappDoDonow#look#review");
 });
 
 it("steps through the list and open items from the keyboard, in the view's order", async () => {

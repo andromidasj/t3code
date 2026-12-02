@@ -7,7 +7,14 @@ import type {
 import { isListedThreadLineage, type ScopedThreadRef } from "@t3tools/contracts";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 
-import type { BoardData, BoardDesk, BoardItem, BoardTodayEvent } from "./boardData";
+import {
+  BOARD_DOMAIN_FALLBACK_COLOR,
+  type BoardData,
+  type BoardDesk,
+  type BoardDomain,
+  type BoardItem,
+  type BoardTodayEvent,
+} from "./boardData";
 import {
   indexLineageThreads,
   lineageAncestorKeys,
@@ -213,7 +220,11 @@ const deskVisible = (desk: BoardDesk, deskFilter: string | null | undefined) =>
  * then each desk's own rank. Ready, not-ready and later items are listed apart, so a count of
  * ready items always matches the rows under it.
  */
-export function rankBoardItems(data: BoardData | null, deskFilter?: string | null): BoardItemLists {
+export function rankBoardItems(
+  data: BoardData | null,
+  deskFilter?: string | null,
+  tagFilter: BoardTagFilter = NO_TAG_FILTER,
+): BoardItemLists {
   if (data === null) return { ready: [], notReady: [], later: [] };
   const deskOrder = new Map(data.desks.map((desk, index) => [desk.slug, index]));
   const ready: BoardItemRow[] = [];
@@ -222,6 +233,7 @@ export function rankBoardItems(data: BoardData | null, deskFilter?: string | nul
   for (const desk of data.desks) {
     if (!deskVisible(desk, deskFilter)) continue;
     for (const item of desk.items) {
+      if (!boardItemMatchesTags(item, tagFilter)) continue;
       const row = { key: boardItemKey(desk.slug, item.id), desk, item };
       (isBoardItemLater(item) ? later : item.banner !== null ? notReady : ready).push(row);
     }
@@ -240,14 +252,29 @@ export function rankBoardItems(data: BoardData | null, deskFilter?: string | nul
 }
 
 /** How the Board groups its ready items under Needs me. */
-export type BoardGrouping = "priority" | "type" | "bot" | "flat";
+export type BoardGrouping = "priority" | "type" | "bot" | "domain" | "flat";
 
-export const BOARD_GROUPINGS: ReadonlyArray<BoardGrouping> = ["priority", "type", "bot", "flat"];
+export const BOARD_GROUPINGS: ReadonlyArray<BoardGrouping> = [
+  "priority",
+  "type",
+  "bot",
+  "domain",
+  "flat",
+];
+
+/** The grouping in force: Domain falls back to Priority on a board whose desks have no domains. */
+export function resolveBoardGrouping(grouping: BoardGrouping, hasDomains: boolean): BoardGrouping {
+  return grouping === "domain" && !hasDomains ? "priority" : grouping;
+}
 
 export interface BoardItemGroup {
-  /** `now`/`anytime`, `send`/`decide`/`do`, or a desk slug; null for one unheaded list. */
+  /**
+   * `now`/`anytime`, `send`/`decide`/`do`, a desk slug or a domain slug (`""` for items without
+   * one); null for one unheaded list.
+   */
   readonly id: string | null;
   readonly desk: BoardDesk | null;
+  readonly domain: BoardDomain | null;
   readonly rows: ReadonlyArray<BoardItemRow>;
 }
 
@@ -263,10 +290,16 @@ export function groupBoardItems(
   data: BoardData | null,
 ): ReadonlyArray<BoardItemGroup> {
   if (rows.length === 0) return [];
-  const flat: ReadonlyArray<BoardItemGroup> = [{ id: null, desk: null, rows }];
+  const flat: ReadonlyArray<BoardItemGroup> = [{ id: null, desk: null, domain: null, rows }];
   if (grouping === "flat") return flat;
   const idOf = (row: BoardItemRow) =>
-    grouping === "priority" ? row.item.when : grouping === "type" ? row.item.type : row.desk.slug;
+    grouping === "priority"
+      ? row.item.when
+      : grouping === "type"
+        ? row.item.type
+        : grouping === "domain"
+          ? (row.item.domain ?? "")
+          : row.desk.slug;
   const groups = new Map<string, BoardItemRow[]>();
   for (const row of rows) {
     const id = idOf(row);
@@ -276,21 +309,139 @@ export function groupBoardItems(
   }
   if (groups.size === 1) return flat;
   const deskOrder = new Map((data?.desks ?? []).map((desk, index) => [desk.slug, index]));
+  const domainOrder = boardDomains(data, null).map((domain) => domain.slug);
+  const domainRank = (id: string) => (id === "" ? domainOrder.length : domainOrder.indexOf(id));
   const rankOf = (id: string, first: BoardItemRow) =>
     grouping === "priority"
       ? (WHEN_RANK[id] ?? 2)
       : grouping === "type"
         ? (TYPE_ORDER[id] ?? 3)
-        : (deskOrder.get(first.desk.slug) ?? 0);
+        : grouping === "domain"
+          ? domainRank(id)
+          : (deskOrder.get(first.desk.slug) ?? 0);
   return [...groups.entries()]
     .map(([id, members]) => ({
       id,
       desk: grouping === "bot" ? members[0]!.desk : null,
+      domain: grouping === "domain" ? boardItemDomain(members[0]!.desk, members[0]!.item) : null,
       rows: members,
       rank: rankOf(id, members[0]!),
     }))
     .sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id))
-    .map(({ id, desk, rows: members }) => ({ id, desk, rows: members }));
+    .map(({ id, desk, domain, rows: members }) => ({ id, desk, domain, rows: members }));
+}
+
+/**
+ * The Board's domain and label filter. Within each, an item matches any pick; across them, it
+ * must match both, as on board.py's web page.
+ */
+export interface BoardTagFilter {
+  readonly domains: ReadonlyArray<string>;
+  readonly labels: ReadonlyArray<string>;
+}
+
+export const NO_TAG_FILTER: BoardTagFilter = { domains: [], labels: [] };
+
+export const isBoardTagFilterActive = (filter: BoardTagFilter) =>
+  filter.domains.length > 0 || filter.labels.length > 0;
+
+function boardItemMatchesTags(
+  item: Pick<BoardItem, "domain" | "labels">,
+  filter: BoardTagFilter,
+): boolean {
+  return (
+    (filter.domains.length === 0 ||
+      (item.domain !== null && filter.domains.includes(item.domain))) &&
+    (filter.labels.length === 0 || item.labels.some((label) => filter.labels.includes(label)))
+  );
+}
+
+/** An item's domain as its desk describes it; one the desk doesn't list keeps its slug. */
+export function boardItemDomain(
+  desk: BoardDesk,
+  item: Pick<BoardItem, "domain">,
+): BoardDomain | null {
+  if (item.domain === null) return null;
+  return (
+    desk.domains.find((domain) => domain.slug === item.domain) ?? {
+      slug: item.domain,
+      label: item.domain,
+      color: BOARD_DOMAIN_FALLBACK_COLOR,
+    }
+  );
+}
+
+/** Every domain the shown desks' items use: each desk's own order, then the next desk's. */
+function boardDomains(
+  data: BoardData | null,
+  deskFilter: string | null | undefined,
+): ReadonlyArray<BoardDomain> {
+  const domains = new Map<string, BoardDomain>();
+  for (const desk of data?.desks ?? []) {
+    if (!deskVisible(desk, deskFilter)) continue;
+    const used = new Set(desk.items.map((item) => item.domain));
+    for (const domain of desk.domains) {
+      if (used.has(domain.slug) && !domains.has(domain.slug)) domains.set(domain.slug, domain);
+    }
+    for (const item of desk.items) {
+      const domain = boardItemDomain(desk, item);
+      if (domain !== null && !domains.has(domain.slug)) domains.set(domain.slug, domain);
+    }
+  }
+  return [...domains.values()];
+}
+
+export interface BoardTagFacets {
+  /** With each domain's ready items, the count Needs me adds up. */
+  readonly domains: ReadonlyArray<{ readonly domain: BoardDomain; readonly count: number }>;
+  readonly labels: ReadonlyArray<{ readonly label: string; readonly count: number }>;
+}
+
+/**
+ * The domain and label chips for the shown desks: only tags their items use, in the desks'
+ * order, so a board without them shows no chips.
+ */
+export function boardTagFacets(data: BoardData | null, deskFilter?: string | null): BoardTagFacets {
+  const domainCounts = new Map<string, number>();
+  const labelCounts = new Map<string, number>();
+  const vocabulary: string[] = [];
+  for (const desk of data?.desks ?? []) {
+    if (!deskVisible(desk, deskFilter)) continue;
+    vocabulary.push(...desk.labels);
+    for (const item of desk.items) {
+      const ready = isBoardItemReady(item) ? 1 : 0;
+      if (item.domain !== null) {
+        domainCounts.set(item.domain, (domainCounts.get(item.domain) ?? 0) + ready);
+      }
+      for (const label of new Set(item.labels)) {
+        labelCounts.set(label, (labelCounts.get(label) ?? 0) + ready);
+      }
+    }
+  }
+  const labels = [...new Set([...vocabulary, ...labelCounts.keys()])].filter((label) =>
+    labelCounts.has(label),
+  );
+  return {
+    domains: boardDomains(data, deskFilter).map((domain) => ({
+      domain,
+      count: domainCounts.get(domain.slug) ?? 0,
+    })),
+    labels: labels.map((label) => ({ label, count: labelCounts.get(label) ?? 0 })),
+  };
+}
+
+/** The saved filter minus picks the shown desks no longer use, so a stale pick can't hide everything. */
+export function resolveBoardTagFilter(
+  saved: BoardTagFilter,
+  facets: BoardTagFacets,
+): BoardTagFilter {
+  const domains = saved.domains.filter((slug) =>
+    facets.domains.some((entry) => entry.domain.slug === slug),
+  );
+  const labels = saved.labels.filter((label) =>
+    facets.labels.some((entry) => entry.label === label),
+  );
+  return domains.length === 0 && labels.length === 0 ? NO_TAG_FILTER : { domains, labels };
 }
 
 /** Ready items for the sidebar's count. */

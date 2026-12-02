@@ -46,6 +46,7 @@ import {
   boardDeskColors,
   boardDeskCounts,
   boardProjectKey,
+  boardTagFacets,
   boardRunningSince,
   boardThreadKey,
   buildBoardModel,
@@ -54,8 +55,11 @@ import {
   findBoardItem,
   findDeskThreadRef,
   groupBoardItems,
+  isBoardTagFilterActive,
   plainBoardText,
   rankBoardItems,
+  resolveBoardGrouping,
+  resolveBoardTagFilter,
   type BoardItemRow,
   type BoardSearch,
   type BoardThreadInput,
@@ -80,12 +84,15 @@ import {
   BoardItemFold,
   BoardItemListRow,
   BoardSection,
+  BoardTagChips,
   BoardThreadRow,
   TodayRow,
   UrgencyBadge,
   UrgencyDot,
+  boardGroupColor,
   boardGroupLabel,
   useBoardGrouping,
+  useBoardTagFilter,
   type ThreadOpener,
 } from "./boardRows";
 import {
@@ -128,7 +135,8 @@ export function BoardPage() {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const panel = useBoardPanelStore();
-  const [grouping, setGrouping] = useBoardGrouping();
+  const [savedGrouping, setGrouping] = useBoardGrouping();
+  const [savedTagFilter, setTagFilter] = useBoardTagFilter();
 
   const data = board.data;
   const deskColors = boardDeskColors(data);
@@ -157,7 +165,10 @@ export function BoardPage() {
   const showEnvironment = environments.length > 1;
   const model = buildBoardModel(listedThreads, projectNames);
   const jobs = useBoardScheduledJobs(connectedIds, projectNames, filterProjectKeys);
-  const items = rankBoardItems(data, filterDesk?.slug ?? null);
+  const tagFacets = boardTagFacets(data, filterDesk?.slug ?? null);
+  const tagFilter = resolveBoardTagFilter(savedTagFilter, tagFacets);
+  const grouping = resolveBoardGrouping(savedGrouping, tagFacets.domains.length > 0);
+  const items = rankBoardItems(data, filterDesk?.slug ?? null, tagFilter);
   const today = collectBoardToday(data, filterDesk?.slug ?? null);
   // One count everywhere: live threads waiting on the user plus ready Board items.
   const needsMeCount = model.needsMe.length + items.ready.length;
@@ -396,6 +407,7 @@ export function BoardPage() {
     row,
     color: deskColors.get(row.desk.slug),
     showDesk: filterDesk === null,
+    showDomain: grouping !== "domain",
     selected: row.key === activeItemKey,
     onOpen: () => openItem(row.key),
     onOpenDesk: deskOpener(row),
@@ -441,9 +453,11 @@ export function BoardPage() {
       empty={
         needsMeCount > 0
           ? null
-          : folds === null
-            ? gt("Nothing is waiting on you.")
-            : gt("Nothing is ready for you right now.")
+          : isBoardTagFilterActive(tagFilter)
+            ? gt("Nothing here matches the filters.")
+            : folds === null
+              ? gt("Nothing is waiting on you.")
+              : gt("Nothing is ready for you right now.")
       }
       footer={folds}
     >
@@ -461,7 +475,7 @@ export function BoardPage() {
           <BoardGroupHeader
             key={group.id}
             label={boardGroupLabel(group, gt)}
-            color={group.desk === null ? undefined : deskColors.get(group.desk.slug)}
+            color={boardGroupColor(group, deskColors)}
             count={group.rows.length}
           >
             {group.rows.map((row) => (
@@ -632,6 +646,14 @@ export function BoardPage() {
                     { value: "priority", label: gt("Priority", { $context: "board grouping" }) },
                     { value: "type", label: gt("Type", { $context: "board grouping" }) },
                     { value: "bot", label: gt("Bot", { $context: "board grouping" }) },
+                    ...(tagFacets.domains.length === 0
+                      ? []
+                      : [
+                          {
+                            value: "domain" as const,
+                            label: gt("Domain", { $context: "board grouping" }),
+                          },
+                        ]),
                     { value: "flat", label: gt("Flat", { $context: "board grouping" }) },
                   ]}
                 />
@@ -667,42 +689,47 @@ export function BoardPage() {
               className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
             >
               <WorkspacePageContainer width="expanded" className="min-h-full gap-6">
-                {deskCounts.length > 1 ? (
-                  <ToggleGroup
-                    aria-label={gt("Filter by bot")}
-                    variant="default"
-                    size="xs"
-                    className="mx-2 flex-wrap"
-                    value={[filterDesk?.slug ?? "all"]}
-                    onValueChange={(next) => {
-                      const value = next[0];
-                      if (value === undefined) return;
-                      updateSearch({ boardDesk: value === "all" ? undefined : value });
-                    }}
-                  >
-                    <Toggle value="all" variant="pill">
-                      <T context="board filter for every bot's items">All bots</T>
-                    </Toggle>
-                    {deskCounts.map(({ desk, count }) => (
-                      <Toggle key={desk.slug} value={desk.slug} variant="pill">
-                        <span
-                          aria-hidden
-                          className="size-2 rounded-full"
-                          style={{ background: deskColors.get(desk.slug) }}
-                        />
-                        {desk.name}
-                        <span
-                          className={cn(
-                            "tabular-nums",
-                            count === 0 ? "text-muted-foreground/60" : "text-muted-foreground",
-                          )}
-                        >
-                          {count}
-                        </span>
+                <div className="mx-2 flex flex-col gap-1.5 empty:hidden">
+                  {deskCounts.length > 1 ? (
+                    <ToggleGroup
+                      aria-label={gt("Filter by bot")}
+                      variant="default"
+                      size="xs"
+                      className="flex-wrap"
+                      value={[filterDesk?.slug ?? "all"]}
+                      onValueChange={(next) => {
+                        const value = next[0];
+                        if (value === undefined) return;
+                        updateSearch({ boardDesk: value === "all" ? undefined : value });
+                      }}
+                    >
+                      <Toggle value="all" variant="pill">
+                        <T context="board filter for every bot's items">All bots</T>
                       </Toggle>
-                    ))}
-                  </ToggleGroup>
-                ) : null}
+                      {deskCounts.map(({ desk, count }) => (
+                        <Toggle key={desk.slug} value={desk.slug} variant="pill">
+                          <span
+                            aria-hidden
+                            className="size-2 rounded-full"
+                            style={{ background: deskColors.get(desk.slug) }}
+                          />
+                          {desk.name}
+                          <span
+                            className={cn(
+                              "tabular-nums",
+                              count === 0 ? "text-muted-foreground/60" : "text-muted-foreground",
+                            )}
+                          >
+                            {count}
+                          </span>
+                        </Toggle>
+                      ))}
+                    </ToggleGroup>
+                  ) : null}
+                  {view === "all" || view === "needs-me" ? (
+                    <BoardTagChips facets={tagFacets} filter={tagFilter} onChange={setTagFilter} />
+                  ) : null}
+                </div>
                 {view === "all" || view === "needs-me" ? needsMeSection : null}
                 {view === "all" || view === "running" ? runningSection : null}
                 {view === "all" || view === "today" ? todaySection : null}

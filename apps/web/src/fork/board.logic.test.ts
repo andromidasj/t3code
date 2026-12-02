@@ -6,6 +6,7 @@ import {
   boardItemKey,
   boardProjectKey,
   boardSearchFromUrl,
+  boardTagFacets,
   buildBoardModel,
   collectBoardToday,
   countNeedsMe,
@@ -19,7 +20,10 @@ import {
   parseBoardThreadHref,
   plainBoardText,
   groupBoardItems,
+  NO_TAG_FILTER,
   rankBoardItems,
+  resolveBoardGrouping,
+  resolveBoardTagFilter,
   type BoardGrouping,
   rewriteBoardThreadLinks,
   type BoardProjectInput,
@@ -453,6 +457,8 @@ function item(id: string, overrides: Partial<BoardItem> = {}): BoardItem {
     checked: null,
     rank: 0,
     reach: 0,
+    domain: null,
+    labels: [],
     ...overrides,
   };
 }
@@ -465,6 +471,8 @@ function desk(slug: string, items: BoardItem[], overrides: Partial<BoardDesk> = 
     rows: [],
     today: [],
     errors: [],
+    domains: [],
+    labels: [],
     ...overrides,
   };
 }
@@ -519,11 +527,48 @@ describe("parseBoardPayload", () => {
         checked: "2026-11-24T22:03:00-06:00",
         rank: 9,
         reach: 2,
+        domain: null,
+        labels: [],
       },
     ]);
+    expect(eagle?.domains).toEqual([]);
+    expect(eagle?.labels).toEqual([]);
     expect(eagle?.rows[0]).toMatchObject({ id: "EAG-1", blockedBy: [], unblocks: [] });
     expect(eagle?.today).toEqual([{ t: "2026-11-25T01:25:00-06:00", text: "Zach answered" }]);
     expect(eagle?.errors).toEqual(["work.md: x"]);
+  });
+
+  it("reads a desk's domains and labels and each item's tags, dropping malformed ones", () => {
+    const parsed = parseBoardPayload({
+      built: "",
+      desks: [
+        {
+          name: "Work",
+          slug: "work",
+          domains: [
+            { slug: "web", label: "Web app", color: "#2563eb" },
+            { slug: "ops", color: "red;background:url(x)" },
+            { label: "No slug" },
+            "web",
+          ],
+          labels: ["send", 2, "review"],
+          items: [
+            { id: "tagged", domain: "web", labels: ["send", null, "review"] },
+            { id: "untagged", domain: "" },
+          ],
+        },
+      ],
+    });
+    const [work] = parsed!.desks;
+    expect(work?.domains).toEqual([
+      { slug: "web", label: "Web app", color: "#2563eb" },
+      { slug: "ops", label: "ops", color: "#8b8b93" },
+    ]);
+    expect(work?.labels).toEqual(["send", "review"]);
+    expect(work?.items.map((entry) => [entry.domain, entry.labels])).toEqual([
+      ["web", ["send", "review"]],
+      [null, []],
+    ]);
   });
 
   it("rejects payloads without desks", () => {
@@ -664,6 +709,90 @@ describe("groupBoardItems", () => {
     const onlyNow = ready.filter((row) => row.item.when === "now");
     expect(groupBoardItems(onlyNow, "priority", data).map((group) => group.id)).toEqual([null]);
     expect(groupBoardItems([], "type", data)).toEqual([]);
+  });
+});
+
+describe("Board domains and labels", () => {
+  const web = { slug: "web", label: "Web app", color: "#2563eb" };
+  const ops = { slug: "ops", label: "Ops", color: "#64748b" };
+  const content = { slug: "content", label: "Site content", color: "#d97706" };
+  const data = board(
+    desk(
+      "work",
+      [
+        item("deploy", { domain: "ops", labels: ["production"], reach: 3 }),
+        item("hero", { domain: "web", labels: ["look", "review"], reach: 2 }),
+        item("copy", { domain: "web", labels: ["review"], reach: 1 }),
+        item("loose"),
+        item("retro", { domain: "ops", labels: ["retro"], when: "later" }),
+        item("stray", { domain: "billing", banner: "waiting on finance" }),
+      ],
+      { domains: [web, ops, content], labels: ["review", "production", "look", "unused"] },
+    ),
+  );
+  const ids = (rows: ReadonlyArray<{ item: BoardItem }>) => rows.map((row) => row.item.id);
+
+  it("offers chips only for tags items use, in the desk's order, counting ready items", () => {
+    const facets = boardTagFacets(data);
+    expect(facets.domains.map(({ domain, count }) => [domain.slug, count])).toEqual([
+      ["web", 2],
+      ["ops", 1],
+      ["billing", 0],
+    ]);
+    expect(facets.domains.at(-1)?.domain).toEqual({
+      slug: "billing",
+      label: "billing",
+      color: "#8b8b93",
+    });
+    expect(facets.labels.map(({ label, count }) => [label, count])).toEqual([
+      ["review", 2],
+      ["production", 1],
+      ["look", 1],
+      ["retro", 0],
+    ]);
+  });
+
+  it("filters every list: any picked domain, and any picked label on top", () => {
+    const byDomain = rankBoardItems(data, null, { domains: ["ops", "billing"], labels: [] });
+    expect(ids(byDomain.ready)).toEqual(["deploy"]);
+    expect(ids(byDomain.notReady)).toEqual(["stray"]);
+    expect(ids(byDomain.later)).toEqual(["retro"]);
+    expect(
+      ids(rankBoardItems(data, null, { domains: [], labels: ["look", "production"] }).ready),
+    ).toEqual(["deploy", "hero"]);
+    expect(
+      ids(rankBoardItems(data, null, { domains: ["web"], labels: ["production"] }).ready),
+    ).toEqual([]);
+    expect(rankBoardItems(data, null, NO_TAG_FILTER)).toEqual(rankBoardItems(data));
+  });
+
+  it("drops saved picks the board no longer uses", () => {
+    const facets = boardTagFacets(data);
+    expect(
+      resolveBoardTagFilter({ domains: ["web", "content"], labels: ["gone"] }, facets),
+    ).toEqual({ domains: ["web"], labels: [] });
+    expect(resolveBoardTagFilter({ domains: ["content"], labels: [] }, facets)).toBe(NO_TAG_FILTER);
+  });
+
+  it("groups by domain in the desk's order, with untagged items last", () => {
+    const groups = groupBoardItems(rankBoardItems(data).ready, "domain", data);
+    expect(groups.map((group) => [group.id, group.domain?.label, ids(group.rows)])).toEqual([
+      ["web", "Web app", ["hero", "copy"]],
+      ["ops", "Ops", ["deploy"]],
+      ["", undefined, ["loose"]],
+    ]);
+  });
+
+  it("leaves a board without domains as it was", () => {
+    const old = board(desk("chief", [item("a"), item("b", { type: "send" })]), desk("eagle", []));
+    const facets = boardTagFacets(old);
+    expect(facets).toEqual({ domains: [], labels: [] });
+    expect(resolveBoardTagFilter({ domains: ["web"], labels: ["send"] }, facets)).toBe(
+      NO_TAG_FILTER,
+    );
+    expect(resolveBoardGrouping("domain", facets.domains.length > 0)).toBe("priority");
+    expect(resolveBoardGrouping("type", false)).toBe("type");
+    expect(rankBoardItems(old, null, NO_TAG_FILTER)).toEqual(rankBoardItems(old));
   });
 });
 

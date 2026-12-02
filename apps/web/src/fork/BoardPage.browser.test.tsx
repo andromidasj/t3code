@@ -548,12 +548,14 @@ it("filters by domain and label, groups by domain and shows each item's tags", a
   await domains.getByRole("button", { name: "All domains" }).click();
   await vi.waitFor(() => expect(groups()).toEqual(["Webapp2", "Ops1", "Other1"]));
 
-  // A filter that hides everything says so.
+  // A filter that leaves matches only in the folds says nothing matching is ready.
   await page
     .getByRole("group", { name: "Filter by label" })
     .getByRole("button", { name: /^#retro/ })
     .click();
-  await expect.element(page.getByText("Nothing here matches the filters.")).toBeVisible();
+  await expect
+    .element(page.getByText("Nothing matching the filters is ready right now."))
+    .toBeVisible();
   await page
     .getByRole("group", { name: "Filter by label" })
     .getByRole("button", { name: "All labels" })

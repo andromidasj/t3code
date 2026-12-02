@@ -443,7 +443,11 @@ export function boardNeedsMeEmpty(
   hasFolds: boolean,
 ): string | null {
   if (count > 0) return null;
-  if (isBoardTagFilterActive(tagFilter)) return gt("Nothing here matches the filters.");
+  if (isBoardTagFilterActive(tagFilter)) {
+    return hasFolds
+      ? gt("Nothing matching the filters is ready right now.")
+      : gt("Nothing here matches the filters.");
+  }
   return hasFolds ? gt("Nothing is ready for you right now.") : gt("Nothing is waiting on you.");
 }
 

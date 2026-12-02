@@ -156,6 +156,7 @@ export function BoardThreadRow(props: {
   return (
     <button
       type="button"
+      data-board-row={boardThreadKey(thread)}
       aria-current={selected || undefined}
       className={cn(ROW_CLASS, selected && "bg-accent")}
       onClick={(event: MouseEvent) => props.onOpen(thread, opensFullThread(event))}
@@ -176,7 +177,10 @@ export function BoardThreadRow(props: {
         </span>
       </span>
       {props.status}
-      <span className="w-14 shrink-0 text-right text-muted-foreground text-xs tabular-nums">
+      <span
+        data-board-time
+        className="w-14 shrink-0 text-right text-muted-foreground text-xs tabular-nums"
+      >
         <RelativeTime timestamp={props.timestamp} />
       </span>
     </button>
@@ -197,22 +201,19 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
   const gt = useGT();
   const { item, desk } = props.row;
   const { onOpenDesk } = props;
+  // The desk action sits over the time column on hover, so every row's time ends at one x.
   return (
     <div
       className={cn(
-        "group/row flex min-w-0 items-center rounded-md hover:bg-accent",
+        "group/row relative flex min-w-0 items-center rounded-md hover:bg-accent",
         props.selected && "bg-accent",
       )}
     >
       <button
         type="button"
+        data-board-row={props.row.key}
         aria-current={props.selected || undefined}
-        className={cn(
-          ROW_CLASS,
-          "hover:bg-transparent",
-          item.banner !== null && "opacity-75",
-          onOpenDesk !== null && "pr-1",
-        )}
+        className={cn(ROW_CLASS, "hover:bg-transparent", item.banner !== null && "opacity-75")}
         onClick={(event: MouseEvent) => {
           if (onOpenDesk !== null && opensFullThread(event)) onOpenDesk();
           else props.onOpen();
@@ -235,12 +236,22 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
             <span className="truncate font-mono">{item.id}</span>
           </span>
         </span>
-        <span className="w-14 shrink-0 text-right text-muted-foreground text-xs tabular-nums">
+        <span
+          data-board-time
+          className={cn(
+            "w-14 shrink-0 text-right text-muted-foreground text-xs tabular-nums",
+            onOpenDesk !== null &&
+              "group-hover/row:opacity-0 group-has-[[data-desk-action]:focus-within]/row:opacity-0",
+          )}
+        >
           {item.checked === null ? null : <CheckedTime timestamp={item.checked} />}
         </span>
       </button>
       {onOpenDesk === null ? null : (
-        <span className="mr-2 flex shrink-0 opacity-0 focus-within:opacity-100 group-hover/row:opacity-100">
+        <span
+          data-desk-action
+          className="absolute top-1/2 right-3 flex -translate-y-1/2 opacity-0 focus-within:opacity-100 group-hover/row:opacity-100"
+        >
           <IconAction label={gt("Open in {desk}", { desk: desk.name })} onClick={onOpenDesk}>
             <ArrowUpRightIcon />
           </IconAction>
@@ -320,19 +331,19 @@ export function BoardItemFold(props: {
 }) {
   const holdsSelection = props.rows.some((row) => row.key === props.selectedKey);
   const [open, setOpen] = useState(false);
-  const expanded = open || holdsSelection;
+  // Stays open once it held the selection, so closing that item leaves its row to take focus.
+  if (holdsSelection && !open) setOpen(true);
   return (
     <>
       <button
         type="button"
-        aria-expanded={expanded}
+        data-board-row={`fold:${props.label}`}
+        aria-expanded={open}
         className={cn(ROW_CLASS, "py-1.5 text-muted-foreground text-xs")}
-        onClick={() => setOpen(!expanded)}
+        onClick={() => setOpen(!open)}
       >
         <span className="flex size-4 shrink-0 items-center justify-center">
-          <ChevronRightIcon
-            className={cn("size-3.5 transition-transform", expanded && "rotate-90")}
-          />
+          <ChevronRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
         </span>
         <span className="flex items-center gap-1.5">
           {props.icon}
@@ -340,7 +351,7 @@ export function BoardItemFold(props: {
           <span className="tabular-nums text-muted-foreground/70">{props.rows.length}</span>
         </span>
       </button>
-      {expanded
+      {open
         ? props.rows.map((row) => <BoardItemListRow key={row.key} {...props.rowProps(row)} />)
         : null}
     </>

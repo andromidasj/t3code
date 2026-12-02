@@ -537,6 +537,16 @@ it("filters by domain and label, groups by domain and shows each item's tags", a
     [...document.querySelectorAll('[role="group"] > h3')].map((header) => text(header));
   await vi.waitFor(() => expect(groups()).toEqual(["Webapp2", "Ops1", "Other1"]));
   expect(itemRows()[0]).toBe("AskaboutheroWorkDoDonow#look#reviewhero");
+  // Rows outside a domain heading keep their domain: a fold, and one domain's unheaded list.
+  await page.getByRole("button", { name: /^Later/ }).click();
+  await vi.waitFor(() =>
+    expect(itemRows().find((row) => row?.endsWith("retro"))).toContain("WorkOps"),
+  );
+  await domains.getByRole("button", { name: /^Web app/ }).click();
+  await vi.waitFor(() => expect(groups()).toEqual([]));
+  expect(itemRows()[0]).toBe("AskaboutheroWorkWebappDoDonow#look#reviewhero");
+  await domains.getByRole("button", { name: "All domains" }).click();
+  await vi.waitFor(() => expect(groups()).toEqual(["Webapp2", "Ops1", "Other1"]));
 
   // A filter that hides everything says so.
   await page

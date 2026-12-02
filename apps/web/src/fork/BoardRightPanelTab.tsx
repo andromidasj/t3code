@@ -265,7 +265,7 @@ export function BoardRightPanelTab(props: {
     row,
     color: deskColors.get(row.desk.slug),
     showDesk: deskSlug === null,
-    showDomain: grouping !== "domain",
+    showDomain: true,
     selected: false,
     onOpen: () => showItem(row.key),
     onOpenDesk: handoffFor(row),
@@ -335,7 +335,11 @@ export function BoardRightPanelTab(props: {
             count={group.rows.length}
           >
             {group.rows.map((row) => (
-              <BoardItemListRow key={row.key} {...itemRowProps(row)} />
+              <BoardItemListRow
+                key={row.key}
+                {...itemRowProps(row)}
+                showDomain={grouping !== "domain"}
+              />
             ))}
           </BoardGroupHeader>
         ),

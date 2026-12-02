@@ -404,7 +404,7 @@ export function BoardPage() {
     row,
     color: deskColors.get(row.desk.slug),
     showDesk: filterDesk === null,
-    showDomain: grouping !== "domain",
+    showDomain: true,
     selected: row.key === activeItemKey,
     onOpen: () => openItem(row.key),
     onOpenDesk: deskOpener(row),
@@ -468,7 +468,11 @@ export function BoardPage() {
             count={group.rows.length}
           >
             {group.rows.map((row) => (
-              <BoardItemListRow key={row.key} {...itemRowProps(row)} />
+              <BoardItemListRow
+                key={row.key}
+                {...itemRowProps(row)}
+                showDomain={grouping !== "domain"}
+              />
             ))}
           </BoardGroupHeader>
         ),

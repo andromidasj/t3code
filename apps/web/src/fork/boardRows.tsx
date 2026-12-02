@@ -15,6 +15,7 @@ import {
   MenuRadioItem,
   MenuTrigger,
 } from "~/components/ui/menu";
+import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import * as Schema from "effect/Schema";
 
@@ -24,7 +25,10 @@ import { cn } from "~/lib/utils";
 
 import {
   BOARD_GROUPINGS,
+  NO_TAG_FILTER,
+  boardItemDomain,
   boardThreadKey,
+  isBoardTagFilterActive,
   opensFullThread,
   plainBoardText,
   rewriteBoardThreadLinks,
@@ -32,11 +36,13 @@ import {
   type BoardItemGroup,
   type BoardItemRow,
   type BoardRow,
+  type BoardTagFacets,
+  type BoardTagFilter,
   type BoardThreadInput,
   type BoardTodayRow,
   type BoardUrgency,
 } from "./board.logic";
-import { DeskBadge, ItemTypeBadge, WhenBadge } from "./boardBadges";
+import { DeskBadge, DomainBadge, ItemTypeBadge, LabelBadge, WhenBadge } from "./boardBadges";
 import { IconAction } from "./boardPanels";
 
 export type ThreadOpener = (thread: BoardThreadInput, full: boolean) => void;
@@ -50,6 +56,119 @@ export function useBoardGrouping() {
     BOARD_GROUPING_KEY,
     "priority",
     BoardGroupingSchema,
+  );
+}
+
+const BOARD_TAG_FILTER_KEY = "t3code:fork:board-tag-filter";
+const BoardTagFilterSchema = Schema.Struct({
+  domains: Schema.Array(Schema.String),
+  labels: Schema.Array(Schema.String),
+});
+
+/** The domain and label picks, one choice per Mac for the Board page and every Board tab. */
+export function useBoardTagFilter() {
+  return useLocalStorage<BoardTagFilter, typeof BoardTagFilterSchema.Encoded>(
+    BOARD_TAG_FILTER_KEY,
+    NO_TAG_FILTER,
+    BoardTagFilterSchema,
+  );
+}
+
+// Not a slug board.py allows, so no domain or label can take the "All" chip's place.
+const ALL_TAGS = "*";
+
+/** One row of multi-select chips with an All chip that clears it. */
+function BoardTagChipGroup(props: {
+  label: string;
+  allLabel: string;
+  picked: ReadonlyArray<string>;
+  onChange: (next: ReadonlyArray<string>) => void;
+  children: ReactNode;
+}) {
+  const { picked } = props;
+  return (
+    <ToggleGroup
+      aria-label={props.label}
+      variant="default"
+      size="xs"
+      multiple
+      className="flex-wrap"
+      value={picked.length === 0 ? [ALL_TAGS] : [...picked]}
+      onValueChange={(next) => {
+        if (next.includes(ALL_TAGS) && picked.length > 0) props.onChange([]);
+        else props.onChange(next.filter((value) => value !== ALL_TAGS));
+      }}
+    >
+      <Toggle value={ALL_TAGS} variant="pill">
+        {props.allLabel}
+      </Toggle>
+      {props.children}
+    </ToggleGroup>
+  );
+}
+
+export function ChipCount({ count }: { count: number }) {
+  return (
+    <span
+      className={cn(
+        "tabular-nums",
+        count === 0 ? "text-muted-foreground/60" : "text-muted-foreground",
+      )}
+    >
+      {count}
+    </span>
+  );
+}
+
+/**
+ * Domain and label filter chips, each with its ready items. Renders nothing for a board whose
+ * desks don't tag their items.
+ */
+export function BoardTagChips(props: {
+  facets: BoardTagFacets;
+  filter: BoardTagFilter;
+  onChange: (next: BoardTagFilter) => void;
+}) {
+  const gt = useGT();
+  const { facets, filter, onChange } = props;
+  return (
+    <>
+      {facets.domains.length === 0 ? null : (
+        <BoardTagChipGroup
+          label={gt("Filter by domain")}
+          allLabel={gt("All domains", { $context: "board filter for every domain's items" })}
+          picked={filter.domains}
+          onChange={(domains) => onChange({ ...filter, domains })}
+        >
+          {facets.domains.map(({ domain, count }) => (
+            <Toggle key={domain.slug} value={domain.slug} variant="pill">
+              <span
+                aria-hidden
+                className="size-2 rounded-full"
+                style={{ background: domain.color }}
+              />
+              {domain.label}
+              <ChipCount count={count} />
+            </Toggle>
+          ))}
+        </BoardTagChipGroup>
+      )}
+      {facets.labels.length === 0 ? null : (
+        <BoardTagChipGroup
+          label={gt("Filter by label")}
+          allLabel={gt("All labels", { $context: "board filter for items with any label" })}
+          picked={filter.labels}
+          onChange={(labels) => onChange({ ...filter, labels })}
+        >
+          {facets.labels.map(({ label, count }) => (
+            <Toggle key={label} value={label} variant="pill">
+              <span className="font-mono">#{label}</span>
+              <ChipCount count={count} />
+            </Toggle>
+          ))}
+        </BoardTagChipGroup>
+      )}
+    </>
   );
 }
 
@@ -191,6 +310,8 @@ export interface BoardItemListRowProps {
   row: BoardItemRow;
   color: string | undefined;
   showDesk: boolean;
+  /** Off while the row sits under its domain's heading. */
+  showDomain: boolean;
   selected: boolean;
   onOpen: () => void;
   /** Opens the desk's bot thread full screen; null when the desk has no thread here. */
@@ -201,6 +322,7 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
   const gt = useGT();
   const { item, desk } = props.row;
   const { onOpenDesk } = props;
+  const domain = props.showDomain ? boardItemDomain(desk, item) : null;
   // The desk action sits over the time column on hover, so every row's time ends at one x.
   return (
     <div
@@ -229,10 +351,14 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate font-medium text-sm">{plainBoardText(item.ask)}</span>
-          <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
+          <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-muted-foreground text-xs">
             {props.showDesk ? <DeskBadge desk={desk} color={props.color} /> : null}
+            {domain === null ? null : <DomainBadge domain={domain} />}
             <ItemTypeBadge type={item.type} />
             {item.when === "later" ? null : <WhenBadge when={item.when} />}
+            {item.labels.map((label) => (
+              <LabelBadge key={label} label={label} />
+            ))}
             <span className="truncate font-mono">{item.id}</span>
           </span>
         </span>
@@ -281,6 +407,7 @@ function CheckedTime({ timestamp }: { timestamp: string }) {
 
 export function boardGroupLabel(group: BoardItemGroup, gt: ReturnType<typeof useGT>): string {
   if (group.desk !== null) return group.desk.name;
+  if (group.domain !== null) return group.domain.label;
   switch (group.id) {
     case "now":
       return gt("Do now", { $context: "board item priority" });
@@ -300,7 +427,31 @@ export function boardGroupLabel(group: BoardItemGroup, gt: ReturnType<typeof use
   }
 }
 
-/** A sub-header inside Needs me, for one priority, type or desk. */
+export function boardGroupColor(
+  group: BoardItemGroup,
+  deskColors: ReadonlyMap<string, string>,
+): string | undefined {
+  if (group.desk !== null) return deskColors.get(group.desk.slug);
+  return group.domain?.color;
+}
+
+/** What Needs me says when it lists nothing; null while it lists something. */
+export function boardNeedsMeEmpty(
+  gt: ReturnType<typeof useGT>,
+  count: number,
+  tagFilter: BoardTagFilter,
+  hasFolds: boolean,
+): string | null {
+  if (count > 0) return null;
+  if (isBoardTagFilterActive(tagFilter)) {
+    return hasFolds
+      ? gt("Nothing matching the filters is ready right now.")
+      : gt("Nothing here matches the filters.");
+  }
+  return hasFolds ? gt("Nothing is ready for you right now.") : gt("Nothing is waiting on you.");
+}
+
+/** A sub-header inside Needs me, for one priority, type, desk or domain. */
 export function BoardGroupHeader(props: {
   label: string;
   count: number;

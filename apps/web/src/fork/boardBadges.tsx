@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 
-import type { BoardDesk, BoardItem } from "./boardData";
+import type { BoardDesk, BoardDomain, BoardItem } from "./boardData";
 
 export function DeskBadge(props: {
   desk: BoardDesk;
@@ -19,6 +19,32 @@ export function DeskBadge(props: {
       style={{ "--label": props.color ?? "#8b8b93" } as CSSProperties}
     >
       {props.desk.name}
+    </Badge>
+  );
+}
+
+export function DomainBadge(props: { domain: BoardDomain; className?: string }) {
+  return (
+    <Badge
+      size="sm"
+      variant="label"
+      className={cn("shrink-0", props.className)}
+      style={{ "--label": props.domain.color } as CSSProperties}
+    >
+      <span
+        aria-hidden
+        className="size-1.5 rounded-full"
+        style={{ background: props.domain.color }}
+      />
+      {props.domain.label}
+    </Badge>
+  );
+}
+
+export function LabelBadge({ label }: { label: string }) {
+  return (
+    <Badge size="sm" variant="outline" className="shrink-0">
+      <span className="font-mono">#{label}</span>
     </Badge>
   );
 }

@@ -18,8 +18,20 @@ import { Kbd } from "~/components/ui/kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 
-import { findBoardItemById, rewriteBoardThreadLinks, type BoardItemRow } from "./board.logic";
-import { DeskBadge, ItemTypeBadge, NotReadyBadge, WhenBadge } from "./boardBadges";
+import {
+  boardItemDomain,
+  findBoardItemById,
+  rewriteBoardThreadLinks,
+  type BoardItemRow,
+} from "./board.logic";
+import {
+  DeskBadge,
+  DomainBadge,
+  ItemTypeBadge,
+  LabelBadge,
+  NotReadyBadge,
+  WhenBadge,
+} from "./boardBadges";
 import type { BoardData } from "./boardData";
 import type { BoardItemStep } from "./boardKeys.logic";
 import { IconAction } from "./boardPanels";
@@ -159,6 +171,7 @@ function BoardItemDetails(props: {
   onSelectItem: (key: string) => void;
 }) {
   const { item, desk } = props.row;
+  const domain = boardItemDomain(desk, item);
   const environmentId = props.markdownEnvironmentId ?? undefined;
   const mediaThreadRef = props.mediaThreadRef ?? undefined;
   const pullRequestPanelRef = props.panelRef ?? undefined;
@@ -199,9 +212,13 @@ function BoardItemDetails(props: {
             />
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
+            {domain === null ? null : <DomainBadge domain={domain} />}
             <ItemTypeBadge type={item.type} />
             <WhenBadge when={item.when} />
             {item.banner === null ? null : <NotReadyBadge />}
+            {item.labels.map((label) => (
+              <LabelBadge key={label} label={label} />
+            ))}
             {item.checked === null ? null : (
               <span>
                 <T context="board item, followed by how long ago a bot last checked it">Checked</T>{" "}

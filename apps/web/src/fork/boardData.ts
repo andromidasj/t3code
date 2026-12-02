@@ -22,6 +22,9 @@ export interface BoardItem {
   readonly checked: string | null;
   readonly rank: number | null;
   readonly reach: number;
+  /** The slug of one of its desk's `domains`, or null when the desk doesn't tag items. */
+  readonly domain: string | null;
+  readonly labels: ReadonlyArray<string>;
 }
 
 export interface BoardWorkRow {
@@ -39,6 +42,13 @@ export interface BoardTodayEvent {
   readonly text: string;
 }
 
+/** An area a desk sorts its items into, in the desk's order. */
+export interface BoardDomain {
+  readonly slug: string;
+  readonly label: string;
+  readonly color: string;
+}
+
 export interface BoardDesk {
   readonly name: string;
   readonly slug: string;
@@ -46,6 +56,10 @@ export interface BoardDesk {
   readonly rows: ReadonlyArray<BoardWorkRow>;
   readonly today: ReadonlyArray<BoardTodayEvent>;
   readonly errors: ReadonlyArray<string>;
+  /** Empty for desks that don't tag their items. */
+  readonly domains: ReadonlyArray<BoardDomain>;
+  /** The desk's label vocabulary, in chip order. */
+  readonly labels: ReadonlyArray<string>;
 }
 
 export interface BoardData {
@@ -80,6 +94,22 @@ function parseItem(value: unknown): BoardItem | null {
     checked: textOrNull(value.checked),
     rank: finite(value.rank),
     reach: finite(value.reach) ?? 0,
+    domain: textOrNull(value.domain),
+    labels: texts(value.labels),
+  };
+}
+
+export const BOARD_DOMAIN_FALLBACK_COLOR = "#8b8b93";
+
+function parseDomain(value: unknown): BoardDomain | null {
+  if (!isRecord(value)) return null;
+  const slug = text(value.slug).trim();
+  if (slug === "") return null;
+  const color = text(value.color);
+  return {
+    slug,
+    label: text(value.label).trim() || slug,
+    color: /^#[0-9a-f]{3,8}$/i.test(color) ? color : BOARD_DOMAIN_FALLBACK_COLOR,
   };
 }
 
@@ -120,6 +150,8 @@ function parseDesk(value: unknown): BoardDesk | null {
     rows: list(value.rows).map(parseRow).filter(present),
     today: list(value.today).map(parseToday).filter(present),
     errors: texts(value.errors),
+    domains: list(value.domains).map(parseDomain).filter(present),
+    labels: texts(value.labels),
   };
 }
 

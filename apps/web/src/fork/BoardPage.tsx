@@ -81,6 +81,7 @@ import {
   BoardSection,
   BoardTagChips,
   BoardThreadRow,
+  ChipCount,
   TodayRow,
   UrgencyBadge,
   UrgencyDot,
@@ -707,14 +708,7 @@ export function BoardPage() {
                             style={{ background: deskColors.get(desk.slug) }}
                           />
                           {desk.name}
-                          <span
-                            className={cn(
-                              "tabular-nums",
-                              count === 0 ? "text-muted-foreground/60" : "text-muted-foreground",
-                            )}
-                          >
-                            {count}
-                          </span>
+                          <ChipCount count={count} />
                         </Toggle>
                       ))}
                     </ToggleGroup>

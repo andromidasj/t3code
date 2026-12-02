@@ -107,7 +107,7 @@ function BoardTagChipGroup(props: {
   );
 }
 
-function ChipCount({ count }: { count: number }) {
+export function ChipCount({ count }: { count: number }) {
   return (
     <span
       className={cn(

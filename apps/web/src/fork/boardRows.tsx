@@ -351,7 +351,7 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate font-medium text-sm">{plainBoardText(item.ask)}</span>
-          <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
+          <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-muted-foreground text-xs">
             {props.showDesk ? <DeskBadge desk={desk} color={props.color} /> : null}
             {domain === null ? null : <DomainBadge domain={domain} />}
             <ItemTypeBadge type={item.type} />

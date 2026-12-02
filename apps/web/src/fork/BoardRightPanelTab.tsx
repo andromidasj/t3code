@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
@@ -10,18 +11,22 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import * as Schema from "effect/Schema";
-import type { ReactNode } from "react";
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "~/components/ui/button";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { useRightPanelStore, type BoardSurface, type BoardSurfacePatch } from "~/rightPanelStore";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
+import { resolveShortcutCommand } from "~/keybindings";
 import { useConnectedEnvironmentIds } from "~/state/environments";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { formatShortTimestamp } from "~/timestampFormat";
 
 import {
@@ -45,6 +50,13 @@ import {
 import type { BoardDataHandle } from "./boardData";
 import { useBoardData } from "./boardData";
 import { BoardItemDetailPanel } from "./BoardItemDetailPanel";
+import { BoardKeysHelp, clickBoardRowFull, findBoardRow, moveBoardRowFocus } from "./boardKeys";
+import {
+  boardItemSequence,
+  boardItemStep,
+  boardKeyFromEvent,
+  boardKeyRegion,
+} from "./boardKeys.logic";
 import { countFailedBoardJobs } from "./boardJobs";
 import { IconAction } from "./boardPanels";
 import { openBoardPanel } from "./boardPanelStore";
@@ -93,6 +105,8 @@ export function BoardRightPanelTab(props: {
   const connectedIds = useConnectedEnvironmentIds();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const [grouping] = useBoardGrouping();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const containerRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useLocalStorage<BoardTabView, BoardTabView>(
     BOARD_TAB_VIEW_KEY,
     "needs-me",
@@ -115,6 +129,11 @@ export function BoardRightPanelTab(props: {
   const model = buildBoardModel(listedThreads, projectNames);
   const items = rankBoardItems(data, deskSlug);
   const itemGroups = groupBoardItems(items.ready, grouping, data);
+  // Only the views that show Needs me have items to step through.
+  const itemSequence =
+    view === "needs-me" || view === "all" ? boardItemSequence(itemGroups, items) : [];
+  const openItemKey = surface.itemKey ?? null;
+  const itemStep = boardItemStep(itemSequence, openItemKey);
   const today = collectBoardToday(data, deskSlug);
   const jobs = useBoardScheduledJobs(
     connectedIds,
@@ -147,39 +166,90 @@ export function BoardRightPanelTab(props: {
     };
   };
 
-  if (surface.itemKey != null) {
-    const row = findBoardItem(data, surface.itemKey);
+  // The item replaces the list here, so the row that had focus goes with it; keep focus in the
+  // tab so its keys keep working.
+  const keepFocusInTab = () => {
+    const container = containerRef.current;
+    if (container !== null && !container.contains(document.activeElement)) container.focus();
+  };
+  const showItem = (key: string) => {
+    flushSync(() => update({ itemKey: key }));
+    keepFocusInTab();
+  };
+  const backToList = () => {
+    const key = openItemKey;
+    flushSync(() => update({ itemKey: null }));
+    const row =
+      key === null || containerRef.current === null
+        ? null
+        : findBoardRow(containerRef.current, key);
+    if (row !== null) row.focus();
+    else keepFocusInTab();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const container = containerRef.current;
+    const target = event.target instanceof Element ? event.target : null;
+    if (container === null || isCommandPaletteOpen()) return;
+    // Nothing focuses the tab through body; a portal from it (an image preview) is not its region.
+    if (boardKeyRegion(document, target, null) === null) return;
+    const key = boardKeyFromEvent(event.nativeEvent, target);
+    if (key === null || resolveShortcutCommand(event.nativeEvent, keybindings) !== null) return;
+    if (key.type === "open-full") {
+      if (!clickBoardRowFull(event.nativeEvent)) return;
+    } else if (openItemKey === null) {
+      if (key.type === "close") return;
+      moveBoardRowFocus(container, key.step);
+    } else if (key.type === "close") {
+      backToList();
+    } else {
+      // The arrows scroll the details.
+      if (key.arrow) return;
+      const nextKey = key.step === 1 ? itemStep?.nextKey : itemStep?.previousKey;
+      if (nextKey != null) showItem(nextKey);
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  // Claims j/k for the tab, so the chat's type-to-focus leaves them alone.
+  const containerProps = {
+    ref: containerRef,
+    tabIndex: -1,
+    "aria-keyshortcuts": "J K",
+    "data-testid": "board-right-panel-tab",
+    "data-board-keys": true,
+    onKeyDown,
+  };
+
+  if (openItemKey !== null) {
+    const row = findBoardItem(data, openItemKey);
     return (
-      <BoardItemDetailPanel
-        itemKey={surface.itemKey}
-        row={row}
-        data={data}
-        deskColor={row === null ? undefined : deskColors.get(row.desk.slug)}
-        onOpenDesk={row === null ? null : handoffFor(row)}
-        markdownEnvironmentId={threadRef.environmentId}
-        mediaThreadRef={threadRef}
-        panelRef={threadRef}
-        onSelectItem={(key) => update({ itemKey: key })}
-        leading={
-          <Button
-            size="xs"
-            variant="ghost"
-            className="-ml-2 shrink-0"
-            onClick={() => update({ itemKey: null })}
-          >
-            <ArrowLeftIcon />
-            <T context="returns from a board item to the board list">Board</T>
-          </Button>
-        }
-        actions={
-          <IconAction
-            label={gt("Open full Board")}
-            onClick={() => openFullBoard(surface.itemKey ?? null)}
-          >
-            <Maximize2Icon />
-          </IconAction>
-        }
-      />
+      <div {...containerProps} className="h-full min-h-0 outline-none">
+        <BoardItemDetailPanel
+          itemKey={openItemKey}
+          row={row}
+          data={data}
+          deskColor={row === null ? undefined : deskColors.get(row.desk.slug)}
+          onOpenDesk={row === null ? null : handoffFor(row)}
+          markdownEnvironmentId={threadRef.environmentId}
+          mediaThreadRef={threadRef}
+          panelRef={threadRef}
+          onSelectItem={showItem}
+          step={itemStep}
+          leading={
+            <Button size="xs" variant="ghost" className="-ml-2 shrink-0" onClick={backToList}>
+              <ArrowLeftIcon />
+              <T context="returns from a board item to the board list">Board</T>
+            </Button>
+          }
+          actions={
+            <IconAction label={gt("Open full Board")} onClick={() => openFullBoard(openItemKey)}>
+              <Maximize2Icon />
+            </IconAction>
+          }
+        />
+      </div>
     );
   }
 
@@ -188,7 +258,7 @@ export function BoardRightPanelTab(props: {
     color: deskColors.get(row.desk.slug),
     showDesk: deskSlug === null,
     selected: false,
-    onOpen: () => update({ itemKey: row.key }),
+    onOpen: () => showItem(row.key),
     onOpenDesk: handoffFor(row),
   });
   const rowProps = {
@@ -310,7 +380,7 @@ export function BoardRightPanelTab(props: {
   const failedJobs = countFailedBoardJobs(jobs.rows);
 
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="board-right-panel-tab">
+    <div {...containerProps} className="flex h-full min-h-0 flex-col outline-none">
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-3 py-1.5">
         {threadDesk !== null ? (
           <ToggleGroup
@@ -378,6 +448,7 @@ export function BoardRightPanelTab(props: {
             },
           ]}
         />
+        <BoardKeysHelp />
         <BoardTabStatus board={board} onConnect={() => void navigate({ to: "/settings/labs" })} />
         <IconAction label={gt("Open full Board")} onClick={() => openFullBoard(null)}>
           <Maximize2Icon />

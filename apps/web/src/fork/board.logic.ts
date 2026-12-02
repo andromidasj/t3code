@@ -281,13 +281,15 @@ export interface BoardItemGroup {
 const TYPE_ORDER: Readonly<Record<string, number>> = { send: 0, decide: 1, do: 2 };
 
 /**
- * Ready items split into the grouping's sub-lists, each keeping the board's order. A grouping
- * that leaves one group, or none, is one unheaded list.
+ * Ready items split into the grouping's sub-lists, each keeping the board's order; domains follow
+ * the shown desks' order, as their chips do. A grouping that leaves one group, or none, is one
+ * unheaded list.
  */
 export function groupBoardItems(
   rows: ReadonlyArray<BoardItemRow>,
   grouping: BoardGrouping,
   data: BoardData | null,
+  deskFilter?: string | null,
 ): ReadonlyArray<BoardItemGroup> {
   if (rows.length === 0) return [];
   const flat: ReadonlyArray<BoardItemGroup> = [{ id: null, desk: null, domain: null, rows }];
@@ -309,7 +311,7 @@ export function groupBoardItems(
   }
   if (groups.size === 1) return flat;
   const deskOrder = new Map((data?.desks ?? []).map((desk, index) => [desk.slug, index]));
-  const domainOrder = boardDomains(data, null).map((domain) => domain.slug);
+  const domainOrder = boardDomains(data, deskFilter).map((domain) => domain.slug);
   const domainRank = (id: string) => (id === "" ? domainOrder.length : domainOrder.indexOf(id));
   const rankOf = (id: string, first: BoardItemRow) =>
     grouping === "priority"
@@ -474,7 +476,7 @@ export function boardItemView(
     : shownTags;
   const grouping = resolveBoardGrouping(savedGrouping, tagFacets.domains.length > 0);
   const items = rankBoardItems(data, deskFilter, tagFilter);
-  const itemGroups = groupBoardItems(items.ready, grouping, data);
+  const itemGroups = groupBoardItems(items.ready, grouping, data, deskFilter);
   return { tagFacets, tagFilter, grouping, items, itemGroups };
 }
 

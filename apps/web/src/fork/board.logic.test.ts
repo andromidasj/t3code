@@ -665,7 +665,7 @@ describe("rankBoardItems", () => {
   });
 });
 
-describe("boardDeskCounts with domain and label picks", () => {
+describe("Board desks with their own domain order", () => {
   const web = { slug: "web", label: "Web app", color: "#2563eb" };
   const ops = { slug: "ops", label: "Ops", color: "#64748b" };
   const data = board(
@@ -689,6 +689,16 @@ describe("boardDeskCounts with domain and label picks", () => {
   );
   const counts = (saved: { domains: string[]; labels: string[] }) =>
     boardDeskCounts(data, saved).map((entry) => [entry.desk.slug, entry.count]);
+
+  it.each([
+    [null, ["web", "ops"]],
+    ["alpha", ["web", "ops"]],
+    ["beta", ["ops", "web"]],
+  ])("groups by domain in the shown desks' order (%s)", (shown, order) => {
+    const view = boardItemView(data, shown, "domain", NO_TAG_FILTER);
+    expect(view.itemGroups.map((group) => group.id).filter((id) => id !== "")).toEqual(order);
+    expect(view.tagFacets.domains.map(({ domain }) => domain.slug)).toEqual(order);
+  });
 
   it.each([
     ["no picks", NO_TAG_FILTER, [2, 2, 2]],

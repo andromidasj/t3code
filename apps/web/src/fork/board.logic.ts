@@ -539,16 +539,25 @@ export function collectBoardToday(
 
 export interface BoardDeskCount {
   readonly desk: BoardDesk;
-  /** Ready items, the count Needs me and the sidebar's Board button add up. */
+  /** Ready items passing the domain and label picks: what Needs me lists with this desk picked. */
   readonly count: number;
 }
 
 /** Desks with open items, in the board's order; a desk with only later or not-ready ones counts 0. */
-export function boardDeskCounts(data: BoardData | null): ReadonlyArray<BoardDeskCount> {
+export function boardDeskCounts(
+  data: BoardData | null,
+  savedTagFilter: BoardTagFilter = NO_TAG_FILTER,
+): ReadonlyArray<BoardDeskCount> {
   if (data === null) return [];
   return data.desks
     .filter((desk) => desk.items.length > 0)
-    .map((desk) => ({ desk, count: desk.items.filter(isBoardItemReady).length }));
+    .map((desk) => {
+      const tagFilter = resolveBoardTagFilter(savedTagFilter, boardTagFacets(data, desk.slug));
+      const count = desk.items.filter(
+        (item) => isBoardItemReady(item) && boardItemMatchesTags(item, tagFilter),
+      ).length;
+      return { desk, count };
+    });
 }
 
 export type BoardProjectInput = Pick<

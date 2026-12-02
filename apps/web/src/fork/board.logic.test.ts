@@ -665,6 +665,49 @@ describe("rankBoardItems", () => {
   });
 });
 
+describe("boardDeskCounts with domain and label picks", () => {
+  const web = { slug: "web", label: "Web app", color: "#2563eb" };
+  const ops = { slug: "ops", label: "Ops", color: "#64748b" };
+  const data = board(
+    desk(
+      "alpha",
+      [item("a-web", { domain: "web", labels: ["review"] }), item("a-ops", { domain: "ops" })],
+      {
+        domains: [web, ops],
+        labels: ["review"],
+      },
+    ),
+    desk(
+      "beta",
+      [item("b-ops", { domain: "ops" }), item("b-web", { domain: "web", labels: ["review"] })],
+      {
+        domains: [ops, web],
+        labels: ["review"],
+      },
+    ),
+    desk("plain", [item("p-1"), item("p-2")]),
+  );
+  const counts = (saved: { domains: string[]; labels: string[] }) =>
+    boardDeskCounts(data, saved).map((entry) => [entry.desk.slug, entry.count]);
+
+  it.each([
+    ["no picks", NO_TAG_FILTER, [2, 2, 2]],
+    ["a domain", { domains: ["web"], labels: [] }, [1, 1, 2]],
+    ["a domain and a label", { domains: ["web"], labels: ["review"] }, [1, 1, 2]],
+    ["a label", { domains: [], labels: ["review"] }, [1, 1, 2]],
+    ["two domains", { domains: ["web", "ops"], labels: [] }, [2, 2, 2]],
+  ])("counts what picking each bot would list, with %s", (_, saved, expected) => {
+    expect(counts(saved)).toEqual([
+      ["alpha", expected[0]],
+      ["beta", expected[1]],
+      ["plain", expected[2]],
+    ]);
+    for (const { desk: shown, count } of boardDeskCounts(data, saved)) {
+      expect(boardItemView(data, shown.slug, "priority", saved).items.ready).toHaveLength(count);
+    }
+  });
+});
+
 describe("groupBoardItems", () => {
   const data = board(
     desk("chief", [

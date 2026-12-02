@@ -104,7 +104,8 @@ keeps your sign-in, settings and threads.
      work, and swipes still switch Spaces.
    - Board: the header's View and Group menus pick what shows. Needs me counts live threads
      waiting on you plus ready bot-desk items, the same number as the sidebar's Board button and
-     the bot chips; items not ready yet and later ones fold below it. Group (kept on this Mac)
+     the bot chips until a domain or label is picked (the sidebar keeps the whole board's count);
+     items not ready yet and later ones fold below it. Group (kept on this Mac)
      sorts ready items by priority, type, bot, domain or not at all. A desk that tags its items
      with `domains` and `labels` adds domain chips (with each one's ready count) and label chips
      above Needs me, on the page and in the Board tab: picks in a row add up, the two rows

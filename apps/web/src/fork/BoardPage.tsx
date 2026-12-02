@@ -136,7 +136,7 @@ export function BoardPage() {
 
   const data = board.data;
   const deskColors = boardDeskColors(data);
-  const deskCounts = boardDeskCounts(data);
+  const deskCounts = boardDeskCounts(data, savedTagFilter);
   const deskThreads = new Map(
     (data?.desks ?? []).map((desk) => [desk.slug, findDeskThreadRef(desk, projects, threads)]),
   );

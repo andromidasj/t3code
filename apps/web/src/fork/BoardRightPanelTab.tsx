@@ -31,6 +31,7 @@ import { formatShortTimestamp } from "~/timestampFormat";
 
 import {
   boardDeskColors,
+  boardItemView,
   boardProjectKey,
   boardRunningSince,
   boardThreadKey,
@@ -41,8 +42,6 @@ import {
   findBoardItem,
   findDeskThreadRef,
   findThreadDesk,
-  groupBoardItems,
-  rankBoardItems,
   resolveBoardTabDesk,
   type BoardItemRow,
   type BoardThreadRef,
@@ -66,12 +65,16 @@ import {
   BoardItemFold,
   BoardItemListRow,
   BoardSection,
+  BoardTagChips,
   BoardThreadRow,
   TodayRow,
   UrgencyBadge,
   UrgencyDot,
+  boardGroupColor,
   boardGroupLabel,
+  boardNeedsMeEmpty,
   useBoardGrouping,
+  useBoardTagFilter,
 } from "./boardRows";
 import { BoardScheduledJobsSection, useBoardScheduledJobs } from "./BoardScheduledJobsSection";
 import { BOARD_PATH } from "./boardNavigation";
@@ -104,7 +107,8 @@ export function BoardRightPanelTab(props: {
   const projects = useProjects();
   const connectedIds = useConnectedEnvironmentIds();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const [grouping] = useBoardGrouping();
+  const [savedGrouping] = useBoardGrouping();
+  const [savedTagFilter, setTagFilter] = useBoardTagFilter();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const containerRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useLocalStorage<BoardTabView, BoardTabView>(
@@ -127,8 +131,12 @@ export function BoardRightPanelTab(props: {
   );
   const listedThreads = desk === null ? threads : deskLineageThreads(desk, projects, threads);
   const model = buildBoardModel(listedThreads, projectNames);
-  const items = rankBoardItems(data, deskSlug);
-  const itemGroups = groupBoardItems(items.ready, grouping, data);
+  const { tagFacets, tagFilter, grouping, items, itemGroups } = boardItemView(
+    data,
+    deskSlug,
+    savedGrouping,
+    savedTagFilter,
+  );
   // Only the views that show Needs me have items to step through.
   const itemSequence =
     view === "needs-me" || view === "all" ? boardItemSequence(itemGroups, items) : [];
@@ -257,6 +265,7 @@ export function BoardRightPanelTab(props: {
     row,
     color: deskColors.get(row.desk.slug),
     showDesk: deskSlug === null,
+    showDomain: true,
     selected: false,
     onOpen: () => showItem(row.key),
     onOpenDesk: handoffFor(row),
@@ -305,13 +314,7 @@ export function BoardRightPanelTab(props: {
     <BoardSection
       title={gt("Needs me")}
       count={needsMeCount}
-      empty={
-        needsMeCount > 0
-          ? null
-          : folds === null
-            ? gt("Nothing is waiting on you.")
-            : gt("Nothing is ready for you right now.")
-      }
+      empty={boardNeedsMeEmpty(gt, needsMeCount, tagFilter, folds !== null)}
       footer={folds}
     >
       {liveRows.length > 0 && headedGroups ? (
@@ -328,11 +331,15 @@ export function BoardRightPanelTab(props: {
           <BoardGroupHeader
             key={group.id}
             label={boardGroupLabel(group, gt)}
-            color={group.desk === null ? undefined : deskColors.get(group.desk.slug)}
+            color={boardGroupColor(group, deskColors)}
             count={group.rows.length}
           >
             {group.rows.map((row) => (
-              <BoardItemListRow key={row.key} {...itemRowProps(row)} />
+              <BoardItemListRow
+                key={row.key}
+                {...itemRowProps(row)}
+                showDomain={grouping !== "domain"}
+              />
             ))}
           </BoardGroupHeader>
         ),
@@ -456,6 +463,11 @@ export function BoardRightPanelTab(props: {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex flex-col gap-5 px-1 py-3">
+          {view === "needs-me" || view === "all" ? (
+            <div className="mx-2 flex flex-col gap-1.5 empty:hidden">
+              <BoardTagChips facets={tagFacets} filter={tagFilter} onChange={setTagFilter} />
+            </div>
+          ) : null}
           {view === "needs-me" || view === "all" ? needsMeSection : null}
           {view === "all" ? runningSection : null}
           {view === "all" || view === "today" ? todaySection : null}

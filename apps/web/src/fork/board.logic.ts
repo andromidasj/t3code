@@ -263,7 +263,7 @@ export const BOARD_GROUPINGS: ReadonlyArray<BoardGrouping> = [
 ];
 
 /** The grouping in force: Domain falls back to Priority on a board whose desks have no domains. */
-export function resolveBoardGrouping(grouping: BoardGrouping, hasDomains: boolean): BoardGrouping {
+function resolveBoardGrouping(grouping: BoardGrouping, hasDomains: boolean): BoardGrouping {
   return grouping === "domain" && !hasDomains ? "priority" : grouping;
 }
 
@@ -431,10 +431,7 @@ export function boardTagFacets(data: BoardData | null, deskFilter?: string | nul
 }
 
 /** The saved filter minus picks the shown desks no longer use, so a stale pick can't hide everything. */
-export function resolveBoardTagFilter(
-  saved: BoardTagFilter,
-  facets: BoardTagFacets,
-): BoardTagFilter {
+function resolveBoardTagFilter(saved: BoardTagFilter, facets: BoardTagFacets): BoardTagFilter {
   const domains = saved.domains.filter((slug) =>
     facets.domains.some((entry) => entry.domain.slug === slug),
   );
@@ -442,6 +439,29 @@ export function resolveBoardTagFilter(
     facets.labels.some((entry) => entry.label === label),
   );
   return domains.length === 0 && labels.length === 0 ? NO_TAG_FILTER : { domains, labels };
+}
+
+export interface BoardItemView {
+  readonly tagFacets: BoardTagFacets;
+  readonly tagFilter: BoardTagFilter;
+  readonly grouping: BoardGrouping;
+  readonly items: BoardItemLists;
+  readonly itemGroups: ReadonlyArray<BoardItemGroup>;
+}
+
+/** The items the Board page and tab list for the shown desks, with the saved picks applied. */
+export function boardItemView(
+  data: BoardData | null,
+  deskFilter: string | null,
+  savedGrouping: BoardGrouping,
+  savedTagFilter: BoardTagFilter,
+): BoardItemView {
+  const tagFacets = boardTagFacets(data, deskFilter);
+  const tagFilter = resolveBoardTagFilter(savedTagFilter, tagFacets);
+  const grouping = resolveBoardGrouping(savedGrouping, tagFacets.domains.length > 0);
+  const items = rankBoardItems(data, deskFilter, tagFilter);
+  const itemGroups = groupBoardItems(items.ready, grouping, data);
+  return { tagFacets, tagFilter, grouping, items, itemGroups };
 }
 
 /** Ready items for the sidebar's count. */

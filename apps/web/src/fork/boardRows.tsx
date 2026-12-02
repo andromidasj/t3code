@@ -28,6 +28,7 @@ import {
   NO_TAG_FILTER,
   boardItemDomain,
   boardThreadKey,
+  isBoardTagFilterActive,
   opensFullThread,
   plainBoardText,
   rewriteBoardThreadLinks,
@@ -432,6 +433,18 @@ export function boardGroupColor(
 ): string | undefined {
   if (group.desk !== null) return deskColors.get(group.desk.slug);
   return group.domain?.color;
+}
+
+/** What Needs me says when it lists nothing; null while it lists something. */
+export function boardNeedsMeEmpty(
+  gt: ReturnType<typeof useGT>,
+  count: number,
+  tagFilter: BoardTagFilter,
+  hasFolds: boolean,
+): string | null {
+  if (count > 0) return null;
+  if (isBoardTagFilterActive(tagFilter)) return gt("Nothing here matches the filters.");
+  return hasFolds ? gt("Nothing is ready for you right now.") : gt("Nothing is waiting on you.");
 }
 
 /** A sub-header inside Needs me, for one priority, type, desk or domain. */

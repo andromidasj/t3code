@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   boardDeskCounts,
+  boardItemView,
   boardItemKey,
   boardProjectKey,
   boardSearchFromUrl,
@@ -22,8 +23,6 @@ import {
   groupBoardItems,
   NO_TAG_FILTER,
   rankBoardItems,
-  resolveBoardGrouping,
-  resolveBoardTagFilter,
   type BoardGrouping,
   rewriteBoardThreadLinks,
   type BoardProjectInput,
@@ -767,11 +766,13 @@ describe("Board domains and labels", () => {
   });
 
   it("drops saved picks the board no longer uses", () => {
-    const facets = boardTagFacets(data);
-    expect(
-      resolveBoardTagFilter({ domains: ["web", "content"], labels: ["gone"] }, facets),
-    ).toEqual({ domains: ["web"], labels: [] });
-    expect(resolveBoardTagFilter({ domains: ["content"], labels: [] }, facets)).toBe(NO_TAG_FILTER);
+    const view = (saved: { domains: string[]; labels: string[] }) =>
+      boardItemView(data, null, "priority", saved).tagFilter;
+    expect(view({ domains: ["web", "content"], labels: ["gone"] })).toEqual({
+      domains: ["web"],
+      labels: [],
+    });
+    expect(view({ domains: ["content"], labels: [] })).toBe(NO_TAG_FILTER);
   });
 
   it("groups by domain in the desk's order, with untagged items last", () => {
@@ -785,13 +786,12 @@ describe("Board domains and labels", () => {
 
   it("leaves a board without domains as it was", () => {
     const old = board(desk("chief", [item("a"), item("b", { type: "send" })]), desk("eagle", []));
-    const facets = boardTagFacets(old);
-    expect(facets).toEqual({ domains: [], labels: [] });
-    expect(resolveBoardTagFilter({ domains: ["web"], labels: ["send"] }, facets)).toBe(
-      NO_TAG_FILTER,
-    );
-    expect(resolveBoardGrouping("domain", facets.domains.length > 0)).toBe("priority");
-    expect(resolveBoardGrouping("type", false)).toBe("type");
+    const view = boardItemView(old, null, "domain", { domains: ["web"], labels: ["send"] });
+    expect(view.tagFacets).toEqual({ domains: [], labels: [] });
+    expect(view.tagFilter).toBe(NO_TAG_FILTER);
+    expect(view.grouping).toBe("priority");
+    expect(view.items).toEqual(rankBoardItems(old));
+    expect(boardItemView(old, null, "type", NO_TAG_FILTER).grouping).toBe("type");
     expect(rankBoardItems(old, null, NO_TAG_FILTER)).toEqual(rankBoardItems(old));
   });
 });

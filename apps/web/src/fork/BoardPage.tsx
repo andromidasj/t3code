@@ -44,9 +44,9 @@ import { formatShortTimestamp } from "~/timestampFormat";
 
 import {
   boardDeskColors,
+  boardItemView,
   boardDeskCounts,
   boardProjectKey,
-  boardTagFacets,
   boardRunningSince,
   boardThreadKey,
   buildBoardModel,
@@ -54,12 +54,7 @@ import {
   deskProjectKeys,
   findBoardItem,
   findDeskThreadRef,
-  groupBoardItems,
-  isBoardTagFilterActive,
   plainBoardText,
-  rankBoardItems,
-  resolveBoardGrouping,
-  resolveBoardTagFilter,
   type BoardItemRow,
   type BoardSearch,
   type BoardThreadInput,
@@ -91,6 +86,7 @@ import {
   UrgencyDot,
   boardGroupColor,
   boardGroupLabel,
+  boardNeedsMeEmpty,
   useBoardGrouping,
   useBoardTagFilter,
   type ThreadOpener,
@@ -165,14 +161,15 @@ export function BoardPage() {
   const showEnvironment = environments.length > 1;
   const model = buildBoardModel(listedThreads, projectNames);
   const jobs = useBoardScheduledJobs(connectedIds, projectNames, filterProjectKeys);
-  const tagFacets = boardTagFacets(data, filterDesk?.slug ?? null);
-  const tagFilter = resolveBoardTagFilter(savedTagFilter, tagFacets);
-  const grouping = resolveBoardGrouping(savedGrouping, tagFacets.domains.length > 0);
-  const items = rankBoardItems(data, filterDesk?.slug ?? null, tagFilter);
+  const { tagFacets, tagFilter, grouping, items, itemGroups } = boardItemView(
+    data,
+    filterDesk?.slug ?? null,
+    savedGrouping,
+    savedTagFilter,
+  );
   const today = collectBoardToday(data, filterDesk?.slug ?? null);
   // One count everywhere: live threads waiting on the user plus ready Board items.
   const needsMeCount = model.needsMe.length + items.ready.length;
-  const itemGroups = groupBoardItems(items.ready, grouping, data);
   const primaryConnectedId = connectedIds[0] ?? null;
 
   const view: BoardView =
@@ -450,15 +447,7 @@ export function BoardPage() {
     <BoardSection
       title={gt("Needs me")}
       count={needsMeCount}
-      empty={
-        needsMeCount > 0
-          ? null
-          : isBoardTagFilterActive(tagFilter)
-            ? gt("Nothing here matches the filters.")
-            : folds === null
-              ? gt("Nothing is waiting on you.")
-              : gt("Nothing is ready for you right now.")
-      }
+      empty={boardNeedsMeEmpty(gt, needsMeCount, tagFilter, folds !== null)}
       footer={folds}
     >
       {liveRows.length > 0 && headedGroups ? (

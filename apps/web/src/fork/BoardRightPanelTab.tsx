@@ -31,9 +31,9 @@ import { formatShortTimestamp } from "~/timestampFormat";
 
 import {
   boardDeskColors,
+  boardItemView,
   boardProjectKey,
   boardRunningSince,
-  boardTagFacets,
   boardThreadKey,
   buildBoardModel,
   collectBoardToday,
@@ -42,12 +42,7 @@ import {
   findBoardItem,
   findDeskThreadRef,
   findThreadDesk,
-  groupBoardItems,
-  isBoardTagFilterActive,
-  rankBoardItems,
-  resolveBoardGrouping,
   resolveBoardTabDesk,
-  resolveBoardTagFilter,
   type BoardItemRow,
   type BoardThreadRef,
 } from "./board.logic";
@@ -77,6 +72,7 @@ import {
   UrgencyDot,
   boardGroupColor,
   boardGroupLabel,
+  boardNeedsMeEmpty,
   useBoardGrouping,
   useBoardTagFilter,
 } from "./boardRows";
@@ -135,11 +131,12 @@ export function BoardRightPanelTab(props: {
   );
   const listedThreads = desk === null ? threads : deskLineageThreads(desk, projects, threads);
   const model = buildBoardModel(listedThreads, projectNames);
-  const tagFacets = boardTagFacets(data, deskSlug);
-  const tagFilter = resolveBoardTagFilter(savedTagFilter, tagFacets);
-  const grouping = resolveBoardGrouping(savedGrouping, tagFacets.domains.length > 0);
-  const items = rankBoardItems(data, deskSlug, tagFilter);
-  const itemGroups = groupBoardItems(items.ready, grouping, data);
+  const { tagFacets, tagFilter, grouping, items, itemGroups } = boardItemView(
+    data,
+    deskSlug,
+    savedGrouping,
+    savedTagFilter,
+  );
   // Only the views that show Needs me have items to step through.
   const itemSequence =
     view === "needs-me" || view === "all" ? boardItemSequence(itemGroups, items) : [];
@@ -317,15 +314,7 @@ export function BoardRightPanelTab(props: {
     <BoardSection
       title={gt("Needs me")}
       count={needsMeCount}
-      empty={
-        needsMeCount > 0
-          ? null
-          : isBoardTagFilterActive(tagFilter)
-            ? gt("Nothing here matches the filters.")
-            : folds === null
-              ? gt("Nothing is waiting on you.")
-              : gt("Nothing is ready for you right now.")
-      }
+      empty={boardNeedsMeEmpty(gt, needsMeCount, tagFilter, folds !== null)}
       footer={folds}
     >
       {liveRows.length > 0 && headedGroups ? (

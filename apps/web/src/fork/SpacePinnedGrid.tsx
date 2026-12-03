@@ -153,6 +153,7 @@ export function SpacePinnedGrid(props: SpacePinnedGridProps) {
         <TileChildrenDrawer
           {...nesting.listProps}
           nested={openNested}
+          finishedExpanded={nesting.isFinishedExpanded(openTile.key)}
           navigationParent={`space-grid:${openTile.key}`}
           tileLabel={openTile.label}
           project={openTile.group}

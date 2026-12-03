@@ -7,10 +7,11 @@ import { toastManager } from "../components/ui/toast";
 import { useThreadUndoNotice } from "../hooks/showThreadUndoNotice";
 import { useThreadActions } from "../hooks/useThreadActions";
 import { threadEnvironment } from "../state/threads";
+import { readSettleWhenDoneMarks } from "./settleWhenDone";
 
 const commands = vi.hoisted(() => ({ settle: vi.fn(), unsettle: vi.fn() }));
 const cascade = vi.hoisted(() => ({
-  children: [] as Array<{ environmentId: string; id: string }>,
+  children: [] as Array<{ environmentId: string; id: string; latestRun?: { status: string } }>,
 }));
 vi.mock("./settleCascade", () => ({ readSettleCascade: () => cascade.children }));
 vi.mock("../state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => vi.fn() }));
@@ -60,6 +61,11 @@ const settledIds = (command: typeof commands.settle) =>
 
 beforeEach(() => {
   vi.useFakeTimers();
+  const stored = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => void stored.set(key, value),
+  });
   for (const command of Object.values(commands)) {
     command.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
   }
@@ -71,6 +77,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.runAllTimers();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("settling a parent", () => {
@@ -121,6 +128,56 @@ describe("settling a parent", () => {
     expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Settled", count: 2 });
     await useThreadUndoNotice.getState().notice!.undo();
     expect(settledIds(commands.unsettle).toSorted()).toEqual(["finished-lane", "parent"]);
+    toasts.mockRestore();
+  });
+
+  it("leaves a running lane running, marks it to settle when done, and Undo cancels the mark", async () => {
+    const toasts = vi.spyOn(toastManager, "add");
+    cascade.children = [
+      { environmentId: env, id: "running-lane", latestRun: { status: "running" } },
+      { environmentId: env, id: "finished-lane" },
+    ];
+    await useThreadActions().settleThread(parent);
+    expect(settledIds(commands.settle)).toEqual(["parent", "finished-lane"]);
+    expect(Object.keys(readSettleWhenDoneMarks())).toEqual(["env:running-lane"]);
+    expect(toasts).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ title: "1 still running. It'll settle when done." }),
+    );
+    expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Settled", count: 2 });
+    await useThreadUndoNotice.getState().notice!.undo();
+    expect(readSettleWhenDoneMarks()).toEqual({});
+    toasts.mockRestore();
+  });
+
+  it("cancels the marks when the user unsettles the parent later", async () => {
+    cascade.children = [
+      { environmentId: env, id: "running-lane", latestRun: { status: "running" } },
+    ];
+    const actions = useThreadActions();
+    await actions.settleThread(parent);
+    expect(Object.keys(readSettleWhenDoneMarks())).toEqual(["env:running-lane"]);
+    await actions.unsettleThread(parent);
+    expect(readSettleWhenDoneMarks()).toEqual({});
+  });
+
+  it("settles a finished marked lane quietly and marks its own running lanes", async () => {
+    const toasts = vi.spyOn(toastManager, "add");
+    cascade.children = [
+      { environmentId: env, id: "running-grandchild", latestRun: { status: "running" } },
+      { environmentId: env, id: "finished-grandchild" },
+    ];
+    const lane = { environmentId: env, threadId: ThreadId.make("lane") };
+    await useThreadActions().settleFinishedLane(lane);
+    expect(settledIds(commands.settle)).toEqual(["lane", "finished-grandchild"]);
+    expect(readSettleWhenDoneMarks()).toEqual({
+      "env:running-grandchild": {
+        environmentId: env,
+        threadId: "running-grandchild",
+        parentKey: "env:lane",
+      },
+    });
+    expect(useThreadUndoNotice.getState().notice).toBeNull();
+    expect(toasts).not.toHaveBeenCalled();
     toasts.mockRestore();
   });
 

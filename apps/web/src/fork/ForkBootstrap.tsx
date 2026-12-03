@@ -5,6 +5,7 @@ import { useEffect, useEffectEvent, useLayoutEffect } from "react";
 import { BOARD_PATH, startBoardReturnTracking, useToggleBoard } from "./boardNavigation";
 import { isBoardShortcut } from "./boardShortcut";
 import { readForkSettings } from "./forkSettings";
+import { SettleWhenDone } from "./SettleWhenDoneWatcher";
 import { useComposerProjectMentionRegistrySync } from "./useComposerProjectMentions";
 
 // Once per app session: leaving the Board and coming back to "/" must not redirect again.
@@ -12,7 +13,8 @@ let launchHandled = false;
 
 /**
  * Fork behavior that needs the router: the Board shortcut, opening the Board on launch, and
- * remembering where the Board's Back button returns to, and the project names `@` mentions chip.
+ * remembering where the Board's Back button returns to, the project names `@` mentions chip, and
+ * background lanes that settle once they finish.
  */
 export function ForkBootstrap() {
   const navigate = useNavigate();
@@ -49,5 +51,5 @@ export function ForkBootstrap() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  return null;
+  return <SettleWhenDone />;
 }

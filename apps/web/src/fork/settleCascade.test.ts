@@ -14,7 +14,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { backgroundDescendants } from "./settleCascade";
+import { backgroundDescendants, cascadeVia } from "./settleCascade";
 
 const NOW = "2026-12-03T12:00:00.000Z";
 const AT = DateTime.makeUnsafe(NOW);
@@ -91,6 +91,15 @@ describe("backgroundDescendants", () => {
   });
   const settle = (threads: readonly EnvironmentThreadShell[], overrides = {}) =>
     ids(backgroundDescendants(key(parent), threads, { placementOverrides: overrides, now: NOW }));
+
+  it("names the lanes between each lane and the parent, nearest the parent first", () => {
+    const greatGrandchild = shell("great-grandchild", { from: "grandchild" });
+    const threads = [parent, running, done, grandchild, greatGrandchild];
+    const via = cascadeVia(key(parent), [running, grandchild, greatGrandchild], threads);
+    expect(via.get(key(running))).toEqual([]);
+    expect(via.get(key(grandchild))).toEqual([key(done)]);
+    expect(via.get(key(greatGrandchild))).toEqual([key(done), key(grandchild)]);
+  });
 
   it("settles every background lane under the parent, at any depth, running ones included", () => {
     expect(settle([parent, running, done, grandchild, delegated])).toEqual([

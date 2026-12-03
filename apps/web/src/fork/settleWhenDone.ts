@@ -1,11 +1,11 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";
 
 import type { ThreadPlacementOverrides } from "./forkSettings";
-import { isThreadRunning, isWaitingOnUser, sidebarThreadKey } from "./sidebarHierarchy";
+import { followsSettledParent } from "./settleCascade";
+import { isThreadRunning, isWaitingOnUser } from "./sidebarHierarchy";
 
 /**
  * A background lane that was still running when its parent settled. It settles on its own once
@@ -15,17 +15,18 @@ import { isThreadRunning, isWaitingOnUser, sidebarThreadKey } from "./sidebarHie
 export interface SettleWhenDoneMark {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
-  /** The thread whose settle marked it; unsettling that thread cancels the mark. */
-  readonly parentKey: string;
+  /**
+   * The threads whose settle led to this mark, the one the user settled first, then each marked
+   * lane that settled on its own on the way down. Unsettling any of them cancels the mark.
+   */
+  readonly ownerKeys: readonly string[];
 }
 
 export type SettleWhenDoneMarks = Readonly<Record<string, SettleWhenDoneMark>>;
 
 const SETTLE_WHEN_DONE_STORAGE_KEY = "t3code:fork:settle-when-done:v1";
 
-type MarksStorage = Pick<Storage, "getItem" | "setItem">;
-
-function defaultStorage(): MarksStorage | null {
+function storage(): Pick<Storage, "getItem" | "setItem"> | null {
   try {
     return typeof localStorage === "undefined" ? null : localStorage;
   } catch {
@@ -47,40 +48,39 @@ function parseMarks(raw: string | null): SettleWhenDoneMarks {
   const marks: Record<string, SettleWhenDoneMark> = {};
   for (const [key, value] of Object.entries(parsed)) {
     if (typeof value !== "object" || value === null) continue;
-    const { environmentId, threadId, parentKey } = value as Record<string, unknown>;
+    const { environmentId, threadId, ownerKeys } = value as Record<string, unknown>;
     if (
       typeof environmentId !== "string" ||
       typeof threadId !== "string" ||
-      typeof parentKey !== "string"
+      !Array.isArray(ownerKeys) ||
+      !ownerKeys.every((owner) => typeof owner === "string")
     ) {
       continue;
     }
     const ref = scopeThreadRef(EnvironmentId.make(environmentId), ThreadId.make(threadId));
     if (scopedThreadKey(ref) !== key) continue;
-    marks[key] = { environmentId: ref.environmentId, threadId: ref.threadId, parentKey };
+    marks[key] = { environmentId: ref.environmentId, threadId: ref.threadId, ownerKeys };
   }
   return marks;
 }
 
-function readRaw(storage: MarksStorage | null): string | null {
+function readRaw(): string | null {
   try {
-    return storage?.getItem(SETTLE_WHEN_DONE_STORAGE_KEY) ?? null;
+    return storage()?.getItem(SETTLE_WHEN_DONE_STORAGE_KEY) ?? null;
   } catch {
     return null;
   }
 }
 
-export function readSettleWhenDoneMarks(
-  storage: MarksStorage | null = defaultStorage(),
-): SettleWhenDoneMarks {
-  return parseMarks(readRaw(storage));
+export function readSettleWhenDoneMarks(): SettleWhenDoneMarks {
+  return parseMarks(readRaw());
 }
 
 const listeners = new Set<() => void>();
 
-function writeMarks(next: SettleWhenDoneMarks, storage: MarksStorage | null) {
+function writeMarks(next: SettleWhenDoneMarks) {
   try {
-    storage?.setItem(SETTLE_WHEN_DONE_STORAGE_KEY, JSON.stringify(next));
+    storage()?.setItem(SETTLE_WHEN_DONE_STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Blocked or full storage: the marks live only until the app closes.
   }
@@ -89,46 +89,33 @@ function writeMarks(next: SettleWhenDoneMarks, storage: MarksStorage | null) {
 
 export function markSettleWhenDone(
   lanes: ReadonlyArray<Pick<EnvironmentThreadShell, "environmentId" | "id">>,
-  parentKey: string,
-  storage: MarksStorage | null = defaultStorage(),
+  ownerKeys: readonly string[],
 ): void {
   if (lanes.length === 0) return;
-  const next: Record<string, SettleWhenDoneMark> = { ...readSettleWhenDoneMarks(storage) };
+  const next: Record<string, SettleWhenDoneMark> = { ...readSettleWhenDoneMarks() };
   for (const lane of lanes) {
-    next[sidebarThreadKey(lane)] = {
-      environmentId: lane.environmentId,
-      threadId: lane.id,
-      parentKey,
-    };
+    const ref = scopeThreadRef(lane.environmentId, lane.id);
+    next[scopedThreadKey(ref)] = { ...ref, ownerKeys };
   }
-  writeMarks(next, storage);
+  writeMarks(next);
 }
 
-function keepMarks(
-  keep: (key: string, mark: SettleWhenDoneMark) => boolean,
-  storage: MarksStorage | null,
-) {
-  const marks = readSettleWhenDoneMarks(storage);
+function keepMarks(keep: (key: string, mark: SettleWhenDoneMark) => boolean) {
+  const marks = readSettleWhenDoneMarks();
   const kept = Object.entries(marks).filter(([key, mark]) => keep(key, mark));
   if (kept.length === Object.keys(marks).length) return;
-  writeMarks(Object.fromEntries(kept), storage);
+  writeMarks(Object.fromEntries(kept));
 }
 
 /** Drops the marks on `keys`. */
-export function clearSettleWhenDone(
-  keys: Iterable<string>,
-  storage: MarksStorage | null = defaultStorage(),
-): void {
+export function clearSettleWhenDone(keys: Iterable<string>): void {
   const cleared = new Set(keys);
-  keepMarks((key) => !cleared.has(key), storage);
+  keepMarks((key) => !cleared.has(key));
 }
 
-/** The user unsettled `threadKey`: drop its mark and the marks its settle made. */
-export function clearSettleWhenDoneFor(
-  threadKey: string,
-  storage: MarksStorage | null = defaultStorage(),
-): void {
-  keepMarks((key, mark) => key !== threadKey && mark.parentKey !== threadKey, storage);
+/** The user unsettled `threadKey`: drop its mark and the marks its settle led to. */
+export function clearSettleWhenDoneFor(threadKey: string): void {
+  keepMarks((key, mark) => key !== threadKey && !mark.ownerKeys.includes(threadKey));
 }
 
 let cachedRaw: string | null | undefined;
@@ -136,7 +123,7 @@ let cachedMarks: SettleWhenDoneMarks = NO_MARKS;
 
 // useSyncExternalStore needs the same object back until the stored text changes.
 function getSnapshot(): SettleWhenDoneMarks {
-  const raw = readRaw(defaultStorage());
+  const raw = readRaw();
   if (raw !== cachedRaw) {
     cachedRaw = raw;
     cachedMarks = parseMarks(raw);
@@ -166,89 +153,82 @@ export function settlesWhenDone(thread: EnvironmentThreadShell): boolean {
   return isThreadRunning(thread) && !isWaitingOnUser(thread);
 }
 
+/** Its run completed and nothing holds it or waits on the user. */
+export function finishedCleanly(thread: EnvironmentThreadShell): boolean {
+  return (
+    thread.latestRun?.status === "completed" && !isThreadRunning(thread) && !isWaitingOnUser(thread)
+  );
+}
+
 export type SettleWhenDoneVerdict = "wait" | "settle" | "clear";
 
+export interface SettleWhenDoneContext {
+  readonly placementOverrides: ThreadPlacementOverrides;
+  readonly keptKeys: ReadonlySet<string>;
+  readonly now: string;
+}
+
 /**
- * What to do with a marked lane now. "settle" once its run completed and nothing holds or waits
- * on the user; "clear" (leave it open) when it needs the user, its run ended any other way, or
- * the user took it over: wrote in it, pinned it (to a Space grid too), snoozed it or moved it to
- * the main list. A lane this client cannot see yet waits.
+ * What to do with a marked lane now. "settle" once it finished cleanly; "clear" (leave it open)
+ * when it needs the user, its run ended any other way, it settled some other way, or the user
+ * took it over so it no longer follows its parent (wrote in it, pinned it, snoozed it or moved
+ * it to the main list). A lane this client cannot see yet waits.
  */
 export function settleWhenDoneVerdict(
-  thread: EnvironmentThreadShell | undefined,
-  context: {
-    readonly placementOverrides: ThreadPlacementOverrides;
-    readonly keptKeys: ReadonlySet<string>;
-    readonly now: string;
-  },
+  thread: EnvironmentThreadShell | null,
+  context: SettleWhenDoneContext,
 ): SettleWhenDoneVerdict {
-  if (thread === undefined) return "wait";
-  const key = sidebarThreadKey(thread);
+  if (thread === null) return "wait";
   if (
-    thread.deletedAt !== null ||
     thread.archivedAt !== null ||
     thread.settledOverride === "settled" ||
-    thread.pinnedAt != null ||
-    thread.latestUserAuthoredMessageAt != null ||
-    context.placementOverrides[key] === "main" ||
-    context.keptKeys.has(key) ||
-    effectiveSnoozed(thread, { now: context.now }) ||
+    !followsSettledParent(thread, context) ||
     isWaitingOnUser(thread)
   ) {
     return "clear";
   }
   if (thread.latestRun == null || isThreadRunning(thread)) return "wait";
-  return thread.latestRun.status === "completed" ? "settle" : "clear";
+  return finishedCleanly(thread) ? "settle" : "clear";
 }
 
 type SettleResult = { readonly _tag: string };
 
 /**
- * Applies the marks to the latest shells: settles each marked lane that finished cleanly, one settle
- * per lane at a time, and drops the marks that no longer apply. A refused settle is retried only after the
- * lane's shell changes. On app start this settles lanes that finished while the app was closed.
+ * Applies one mark to the lane's latest shell: settles the lane once it finished cleanly, one
+ * settle at a time, or drops the mark once it no longer applies. A refused settle is retried
+ * only after the shell changes. On app start this settles lanes that finished while it was closed.
  */
-export function createSettleWhenDoneRunner(storage: () => MarksStorage | null = defaultStorage) {
+export function createSettleWhenDoneRunner() {
   const settling = new Set<string>();
   const failedAt = new Map<string, string>();
   return (input: {
-    readonly marks: SettleWhenDoneMarks;
-    readonly threads: readonly EnvironmentThreadShell[];
-    readonly placementOverrides: ThreadPlacementOverrides;
-    readonly keptKeys: ReadonlySet<string>;
-    readonly now: string;
-    readonly settle: (ref: ScopedThreadRef) => Promise<SettleResult>;
+    readonly key: string;
+    readonly mark: SettleWhenDoneMark;
+    readonly thread: EnvironmentThreadShell | null;
+    readonly context: SettleWhenDoneContext;
+    readonly settle: (ref: ScopedThreadRef, ownerKeys: readonly string[]) => Promise<SettleResult>;
   }): Promise<void> => {
-    const byKey = new Map(input.threads.map((thread) => [sidebarThreadKey(thread), thread]));
-    const cleared: string[] = [];
-    const settles: Promise<void>[] = [];
-    for (const [key, mark] of Object.entries(input.marks)) {
-      const thread = byKey.get(key);
-      const verdict = settleWhenDoneVerdict(thread, input);
-      if (verdict === "clear") cleared.push(key);
-      if (thread === undefined || verdict !== "settle") continue;
-      if (settling.has(key) || failedAt.get(key) === thread.updatedAt) continue;
-      settling.add(key);
-      const failed = () => {
-        failedAt.set(key, thread.updatedAt);
-      };
-      settles.push(
-        input
-          .settle(scopeThreadRef(mark.environmentId, mark.threadId))
-          .then((result) => {
-            if (result._tag !== "Success") {
-              failed();
-              return;
-            }
-            failedAt.delete(key);
-            clearSettleWhenDone([key], storage());
-          }, failed)
-          .then(() => {
-            settling.delete(key);
-          }),
-      );
-    }
-    if (cleared.length > 0) clearSettleWhenDone(cleared, storage());
-    return Promise.all(settles).then(() => {});
+    const { key, mark, thread } = input;
+    const verdict = settleWhenDoneVerdict(thread, input.context);
+    if (verdict === "clear") clearSettleWhenDone([key]);
+    if (thread === null || verdict !== "settle") return Promise.resolve();
+    if (settling.has(key) || failedAt.get(key) === thread.updatedAt) return Promise.resolve();
+    settling.add(key);
+    const failed = () => {
+      failedAt.set(key, thread.updatedAt);
+    };
+    return input
+      .settle(scopeThreadRef(mark.environmentId, mark.threadId), mark.ownerKeys)
+      .then((result) => {
+        if (result._tag !== "Success") {
+          failed();
+          return;
+        }
+        failedAt.delete(key);
+        clearSettleWhenDone([key]);
+      }, failed)
+      .then(() => {
+        settling.delete(key);
+      });
   };
 }

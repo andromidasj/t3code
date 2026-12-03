@@ -1,38 +1,65 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useEffect } from "react";
 
 import { useThreadActions } from "~/hooks/useThreadActions";
-import { useQuietThreadShells } from "~/state/entities";
+import { useQuietThreadShell } from "~/state/entities";
 
 import { useForkSettings } from "./forkSettings";
-import { createSettleWhenDoneRunner, useSettleWhenDoneMarks } from "./settleWhenDone";
+import {
+  createSettleWhenDoneRunner,
+  useSettleWhenDoneMarks,
+  type SettleWhenDoneMark,
+} from "./settleWhenDone";
 
 // Kept for the app session, so a remount never settles a lane twice at once.
-const applyMarks = createSettleWhenDoneRunner();
+const applyMark = createSettleWhenDoneRunner();
 
-/** Settles marked lanes as they finish; subscribes to thread shells only while any is marked. */
+type SettleFinishedLane = ReturnType<typeof useThreadActions>["settleFinishedLane"];
+
+/** Settles marked lanes as they finish; subscribes to nothing while none is marked. */
 export function SettleWhenDone() {
-  const marks = useSettleWhenDoneMarks();
-  return Object.keys(marks).length > 0 ? <SettleWhenDoneWatcher /> : null;
+  const marks = Object.entries(useSettleWhenDoneMarks());
+  return marks.length > 0 ? <MarkedLanes marks={marks} /> : null;
 }
 
-function SettleWhenDoneWatcher() {
-  const marks = useSettleWhenDoneMarks();
-  const threads: readonly EnvironmentThreadShell[] = useQuietThreadShells();
-  const { threadPlacementOverrides, spaces } = useForkSettings();
+function MarkedLanes({
+  marks,
+}: {
+  readonly marks: ReadonlyArray<readonly [string, SettleWhenDoneMark]>;
+}) {
   const { settleFinishedLane } = useThreadActions();
+  return marks.map(([key, mark]) => (
+    <MarkedLane key={key} laneKey={key} mark={mark} settle={settleFinishedLane} />
+  ));
+}
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settles marked lanes on the server once their shells show a clean finish, including lanes that finished while the app was closed
+// One lane's own shell, not the sidebar's list, which leaves out threads hidden by tag.
+function MarkedLane({
+  laneKey,
+  mark,
+  settle,
+}: {
+  readonly laneKey: string;
+  readonly mark: SettleWhenDoneMark;
+  readonly settle: SettleFinishedLane;
+}) {
+  const thread = useQuietThreadShell(scopeThreadRef(mark.environmentId, mark.threadId));
+  const { threadPlacementOverrides, spaces } = useForkSettings();
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settles the marked lane on the server once its shell shows a clean finish, including a lane that finished while the app was closed
   useEffect(() => {
-    void applyMarks({
-      marks,
-      threads,
-      placementOverrides: threadPlacementOverrides,
-      keptKeys: new Set(spaces.flatMap((space) => space.gridThreadKeys)),
-      now: new Date().toISOString(),
-      settle: settleFinishedLane,
+    void applyMark({
+      key: laneKey,
+      mark,
+      thread,
+      context: {
+        placementOverrides: threadPlacementOverrides,
+        keptKeys: new Set(spaces.flatMap((space) => space.gridThreadKeys)),
+        now: new Date().toISOString(),
+      },
+      settle,
     });
-  }, [marks, threads, threadPlacementOverrides, spaces, settleFinishedLane]);
+  }, [laneKey, mark, thread, threadPlacementOverrides, spaces, settle]);
 
   return null;
 }

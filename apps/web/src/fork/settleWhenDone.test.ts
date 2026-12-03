@@ -12,7 +12,7 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   clearSettleWhenDoneFor,
@@ -73,25 +73,29 @@ function shell(
   });
 }
 
-function memoryStorage() {
-  const values = new Map<string, string>();
-  return {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => void values.set(key, value),
-  };
-}
-
 const context = { placementOverrides: {}, keptKeys: new Set<string>(), now: NOW };
-const verdict = (thread: EnvironmentThreadShell | undefined, extra: Partial<typeof context> = {}) =>
+const verdict = (thread: EnvironmentThreadShell | null, extra: Partial<typeof context> = {}) =>
   settleWhenDoneVerdict(thread, { ...context, ...extra });
 const PARENT_KEY = sidebarThreadKey({ environmentId: env, id: ThreadId.make("parent") });
+const keyOf = (id: string) => sidebarThreadKey({ environmentId: env, id: ThreadId.make(id) });
+
+beforeEach(() => {
+  const stored = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => void stored.set(key, value),
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("settleWhenDoneVerdict", () => {
   it("waits while the lane runs and settles it once the run completes cleanly", () => {
     expect(verdict(shell("lane", { status: "running" }))).toBe("wait");
     expect(verdict(shell("lane", { status: "waiting" }))).toBe("wait");
     expect(verdict(shell("lane"))).toBe("settle");
-    expect(verdict(undefined)).toBe("wait");
+    expect(verdict(null)).toBe("wait");
   });
 
   it("leaves a lane open that ends up needing the user or ends any way but cleanly", () => {
@@ -114,66 +118,62 @@ describe("settleWhenDoneVerdict", () => {
 });
 
 describe("settle-when-done marks", () => {
+  const apply = (
+    runner: ReturnType<typeof createSettleWhenDoneRunner>,
+    thread: EnvironmentThreadShell,
+    settle: (ref: unknown, owners: readonly string[]) => Promise<{ _tag: string }>,
+  ) => {
+    const key = sidebarThreadKey(thread);
+    return runner({ key, mark: readSettleWhenDoneMarks()[key]!, thread, context, settle });
+  };
+
   it("survive a restart and settle a lane that finished while the app was closed", async () => {
-    const storage = memoryStorage();
     const running = shell("running", { status: "running" });
     const finished = shell("finished");
-    markSettleWhenDone([running, finished], PARENT_KEY, storage);
+    markSettleWhenDone([running, finished], [PARENT_KEY]);
 
     const settle = vi.fn(async () => ({ _tag: "Success" }));
-    const apply = createSettleWhenDoneRunner(() => storage);
-    await apply({
-      ...context,
-      marks: readSettleWhenDoneMarks(storage),
-      threads: [running, finished],
-      settle,
-    });
+    const runner = createSettleWhenDoneRunner();
+    await apply(runner, running, settle);
+    await apply(runner, finished, settle);
 
-    expect(settle).toHaveBeenCalledExactlyOnceWith(scopeThreadRef(env, finished.id));
-    expect(Object.keys(readSettleWhenDoneMarks(storage))).toEqual([sidebarThreadKey(running)]);
+    expect(settle).toHaveBeenCalledExactlyOnceWith(scopeThreadRef(env, finished.id), [PARENT_KEY]);
+    expect(Object.keys(readSettleWhenDoneMarks())).toEqual([sidebarThreadKey(running)]);
   });
 
   it("clears a lane whose run failed without settling it", async () => {
-    const storage = memoryStorage();
     const failed = shell("failed", { status: "failed" });
-    markSettleWhenDone([failed], PARENT_KEY, storage);
+    markSettleWhenDone([failed], [PARENT_KEY]);
     const settle = vi.fn(async () => ({ _tag: "Success" }));
-    await createSettleWhenDoneRunner(() => storage)({
-      ...context,
-      marks: readSettleWhenDoneMarks(storage),
-      threads: [failed],
-      settle,
-    });
+    await apply(createSettleWhenDoneRunner(), failed, settle);
     expect(settle).not.toHaveBeenCalled();
-    expect(readSettleWhenDoneMarks(storage)).toEqual({});
+    expect(readSettleWhenDoneMarks()).toEqual({});
   });
 
   it("retries a refused settle only after the lane changes", async () => {
-    const storage = memoryStorage();
     const lane = shell("lane");
-    markSettleWhenDone([lane], PARENT_KEY, storage);
+    markSettleWhenDone([lane], [PARENT_KEY]);
     const settle = vi.fn(async () => ({ _tag: "Failure" }));
-    const apply = createSettleWhenDoneRunner(() => storage);
-    const run = (threads: EnvironmentThreadShell[]) =>
-      apply({ ...context, marks: readSettleWhenDoneMarks(storage), threads, settle });
+    const runner = createSettleWhenDoneRunner();
 
-    await run([lane]);
-    await run([lane]);
+    await apply(runner, lane, settle);
+    await apply(runner, lane, settle);
     expect(settle).toHaveBeenCalledTimes(1);
-    await run([shell("lane", { updatedAt: DateTime.makeUnsafe("2026-12-03T12:05:00.000Z") })]);
+    await apply(
+      runner,
+      shell("lane", { updatedAt: DateTime.makeUnsafe("2026-12-03T12:05:00.000Z") }),
+      settle,
+    );
     expect(settle).toHaveBeenCalledTimes(2);
-    expect(Object.keys(readSettleWhenDoneMarks(storage))).toEqual([sidebarThreadKey(lane)]);
+    expect(Object.keys(readSettleWhenDoneMarks())).toEqual([sidebarThreadKey(lane)]);
   });
 
-  it("are cancelled when the user unsettles the thread whose settle made them", () => {
-    const storage = memoryStorage();
-    markSettleWhenDone([shell("child")], PARENT_KEY, storage);
-    markSettleWhenDone([shell("grandchild")], sidebarThreadKey(shell("child")), storage);
-    markSettleWhenDone([shell("other")], "bots:elsewhere", storage);
+  it("are cancelled when the user unsettles any thread whose settle led to them", () => {
+    markSettleWhenDone([shell("child")], [PARENT_KEY]);
+    markSettleWhenDone([shell("grandchild")], [PARENT_KEY, keyOf("child")]);
+    markSettleWhenDone([shell("other")], [keyOf("elsewhere")]);
 
-    clearSettleWhenDoneFor(PARENT_KEY, storage);
-    expect(Object.keys(readSettleWhenDoneMarks(storage)).toSorted()).toEqual(
-      [sidebarThreadKey(shell("grandchild")), sidebarThreadKey(shell("other"))].toSorted(),
-    );
+    clearSettleWhenDoneFor(PARENT_KEY);
+    expect(Object.keys(readSettleWhenDoneMarks())).toEqual([keyOf("other")]);
   });
 });

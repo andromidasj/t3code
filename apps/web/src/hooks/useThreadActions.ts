@@ -66,10 +66,11 @@ import { useClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { readSettleCascade } from "../fork/settleCascade";
-import { sidebarThreadKey } from "../fork/sidebarHierarchy";
+import { isWaitingOnUser, sidebarThreadKey } from "../fork/sidebarHierarchy";
 import {
   clearSettleWhenDone,
   clearSettleWhenDoneFor,
+  finishedCleanly,
   markSettleWhenDone,
   settlesWhenDone,
 } from "../fork/settleWhenDone";
@@ -913,18 +914,21 @@ export function useThreadActions() {
 
   // Fork: a parent's background lanes settle with it and join its Undo group. Lanes still
   // running are never stopped: they're marked to settle once they finish (see settleWhenDone).
-  // Lanes waiting on the user stay open, and so does any the server refuses while it waits.
+  // Lanes waiting on the user stay open. `ownerKeys` are the settles that led here, the user's
+  // first; a quiet cascade (a marked lane settling on its own) settles only clean finishes.
   const settleLanes = async (
-    parent: ScopedThreadRef,
+    ownerKeys: readonly string[],
     lanes: ReturnType<typeof readSettleCascade>,
     options: { readonly settledParent: (() => void) | null; readonly quiet: boolean },
   ) => {
+    const waiting = lanes.filter(isWaitingOnUser);
     const running = lanes.filter(settlesWhenDone);
     const marked = new Set(running.map(sidebarThreadKey));
     const cancelMarks = () => clearSettleWhenDone(marked);
     const outcomes = await Promise.all(
       lanes
-        .filter((lane) => !marked.has(sidebarThreadKey(lane)))
+        .filter((lane) => !isWaitingOnUser(lane) && !marked.has(sidebarThreadKey(lane)))
+        .filter((lane) => !options.quiet || finishedCleanly(lane))
         .map(async (lane) => {
           const ref = scopeThreadRef(lane.environmentId, lane.id);
           const outcome = await settleOneThread(ref, { quiet: options.quiet, onUndo: cancelMarks });
@@ -936,7 +940,7 @@ export function useThreadActions() {
     );
     const later = [...running, ...refused.map(({ lane }) => lane).filter(settlesWhenDone)];
     for (const lane of later) marked.add(sidebarThreadKey(lane));
-    markSettleWhenDone(later, scopedThreadKey(parent));
+    markSettleWhenDone(later, ownerKeys);
     options.settledParent?.();
     for (const { publish } of outcomes) publish?.();
     if (options.quiet) return;
@@ -953,7 +957,7 @@ export function useThreadActions() {
         }),
       );
     }
-    const stayedOpen = refused.filter(({ lane }) => !settlesWhenDone(lane)).length;
+    const stayedOpen = waiting.length + refused.filter(({ lane }) => !settlesWhenDone(lane)).length;
     if (stayedOpen > 0) {
       toastManager.add(
         stackedThreadToast({
@@ -974,24 +978,33 @@ export function useThreadActions() {
     const cascade = readSettleCascade(target);
     const { result, publish } = await settleOneThread(target);
     if (result._tag === "Success") {
-      await settleLanes(target, cascade, { settledParent: publish, quiet: false });
+      await settleLanes([scopedThreadKey(target)], cascade, {
+        settledParent: publish,
+        quiet: false,
+      });
     }
     return result;
   };
 
   /** Settles a parent's background lanes but not the parent, e.g. for a hidden parent's row. */
   const settleBackgroundLanes = (parent: ScopedThreadRef) =>
-    settleLanes(parent, readSettleCascade(parent), { settledParent: null, quiet: false });
+    settleLanes([scopedThreadKey(parent)], readSettleCascade(parent), {
+      settledParent: null,
+      quiet: false,
+    });
 
   /**
    * Settles a lane marked to settle when done, now that it has, with no toast or Undo; its own
-   * background lanes follow it the same way.
+   * background lanes follow it the same way. `ownerKeys` are its mark's.
    */
-  const settleFinishedLane = async (target: ScopedThreadRef) => {
+  const settleFinishedLane = async (target: ScopedThreadRef, ownerKeys: readonly string[]) => {
     const cascade = readSettleCascade(target);
     const { result } = await settleOneThread(target, { quiet: true });
     if (result._tag === "Success") {
-      await settleLanes(target, cascade, { settledParent: null, quiet: true });
+      await settleLanes([...ownerKeys, scopedThreadKey(target)], cascade, {
+        settledParent: null,
+        quiet: true,
+      });
     }
     return result;
   };

@@ -54,7 +54,7 @@ keeps your sign-in, settings and threads.
      button, settle-and-advance, the thread menu, drag to Settled, the keyboard shortcut); one
      Undo restores them all. Settling never stops a lane: one still running keeps running,
      nested under the parent's dimmed row, and settles once its run completes cleanly, taking
-     its own background lanes with it; a toast says how many will. If it ends up waiting on you
+     its own cleanly finished lanes with it; a toast says how many will. If it ends up waiting on you
      or its run fails or is stopped, it stays open (one waiting on you shows in Action needed).
      Writing in it, pinning, snoozing or moving it, unsettling the parent, or the settle's Undo
      cancels that. The app does this, not the server, so it happens only while T3 Code is open

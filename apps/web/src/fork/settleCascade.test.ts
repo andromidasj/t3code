@@ -16,7 +16,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { backgroundDescendants } from "./settleCascade";
 
-const AT = DateTime.makeUnsafe("2026-12-03T12:00:00.000Z");
+const NOW = "2026-12-03T12:00:00.000Z";
+const AT = DateTime.makeUnsafe(NOW);
 const env = EnvironmentId.make("bots");
 
 function shell(
@@ -89,7 +90,7 @@ describe("backgroundDescendants", () => {
     },
   });
   const settle = (threads: readonly EnvironmentThreadShell[], overrides = {}) =>
-    ids(backgroundDescendants(key(parent), threads, { placementOverrides: overrides }));
+    ids(backgroundDescendants(key(parent), threads, { placementOverrides: overrides, now: NOW }));
 
   it("settles every background lane under the parent, at any depth, running ones included", () => {
     expect(settle([parent, running, done, grandchild, delegated])).toEqual([
@@ -129,9 +130,27 @@ describe("backgroundDescendants", () => {
     const underPinned = shell("under-pinned", { from: "grid-pinned" });
     const result = backgroundDescendants(key(parent), [parent, gridPinned, underPinned, done], {
       placementOverrides: {},
+      now: NOW,
       keptKeys: new Set([key(gridPinned)]),
     });
     expect(ids(result)).toEqual(["done"]);
+  });
+
+  it("leaves a lane snoozed until later, and its lanes, but not one whose snooze expired", () => {
+    const snoozed = shell("snoozed", {
+      from: "parent",
+      snoozedUntil: DateTime.makeUnsafe("2026-12-03T15:00:00.000Z"),
+    });
+    const underSnoozed = shell("under-snoozed", { from: "snoozed" });
+    const expired = shell("expired", {
+      from: "parent",
+      snoozedUntil: DateTime.makeUnsafe("2026-12-03T11:00:00.000Z"),
+    });
+    const result = backgroundDescendants(key(parent), [parent, snoozed, underSnoozed, expired], {
+      placementOverrides: {},
+      now: NOW,
+    });
+    expect(ids(result)).toEqual(["expired"]);
   });
 
   it("leaves provider-native subagents and workflow steps the sidebar never lists, and their lanes", () => {
@@ -166,6 +185,7 @@ describe("backgroundDescendants", () => {
     const launched = shell("mcp:launch:1", { worktreePath: "/worktrees/one" });
     const result = backgroundDescendants(key(parent), [parent, launched], {
       placementOverrides: {},
+      now: NOW,
       launcherEdges: new Map([[key(launched), key(parent)]]),
     });
     expect(ids(result)).toEqual(["mcp:launch:1"]);

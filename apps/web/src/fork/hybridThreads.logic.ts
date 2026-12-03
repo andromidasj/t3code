@@ -3,6 +3,8 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { activeThreadSortKey } from "@t3tools/client-runtime/state/thread-sort";
 import { isListedThreadLineage } from "@t3tools/contracts";
 
+import { resolveAdjacentThreadId } from "~/components/Sidebar.logic";
+
 import { isLiveThread } from "./botDock.logic";
 import type { ThreadPlacementOverrides } from "./forkSettings";
 import {
@@ -219,6 +221,38 @@ export function findNestedParent<T extends HybridThread>(
     if (nested.threads.some(isChild) || nested.finished.some(isChild)) return nested;
   }
   return null;
+}
+
+/**
+ * Prev/next from `currentKey` through `rowKeys`. An open nested lane has no row, so it steps as if
+ * it sat right under its parent's row, or where its hidden parent's dimmed row sits (before
+ * `beforeKey`, or after the active rows, the last `rowsAfterActive` keys being past them).
+ */
+export function adjacentRowKey<T extends HybridThread>(input: {
+  readonly rowKeys: readonly string[];
+  readonly hierarchy: SidebarHierarchyView<T>;
+  readonly currentKey: string | null;
+  readonly direction: "previous" | "next";
+  readonly rowsAfterActive: number;
+}): string | null {
+  const { rowKeys, currentKey, direction } = input;
+  const parentKey =
+    currentKey === null || rowKeys.includes(currentKey)
+      ? null
+      : (findNestedParent(input.hierarchy, currentKey)?.parentKey ?? null);
+  if (parentKey === null) {
+    return resolveAdjacentThreadId({ threadIds: rowKeys, currentThreadId: currentKey, direction });
+  }
+  const dimmed = input.hierarchy.hiddenParents.find((row) => row.key === parentKey);
+  const slot = rowKeys.includes(parentKey)
+    ? rowKeys.indexOf(parentKey) + 1
+    : dimmed === undefined
+      ? -1
+      : dimmed.beforeKey === null
+        ? rowKeys.length - input.rowsAfterActive
+        : rowKeys.indexOf(dimmed.beforeKey);
+  if (slot < 0) return null;
+  return (direction === "next" ? rowKeys[slot] : rowKeys[slot - 1]) ?? null;
 }
 
 /**

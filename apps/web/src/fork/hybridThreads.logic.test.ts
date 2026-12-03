@@ -16,12 +16,14 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   activeChildStatus,
+  adjacentRowKey,
   applyHybridThreads,
   findNestedParent,
   selectUnlistedChildren,
   type HybridThreadsOptions,
 } from "./hybridThreads.logic";
 import {
+  disabledSidebarHierarchy,
   sidebarThreadKey,
   type SidebarHierarchyThread,
   type SidebarPartitionLists,
@@ -839,5 +841,62 @@ describe("same-environment launched lanes", () => {
       ]);
       expect(withAnswers.forkHierarchy.nestedByParentKey.has(key(bot))).toBe(false);
     });
+  });
+});
+
+describe("adjacentRowKey", () => {
+  const root = thread("root", { createdBy: "user" });
+  const lane = thread("lane", { from: "root" });
+  const next = thread("next", { createdBy: "user" });
+  const working = thread("working", { createdBy: "user" });
+
+  it("steps from an open nested lane as if it sat right under its parent's row", () => {
+    const { activeThreads, forkHierarchy } = hybrid({ activeThreads: [root, lane, next] });
+    const rowKeys = activeThreads.map(key);
+    const step = (direction: "previous" | "next", currentKey = key(lane)) =>
+      adjacentRowKey({
+        rowKeys,
+        hierarchy: forkHierarchy,
+        currentKey,
+        direction,
+        rowsAfterActive: 0,
+      });
+    expect(step("next")).toBe(key(next));
+    expect(step("previous")).toBe(key(root));
+    expect(step("previous", key(next))).toBe(key(root));
+  });
+
+  it("steps from a hidden parent's dimmed row: before its row, or after the active rows", () => {
+    const a = thread("a", { createdBy: "user" });
+    const b = thread("b", { createdBy: "user" });
+    const step = (beforeKey: string | null, direction: "previous" | "next") =>
+      adjacentRowKey({
+        rowKeys: [key(a), key(b), key(working)],
+        hierarchy: {
+          ...disabledSidebarHierarchy<Thread>(),
+          enabled: true,
+          nestedByParentKey: new Map([
+            [
+              key(root),
+              {
+                parentKey: key(root),
+                placement: "row",
+                threads: [lane],
+                finished: [],
+                status: "working",
+              },
+            ],
+          ]),
+          hiddenParents: [{ key: key(root), parent: root, beforeKey }],
+        },
+        currentKey: key(lane),
+        direction,
+        rowsAfterActive: 1,
+      });
+    expect(step(key(b), "next")).toBe(key(b));
+    expect(step(key(b), "previous")).toBe(key(a));
+    expect(step(null, "next")).toBe(key(working));
+    expect(step(null, "previous")).toBe(key(b));
+    expect(step(key(a), "previous")).toBeNull();
   });
 });

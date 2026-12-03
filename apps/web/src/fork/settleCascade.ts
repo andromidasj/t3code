@@ -1,5 +1,6 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
 import { readThreadShells } from "~/state/entities";
@@ -33,7 +34,7 @@ function followsParent(
 /**
  * The background lanes under `rootKey`, at any depth, that are not settled or archived yet.
  * The walk passes only through background lanes, so a child the user kept (pinned, pinned to a
- * Space grid via `keptKeys`, wrote in or moved to the main list) keeps its own lanes too.
+ * Space grid via `keptKeys`, snoozed, wrote in or moved to the main list) keeps its own lanes too.
  */
 export function backgroundDescendants<T extends EnvironmentThreadShell>(
   rootKey: string,
@@ -42,11 +43,13 @@ export function backgroundDescendants<T extends EnvironmentThreadShell>(
     readonly placementOverrides: ThreadPlacementOverrides;
     readonly launcherEdges?: LauncherEdges;
     readonly keptKeys?: ReadonlySet<string>;
+    readonly now: string;
   },
 ): T[] {
   const index = indexLineageThreads(threads);
   const follows = (thread: T) =>
     !options.keptKeys?.has(sidebarThreadKey(thread)) &&
+    !effectiveSnoozed(thread, { now: options.now }) &&
     followsParent(thread, options.placementOverrides);
   return threads.filter((thread) => {
     if (thread.settledOverride === "settled" || thread.archivedAt !== null) return false;
@@ -66,5 +69,6 @@ export function readSettleCascade(target: ScopedThreadRef): readonly Environment
     placementOverrides: threadPlacementOverrides,
     launcherEdges: readForkLauncherEdges(threads),
     keptKeys: new Set(spaces.flatMap((space) => space.gridThreadKeys)),
+    now: new Date().toISOString(),
   });
 }

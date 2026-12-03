@@ -279,18 +279,8 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarPagesNav } from "~/fork/SidebarPagesNav";
 import { BotDock, useBotDock } from "~/fork/BotDock";
-import {
-  ProjectScopeMultiSelectHint,
-  SidebarBotDrawerHeader,
-  SidebarFilterBar,
-} from "~/fork/SidebarFilterBar";
-import {
-  isProjectScopeMultiSelectClick,
-  sidebarBotRows,
-  sidebarDrawerCount,
-  withBotDrawerMarker,
-  withoutBotRows,
-} from "~/fork/sidebarHierarchy";
+import { ProjectScopeMultiSelectHint, SidebarFilterBar } from "~/fork/SidebarFilterBar";
+import { isProjectScopeMultiSelectClick } from "~/fork/sidebarHierarchy";
 import { useForkSidebarNesting } from "~/fork/useForkSidebarNesting";
 import {
   forkRouteRowThreadKey,
@@ -562,23 +552,18 @@ function useSidebarThreads(input: {
     sortActiveBySend: folderGroups !== null,
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
-  const partition = useForkSidebarHierarchy(
-    upstreamPartition,
-    routeRowThreadKey,
-    forkDockedThreadKeys,
-    {
-      lineageThreads: threads,
-      // The scope the partition used, so a child lists only where its parent can.
-      unlistedChildren: forkUnlistedChildren.filter((thread) =>
-        forkLineageScope === null
-          ? scopedProjectKeys === null ||
-            scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)
-          : forkLineageScope.has(threadShellKey(thread)),
-      ),
-      tileParentKeys: forkTileParentKeys,
-      launcherEdges: forkLauncherEdges,
-    },
-  );
+  const partition = useForkSidebarHierarchy(upstreamPartition, forkDockedThreadKeys, {
+    lineageThreads: threads,
+    // The scope the partition used, so a child lists only where its parent can.
+    unlistedChildren: forkUnlistedChildren.filter((thread) =>
+      forkLineageScope === null
+        ? scopedProjectKeys === null ||
+          scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)
+        : forkLineageScope.has(threadShellKey(thread)),
+    ),
+    tileParentKeys: forkTileParentKeys,
+    launcherEdges: forkLauncherEdges,
+  });
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
@@ -615,11 +600,7 @@ function useSidebarThreads(input: {
   const projectFolders =
     folderGroups === null
       ? null
-      : groupSidebarThreadsByProject(
-          folderGroups,
-          withoutBotRows(activeThreads, partition.forkHierarchy),
-          keepEmpty,
-        ).map((folder) => {
+      : groupSidebarThreadsByProject(folderGroups, activeThreads, keepEmpty).map((folder) => {
           const collapsed = !resolveProjectExpanded(
             projectExpandedById,
             sidebarFolderExpansionKeys(folder.group),
@@ -646,10 +627,9 @@ function useSidebarThreads(input: {
   const orderedThreads = [
     ...pinnedThreads,
     ...(projectFolders === null
-      ? withoutBotRows(activeThreads, partition.forkHierarchy)
+      ? activeThreads
       : projectFolders.flatMap((folder) => folder.threads)),
     ...visibleWorkingThreads,
-    ...sidebarBotRows(activeThreads, partition.forkHierarchy),
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
   ];
@@ -2272,7 +2252,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         workingThreads.length +
         snoozedThreads.length +
         settledCount +
-        sidebarDrawerCount(forkHierarchy) ===
+        forkHierarchy.hiddenParents.length ===
         0
     ) {
       return [];
@@ -2296,7 +2276,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const settledRows = rowsOf(renderedSettledThreads, "settled");
     items.push({ kind: "marker", marker: "settled-placeholder" });
     items.push(...settledRows);
-    return withBotDrawerMarker(items, forkHierarchy);
+    return items;
   })();
   // Preserve the list while streamed updates leave order unchanged to retain row memoization.
   const sidebarListItemsKey = sidebarListItemsFresh
@@ -2339,8 +2319,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     snoozedShelfExpanded,
     settledShelfExpanded,
     showEmptyState,
-    // Fork: the Bot / Background drawer is a bottom shelf too, so its toggle skips list motion.
-    forkHierarchy.drawer?.expanded,
   ].join(":");
   const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records moved rows and updates list motion after each layout-affecting commit
@@ -3450,6 +3428,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     isSearching: isSearchingThreads,
     onOpenThread: navigateToThread,
     onThreadContextMenu: handleThreadContextMenu,
+    onSettleThread: attemptSettle,
   });
   return (
     <SidebarFolderDrop className={forkSpaces.enabled ? "isolate overflow-x-clip" : undefined}>
@@ -4047,18 +4026,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onDraftContextMenu={handleDraftContextMenu}
                       />,
                     ];
+                    // Fork: dimmed rows for hidden parents, ranked among the active rows.
+                    let forkTrailingParentsShown = projectFolders !== null;
                     for (const item of sidebarListItems) {
                       if (item.kind === "thread") {
                         // Folders draw active rows in their own place below.
-                        if (
-                          projectFolders !== null &&
-                          item.section === "active" &&
-                          !forkHierarchy.botRowKeys.has(item.key)
-                        )
-                          continue;
-                        // Fork: the drawer draws its rows under its header, by group.
-                        if (item.section === "active" && forkHierarchy.botRowKeys.has(item.key))
-                          continue;
+                        if (projectFolders !== null && item.section === "active") continue;
+                        if (item.section === "active") {
+                          items.push(...forkNesting.hiddenParentRows(item.key));
+                        }
                         const thread = threadByKey.get(item.key)!;
                         items.push(renderThreadRow(thread, item.section));
                         items.push(forkNesting.rowChildren(thread));
@@ -4118,24 +4094,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             );
                           }
                         }
+                        // Fork: folders sort by project, so hidden parents follow them.
+                        items.push(...forkNesting.hiddenParentRows("all"));
                         continue;
                       }
+                      if (
+                        !forkTrailingParentsShown &&
+                        (item.marker === "working-header" ||
+                          item.marker === "snoozed-header" ||
+                          item.marker === "settled-header")
+                      ) {
+                        forkTrailingParentsShown = true;
+                        items.push(...forkNesting.hiddenParentRows(null));
+                      }
                       switch (item.marker) {
-                        case "bot-header":
-                          if (forkHierarchy.drawer !== null) {
-                            items.push(
-                              <SidebarBotDrawerHeader
-                                key="bot-header"
-                                drawer={forkHierarchy.drawer}
-                                anchored={workingThreads.length === 0}
-                                onToggle={forkHierarchy.toggleBotDrawer}
-                              />,
-                              ...forkNesting.drawerRows((thread) =>
-                                renderThreadRow(thread, "active"),
-                              ),
-                            );
-                          }
-                          break;
                         case "pinned-header":
                           items.push(
                             <SidebarDragBoundary
@@ -4196,10 +4168,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="snoozed-shelf-header"
                               marker="snoozed-header"
-                              className={cn(
-                                workingThreads.length + sidebarDrawerCount(forkHierarchy) === 0 &&
-                                  "mt-auto",
-                              )}
+                              className={cn(workingThreads.length === 0 && "mt-auto")}
                               label={gt({ context: "sidebar section" })`Snoozed`}
                               count={snoozedThreads.length}
                               toggle={{
@@ -4215,10 +4184,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key="settled-shelf-header"
                               marker="settled-header"
                               className={cn(
-                                workingThreads.length +
-                                  snoozedThreads.length +
-                                  sidebarDrawerCount(forkHierarchy) ===
-                                  0 && "mt-auto",
+                                workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
                               )}
                               label={gt({ context: "sidebar section" })`Settled`}
                               count={settledCount}

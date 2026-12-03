@@ -54,7 +54,7 @@ keeps your sign-in, settings and threads.
      button, settle-and-advance, the thread menu, drag to Settled, the keyboard shortcut); one
      Undo restores them all. Lanes still running or waiting on you stay open (the server won't
      settle them) and a toast says how many. A lane you pinned (including to a Space's grid),
-     wrote in or moved to the main sidebar stays put, and so do its lanes. Settling over MCP
+     snoozed, wrote in or moved to the main sidebar stays put, and so do its lanes. Settling over MCP
      (`t3_thread_organize`) settles only that thread. Tasks
      delegated from a listed thread, which upstream shows only inside it, nest the same way:
      those from a linked environment's thread (`delegatedFrom`) and `delegate_task` tasks

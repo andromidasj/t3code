@@ -226,8 +226,8 @@ export function scopeForNewThread(
 }
 
 /**
- * The list without the threads the dock or a Space's grid already shows, from every section and
- * the Bot / Background drawer; search still finds them.
+ * The list without the threads the dock or a Space's grid already shows, from every section;
+ * search still finds them.
  */
 export function withoutThreadsShownAbove<
   T extends SidebarHierarchyThread,
@@ -243,16 +243,6 @@ export function withoutThreadsShownAbove<
     return threads.filter((thread) => !shown(thread));
   };
   const view = partition.forkHierarchy;
-  const drawerThreads = view.drawer?.threads.filter((thread) => !shown(thread)) ?? [];
-  const drawer =
-    view.drawer === null || drawerThreads.length === 0
-      ? null
-      : {
-          ...view.drawer,
-          threads: drawerThreads,
-          listed: view.drawer.listed.filter((thread) => !shown(thread)),
-          runningCount: drawerThreads.filter(isThreadRunning).length,
-        };
   return {
     ...partition,
     pinnedThreads: strip(partition.pinnedThreads),
@@ -262,11 +252,6 @@ export function withoutThreadsShownAbove<
     settledThreads: strip(partition.settledThreads),
     forkHierarchy: {
       ...view,
-      drawer,
-      botRowKeys:
-        view.botRowKeys.size === 0
-          ? view.botRowKeys
-          : new Set([...view.botRowKeys].filter((key) => !shownKeys.has(key))),
       hiddenThreads: [...view.hiddenThreads, ...hidden],
     },
   };

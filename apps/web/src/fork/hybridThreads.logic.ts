@@ -1,17 +1,18 @@
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { activeThreadSortKey } from "@t3tools/client-runtime/state/thread-sort";
 import { isListedThreadLineage } from "@t3tools/contracts";
 
 import { isLiveThread } from "./botDock.logic";
 import type { ThreadPlacementOverrides } from "./forkSettings";
 import {
+  disabledSidebarHierarchy,
   isBackgroundBotThread,
-  isScheduledJobsThread,
   isThreadRunning,
   sidebarThreadKey,
   type ActiveChildStatus,
+  type HiddenParentRow,
   type NestedChildThreads,
-  type SidebarBotDrawerGroup,
   type SidebarHierarchyThread,
   type SidebarHierarchyView,
   type SidebarPartitionLists,
@@ -21,13 +22,9 @@ import {
   isDelegatedTaskThread,
   lineageAncestorKeys,
   type LauncherEdges,
-  type LineageIndex,
 } from "./sidebarLineage";
 
 export type HybridThread = SidebarHierarchyThread;
-
-export const SCHEDULED_GROUP_KEY = "fork:bot-group:scheduled";
-export const OTHER_GROUP_KEY = "fork:bot-group:other";
 
 const STATUS_RANK: Record<ActiveChildStatus, number> = {
   approval: 0,
@@ -53,32 +50,32 @@ export function activeChildStatus(thread: SidebarHierarchyThread): ActiveChildSt
   return isThreadRunning(thread) ? "working" : null;
 }
 
-export interface BackgroundOwner {
-  /** The nearest ancestor the sidebar shows as a row or a grid tile. */
-  readonly visibleKey: string | null;
-  /**
-   * What the drawer groups the thread under: the visible ancestor, else the nearest one that is
-   * not itself a background lane, else the nearest one known.
-   */
-  readonly groupKey: string | null;
+const NO_KEYS: ReadonlySet<string> = new Set();
+
+/** When the thread last moved: created, or its latest run asked, started or ended. */
+function lastActivityMs(thread: HybridThread): number {
+  const run = thread.latestRun;
+  let latest = 0;
+  for (const value of [thread.createdAt, run?.requestedAt, run?.startedAt, run?.completedAt]) {
+    const ms = value == null ? Number.NaN : Date.parse(value);
+    if (ms > latest) latest = ms;
+  }
+  return latest;
 }
 
-/** Walks the thread's known ancestors nearest first; cycles and missing parents end the walk. */
-export function resolveBackgroundOwner<T extends HybridThread>(
-  thread: T,
-  index: LineageIndex<T>,
-  isVisibleParent: (key: string) => boolean,
-  isBackground: (thread: T) => boolean,
-  launchers?: LauncherEdges,
-): BackgroundOwner {
-  const ancestors = lineageAncestorKeys(thread, index, launchers);
-  const visibleKey = ancestors.find(isVisibleParent) ?? null;
-  const groupKey =
-    visibleKey ?? ancestors.find((key) => !isBackground(index.get(key)!)) ?? ancestors[0] ?? null;
-  return { visibleKey, groupKey };
-}
+/** Finished children, newest first. */
+const byNewestActivity = (a: HybridThread, b: HybridThread) =>
+  lastActivityMs(b) - lastActivityMs(a);
+
+const rowSortKey = (thread: HybridThread) =>
+  activeThreadSortKey({
+    createdAt: thread.createdAt ?? "",
+    unsettledAt: thread.unsettledAt ?? null,
+    activeOrderKey: thread.activeOrderKey ?? null,
+  });
 
 export interface HybridThreadsOptions<T> {
+  readonly enabled: boolean;
   /** Every loaded thread, to walk lineage through threads the list does not show. */
   readonly lineageThreads: readonly T[];
   /** Live tasks delegated from a listed thread; upstream lists them nowhere. */
@@ -87,141 +84,126 @@ export interface HybridThreadsOptions<T> {
   readonly tileParentKeys: ReadonlySet<string>;
   /** Threads shown above the list (grid tiles, dock main threads), which it leaves out. */
   readonly shownAboveKeys: ReadonlySet<string>;
-  readonly botExpanded: boolean;
-  readonly collapsedGroupKeys: ReadonlySet<string>;
-  readonly routeThreadKey: string | null;
   readonly placementOverrides?: ThreadPlacementOverrides;
   /** Same-environment launched lanes' launchers, a parent where nothing else names one. */
   readonly launcherEdges?: LauncherEdges;
 }
 
 /**
- * Splits the background lanes `applySidebarHierarchy` set aside: those running, waiting on the
- * user or failed nest under the nearest ancestor the sidebar shows (a row or a grid tile); the
- * rest, and every lane with no shown ancestor, fill the drawer grouped by the thread they came
- * from, with Scheduled and Other background last. The open thread always stays listed.
+ * Nests bots' background lanes under the thread that spawned them. A lane goes under its nearest
+ * ancestor the sidebar shows (a row or a grid tile); with none, under a dimmed row for its
+ * nearest ancestor that is not itself nested. A lane with no known ancestor stays an ordinary row.
+ * Settled and snoozed lanes stay on their shelves.
  */
 export function applyHybridThreads<T extends HybridThread, P extends SidebarPartitionLists<T>>(
-  partition: P & { readonly forkHierarchy: SidebarHierarchyView<T> },
+  partition: P & SidebarPartitionLists<T>,
   options: HybridThreadsOptions<T>,
 ): P & { readonly forkHierarchy: SidebarHierarchyView<T> } {
-  const view = partition.forkHierarchy;
-  if (!view.enabled) return partition;
-  const { shownAboveKeys, routeThreadKey } = options;
-  const keyOf = sidebarThreadKey;
-
-  const unlistedChildKeys = new Set(options.unlistedChildren.map(keyOf));
-  const pool: T[] = [...(view.drawer?.threads ?? [])];
-  const pooled = new Set(pool.map(keyOf));
-  for (const thread of options.unlistedChildren) {
-    if (!pooled.has(keyOf(thread))) pool.push(thread);
+  if (!options.enabled) {
+    return { ...partition, forkHierarchy: disabledSidebarHierarchy<T>() };
   }
-  // Running first, as the drawer always listed them; otherwise the list's own order.
-  const bots = [...pool.filter(isThreadRunning), ...pool.filter((t) => !isThreadRunning(t))];
-
-  const humanActive = partition.activeThreads.filter((t) => !view.botRowKeys.has(keyOf(t)));
-  const rowParentKeys = new Set(
-    [...partition.pinnedThreads, ...humanActive, ...partition.workingThreads]
-      .map(keyOf)
-      .filter((key) => !shownAboveKeys.has(key)),
-  );
-  const isVisibleParent = (key: string) =>
-    rowParentKeys.has(key) || options.tileParentKeys.has(key);
-  const index = indexLineageThreads([...options.lineageThreads, ...options.unlistedChildren]);
+  const { shownAboveKeys } = options;
+  const keyOf = sidebarThreadKey;
+  const unlistedChildKeys = new Set(options.unlistedChildren.map(keyOf));
   const isBackground = (thread: T) =>
     unlistedChildKeys.has(keyOf(thread)) ||
     isBackgroundBotThread(thread, options.placementOverrides);
 
-  const nestedLists = new Map<string, Array<{ thread: T; status: ActiveChildStatus }>>();
-  const groupLists = new Map<string, { parent: T | null; threads: T[] }>();
-  const scheduled: T[] = [];
-  const other: T[] = [];
-  for (const thread of bots) {
-    if (shownAboveKeys.has(keyOf(thread))) continue;
-    const owner = resolveBackgroundOwner(
-      thread,
-      index,
-      isVisibleParent,
-      isBackground,
-      options.launcherEdges,
-    );
-    const status = activeChildStatus(thread);
-    if (status !== null && owner.visibleKey !== null) {
-      const list = nestedLists.get(owner.visibleKey) ?? [];
-      list.push({ thread, status });
-      nestedLists.set(owner.visibleKey, list);
-      continue;
-    }
-    if (owner.groupKey !== null) {
-      const group = groupLists.get(owner.groupKey) ?? {
-        parent: index.get(owner.groupKey) ?? null,
-        threads: [],
-      };
-      group.threads.push(thread);
-      groupLists.set(owner.groupKey, group);
-    } else {
-      (isScheduledJobsThread(thread) ? scheduled : other).push(thread);
-    }
+  const pool: T[] = [];
+  const pooled = new Set<string>();
+  for (const thread of [
+    ...partition.workingThreads.filter(isBackground),
+    ...partition.activeThreads.filter(isBackground),
+    ...options.unlistedChildren,
+  ]) {
+    const key = keyOf(thread);
+    if (pooled.has(key) || shownAboveKeys.has(key)) continue;
+    pooled.add(key);
+    pool.push(thread);
+  }
+
+  const index = indexLineageThreads([...options.lineageThreads, ...options.unlistedChildren]);
+  const ancestorsByKey = new Map(
+    pool.map((thread) => [
+      keyOf(thread),
+      lineageAncestorKeys(thread, index, options.launcherEdges),
+    ]),
+  );
+  // A lane with no known ancestor keeps its own row.
+  const nestedKeys = new Set(
+    [...ancestorsByKey].filter(([, ancestors]) => ancestors.length > 0).map(([key]) => key),
+  );
+  const isNested = (thread: T) => nestedKeys.has(keyOf(thread));
+  const activeThreads = [
+    ...partition.activeThreads.filter((thread) => !isNested(thread)),
+    ...options.unlistedChildren.filter(
+      (thread) => !isNested(thread) && !shownAboveKeys.has(keyOf(thread)),
+    ),
+  ];
+  const workingThreads = partition.workingThreads.filter((thread) => !isNested(thread));
+  const rowKeys = new Set(
+    [...partition.pinnedThreads, ...activeThreads, ...workingThreads]
+      .map(keyOf)
+      .filter((key) => !shownAboveKeys.has(key)),
+  );
+
+  const lists = new Map<string, { threads: T[]; finished: T[]; hidden: boolean }>();
+  const nestedThreads: T[] = [];
+  for (const thread of pool) {
+    const ancestors = ancestorsByKey.get(keyOf(thread))!;
+    if (ancestors.length === 0) continue;
+    nestedThreads.push(thread);
+    const visibleKey =
+      ancestors.find((key) => rowKeys.has(key) || options.tileParentKeys.has(key)) ?? null;
+    const parentKey = visibleKey ?? ancestors.find((key) => !nestedKeys.has(key)) ?? ancestors[0]!;
+    const list = lists.get(parentKey) ?? { threads: [], finished: [], hidden: visibleKey === null };
+    (activeChildStatus(thread) === null ? list.finished : list.threads).push(thread);
+    lists.set(parentKey, list);
   }
 
   const nestedByParentKey = new Map<string, NestedChildThreads<T>>();
-  for (const [parentKey, list] of nestedLists) {
-    const sorted = list.toSorted((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status]);
+  const hidden: Array<{ key: string; parent: T; sortKey: string }> = [];
+  for (const [parentKey, list] of lists) {
+    const ranked = list.threads
+      .map((thread) => ({ thread, status: activeChildStatus(thread)! }))
+      .toSorted((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status]);
     nestedByParentKey.set(parentKey, {
       parentKey,
-      placement: rowParentKeys.has(parentKey) ? "row" : "tile",
-      threads: sorted.map((entry) => entry.thread),
-      status: sorted[0]!.status,
+      placement: options.tileParentKeys.has(parentKey) && !rowKeys.has(parentKey) ? "tile" : "row",
+      threads: ranked.map((entry) => entry.thread),
+      finished: list.finished.toSorted(byNewestActivity),
+      status: ranked[0]?.status ?? null,
+    });
+    if (!list.hidden) continue;
+    const newest = Math.max(...[...list.threads, ...list.finished].map(lastActivityMs));
+    hidden.push({
+      key: parentKey,
+      parent: index.get(parentKey)!,
+      sortKey: activeThreadSortKey({ createdAt: new Date(newest).toISOString() }),
     });
   }
 
-  const isRoute = (thread: T) => routeThreadKey !== null && keyOf(thread) === routeThreadKey;
-  const makeGroup = (
-    key: string,
-    kind: SidebarBotDrawerGroup<T>["kind"],
-    parent: T | null,
-    threads: readonly T[],
-  ): SidebarBotDrawerGroup<T> => {
-    const collapsed = options.collapsedGroupKeys.has(key);
-    return {
-      key,
-      kind,
-      parent,
-      threads,
-      listed: threads.filter((thread) => (options.botExpanded && !collapsed) || isRoute(thread)),
-      collapsed,
-      runningCount: threads.filter(isThreadRunning).length,
-    };
-  };
-  const groups = [
-    ...[...groupLists].map(([key, group]) => makeGroup(key, "parent", group.parent, group.threads)),
-    ...(scheduled.length > 0 ? [makeGroup(SCHEDULED_GROUP_KEY, "scheduled", null, scheduled)] : []),
-    ...(other.length > 0 ? [makeGroup(OTHER_GROUP_KEY, "other", null, other)] : []),
-  ];
-  const drawerThreads = groups.flatMap((group) => group.threads);
-  const listed = groups.flatMap((group) => group.listed);
-  const listedKeys = new Set(listed.map(keyOf));
+  const activeKeys = activeThreads
+    .filter((thread) => !shownAboveKeys.has(keyOf(thread)))
+    .map((thread) => ({ key: keyOf(thread), sortKey: rowSortKey(thread) }));
+  const hiddenParents: HiddenParentRow<T>[] = hidden
+    .toSorted((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0))
+    .map((entry) => ({
+      key: entry.key,
+      parent: entry.parent,
+      beforeKey: activeKeys.find((row) => row.sortKey > entry.sortKey)?.key ?? null,
+    }));
 
   return {
     ...partition,
-    activeThreads: [...humanActive, ...listed],
+    activeThreads,
+    workingThreads,
     forkHierarchy: {
-      ...view,
-      drawer:
-        drawerThreads.length === 0
-          ? null
-          : {
-              threads: drawerThreads,
-              listed,
-              expanded: options.botExpanded,
-              runningCount: drawerThreads.filter(isThreadRunning).length,
-              groups,
-            },
-      botRowKeys: listedKeys,
-      // Nested children and closed groups have no list row; search still finds them.
-      hiddenThreads: bots.filter((thread) => !listedKeys.has(keyOf(thread))),
+      enabled: true,
+      hiddenThreads: nestedThreads,
       nestedByParentKey,
-      unlistedChildKeys,
+      hiddenParents,
+      unlistedChildKeys: unlistedChildKeys.size === 0 ? NO_KEYS : unlistedChildKeys,
     },
   };
 }
@@ -232,28 +214,17 @@ export function findNestedParent<T extends HybridThread>(
   childKey: string | null,
 ): NestedChildThreads<T> | null {
   if (childKey === null) return null;
+  const isChild = (thread: T) => sidebarThreadKey(thread) === childKey;
   for (const nested of view.nestedByParentKey.values()) {
-    if (nested.threads.some((thread) => sidebarThreadKey(thread) === childKey)) return nested;
+    if (nested.threads.some(isChild) || nested.finished.some(isChild)) return nested;
   }
   return null;
-}
-
-/** The drawer group holding the thread; null when it is not in the drawer. */
-export function findDrawerGroup<T extends HybridThread>(
-  view: SidebarHierarchyView<T>,
-  threadKey: string,
-): SidebarBotDrawerGroup<T> | null {
-  return (
-    view.drawer?.groups.find((group) =>
-      group.threads.some((thread) => sidebarThreadKey(thread) === threadKey),
-    ) ?? null
-  );
 }
 
 /**
  * Live tasks delegated from a thread the sidebar lists: from a linked environment's thread
  * (`delegatedFrom`), or with `delegate_task`. Upstream shows them only inside their parent; the
- * fork nests them under it while active and groups them in the drawer after.
+ * fork nests them under it in the list.
  * `delegatedUnderParent` holds upstream's `threadKey`s, not the sidebar's row keys.
  */
 export function selectUnlistedChildren<T extends EnvironmentThreadShell>(

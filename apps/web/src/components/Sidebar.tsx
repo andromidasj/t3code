@@ -210,7 +210,6 @@ import {
   orderItemsByPreferredIds,
   planSidebarThreadDrop,
   reduceSidebarProjectScopeMenuState,
-  resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
@@ -276,6 +275,7 @@ import { BotDock, useBotDock } from "~/fork/BotDock";
 import { ProjectScopeMultiSelectHint, SidebarFilterBar } from "~/fork/SidebarFilterBar";
 import { isProjectScopeMultiSelectClick } from "~/fork/sidebarHierarchy";
 import { useForkSidebarNesting } from "~/fork/useForkSidebarNesting";
+import { adjacentRowKey } from "~/fork/hybridThreads.logic";
 import {
   forkRouteRowThreadKey,
   useForkLineageScope,
@@ -3290,10 +3290,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (blockConfirmationShortcut(event)) return;
       if (traversalDirection !== null) {
         navigateToRowKey(
-          resolveAdjacentThreadId({
-            threadIds: orderedRowKeys,
-            currentThreadId: routeRowKey,
+          adjacentRowKey({
+            rowKeys: orderedRowKeys,
+            hierarchy: forkHierarchy,
+            currentKey: routeRowKey,
             direction: traversalDirection,
+            rowsAfterActive:
+              visibleWorkingThreads.length +
+              visibleSnoozedThreads.length +
+              renderedSettledThreads.length,
           }),
         );
         return;
@@ -3312,13 +3317,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   }, [
     draftIdByRowKey,
     forkGridTiles,
+    forkHierarchy,
     keybindings,
     navigateToDraft,
     navigateToThread,
     orderedRowKeys,
+    renderedSettledThreads.length,
     routeRowKey,
     routeThreadRef,
     threadByKey,
+    visibleSnoozedThreads.length,
+    visibleWorkingThreads.length,
   ]);
 
   const showJumpHints = useThreadJumpHintsVisible(keybindings, routeThreadRef);

@@ -68,3 +68,8 @@ export function useForkLauncherEdges(): LauncherEdges {
   if (!sidebarHierarchyEnabled) return NO_EDGES;
   return resolveLauncherEdges(threads, senders);
 }
+
+/** The launcher edges the session has learned so far, for code outside React. */
+export function readForkLauncherEdges(threads: readonly EnvironmentThreadShell[]): LauncherEdges {
+  return resolveLauncherEdges(threads, cache.snapshot());
+}

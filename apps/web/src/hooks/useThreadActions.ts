@@ -64,6 +64,7 @@ import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { useClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
+import { readSettleCascade } from "../fork/settleCascade";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
@@ -881,7 +882,7 @@ export function useThreadActions() {
     return result;
   };
 
-  const settleThread = async (target: ScopedThreadRef) => {
+  const settleOneThread = async (target: ScopedThreadRef) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -920,6 +921,19 @@ export function useThreadActions() {
     });
     return result;
   };
+
+  const settleThread = async (target: ScopedThreadRef) => {
+    // Fork: settling a parent settles its background lanes too, each in the same Undo notice.
+    const cascade = readSettleCascade(target);
+    const result = await settleOneThread(target);
+    if (result._tag === "Success") {
+      await Promise.all(
+        cascade.map((child) => settleOneThread(scopeThreadRef(child.environmentId, child.id))),
+      );
+    }
+    return result;
+  };
+
 
   const requestUnpinConfirmation = (message: string) => {
     const localApi = readLocalApi();

@@ -47,12 +47,14 @@ keeps your sign-in, settings and threads.
      closes it). Opening a nested lane opens its parent for it unless you closed it there.
      When the parent itself is hidden (settled, snoozed, out of the Space or project scope, or
      archived), it shows as a dimmed row in the active list, ranked by its lanes' newest
-     activity, holding them; a click opens the parent, its check settles the lanes, and the row
-     goes once none is left. A lane with no known parent is an ordinary row. Settled and snoozed
-     lanes stay on their shelves. Settling a thread settles its background lanes at any depth,
-     running ones too, from every place the app settles (the Settle button, settle-and-advance,
-     the thread menu, drag to Settled, the keyboard shortcut); one Undo restores them all. A lane
-     you pinned, wrote in or moved to the main sidebar stays put. Settling over MCP
+     activity, holding them; a click opens the parent, its check settles the lanes the same way
+     settling the parent would, and the row goes once none is left. A lane with no known parent
+     is an ordinary row. Settled and snoozed lanes stay on their shelves. Settling a thread
+     settles its background lanes at any depth, from every place the app settles (the Settle
+     button, settle-and-advance, the thread menu, drag to Settled, the keyboard shortcut); one
+     Undo restores them all. Lanes still running or waiting on you stay open (the server won't
+     settle them) and a toast says how many. A lane you pinned (including to a Space's grid),
+     wrote in or moved to the main sidebar stays put, and so do its lanes. Settling over MCP
      (`t3_thread_organize`) settles only that thread. Tasks
      delegated from a listed thread, which upstream shows only inside it, nest the same way:
      those from a linked environment's thread (`delegatedFrom`) and `delegate_task` tasks

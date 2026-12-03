@@ -52,9 +52,15 @@ keeps your sign-in, settings and threads.
      is an ordinary row. Settled and snoozed lanes stay on their shelves. Settling a thread
      settles its background lanes at any depth, from every place the app settles (the Settle
      button, settle-and-advance, the thread menu, drag to Settled, the keyboard shortcut); one
-     Undo restores them all. Lanes still running or waiting on you stay open (the server won't
-     settle them) and a toast says how many. A lane you pinned (including to a Space's grid),
-     snoozed, wrote in or moved to the main sidebar stays put, and so do its lanes. Settling over MCP
+     Undo restores them all. Settling never stops a lane: one still running keeps running,
+     nested under the parent's dimmed row, and settles once its run completes cleanly, taking
+     its own cleanly finished lanes with it; a toast says how many will. If it ends up waiting on you
+     or its run fails or is stopped, it stays open (one waiting on you shows in Action needed).
+     Writing in it, pinning, snoozing or moving it, unsettling the parent, or the settle's Undo
+     cancels that. The app does this, not the server, so it happens only while T3 Code is open
+     on this Mac: the pending settles are kept on this Mac, and lanes that finished while it was
+     closed settle when it next opens. Lanes waiting on you stay open, and a toast says how
+     many. A lane you pinned (including to a Space's grid), snoozed, wrote in or moved to the main sidebar stays put, and so do its lanes. Settling over MCP
      (`t3_thread_organize`) settles only that thread. Tasks
      delegated from a listed thread, which upstream shows only inside it, nest the same way:
      those from a linked environment's thread (`delegatedFrom`) and `delegate_task` tasks
@@ -194,6 +200,7 @@ reinstalls the current release.
 | Only fold explicitly routine bot turns & keep images  | none (fork-only)           | the folding patch is dropped           |
 | Board tab beside a thread (sidebar, ⌥⇧⌘B, + menu)     | none (fork-only)           | the Board patch is dropped             |
 | Settling a parent settles its background lanes        | none (fork-only)           | the sidebar filter patch is dropped    |
+| Running lanes settle when done (app must be open)     | none (fork-only)           | the sidebar filter patch is dropped    |
 | Action needed strip for hidden waiting bot lanes      | none (fork-only)           | the sidebar filter patch is dropped    |
 | Same-env launched lanes nest under their launcher     | none (fork-only)           | the sidebar filter patch is dropped    |
 | Board times in one column; item prev/next and keys    | none (fork-only)           | the Board patch is dropped             |

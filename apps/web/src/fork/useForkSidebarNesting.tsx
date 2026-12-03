@@ -77,7 +77,8 @@ export function useForkSidebarNesting(input: {
     position: { x: number; y: number },
     source: ContextMenuSource,
   ) => void;
-  readonly onSettleThread: (ref: ScopedThreadRef) => void;
+  /** Settles a hidden parent's background lanes, not the parent. */
+  readonly onSettleBackgroundLanes: (parent: ScopedThreadRef) => void;
 }): ForkSidebarNesting {
   const { hierarchy, routeThreadKey } = input;
   const renderedRowKeys = [
@@ -150,11 +151,6 @@ export function useForkSidebarNesting(input: {
         .flatMap((row) => {
           const entry = hierarchy.nestedByParentKey.get(row.key);
           if (entry === undefined) return [];
-          const settleChildren = () => {
-            for (const child of [...entry.threads, ...entry.finished]) {
-              input.onSettleThread(scopeThreadRef(child.environmentId, child.id));
-            }
-          };
           return [
             <HiddenParentRow
               key={`fork-hidden-parent:${row.key}`}
@@ -164,7 +160,11 @@ export function useForkSidebarNesting(input: {
               pill={pill(entry)}
               onOpen={input.onOpenThread}
               onContextMenu={input.onThreadContextMenu}
-              onSettleChildren={settleChildren}
+              onSettleChildren={() =>
+                input.onSettleBackgroundLanes(
+                  scopeThreadRef(row.parent.environmentId, row.parent.id),
+                )
+              }
             />,
             children(entry, row.parent.title, `hidden-parent:${row.key}`),
           ];

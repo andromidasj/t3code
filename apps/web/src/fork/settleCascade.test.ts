@@ -118,6 +118,22 @@ describe("backgroundDescendants", () => {
     ).toEqual([]);
   });
 
+  it("leaves a lane the user wrote in even with a saved background override, and its lanes", () => {
+    const wrote = shell("wrote", { from: "parent", latestUserAuthoredMessageAt: AT });
+    const underWrote = shell("under-wrote", { from: "wrote" });
+    expect(settle([parent, wrote, underWrote], { [key(wrote)]: "background" })).toEqual([]);
+  });
+
+  it("leaves a lane pinned to a Space grid, and its lanes", () => {
+    const gridPinned = shell("grid-pinned", { from: "parent" });
+    const underPinned = shell("under-pinned", { from: "grid-pinned" });
+    const result = backgroundDescendants(key(parent), [parent, gridPinned, underPinned, done], {
+      placementOverrides: {},
+      keptKeys: new Set([key(gridPinned)]),
+    });
+    expect(ids(result)).toEqual(["done"]);
+  });
+
   it("skips lanes already settled or archived, and other parents' lanes", () => {
     const settled = shell("settled", { from: "parent", settledOverride: "settled" });
     const archived = shell("archived", { from: "parent", archivedAt: AT });

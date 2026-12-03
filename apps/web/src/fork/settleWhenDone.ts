@@ -26,14 +26,6 @@ export type SettleWhenDoneMarks = Readonly<Record<string, SettleWhenDoneMark>>;
 
 const SETTLE_WHEN_DONE_STORAGE_KEY = "t3code:fork:settle-when-done:v1";
 
-function storage(): Pick<Storage, "getItem" | "setItem"> | null {
-  try {
-    return typeof localStorage === "undefined" ? null : localStorage;
-  } catch {
-    return null;
-  }
-}
-
 const NO_MARKS: SettleWhenDoneMarks = {};
 
 function parseMarks(raw: string | null): SettleWhenDoneMarks {
@@ -66,7 +58,7 @@ function parseMarks(raw: string | null): SettleWhenDoneMarks {
 
 function readRaw(): string | null {
   try {
-    return storage()?.getItem(SETTLE_WHEN_DONE_STORAGE_KEY) ?? null;
+    return localStorage.getItem(SETTLE_WHEN_DONE_STORAGE_KEY);
   } catch {
     return null;
   }
@@ -80,7 +72,7 @@ const listeners = new Set<() => void>();
 
 function writeMarks(next: SettleWhenDoneMarks) {
   try {
-    storage()?.setItem(SETTLE_WHEN_DONE_STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(SETTLE_WHEN_DONE_STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Blocked or full storage: the marks live only until the app closes.
   }
@@ -196,7 +188,7 @@ export function settleWhenDoneVerdict(
     return "clear";
   }
   if (thread.latestRun == null || isThreadRunning(thread)) return "wait";
-  return finishedCleanly(thread) ? "settle" : "clear";
+  return thread.latestRun.status === "completed" ? "settle" : "clear";
 }
 
 type SettleResult = { readonly _tag: string };

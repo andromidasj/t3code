@@ -16,6 +16,19 @@ const OPEN_FINISHED_KEY = "t3code:fork:sidebar-open-finished";
 const ParentKeys = Schema.Array(Schema.String);
 const NO_KEYS: readonly string[] = [];
 
+// Other Spaces' and scopes' parents are not in view, so saved keys are capped, not pruned.
+const MAX_SAVED_PARENT_KEYS = 200;
+
+/** Saves (newest last) or forgets one parent's key, keeping only the newest keys. */
+export function savedParentKeys(
+  keys: readonly string[],
+  parentKey: string,
+  saved: boolean,
+): string[] {
+  const rest = keys.filter((key) => key !== parentKey);
+  return saved ? [...rest, parentKey].slice(-MAX_SAVED_PARENT_KEYS) : rest;
+}
+
 /**
  * What follows the open thread, kept for the app session outside React so a Settings round trip
  * that remounts the sidebar keeps it.
@@ -142,34 +155,30 @@ export function useForkNestedThreads<T extends SidebarHierarchyThread>(input: {
     for (const thread of children) visibleChildKeys.add(sidebarThreadKey(thread));
   }
 
-  // Saved keys drop parents with no children left, so finished work does not pile up in storage.
-  const without = (keys: readonly string[], parentKey: string) =>
-    keys.filter((key) => key !== parentKey && nestedByParentKey.has(key));
-
   return {
     isRowExpanded: expanded,
     toggleRow: (parentKey) => {
       if (expanded(parentKey)) {
-        setCollapsed((keys) => [...without(keys, parentKey), parentKey]);
+        setCollapsed((keys) => savedParentKeys(keys, parentKey, true));
         setState({
           ...current,
           rowClosedForRoute: routeRowParent === parentKey ? routeThreadKey : null,
         });
       } else {
-        setCollapsed((keys) => without(keys, parentKey));
+        setCollapsed((keys) => savedParentKeys(keys, parentKey, false));
         setState({ ...current, rowClosedForRoute: null });
       }
     },
     isFinishedExpanded: finishedExpanded,
     toggleFinished: (parentKey) => {
       if (finishedExpanded(parentKey)) {
-        setOpenFinished((keys) => without(keys, parentKey));
+        setOpenFinished((keys) => savedParentKeys(keys, parentKey, false));
         setState({
           ...current,
           finishedClosedForRoute: routeFinishedParent === parentKey ? routeThreadKey : null,
         });
       } else {
-        setOpenFinished((keys) => [...without(keys, parentKey), parentKey]);
+        setOpenFinished((keys) => savedParentKeys(keys, parentKey, true));
         setState({ ...current, finishedClosedForRoute: null });
       }
     },
@@ -186,7 +195,7 @@ export function useForkNestedThreads<T extends SidebarHierarchyThread>(input: {
         setState({ ...current, tile: { key: parentKey, routeKey: null } });
         return;
       }
-      if (collapsed.has(parentKey)) setCollapsed((keys) => without(keys, parentKey));
+      if (collapsed.has(parentKey)) setCollapsed((keys) => savedParentKeys(keys, parentKey, false));
       if (current.rowClosedForRoute !== null) setState({ ...current, rowClosedForRoute: null });
     },
     visibleChildKeys,

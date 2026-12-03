@@ -15,12 +15,12 @@ import {
 const MENU_ID = "fork-thread-placement";
 export type ThreadPlacementMenuId = typeof MENU_ID;
 
-/** The thread menu's Move to main sidebar / Move to Bot / Background entry, handled by the fork. */
+/** The thread menu's Move to main sidebar / Nest under parent entry, handled by the fork. */
 export function isThreadPlacementMenuId(value: string): value is typeof MENU_ID {
   return value === MENU_ID;
 }
 
-/** Where the entry would send the thread: out of the drawer if it is in it, else into it. */
+/** Where the entry would send the thread: out from under its parent if nested, else under it. */
 function threadPlacementTarget(
   thread: SidebarHierarchyThread,
   overrides: ThreadPlacementOverrides,
@@ -36,7 +36,7 @@ export interface ThreadPlacementMenuInput {
 /**
  * The thread menu with the placement entry added, for an active or working thread while the
  * sidebar filter is on. A thread already pinned, settled, snoozed or in a Space's grid is not in
- * the list the drawer splits, so it gets none.
+ * the list that nesting splits, so it gets none.
  */
 export function withThreadPlacementItem<T extends string>(
   items: readonly ContextMenuItem<T>[],

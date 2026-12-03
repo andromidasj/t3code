@@ -17,22 +17,16 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   activeChildStatus,
   applyHybridThreads,
-  findDrawerGroup,
   findNestedParent,
-  OTHER_GROUP_KEY,
-  resolveBackgroundOwner,
-  SCHEDULED_GROUP_KEY,
   selectUnlistedChildren,
   type HybridThreadsOptions,
 } from "./hybridThreads.logic";
 import {
-  applySidebarHierarchy,
   sidebarThreadKey,
   type SidebarHierarchyThread,
   type SidebarPartitionLists,
 } from "./sidebarHierarchy";
 import { resolveLauncherEdges, type LauncherSenders } from "./launchedLanes";
-import { indexLineageThreads } from "./sidebarLineage";
 
 type Thread = SidebarHierarchyThread;
 type RunStatus = NonNullable<Thread["latestRun"]>["status"];
@@ -106,14 +100,8 @@ function hybrid(
   options: Partial<HybridThreadsOptions<Thread>> & { readonly all?: readonly Thread[] } = {},
 ) {
   const base = partition(lists);
-  const botExpanded = options.botExpanded ?? true;
-  const hierarchy = applySidebarHierarchy(base, {
+  return applyHybridThreads(base, {
     enabled: true,
-    botExpanded,
-    routeThreadKey: options.routeThreadKey ?? null,
-    ...(options.placementOverrides ? { placementOverrides: options.placementOverrides } : {}),
-  });
-  return applyHybridThreads(hierarchy, {
     lineageThreads: options.all ?? [
       ...base.pinnedThreads,
       ...base.activeThreads,
@@ -124,9 +112,6 @@ function hybrid(
     unlistedChildren: options.unlistedChildren ?? [],
     tileParentKeys: options.tileParentKeys ?? new Set(),
     shownAboveKeys: options.shownAboveKeys ?? new Set(),
-    botExpanded,
-    collapsedGroupKeys: options.collapsedGroupKeys ?? new Set(),
-    routeThreadKey: options.routeThreadKey ?? null,
     ...(options.placementOverrides ? { placementOverrides: options.placementOverrides } : {}),
     ...(options.launcherEdges ? { launcherEdges: options.launcherEdges } : {}),
   });
@@ -152,67 +137,6 @@ describe("activeChildStatus", () => {
   });
 });
 
-describe("resolveBackgroundOwner", () => {
-  const root = thread("root", { createdBy: "user" });
-  const lane = thread("lane", { from: "root" });
-  const grandchild = thread("grandchild", { from: "lane" });
-  const index = indexLineageThreads([root, lane, grandchild]);
-  const isBackground = (entry: Thread) => entry !== root;
-
-  it("picks the nearest ancestor the sidebar shows", () => {
-    expect(resolveBackgroundOwner(grandchild, index, (k) => k === key(root), isBackground)).toEqual(
-      { visibleKey: key(root), groupKey: key(root) },
-    );
-    expect(resolveBackgroundOwner(grandchild, index, (k) => k === key(lane), isBackground)).toEqual(
-      { visibleKey: key(lane), groupKey: key(lane) },
-    );
-  });
-
-  it("groups under the nearest ancestor that is not itself a lane when none is shown", () => {
-    expect(resolveBackgroundOwner(grandchild, index, () => false, isBackground)).toEqual({
-      visibleKey: null,
-      groupKey: key(root),
-    });
-    expect(
-      resolveBackgroundOwner(
-        grandchild,
-        index,
-        () => false,
-        () => true,
-      ),
-    ).toEqual({
-      visibleKey: null,
-      groupKey: key(lane),
-    });
-  });
-
-  it("ends safely on cycles and missing parents", () => {
-    const a = thread("a", { from: "b" });
-    const b = thread("b", { from: "a" });
-    const cycle = indexLineageThreads([a, b]);
-    expect(
-      resolveBackgroundOwner(
-        a,
-        cycle,
-        () => false,
-        () => true,
-      ),
-    ).toEqual({
-      visibleKey: null,
-      groupKey: key(b),
-    });
-    const orphan = thread("orphan", { from: "gone" });
-    expect(
-      resolveBackgroundOwner(
-        orphan,
-        indexLineageThreads([orphan]),
-        () => true,
-        () => true,
-      ),
-    ).toEqual({ visibleKey: null, groupKey: null });
-  });
-});
-
 describe("applyHybridThreads", () => {
   const parent = thread("parent", { createdBy: "user" });
   const running = thread("running", { from: "parent", run: "running" });
@@ -223,115 +147,167 @@ describe("applyHybridThreads", () => {
   const forked = thread("forked", { parent: "parent", run: "running" });
   const jobs = thread("jobs", { title: "Desk · scheduled jobs" });
   const worktree = thread("worktree", { worktreePath: "/worktrees/lane" });
+  const nestedOf = (result: ReturnType<typeof hybrid>, entry: Thread) =>
+    result.forkHierarchy.nestedByParentKey.get(key(entry))!;
 
   it("nests running, waiting and failed children under a listed parent, most urgent first", () => {
     const result = hybrid({
       activeThreads: [parent, done, failed, asks, approves],
       workingThreads: [running, forked],
     });
-    const nested = result.forkHierarchy.nestedByParentKey.get(key(parent))!;
+    const nested = nestedOf(result, parent);
     expect(nested.placement).toBe("row");
     expect(nested.status).toBe("approval");
     expect(ids(nested.threads)).toEqual(["approves", "asks", "failed", "running", "forked"]);
-    // Nested children are no list rows; the finished one is in the drawer under its parent.
-    expect(ids(result.activeThreads)).toEqual(["parent", "done"]);
-    expect(result.forkHierarchy.drawer?.groups.map((group) => group.key)).toEqual([key(parent)]);
-    expect(result.forkHierarchy.drawer?.groups[0]).toMatchObject({ kind: "parent", parent });
+    // Nested children are no list rows; search still finds them.
+    expect(ids(result.activeThreads)).toEqual(["parent"]);
+    expect(ids(result.workingThreads)).toEqual([]);
     expect(ids(result.forkHierarchy.hiddenThreads)).toEqual([
       "running",
       "forked",
+      "done",
       "failed",
       "asks",
       "approves",
     ]);
     expect(findNestedParent(result.forkHierarchy, key(asks))?.parentKey).toBe(key(parent));
-    expect(findNestedParent(result.forkHierarchy, key(done))).toBeNull();
   });
 
-  it("puts no pill on a parent whose children all finished", () => {
-    const result = hybrid({ activeThreads: [parent, done] });
-    expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
-    expect(ids(result.forkHierarchy.drawer!.listed)).toEqual(["done"]);
+  it("folds finished children behind the toggle under the active ones, newest first", () => {
+    const older = thread("older", {
+      from: "parent",
+      run: "completed",
+      createdAt: "2026-12-01T10:00:00.000Z",
+    });
+    const newer = thread("newer", {
+      from: "parent",
+      run: "completed",
+      createdAt: "2026-12-02T10:00:00.000Z",
+    });
+    const result = hybrid({ activeThreads: [parent, older, newer, asks] });
+    const nested = nestedOf(result, parent);
+    expect(ids(nested.threads)).toEqual(["asks"]);
+    expect(ids(nested.finished)).toEqual(["newer", "older"]);
+    expect(findNestedParent(result.forkHierarchy, key(older))?.parentKey).toBe(key(parent));
+    expect(ids(result.activeThreads)).toEqual(["parent"]);
+  });
+
+  it("gives a parent whose children all finished a toggle with no status", () => {
+    const nested = nestedOf(hybrid({ activeThreads: [parent, done] }), parent);
+    expect(nested.status).toBeNull();
+    expect(ids(nested.threads)).toEqual([]);
+    expect(ids(nested.finished)).toEqual(["done"]);
   });
 
   it("nests children under a pinned or working parent, and a grid tile", () => {
     const pinned = partition({ pinnedThreads: [parent], workingThreads: [running] });
-    expect(hybrid(pinned).forkHierarchy.nestedByParentKey.get(key(parent))?.placement).toBe("row");
+    expect(nestedOf(hybrid(pinned), parent).placement).toBe("row");
     const tile = hybrid(
-      { activeThreads: [parent], workingThreads: [running] },
+      { activeThreads: [parent, done], workingThreads: [running] },
       { tileParentKeys: new Set([key(parent)]), shownAboveKeys: new Set([key(parent)]) },
     );
-    expect(tile.forkHierarchy.nestedByParentKey.get(key(parent))?.placement).toBe("tile");
+    expect(nestedOf(tile, parent)).toMatchObject({ placement: "tile", status: "working" });
+    expect(ids(nestedOf(tile, parent).finished)).toEqual(["done"]);
+    expect(tile.forkHierarchy.hiddenParents).toEqual([]);
   });
 
-  it("sends active children with no shown parent to the drawer, grouped under it", () => {
-    // The parent is snoozed, so the list does not show it.
+  it.each([
+    ["settled", { settledThreads: [parent] }],
+    ["snoozed", { snoozedThreads: [parent] }],
+    ["out of scope or archived", {}],
+  ] as const)("holds children of a %s parent under a dimmed row", (_label, lists) => {
     const result = hybrid(
-      { snoozedThreads: [parent], workingThreads: [running], activeThreads: [asks] },
-      { botExpanded: true },
+      { ...lists, workingThreads: [running], activeThreads: [asks, done] },
+      { all: [parent, running, asks, done] },
     );
-    expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
-    const group = findDrawerGroup(result.forkHierarchy, key(asks))!;
-    expect(group.key).toBe(key(parent));
-    expect(ids(group.threads)).toEqual(["running", "asks"]);
-    expect(group.runningCount).toBe(1);
-  });
-
-  it("puts parentless scheduled jobs and other lanes in their own groups, last", () => {
-    const result = hybrid({ activeThreads: [parent, worktree, jobs, done] });
-    expect(result.forkHierarchy.drawer?.groups.map((group) => [group.key, group.kind])).toEqual([
-      [key(parent), "parent"],
-      [SCHEDULED_GROUP_KEY, "scheduled"],
-      [OTHER_GROUP_KEY, "other"],
+    expect(result.forkHierarchy.hiddenParents).toEqual([
+      { key: key(parent), parent, beforeKey: null },
     ]);
-    // Rows follow the groups' order.
-    expect(ids(result.forkHierarchy.drawer!.listed)).toEqual(["done", "jobs", "worktree"]);
-    expect(ids(result.activeThreads)).toEqual(["parent", "done", "jobs", "worktree"]);
+    const nested = nestedOf(result, parent);
+    expect(nested.placement).toBe("row");
+    expect(ids(nested.threads)).toEqual(["asks", "running"]);
+    expect(ids(nested.finished)).toEqual(["done"]);
+    expect(ids(result.activeThreads)).toEqual([]);
   });
 
-  it("hides a collapsed group's rows but keeps the open thread", () => {
-    const other = thread("other-done", { from: "parent", run: "completed" });
-    const result = hybrid(
-      { activeThreads: [parent, done, other] },
-      { collapsedGroupKeys: new Set([key(parent)]), routeThreadKey: key(other) },
+  it("drops the dimmed row once its children are settled or snoozed", () => {
+    const result = hybrid({ settledThreads: [parent, done], snoozedThreads: [asks] });
+    expect(result.forkHierarchy.hiddenParents).toEqual([]);
+    expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
+  });
+
+  it("ranks a dimmed row among the active rows by its children's newest activity", () => {
+    const at = (day: number) => `2026-12-0${day}T10:00:00.000Z`;
+    const newest = thread("newest", { createdBy: "user", createdAt: at(4) });
+    const oldest = thread("oldest", { createdBy: "user", createdAt: at(1) });
+    const child = thread("child", { from: "parent", createdAt: at(1) });
+    const ranThen = (day: number) => ({
+      ...child,
+      latestRun: {
+        runId: RunId.make("child-run"),
+        status: "completed" as const,
+        requestedAt: null,
+        startedAt: at(day),
+        completedAt: at(day),
+        assistantMessageId: null,
+      },
+    });
+    const between = hybrid(
+      { settledThreads: [parent], activeThreads: [newest, ranThen(3), oldest] },
+      { all: [parent, newest, oldest, child] },
     );
-    const group = result.forkHierarchy.drawer!.groups[0]!;
-    expect(group.collapsed).toBe(true);
-    expect(ids(group.listed)).toEqual(["other-done"]);
-    expect([...result.forkHierarchy.botRowKeys]).toEqual([key(other)]);
-  });
-
-  it("lists only the open thread while the drawer is closed", () => {
-    const result = hybrid(
-      { activeThreads: [parent, done, worktree] },
-      { botExpanded: false, routeThreadKey: key(worktree) },
+    expect(between.forkHierarchy.hiddenParents[0]?.beforeKey).toBe(key(oldest));
+    const top = hybrid(
+      { settledThreads: [parent], activeThreads: [newest, ranThen(5), oldest] },
+      { all: [parent, newest, oldest, child] },
     );
-    expect(ids(result.forkHierarchy.drawer!.listed)).toEqual(["worktree"]);
-    expect(ids(result.forkHierarchy.drawer!.threads)).toEqual(["done", "worktree"]);
+    expect(top.forkHierarchy.hiddenParents[0]?.beforeKey).toBe(key(newest));
   });
 
-  it("nests and groups delegated tasks upstream lists nowhere", () => {
+  it("keeps parentless scheduled jobs and other lanes as ordinary rows", () => {
+    const result = hybrid({
+      activeThreads: [parent, worktree, jobs, done],
+      workingThreads: [thread("lone", { worktreePath: "/w", run: "running" })],
+    });
+    expect(ids(result.activeThreads)).toEqual(["parent", "worktree", "jobs"]);
+    expect(ids(result.workingThreads)).toEqual(["lone"]);
+    expect([...result.forkHierarchy.nestedByParentKey.keys()]).toEqual([key(parent)]);
+  });
+
+  it("nests delegated tasks upstream lists nowhere, finished ones in the toggle", () => {
     const task = thread("task", { environmentId: remote, from: "parent", run: "running" });
     const finished = thread("finished-task", { environmentId: remote, from: "parent" });
     const result = hybrid(
       { activeThreads: [parent] },
       { unlistedChildren: [task, finished], all: [parent, task, finished] },
     );
-    expect(ids(result.forkHierarchy.nestedByParentKey.get(key(parent))!.threads)).toEqual(["task"]);
-    expect(ids(result.forkHierarchy.drawer!.threads)).toEqual(["finished-task"]);
+    expect(ids(nestedOf(result, parent).threads)).toEqual(["task"]);
+    expect(ids(nestedOf(result, parent).finished)).toEqual(["finished-task"]);
+    expect(ids(result.activeThreads)).toEqual(["parent"]);
     expect([...result.forkHierarchy.unlistedChildKeys]).toEqual([key(task), key(finished)]);
   });
 
-  it("walks through a lane the list does not show to reach the parent", () => {
+  it("walks through a nested lane to reach the shown parent, flattening the chain", () => {
     const middle = thread("middle", { from: "parent", run: "completed" });
     const deep = thread("deep", { from: "middle", run: "running" });
     const result = hybrid(
-      { activeThreads: [parent], workingThreads: [deep] },
-      {
-        all: [parent, middle, deep],
-      },
+      { activeThreads: [parent, middle], workingThreads: [deep] },
+      { all: [parent, middle, deep] },
     );
-    expect(ids(result.forkHierarchy.nestedByParentKey.get(key(parent))!.threads)).toEqual(["deep"]);
+    expect(ids(nestedOf(result, parent).threads)).toEqual(["deep"]);
+    expect(ids(nestedOf(result, parent).finished)).toEqual(["middle"]);
+  });
+
+  it("holds a chain whose root is hidden under one dimmed row for the root", () => {
+    const middle = thread("middle", { from: "parent", run: "completed" });
+    const deep = thread("deep", { from: "middle", run: "running" });
+    const result = hybrid(
+      { settledThreads: [parent], activeThreads: [middle], workingThreads: [deep] },
+      { all: [parent, middle, deep] },
+    );
+    expect(result.forkHierarchy.hiddenParents.map((row) => row.key)).toEqual([key(parent)]);
+    expect(ids(nestedOf(result, parent).threads)).toEqual(["deep"]);
+    expect(ids(nestedOf(result, parent).finished)).toEqual(["middle"]);
   });
 
   it("keeps a lane moved to the main sidebar out of the nesting", () => {
@@ -343,32 +319,34 @@ describe("applyHybridThreads", () => {
     expect(ids(result.activeThreads)).toEqual(["parent", "asks"]);
   });
 
-  it("leaves threads shown above the list out of the drawer and the nesting", () => {
+  it("leaves threads shown above the list out of the nesting", () => {
     const result = hybrid(
       { activeThreads: [parent, done], workingThreads: [running] },
       { shownAboveKeys: new Set([key(done), key(running)]) },
     );
-    expect(result.forkHierarchy.drawer).toBeNull();
     expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
   });
 
-  it("is a no-op with the hierarchy off", () => {
+  it("leaves the partition alone with the hierarchy off", () => {
     const base = partition({ activeThreads: [parent, running] });
-    const off = applySidebarHierarchy(base, {
+    const result = applyHybridThreads(base, {
       enabled: false,
-      botExpanded: true,
-      routeThreadKey: null,
-    });
-    const result = applyHybridThreads(off, {
       lineageThreads: [parent, running],
       unlistedChildren: [],
       tileParentKeys: new Set(),
       shownAboveKeys: new Set(),
-      botExpanded: true,
-      collapsedGroupKeys: new Set(),
-      routeThreadKey: null,
     });
-    expect(result).toBe(off);
+    expect(result.activeThreads).toBe(base.activeThreads);
+    expect(result.forkHierarchy.enabled).toBe(false);
+  });
+
+  it("ends safely on cycles and missing parents, as ordinary rows", () => {
+    const a = thread("a", { from: "b" });
+    const b = thread("b", { from: "a" });
+    const orphan = thread("orphan", { from: "gone" });
+    const cycle = hybrid({ activeThreads: [a, b, orphan] });
+    expect(ids(cycle.activeThreads)).toEqual(["orphan"]);
+    expect(cycle.forkHierarchy.hiddenParents.map((row) => row.key)).toEqual([key(b), key(a)]);
   });
 });
 
@@ -549,7 +527,7 @@ describe("real lane shapes", () => {
     expect(nested.placement).toBe("tile");
     expect(nested.status).toBe("working");
     expect(ids(nested.threads)).toEqual(["mcp:launched-lane", "thread:delegated-task:cmd-1"]);
-    expect(result.forkHierarchy.drawer).toBeNull();
+    expect(result.forkHierarchy.hiddenParents).toEqual([]);
   });
 
   it("puts the same lanes behind the pinned row's pill when the parent is a list row", () => {
@@ -560,7 +538,7 @@ describe("real lane shapes", () => {
     expect(nested.threads).toHaveLength(2);
   });
 
-  it("groups a finished delegate_task lane in the drawer under its parent", () => {
+  it("folds a finished delegate_task lane under its parent", () => {
     const finished = { ...delegated, pendingBackgroundTasks: [] };
     const result = hybrid(
       { pinnedThreads: [tile] },
@@ -569,8 +547,9 @@ describe("real lane shapes", () => {
         unlistedChildren: selectUnlistedChildren([finished], new Set(), NOW),
       },
     );
-    expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
-    expect(findDrawerGroup(result.forkHierarchy, key(finished))?.key).toBe(key(tile));
+    expect(ids(result.forkHierarchy.nestedByParentKey.get(key(tile))!.finished)).toEqual([
+      finished.id,
+    ]);
   });
 
   it("nests a lane on another environment under the parent that delegated it", () => {
@@ -601,13 +580,13 @@ describe("real lane shapes", () => {
     ]);
   });
 
-  it("keeps a provider-native subagent out of the nesting and the drawer", () => {
+  it("keeps a provider-native subagent out of the nesting", () => {
     const result = hybrid(
       { pinnedThreads: [tile] },
       { all, unlistedChildren: selectUnlistedChildren([native], new Set(), NOW) },
     );
     expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
-    expect(result.forkHierarchy.drawer).toBeNull();
+    expect(result.forkHierarchy.hiddenParents).toEqual([]);
   });
 });
 
@@ -642,12 +621,12 @@ describe("same-environment launched lanes", () => {
   const edgesFor = (all: readonly EnvironmentThreadShell[], answers: LauncherSenders) =>
     resolveLauncherEdges(all, answers);
 
-  it("starts in Other background with nothing naming a parent", () => {
+  it("stays an ordinary row with nothing naming a parent", () => {
     expect(laneA.lineage.parentThreadId).toBeNull();
     expect(laneA.delegatedFrom ?? null).toBeNull();
     const result = hybrid({ pinnedThreads: [bot], workingThreads: [laneA, laneB] });
     expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
-    expect(findDrawerGroup(result.forkHierarchy, key(laneA))?.key).toBe(OTHER_GROUP_KEY);
+    expect(ids(result.workingThreads)).toEqual([laneA.id, laneB.id]);
   });
 
   it("(a) nests under the launcher's row, and the pill counts it", () => {
@@ -669,7 +648,7 @@ describe("same-environment launched lanes", () => {
     expect(nested.placement).toBe("row");
     expect(nested.status).toBe("working");
     expect(ids(nested.threads).toSorted()).toEqual([laneA.id, laneB.id].toSorted());
-    expect(result.forkHierarchy.drawer).toBeNull();
+    expect(ids(result.workingThreads)).toEqual([]);
   });
 
   it("(b) nests under a launcher shown as a pinned grid tile, and the badge counts it", () => {
@@ -692,10 +671,9 @@ describe("same-environment launched lanes", () => {
     const nested = result.forkHierarchy.nestedByParentKey.get(key(bot))!;
     expect(nested.placement).toBe("tile");
     expect(nested.threads).toHaveLength(2);
-    expect(result.forkHierarchy.drawer).toBeNull();
   });
 
-  it("groups a finished launched lane under its launcher in the drawer", () => {
+  it("folds a finished launched lane under its launcher", () => {
     const done = lane("mcp:launch:done", {
       status: "completed",
       activityRunStatus: null,
@@ -706,10 +684,10 @@ describe("same-environment launched lanes", () => {
       { pinnedThreads: [bot], activeThreads: [done] },
       { all, launcherEdges: edgesFor(all, senders([[done, bot]])) },
     );
-    expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
-    const group = findDrawerGroup(result.forkHierarchy, key(done))!;
-    expect(group.key).toBe(key(bot));
-    expect(group.parent?.id).toBe(bot.id);
+    const nested = result.forkHierarchy.nestedByParentKey.get(key(bot))!;
+    expect(nested.status).toBeNull();
+    expect(ids(nested.finished)).toEqual([done.id]);
+    expect(ids(result.activeThreads)).toEqual([]);
   });
 
   describe("(c) a two-hop chain", () => {
@@ -750,7 +728,7 @@ describe("same-environment launched lanes", () => {
         { all, launcherEdges: edgesFor(all, answers) },
       );
       expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
-      expect(findDrawerGroup(result.forkHierarchy, key(laneA))?.key).toBe(OTHER_GROUP_KEY);
+      expect(ids(result.workingThreads)).toEqual([laneA.id]);
     }
   });
 
@@ -773,27 +751,20 @@ describe("same-environment launched lanes", () => {
       },
     );
     expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
-    for (const thread of [laneA, loopA, loopB]) {
-      expect(findDrawerGroup(result.forkHierarchy, key(thread))?.key).toBe(OTHER_GROUP_KEY);
-    }
+    expect(ids(result.workingThreads)).toEqual([laneA.id, loopA.id, loopB.id]);
     // A raw loop edge still ends the walk instead of spinning.
-    const index = indexLineageThreads(all);
     const raw = new Map([
       [key(loopA), key(loopB)],
       [key(loopB), key(loopA)],
     ]);
-    expect(
-      resolveBackgroundOwner(
-        loopA,
-        index,
-        () => false,
-        () => true,
-        raw,
-      ),
-    ).toEqual({
-      visibleKey: null,
-      groupKey: key(loopB),
-    });
+    const looped = hybrid(
+      { pinnedThreads: [bot], workingThreads: [loopA, loopB] },
+      { all, launcherEdges: raw },
+    );
+    expect(looped.forkHierarchy.hiddenParents.map((row) => row.key)).toEqual([
+      key(loopB),
+      key(loopA),
+    ]);
   });
 
   it("(f) leaves a launched thread the user pinned or wrote in alone", () => {
@@ -810,7 +781,6 @@ describe("same-environment launched lanes", () => {
       { all, launcherEdges: edgesFor(all, answers) },
     );
     expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
-    expect(result.forkHierarchy.drawer).toBeNull();
     expect(ids(result.activeThreads)).toEqual([touched.id]);
     expect(ids(result.pinnedThreads)).toEqual([bot.id, pinned.id]);
   });
@@ -868,7 +838,6 @@ describe("same-environment launched lanes", () => {
         fromRemote.id,
       ]);
       expect(withAnswers.forkHierarchy.nestedByParentKey.has(key(bot))).toBe(false);
-      expect(withAnswers.forkHierarchy.drawer).toBeNull();
     });
   });
 });

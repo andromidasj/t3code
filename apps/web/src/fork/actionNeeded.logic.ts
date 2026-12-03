@@ -2,9 +2,13 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 
 import { isLiveThread } from "./botDock.logic";
 import type { ThreadPlacementOverrides } from "./forkSettings";
-import { resolveBackgroundOwner } from "./hybridThreads.logic";
 import { isBackgroundBotThread, isWaitingOnUser, sidebarThreadKey } from "./sidebarHierarchy";
-import { indexLineageThreads, type LauncherEdges, type LineageIndex } from "./sidebarLineage";
+import {
+  indexLineageThreads,
+  lineageAncestorKeys,
+  type LauncherEdges,
+  type LineageIndex,
+} from "./sidebarLineage";
 
 export type ActionNeededThread = EnvironmentThreadShell;
 export type ActionNeededKind = "approval" | "input";
@@ -34,7 +38,7 @@ function updatedMs(thread: ActionNeededThread): number {
 
 /**
  * Background and delegated threads waiting on the user that the sidebar does not show right
- * now: under a closed parent, in the drawer, a closed tile drawer or another Space. Approvals
+ * now: under a collapsed parent, a closed tile drawer or another Space. Approvals
  * first, then questions and plans, newest first in each. The open thread is never listed.
  */
 export function buildActionNeeded<T extends ActionNeededThread>(input: {
@@ -71,21 +75,17 @@ export function buildActionNeeded<T extends ActionNeededThread>(input: {
     ) {
       continue;
     }
-    index ??= indexLineageThreads(input.threads);
-    const owner = resolveBackgroundOwner(
-      thread,
-      index,
-      () => false,
-      isBackground,
-      input.launcherEdges,
-    );
-    const parent = owner.groupKey === null ? null : (index.get(owner.groupKey) ?? null);
+    const lineage = (index ??= indexLineageThreads(input.threads));
+    const ancestors = lineageAncestorKeys(thread, lineage, input.launcherEdges);
+    const parentKey =
+      ancestors.find((ancestor) => !isBackground(lineage.get(ancestor)!)) ?? ancestors[0] ?? null;
+    const parent = parentKey === null ? null : (lineage.get(parentKey) ?? null);
     rows.push({
       key,
       thread,
       kind,
       parent,
-      spaceId: input.spaces === null ? null : otherSpaceId(key, owner.groupKey, input.spaces),
+      spaceId: input.spaces === null ? null : otherSpaceId(key, parentKey, input.spaces),
     });
   }
   return rows.toSorted(

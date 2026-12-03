@@ -285,7 +285,7 @@ describe("bot dock clicks", () => {
 });
 
 describe("threads shown above the list", () => {
-  it("leaves them out of every section and the drawer, and keeps them searchable", () => {
+  it("leaves them out of every section, and keeps them searchable", () => {
     const main = thread("main", "penny", { pinOrder: "a" });
     const second = thread("second", "penny", { pinOrder: "b" });
     const active = thread("active", "chief");
@@ -300,16 +300,9 @@ describe("threads shown above the list", () => {
       settledThreads: [settled],
       forkHierarchy: {
         enabled: true,
-        drawer: {
-          threads: [lane, otherBot],
-          listed: [lane],
-          expanded: true,
-          runningCount: 1,
-          groups: [],
-        },
-        botRowKeys: new Set([sidebarThreadKey(lane)]),
         hiddenThreads: [otherBot] as Thread[],
         nestedByParentKey: new Map(),
+        hiddenParents: [],
         unlistedChildKeys: new Set<string>(),
       },
     };
@@ -318,10 +311,6 @@ describe("threads shown above the list", () => {
     expect(result.pinnedThreads.map((entry) => entry.id)).toEqual(["second"]);
     expect(result.activeThreads.map((entry) => entry.id)).toEqual(["active"]);
     expect(result.settledThreads).toEqual([]);
-    expect(result.forkHierarchy.drawer?.threads.map((entry) => entry.id)).toEqual(["other bot"]);
-    expect(result.forkHierarchy.drawer?.listed).toEqual([]);
-    expect(result.forkHierarchy.drawer?.runningCount).toBe(0);
-    expect(result.forkHierarchy.botRowKeys.size).toBe(0);
     expect(result.forkHierarchy.hiddenThreads.map((entry) => entry.id)).toEqual([
       "other bot",
       "main",
@@ -329,26 +318,5 @@ describe("threads shown above the list", () => {
       "settled",
     ]);
     expect(withoutThreadsShownAbove(partition, new Set())).toBe(partition);
-  });
-
-  it("drops the drawer when the grid holds all its threads", () => {
-    const lane = thread("lane", "chief", { bot: true });
-    const partition = {
-      pinnedThreads: [],
-      activeThreads: [],
-      workingThreads: [],
-      snoozedThreads: [],
-      settledThreads: [],
-      forkHierarchy: {
-        enabled: true,
-        drawer: { threads: [lane], listed: [], expanded: false, runningCount: 0, groups: [] },
-        botRowKeys: new Set<string>(),
-        hiddenThreads: [lane] as Thread[],
-        nestedByParentKey: new Map(),
-        unlistedChildKeys: new Set<string>(),
-      },
-    };
-    const result = withoutThreadsShownAbove(partition, new Set([sidebarThreadKey(lane)]));
-    expect(result.forkHierarchy.drawer).toBeNull();
   });
 });

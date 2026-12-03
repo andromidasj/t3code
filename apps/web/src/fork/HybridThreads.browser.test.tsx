@@ -112,6 +112,10 @@ function shell(
 }
 
 const key = (entry: { readonly id: ThreadId }) => `${env}:${entry.id}`;
+const COLLAPSED_PARENTS_KEY = "t3code:fork:sidebar-collapsed-parents";
+/** Parents the user collapsed in an earlier session. */
+const collapseParents = (...parents: Array<{ readonly id: ThreadId }>) =>
+  localStorage.setItem(COLLAPSED_PARENTS_KEY, JSON.stringify(parents.map(key)));
 
 /** Threads and the open route the mocked hooks read, which a test can change while rendered. */
 function createWorld(initial: readonly EnvironmentThreadShell[]) {
@@ -161,8 +165,8 @@ function setup(
   resetNestedThreadsState();
   stack.defer(resetNestedThreadsState);
   for (const storageKey of [
-    "t3code:fork:sidebar-bot-expanded",
-    "t3code:fork:sidebar-bot-collapsed-groups",
+    COLLAPSED_PARENTS_KEY,
+    "t3code:fork:sidebar-open-finished",
     "t3code:fork:space-last-threads",
   ]) {
     localStorage.removeItem(storageKey);
@@ -206,6 +210,8 @@ const row = (entry: { readonly id: ThreadId }) =>
   document.querySelector<HTMLElement>(`[data-sidebar-row="${key(entry)}"]`);
 const pillOf = (entry: { readonly id: ThreadId }) =>
   row(entry)?.querySelector<HTMLElement>('[data-testid="fork-nested-pill"]') ?? null;
+const finishedToggle = () =>
+  document.querySelector<HTMLElement>('[data-testid="fork-nested-finished-toggle"]');
 const nestedTitles = () =>
   [...document.querySelectorAll<HTMLElement>('[data-testid="fork-nested-child"]')].map(
     (element) => element.dataset.threadKey,
@@ -221,7 +227,7 @@ const navigatedTo = (navigate: ReturnType<typeof vi.fn>) =>
   );
 
 describe("Hybrid nested threads", () => {
-  it("nests a parent's active lanes under its row and rolls finished ones into its drawer group", async () => {
+  it("shows a parent's lanes under its row, and folds finished ones behind a toggle", async () => {
     using stack = new DisposableStack();
     const parent = shell("Parent thread");
     const idle = shell("Idle thread");
@@ -232,27 +238,18 @@ describe("Hybrid nested threads", () => {
     const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
     await vi.waitFor(() => expect(row(parent)).not.toBeNull());
 
-    // One pill on the parent: the approval leads, two active, closed.
+    // One toggle on the parent: the approval leads, two active, open by default.
     await vi.waitFor(() => expect(pillOf(parent)).not.toBeNull());
     const pill = pillOf(parent)!;
     expect(pill.dataset.status).toBe("approval");
     expect(pill.textContent).toBe("2");
-    expect(pill.getAttribute("aria-expanded")).toBe("false");
+    expect(pill.getAttribute("aria-expanded")).toBe("true");
     expect(pillOf(idle)).toBeNull();
-    expect(nestedTitles()).toEqual([]);
-    // Nothing of the lanes in the list or the drawer.
+    await vi.waitFor(() => expect(nestedTitles()).toEqual([key(asks), key(running)]));
+    // No drawer and no list rows for the lanes; the approval shows, so the strip takes no room.
     expect(row(running)).toBeNull();
     expect(document.querySelector('[data-testid="sidebar-bot-header"]')).toBeNull();
-    // The closed parent hides the approval, so Action needed shows it.
-    await vi.waitFor(() => expect(stripRows()).toEqual([["approval", key(asks)]]));
-
-    // The pill opens the children without opening the parent.
-    await userEvent.click(pill);
-    await vi.waitFor(() => expect(nestedTitles()).toEqual([key(asks), key(running)]));
-    expect(navigate).not.toHaveBeenCalled();
-    expect(pillOf(parent)!.getAttribute("aria-expanded")).toBe("true");
-    // The approval shows under its parent now: the strip takes no room.
-    await vi.waitFor(() => expect(strip()).toBeNull());
+    expect(strip()).toBeNull();
     // The children sit right below the parent row, on the connector.
     const parentItem = row(parent)!.closest("li")!;
     expect(
@@ -267,32 +264,93 @@ describe("Hybrid nested threads", () => {
     const childRect = lastChild.getBoundingClientRect();
     expect(Math.abs(elbowBottom - (childRect.top + childRect.height / 2))).toBeLessThanOrEqual(1);
 
+    // The toggle sits on the meta line, below the status slot that hover widens.
+    const slot = row(parent)!.querySelector<HTMLElement>('[class*="group/sidebar-status-slot"]')!;
+    expect(pill.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      slot.getBoundingClientRect().bottom,
+    );
+
+    // The toggle collapses the children without opening the parent, and the strip offers the
+    // approval it hides; the choice survives a reload.
+    await userEvent.click(pill);
+    await vi.waitFor(() => expect(nestedTitles()).toEqual([]));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem(COLLAPSED_PARENTS_KEY)!)).toEqual([key(parent)]);
+    await vi.waitFor(() => expect(stripRows()).toEqual([["approval", key(asks)]]));
+    await userEvent.click(pillOf(parent)!);
+    await vi.waitFor(() => expect(nestedTitles()).toEqual([key(asks), key(running)]));
+    expect(JSON.parse(localStorage.getItem(COLLAPSED_PARENTS_KEY)!)).toEqual([]);
+
     await userEvent.click(page.getByRole("button", { name: /^Lane running/ }));
     expect(navigatedTo(navigate)).toEqual(["Lane running"]);
 
-    // Both lanes finish: the pill and nested rows go, and the lanes fold into the drawer.
+    // Both lanes finish: they fold behind "2 finished", and the toggle shows a quiet count.
     world.setThreads([
       parent,
       idle,
       shell("Lane running", { from: "Parent thread", bot: true, status: "completed" }),
       shell("Lane asks", { from: "Parent thread", bot: true, status: "completed" }),
     ]);
-    await vi.waitFor(() => expect(pillOf(parent)).toBeNull());
-    expect(nestedTitles()).toEqual([]);
-    const toggle = page.getByTestId("sidebar-bot-shelf-toggle");
-    await vi.waitFor(() =>
-      expect(toggle.element().textContent?.replace(/\s+/g, " ")).toMatch(/^Bot \/ Background ?2$/),
-    );
-    await userEvent.click(toggle);
-    const group = page.getByTestId(`sidebar-bot-group-${key(parent)}`);
-    await expect.element(group).toBeInTheDocument();
-    expect(group.element().textContent).toContain("Parent thread");
-    expect(group.element().textContent).toContain("2");
-    await expect.element(page.getByText("Lane asks")).toBeInTheDocument();
-    // A group folds on its own.
-    await userEvent.click(group.getByRole("button"));
-    await vi.waitFor(() => expect(row(asks)).toBeNull());
+    await vi.waitFor(() => expect(nestedTitles()).toEqual([]));
+    expect(pillOf(parent)!.dataset.status).toBe("finished");
+    expect(pillOf(parent)!.textContent).toBe("2");
+    expect(finishedToggle()!.textContent).toBe("2 finished");
+    expect(finishedToggle()!.getAttribute("aria-expanded")).toBe("false");
+    await userEvent.click(finishedToggle()!);
+    await vi.waitFor(() => expect(nestedTitles()).toHaveLength(2));
+    expect(JSON.parse(localStorage.getItem("t3code:fork:sidebar-open-finished")!)).toEqual([
+      key(parent),
+    ]);
+    await userEvent.click(finishedToggle()!);
+    await vi.waitFor(() => expect(nestedTitles()).toEqual([]));
     expect(row(parent)).not.toBeNull();
+  });
+
+  it("holds a hidden parent's live lanes under a dimmed row that opens it", async () => {
+    using stack = new DisposableStack();
+    // The Desk Space lists Desk only; Lab falls to Home, so the parent is out of scope while its
+    // lanes are not.
+    const parent = shell("Lab parent", { project: lab });
+    const idle = shell("Idle thread");
+    const running = shell("Lane running", { from: "Lab parent", bot: true, status: "running" });
+    const done = shell("Lane done", { from: "Lab parent", bot: true, status: "completed" });
+    const deskSpace = {
+      id: "desk",
+      name: "Desk",
+      icon: "home" as const,
+      tint: "indigo" as const,
+      projectKeys: [projectKey(desk)],
+      gridThreadKeys: [],
+      gridLabels: {},
+    } satisfies SidebarSpace;
+    const homeSpace = { ...deskSpace, id: "home", name: "Home", projectKeys: [] };
+    const world = setup(stack, [parent, idle, running, done], {
+      spacesEnabled: true,
+      spaces: [homeSpace, deskSpace],
+      defaultSpaceId: "home",
+      activeSpaceId: "desk",
+    });
+    await using screen = await renderSidebar();
+    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+
+    const dimmed = page.getByTestId(`fork-hidden-parent-${key(parent)}`);
+    await expect.element(dimmed).toBeInTheDocument();
+    expect(row(parent)).toBeNull();
+    await vi.waitFor(() => expect(nestedTitles()).toEqual([key(running)]));
+    expect(finishedToggle()!.textContent).toBe("1 finished");
+    expect(dimmed.element().querySelector('[data-testid="fork-nested-pill"]')?.textContent).toBe(
+      "1",
+    );
+    await userEvent.click(dimmed.getByText("Lab parent"));
+    expect(navigatedTo(navigate)).toEqual(["Lab parent"]);
+
+    // Once its lanes leave the list, the dimmed row goes. (Settled ones leave it only with a
+    // server config loaded; the unit tests cover that.)
+    world.setThreads([parent, idle]);
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid^="fork-hidden-parent-"]')).toBeNull(),
+    );
+    expect(nestedTitles()).toEqual([]);
   });
 
   it("opens the parent of an active lane that is open, unless the user closed it", async () => {
@@ -300,6 +358,7 @@ describe("Hybrid nested threads", () => {
     const parent = shell("Parent thread");
     const running = shell("Lane running", { from: "Parent thread", bot: true, status: "running" });
     const world = setup(stack, [parent, running]);
+    collapseParents(parent);
     world.open(running.id);
     await using _screen = await renderSidebar();
     await vi.waitFor(() => expect(nestedTitles()).toEqual([key(running)]));
@@ -360,7 +419,7 @@ describe("Hybrid nested threads", () => {
       expect(document.querySelector('[data-testid="space-grid-children-drawer"]')).toBeNull(),
     );
 
-    // Open, then the lane finishes: badge and drawer go.
+    // Open, then the lane finishes: the badge turns quiet and the drawer folds it away.
     await userEvent.click(badge);
     await expect.element(page.getByTestId("space-grid-children-drawer")).toBeInTheDocument();
     world.setThreads([
@@ -368,10 +427,12 @@ describe("Hybrid nested threads", () => {
       shell("Tile lane", { from: "Pinned parent", bot: true, status: "completed" }),
       other,
     ]);
-    await vi.waitFor(() =>
-      expect(document.querySelector('[data-testid="space-grid-children-drawer"]')).toBeNull(),
+    await vi.waitFor(() => expect(badge.element().getAttribute("data-status")).toBe("finished"));
+    await vi.waitFor(() => expect(nestedTitles()).toEqual([]));
+    expect(finishedToggle()!.textContent).toBe("1 finished");
+    expect(page.getByTestId("space-grid-children-drawer").element().textContent).not.toContain(
+      "active",
     );
-    expect(document.querySelector('[data-testid^="space-grid-child-badge-"]')).toBeNull();
   });
 });
 
@@ -496,9 +557,8 @@ describe("Real bot lanes", () => {
     await expect.element(drawer).toBeInTheDocument();
     expect(drawer.element().textContent).toContain("2 active");
     expect(nestedTitles().toSorted()).toEqual([key(threads[1]!), key(threads[2]!)].toSorted());
-    // The provider's own subagent stays inside its parent, out of the list and the drawer.
+    // The provider's own subagent stays inside its parent, out of the list.
     expect(document.body.textContent).not.toContain("Explore agent");
-    expect(document.querySelector('[data-testid="sidebar-bot-header"]')).toBeNull();
   });
 
   it("puts the same lanes behind a pill on the pinned row", async () => {
@@ -514,7 +574,6 @@ describe("Real bot lanes", () => {
     const pill = pillOf(parent)!;
     expect(pill.textContent).toBe("2");
     expect(pill.dataset.status).toBe("working");
-    await userEvent.click(pill);
     await vi.waitFor(() =>
       expect(nestedTitles().toSorted()).toEqual([key(threads[1]!), key(threads[2]!)].toSorted()),
     );
@@ -621,8 +680,6 @@ describe("Real bot lanes", () => {
       await expect.element(drawer).toBeInTheDocument();
       expect(drawer.element().textContent).toContain("2 active");
       expect(nestedTitles().toSorted()).toEqual(lanes.map(key).toSorted());
-      // Out of Other background.
-      expect(document.querySelector('[data-testid="sidebar-bot-header"]')).toBeNull();
     });
 
     it("puts a launched lane behind a pill on its launcher's row", async () => {
@@ -637,7 +694,6 @@ describe("Real bot lanes", () => {
       const pill = pillOf(parent)!;
       expect(pill.textContent).toBe("1");
       expect(pill.dataset.status).toBe("working");
-      await userEvent.click(pill);
       await vi.waitFor(() => expect(nestedTitles()).toEqual([key(lane)]));
       expect(vi.mocked(readFirstTurnItem)).toHaveBeenCalledTimes(1);
     });
@@ -698,6 +754,7 @@ describe("Action needed strip", () => {
     });
     // Lab's last thread must not win over the thread picked in the strip.
     localStorage.setItem("t3code:fork:space-last-threads", JSON.stringify({ lab: key(labOld) }));
+    collapseParents(brief, labMain);
     await using screen = await renderSidebar();
     const navigate = vi.spyOn(screen.router!, "navigate").mockImplementation(async (options) => {
       const threadId = (options as { params?: { threadId?: string } }).params?.threadId;
@@ -784,22 +841,14 @@ describe("Action needed strip", () => {
     expect(navigatedTo(navigate)).toEqual(["Lab main"]);
   });
 
-  it("offers a waiting lane in the closed drawer, and opens the drawer for it", async () => {
+  it("lists a waiting lane with no known parent as an ordinary row, out of the strip", async () => {
     using stack = new DisposableStack();
     const mine = shell("My thread");
     const orphan = shell("Orphan lane asks", { from: "Gone parent", bot: true, status: "input" });
     setup(stack, [mine, orphan]);
-    await using screen = await renderSidebar();
-    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
-    await vi.waitFor(() => expect(stripRows()).toEqual([["input", key(orphan)]]));
-    // A waiting lane no longer lands loose in the list.
-    expect(row(orphan)).toBeNull();
-    await userEvent.click(page.getByRole("button", { name: "Input: Orphan lane asks" }));
-    expect(navigatedTo(navigate)).toEqual(["Orphan lane asks"]);
-    await expect
-      .element(page.getByTestId("sidebar-bot-shelf-toggle"))
-      .toHaveAttribute("aria-expanded", "true");
+    await using _screen = await renderSidebar();
     await vi.waitFor(() => expect(row(orphan)).not.toBeNull());
-    await vi.waitFor(() => expect(strip()).toBeNull());
+    expect(strip()).toBeNull();
+    expect(document.querySelector('[data-testid^="fork-hidden-parent-"]')).toBeNull();
   });
 });

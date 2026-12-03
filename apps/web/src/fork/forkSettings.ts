@@ -22,7 +22,7 @@ export interface SidebarFilterPreset {
   readonly projectKeys: ReadonlyArray<string>;
 }
 
-/** Where the user put one thread by hand: the main list, or the Bot / Background drawer. */
+/** Where the user put one thread by hand: the main list, or nested under its parent. */
 export type ThreadPlacement = "main" | "background";
 
 /** Placement exceptions by `environmentId:threadId` key; absent threads follow the automatic rule. */
@@ -38,10 +38,10 @@ export interface ForkSettings {
   readonly sidebarPages: ReadonlyArray<SidebarPage>;
   /** Fold routine agent-to-agent and automation turns in a thread into one strip. */
   readonly collapseAgentTurns: boolean;
-  /** The sidebar's Bot / Background drawer, saved project views and the running-threads pill. */
+  /** Background threads nested under their parent, saved project views and the running pill. */
   readonly sidebarHierarchyEnabled: boolean;
   readonly sidebarFilterPresets: ReadonlyArray<SidebarFilterPreset>;
-  /** Threads the user moved between the main list and Bot / Background by hand. */
+  /** Threads the user moved between the main list and under their parent by hand. */
   readonly threadPlacementOverrides: ThreadPlacementOverrides;
   /** Pinned projects as an avatar grid at the top of the sidebar. */
   readonly botDockEnabled: boolean;

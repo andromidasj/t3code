@@ -1,12 +1,10 @@
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { SidebarListItem } from "~/components/Sidebar.logic";
-
 import { normalizeSidebarFilterPresets, type SidebarFilterPreset } from "./forkSettings";
+import { applyHybridThreads } from "./hybridThreads.logic";
 import {
   addSidebarFilterPreset,
-  applySidebarHierarchy,
   findSidebarFilterPreset,
   isProjectScopeMultiSelectClick,
   isBackgroundBotThread,
@@ -14,15 +12,10 @@ import {
   isThreadRunning,
   removeSidebarFilterPreset,
   renameSidebarFilterPreset,
-  sidebarBotRows,
-  sidebarDrawerCount,
   sidebarThreadKey,
-  splitBotDrawerRows,
   threadNeedsMe,
   toggledPresetScope,
   toggleThreadPlacementOverride,
-  withBotDrawerMarker,
-  withoutBotRows,
   type SidebarHierarchyThread,
   type SidebarPartitionLists,
 } from "./sidebarHierarchy";
@@ -86,12 +79,6 @@ function partition(lists: Partial<SidebarPartitionLists<Thread>>) {
   };
 }
 
-const options = {
-  enabled: true,
-  botExpanded: false,
-  routeThreadKey: null,
-};
-
 describe("classification", () => {
   it("counts a thread as the user's when they started it, wrote in it or are needed in it", () => {
     expect(isHumanThread(thread("mine", { createdBy: "user" }))).toBe(true);
@@ -111,7 +98,7 @@ describe("classification", () => {
     expect(isHumanThread(thread("pointer", { title: "  👉 Pick a flight" }))).toBe(true);
   });
 
-  it("leaves bots' background lanes the user never wrote in to the drawer", () => {
+  it("nests bots' background lanes the user never wrote in under their parent", () => {
     const parent = ThreadId.make("parent");
     expect(isBackgroundBotThread(thread("delegated", { lane: true }))).toBe(true);
     expect(isBackgroundBotThread(thread("system", { createdBy: "system", lane: true }))).toBe(true);
@@ -138,7 +125,7 @@ describe("classification", () => {
   });
 
   it("keeps a waiting or failed lane with its parent, and every other thread in the sidebar", () => {
-    // A lane that waits or failed still follows its parent: nested under it, or in the drawer.
+    // A lane that waits or failed still follows its parent.
     expect(isBackgroundBotThread(thread("failed", { lane: true, run: "failed" }))).toBe(true);
     expect(
       isBackgroundBotThread(thread("waiting", { lane: true, hasPendingUserInput: true })),
@@ -232,7 +219,7 @@ describe("placement overrides", () => {
     expect(isHumanThread(lane, { [key(lane)]: "main" })).toBe(true);
   });
 
-  it("moves a thread the user started, or a bot's report, to Bot / Background when forced", () => {
+  it("nests a thread the user started, or a bot's report, under its parent when forced", () => {
     expect(isBackgroundBotThread(mine, { [key(mine)]: "background" })).toBe(true);
     expect(isBackgroundBotThread(digest, { [key(digest)]: "background" })).toBe(true);
     expect(isBackgroundBotThread(mine)).toBe(false);
@@ -278,182 +265,38 @@ describe("placement overrides", () => {
     expect(toggleThreadPlacementOverride({ [key(mine)]: "background" }, mine, "main")).toEqual({});
   });
 
-  it("moves overridden threads between the list and the drawer", () => {
-    const result = applySidebarHierarchy(partition({ activeThreads: [lane, mine, digest] }), {
-      ...options,
-      botExpanded: true,
-      placementOverrides: { [key(lane)]: "main", [key(mine)]: "background" },
+  it("moves overridden threads between the list and their parent", () => {
+    const parent = thread("parent", { createdBy: "user" });
+    const child = (id: string) =>
+      thread(id, {
+        createdBy: "user",
+        run: "completed",
+        lineage: {
+          rootThreadId: ThreadId.make("parent"),
+          parentThreadId: ThreadId.make("parent"),
+          relationshipToParent: "fork",
+        },
+      });
+    const kept = child("kept");
+    const nestedByHand = child("nested-by-hand");
+    const threads = [parent, lane, kept, nestedByHand];
+    const result = applyHybridThreads(partition({ activeThreads: threads }), {
+      enabled: true,
+      lineageThreads: threads,
+      unlistedChildren: [],
+      tileParentKeys: new Set(),
+      shownAboveKeys: new Set(),
+      placementOverrides: { [key(lane)]: "main", [key(nestedByHand)]: "background" },
     });
-    expect(ids(result.activeThreads)).toEqual(["lane", "digest", "mine"]);
-    expect(ids(result.forkHierarchy.drawer?.threads ?? [])).toEqual(["mine"]);
+    expect(ids(result.activeThreads)).toEqual(["parent", "lane", "kept"]);
+    expect(ids(result.forkHierarchy.nestedByParentKey.get(key(parent))?.finished ?? [])).toEqual([
+      "nested-by-hand",
+    ]);
   });
 
   it("no longer counts a forced-background report as needing the user", () => {
     expect(threadNeedsMe(digest)).toBe(true);
     expect(threadNeedsMe(digest, { [key(digest)]: "background" })).toBe(false);
-  });
-});
-
-describe("applySidebarHierarchy", () => {
-  const human = thread("human", { createdBy: "user" });
-  const bot = thread("bot", { lane: true, run: "completed" });
-  const botFailed = thread("bot-failed", { lane: true, run: "failed" });
-  const botRunning = thread("bot-running", { lane: true, run: "running" });
-  const report = thread("report", { title: "Chief · inbox digest", run: "completed" });
-  const humanRunning = thread("human-running", { createdBy: "user", run: "running" });
-  const pinned = thread("pinned", { createdBy: "user", pinnedAt: "x" } as never);
-  const pinnedWaiting = thread("pinned-waiting", { lane: true, hasPendingUserInput: true });
-  const snoozed = thread("snoozed", { createdBy: "user" });
-  const settled = thread("settled", { createdBy: "user" });
-  const base = partition({
-    pinnedThreads: [pinned, pinnedWaiting],
-    activeThreads: [human, report, bot, botFailed],
-    workingThreads: [humanRunning, botRunning],
-    snoozedThreads: [snoozed],
-    settledThreads: [settled],
-  });
-
-  it("returns upstream's partition when off", () => {
-    const result = applySidebarHierarchy(base, { ...options, enabled: false });
-    expect(ids(result.activeThreads)).toEqual(["human", "report", "bot", "bot-failed"]);
-    expect(ids(result.workingThreads)).toEqual(["human-running", "bot-running"]);
-    expect(result.forkHierarchy.enabled).toBe(false);
-    expect(result.forkHierarchy.drawer).toBeNull();
-    expect(result.visibleThreads).toBe(base.visibleThreads);
-  });
-
-  it("folds bots' lanes into a closed drawer, keeping reports in the list", () => {
-    const result = applySidebarHierarchy(base, options);
-    expect(ids(result.pinnedThreads)).toEqual(["pinned", "pinned-waiting"]);
-    expect(ids(result.activeThreads)).toEqual(["human", "report"]);
-    expect(ids(result.workingThreads)).toEqual(["human-running"]);
-    expect(ids(result.snoozedThreads)).toEqual(["snoozed"]);
-    expect(ids(result.settledThreads)).toEqual(["settled"]);
-    const drawer = result.forkHierarchy.drawer!;
-    expect(ids(drawer.threads)).toEqual(["bot-running", "bot", "bot-failed"]);
-    expect(drawer.listed).toEqual([]);
-    expect(drawer).toMatchObject({ expanded: false, runningCount: 1 });
-    expect(ids(result.forkHierarchy.hiddenThreads)).toEqual(["bot-running", "bot", "bot-failed"]);
-    expect(sidebarDrawerCount(result.forkHierarchy)).toBe(3);
-  });
-
-  it("lists the drawer's rows after the user's threads when open", () => {
-    const result = applySidebarHierarchy(base, { ...options, botExpanded: true });
-    expect(ids(result.activeThreads)).toEqual([
-      "human",
-      "report",
-      "bot-running",
-      "bot",
-      "bot-failed",
-    ]);
-    expect([...result.forkHierarchy.botRowKeys]).toEqual(
-      [botRunning, bot, botFailed].map(sidebarThreadKey),
-    );
-    expect(result.forkHierarchy.hiddenThreads).toEqual([]);
-  });
-
-  it("keeps the open bot thread listed while the drawer is closed", () => {
-    const routeThreadKey = sidebarThreadKey(bot);
-    const result = applySidebarHierarchy(base, { ...options, routeThreadKey });
-    expect(ids(result.activeThreads)).toEqual(["human", "report", "bot"]);
-    expect([...result.forkHierarchy.botRowKeys]).toEqual([routeThreadKey]);
-  });
-
-  it("has no drawer when no bot threads are active", () => {
-    const result = applySidebarHierarchy(partition({ activeThreads: [human] }), options);
-    expect(result.forkHierarchy.drawer).toBeNull();
-    expect(
-      withBotDrawerMarker([{ kind: "marker", marker: "settled-header" }], result.forkHierarchy),
-    ).toEqual([{ kind: "marker", marker: "settled-header" }]);
-  });
-
-  it("keeps drawer rows out of boring mode's folders", () => {
-    const result = applySidebarHierarchy(base, { ...options, botExpanded: true });
-    expect(ids(withoutBotRows(result.activeThreads, result.forkHierarchy))).toEqual([
-      "human",
-      "report",
-    ]);
-    expect(ids(sidebarBotRows(result.activeThreads, result.forkHierarchy))).toEqual([
-      "bot-running",
-      "bot",
-      "bot-failed",
-    ]);
-  });
-});
-
-describe("drawer marker", () => {
-  const human = thread("human", { createdBy: "user" });
-  const bot = thread("bot", { lane: true });
-  const row = (entry: Thread): SidebarListItem => ({
-    kind: "thread",
-    key: sidebarThreadKey(entry),
-    section: "active",
-  });
-  const shelves: SidebarListItem[] = [
-    { kind: "marker", marker: "settled-header" },
-    { kind: "marker", marker: "settled-placeholder" },
-  ];
-  const head: SidebarListItem[] = [
-    { kind: "marker", marker: "pinned-header" },
-    { kind: "marker", marker: "pinned-divider" },
-    { kind: "marker", marker: "active-placeholder" },
-  ];
-
-  const working: SidebarListItem[] = [
-    { kind: "marker", marker: "working-header" },
-    { kind: "thread", key: "working", section: "working" },
-  ];
-  const snoozed: SidebarListItem[] = [
-    { kind: "marker", marker: "snoozed-header" },
-    { kind: "thread", key: "snoozed", section: "snoozed" },
-  ];
-  const names = (items: readonly SidebarListItem[]) =>
-    items.map((item) => (item.kind === "marker" ? item.marker : item.key));
-
-  it("lists the open drawer below Working, right above Snoozed and Settled", () => {
-    const view = applySidebarHierarchy(partition({ activeThreads: [human, bot] }), {
-      ...options,
-      botExpanded: true,
-    }).forkHierarchy;
-    const items = withBotDrawerMarker(
-      [...head, row(human), row(bot), ...working, ...snoozed, ...shelves],
-      view,
-    );
-    expect(names(items)).toEqual([
-      "pinned-header",
-      "pinned-divider",
-      "active-placeholder",
-      sidebarThreadKey(human),
-      "working-header",
-      "working",
-      "bot-header",
-      sidebarThreadKey(bot),
-      "snoozed-header",
-      "snoozed",
-      "settled-header",
-      "settled-placeholder",
-    ]);
-    const split = splitBotDrawerRows(items, [row(human), row(bot)] as Array<{ key: string }>);
-    expect(split?.human.map((entry) => entry.key)).toEqual([sidebarThreadKey(human)]);
-    expect(split?.bot.map((entry) => entry.key)).toEqual([sidebarThreadKey(bot)]);
-  });
-
-  it("goes right above Settled when closed and nothing works or sleeps", () => {
-    const view = applySidebarHierarchy(
-      partition({ activeThreads: [human, bot] }),
-      options,
-    ).forkHierarchy;
-    const items = withBotDrawerMarker([...head, row(human), ...shelves], view);
-    expect(names(items).slice(3)).toEqual([
-      sidebarThreadKey(human),
-      "bot-header",
-      "settled-header",
-      "settled-placeholder",
-    ]);
-  });
-
-  it("leaves drag previews alone without a drawer", () => {
-    expect(splitBotDrawerRows([...head, ...shelves], [])).toBeNull();
   });
 });
 

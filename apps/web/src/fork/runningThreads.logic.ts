@@ -21,7 +21,7 @@ export type RunningThreadInput = SidebarHierarchyThread &
 export interface RunningThreadRow<T extends RunningThreadInput = RunningThreadInput> {
   readonly thread: T;
   readonly key: string;
-  /** A bot's lane that the Bot / Background drawer holds. */
+  /** A bot's lane that nests under the thread that spawned it. */
   readonly background: boolean;
   /** When the current run began, falling back to the thread's last update. */
   readonly since: string;

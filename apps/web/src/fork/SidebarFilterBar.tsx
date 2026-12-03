@@ -2,10 +2,7 @@ import { T, useGT } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
-import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
 import { Input } from "~/components/ui/input";
-import { Spinner } from "~/components/ui/spinner";
-import { SortableSidebarMarker } from "~/components/sidebar/SidebarListMarkers";
 import { cn, isMacPlatform } from "~/lib/utils";
 
 import { updateForkSettings, useForkSettings, type SidebarFilterPreset } from "./forkSettings";
@@ -15,7 +12,6 @@ import {
   removeSidebarFilterPreset,
   sameProjectKeys,
   toggledPresetScope,
-  type SidebarBotDrawer,
 } from "./sidebarHierarchy";
 
 // One person saves views by hand on one Mac, so the time is unique enough.
@@ -155,60 +151,6 @@ function SidebarProjectViews(props: {
         </form>
       ) : null}
     </div>
-  );
-}
-
-/** The Bot / Background drawer's header, styled as the sidebar's shelves. */
-export function SidebarBotDrawerHeader(props: {
-  readonly drawer: SidebarBotDrawer<unknown>;
-  /** The first of the bottom shelves, which takes the list's free space above it. */
-  readonly anchored: boolean;
-  readonly onToggle: () => void;
-}) {
-  const gt = useGT();
-  const { drawer } = props;
-  return (
-    <SortableSidebarMarker
-      marker="bot-header"
-      data-testid="sidebar-bot-header"
-      className={cn("relative mx-0.5 h-8", props.anchored && "mt-auto")}
-    >
-      <CollapsibleSectionHeader
-        data-sidebar-row="shelf:bot"
-        onClick={props.onToggle}
-        expanded={drawer.expanded}
-        tone="muted"
-        data-testid="sidebar-bot-shelf-toggle"
-        accessory={
-          <span
-            className="flex items-center gap-1.5 font-normal tabular-nums"
-            role={drawer.runningCount > 0 ? "img" : undefined}
-            aria-label={
-              drawer.runningCount > 0
-                ? gt("{running} running of {total}", {
-                    running: drawer.runningCount,
-                    total: drawer.threads.length,
-                  })
-                : undefined
-            }
-          >
-            {drawer.runningCount > 0 ? (
-              <>
-                <Spinner size="xs" tone="muted" />
-                <span>
-                  <span className="text-sidebar-foreground">{drawer.runningCount}</span>
-                  <span className="text-sidebar-muted-foreground"> / {drawer.threads.length}</span>
-                </span>
-              </>
-            ) : (
-              <span>{drawer.threads.length}</span>
-            )}
-          </span>
-        }
-      >
-        {gt("Bot / Background", { $context: "sidebar section of threads bots started" })}
-      </CollapsibleSectionHeader>
-    </SortableSidebarMarker>
   );
 }
 

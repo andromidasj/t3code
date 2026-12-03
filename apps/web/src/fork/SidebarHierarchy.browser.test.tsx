@@ -88,17 +88,21 @@ const threads = [
   shell("digest", "Chief · inbox digest · Nov 26", { bot: true }),
 ];
 
-describe("Bot / Background drawer", () => {
-  it("separates bot lanes into a drawer and shows no All | Needs me switch", async () => {
+const nightlyLane = {
+  ...shell("nightly-lane", "Nightly subtask", { bot: true, lane: true }),
+  delegatedFrom: { environmentId, threadId: ThreadId.make("mine"), title: "" },
+};
+
+describe("Nested background threads", () => {
+  it("nests lanes under their parent, lists parentless ones, and has no drawer", async () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
     __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
     updateForkSettings({ sidebarHierarchyEnabled: true, sidebarFilterPresets: [] });
     stack.defer(() => updateForkSettings(DEFAULT_FORK_SETTINGS));
-    stack.defer(() => localStorage.removeItem("t3code:fork:sidebar-bot-expanded"));
     vi.mocked(useProjects).mockReturnValue([project]);
-    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useQuietThreadShells).mockReturnValue([...threads, nightlyLane]);
     vi.mocked(useHandleNewThread).mockReturnValue({
       activeDraftThread: null,
       activeThread: null,
@@ -122,91 +126,28 @@ describe("Bot / Background drawer", () => {
     await expect.element(screen.getByText("👉 Pick a flight")).toBeInTheDocument();
     // A report a bot opened on its own stays in the list.
     await expect.element(screen.getByText("Chief · inbox digest · Nov 26")).toBeInTheDocument();
-    const drawerToggle = screen.getByTestId("sidebar-bot-shelf-toggle");
-    await vi.waitFor(() =>
-      expect(drawerToggle.element().textContent?.replace(/\s+/g, " ")).toMatch(
-        /^Bot \/ Background ?3$/,
-      ),
-    );
-    await expect.element(drawerToggle).toHaveAttribute("aria-expanded", "false");
-    expect(document.body.textContent).not.toContain("Nightly scan");
-    expect(document.body.textContent).not.toContain("Desk · scheduled jobs");
-    // A failed lane with no parent to nest under stays with the other lanes.
-    expect(document.body.textContent).not.toContain("Broken watcher");
-
-    await userEvent.click(drawerToggle);
+    // Lanes with no known parent, scheduled jobs included, are ordinary rows where upstream
+    // lists them (the failed one in the closed Working shelf).
     await expect.element(screen.getByText("Nightly scan")).toBeInTheDocument();
     await expect.element(screen.getByText("Desk · scheduled jobs")).toBeInTheDocument();
-    await expect.element(screen.getByText("Broken watcher")).toBeInTheDocument();
-    // Parentless lanes group under Scheduled and Other background.
-    expect(
-      [...document.querySelectorAll<HTMLElement>('[data-testid^="sidebar-bot-group-"]')].map(
-        (group) => group.dataset.groupKind,
-      ),
-    ).toEqual(["scheduled", "other"]);
-    await expect.element(drawerToggle).toHaveAttribute("aria-expanded", "true");
-    // The drawer's rows are full thread rows below its header.
-    const header = document.querySelector('[data-testid="sidebar-bot-header"]')!;
-    const nightly = [...document.querySelectorAll("li")].find((li) =>
-      li.textContent?.includes("Nightly scan"),
-    )!;
-    expect(header.compareDocumentPosition(nightly) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-
-    await userEvent.click(drawerToggle);
-    await vi.waitFor(() => expect(document.body.textContent).not.toContain("Nightly scan"));
+    expect(document.querySelector('[data-testid="sidebar-bot-header"]')).toBeNull();
+    // The parent's finished lane folds behind its toggle.
+    await expect
+      .element(screen.getByTestId("fork-nested-finished-toggle"))
+      .toHaveTextContent("1 finished");
+    expect(document.body.textContent).not.toContain("Nightly subtask");
   });
 
-  it("shows running / total on the Bot / Background header, or just the total when idle", async () => {
+  it("moves a single thread between the main sidebar and under its parent from its menu", async () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
     __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
     updateForkSettings({ sidebarHierarchyEnabled: true, sidebarFilterPresets: [] });
     stack.defer(() => updateForkSettings(DEFAULT_FORK_SETTINGS));
-    stack.defer(() => localStorage.removeItem("t3code:fork:sidebar-bot-expanded"));
-    const busy = [
-      shell("busy-mine", "Busy own thread"),
-      shell("busy-lane-a", "Lane A", { bot: true, lane: true, running: true }),
-      shell("busy-lane-b", "Lane B", { bot: true, lane: true, running: true }),
-      shell("busy-lane-c", "Lane C", { bot: true, lane: true }),
-    ];
+    stack.defer(() => localStorage.removeItem("t3code:fork:sidebar-open-finished"));
     vi.mocked(useProjects).mockReturnValue([project]);
-    vi.mocked(useQuietThreadShells).mockReturnValue(busy);
-    vi.mocked(useHandleNewThread).mockReturnValue({
-      activeDraftThread: null,
-      activeThread: null,
-      defaultProjectRef: null,
-      defaultProjectFallbackReady: true,
-      handleNewThread: vi.fn(),
-      routeDraftId: null,
-      routeThreadRef: null,
-    });
-
-    await using screen = await render(
-      <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-      </SidebarProvider>,
-    );
-    const toggle = screen.getByTestId("sidebar-bot-shelf-toggle");
-    await vi.waitFor(() =>
-      expect(toggle.element().textContent?.replace(/\s+/g, " ")).toMatch(
-        /^Bot \/ Background ?2 ?\/ ?3$/,
-      ),
-    );
-    await expect.element(screen.getByRole("img", { name: "2 running of 3" })).toBeInTheDocument();
-    expect(toggle.element().querySelector("svg")).not.toBeNull();
-  });
-
-  it("moves a single thread between the main sidebar and Bot / Background from its menu", async () => {
-    using stack = new DisposableStack();
-    const previousSettings = getClientSettings();
-    stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
-    updateForkSettings({ sidebarHierarchyEnabled: true, sidebarFilterPresets: [] });
-    stack.defer(() => updateForkSettings(DEFAULT_FORK_SETTINGS));
-    stack.defer(() => localStorage.removeItem("t3code:fork:sidebar-bot-expanded"));
-    vi.mocked(useProjects).mockReturnValue([project]);
-    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useQuietThreadShells).mockReturnValue([...threads, nightlyLane]);
     vi.mocked(useHandleNewThread).mockReturnValue({
       activeDraftThread: null,
       activeThread: null,
@@ -221,6 +162,7 @@ describe("Bot / Background drawer", () => {
       contextMenu: { show, close: vi.fn() },
     } as unknown as LocalApi);
     stack.defer(() => vi.mocked(readLocalApi).mockRestore());
+    const laneKey = `${environmentId}:nightly-lane`;
     const row = (id: string) =>
       document.querySelector<HTMLElement>(`[data-sidebar-row="${environmentId}:${id}"]`);
     const rightClick = (element: Element) =>
@@ -238,53 +180,34 @@ describe("Bot / Background drawer", () => {
       </SidebarProvider>,
     );
     await expect.element(screen.getByText("My own thread")).toBeInTheDocument();
-    const drawerToggle = screen.getByTestId("sidebar-bot-shelf-toggle");
-    await vi.waitFor(() =>
-      expect(drawerToggle.element().textContent?.replace(/\s+/g, " ")).toMatch(
-        /^Bot \/ Background ?3$/,
-      ),
-    );
+    await userEvent.click(screen.getByTestId("fork-nested-finished-toggle"));
+    const nested = () =>
+      document.querySelector<HTMLElement>(
+        `[data-testid="fork-nested-child"][data-thread-key="${laneKey}"]`,
+      );
+    await vi.waitFor(() => expect(nested()).not.toBeNull());
 
-    // A thread of the user's own goes to the drawer.
+    // The nested lane comes out to the main list.
     show.mockResolvedValueOnce("fork-thread-placement");
-    rightClick(row("mine")!);
-    await vi.waitFor(() => expect(placementLabel()).toBe("Move to Bot / Background"));
-    await vi.waitFor(() =>
-      expect(drawerToggle.element().textContent?.replace(/\s+/g, " ")).toMatch(
-        /^Bot \/ Background ?4$/,
-      ),
-    );
-    await vi.waitFor(() => expect(document.body.textContent).not.toContain("My own thread"));
+    rightClick(nested()!);
+    await vi.waitFor(() => expect(placementLabel()).toBe("Move to main sidebar"));
+    await vi.waitFor(() => expect(row("nightly-lane")).not.toBeNull());
+    expect(nested()).toBeNull();
     expect(JSON.parse(localStorage.getItem("t3code:fork:settings:v1")!)).toMatchObject({
-      threadPlacementOverrides: { [`${environmentId}:mine`]: "background" },
+      threadPlacementOverrides: { [laneKey]: "main" },
     });
 
-    // A bot lane in the drawer comes back to the main list.
-    (drawerToggle.element() as HTMLElement).click();
-    await expect.element(screen.getByText("Nightly scan")).toBeInTheDocument();
+    // And goes back under its parent, which drops the override.
     show.mockResolvedValueOnce("fork-thread-placement");
-    rightClick(row("nightly")!);
-    await vi.waitFor(() => expect(placementLabel()).toBe("Move to main sidebar"));
-    await vi.waitFor(() =>
-      expect(drawerToggle.element().textContent?.replace(/\s+/g, " ")).toMatch(
-        /^Bot \/ Background ?3$/,
-      ),
-    );
-    const header = document.querySelector('[data-testid="sidebar-bot-header"]')!;
-    const nightly = row("nightly")!;
-    expect(header.compareDocumentPosition(nightly) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
-
-    // Moving the user's own thread back drops its override.
-    show.mockResolvedValueOnce("fork-thread-placement");
-    rightClick(row("mine")!);
-    await vi.waitFor(() => expect(placementLabel()).toBe("Move to main sidebar"));
-    await expect.element(screen.getByText("My own thread")).toBeInTheDocument();
+    rightClick(row("nightly-lane")!);
+    await vi.waitFor(() => expect(placementLabel()).toBe("Nest under parent"));
+    await vi.waitFor(() => expect(nested()).not.toBeNull());
     expect(
       JSON.parse(localStorage.getItem("t3code:fork:settings:v1")!).threadPlacementOverrides,
-    ).toEqual({ [`${environmentId}:nightly`]: "main" });
+    ).toEqual({});
   });
 
-  it("fits a narrow sidebar and keeps the drawer steady right above Settled", async () => {
+  it("fits saved views into a narrow sidebar", async () => {
     using stack = new DisposableStack();
     const style = document.createElement("style");
     style.textContent = appCss;
@@ -300,7 +223,6 @@ describe("Bot / Background drawer", () => {
       sidebarFilterPresets: [{ id: "bots", name: "Bots", projectKeys: [projectKey] }],
     });
     stack.defer(() => updateForkSettings(DEFAULT_FORK_SETTINGS));
-    stack.defer(() => localStorage.removeItem("t3code:fork:sidebar-bot-expanded"));
     vi.mocked(useProjects).mockReturnValue([project]);
     vi.mocked(useQuietThreadShells).mockReturnValue(threads);
     vi.mocked(useHandleNewThread).mockReturnValue({
@@ -336,32 +258,6 @@ describe("Bot / Background drawer", () => {
     await vi.waitFor(() => expect(getComputedStyle(remove).opacity).toBe("1"));
     expect(chip.offsetWidth).toBe(restWidth);
 
-    // The drawer is the shelf right above Settled.
-    const header = screen.getByTestId("sidebar-bot-header").element() as HTMLElement;
-    expect(header.nextElementSibling?.getAttribute("data-testid")).toBe("sidebar-settled-header");
-
-    // A row above that changes height after paint must not make the first toggle jump.
-    const firstRow = [...header.parentElement!.children].find((li) =>
-      li.textContent?.includes("My own thread"),
-    ) as HTMLElement;
-    firstRow.style.paddingTop = "8px";
-    const toggle = screen.getByTestId("sidebar-bot-shelf-toggle").element() as HTMLElement;
-    toggle.click();
-    // The header's own motion starts in the toggle's commit, before the rows are found.
-    expect(header.getAnimations()).toEqual([]);
-    await expect.element(screen.getByText("Nightly scan")).toBeInTheDocument();
-    expect(header.getAnimations()).toEqual([]);
-    const settledHeader = screen.getByTestId("sidebar-settled-header").element();
-    const nightly = [...header.parentElement!.children].find((li) =>
-      li.textContent?.includes("Nightly scan"),
-    )!;
-    expect(header.compareDocumentPosition(nightly) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(
-      nightly.compareDocumentPosition(settledHeader) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    toggle.click();
-    await vi.waitFor(() => expect(document.body.textContent).not.toContain("Nightly scan"));
-
     // The project menu says how to pick several, and Ctrl-click adds one without closing it.
     await userEvent.click(screen.getByRole("button", { name: "Bots", exact: true }));
     (document.querySelector<HTMLElement>('button[aria-label^="Projects"]') as HTMLElement).click();
@@ -394,6 +290,6 @@ describe("Bot / Background drawer", () => {
 
     await expect.element(screen.getByText("Nightly scan")).toBeInTheDocument();
     expect(document.querySelector('[data-testid="sidebar-filter-bar"]')).toBeNull();
-    expect(document.querySelector('[data-testid="sidebar-bot-header"]')).toBeNull();
+    expect(document.querySelector('[data-testid="fork-nested-pill"]')).toBeNull();
   });
 });

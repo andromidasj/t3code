@@ -2,8 +2,6 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
-import type { SidebarListItem } from "~/components/Sidebar.logic";
-
 import type {
   SidebarFilterPreset,
   ThreadPlacement,
@@ -27,7 +25,12 @@ export type SidebarHierarchyThread = Pick<
   | "workflowRun"
   | "worktreePath"
 > &
-  Partial<Pick<EnvironmentThreadShell, "pendingBackgroundTasks">> & {
+  Partial<
+    Pick<
+      EnvironmentThreadShell,
+      "pendingBackgroundTasks" | "createdAt" | "unsettledAt" | "activeOrderKey"
+    >
+  > & {
     readonly source: { readonly createdBy: string };
   };
 
@@ -58,7 +61,7 @@ function isBotOpened(thread: SidebarHierarchyThread): boolean {
 const SCHEDULED_JOBS_TITLE = /·\s*scheduled jobs\b/i;
 
 /** A desk's scheduled-jobs thread (`<desk> · scheduled jobs`). */
-export function isScheduledJobsThread(thread: Pick<SidebarHierarchyThread, "title">): boolean {
+function isScheduledJobsThread(thread: Pick<SidebarHierarchyThread, "title">): boolean {
   return SCHEDULED_JOBS_TITLE.test(thread.title);
 }
 
@@ -78,10 +81,9 @@ function isBackgroundLane(thread: SidebarHierarchyThread): boolean {
 }
 
 /**
- * A bot's background lane the user never wrote in, which follows its parent: nested under it
- * while it runs, waits or failed, else in the Bot / Background drawer. A 👉 title stays in the
- * list. A per-thread placement override (right-click: Move to main sidebar / Move to Bot /
- * Background) beats the lane rule.
+ * A bot's background lane the user never wrote in, which nests under the thread that spawned it.
+ * A 👉 title stays in the list. A per-thread placement override (right-click: Move to main
+ * sidebar / Nest under parent) beats the lane rule.
  */
 export function isBackgroundBotThread(
   thread: SidebarHierarchyThread,
@@ -136,7 +138,7 @@ export function isHumanThread(
 /**
  * What needs the user: waiting on the user, opened for them (👉), its last run failed,
  * or a report a bot opened outside its lanes that the user has not answered or marked ✅ done.
- * A thread moved to Bot / Background is no longer such a report.
+ * A thread nested under its parent by hand is no longer such a report.
  */
 export function threadNeedsMe(
   thread: SidebarHierarchyThread,
@@ -181,59 +183,45 @@ export interface SidebarPartitionLists<T> {
   readonly settledThreads: readonly T[];
 }
 
-export type SidebarBotDrawerGroupKind = "parent" | "scheduled" | "other";
-
-/** A run of drawer rows under the thread they came from, or under Scheduled / Other background. */
-export interface SidebarBotDrawerGroup<T> {
-  readonly key: string;
-  readonly kind: SidebarBotDrawerGroupKind;
-  /** The thread the rows were delegated or spawned from; null for Scheduled and Other. */
-  readonly parent: T | null;
-  readonly threads: readonly T[];
-  readonly listed: readonly T[];
-  readonly collapsed: boolean;
-  readonly runningCount: number;
-}
-
-export interface SidebarBotDrawer<T> {
-  /** Every thread in the drawer, running ones first. */
-  readonly threads: readonly T[];
-  /** The rows the sidebar lists under the drawer's header, in group order. */
-  readonly listed: readonly T[];
-  readonly expanded: boolean;
-  readonly runningCount: number;
-  /** The drawer's rows by parent; empty until the threads are grouped. */
-  readonly groups: readonly SidebarBotDrawerGroup<T>[];
-}
-
 /** What keeps a background child in sight under its parent. */
 export type ActiveChildStatus = "approval" | "input" | "failed" | "working";
 
-/** A parent's background children that are running, waiting on the user or failed. */
+/** A parent's background children that are not settled or snoozed. */
 export interface NestedChildThreads<T> {
   readonly parentKey: string;
-  /** Under a row of the list, or a tile of the Space's grid. */
+  /** Under a row of the list (a dimmed one when the parent is hidden), or a grid tile. */
   readonly placement: "row" | "tile";
-  /** Approvals first, then questions and plans, failures, and running ones. */
+  /** Running, waiting on the user or failed: approvals first, then input, failures, running. */
   readonly threads: readonly T[];
-  /** The most urgent child's status, which the parent's pill shows. */
-  readonly status: ActiveChildStatus;
+  /** Done and waiting to be settled, behind the "N finished" toggle; newest first. */
+  readonly finished: readonly T[];
+  /** The most urgent active child's status, which the parent's toggle shows; null when none. */
+  readonly status: ActiveChildStatus | null;
+}
+
+/**
+ * A parent the list does not show (settled, snoozed, out of scope or archived) whose background
+ * children are still live: a dimmed row in the active list that holds them.
+ */
+export interface HiddenParentRow<T> {
+  readonly key: string;
+  readonly parent: T;
+  /** The active row it sits above, by its children's newest activity; null: after the last. */
+  readonly beforeKey: string | null;
 }
 
 export interface SidebarHierarchyView<T> {
   /** False when the hierarchy is off and the sidebar is upstream's. */
   readonly enabled: boolean;
-  /** Shown while bots have background threads. */
-  readonly drawer: SidebarBotDrawer<T> | null;
-  /** Bot threads listed in `activeThreads`: the drawer's rows, or the open thread. */
-  readonly botRowKeys: ReadonlySet<string>;
-  /** Threads the closed drawer leaves out, which search still finds. */
+  /** Background children nested under a parent, which have no row; search still finds them. */
   readonly hiddenThreads: readonly T[];
-  /** Active background children by the parent they nest under. */
+  /** Background children by the parent they nest under. */
   readonly nestedByParentKey: ReadonlyMap<string, NestedChildThreads<T>>;
+  /** Dimmed rows for hidden parents, in list order. */
+  readonly hiddenParents: readonly HiddenParentRow<T>[];
   /**
    * Tasks delegated from a listed thread, which upstream lists nowhere and the fork nests under
-   * their parent or groups in the drawer. Their placement cannot be overridden.
+   * their parent. Their placement cannot be overridden.
    */
   readonly unlistedChildKeys: ReadonlySet<string>;
 }
@@ -241,146 +229,14 @@ export interface SidebarHierarchyView<T> {
 const NO_KEYS: ReadonlySet<string> = new Set();
 const NO_NESTED: ReadonlyMap<string, never> = new Map<string, never>();
 
-function disabledSidebarHierarchy<T>(): SidebarHierarchyView<T> {
+export function disabledSidebarHierarchy<T>(): SidebarHierarchyView<T> {
   return {
     enabled: false,
-    drawer: null,
-    botRowKeys: NO_KEYS,
     hiddenThreads: [],
     nestedByParentKey: NO_NESTED,
+    hiddenParents: [],
     unlistedChildKeys: NO_KEYS,
   };
-}
-
-/**
- * Folds bots' background lanes into the drawer. Bot threads, active or working, move below the
- * user's own active threads as the drawer's rows; the open thread always stays listed.
- */
-export function applySidebarHierarchy<
-  T extends SidebarHierarchyThread,
-  P extends SidebarPartitionLists<T>,
->(
-  partition: P & SidebarPartitionLists<T>,
-  options: {
-    readonly enabled: boolean;
-    readonly botExpanded: boolean;
-    readonly routeThreadKey: string | null;
-    readonly placementOverrides?: ThreadPlacementOverrides;
-  },
-): P & { readonly forkHierarchy: SidebarHierarchyView<T> } {
-  if (!options.enabled) {
-    return { ...partition, forkHierarchy: disabledSidebarHierarchy<T>() };
-  }
-  const { routeThreadKey, placementOverrides } = options;
-  const isHuman = (thread: T) => isHumanThread(thread, placementOverrides);
-  const isRoute = (thread: T) =>
-    routeThreadKey !== null && sidebarThreadKey(thread) === routeThreadKey;
-  const hidden: T[] = [];
-  const keep = (threads: readonly T[], test: (thread: T) => boolean): T[] => {
-    const kept: T[] = [];
-    for (const thread of threads) (test(thread) || isRoute(thread) ? kept : hidden).push(thread);
-    return kept;
-  };
-
-  const humanActive = partition.activeThreads.filter(isHuman);
-  const humanWorking = partition.workingThreads.filter(isHuman);
-  const bots = [
-    ...partition.workingThreads.filter((thread) => !isHuman(thread)),
-    ...partition.activeThreads.filter((thread) => !isHuman(thread)),
-  ];
-  const showDrawer = bots.length > 0;
-  const listedBots = keep(bots, () => showDrawer && options.botExpanded);
-  return {
-    ...partition,
-    activeThreads: [...humanActive, ...listedBots],
-    workingThreads: humanWorking,
-    forkHierarchy: {
-      enabled: true,
-      drawer: showDrawer
-        ? {
-            threads: bots,
-            listed: listedBots,
-            expanded: options.botExpanded,
-            runningCount: bots.filter(isThreadRunning).length,
-            groups: [],
-          }
-        : null,
-      botRowKeys: new Set(listedBots.map(sidebarThreadKey)),
-      hiddenThreads: hidden,
-      nestedByParentKey: NO_NESTED,
-      unlistedChildKeys: NO_KEYS,
-    },
-  };
-}
-
-/** The user's own active rows: what the active list and boring mode's folders hold. */
-export function withoutBotRows<T extends SidebarHierarchyThread>(
-  threads: readonly T[],
-  view: SidebarHierarchyView<T>,
-): readonly T[] {
-  if (view.botRowKeys.size === 0) return threads;
-  return threads.filter((thread) => !view.botRowKeys.has(sidebarThreadKey(thread)));
-}
-
-/** The drawer's rows, listed after the Working shelf. */
-export function sidebarBotRows<T extends SidebarHierarchyThread>(
-  threads: readonly T[],
-  view: SidebarHierarchyView<T>,
-): readonly T[] {
-  if (view.botRowKeys.size === 0) return [];
-  return threads.filter((thread) => view.botRowKeys.has(sidebarThreadKey(thread)));
-}
-
-/** Whether the list has anything to show beyond what upstream counts: a closed drawer. */
-export function sidebarDrawerCount(view: SidebarHierarchyView<unknown>): number {
-  return view.drawer?.threads.length ?? 0;
-}
-
-const LOWER_SHELF_HEADERS: ReadonlySet<string> = new Set(["snoozed-header", "settled-header"]);
-
-/**
- * The list with the drawer below the Working shelf: its header, then its rows, right above
- * Snoozed and Settled.
- */
-export function withBotDrawerMarker(
-  items: readonly SidebarListItem[],
-  view: SidebarHierarchyView<unknown>,
-): readonly SidebarListItem[] {
-  if (view.drawer === null || items.length === 0) return items;
-  const isBotRow = (item: SidebarListItem) =>
-    item.kind === "thread" && item.section === "active" && view.botRowKeys.has(item.key);
-  const rest = items.filter((item) => !isBotRow(item));
-  let index = rest.findIndex(
-    (item) => item.kind === "marker" && LOWER_SHELF_HEADERS.has(item.marker),
-  );
-  if (index < 0) index = rest.length;
-  return [
-    ...rest.slice(0, index),
-    { kind: "marker", marker: "bot-header" },
-    ...items.filter(isBotRow),
-    ...rest.slice(index),
-  ];
-}
-
-/**
- * For the drag preview: splits the active rows into the user's and the drawer's (those after the
- * drawer's header in `items`). Null when the list has no drawer.
- */
-export function splitBotDrawerRows<I extends { readonly key: string }>(
-  items: readonly SidebarListItem[],
-  activeRows: readonly I[],
-): { readonly human: I[]; readonly bot: I[] } | null {
-  const header = items.findIndex((item) => item.kind === "marker" && item.marker === "bot-header");
-  if (header < 0) return null;
-  const botKeys = new Set(
-    items
-      .slice(header + 1)
-      .flatMap((item) => (item.kind === "thread" && item.section === "active" ? [item.key] : [])),
-  );
-  const human: I[] = [];
-  const bot: I[] = [];
-  for (const row of activeRows) (botKeys.has(row.key) ? bot : human).push(row);
-  return { human, bot };
 }
 
 // Saved project views.

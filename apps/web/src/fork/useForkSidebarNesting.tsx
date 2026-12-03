@@ -13,11 +13,14 @@ import {
   NestedChildrenPill,
   type NestedChildListProps,
 } from "./NestedThreads";
-import { sidebarThreadKey, type NestedChildThreads } from "./sidebarHierarchy";
+import {
+  sidebarThreadKey,
+  type NestedChildThreads,
+  type SidebarHierarchyView,
+} from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
 import { useForkActionNeeded } from "./useActionNeeded";
 import { useForkNestedThreads } from "./useNestedThreads";
-import type { ForkSidebarHierarchy } from "./useSidebarHierarchy";
 import type { ForkSidebarSpaces } from "./useSidebarSpaces";
 
 type Thread = EnvironmentThreadShell;
@@ -54,7 +57,7 @@ export interface ForkSidebarNesting {
  * row for a hidden parent, or a grid tile, and the Action needed strip above the list.
  */
 export function useForkSidebarNesting(input: {
-  readonly hierarchy: ForkSidebarHierarchy<Thread>;
+  readonly hierarchy: SidebarHierarchyView<Thread>;
   /** Every loaded thread, for the strip, which also covers other Spaces. */
   readonly threads: readonly Thread[];
   readonly unlistedChildren: readonly Thread[];

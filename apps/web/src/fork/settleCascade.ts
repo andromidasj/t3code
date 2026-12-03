@@ -23,18 +23,15 @@ function followsParent(
   placementOverrides: ThreadPlacementOverrides,
 ): boolean {
   if (thread.pinnedAt != null || thread.deletedAt !== null) return false;
+  if (thread.latestUserAuthoredMessageAt != null) return false;
   if (isBackgroundBotThread(thread, placementOverrides)) return true;
-  return (
-    isDelegatedTaskThread(thread) &&
-    thread.latestUserAuthoredMessageAt == null &&
-    placementOverrides[sidebarThreadKey(thread)] !== "main"
-  );
+  return isDelegatedTaskThread(thread) && placementOverrides[sidebarThreadKey(thread)] !== "main";
 }
 
 /**
  * The background lanes under `rootKey`, at any depth, that are not settled or archived yet.
- * The walk passes only through background lanes, so a child the user kept (pinned, wrote in or
- * moved to the main list) keeps its own lanes too.
+ * The walk passes only through background lanes, so a child the user kept (pinned, pinned to a
+ * Space grid via `keptKeys`, wrote in or moved to the main list) keeps its own lanes too.
  */
 export function backgroundDescendants<T extends EnvironmentThreadShell>(
   rootKey: string,
@@ -42,10 +39,13 @@ export function backgroundDescendants<T extends EnvironmentThreadShell>(
   options: {
     readonly placementOverrides: ThreadPlacementOverrides;
     readonly launcherEdges?: LauncherEdges;
+    readonly keptKeys?: ReadonlySet<string>;
   },
 ): T[] {
   const index = indexLineageThreads(threads);
-  const follows = (thread: T) => followsParent(thread, options.placementOverrides);
+  const follows = (thread: T) =>
+    !options.keptKeys?.has(sidebarThreadKey(thread)) &&
+    followsParent(thread, options.placementOverrides);
   return threads.filter((thread) => {
     if (thread.settledOverride === "settled" || thread.archivedAt !== null) return false;
     if (!follows(thread)) return false;
@@ -57,11 +57,12 @@ export function backgroundDescendants<T extends EnvironmentThreadShell>(
 
 /** What settling `target` settles along with it; none while nesting is off. */
 export function readSettleCascade(target: ScopedThreadRef): readonly EnvironmentThreadShell[] {
-  const { sidebarHierarchyEnabled, threadPlacementOverrides } = readForkSettings();
+  const { sidebarHierarchyEnabled, threadPlacementOverrides, spaces } = readForkSettings();
   if (!sidebarHierarchyEnabled) return [];
   const threads = readThreadShells();
   return backgroundDescendants(scopedThreadKey(target), threads, {
     placementOverrides: threadPlacementOverrides,
     launcherEdges: readForkLauncherEdges(threads),
+    keptKeys: new Set(spaces.flatMap((space) => space.gridThreadKeys)),
   });
 }

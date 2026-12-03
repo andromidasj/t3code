@@ -5,7 +5,11 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
@@ -847,16 +851,20 @@ export function useThreadActions() {
     return result;
   };
 
+  // Settles without its Undo notice; `publish` shows it, so a cascade can join one Undo group.
   const settleOneThread = async (target: ScopedThreadRef) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
-      return AsyncResult.failure(
-        Cause.fail(
-          new ThreadSettlementUnsupportedError({
-            environmentId: target.environmentId,
-            threadId: target.threadId,
-          }),
+      return {
+        publish: null,
+        result: AsyncResult.failure(
+          Cause.fail(
+            new ThreadSettlementUnsupportedError({
+              environmentId: target.environmentId,
+              threadId: target.threadId,
+            }),
+          ),
         ),
-      );
+      };
     }
     const resolved = resolveThreadTarget(target);
     const nowIso = new Date().toISOString();
@@ -873,31 +881,61 @@ export function useThreadActions() {
     });
     if (result._tag !== "Success") {
       action.finish();
-      return result;
+      return { result, publish: null };
     }
     if (wokeAt !== null) {
       markThreadVisited(scopedThreadKey(target), wokeAt);
     }
-    showThreadUndoNotice({
-      action: "Settled",
-      claim: action,
-      undo: () => runUndoPlan(target, undoPlan),
-      failureTitle: m(msg("Failed to undo settle")),
-    });
-    return result;
+    const publish = () =>
+      showThreadUndoNotice({
+        action: "Settled",
+        claim: action,
+        undo: () => runUndoPlan(target, undoPlan),
+        failureTitle: m(msg("Failed to undo settle")),
+      });
+    return { result, publish };
+  };
+
+  // Fork: a parent's background lanes settle with it and join its Undo group. The server
+  // refuses lanes still running or waiting on the user; those stay open and one toast says so.
+  const settleLanes = async (
+    lanes: ReturnType<typeof readSettleCascade>,
+    settledParent: (() => void) | null,
+  ) => {
+    const outcomes = await Promise.all(
+      lanes.map((lane) => settleOneThread(scopeThreadRef(lane.environmentId, lane.id))),
+    );
+    settledParent?.();
+    for (const { publish } of outcomes) publish?.();
+    const stayedOpen = outcomes.filter(
+      ({ result }) => result._tag !== "Success" && !isAtomCommandInterrupted(result),
+    ).length;
+    if (stayedOpen > 0) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: m(
+            msg(
+              "{count, plural, one {{count} background thread} other {{count} background threads}} stayed open",
+              { count: stayedOpen },
+            ),
+          ),
+          description: m(msg("They're still running or waiting on you.")),
+        }),
+      );
+    }
   };
 
   const settleThread = async (target: ScopedThreadRef) => {
-    // Fork: settling a parent settles its background lanes too, each in the same Undo notice.
     const cascade = readSettleCascade(target);
-    const result = await settleOneThread(target);
-    if (result._tag === "Success") {
-      await Promise.all(
-        cascade.map((child) => settleOneThread(scopeThreadRef(child.environmentId, child.id))),
-      );
-    }
+    const { result, publish } = await settleOneThread(target);
+    if (result._tag === "Success") await settleLanes(cascade, publish);
     return result;
   };
+
+  /** Settles a parent's background lanes but not the parent, e.g. for a hidden parent's row. */
+  const settleBackgroundLanes = (parent: ScopedThreadRef) =>
+    settleLanes(readSettleCascade(parent), null);
 
   const confirmAndUnpinThread = async (target: ScopedThreadRef) => {
     const permissionFailure = threadOperationFailure(target);
@@ -1077,6 +1115,7 @@ export function useThreadActions() {
     deleteThread,
     confirmAndDeleteThread,
     settleThread,
+    settleBackgroundLanes,
     unsettleThread,
     snoozeThread,
     unsnoozeThread,

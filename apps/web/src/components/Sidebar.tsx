@@ -1004,6 +1004,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const {
     settleThread,
+    settleBackgroundLanes,
     unsettleThread,
     snoozeThread,
     unsnoozeThread,
@@ -3231,7 +3232,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     isSearching: isSearchingThreads,
     onOpenThread: navigateToThread,
     onThreadContextMenu: handleThreadContextMenu,
-    onSettleThread: attemptSettle,
+    onSettleBackgroundLanes: (parent) => void settleBackgroundLanes(parent),
   });
   return (
     <SidebarFolderDrop className={forkSpaces.enabled ? "isolate overflow-x-clip" : undefined}>

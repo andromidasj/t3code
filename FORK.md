@@ -32,42 +32,50 @@ keeps your sign-in, settings and threads.
      starting with 🤖 or `FYI:`, or short "nothing new" acks) and non-`Always` scheduled check-ins
      into one "Bot activity" strip; running, failed, waiting, 👉/⚠️, `?`, embedded Markdown image,
      visual and substantive agent handoff turns stay open at any position.
-     "Bot / Background drawer" (on by default) sorts bots' background lanes you never wrote in
+     "Nest background threads" (on by default) puts bots' background lanes you never wrote in
      (delegated, forked, workflow or worktree threads and `· scheduled jobs` threads; no 👉
-     title) by the thread they came from, found through `delegatedFrom` and
-     `lineage.parentThreadId`. A lane that is running, waiting on you or failed nests under the
-     nearest parent the sidebar shows (a lane whose turn ended but that waits on an awaited
-     command or a subagent counts as running, here and in every running count): a pill on the
-     parent row (amber shield for an approval, indigo question for input or a plan, red for a
-     failure, else a spinner, plus the count) opens the lanes on a connector line under the
-     row, and a grid tile gets a corner badge that opens them in one drawer under the grid (×
-     or the badge closes it; it closes itself once they finish). Opening a nested lane opens
-     its parent for it unless you closed it. A parent with no active lanes shows nothing. Finished lanes, and lanes with no shown parent,
-     go into a collapsible Bot / Background shelf above Snoozed and Settled, grouped under
-     their parent (favicon, title, count, spinner while one runs), with Scheduled and Other
-     background last; its header shows `running / total` while any are running. Tasks
-     delegated from a listed thread, which upstream shows only inside it, nest and group the
-     same way: those from a linked environment's thread (`delegatedFrom`) and `delegate_task`
-     tasks (subagent lineage not created by the provider). A provider's own subagents, side
-     chats and workflow steps stay inside their parent. A lane an agent launched on the same
-     environment (`t3_thread_launch`, which names its launcher only as the sender of its first
-     message) nests and groups under that launcher, walking up past a launcher the sidebar does
-     not show; the sidebar reads each such lane's first message once per app session, two at a
-     time, and until then the lane stays in Other background. A thread a bot opened on its own,
-     such as a digest, stays in the list.
+     title) under the thread they came from, found through `delegatedFrom` and
+     `lineage.parentThreadId`. A lane nests under the nearest parent the sidebar shows, as a row
+     or a grid tile. Running, waiting and failed lanes list on a connector line under the parent
+     row (a lane whose turn ended but that waits on an awaited command or a subagent counts as
+     running, here and in every running count); finished lanes fold into one "N finished" toggle
+     under them, newest first. Children show by default. A toggle on the parent row's bottom
+     line, left of the model icons (amber shield for an approval, indigo question for input or
+     a plan, red for a failure, a spinner while one runs, else a check; plus the count),
+     collapses them; collapsed parents and open finished toggles are kept on this Mac. A grid
+     tile gets a corner badge that opens its lanes in one drawer under the grid (× or the badge
+     closes it). Opening a nested lane opens its parent for it unless you closed it there.
+     When the parent itself is hidden (settled, snoozed, out of the Space or project scope, or
+     archived), it shows as a dimmed row in the active list, ranked by its lanes' newest
+     activity, holding them; a click opens the parent, its check settles the lanes, and the row
+     goes once none is left. A lane with no known parent is an ordinary row. Settled and snoozed
+     lanes stay on their shelves. Settling a thread settles its background lanes at any depth,
+     running ones too, from every place the app settles (the Settle button, settle-and-advance,
+     the thread menu, drag to Settled, the keyboard shortcut); one Undo restores them all. A lane
+     you pinned, wrote in or moved to the main sidebar stays put. Settling over MCP
+     (`t3_thread_organize`) settles only that thread. Tasks
+     delegated from a listed thread, which upstream shows only inside it, nest the same way:
+     those from a linked environment's thread (`delegatedFrom`) and `delegate_task` tasks
+     (subagent lineage not created by the provider). A provider's own subagents, side chats and
+     workflow steps stay inside their parent. A lane an agent launched on the same environment
+     (`t3_thread_launch`, which names its launcher only as the sender of its first message)
+     nests under that launcher, walking up past a launcher the sidebar does not show; the
+     sidebar reads each such lane's first message once per app session, two at a time, and
+     until then the lane is an ordinary row. A thread a bot opened on its own, such as a
+     digest, stays in the list.
      "Action needed", above the list (under the Space's grid), lists background lanes waiting
-     on you that the sidebar does not show right now: under a closed parent, in the shelf, in a
-     closed tile drawer or in another Space. Approvals come first, then questions and plans,
+     on you that the sidebar does not show right now: under a collapsed parent, in a closed
+     tile drawer or in another Space. Approvals come first, then questions and plans,
      newest first; each row names its parent, its Space when it is elsewhere, and how long ago
      it changed. A click switches to that Space (to the parent's, without reopening the Space's
-     last thread), opens the parent row, tile drawer or shelf group, and opens the lane. It
+     last thread), opens the parent row or tile drawer, and opens the lane. It
      takes no room while nothing waits. While any thread is
      running on any connected machine, a small pill with a spinner and the count appears in the
      footer beside Settings and Usage; click it for the running threads grouped by machine
      (bots' background lanes tagged `bg`), and click a row to open that thread. It hides when
-     nothing runs. Right-click a thread in the list: "Move to
-     Bot / Background" or "Move to main sidebar" overrides that rule for the one thread (kept on
-     this Mac; one waiting on you in the shelf shows under Action needed). Shift-,
+     nothing runs. Right-click a thread in the list: "Nest
+     under parent" or "Move to main sidebar" overrides that rule for the one thread (kept on
+     this Mac). Shift-,
      ⌘- or Ctrl-click in the sidebar's project menu picks several projects; with projects
      picked, "Save view" keeps that set as a chip; rename or delete views here. A project scope
      (menu, view or dock) also lists threads delegated, spawned or launched from its threads,
@@ -165,7 +173,7 @@ reinstalls the current release.
 | Board right panel, sidebar pages, "Open in" desk      | none (fork-only)           | the Board patch is dropped             |
 | Collapse routine bot updates in threads               | none (fork-only)           | upstream folds agent-to-agent turns    |
 | Scheduled task delivery modes                         | none (fork-only)           | upstream ships per-task notify modes   |
-| Bot / Background drawer (no All/Needs me switch)      | none (fork-only)           | upstream separates bot threads         |
+| Background threads nest under their parent            | none (fork-only)           | upstream separates bot threads         |
 | Scheduled jobs health on the Board (Jobs)             | none (fork-only)           | the Board patch is dropped             |
 | Bot Dock; project scope follows delegated threads     | none (fork-only)           | upstream ships a pinned-project dock   |
 | Arc-style Spaces sidebar with pinned thread grids     | none (fork-only)           | upstream ships sidebar spaces          |
@@ -175,15 +183,15 @@ reinstalls the current release.
 | Keep sidebar background native under Spaces           | none (fork-only)           | the Spaces patch is dropped            |
 | `@` project mentions as one chip with their icon      | none (fork-only)           | the `@` mentions patch is dropped      |
 | Setting to turn off swipe back/forward                | none (fork-only)           | upstream makes the swipe optional      |
-| Bot / Background holds only bot lanes                 | none (fork-only)           | the sidebar filter patch is dropped    |
-| Per-thread Bot / Background placement override        | none (fork-only)           | the sidebar filter patch is dropped    |
+| Only bot lanes nest under a parent                    | none (fork-only)           | the sidebar filter patch is dropped    |
+| Per-thread nest-under-parent placement override       | none (fork-only)           | the sidebar filter patch is dropped    |
 | ⌘1–9 start with the Space's Pinned Grid tiles         | none (fork-only)           | the Spaces patch is dropped            |
 | Hide the Space strip with one Space; New Space in ••• | none (fork-only)           | the Spaces patch is dropped            |
 | Running threads pill in the footer, by machine        | none (fork-only)           | upstream shows running threads         |
 | Native in-app image preview from Board items          | none (fork-only)           | the Board patch is dropped             |
 | Only fold explicitly routine bot turns & keep images  | none (fork-only)           | the folding patch is dropped           |
 | Board tab beside a thread (sidebar, ⌥⇧⌘B, + menu)     | none (fork-only)           | the Board patch is dropped             |
-| Active bot lanes nest under their parent row/tile     | none (fork-only)           | the sidebar filter patch is dropped    |
+| Settling a parent settles its background lanes        | none (fork-only)           | the sidebar filter patch is dropped    |
 | Action needed strip for hidden waiting bot lanes      | none (fork-only)           | the sidebar filter patch is dropped    |
 | Same-env launched lanes nest under their launcher     | none (fork-only)           | the sidebar filter patch is dropped    |
 | Board times in one column; item prev/next and keys    | none (fork-only)           | the Board patch is dropped             |

@@ -220,9 +220,7 @@ export type SidebarListMarker =
   | "pinned-divider"
   | "working-header"
   | "snoozed-header"
-  | "settled-header"
-  // Fork: the Bot / Background drawer (src/fork/sidebarHierarchy.ts).
-  | "bot-header";
+  | "settled-header";
 
 export function sidebarMarkerId(marker: SidebarListMarker): string {
   return `${SIDEBAR_MARKER_PREFIX}${marker}`;
@@ -242,8 +240,7 @@ function sectionAtSidebarSlot(items: readonly SidebarListItem[], index: number):
     const item = items[i]!;
     if (item.kind !== "marker") continue;
     if (item.marker === "pinned-divider") section = "active";
-    // Fork: the Bot / Background drawer below Working takes no drops either.
-    else if (item.marker === "working-header" || item.marker === "bot-header") section = "working";
+    else if (item.marker === "working-header") section = "working";
     else if (item.marker === "snoozed-header") section = "snoozed";
     else if (item.marker === "settled-header") section = "settled";
   }
@@ -276,7 +273,6 @@ export function resolveSidebarDropTarget(
       if (item.marker === "pinned-divider") currentSection = "active";
       else if (
         item.marker === "working-header" ||
-        item.marker === "bot-header" ||
         item.marker === "snoozed-header" ||
         item.marker === "settled-header"
       )

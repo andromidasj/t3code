@@ -96,7 +96,7 @@ export interface ForkSidebarSpaces {
   readonly editorOpen: boolean;
   readonly setEditorOpen: (open: boolean) => void;
   /**
-   * The thread menu, with Move to main sidebar / Bot / Background and Pin to top grid added and
+   * The thread menu, with Move to main sidebar / Nest under parent and Pin to top grid added and
    * the project filter left out when Spaces are on.
    */
   readonly threadMenu: (
@@ -352,7 +352,7 @@ export function useSidebarSpaces(input: {
       show: (baseItems, position, source, placement) => {
         const items = withThreadPlacementItem(baseItems, placement, {
           toMain: gt("Move to main sidebar"),
-          toBackground: gt("Move to Bot / Background"),
+          toBackground: gt("Nest under parent"),
         });
         if (shownSpace === null) return api.contextMenu.show(items, position, source);
         const inGrid = shownSpace.gridThreadKeys.includes(threadKey);

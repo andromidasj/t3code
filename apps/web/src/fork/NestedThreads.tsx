@@ -3,15 +3,14 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import {
-  CalendarClockIcon,
+  CheckIcon,
   ChevronDownIcon,
   CircleAlertIcon,
-  LayersIcon,
   MessageCircleQuestionIcon,
   ShieldQuestionIcon,
   XIcon,
 } from "lucide-react";
-import type { KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent } from "react";
+import type { KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent, ReactNode } from "react";
 
 import { ProjectFavicon, type ProjectFaviconProject } from "~/components/ProjectFavicon";
 import { Spinner } from "~/components/ui/spinner";
@@ -24,28 +23,33 @@ import {
   sidebarThreadKey,
   type ActiveChildStatus,
   type NestedChildThreads,
-  type SidebarBotDrawerGroup,
 } from "./sidebarHierarchy";
 
 type Thread = EnvironmentThreadShell;
 
-const STATUS_TONE: Record<ActiveChildStatus, string> = {
+/** "finished": a finished child, or a parent whose children all finished. */
+type ShownStatus = ActiveChildStatus | "finished";
+
+const STATUS_TONE: Record<ShownStatus, string> = {
   approval: "text-warning-foreground",
   input: "text-indigo-600 dark:text-indigo-300",
   failed: "text-error-foreground",
   working: "text-info-foreground",
+  finished: "text-sidebar-muted-foreground",
 };
 
 const STATUS_ICON = {
   approval: ShieldQuestionIcon,
   input: MessageCircleQuestionIcon,
   failed: CircleAlertIcon,
+  finished: CheckIcon,
 } as const;
 
-function ChildStatusIcon(props: {
-  readonly status: ActiveChildStatus;
-  readonly className: string;
-}) {
+/** What the parent's toggle counts: the active children, or the finished ones when none are. */
+const toggleCount = (nested: NestedChildThreads<unknown>) =>
+  nested.status === null ? nested.finished.length : nested.threads.length;
+
+function ChildStatusIcon(props: { readonly status: ShownStatus; readonly className: string }) {
   if (props.status === "working") {
     return (
       <span aria-hidden className={cn("inline-flex shrink-0", props.className)}>
@@ -59,14 +63,16 @@ function ChildStatusIcon(props: {
 
 function useStatusLabel() {
   const gt = useGT();
-  return (status: ActiveChildStatus) =>
-    status === "approval"
-      ? gt("needs approval", { $context: "background thread status" })
-      : status === "input"
-        ? gt("needs input", { $context: "background thread status" })
-        : status === "failed"
-          ? gt("failed", { $context: "background thread status" })
-          : gt("working", { $context: "background thread status" });
+  return (status: ShownStatus) =>
+    status === "finished"
+      ? gt("finished", { $context: "background thread status" })
+      : status === "approval"
+        ? gt("needs approval", { $context: "background thread status" })
+        : status === "input"
+          ? gt("needs input", { $context: "background thread status" })
+          : status === "failed"
+            ? gt("failed", { $context: "background thread status" })
+            : gt("working", { $context: "background thread status" });
 }
 
 // The pill sits inside the parent's row, so it keeps clicks, keys and drags to itself.
@@ -75,7 +81,27 @@ const stopActivationKeys = (event: KeyboardEvent) => {
   if (event.key === "Enter" || event.key === " ") event.stopPropagation();
 };
 
-/** On a parent row with active background children: their top status and count, and a chevron. */
+/** Counts what the parent's toggle shows: the active children, or the finished ones when none are. */
+function childCountLabel(
+  gt: ReturnType<typeof useGT>,
+  statusLabel: ReturnType<typeof useStatusLabel>,
+  nested: NestedChildThreads<unknown>,
+) {
+  return nested.status === null
+    ? gt(
+        "{count, plural, one {# finished background thread} other {# finished background threads}}",
+        { count: nested.finished.length },
+      )
+    : gt(
+        "{count, plural, one {# active background thread} other {# active background threads}}, {status}",
+        { count: nested.threads.length, status: statusLabel(nested.status) },
+      );
+}
+
+/**
+ * On a parent row's meta line: its children's top status and count, and a chevron that shows or
+ * collapses them. It sits outside the status slot, which widens on hover.
+ */
 export function NestedChildrenPill(props: {
   readonly nested: NestedChildThreads<unknown>;
   readonly expanded: boolean;
@@ -84,20 +110,17 @@ export function NestedChildrenPill(props: {
   const gt = useGT();
   const statusLabel = useStatusLabel();
   const { nested, expanded } = props;
-  const count = nested.threads.length;
+  const shown = nested.status ?? "finished";
   return (
     <button
       type="button"
       data-testid="fork-nested-pill"
-      data-status={nested.status}
+      data-status={shown}
       aria-expanded={expanded}
-      aria-label={gt(
-        "{count, plural, one {# active background thread} other {# active background threads}}, {status}",
-        { count, status: statusLabel(nested.status) },
-      )}
+      aria-label={childCountLabel(gt, statusLabel, nested)}
       className={cn(
-        "relative z-20 inline-flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-sidebar-border bg-sidebar-control-surface px-1.5 text-2xs font-medium tabular-nums outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        STATUS_TONE[nested.status],
+        "pointer-events-auto relative z-20 inline-flex h-4.5 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-sidebar-border bg-sidebar-control-surface px-1.5 text-2xs font-medium tabular-nums outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        STATUS_TONE[shown],
       )}
       onClick={(event) => {
         event.stopPropagation();
@@ -108,8 +131,8 @@ export function NestedChildrenPill(props: {
       onDoubleClick={stopRowEvent}
       onKeyDown={stopActivationKeys}
     >
-      <ChildStatusIcon status={nested.status} className="size-3" />
-      <span>{count}</span>
+      <ChildStatusIcon status={shown} className="size-3" />
+      <span>{toggleCount(nested)}</span>
       <ChevronDownIcon
         aria-hidden
         className={cn(
@@ -123,6 +146,9 @@ export function NestedChildrenPill(props: {
 
 export interface NestedChildListProps {
   readonly nested: NestedChildThreads<Thread>;
+  /** Whether the "N finished" toggle is open. */
+  readonly finishedExpanded: boolean;
+  readonly onToggleFinished: (parentKey: string) => void;
   /** The open thread itself. */
   readonly routeThreadKey: string | null;
   /** The tree row the children belong to, for arrow-key navigation. */
@@ -141,9 +167,36 @@ export interface NestedChildListProps {
     | undefined;
 }
 
-/** A parent's active children, one compact row each on a connector line. */
+/** The connector: a line down the children, ending in an elbow at the last row's middle. */
+function Connector(props: { readonly last: boolean }) {
+  return props.last ? (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute top-0 left-0 h-1/2 w-2 rounded-bl-md border-b border-l border-sidebar-border"
+    />
+  ) : (
+    <>
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-y-0 left-0 border-l border-sidebar-border"
+      />
+      <span
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 left-0 w-2 border-t border-sidebar-border"
+      />
+    </>
+  );
+}
+
+/**
+ * A parent's children on a connector line: the active ones, then one "N finished" toggle that
+ * shows the finished ones under it.
+ */
 function NestedChildList(props: NestedChildListProps & { readonly label: string }) {
+  const gt = useGT();
   const { nested } = props;
+  const finished = props.finishedExpanded ? nested.finished : [];
+  const hasToggle = nested.finished.length > 0;
   return (
     <ul
       role="group"
@@ -156,7 +209,43 @@ function NestedChildList(props: NestedChildListProps & { readonly label: string 
           key={sidebarThreadKey(thread)}
           {...props}
           thread={thread}
-          last={index === nested.threads.length - 1}
+          last={!hasToggle && index === nested.threads.length - 1}
+        />
+      ))}
+      {hasToggle ? (
+        <li className="relative list-none ps-3">
+          <Connector last={finished.length === 0} />
+          <button
+            type="button"
+            data-sidebar-row={`finished:${nested.parentKey}`}
+            data-sidebar-parent={props.navigationParent}
+            data-testid="fork-nested-finished-toggle"
+            aria-expanded={props.finishedExpanded}
+            className="flex h-6 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-start text-2xs text-sidebar-muted-foreground outline-none transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            onClick={() => props.onToggleFinished(nested.parentKey)}
+          >
+            <span className="tabular-nums">
+              {gt("{count} finished", {
+                count: nested.finished.length,
+                $context: "background threads that finished, behind a toggle",
+              })}
+            </span>
+            <ChevronDownIcon
+              aria-hidden
+              className={cn(
+                "size-3 transition-transform motion-reduce:transition-none",
+                !props.finishedExpanded && "-rotate-90",
+              )}
+            />
+          </button>
+        </li>
+      ) : null}
+      {finished.map((thread, index) => (
+        <NestedChildRow
+          key={sidebarThreadKey(thread)}
+          {...props}
+          thread={thread}
+          last={index === finished.length - 1}
         />
       ))}
     </ul>
@@ -170,7 +259,7 @@ export function NestedChildrenItem(props: NestedChildListProps & { readonly pare
     <li className="list-none pb-0.5">
       <NestedChildList
         {...props}
-        label={gt("Active background threads of {title}", { title: props.parentTitle })}
+        label={gt("Background threads of {title}", { title: props.parentTitle })}
       />
     </li>
   );
@@ -183,7 +272,7 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
   // The list arranges quiet shells; the row reads the live one for its status.
   const thread = useThreadShell(ref) ?? props.thread;
   const key = sidebarThreadKey(thread);
-  const status = activeChildStatus(thread) ?? "working";
+  const status = activeChildStatus(thread) ?? "finished";
   const selected = props.routeThreadKey === key;
   const title = thread.title.trim() === "" ? gt("Untitled thread") : thread.title;
   const environmentLabel = props.showEnvironments
@@ -192,24 +281,7 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
   const { revealRef } = props;
   return (
     <li className="relative list-none ps-3">
-      {/* The connector: a line down the children, ending in an elbow at the last row's middle. */}
-      {props.last ? (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute top-0 left-0 h-1/2 w-2 rounded-bl-md border-b border-l border-sidebar-border"
-        />
-      ) : (
-        <>
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-y-0 left-0 border-l border-sidebar-border"
-          />
-          <span
-            aria-hidden
-            className="pointer-events-none absolute top-1/2 left-0 w-2 border-t border-sidebar-border"
-          />
-        </>
-      )}
+      <Connector last={props.last} />
       <button
         type="button"
         ref={
@@ -225,7 +297,9 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
           "flex h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-start text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           selected
             ? "bg-sidebar-row-selected text-sidebar-foreground"
-            : "text-sidebar-foreground/85 hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+            : status === "finished"
+              ? "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+              : "text-sidebar-foreground/85 hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
         )}
         onClick={() => props.onOpen(ref)}
         onContextMenu={(event: ReactMouseEvent) => {
@@ -249,14 +323,15 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
   );
 }
 
-const BADGE_TONE: Record<ActiveChildStatus, string> = {
+const BADGE_TONE: Record<ShownStatus, string> = {
   approval: "bg-warning-surface text-warning-foreground ring-warning/40",
   input: "bg-indigo-500/15 text-indigo-600 ring-indigo-500/35 dark:text-indigo-300",
   failed: "bg-error-surface text-error-foreground ring-error/40",
   working: "bg-sidebar-control-surface text-info-foreground ring-foreground/10",
+  finished: "bg-sidebar-control-surface text-sidebar-muted-foreground ring-foreground/10",
 };
 
-/** The corner badge on a grid tile with active children; it opens their drawer under the grid. */
+/** The corner badge on a grid tile with background children; it opens their drawer under the grid. */
 export function TileChildrenBadge(props: {
   readonly nested: NestedChildThreads<unknown>;
   readonly open: boolean;
@@ -266,20 +341,20 @@ export function TileChildrenBadge(props: {
   const gt = useGT();
   const statusLabel = useStatusLabel();
   const { nested } = props;
-  const count = nested.threads.length;
+  const shown = nested.status ?? "finished";
   return (
     <button
       type="button"
       data-testid={`space-grid-child-badge-${nested.parentKey}`}
-      data-status={nested.status}
+      data-status={shown}
       aria-expanded={props.open}
-      aria-label={gt(
-        "{label}: {count, plural, one {# active background thread} other {# active background threads}}, {status}",
-        { label: props.tileLabel, count, status: statusLabel(nested.status) },
-      )}
+      aria-label={gt("{label}: {children}", {
+        label: props.tileLabel,
+        children: childCountLabel(gt, statusLabel, nested),
+      })}
       className={cn(
         "absolute top-1 left-1 z-10 inline-flex h-4.5 min-w-4.5 cursor-pointer items-center justify-center gap-0.5 rounded-full px-1 text-2xs font-semibold tabular-nums ring-1 ring-inset outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none",
-        BADGE_TONE[nested.status],
+        BADGE_TONE[shown],
         props.open && "ring-2",
       )}
       onClick={(event) => {
@@ -288,13 +363,13 @@ export function TileChildrenBadge(props: {
       }}
       onPointerDown={(event: PointerEvent) => event.stopPropagation()}
     >
-      <ChildStatusIcon status={nested.status} className="size-2.5" />
-      <span>{count}</span>
+      <ChildStatusIcon status={shown} className="size-2.5" />
+      <span>{toggleCount(nested)}</span>
     </button>
   );
 }
 
-/** The one tile drawer under the grid: the open tile's active children. */
+/** The one tile drawer under the grid: the open tile's children. */
 export function TileChildrenDrawer(
   props: NestedChildListProps & {
     readonly tileLabel: string;
@@ -307,7 +382,7 @@ export function TileChildrenDrawer(
   return (
     <section
       data-testid="space-grid-children-drawer"
-      aria-label={gt("Active background threads of {title}", { title: props.tileLabel })}
+      aria-label={gt("Background threads of {title}", { title: props.tileLabel })}
       className="mx-2 mb-1.5 rounded-lg border border-sidebar-border bg-sidebar-control-surface/50 pb-1"
     >
       <div className="flex h-7 items-center gap-1.5 ps-2.5 pe-1 text-xs">
@@ -317,9 +392,11 @@ export function TileChildrenDrawer(
         <span className="min-w-0 flex-1 truncate font-medium text-sidebar-foreground">
           {props.tileLabel}
         </span>
-        <span className="shrink-0 tabular-nums text-sidebar-muted-foreground">
-          {gt("{count} active", { count, $context: "background threads running or waiting" })}
-        </span>
+        {count > 0 ? (
+          <span className="shrink-0 tabular-nums text-sidebar-muted-foreground">
+            {gt("{count} active", { count, $context: "background threads running or waiting" })}
+          </span>
+        ) : null}
         <button
           type="button"
           data-testid="space-grid-children-close"
@@ -335,59 +412,78 @@ export function TileChildrenDrawer(
   );
 }
 
-/** A group header inside the Bot / Background drawer: the parent, or Scheduled / Other. */
-export function BotDrawerGroupHeader(props: {
-  readonly group: SidebarBotDrawerGroup<Thread>;
+/**
+ * A parent the list does not show (settled, snoozed, out of scope or archived), dimmed, holding
+ * its live background children. A click opens the parent; Settle settles its children.
+ */
+export function HiddenParentRow(props: {
+  readonly parent: Thread;
   readonly project: ProjectFaviconProject | null;
   readonly selected: boolean;
-  readonly onToggle: (groupKey: string) => void;
+  readonly pill: ReactNode;
+  readonly onOpen: (ref: ScopedThreadRef) => void;
+  readonly onContextMenu: NestedChildListProps["onContextMenu"];
+  readonly onSettleChildren: () => void;
 }) {
   const gt = useGT();
-  const { group } = props;
-  const title =
-    group.kind === "scheduled"
-      ? gt("Scheduled", { $context: "sidebar group of scheduled-jobs threads" })
-      : group.kind === "other"
-        ? gt("Other background", { $context: "sidebar group of background threads" })
-        : group.parent === null || group.parent.title.trim() === ""
-          ? gt("Untitled thread")
-          : group.parent.title;
-  const Icon = group.kind === "scheduled" ? CalendarClockIcon : LayersIcon;
+  const { parent } = props;
+  const ref = scopeThreadRef(parent.environmentId, parent.id);
+  const key = sidebarThreadKey(parent);
+  const title = parent.title.trim() === "" ? gt("Untitled thread") : parent.title;
   return (
-    <li
-      data-testid={`sidebar-bot-group-${group.key}`}
-      data-group-kind={group.kind}
-      className="list-none px-0.5 pt-1"
-    >
-      <button
-        type="button"
-        data-sidebar-row={`bot-group:${group.key}`}
-        data-sidebar-parent="shelf:bot"
-        aria-expanded={!group.collapsed}
-        onClick={() => props.onToggle(group.key)}
+    <li data-testid={`fork-hidden-parent-${key}`} className="group/hidden-parent list-none py-0.5">
+      <div
+        role="button"
+        tabIndex={0}
+        data-sidebar-row={`hidden-parent:${key}`}
+        aria-current={props.selected ? "page" : undefined}
+        aria-label={gt("{title}, hidden parent of background threads", { title })}
         className={cn(
-          "flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-start text-xs outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          props.selected ? "text-sidebar-foreground" : "text-sidebar-muted-foreground",
+          "flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 text-start text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          props.selected
+            ? "bg-sidebar-row-selected text-sidebar-foreground"
+            : "text-sidebar-muted-foreground/80 hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
         )}
+        onClick={() => props.onOpen(ref)}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          props.onOpen(ref);
+        }}
+        onContextMenu={(event: ReactMouseEvent) => {
+          event.preventDefault();
+          props.onContextMenu(
+            ref,
+            { x: event.clientX, y: event.clientY },
+            contextMenuSourceOf(event),
+          );
+        }}
       >
-        {props.project !== null && group.kind === "parent" ? (
-          <ProjectFavicon project={props.project} className="size-3.5 shrink-0" />
-        ) : (
-          <Icon aria-hidden className="size-3.5 shrink-0" />
-        )}
-        <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-        {group.runningCount > 0 ? <Spinner size="xs" tone="muted" /> : null}
-        <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-sidebar-control-surface px-1 text-2xs tabular-nums leading-none">
-          {group.threads.length}
+        <span className="flex shrink-0 items-center opacity-50 grayscale">
+          {props.project !== null ? (
+            <ProjectFavicon project={props.project} className="size-4" />
+          ) : null}
         </span>
-        <ChevronDownIcon
-          aria-hidden
-          className={cn(
-            "size-3 shrink-0 transition-transform motion-reduce:transition-none",
-            group.collapsed && "-rotate-90",
-          )}
-        />
-      </button>
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        <span className="relative flex h-6 shrink-0 items-center justify-end gap-0.5">
+          <button
+            type="button"
+            data-testid="fork-hidden-parent-settle"
+            aria-label={gt("Settle background threads of {title}", { title })}
+            className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-md px-1 text-2xs text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/hidden-parent:opacity-100"
+            onClick={(event) => {
+              event.stopPropagation();
+              props.onSettleChildren();
+            }}
+            onPointerDown={stopRowEvent}
+            onKeyDown={stopActivationKeys}
+          >
+            <CheckIcon aria-hidden className="size-3.5" />
+          </button>
+          {props.pill}
+        </span>
+      </div>
     </li>
   );
 }

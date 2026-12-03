@@ -10,11 +10,10 @@ import {
 } from "./actionNeeded.logic";
 import { useForkSettings } from "./forkSettings";
 import { findNestedParent } from "./hybridThreads.logic";
-import { sidebarThreadKey } from "./sidebarHierarchy";
+import { sidebarThreadKey, type SidebarHierarchyView } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
 import type { SidebarSpace } from "./spaces.logic";
 import type { ForkNestedThreads } from "./useNestedThreads";
-import type { ForkSidebarHierarchy } from "./useSidebarHierarchy";
 import type { ForkSidebarSpaces } from "./useSidebarSpaces";
 
 export interface ForkActionNeeded<T extends ActionNeededThread> {
@@ -25,12 +24,12 @@ export interface ForkActionNeeded<T extends ActionNeededThread> {
 
 /**
  * The Action needed strip's rows, and its click: switch to the thread's Space if it is in
- * another one, open its parent row, tile drawer or drawer group, and open the thread.
+ * another one, open its parent row or tile drawer, and open the thread.
  */
 export function useForkActionNeeded<T extends ActionNeededThread>(input: {
   readonly threads: readonly T[];
   readonly unlistedChildKeys: ReadonlySet<string>;
-  readonly hierarchy: ForkSidebarHierarchy<T>;
+  readonly hierarchy: SidebarHierarchyView<T>;
   readonly nested: ForkNestedThreads;
   /** Thread rows the list renders. */
   readonly renderedRowKeys: readonly string[];
@@ -73,14 +72,13 @@ export function useForkActionNeeded<T extends ActionNeededThread>(input: {
       const ref = scopeThreadRef(row.thread.environmentId, row.thread.id);
       if (row.spaceId !== null) {
         // The other Space's nesting is not known yet: open the parent's row there, and the
-        // open thread opens its tile drawer, or stays listed in the drawer, by itself.
+        // open thread opens its tile drawer by itself.
         if (row.parent !== null) nested.reveal(sidebarThreadKey(row.parent));
         spaces.openThreadInSpace(ref, row.spaceId);
         return;
       }
       const parent = findNestedParent(hierarchy, row.key);
       if (parent !== null) nested.reveal(parent.parentKey);
-      else hierarchy.revealInDrawer(row.key);
       input.onNavigate(ref);
     },
   };

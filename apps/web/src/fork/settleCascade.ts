@@ -1,0 +1,74 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+
+import { readThreadShells } from "~/state/entities";
+
+import { readForkSettings, type ThreadPlacementOverrides } from "./forkSettings";
+import { isBackgroundBotThread, sidebarThreadKey } from "./sidebarHierarchy";
+import {
+  indexLineageThreads,
+  isDelegatedTaskThread,
+  isForkListedLineage,
+  lineageAncestorKeys,
+  type LauncherEdges,
+} from "./sidebarLineage";
+import { readForkLauncherEdges } from "./useLaunchedLanes";
+
+/**
+ * A lane that nests under its parent and follows it when the parent settles: a bot's lane or a
+ * `delegate_task` task the user never wrote in, did not pin and did not move to the main list.
+ */
+function followsParent(
+  thread: EnvironmentThreadShell,
+  placementOverrides: ThreadPlacementOverrides,
+): boolean {
+  if (thread.pinnedAt != null || thread.deletedAt !== null) return false;
+  if (!isForkListedLineage(thread)) return false;
+  if (thread.latestUserAuthoredMessageAt != null) return false;
+  if (isBackgroundBotThread(thread, placementOverrides)) return true;
+  return isDelegatedTaskThread(thread) && placementOverrides[sidebarThreadKey(thread)] !== "main";
+}
+
+/**
+ * The background lanes under `rootKey`, at any depth, that are not settled or archived yet.
+ * The walk passes only through background lanes, so a child the user kept (pinned, pinned to a
+ * Space grid via `keptKeys`, snoozed, wrote in or moved to the main list) keeps its own lanes too.
+ */
+export function backgroundDescendants<T extends EnvironmentThreadShell>(
+  rootKey: string,
+  threads: readonly T[],
+  options: {
+    readonly placementOverrides: ThreadPlacementOverrides;
+    readonly launcherEdges?: LauncherEdges;
+    readonly keptKeys?: ReadonlySet<string>;
+    readonly now: string;
+  },
+): T[] {
+  const index = indexLineageThreads(threads);
+  const follows = (thread: T) =>
+    !options.keptKeys?.has(sidebarThreadKey(thread)) &&
+    !effectiveSnoozed(thread, { now: options.now }) &&
+    followsParent(thread, options.placementOverrides);
+  return threads.filter((thread) => {
+    if (thread.settledOverride === "settled" || thread.archivedAt !== null) return false;
+    if (!follows(thread)) return false;
+    const ancestors = lineageAncestorKeys(thread, index, options.launcherEdges);
+    const rootAt = ancestors.indexOf(rootKey);
+    return rootAt >= 0 && ancestors.slice(0, rootAt).every((key) => follows(index.get(key)!));
+  });
+}
+
+/** What settling `target` settles along with it; none while nesting is off. */
+export function readSettleCascade(target: ScopedThreadRef): readonly EnvironmentThreadShell[] {
+  const { sidebarHierarchyEnabled, threadPlacementOverrides, spaces } = readForkSettings();
+  if (!sidebarHierarchyEnabled) return [];
+  const threads = readThreadShells();
+  return backgroundDescendants(scopedThreadKey(target), threads, {
+    placementOverrides: threadPlacementOverrides,
+    launcherEdges: readForkLauncherEdges(threads),
+    keptKeys: new Set(spaces.flatMap((space) => space.gridThreadKeys)),
+    now: new Date().toISOString(),
+  });
+}

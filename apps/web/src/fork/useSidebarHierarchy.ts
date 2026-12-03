@@ -20,8 +20,6 @@ import {
 const NO_THREADS: readonly never[] = [];
 const NO_KEYS: ReadonlySet<string> = new Set();
 
-export type ForkSidebarHierarchy<T> = SidebarHierarchyView<T>;
-
 export interface ForkSidebarHierarchyInput<T> {
   /** Every loaded thread, so a lane finds its parent through threads the list leaves out. */
   readonly lineageThreads?: readonly T[];
@@ -45,7 +43,7 @@ export function useForkSidebarHierarchy<
   partition: P & SidebarPartitionLists<T>,
   shownAboveThreadKeys: ReadonlySet<string>,
   input: ForkSidebarHierarchyInput<T> = {},
-): P & { readonly forkHierarchy: ForkSidebarHierarchy<T> } {
+): P & { readonly forkHierarchy: SidebarHierarchyView<T> } {
   const { sidebarHierarchyEnabled, threadPlacementOverrides } = useForkSettings();
   return withoutThreadsShownAbove(
     applyHybridThreads<T, P>(partition, {

@@ -10,11 +10,10 @@ import {
 } from "./actionNeeded.logic";
 import { useForkSettings } from "./forkSettings";
 import { findNestedParent } from "./hybridThreads.logic";
-import { sidebarThreadKey } from "./sidebarHierarchy";
+import { sidebarThreadKey, type SidebarHierarchyView } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
 import type { SidebarSpace } from "./spaces.logic";
 import type { ForkNestedThreads } from "./useNestedThreads";
-import type { ForkSidebarHierarchy } from "./useSidebarHierarchy";
 import type { ForkSidebarSpaces } from "./useSidebarSpaces";
 
 export interface ForkActionNeeded<T extends ActionNeededThread> {
@@ -30,7 +29,7 @@ export interface ForkActionNeeded<T extends ActionNeededThread> {
 export function useForkActionNeeded<T extends ActionNeededThread>(input: {
   readonly threads: readonly T[];
   readonly unlistedChildKeys: ReadonlySet<string>;
-  readonly hierarchy: ForkSidebarHierarchy<T>;
+  readonly hierarchy: SidebarHierarchyView<T>;
   readonly nested: ForkNestedThreads;
   /** Thread rows the list renders. */
   readonly renderedRowKeys: readonly string[];

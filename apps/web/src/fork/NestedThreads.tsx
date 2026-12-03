@@ -27,29 +27,29 @@ import {
 
 type Thread = EnvironmentThreadShell;
 
-const STATUS_TONE: Record<ActiveChildStatus, string> = {
+/** "finished": a finished child, or a parent whose children all finished. */
+type ShownStatus = ActiveChildStatus | "finished";
+
+const STATUS_TONE: Record<ShownStatus, string> = {
   approval: "text-warning-foreground",
   input: "text-indigo-600 dark:text-indigo-300",
   failed: "text-error-foreground",
   working: "text-info-foreground",
+  finished: "text-sidebar-muted-foreground",
 };
 
 const STATUS_ICON = {
   approval: ShieldQuestionIcon,
   input: MessageCircleQuestionIcon,
   failed: CircleAlertIcon,
+  finished: CheckIcon,
 } as const;
 
-/** A finished child, or a parent whose children all finished. */
-const FINISHED_TONE = "text-sidebar-muted-foreground";
+/** What the parent's toggle counts: the active children, or the finished ones when none are. */
+const toggleCount = (nested: NestedChildThreads<unknown>) =>
+  nested.status === null ? nested.finished.length : nested.threads.length;
 
-function ChildStatusIcon(props: {
-  readonly status: ActiveChildStatus | null;
-  readonly className: string;
-}) {
-  if (props.status === null) {
-    return <CheckIcon aria-hidden className={cn("shrink-0", props.className)} />;
-  }
+function ChildStatusIcon(props: { readonly status: ShownStatus; readonly className: string }) {
   if (props.status === "working") {
     return (
       <span aria-hidden className={cn("inline-flex shrink-0", props.className)}>
@@ -63,8 +63,8 @@ function ChildStatusIcon(props: {
 
 function useStatusLabel() {
   const gt = useGT();
-  return (status: ActiveChildStatus | null) =>
-    status === null
+  return (status: ShownStatus) =>
+    status === "finished"
       ? gt("finished", { $context: "background thread status" })
       : status === "approval"
         ? gt("needs approval", { $context: "background thread status" })
@@ -110,17 +110,17 @@ export function NestedChildrenPill(props: {
   const gt = useGT();
   const statusLabel = useStatusLabel();
   const { nested, expanded } = props;
-  const count = nested.status === null ? nested.finished.length : nested.threads.length;
+  const shown = nested.status ?? "finished";
   return (
     <button
       type="button"
       data-testid="fork-nested-pill"
-      data-status={nested.status ?? "finished"}
+      data-status={shown}
       aria-expanded={expanded}
       aria-label={childCountLabel(gt, statusLabel, nested)}
       className={cn(
         "pointer-events-auto relative z-20 inline-flex h-4.5 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-sidebar-border bg-sidebar-control-surface px-1.5 text-2xs font-medium tabular-nums outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        nested.status === null ? FINISHED_TONE : STATUS_TONE[nested.status],
+        STATUS_TONE[shown],
       )}
       onClick={(event) => {
         event.stopPropagation();
@@ -131,8 +131,8 @@ export function NestedChildrenPill(props: {
       onDoubleClick={stopRowEvent}
       onKeyDown={stopActivationKeys}
     >
-      <ChildStatusIcon status={nested.status} className="size-3" />
-      <span>{count}</span>
+      <ChildStatusIcon status={shown} className="size-3" />
+      <span>{toggleCount(nested)}</span>
       <ChevronDownIcon
         aria-hidden
         className={cn(
@@ -196,7 +196,6 @@ function NestedChildList(props: NestedChildListProps & { readonly label: string 
   const gt = useGT();
   const { nested } = props;
   const finished = props.finishedExpanded ? nested.finished : [];
-  const rows = [...nested.threads, ...finished];
   const hasToggle = nested.finished.length > 0;
   return (
     <ul
@@ -241,12 +240,12 @@ function NestedChildList(props: NestedChildListProps & { readonly label: string 
           </button>
         </li>
       ) : null}
-      {finished.map((thread) => (
+      {finished.map((thread, index) => (
         <NestedChildRow
           key={sidebarThreadKey(thread)}
           {...props}
           thread={thread}
-          last={sidebarThreadKey(thread) === sidebarThreadKey(rows.at(-1)!)}
+          last={index === finished.length - 1}
         />
       ))}
     </ul>
@@ -273,7 +272,7 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
   // The list arranges quiet shells; the row reads the live one for its status.
   const thread = useThreadShell(ref) ?? props.thread;
   const key = sidebarThreadKey(thread);
-  const status = activeChildStatus(thread);
+  const status = activeChildStatus(thread) ?? "finished";
   const selected = props.routeThreadKey === key;
   const title = thread.title.trim() === "" ? gt("Untitled thread") : thread.title;
   const environmentLabel = props.showEnvironments
@@ -298,7 +297,7 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
           "flex h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-start text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           selected
             ? "bg-sidebar-row-selected text-sidebar-foreground"
-            : status === null
+            : status === "finished"
               ? "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
               : "text-sidebar-foreground/85 hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
         )}
@@ -312,10 +311,7 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
           );
         }}
       >
-        <ChildStatusIcon
-          status={status}
-          className={cn("size-3.5", status === null ? FINISHED_TONE : STATUS_TONE[status])}
-        />
+        <ChildStatusIcon status={status} className={cn("size-3.5", STATUS_TONE[status])} />
         <span className={cn("min-w-0 flex-1 truncate", selected && "font-medium")}>{title}</span>
         {environmentLabel !== null ? (
           <span className="max-w-20 shrink-0 truncate rounded-sm border border-sidebar-border px-1 text-2xs leading-4 text-sidebar-muted-foreground">
@@ -327,14 +323,12 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
   );
 }
 
-const FINISHED_BADGE_TONE =
-  "bg-sidebar-control-surface text-sidebar-muted-foreground ring-foreground/10";
-
-const BADGE_TONE: Record<ActiveChildStatus, string> = {
+const BADGE_TONE: Record<ShownStatus, string> = {
   approval: "bg-warning-surface text-warning-foreground ring-warning/40",
   input: "bg-indigo-500/15 text-indigo-600 ring-indigo-500/35 dark:text-indigo-300",
   failed: "bg-error-surface text-error-foreground ring-error/40",
   working: "bg-sidebar-control-surface text-info-foreground ring-foreground/10",
+  finished: "bg-sidebar-control-surface text-sidebar-muted-foreground ring-foreground/10",
 };
 
 /** The corner badge on a grid tile with background children; it opens their drawer under the grid. */
@@ -347,12 +341,12 @@ export function TileChildrenBadge(props: {
   const gt = useGT();
   const statusLabel = useStatusLabel();
   const { nested } = props;
-  const count = nested.status === null ? nested.finished.length : nested.threads.length;
+  const shown = nested.status ?? "finished";
   return (
     <button
       type="button"
       data-testid={`space-grid-child-badge-${nested.parentKey}`}
-      data-status={nested.status ?? "finished"}
+      data-status={shown}
       aria-expanded={props.open}
       aria-label={gt("{label}: {children}", {
         label: props.tileLabel,
@@ -360,7 +354,7 @@ export function TileChildrenBadge(props: {
       })}
       className={cn(
         "absolute top-1 left-1 z-10 inline-flex h-4.5 min-w-4.5 cursor-pointer items-center justify-center gap-0.5 rounded-full px-1 text-2xs font-semibold tabular-nums ring-1 ring-inset outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none",
-        nested.status === null ? FINISHED_BADGE_TONE : BADGE_TONE[nested.status],
+        BADGE_TONE[shown],
         props.open && "ring-2",
       )}
       onClick={(event) => {
@@ -369,8 +363,8 @@ export function TileChildrenBadge(props: {
       }}
       onPointerDown={(event: PointerEvent) => event.stopPropagation()}
     >
-      <ChildStatusIcon status={nested.status} className="size-2.5" />
-      <span>{count}</span>
+      <ChildStatusIcon status={shown} className="size-2.5" />
+      <span>{toggleCount(nested)}</span>
     </button>
   );
 }

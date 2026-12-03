@@ -149,26 +149,29 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
       .filter((key) => !shownAboveKeys.has(key)),
   );
 
-  const lists = new Map<string, { threads: T[]; finished: T[]; hidden: boolean }>();
+  const isVisible = (key: string) => rowKeys.has(key) || options.tileParentKeys.has(key);
+  const lists = new Map<
+    string,
+    { threads: Array<{ thread: T; status: ActiveChildStatus }>; finished: T[] }
+  >();
   const nestedThreads: T[] = [];
   for (const thread of pool) {
     const ancestors = ancestorsByKey.get(keyOf(thread))!;
     if (ancestors.length === 0) continue;
     nestedThreads.push(thread);
-    const visibleKey =
-      ancestors.find((key) => rowKeys.has(key) || options.tileParentKeys.has(key)) ?? null;
-    const parentKey = visibleKey ?? ancestors.find((key) => !nestedKeys.has(key)) ?? ancestors[0]!;
-    const list = lists.get(parentKey) ?? { threads: [], finished: [], hidden: visibleKey === null };
-    (activeChildStatus(thread) === null ? list.finished : list.threads).push(thread);
+    const parentKey =
+      ancestors.find(isVisible) ?? ancestors.find((key) => !nestedKeys.has(key)) ?? ancestors[0]!;
+    const list = lists.get(parentKey) ?? { threads: [], finished: [] };
+    const status = activeChildStatus(thread);
+    if (status === null) list.finished.push(thread);
+    else list.threads.push({ thread, status });
     lists.set(parentKey, list);
   }
 
   const nestedByParentKey = new Map<string, NestedChildThreads<T>>();
   const hidden: Array<{ key: string; parent: T; sortKey: string }> = [];
   for (const [parentKey, list] of lists) {
-    const ranked = list.threads
-      .map((thread) => ({ thread, status: activeChildStatus(thread)! }))
-      .toSorted((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status]);
+    const ranked = list.threads.toSorted((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status]);
     nestedByParentKey.set(parentKey, {
       parentKey,
       placement: options.tileParentKeys.has(parentKey) && !rowKeys.has(parentKey) ? "tile" : "row",
@@ -176,8 +179,10 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
       finished: list.finished.toSorted(byNewestActivity),
       status: ranked[0]?.status ?? null,
     });
-    if (!list.hidden) continue;
-    const newest = Math.max(...[...list.threads, ...list.finished].map(lastActivityMs));
+    if (isVisible(parentKey)) continue;
+    const newest = Math.max(
+      ...[...list.threads.map((entry) => entry.thread), ...list.finished].map(lastActivityMs),
+    );
     hidden.push({
       key: parentKey,
       parent: index.get(parentKey)!,

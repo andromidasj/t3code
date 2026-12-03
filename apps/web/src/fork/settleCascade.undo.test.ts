@@ -229,6 +229,33 @@ describe("settling a parent", () => {
     expect(readSettleWhenDoneMarks()).toEqual({});
   });
 
+  it("marks nothing new when the user unsettles an owner while a grandchild's settle is in flight", async () => {
+    const actions = useThreadActions();
+    markSettleWhenDone([{ environmentId: env, id: ThreadId.make("lane") }], () => ["env:parent"]);
+    cascade.children = [
+      { environmentId: env, id: "running-grandchild", latestRun: { status: "running" } },
+      { environmentId: env, id: "finished-grandchild", latestRun: { status: "completed" } },
+    ];
+    const pending = Promise.withResolvers<{ _tag: string; value: undefined }>();
+    const started = Promise.withResolvers<void>();
+    commands.settle.mockImplementation(({ input }: { input: { threadId: string } }) => {
+      if (input.threadId !== "finished-grandchild") {
+        return Promise.resolve({ _tag: "Success", value: undefined });
+      }
+      started.resolve();
+      return pending.promise;
+    });
+    const finishing = actions.settleFinishedLane(
+      { environmentId: env, threadId: ThreadId.make("lane") },
+      ["env:parent"],
+    );
+    await started.promise;
+    await actions.unsettleThread(parent);
+    pending.resolve({ _tag: "Success", value: undefined });
+    await finishing;
+    expect(readSettleWhenDoneMarks()).toEqual({});
+  });
+
   it("never asks the server to settle a lane waiting on the user, and says it stayed open", async () => {
     const toasts = vi.spyOn(toastManager, "add");
     cascade.children = [

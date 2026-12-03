@@ -160,6 +160,14 @@ export function finishedCleanly(thread: EnvironmentThreadShell): boolean {
   );
 }
 
+/**
+ * The lanes marks depend on between the thread the user settled and the marked lane. The marks
+ * under one of them are dropped once it stops following its parent, even after it settled.
+ */
+export function intermediateOwnerKeys(marks: SettleWhenDoneMarks): string[] {
+  return [...new Set(Object.values(marks).flatMap((mark) => mark.ownerKeys.slice(1)))];
+}
+
 export type SettleWhenDoneVerdict = "wait" | "settle" | "clear";
 
 export interface SettleWhenDoneContext {

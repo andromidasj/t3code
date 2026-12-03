@@ -921,7 +921,12 @@ export function useThreadActions() {
     parent: ScopedThreadRef,
     owners: readonly string[],
     lanes: ReturnType<typeof readSettleCascade>,
-    options: { readonly settledParent: (() => void) | null; readonly quiet: boolean },
+    options: {
+      readonly settledParent: (() => void) | null;
+      readonly quiet: boolean;
+      /** False once the user cancelled this settle while its requests were in flight. */
+      readonly isCurrent?: () => boolean;
+    },
   ) => {
     const waiting = lanes.filter(isWaitingOnUser);
     const running = lanes.filter(settlesWhenDone);
@@ -942,6 +947,7 @@ export function useThreadActions() {
     );
     const later = [...running, ...refused.map(({ lane }) => lane).filter(settlesWhenDone)];
     for (const lane of later) marked.add(sidebarThreadKey(lane));
+    if (options.isCurrent?.() === false) return;
     const via = readSettleCascadeVia(parent, later);
     const ownerKeys = [...owners, scopedThreadKey(parent)];
     markSettleWhenDone(later, (lane) => [...ownerKeys, ...(via.get(sidebarThreadKey(lane)) ?? [])]);
@@ -1004,12 +1010,13 @@ export function useThreadActions() {
   const settleFinishedLane = async (target: ScopedThreadRef, ownerKeys: readonly string[]) => {
     const cascade = readSettleCascade(target);
     const { result } = await settleOneThread(target, { quiet: true });
-    // The user may have unsettled an owner or taken the lane over while the settle was in flight.
-    const stillMarked = readSettleWhenDoneMarks()[scopedThreadKey(target)] !== undefined;
-    if (result._tag === "Success" && stillMarked) {
+    // The user may unsettle an owner or take the lane over while these requests are in flight.
+    const isCurrent = () => readSettleWhenDoneMarks()[scopedThreadKey(target)] !== undefined;
+    if (result._tag === "Success" && isCurrent()) {
       await settleLanes(target, ownerKeys, cascade, {
         settledParent: null,
         quiet: true,
+        isCurrent,
       });
     }
     return result;

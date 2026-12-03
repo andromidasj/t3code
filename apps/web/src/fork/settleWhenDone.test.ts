@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import {
   clearSettleWhenDoneFor,
   createSettleWhenDoneRunner,
+  intermediateOwnerKeys,
   markSettleWhenDone,
   readSettleWhenDoneMarks,
   settleWhenDoneVerdict,
@@ -195,6 +196,12 @@ describe("settle-when-done marks", () => {
     );
     expect(settle).not.toHaveBeenCalled();
     expect(Object.keys(readSettleWhenDoneMarks())).toEqual([keyOf("other-grandchild")]);
+  });
+
+  it("name the lanes between the settled thread and each mark, for the watcher to observe", () => {
+    markSettleWhenDone([shell("child")], () => [PARENT_KEY]);
+    markSettleWhenDone([shell("grandchild")], () => [PARENT_KEY, keyOf("child")]);
+    expect(intermediateOwnerKeys(readSettleWhenDoneMarks())).toEqual([keyOf("child")]);
   });
 
   it("are cancelled when the user unsettles any thread they depend on", () => {

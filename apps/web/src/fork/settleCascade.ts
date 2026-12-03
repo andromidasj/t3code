@@ -82,3 +82,31 @@ export function readSettleCascade(target: ScopedThreadRef): readonly Environment
     now: new Date().toISOString(),
   });
 }
+
+/**
+ * For each lane of `rootKey`'s cascade, the lanes between it and the root. A marked lane waits on
+ * them: if one of them stops following, the lanes under it stay put too.
+ */
+export function cascadeVia(
+  rootKey: string,
+  lanes: readonly EnvironmentThreadShell[],
+  threads: readonly EnvironmentThreadShell[],
+  launcherEdges?: LauncherEdges,
+): ReadonlyMap<string, readonly string[]> {
+  const index = indexLineageThreads(threads);
+  return new Map(
+    lanes.map((lane) => {
+      const ancestors = lineageAncestorKeys(lane, index, launcherEdges);
+      const rootAt = ancestors.indexOf(rootKey);
+      return [sidebarThreadKey(lane), rootAt < 0 ? [] : ancestors.slice(0, rootAt).toReversed()];
+    }),
+  );
+}
+
+export function readSettleCascadeVia(
+  root: ScopedThreadRef,
+  lanes: readonly EnvironmentThreadShell[],
+): ReadonlyMap<string, readonly string[]> {
+  const threads = readThreadShells();
+  return cascadeVia(scopedThreadKey(root), lanes, threads, readForkLauncherEdges(threads));
+}

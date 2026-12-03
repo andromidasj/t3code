@@ -65,13 +65,14 @@ import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { useClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
-import { readSettleCascade } from "../fork/settleCascade";
+import { readSettleCascade, readSettleCascadeVia } from "../fork/settleCascade";
 import { isWaitingOnUser, sidebarThreadKey } from "../fork/sidebarHierarchy";
 import {
   clearSettleWhenDone,
   clearSettleWhenDoneFor,
   finishedCleanly,
   markSettleWhenDone,
+  readSettleWhenDoneMarks,
   settlesWhenDone,
 } from "../fork/settleWhenDone";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -914,10 +915,11 @@ export function useThreadActions() {
 
   // Fork: a parent's background lanes settle with it and join its Undo group. Lanes still
   // running are never stopped: they're marked to settle once they finish (see settleWhenDone).
-  // Lanes waiting on the user stay open. `ownerKeys` are the settles that led here, the user's
-  // first; a quiet cascade (a marked lane settling on its own) settles only clean finishes.
+  // Lanes waiting on the user stay open. `owners` are the marks `parent` itself depended on; a
+  // quiet cascade (a marked lane settling on its own) settles only clean finishes.
   const settleLanes = async (
-    ownerKeys: readonly string[],
+    parent: ScopedThreadRef,
+    owners: readonly string[],
     lanes: ReturnType<typeof readSettleCascade>,
     options: { readonly settledParent: (() => void) | null; readonly quiet: boolean },
   ) => {
@@ -940,7 +942,9 @@ export function useThreadActions() {
     );
     const later = [...running, ...refused.map(({ lane }) => lane).filter(settlesWhenDone)];
     for (const lane of later) marked.add(sidebarThreadKey(lane));
-    markSettleWhenDone(later, ownerKeys);
+    const via = readSettleCascadeVia(parent, later);
+    const ownerKeys = [...owners, scopedThreadKey(parent)];
+    markSettleWhenDone(later, (lane) => [...ownerKeys, ...(via.get(sidebarThreadKey(lane)) ?? [])]);
     options.settledParent?.();
     for (const { publish } of outcomes) publish?.();
     if (options.quiet) return;
@@ -978,7 +982,7 @@ export function useThreadActions() {
     const cascade = readSettleCascade(target);
     const { result, publish } = await settleOneThread(target);
     if (result._tag === "Success") {
-      await settleLanes([scopedThreadKey(target)], cascade, {
+      await settleLanes(target, [], cascade, {
         settledParent: publish,
         quiet: false,
       });
@@ -988,7 +992,7 @@ export function useThreadActions() {
 
   /** Settles a parent's background lanes but not the parent, e.g. for a hidden parent's row. */
   const settleBackgroundLanes = (parent: ScopedThreadRef) =>
-    settleLanes([scopedThreadKey(parent)], readSettleCascade(parent), {
+    settleLanes(parent, [], readSettleCascade(parent), {
       settledParent: null,
       quiet: false,
     });
@@ -1000,8 +1004,10 @@ export function useThreadActions() {
   const settleFinishedLane = async (target: ScopedThreadRef, ownerKeys: readonly string[]) => {
     const cascade = readSettleCascade(target);
     const { result } = await settleOneThread(target, { quiet: true });
-    if (result._tag === "Success") {
-      await settleLanes([...ownerKeys, scopedThreadKey(target)], cascade, {
+    // The user may have unsettled an owner or taken the lane over while the settle was in flight.
+    const stillMarked = readSettleWhenDoneMarks()[scopedThreadKey(target)] !== undefined;
+    if (result._tag === "Success" && stillMarked) {
+      await settleLanes(target, ownerKeys, cascade, {
         settledParent: null,
         quiet: true,
       });

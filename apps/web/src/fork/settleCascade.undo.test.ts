@@ -7,7 +7,7 @@ import { toastManager } from "../components/ui/toast";
 import { useThreadUndoNotice } from "../hooks/showThreadUndoNotice";
 import { useThreadActions } from "../hooks/useThreadActions";
 import { threadEnvironment } from "../state/threads";
-import { readSettleWhenDoneMarks } from "./settleWhenDone";
+import { markSettleWhenDone, readSettleWhenDoneMarks } from "./settleWhenDone";
 
 const commands = vi.hoisted(() => ({ settle: vi.fn(), unsettle: vi.fn() }));
 const cascade = vi.hoisted(() => ({
@@ -18,7 +18,10 @@ const cascade = vi.hoisted(() => ({
     hasPendingUserInput?: boolean;
   }>,
 }));
-vi.mock("./settleCascade", () => ({ readSettleCascade: () => cascade.children }));
+vi.mock("./settleCascade", () => ({
+  readSettleCascade: () => cascade.children,
+  readSettleCascadeVia: () => new Map(),
+}));
 vi.mock("../state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => vi.fn() }));
 vi.mock("../state/session", async (original) => ({
   ...(await original<typeof import("../state/session")>()),
@@ -179,9 +182,11 @@ describe("settling a parent", () => {
       },
     ];
     const lane = { environmentId: env, threadId: ThreadId.make("lane") };
+    markSettleWhenDone([{ environmentId: env, id: lane.threadId }], () => ["env:parent"]);
     await useThreadActions().settleFinishedLane(lane, ["env:parent"]);
     expect(settledIds(commands.settle)).toEqual(["lane", "finished-grandchild"]);
     expect(readSettleWhenDoneMarks()).toEqual({
+      "env:lane": { environmentId: env, threadId: "lane", ownerKeys: ["env:parent"] },
       "env:running-grandchild": {
         environmentId: env,
         threadId: "running-grandchild",
@@ -204,6 +209,23 @@ describe("settling a parent", () => {
     );
     expect(Object.keys(readSettleWhenDoneMarks())).toEqual(["env:lane", "env:grandchild"]);
     await actions.unsettleThread(parent);
+    expect(readSettleWhenDoneMarks()).toEqual({});
+  });
+
+  it("marks nothing new when the user unsettles an owner while a lane's settle is in flight", async () => {
+    cascade.children = [{ environmentId: env, id: "lane", latestRun: { status: "running" } }];
+    const actions = useThreadActions();
+    await actions.settleThread(parent);
+    cascade.children = [{ environmentId: env, id: "grandchild", latestRun: { status: "running" } }];
+    const pending = Promise.withResolvers<{ _tag: string; value: undefined }>();
+    commands.settle.mockReturnValueOnce(pending.promise);
+    const finishing = actions.settleFinishedLane(
+      { environmentId: env, threadId: ThreadId.make("lane") },
+      ["env:parent"],
+    );
+    await actions.unsettleThread(parent);
+    pending.resolve({ _tag: "Success", value: undefined });
+    await finishing;
     expect(readSettleWhenDoneMarks()).toEqual({});
   });
 

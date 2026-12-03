@@ -16,8 +16,8 @@ export interface SettleWhenDoneMark {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   /**
-   * The threads whose settle led to this mark, the one the user settled first, then each marked
-   * lane that settled on its own on the way down. Unsettling any of them cancels the mark.
+   * The threads this mark depends on: the one the user settled, then the lanes between it and
+   * this one. Unsettling any of them, or a lane among them leaving its parent, cancels the mark.
    */
   readonly ownerKeys: readonly string[];
 }
@@ -89,13 +89,13 @@ function writeMarks(next: SettleWhenDoneMarks) {
 
 export function markSettleWhenDone(
   lanes: ReadonlyArray<Pick<EnvironmentThreadShell, "environmentId" | "id">>,
-  ownerKeys: readonly string[],
+  ownerKeys: (lane: Pick<EnvironmentThreadShell, "environmentId" | "id">) => readonly string[],
 ): void {
   if (lanes.length === 0) return;
   const next: Record<string, SettleWhenDoneMark> = { ...readSettleWhenDoneMarks() };
   for (const lane of lanes) {
     const ref = scopeThreadRef(lane.environmentId, lane.id);
-    next[scopedThreadKey(ref)] = { ...ref, ownerKeys };
+    next[scopedThreadKey(ref)] = { ...ref, ownerKeys: ownerKeys(lane) };
   }
   writeMarks(next);
 }
@@ -113,7 +113,7 @@ export function clearSettleWhenDone(keys: Iterable<string>): void {
   keepMarks((key) => !cleared.has(key));
 }
 
-/** The user unsettled `threadKey`: drop its mark and the marks its settle led to. */
+/** `threadKey` was unsettled or left its parent: drop its mark and the marks that depend on it. */
 export function clearSettleWhenDoneFor(threadKey: string): void {
   keepMarks((key, mark) => key !== threadKey && !mark.ownerKeys.includes(threadKey));
 }
@@ -195,7 +195,8 @@ type SettleResult = { readonly _tag: string };
 
 /**
  * Applies one mark to the lane's latest shell: settles the lane once it finished cleanly, one
- * settle at a time, or drops the mark once it no longer applies. A refused settle is retried
+ * settle at a time, or drops the mark once it no longer applies, with the marks under the lane
+ * unless it settled. A refused settle is retried
  * only after the shell changes. On app start this settles lanes that finished while it was closed.
  */
 export function createSettleWhenDoneRunner() {
@@ -209,10 +210,15 @@ export function createSettleWhenDoneRunner() {
     readonly settle: (ref: ScopedThreadRef, ownerKeys: readonly string[]) => Promise<SettleResult>;
   }): Promise<void> => {
     const { key, mark, thread } = input;
+    // While its settle is in flight the shell may show it settled before the server agrees.
+    if (settling.has(key)) return Promise.resolve();
     const verdict = settleWhenDoneVerdict(thread, input.context);
-    if (verdict === "clear") clearSettleWhenDone([key]);
+    if (verdict === "clear") {
+      if (thread?.settledOverride === "settled") clearSettleWhenDone([key]);
+      else clearSettleWhenDoneFor(key);
+    }
     if (thread === null || verdict !== "settle") return Promise.resolve();
-    if (settling.has(key) || failedAt.get(key) === thread.updatedAt) return Promise.resolve();
+    if (failedAt.get(key) === thread.updatedAt) return Promise.resolve();
     settling.add(key);
     const failed = () => {
       failedAt.set(key, thread.updatedAt);

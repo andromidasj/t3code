@@ -130,7 +130,7 @@ describe("settle-when-done marks", () => {
   it("survive a restart and settle a lane that finished while the app was closed", async () => {
     const running = shell("running", { status: "running" });
     const finished = shell("finished");
-    markSettleWhenDone([running, finished], [PARENT_KEY]);
+    markSettleWhenDone([running, finished], () => [PARENT_KEY]);
 
     const settle = vi.fn(async () => ({ _tag: "Success" }));
     const runner = createSettleWhenDoneRunner();
@@ -143,7 +143,7 @@ describe("settle-when-done marks", () => {
 
   it("clears a lane whose run failed without settling it", async () => {
     const failed = shell("failed", { status: "failed" });
-    markSettleWhenDone([failed], [PARENT_KEY]);
+    markSettleWhenDone([failed], () => [PARENT_KEY]);
     const settle = vi.fn(async () => ({ _tag: "Success" }));
     await apply(createSettleWhenDoneRunner(), failed, settle);
     expect(settle).not.toHaveBeenCalled();
@@ -152,7 +152,7 @@ describe("settle-when-done marks", () => {
 
   it("retries a refused settle only after the lane changes", async () => {
     const lane = shell("lane");
-    markSettleWhenDone([lane], [PARENT_KEY]);
+    markSettleWhenDone([lane], () => [PARENT_KEY]);
     const settle = vi.fn(async () => ({ _tag: "Failure" }));
     const runner = createSettleWhenDoneRunner();
 
@@ -168,10 +168,39 @@ describe("settle-when-done marks", () => {
     expect(Object.keys(readSettleWhenDoneMarks())).toEqual([sidebarThreadKey(lane)]);
   });
 
-  it("are cancelled when the user unsettles any thread whose settle led to them", () => {
-    markSettleWhenDone([shell("child")], [PARENT_KEY]);
-    markSettleWhenDone([shell("grandchild")], [PARENT_KEY, keyOf("child")]);
-    markSettleWhenDone([shell("other")], [keyOf("elsewhere")]);
+  it("keep a mark while its own settle is in flight, so a refused settle can retry", async () => {
+    const lane = shell("lane");
+    markSettleWhenDone([lane], () => [PARENT_KEY]);
+    const pending = Promise.withResolvers<{ _tag: string }>();
+    const settle = vi.fn(() => pending.promise);
+    const runner = createSettleWhenDoneRunner();
+    const finishing = apply(runner, lane, settle);
+    await apply(runner, shell("lane", { settledOverride: "settled", settledAt: AT }), settle);
+    pending.resolve({ _tag: "Failure" });
+    await finishing;
+    expect(Object.keys(readSettleWhenDoneMarks())).toEqual([keyOf("lane")]);
+  });
+
+  it("drop the marks under a lane the user takes over, but not under one that settled", async () => {
+    markSettleWhenDone([shell("middle"), shell("other-middle")], () => [PARENT_KEY]);
+    markSettleWhenDone([shell("grandchild")], () => [PARENT_KEY, keyOf("middle")]);
+    markSettleWhenDone([shell("other-grandchild")], () => [PARENT_KEY, keyOf("other-middle")]);
+    const settle = vi.fn(async () => ({ _tag: "Success" }));
+    const runner = createSettleWhenDoneRunner();
+    await apply(runner, shell("middle", { status: "running", pinnedAt: AT }), settle);
+    await apply(
+      runner,
+      shell("other-middle", { settledOverride: "settled", settledAt: AT }),
+      settle,
+    );
+    expect(settle).not.toHaveBeenCalled();
+    expect(Object.keys(readSettleWhenDoneMarks())).toEqual([keyOf("other-grandchild")]);
+  });
+
+  it("are cancelled when the user unsettles any thread they depend on", () => {
+    markSettleWhenDone([shell("child")], () => [PARENT_KEY]);
+    markSettleWhenDone([shell("grandchild")], () => [PARENT_KEY, keyOf("child")]);
+    markSettleWhenDone([shell("other")], () => [keyOf("elsewhere")]);
 
     clearSettleWhenDoneFor(PARENT_KEY);
     expect(Object.keys(readSettleWhenDoneMarks())).toEqual([keyOf("other")]);

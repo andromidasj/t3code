@@ -230,8 +230,9 @@ export function findNestedParent<T extends HybridThread>(
 
 /**
  * Prev/next from `currentKey` through `rowKeys`. An open nested lane has no row, so it steps as if
- * it sat right under its parent's row, or where its hidden parent's dimmed row sits (before
- * `beforeKey`, or after the active rows, the last `rowsAfterActive` keys being past them).
+ * it sat right under its parent's row, or where its hidden parent's dimmed row sits even when a
+ * shelf also lists the parent (before `beforeKey`, or, when that is null or in a collapsed folder,
+ * after the active rows, the last `rowsAfterActive` keys being past them).
  */
 export function adjacentRowKey<T extends HybridThread>(input: {
   readonly rowKeys: readonly string[];
@@ -249,13 +250,13 @@ export function adjacentRowKey<T extends HybridThread>(input: {
     return resolveAdjacentThreadId({ threadIds: rowKeys, currentThreadId: currentKey, direction });
   }
   const dimmed = input.hierarchy.hiddenParents.find((row) => row.key === parentKey);
-  const slot = rowKeys.includes(parentKey)
-    ? rowKeys.indexOf(parentKey) + 1
-    : dimmed === undefined
-      ? -1
-      : dimmed.beforeKey === null
-        ? rowKeys.length - input.rowsAfterActive
-        : rowKeys.indexOf(dimmed.beforeKey);
+  const beforeIndex = dimmed?.beforeKey ? rowKeys.indexOf(dimmed.beforeKey) : -1;
+  const slot =
+    dimmed === undefined
+      ? rowKeys.indexOf(parentKey) + 1 || -1
+      : beforeIndex >= 0
+        ? beforeIndex
+        : rowKeys.length - input.rowsAfterActive;
   if (slot < 0) return null;
   return (direction === "next" ? rowKeys[slot] : rowKeys[slot - 1]) ?? null;
 }

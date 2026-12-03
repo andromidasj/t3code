@@ -847,56 +847,103 @@ describe("same-environment launched lanes", () => {
 describe("adjacentRowKey", () => {
   const root = thread("root", { createdBy: "user" });
   const lane = thread("lane", { from: "root" });
-  const next = thread("next", { createdBy: "user" });
+  const a = thread("a", { createdBy: "user" });
+  const b = thread("b", { createdBy: "user" });
   const working = thread("working", { createdBy: "user" });
-
-  it("steps from an open nested lane as if it sat right under its parent's row", () => {
-    const { activeThreads, forkHierarchy } = hybrid({ activeThreads: [root, lane, next] });
-    const rowKeys = activeThreads.map(key);
-    const step = (direction: "previous" | "next", currentKey = key(lane)) =>
-      adjacentRowKey({
-        rowKeys,
-        hierarchy: forkHierarchy,
-        currentKey,
-        direction,
-        rowsAfterActive: 0,
-      });
-    expect(step("next")).toBe(key(next));
-    expect(step("previous")).toBe(key(root));
-    expect(step("previous", key(next))).toBe(key(root));
+  const hierarchy = (dimmedBeforeKey?: string | null) => ({
+    ...disabledSidebarHierarchy<Thread>(),
+    enabled: true,
+    nestedByParentKey: new Map([
+      [
+        key(root),
+        {
+          parentKey: key(root),
+          placement: "row" as const,
+          threads: [lane],
+          finished: [],
+          status: "working" as const,
+        },
+      ],
+    ]),
+    hiddenParents:
+      dimmedBeforeKey === undefined
+        ? []
+        : [{ key: key(root), parent: root, beforeKey: dimmedBeforeKey }],
   });
 
-  it("steps from a hidden parent's dimmed row: before its row, or after the active rows", () => {
-    const a = thread("a", { createdBy: "user" });
-    const b = thread("b", { createdBy: "user" });
-    const step = (beforeKey: string | null, direction: "previous" | "next") =>
+  it.each([
+    {
+      name: "lane under a visible parent row",
+      rowKeys: [key(root), key(b)],
+      dimmedBeforeKey: undefined,
+      rowsAfterActive: 0,
+      previous: key(root),
+      next: key(b),
+    },
+    {
+      name: "lane under a dimmed parent before its row",
+      rowKeys: [key(a), key(b), key(working)],
+      dimmedBeforeKey: key(b),
+      rowsAfterActive: 1,
+      previous: key(a),
+      next: key(b),
+    },
+    {
+      name: "lane under a dimmed parent after the active rows",
+      rowKeys: [key(a), key(b), key(working)],
+      dimmedBeforeKey: null,
+      rowsAfterActive: 1,
+      previous: key(b),
+      next: key(working),
+    },
+    {
+      name: "lane under a dimmed parent at the top",
+      rowKeys: [key(a), key(b), key(working)],
+      dimmedBeforeKey: key(a),
+      rowsAfterActive: 1,
+      previous: null,
+      next: key(a),
+    },
+    {
+      name: "lane under a dimmed parent whose Settled shelf copy is also listed",
+      rowKeys: [key(a), key(b), key(root)],
+      dimmedBeforeKey: key(b),
+      rowsAfterActive: 1,
+      previous: key(a),
+      next: key(b),
+    },
+    {
+      name: "lane under a dimmed parent whose beforeKey is in a collapsed folder",
+      rowKeys: [key(a), key(working)],
+      dimmedBeforeKey: key(b),
+      rowsAfterActive: 1,
+      previous: key(a),
+      next: key(working),
+    },
+  ])(
+    "steps from an open $name",
+    ({ rowKeys, dimmedBeforeKey, rowsAfterActive, previous, next }) => {
+      const step = (direction: "previous" | "next") =>
+        adjacentRowKey({
+          rowKeys,
+          hierarchy: hierarchy(dimmedBeforeKey),
+          currentKey: key(lane),
+          direction,
+          rowsAfterActive,
+        });
+      expect({ previous: step("previous"), next: step("next") }).toEqual({ previous, next });
+    },
+  );
+
+  it("steps between ordinary rows past a nested lane's parent", () => {
+    expect(
       adjacentRowKey({
-        rowKeys: [key(a), key(b), key(working)],
-        hierarchy: {
-          ...disabledSidebarHierarchy<Thread>(),
-          enabled: true,
-          nestedByParentKey: new Map([
-            [
-              key(root),
-              {
-                parentKey: key(root),
-                placement: "row",
-                threads: [lane],
-                finished: [],
-                status: "working",
-              },
-            ],
-          ]),
-          hiddenParents: [{ key: key(root), parent: root, beforeKey }],
-        },
-        currentKey: key(lane),
-        direction,
-        rowsAfterActive: 1,
-      });
-    expect(step(key(b), "next")).toBe(key(b));
-    expect(step(key(b), "previous")).toBe(key(a));
-    expect(step(null, "next")).toBe(key(working));
-    expect(step(null, "previous")).toBe(key(b));
-    expect(step(key(a), "previous")).toBeNull();
+        rowKeys: [key(root), key(b)],
+        hierarchy: hierarchy(),
+        currentKey: key(b),
+        direction: "previous",
+        rowsAfterActive: 0,
+      }),
+    ).toBe(key(root));
   });
 });

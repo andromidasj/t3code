@@ -31,6 +31,24 @@ function followsParent(
   return isDelegatedTaskThread(thread) && placementOverrides[sidebarThreadKey(thread)] !== "main";
 }
 
+interface FollowsParentOptions {
+  readonly placementOverrides: ThreadPlacementOverrides;
+  readonly keptKeys?: ReadonlySet<string>;
+  readonly now: string;
+}
+
+/** The lane still follows its parent when the parent settles; see `followsParent`. */
+export function followsSettledParent(
+  thread: EnvironmentThreadShell,
+  options: FollowsParentOptions,
+): boolean {
+  return (
+    !options.keptKeys?.has(sidebarThreadKey(thread)) &&
+    !effectiveSnoozed(thread, { now: options.now }) &&
+    followsParent(thread, options.placementOverrides)
+  );
+}
+
 /**
  * The background lanes under `rootKey`, at any depth, that are not settled or archived yet.
  * The walk passes only through background lanes, so a child the user kept (pinned, pinned to a
@@ -39,18 +57,10 @@ function followsParent(
 export function backgroundDescendants<T extends EnvironmentThreadShell>(
   rootKey: string,
   threads: readonly T[],
-  options: {
-    readonly placementOverrides: ThreadPlacementOverrides;
-    readonly launcherEdges?: LauncherEdges;
-    readonly keptKeys?: ReadonlySet<string>;
-    readonly now: string;
-  },
+  options: FollowsParentOptions & { readonly launcherEdges?: LauncherEdges },
 ): T[] {
   const index = indexLineageThreads(threads);
-  const follows = (thread: T) =>
-    !options.keptKeys?.has(sidebarThreadKey(thread)) &&
-    !effectiveSnoozed(thread, { now: options.now }) &&
-    followsParent(thread, options.placementOverrides);
+  const follows = (thread: T) => followsSettledParent(thread, options);
   return threads.filter((thread) => {
     if (thread.settledOverride === "settled" || thread.archivedAt !== null) return false;
     if (!follows(thread)) return false;
@@ -71,4 +81,32 @@ export function readSettleCascade(target: ScopedThreadRef): readonly Environment
     keptKeys: new Set(spaces.flatMap((space) => space.gridThreadKeys)),
     now: new Date().toISOString(),
   });
+}
+
+/**
+ * For each lane of `rootKey`'s cascade, the lanes between it and the root. A marked lane waits on
+ * them: if one of them stops following, the lanes under it stay put too.
+ */
+export function cascadeVia(
+  rootKey: string,
+  lanes: readonly EnvironmentThreadShell[],
+  threads: readonly EnvironmentThreadShell[],
+  launcherEdges?: LauncherEdges,
+): ReadonlyMap<string, readonly string[]> {
+  const index = indexLineageThreads(threads);
+  return new Map(
+    lanes.map((lane) => {
+      const ancestors = lineageAncestorKeys(lane, index, launcherEdges);
+      const rootAt = ancestors.indexOf(rootKey);
+      return [sidebarThreadKey(lane), rootAt < 0 ? [] : ancestors.slice(0, rootAt).toReversed()];
+    }),
+  );
+}
+
+export function readSettleCascadeVia(
+  root: ScopedThreadRef,
+  lanes: readonly EnvironmentThreadShell[],
+): ReadonlyMap<string, readonly string[]> {
+  const threads = readThreadShells();
+  return cascadeVia(scopedThreadKey(root), lanes, threads, readForkLauncherEdges(threads));
 }

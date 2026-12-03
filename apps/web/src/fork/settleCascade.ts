@@ -9,6 +9,7 @@ import { isBackgroundBotThread, sidebarThreadKey } from "./sidebarHierarchy";
 import {
   indexLineageThreads,
   isDelegatedTaskThread,
+  isForkListedLineage,
   lineageAncestorKeys,
   type LauncherEdges,
 } from "./sidebarLineage";
@@ -23,6 +24,7 @@ function followsParent(
   placementOverrides: ThreadPlacementOverrides,
 ): boolean {
   if (thread.pinnedAt != null || thread.deletedAt !== null) return false;
+  if (!isForkListedLineage(thread)) return false;
   if (thread.latestUserAuthoredMessageAt != null) return false;
   if (isBackgroundBotThread(thread, placementOverrides)) return true;
   return isDelegatedTaskThread(thread) && placementOverrides[sidebarThreadKey(thread)] !== "main";

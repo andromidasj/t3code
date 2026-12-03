@@ -134,6 +134,27 @@ describe("backgroundDescendants", () => {
     expect(ids(result)).toEqual(["done"]);
   });
 
+  it("leaves provider-native subagents and workflow steps the sidebar never lists, and their lanes", () => {
+    const providerSubagent = shell("claude-task-subagent", {
+      lineage: {
+        rootThreadId: parent.id,
+        parentThreadId: parent.id,
+        relationshipToParent: "subagent",
+      },
+      creationSource: "provider",
+    });
+    const underSubagent = shell("under-subagent", { from: "claude-task-subagent" });
+    const workflowStep = shell("workflow-step", {
+      lineage: {
+        rootThreadId: parent.id,
+        parentThreadId: parent.id,
+        relationshipToParent: null,
+        workflowStep: true,
+      },
+    });
+    expect(settle([parent, providerSubagent, underSubagent, workflowStep, done])).toEqual(["done"]);
+  });
+
   it("skips lanes already settled or archived, and other parents' lanes", () => {
     const settled = shell("settled", { from: "parent", settledOverride: "settled" });
     const archived = shell("archived", { from: "parent", archivedAt: AT });

@@ -15,12 +15,23 @@ keeps your sign-in, settings and threads.
    mkdir -p ~/.local/bin && curl -fsSL https://raw.githubusercontent.com/andromidasj/t3code/josh/patches/fork/t3-fork-update -o ~/.local/bin/t3-fork-update && chmod +x ~/.local/bin/t3-fork-update && { grep -q '.local/bin' ~/.zshrc 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc; }
    ```
 
-2. Run `t3-fork-update`. It asks before quitting T3 Code, installs the latest fork release, and
-   reopens it.
-3. Approve the keychain prompt if one appears (the build is unsigned, so it can come back after each
-   update). Re-grant microphone or screen-recording access if T3 Code asks. Sign in to T3 Connect
-   with the browser option; passkeys need T3's own signed build.
-4. Per-Mac settings the fork adds:
+2. Set up local code signing (once per Mac) so macOS keeps a stable identity across updates and
+   stops prompting for the `"t3code Safe Storage"` keychain password on every update:
+
+   ```bash
+   t3-fork-update --setup-signing
+   ```
+
+   Approve the one-time macOS Touch ID / password prompt to trust the self-signed
+   `T3 Code Fork Local Signing` certificate in your login keychain.
+
+3. Run `t3-fork-update`. It asks before quitting T3 Code, installs and locally signs the latest fork
+   release, and reopens it.
+4. Click **Always Allow** on the `"t3code Safe Storage"` keychain prompt one final time (after the
+   first locally signed install, future updates reuse the same signing identity and won't re-prompt).
+   Re-grant microphone or screen-recording access once if T3 Code asks. Sign in to T3 Connect with
+   the browser option; passkeys need T3's own signed build.
+5. Per-Mac settings the fork adds:
    - Settings → Keybindings: bind `chat.citeSelection` (e.g. ⌘L).
    - Settings → Appearance → Thread details: untick "Open in new threads".
    - Settings → Labs → Customizations: which pages sit at the top of the sidebar (Board, Pull
@@ -152,7 +163,8 @@ keeps your sign-in, settings and threads.
      URL, or the pane says "Unavailable".
 
 To update later, run `t3-fork-update` again. Options: `-y` skips the quit question, `--force`
-reinstalls the current release.
+reinstalls the current release, `--setup-signing` creates and trusts the local code-signing
+certificate (once per Mac), and `--resign` re-signs the currently installed app without downloading.
 
 ## Rules
 
@@ -164,7 +176,8 @@ reinstalls the current release.
 - Builds: push tag `fork-<version>-<n>` (e.g. `fork-0.1.9-1`); `.github/workflows/fork-desktop-mac.yml`
   attaches an unsigned Apple Silicon DMG to a release. The app has no update feed.
 - Install or update on the Mac: `fork/t3-fork-update` (quits T3 Code, installs the latest fork release,
-  clears quarantine, reopens). The app can't self-update: macOS updates need a signed build.
+  clears quarantine, signs locally with `T3 Code Fork Local Signing` if set up, reopens). The app
+  can't self-update: macOS updates need an Apple-signed build.
 
 ## Patches
 

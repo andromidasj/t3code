@@ -1,28 +1,224 @@
 #!/bin/bash
 # Installs the latest andromidasj/t3code fork build over "T3 Code (Beta)" on this Mac.
-# Usage: t3-fork-update [-y] [--force]
-#   -y       don't ask before quitting T3 Code
-#   --force  reinstall even if the latest build is already installed
+# Usage: t3-fork-update [-y] [--force] [--setup-signing] [--resign]
+#   -y               don't ask before quitting T3 Code
+#   --force          reinstall even if the latest build is already installed
+#   --setup-signing  create & trust a local code-signing cert (stops keychain prompts after updates)
+#   --resign         re-sign the currently installed app with the local cert (no download)
 set -euo pipefail
 
 REPO="andromidasj/t3code"
 APP_NAME="T3 Code (Beta)"
 APP="/Applications/$APP_NAME.app"
+STAGED="/Applications/.$APP_NAME.updating.app"
 STATE_DIR="$HOME/.local/state/t3-fork-update"
 # Fork builds all carry the upstream version (0.1.9 for fork-0.1.9-1, -2, ...), so the app's own
 # version can't tell them apart; remember the installed release tag instead.
 MARKER="$STATE_DIR/installed-tag"
+SIGN_IDENTITY="${T3_FORK_SIGN_IDENTITY:-T3 Code Fork Local Signing}"
+KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
+[ -f "$KEYCHAIN" ] || KEYCHAIN="$HOME/Library/Keychains/login.keychain"
 
 assume_yes=false
 force=false
+do_setup_signing=false
+do_resign=false
 for arg in "$@"; do
   case "$arg" in
     -y | --yes) assume_yes=true ;;
     --force) force=true ;;
-    -h | --help) sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --setup-signing) do_setup_signing=true ;;
+    --resign) do_resign=true ;;
+    -h | --help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
+
+work=""
+mount=""
+staging_active=false
+cleanup() {
+  if [ -n "$mount" ]; then
+    hdiutil detach "$mount" -quiet 2>/dev/null || true
+  fi
+  if [ -n "$work" ]; then
+    rm -rf "$work"
+  fi
+  if $staging_active; then
+    rm -rf "$STAGED"
+  fi
+}
+trap cleanup EXIT
+
+find_signing_hash() {
+  security find-identity -v -p codesigning 2>/dev/null \
+    | awk -v name="\"$SIGN_IDENTITY\"" '
+        $0 ~ /^[[:space:]]*[0-9]+\)[[:space:]]+[0-9A-Fa-f]{40}[[:space:]]+/ {
+          idx = index($0, "\"")
+          if (idx > 0 && substr($0, idx) == name) {
+            print $2
+            exit
+          }
+        }
+      '
+}
+
+sign_app() {
+  local app_path="$1"
+  local identity="$2"
+
+  echo "Signing $APP_NAME with \"$SIGN_IDENTITY\"..."
+
+  # 1. Sign loose Mach-O binaries and native libraries inside Resources and Frameworks.
+  while IFS= read -r -d '' bin; do
+    if file -b "$bin" | grep -q '^Mach-O '; then
+      codesign --force --timestamp=none --sign "$identity" "$bin"
+    fi
+  done < <(find "$app_path/Contents/Resources" "$app_path/Contents/Frameworks" \
+    -type f \( -perm -0100 -o -perm -0010 -o -perm -0001 -o -name '*.dylib' -o -name '*.so' -o -name '*.node' \) \
+    -print0 2>/dev/null)
+
+  # 2. Sign nested frameworks and helper apps deepest-first.
+  while IFS= read -r -d '' bundle; do
+    codesign --force --timestamp=none --sign "$identity" "$bundle"
+  done < <(find "$app_path/Contents/Frameworks" -depth \
+    \( -name '*.framework' -o -name '*.app' -o -name '*.xpc' -o -name '*.appex' \) \
+    -print0 2>/dev/null)
+
+  # 3. Sign the outer app bundle and verify the full signature tree.
+  codesign --force --timestamp=none --sign "$identity" "$app_path"
+  codesign --verify --deep --strict "$app_path"
+}
+
+setup_signing() {
+  local existing_hash
+  existing_hash=$(find_signing_hash)
+  if [ -n "$existing_hash" ]; then
+    echo "Local signing identity \"$SIGN_IDENTITY\" is already set up and trusted ($existing_hash)."
+    return 0
+  fi
+
+  work=$(mktemp -d)
+  chmod 700 "$work"
+
+  # Reuse an existing cert+key identity if one was created earlier but not yet trusted.
+  if security find-identity -p codesigning "$KEYCHAIN" 2>/dev/null | grep -Fq "\"$SIGN_IDENTITY\"" \
+     && security find-certificate -c "$SIGN_IDENTITY" -p "$KEYCHAIN" 2>/dev/null \
+        | awk '/-----END CERTIFICATE-----/{print; exit} {print}' > "$work/cert.pem" \
+     && [ -s "$work/cert.pem" ]; then
+    echo "Found existing \"$SIGN_IDENTITY\" certificate in login keychain; applying code-signing trust..."
+    /usr/bin/openssl x509 -in "$work/cert.pem" -outform DER -out "$work/cert.cer"
+  else
+    echo "Creating 10-year self-signed code-signing certificate \"$SIGN_IDENTITY\"..."
+    cat > "$work/cert.cnf" <<EOF
+[ req ]
+distinguished_name = dn
+x509_extensions = codesign
+prompt = no
+
+[ dn ]
+CN = $SIGN_IDENTITY
+
+[ codesign ]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = critical, codeSigning
+subjectKeyIdentifier = hash
+EOF
+    /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes \
+      -days 3650 \
+      -config "$work/cert.cnf" \
+      -keyout "$work/key.pem" \
+      -out "$work/cert.pem" 2>/dev/null
+    /usr/bin/openssl x509 -in "$work/cert.pem" -outform DER -out "$work/cert.cer"
+
+    local p12_pass
+    p12_pass=$(/usr/bin/openssl rand -hex 16)
+    /usr/bin/openssl pkcs12 -export \
+      -inkey "$work/key.pem" \
+      -in "$work/cert.pem" \
+      -out "$work/cert.p12" \
+      -passout "pass:$p12_pass"
+
+    security import "$work/cert.p12" \
+      -k "$KEYCHAIN" \
+      -P "$p12_pass" \
+      -f pkcs12 \
+      -T /usr/bin/codesign >/dev/null
+  fi
+
+  echo "Trusting \"$SIGN_IDENTITY\" for Code Signing (macOS will prompt once for Touch ID or your password)..."
+  security add-trusted-cert -r trustRoot -p codeSign -k "$KEYCHAIN" "$work/cert.cer"
+
+  rm -rf "$work"
+  work=""
+
+  existing_hash=$(find_signing_hash)
+  if [ -z "$existing_hash" ]; then
+    echo "Certificate was imported, but is not showing as a valid code-signing identity yet." >&2
+    echo "Check Keychain Access → login → \"$SIGN_IDENTITY\" → Trust → Code Signing = Always Trust." >&2
+    exit 1
+  fi
+  echo "Ready: \"$SIGN_IDENTITY\" ($existing_hash)."
+}
+
+running() { [ "$(osascript -e "application \"$APP_NAME\" is running")" = "true" ]; }
+
+quit_app() {
+  if running; then
+    if ! $assume_yes; then
+      read -r -p "$APP_NAME will quit; agents running on this Mac stop. Continue? [y/N] " answer
+      [[ "$answer" =~ ^[Yy] ]] || { echo "Cancelled."; exit 1; }
+    fi
+    osascript -e "quit app \"$APP_NAME\""
+    for _ in $(seq 1 60); do running || break; sleep 0.5; done
+    running && { echo "$APP_NAME didn't quit; close it and run this again." >&2; exit 1; }
+  fi
+}
+
+install_staged_app() {
+  local src_app="$1"
+  local sign_hash="$2"
+
+  # Copy beside the old app first so a failed copy or signing step leaves the old one in place.
+  staging_active=true
+  rm -rf "$STAGED"
+  ditto "$src_app" "$STAGED"
+  xattr -dr com.apple.quarantine "$STAGED" 2>/dev/null || true
+
+  if [ -n "$sign_hash" ]; then
+    sign_app "$STAGED" "$sign_hash"
+  else
+    echo "Note: no local signing cert found; installing unsigned."
+    echo "Run 't3-fork-update --setup-signing' once to stop macOS keychain prompts after updates."
+  fi
+
+  rm -rf "$APP"
+  mv "$STAGED" "$APP"
+  staging_active=false
+}
+
+if $do_setup_signing; then
+  setup_signing
+  if ! $do_resign && ! $force; then
+    echo "Next: run 't3-fork-update --resign' to sign your installed app now (then click Always Allow once)."
+    exit 0
+  fi
+fi
+
+if $do_resign; then
+  [ -d "$APP" ] || { echo "$APP is not installed." >&2; exit 1; }
+  sign_hash=$(find_signing_hash)
+  [ -n "$sign_hash" ] || {
+    echo "No trusted \"$SIGN_IDENTITY\" identity found. Run 't3-fork-update --setup-signing' first." >&2
+    exit 1
+  }
+  quit_app
+  install_staged_app "$APP" "$sign_hash"
+  echo "Re-signed $APP_NAME. Opening $APP_NAME..."
+  open "$APP"
+  exit 0
+fi
 
 release_json=$(curl -fsSL -H "Accept: application/vnd.github+json" \
   "https://api.github.com/repos/$REPO/releases/latest")
@@ -47,11 +243,6 @@ echo "Installed: ${installed:-unknown}  Latest: $tag"
 
 work=$(mktemp -d)
 mount="$work/mount"
-cleanup() {
-  hdiutil detach "$mount" -quiet 2>/dev/null || true
-  rm -rf "$work"
-}
-trap cleanup EXIT
 
 echo "Downloading $(basename "$dmg_url")..."
 curl -fL --progress-bar -o "$work/app.dmg" "$dmg_url"
@@ -59,24 +250,9 @@ mkdir "$mount"
 hdiutil attach "$work/app.dmg" -nobrowse -readonly -quiet -mountpoint "$mount"
 [ -d "$mount/$APP_NAME.app" ] || { echo "The DMG has no $APP_NAME.app." >&2; exit 1; }
 
-running() { [ "$(osascript -e "application \"$APP_NAME\" is running")" = "true" ]; }
-if running; then
-  if ! $assume_yes; then
-    read -r -p "$APP_NAME will quit; agents running on this Mac stop. Continue? [y/N] " answer
-    [[ "$answer" =~ ^[Yy] ]] || { echo "Cancelled."; exit 1; }
-  fi
-  osascript -e "quit app \"$APP_NAME\""
-  for _ in $(seq 1 60); do running || break; sleep 0.5; done
-  running && { echo "$APP_NAME didn't quit; close it and run this again." >&2; exit 1; }
-fi
-
-# Copy beside the old app first so a failed copy leaves the old one in place.
-staged="/Applications/.$APP_NAME.updating.app"
-rm -rf "$staged"
-ditto "$mount/$APP_NAME.app" "$staged"
-xattr -dr com.apple.quarantine "$staged" 2>/dev/null || true
-rm -rf "$APP"
-mv "$staged" "$APP"
+sign_hash=$(find_signing_hash)
+quit_app
+install_staged_app "$mount/$APP_NAME.app" "$sign_hash"
 
 mkdir -p "$STATE_DIR"
 echo "$tag" > "$MARKER"

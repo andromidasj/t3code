@@ -43,8 +43,6 @@ export interface ForkSettings {
   readonly sidebarFilterPresets: ReadonlyArray<SidebarFilterPreset>;
   /** Threads the user moved between the main list and under their parent by hand. */
   readonly threadPlacementOverrides: ThreadPlacementOverrides;
-  /** Pinned projects as an avatar grid at the top of the sidebar. */
-  readonly botDockEnabled: boolean;
   /** Arc-style Spaces: the sidebar shows one set of projects at a time, with a pinned grid each. */
   readonly spacesEnabled: boolean;
   /** Empty until the first change; the sidebar then shows one Home Space with every project. */
@@ -70,7 +68,6 @@ export const DEFAULT_FORK_SETTINGS: ForkSettings = {
   sidebarHierarchyEnabled: true,
   sidebarFilterPresets: [],
   threadPlacementOverrides: {},
-  botDockEnabled: true,
   spacesEnabled: true,
   spaces: [],
   defaultSpaceId: null,
@@ -239,10 +236,6 @@ function parseForkSettings(raw: string | null): ForkSettings {
         : DEFAULT_FORK_SETTINGS.sidebarHierarchyEnabled,
     sidebarFilterPresets: normalizeSidebarFilterPresets(record.sidebarFilterPresets),
     threadPlacementOverrides: normalizeThreadPlacementOverrides(record.threadPlacementOverrides),
-    botDockEnabled:
-      typeof record.botDockEnabled === "boolean"
-        ? record.botDockEnabled
-        : DEFAULT_FORK_SETTINGS.botDockEnabled,
     spacesEnabled:
       typeof record.spacesEnabled === "boolean"
         ? record.spacesEnabled

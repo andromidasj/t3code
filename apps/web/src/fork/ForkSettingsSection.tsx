@@ -119,18 +119,6 @@ export function ForkSettingsSection() {
       />
       <SettingsRow
         devicePreference
-        title={gt`Bot Dock (pinned projects grid)`}
-        description={gt`Shows pinned projects in an avatar grid at the top of the sidebar; pin projects from the project menu.`}
-        control={
-          <Switch
-            checked={settings.botDockEnabled}
-            onCheckedChange={(checked) => updateForkSettings({ botDockEnabled: Boolean(checked) })}
-            aria-label={gt`Bot Dock (pinned projects grid)`}
-          />
-        }
-      />
-      <SettingsRow
-        devicePreference
         title={gt`Arc-style Spaces sidebar`}
         description={gt`Organize projects into swipeable Spaces with a per-Space pinned thread grid (Ctrl+1–9). Replaces saved views and the project menu while on.`}
         control={

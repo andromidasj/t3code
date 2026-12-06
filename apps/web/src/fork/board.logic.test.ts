@@ -333,7 +333,6 @@ describe("fork settings storage", () => {
       sidebarHierarchyEnabled: true,
       sidebarFilterPresets: [],
       threadPlacementOverrides: {},
-      botDockEnabled: true,
       spacesEnabled: true,
       spaces: [],
       defaultSpaceId: null,

@@ -143,7 +143,6 @@ async function setup(
   updateForkSettings({
     spacesEnabled: true,
     sidebarHierarchyEnabled: true,
-    botDockEnabled: true,
     spaces: spaces.spaces,
     defaultSpaceId: spaces.spaces[0]?.id ?? null,
     activeSpaceId: spaces.activeSpaceId ?? spaces.spaces[0]?.id ?? null,
@@ -204,7 +203,7 @@ const contextMenu = (element: Element) =>
   element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 }));
 
 describe("Spaces sidebar", () => {
-  it("replaces the project menu, saved views and dock with the Space, its grid and the strip", async () => {
+  it("replaces the project menu and saved views with the Space, its grid and the strip", async () => {
     using stack = new DisposableStack();
     await setup(stack);
     await using _screen = await renderSidebar();
@@ -217,7 +216,6 @@ describe("Spaces sidebar", () => {
     expect(text()).not.toContain("Eagle lane in repo");
     expect(page.getByRole("button", { name: "Projects" }).query()).toBeNull();
     expect(page.getByRole("button", { name: "Saved view" }).query()).toBeNull();
-    expect(document.querySelector('[data-testid="bot-dock"]')).toBeNull();
     // An empty grid takes no room: the filter bar follows the header directly.
     expect(document.querySelector('[data-testid="space-grid"]')).toBeNull();
 

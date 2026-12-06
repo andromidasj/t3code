@@ -1,6 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 
-import { isLiveThread } from "./botDock.logic";
+import { isLiveThread } from "./liveThreads.logic";
 import type { ThreadPlacementOverrides } from "./forkSettings";
 import { isBackgroundBotThread, isWaitingOnUser, sidebarThreadKey } from "./sidebarHierarchy";
 import {

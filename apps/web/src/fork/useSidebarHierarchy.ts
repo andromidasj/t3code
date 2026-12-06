@@ -2,7 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 
-import { withoutThreadsShownAbove } from "./botDock.logic";
+import { withoutThreadsShownAbove } from "./liveThreads.logic";
 import { useForkSettings } from "./forkSettings";
 import { applyHybridThreads, selectUnlistedChildren } from "./hybridThreads.logic";
 import {
@@ -33,8 +33,7 @@ export interface ForkSidebarHierarchyInput<T> {
 
 /**
  * The sidebar's partition with bots' background lanes nested under the thread that spawned
- * them; upstream's when the hierarchy is off. Threads the Bot Dock or the Space's grid shows
- * leave the list.
+ * them; upstream's when the hierarchy is off. Threads the Space's grid shows leave the list.
  */
 export function useForkSidebarHierarchy<
   T extends SidebarHierarchyThread,
@@ -96,7 +95,7 @@ export function useForkLineageScope(
   scopedProjectKeys: ReadonlySet<string> | null,
   launcherEdges?: LauncherEdges,
 ): ReadonlySet<string> | null {
-  const { sidebarHierarchyEnabled, botDockEnabled, spacesEnabled } = useForkSettings();
-  if (!sidebarHierarchyEnabled && !botDockEnabled && !spacesEnabled) return null;
+  const { sidebarHierarchyEnabled, spacesEnabled } = useForkSettings();
+  if (!sidebarHierarchyEnabled && !spacesEnabled) return null;
   return resolveLineageScopedThreadKeys(threads, scopedProjectKeys, launcherEdges);
 }

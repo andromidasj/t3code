@@ -51,6 +51,7 @@ import {
 } from "../pullRequest/pullRequestList.logic";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
 import { matchComposerModelItems } from "./composerModelMentions";
+import { omitProjectMentionDirectories } from "~/fork/composerProjectMentions";
 import { useForkSettings } from "~/fork/forkSettings";
 import { useComposerProjectMentionItems } from "~/fork/useComposerProjectMentions";
 import type { ModelEsque } from "./providerIconUtils";
@@ -265,7 +266,12 @@ export function useComposerMenuItems({
               searchTarget: { environmentId, cwd: gitCwd, query: composerTrigger.query.trim() },
             }))
           : []),
-        ...workspaceEntries.entries.map((entry) => ({
+        ...omitProjectMentionDirectories({
+          entries: workspaceEntries.entries,
+          cwd: gitCwd,
+          environmentId,
+          mentions: projectMentionItems,
+        }).map((entry) => ({
           id: `path:${entry.kind}:${entry.path}`,
           type: "path" as const,
           path: entry.path,

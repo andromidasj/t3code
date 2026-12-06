@@ -6,7 +6,7 @@ import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 
 import type { ThreadPlacementOverrides } from "./forkSettings";
-import { isLiveThread } from "./botDock.logic";
+import { isLiveThread } from "./liveThreads.logic";
 import {
   isHumanThread,
   isThreadRunning,

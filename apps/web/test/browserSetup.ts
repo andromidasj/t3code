@@ -44,7 +44,6 @@ beforeEach(async () => {
     JSON.stringify({
       collapseAgentTurns: false,
       sidebarHierarchyEnabled: false,
-      botDockEnabled: false,
       spacesEnabled: false,
       composerProjectMentions: false,
       hideComposerWorkspaceFiles: false,

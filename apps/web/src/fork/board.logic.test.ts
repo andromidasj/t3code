@@ -41,15 +41,10 @@ import {
 import {
   DEFAULT_FORK_SETTINGS,
   FORK_SETTINGS_STORAGE_KEY,
-  isSidebarPageVisible,
-  moveSidebarPage,
   normalizeBoardSource,
   normalizeBoardUrl,
-  normalizeSidebarPages,
   readForkSettings,
-  setSidebarPageVisible,
   updateForkSettings,
-  type SidebarPage,
 } from "./forkSettings";
 
 const ENV = EnvironmentId.make("env-1");
@@ -328,7 +323,6 @@ describe("fork settings storage", () => {
       boardEnabled: true,
       boardUrl: "https://board.example/",
       openBoardOnLaunch: true,
-      sidebarPages: DEFAULT_FORK_SETTINGS.sidebarPages,
       collapseAgentTurns: true,
       sidebarHierarchyEnabled: true,
       sidebarFilterPresets: [],
@@ -356,90 +350,69 @@ describe("fork settings storage", () => {
   });
 });
 
-describe("sidebar pages", () => {
-  const ids = (pages: ReadonlyArray<SidebarPage>) => pages.map((page) => page.id);
-  const visible = (pages: ReadonlyArray<SidebarPage>) =>
-    pages.filter((page) => page.visible).map((page) => page.id);
+describe("the Board's sidebar row", () => {
+  const stored = (value: unknown) =>
+    memoryStorage({ [FORK_SETTINGS_STORAGE_KEY]: JSON.stringify(value) });
 
-  it("defaults to Board, Pull requests and Issues, all shown", () => {
-    expect(DEFAULT_FORK_SETTINGS.sidebarPages).toEqual([
-      { id: "board", visible: true },
-      { id: "pull-requests", visible: true },
-      { id: "issues", visible: true },
-    ]);
-  });
-
-  it("hides the Board for settings saved with boardEnabled off before the list existed", () => {
-    const storage = memoryStorage({
-      [FORK_SETTINGS_STORAGE_KEY]: JSON.stringify({ boardEnabled: false, boardUrl: "" }),
-    });
-    const settings = readForkSettings(storage);
-    expect(settings.boardEnabled).toBe(false);
-    expect(ids(settings.sidebarPages)).toEqual(["board", "pull-requests", "issues"]);
-    expect(visible(settings.sidebarPages)).toEqual(["pull-requests", "issues"]);
-  });
-
-  it("keeps the saved order, drops unknown and repeated ids, and appends missing pages", () => {
-    const pages = normalizeSidebarPages(
-      [
-        { id: "issues", visible: false },
-        { id: "nope", visible: true },
-        { id: "issues", visible: true },
-        "board",
-        { id: "board", visible: "yes" },
-      ],
-      false,
-    );
-    expect(pages).toEqual([
-      { id: "issues", visible: false },
-      { id: "board", visible: true },
-      { id: "pull-requests", visible: true },
-    ]);
-  });
-
-  it("lets a saved Board entry win over a stale boardEnabled", () => {
-    const storage = memoryStorage({
-      [FORK_SETTINGS_STORAGE_KEY]: JSON.stringify({
-        boardEnabled: true,
-        sidebarPages: [{ id: "board", visible: false }],
-      }),
-    });
+  it("shows by default and follows boardEnabled", () => {
+    expect(readForkSettings(memoryStorage()).boardEnabled).toBe(true);
+    expect(readForkSettings(stored({ boardEnabled: false })).boardEnabled).toBe(false);
+    const storage = memoryStorage();
+    updateForkSettings({ boardEnabled: false }, storage);
     expect(readForkSettings(storage).boardEnabled).toBe(false);
   });
 
-  it("toggles a page's visibility", () => {
-    const pages = setSidebarPageVisible(DEFAULT_FORK_SETTINGS.sidebarPages, "issues", false);
-    expect(visible(pages)).toEqual(["board", "pull-requests"]);
-    expect(isSidebarPageVisible(pages, "issues")).toBe(false);
-    expect(visible(setSidebarPageVisible(pages, "issues", true))).toEqual(ids(pages));
-  });
-
-  it("moves a page up or down, and not past either end", () => {
-    const pages = DEFAULT_FORK_SETTINGS.sidebarPages;
-    expect(ids(moveSidebarPage(pages, "issues", -1))).toEqual(["board", "issues", "pull-requests"]);
-    expect(ids(moveSidebarPage(pages, "board", 1))).toEqual(["pull-requests", "board", "issues"]);
-    expect(moveSidebarPage(pages, "board", -1)).toBe(pages);
-    expect(moveSidebarPage(pages, "issues", 1)).toBe(pages);
-  });
-
-  it("keeps boardEnabled and the Board entry in step whichever one changes", () => {
-    const storage = memoryStorage();
-    expect(updateForkSettings({ boardEnabled: false }, storage).sidebarPages[0]).toEqual({
-      id: "board",
-      visible: false,
-    });
-    const reordered = moveSidebarPage(readForkSettings(storage).sidebarPages, "board", 1);
-    const shown = setSidebarPageVisible(reordered, "board", true);
-    const next = updateForkSettings({ sidebarPages: shown }, storage);
-    expect(next.boardEnabled).toBe(true);
-    expect(readForkSettings(storage)).toMatchObject({
-      boardEnabled: true,
+  it("stays hidden on a Mac that hid it in the old Sidebar pages list", () => {
+    const storage = stored({
       sidebarPages: [
         { id: "pull-requests", visible: true },
-        { id: "board", visible: true },
-        { id: "issues", visible: true },
+        { id: "board", visible: false },
+        { id: "issues", visible: false },
       ],
+      boardUrl: "~/dev/bot/.board",
+      spacesEnabled: false,
     });
+    expect(readForkSettings(storage)).toMatchObject({
+      boardEnabled: false,
+      boardUrl: "~/dev/bot/.board",
+      spacesEnabled: false,
+    });
+    expect(
+      readForkSettings(
+        stored({ boardEnabled: true, sidebarPages: [{ id: "board", visible: false }] }),
+      ).boardEnabled,
+    ).toBe(false);
+  });
+
+  it("ignores old Sidebar pages entries that do not name the Board, and the Bot Dock switch", () => {
+    const storage = stored({
+      sidebarPages: ["board", { id: "board", visible: "no" }, { id: "issues", visible: false }],
+      boardEnabled: false,
+      botDockEnabled: false,
+      composerProjectMentions: false,
+    });
+    const settings = readForkSettings(storage);
+    expect(settings).toMatchObject({ boardEnabled: false, composerProjectMentions: false });
+    expect(settings).not.toHaveProperty("sidebarPages");
+    expect(settings).not.toHaveProperty("botDockEnabled");
+    expect(readForkSettings(stored({ sidebarPages: "board" })).boardEnabled).toBe(true);
+  });
+
+  it("drops the old fields on the next save and keeps the rest", () => {
+    const storage = stored({
+      sidebarPages: [{ id: "board", visible: false }],
+      botDockEnabled: true,
+      hideComposerWorkspaceFiles: false,
+    });
+    updateForkSettings({ openBoardOnLaunch: true }, storage);
+    const saved = JSON.parse(storage.values.get(FORK_SETTINGS_STORAGE_KEY) ?? "null");
+    expect(saved).toMatchObject({
+      boardEnabled: false,
+      openBoardOnLaunch: true,
+      hideComposerWorkspaceFiles: false,
+    });
+    expect(saved).not.toHaveProperty("sidebarPages");
+    expect(saved).not.toHaveProperty("botDockEnabled");
   });
 });
 

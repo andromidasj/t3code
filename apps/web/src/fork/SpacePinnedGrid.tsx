@@ -68,14 +68,14 @@ export function SpacePinnedGrid(props: SpacePinnedGridProps) {
       try {
         clicked = await api.contextMenu.show(
           [
-            { id: "rename", label: gt("Rename tile label"), icon: "pencil" },
-            { id: "unpin", label: gt("Move back to list"), icon: "pin-off" },
+            { id: "rename", label: gt`Rename tile label`, icon: "pencil" },
+            { id: "unpin", label: gt`Move back to list`, icon: "pin-off" },
             ...(group === null
               ? []
               : [
                   {
                     id: "new-thread",
-                    label: gt("New thread in {project}", { project: group.displayName }),
+                    label: gt`New thread in ${{ project: group.displayName }}`,
                     icon: "message-square-plus",
                   },
                 ]),
@@ -113,7 +113,7 @@ export function SpacePinnedGrid(props: SpacePinnedGridProps) {
     <>
       <div
         role="group"
-        aria-label={gt("Pinned threads in {space}", { space: space.name })}
+        aria-label={gt`Pinned threads in ${{ space: space.name }}`}
         data-testid="space-grid"
         className="flex flex-wrap justify-center gap-x-2 gap-y-0.5 px-2 pb-1"
       >
@@ -211,12 +211,12 @@ function SpaceGridTileView(props: {
   const { tile, providerEntry } = props;
   const statusLabel =
     tile.status === "needs"
-      ? gt("Needs you", { $context: "space grid status" })
+      ? gt({ context: "space grid status" })`Needs you`
       : tile.status === "working"
-        ? gt("Working", { $context: "space grid status" })
+        ? gt({ context: "space grid status" })`Working`
         : tile.unread
-          ? gt("New reply", { $context: "space grid status" })
-          : gt("Idle", { $context: "space grid status" });
+          ? gt({ context: "space grid status" })`New reply`
+          : gt({ context: "space grid status" })`Idle`;
   const avatar = (
     <span className="relative size-12 shrink-0 transition-transform duration-100 group-active/tile:scale-96">
       {tile.status === "working" ? (
@@ -297,7 +297,7 @@ function SpaceGridTileView(props: {
             autoFocus
             defaultValue={tile.label}
             maxLength={40}
-            aria-label={gt("Tile label")}
+            aria-label={gt`Tile label`}
             spellCheck={false}
             data-testid="space-grid-rename"
             className="h-4 w-full rounded-sm border border-ring bg-background px-1 text-center text-2xs leading-3.5 text-foreground outline-none ring-3 ring-ring/20"
@@ -321,11 +321,7 @@ function SpaceGridTileView(props: {
             render={
               <button
                 type="button"
-                aria-label={gt("{label}: {title}, {status}", {
-                  label: tile.label,
-                  title: tile.thread.title,
-                  status: statusLabel,
-                })}
+                aria-label={gt`${{ label: tile.label }}: ${{ title: tile.thread.title }}, ${{ status: statusLabel }}`}
                 aria-current={tile.selected ? "true" : undefined}
                 className={cn(
                   tileClass,

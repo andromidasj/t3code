@@ -74,7 +74,7 @@ export function BoardItemDetailPanel(props: {
         {row ? <DeskBadge desk={row.desk} color={props.deskColor} /> : null}
         <span className="min-w-0 truncate font-mono text-muted-foreground text-xs">{itemId}</span>
         <IconAction
-          label={isCopied ? gt("Copied") : gt("Copy item id")}
+          label={isCopied ? gt`Copied` : gt`Copy item id`}
           onClick={() => copyToClipboard(itemId, undefined)}
         >
           {isCopied ? <CheckIcon /> : <CopyIcon />}
@@ -86,7 +86,7 @@ export function BoardItemDetailPanel(props: {
         {row !== null && props.onOpenDesk !== null ? (
           <Button size="sm" variant="outline" className="shrink-0" onClick={props.onOpenDesk}>
             <ArrowUpRightIcon />
-            {gt("Open in {desk}", { desk: row.desk.name })}
+            {gt`Open in ${{ desk: row.desk.name }}`}
           </Button>
         ) : null}
         {props.actions}
@@ -95,8 +95,8 @@ export function BoardItemDetailPanel(props: {
         {row === null ? (
           <p className="p-4 text-muted-foreground text-sm">
             {props.data === null
-              ? gt("Loading the board…")
-              : gt("This item is no longer on the board.")}
+              ? gt`Loading the board…`
+              : gt`This item is no longer on the board.`}
           </p>
         ) : (
           <BoardItemDetails
@@ -146,18 +146,16 @@ function BoardItemStepper(props: { step: BoardItemStep; onSelectItem: (key: stri
   return (
     <div
       role="group"
-      aria-label={gt("Item navigation")}
+      aria-label={gt`Item navigation`}
       className="flex shrink-0 items-center gap-0.5"
     >
-      {button(step.previousKey, gt("Previous item"), "K", <ChevronUpIcon />)}
+      {button(step.previousKey, gt`Previous item`, "K", <ChevronUpIcon />)}
       <span className="px-0.5 text-muted-foreground text-xs tabular-nums">
-        {gt("{position} of {total}", {
-          $context: "a board item's place in the list, like 3 of 12",
-          position: step.position,
-          total: step.total,
-        })}
+        {gt({
+          context: "a board item's place in the list, like 3 of 12",
+        })`${{ position: step.position }} of ${{ total: step.total }}`}
       </span>
-      {button(step.nextKey, gt("Next item"), "J", <ChevronDownIcon />)}
+      {button(step.nextKey, gt`Next item`, "J", <ChevronDownIcon />)}
     </div>
   );
 }

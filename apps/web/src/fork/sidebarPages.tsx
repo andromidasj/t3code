@@ -22,9 +22,9 @@ export const SIDEBAR_PAGE_ICONS: Record<SidebarPageId, LucideIcon> = {
 export function useSidebarPageLabels(): Record<SidebarPageId, string> {
   const gt = useGT();
   return {
-    board: gt("Board", { $context: "sidebar link to the board of active threads" }),
-    "pull-requests": gt("Pull requests"),
-    issues: gt("Issues", { $context: "sidebar link to the list of issues" }),
+    board: gt({ context: "sidebar link to the board of active threads" })`Board`,
+    "pull-requests": gt`Pull requests`,
+    issues: gt({ context: "sidebar link to the list of issues" })`Issues`,
   };
 }
 

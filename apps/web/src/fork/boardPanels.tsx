@@ -186,7 +186,7 @@ export function BoardRightPanel(props: {
       mode="inline"
       open={props.open}
       workspaceArea
-      workspaceLabel={gt("Board panel")}
+      workspaceLabel={gt`Board panel`}
       widthStorageKey="t3code:fork:board-panel-width"
       defaultWidth={typeof window === "undefined" ? 640 : Math.floor(window.innerWidth / 2)}
     >
@@ -199,7 +199,7 @@ export function BoardRightPanel(props: {
       >
         <div
           role="tablist"
-          aria-label={gt("Board panel tabs")}
+          aria-label={gt`Board panel tabs`}
           className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
         >
           {model.tabIds.map((tabId) => {
@@ -259,7 +259,7 @@ function BoardPanelTab(props: {
           {label.icon}
         </span>
       ) : (
-        <PanelTabCloseButton label={gt("Close {title}", { title: label.title })} onClick={onClose}>
+        <PanelTabCloseButton label={gt`Close ${{ title: label.title }}`} onClick={onClose}>
           <span className="flex items-center justify-center [&_svg]:size-3">{label.icon}</span>
         </PanelTabCloseButton>
       )}

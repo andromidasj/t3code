@@ -1,7 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, part, plural } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 
@@ -108,19 +108,19 @@ export function BotDock(props: BotDockProps) {
           [
             {
               id: "new-thread",
-              label: gt("New thread in {project}", { project: group.displayName }),
+              label: gt`New thread in ${{ project: group.displayName }}`,
               icon: "message-square-plus",
             },
             scoped
-              ? { id: "show-all", label: gt("Show all projects"), icon: "folder-tree" }
+              ? { id: "show-all", label: gt`Show all projects`, icon: "folder-tree" }
               : {
                   id: "filter",
-                  label: gt("Filter to {project}", { project: group.displayName }),
+                  label: gt`Filter to ${{ project: group.displayName }}`,
                   icon: "folder",
                 },
-            { id: "project-settings", label: gt("Project settings"), icon: "settings" },
+            { id: "project-settings", label: gt`Project settings`, icon: "settings" },
             ...(props.canUnpin(group)
-              ? [{ id: "unpin", label: gt("Unpin from Bot Dock"), icon: "pin-off" }]
+              ? [{ id: "unpin", label: gt`Unpin from Bot Dock`, icon: "pin-off" }]
               : []),
           ],
           position,
@@ -151,7 +151,7 @@ export function BotDock(props: BotDockProps) {
   return (
     <div
       role="group"
-      aria-label={gt("Bot Dock")}
+      aria-label={gt`Bot Dock`}
       data-testid="bot-dock"
       className="flex flex-wrap justify-center gap-x-2 gap-y-0.5 px-2 pt-1.5 pb-1"
     >
@@ -214,16 +214,16 @@ function BotDockTileView(props: {
   const { group } = tile;
   const statusLabel =
     tile.status === "needs"
-      ? gt("Needs you", { $context: "bot dock status" })
+      ? gt({ context: "bot dock status" })`Needs you`
       : tile.status === "working"
-        ? gt("Working", { $context: "bot dock status" })
+        ? gt({ context: "bot dock status" })`Working`
         : null;
   const label = [
     group.displayName,
     statusLabel,
-    tile.unread ? gt("unread", { $context: "bot dock status" }) : null,
+    tile.unread ? gt({ context: "bot dock status" })`unread` : null,
     tile.topicCount !== null
-      ? gt("{count, plural, one {# thread} other {# threads}}", { count: tile.topicCount })
+      ? gt`${plural({ count: tile.topicCount }, { one: part`${{ count: tile.topicCount }} thread`, other: part`${{ count: tile.topicCount }} threads` })}`
       : null,
   ]
     .filter((part) => part !== null)
@@ -331,7 +331,7 @@ function BotDockTileView(props: {
           render={
             <button
               type="button"
-              aria-label={gt("New thread in {project}", { project: group.displayName })}
+              aria-label={gt`New thread in ${{ project: group.displayName }}`}
               data-testid="bot-dock-new-thread"
               className="absolute top-1 left-[calc(50%+0.6875rem)] flex size-5 scale-55 cursor-pointer items-center justify-center rounded-full bg-sidebar-foreground text-sidebar opacity-0 shadow-sm ring-2 ring-(--tile-bg) outline-none transition-[opacity,scale,background-color] duration-150 group-hover/tile:scale-100 group-hover/tile:opacity-100 group-has-focus-visible/tile:scale-100 group-has-focus-visible/tile:opacity-100 hover:bg-primary hover:text-primary-foreground focus-visible:ring-ring"
               onClick={(event) => {
@@ -344,7 +344,7 @@ function BotDockTileView(props: {
           <PlusIcon aria-hidden className="size-3" strokeWidth={2.8} />
         </TooltipTrigger>
         <TooltipPopup side="top">
-          {gt("New thread in {project}", { project: group.displayName })}
+          {gt`New thread in ${{ project: group.displayName }}`}
         </TooltipPopup>
       </Tooltip>
     </div>
@@ -385,12 +385,12 @@ function BotDockTooltip(props: {
     thread === null
       ? null
       : threadNeedsMe(thread, threadPlacementOverrides)
-        ? gt("Needs you", { $context: "bot dock status" })
+        ? gt({ context: "bot dock status" })`Needs you`
         : isThreadRunning(thread)
-          ? gt("Working", { $context: "bot dock status" })
+          ? gt({ context: "bot dock status" })`Working`
           : tile.unread && tile.mainThread !== null
-            ? gt("New reply", { $context: "bot dock status" })
-            : gt("Idle", { $context: "bot dock status" });
+            ? gt({ context: "bot dock status" })`New reply`
+            : gt({ context: "bot dock status" })`Idle`;
   const meta = [threadStatus, props.providerName, props.environmentLabel].filter(
     (part): part is string => part !== null,
   );
@@ -401,7 +401,7 @@ function BotDockTooltip(props: {
         {tile.topicCount !== null ? (
           <span className="font-normal text-muted-foreground">
             {" · "}
-            {gt("{count, plural, one {# thread} other {# threads}}", { count: tile.topicCount })}
+            {gt`${plural({ count: tile.topicCount }, { one: part`${{ count: tile.topicCount }} thread`, other: part`${{ count: tile.topicCount }} threads` })}`}
           </span>
         ) : null}
       </div>
@@ -411,8 +411,8 @@ function BotDockTooltip(props: {
       {tile.mainThread === null ? (
         <div className="text-muted-foreground text-xs">
           {tile.selected
-            ? gt("Click to show all projects")
-            : gt("Click to filter to {project}", { project: tile.group.displayName })}
+            ? gt`Click to show all projects`
+            : gt`Click to filter to ${{ project: tile.group.displayName }}`}
         </div>
       ) : null}
     </div>

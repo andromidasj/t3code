@@ -51,7 +51,7 @@ export function SpaceEditorPopover(props: {
           <button
             ref={triggerRef}
             type="button"
-            aria-label={gt("Edit {space} Space", { space: space.name })}
+            aria-label={gt`Edit ${{ space: space.name }} Space`}
             data-testid="space-editor-trigger"
             className={cn(
               "flex size-6.5 shrink-0 cursor-pointer items-center justify-center rounded-lg text-sidebar-muted-foreground outline-none transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
@@ -70,7 +70,7 @@ export function SpaceEditorPopover(props: {
         padding="compact"
         initialFocus={nameRef}
         collisionAvoidance={{ side: "flip", align: "shift" }}
-        aria-label={gt("{space} Space settings", { space: space.name })}
+        aria-label={gt`${{ space: space.name }} Space settings`}
       >
         {/* Keyed by Space, so the name field starts from the Space it edits. */}
         <SpaceEditor
@@ -120,22 +120,22 @@ function SpaceEditor({
   const save = spaces.save;
   const state = spaces.state;
   const iconLabels: Readonly<Record<SpaceIconId, string>> = {
-    home: gt("Home", { $context: "space icon" }),
-    eye: gt("Eye", { $context: "space icon" }),
-    briefcase: gt("Briefcase", { $context: "space icon" }),
-    star: gt("Star", { $context: "space icon" }),
-    terminal: gt("Terminal", { $context: "space icon" }),
-    layers: gt("Layers", { $context: "space icon" }),
-    folder: gt("Folder", { $context: "space icon" }),
-    globe: gt("Globe", { $context: "space icon" }),
+    home: gt({ context: "space icon" })`Home`,
+    eye: gt({ context: "space icon" })`Eye`,
+    briefcase: gt({ context: "space icon" })`Briefcase`,
+    star: gt({ context: "space icon" })`Star`,
+    terminal: gt({ context: "space icon" })`Terminal`,
+    layers: gt({ context: "space icon" })`Layers`,
+    folder: gt({ context: "space icon" })`Folder`,
+    globe: gt({ context: "space icon" })`Globe`,
   };
   const tintLabels: Readonly<Record<SpaceTintId, string>> = {
-    none: gt("No tint", { $context: "space tint" }),
-    indigo: gt("Indigo", { $context: "space tint" }),
-    sky: gt("Sky", { $context: "space tint" }),
-    emerald: gt("Emerald", { $context: "space tint" }),
-    amber: gt("Amber", { $context: "space tint" }),
-    rose: gt("Rose", { $context: "space tint" }),
+    none: gt({ context: "space tint" })`No tint`,
+    indigo: gt({ context: "space tint" })`Indigo`,
+    sky: gt({ context: "space tint" })`Sky`,
+    emerald: gt({ context: "space tint" })`Emerald`,
+    amber: gt({ context: "space tint" })`Amber`,
+    rose: gt({ context: "space tint" })`Rose`,
   };
   const environmentBadge = (group: SpacesGroup) =>
     showEnvironments ? (
@@ -157,8 +157,8 @@ function SpaceEditor({
           value={name}
           maxLength={24}
           spellCheck={false}
-          aria-label={gt("Space name")}
-          placeholder={gt("Space name")}
+          aria-label={gt`Space name`}
+          placeholder={gt`Space name`}
           className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 font-semibold text-sm outline-none transition-colors focus:border-ring focus:ring-1 focus:ring-inset focus:ring-ring"
           onFocus={(event) => event.currentTarget.select()}
           onChange={(event) => {
@@ -176,8 +176,8 @@ function SpaceEditor({
         />
       </div>
       <div className="flex h-7.5 items-center gap-1.5">
-        <span className="w-7 shrink-0 text-muted-foreground text-xs">{gt("Icon")}</span>
-        <div className="flex gap-0.5" role="group" aria-label={gt("Space icon")}>
+        <span className="w-7 shrink-0 text-muted-foreground text-xs">{gt`Icon`}</span>
+        <div className="flex gap-0.5" role="group" aria-label={gt`Space icon`}>
           {SPACE_ICON_IDS.map((icon) => (
             <button
               key={icon}
@@ -202,8 +202,8 @@ function SpaceEditor({
         </div>
       </div>
       <div className="flex h-7.5 items-center gap-1.5">
-        <span className="w-7 shrink-0 text-muted-foreground text-xs">{gt("Tint")}</span>
-        <div className="flex gap-2.5 pl-1.5" role="group" aria-label={gt("Space tint")}>
+        <span className="w-7 shrink-0 text-muted-foreground text-xs">{gt`Tint`}</span>
+        <div className="flex gap-2.5 pl-1.5" role="group" aria-label={gt`Space tint`}>
           {SPACE_TINT_IDS.map((tint) => (
             <button
               key={tint}
@@ -232,12 +232,12 @@ function SpaceEditor({
 
       <div className="-mx-3 my-1.5 h-px bg-border" />
       <div className="flex items-center justify-between gap-2 px-0.5 pb-0.5 font-semibold text-muted-foreground text-xs">
-        <span className="truncate">{gt("Projects in {space}", { space: space.name })}</span>
+        <span className="truncate">{gt`Projects in ${{ space: space.name }}`}</span>
         <span className="font-normal tabular-nums">{mine.length}</span>
       </div>
       {mine.length === 0 ? (
         <div className="px-1.5 py-1 text-muted-foreground text-xs">
-          {gt("No projects yet. Move some in below.")}
+          {gt`No projects yet. Move some in below.`}
         </div>
       ) : (
         mine.map((group) => (
@@ -252,10 +252,7 @@ function SpaceEditor({
             <Checkbox
               checked
               disabled={isDefault}
-              aria-label={gt("{project} in {space}", {
-                project: group.displayName,
-                space: space.name,
-              })}
+              aria-label={gt`${{ project: group.displayName }} in ${{ space: space.name }}`}
               onCheckedChange={(checked) => {
                 if (!checked) save(removeProjectFromSpace(state, group.projectKey, space.id));
               }}
@@ -268,13 +265,13 @@ function SpaceEditor({
       )}
       {isDefault && mine.length > 0 ? (
         <div className="px-1.5 text-muted-foreground text-xs">
-          {gt("New and unassigned projects land here. Move one out from another Space.")}
+          {gt`New and unassigned projects land here. Move one out from another Space.`}
         </div>
       ) : null}
       {others.length > 0 ? (
         <>
           <div className="mt-1.5 flex items-center justify-between gap-2 px-0.5 pb-0.5 font-semibold text-muted-foreground text-xs">
-            <span>{gt("Move from another Space")}</span>
+            <span>{gt`Move from another Space`}</span>
           </div>
           <div className="flex max-h-40 flex-col overflow-y-auto">
             {others.map(({ group, space: from }) => (
@@ -282,11 +279,7 @@ function SpaceEditor({
                 key={group.projectKey}
                 type="button"
                 data-testid={`space-editor-move-${group.projectKey}`}
-                aria-label={gt("Move {project} from {from} to {space}", {
-                  project: group.displayName,
-                  from: from.name,
-                  space: space.name,
-                })}
+                aria-label={gt`Move ${{ project: group.displayName }} from ${{ from: from.name }} to ${{ space: space.name }}`}
                 className="group/move flex h-7 shrink-0 cursor-pointer items-center gap-2 rounded-md px-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 onClick={() => save(moveProjectToSpace(state, group.projectKey, space.id))}
               >
@@ -309,11 +302,11 @@ function SpaceEditor({
 
       <div className="-mx-3 my-1.5 h-px bg-border" />
       <label className="flex h-7 cursor-pointer items-center justify-between gap-2 px-0.5 text-sm">
-        <span>{gt("Default for new projects")}</span>
+        <span>{gt`Default for new projects`}</span>
         <Switch
           checked={isDefault}
           disabled={isDefault}
-          aria-label={gt("Default for new projects")}
+          aria-label={gt`Default for new projects`}
           onCheckedChange={(checked) => {
             if (checked) save(setDefaultSpace(state, space.id, allProjectKeys));
           }}
@@ -324,7 +317,7 @@ function SpaceEditor({
           size="xs"
           variant="ghost"
           disabled={index <= 0}
-          aria-label={gt("Move left")}
+          aria-label={gt`Move left`}
           onClick={() => save(moveSpace(state, space.id, -1))}
         >
           <ChevronLeftIcon />
@@ -333,7 +326,7 @@ function SpaceEditor({
           size="xs"
           variant="ghost"
           disabled={index >= resolved.spaces.length - 1}
-          aria-label={gt("Move right")}
+          aria-label={gt`Move right`}
           onClick={() => save(moveSpace(state, space.id, 1))}
         >
           <ChevronRightIcon />
@@ -349,12 +342,12 @@ function SpaceEditor({
           }}
         >
           <Trash2Icon />
-          {gt("Delete Space")}
+          {gt`Delete Space`}
         </Button>
       </div>
       <Button size="xs" variant="ghost" className="self-start" onClick={spaces.addSpace}>
         <PlusIcon />
-        {gt("New Space")}
+        {gt`New Space`}
       </Button>
     </div>
   );

@@ -1,6 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, part, plural } from "gt-react";
 import { BotIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { use } from "react";
 
@@ -30,13 +30,8 @@ export function CollapsedAgentTurnsRow({ row }: { row: AgentTurnFoldRow }) {
         onClick={() => row.onToggle(row.id)}
         aria-label={
           row.expanded
-            ? gt("Collapse bot activity")
-            : gt(
-                "Show bot activity, {count, plural, one {{count} update} other {{count} updates}}",
-                {
-                  count: row.turnCount,
-                },
-              )
+            ? gt`Collapse bot activity`
+            : gt`Show bot activity, ${plural({ count: row.turnCount }, { one: part`${{ count: row.turnCount }} update`, other: part`${{ count: row.turnCount }} updates` })}`
         }
         className={cn(
           "flex w-full min-w-0 cursor-pointer select-none items-center gap-2 rounded-md border border-border/60 bg-muted/20 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
@@ -47,13 +42,11 @@ export function CollapsedAgentTurnsRow({ row }: { row: AgentTurnFoldRow }) {
         <BotIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         {row.expanded ? (
           <span className="shrink-0 font-medium text-foreground/80">
-            {gt("Collapse bot activity")}
+            {gt`Collapse bot activity`}
           </span>
         ) : (
           <span className="shrink-0 font-medium text-foreground/80">
-            {gt("Bot activity · {count, plural, one {{count} update} other {{count} updates}}", {
-              count: row.turnCount,
-            })}
+            {gt`Bot activity · ${plural({ count: row.turnCount }, { one: part`${{ count: row.turnCount }} update`, other: part`${{ count: row.turnCount }} updates` })}`}
           </span>
         )}
         {shownSenders.length > 0 ? (
@@ -99,7 +92,7 @@ function AutomationSenderLabel(props: {
 }) {
   const gt = useGT();
   const title = useScheduledTaskTitle(props.environmentId, props.sender.scheduledTaskId);
-  return title ?? gt("Scheduled task");
+  return title ?? gt`Scheduled task`;
 }
 
 function AgentSenderLabel(props: {
@@ -115,6 +108,6 @@ function AgentSenderLabel(props: {
   return (
     shell?.title.trim() ||
     linkedSender?.title.trim() ||
-    gt("Agent", { $context: "sender of a message from another agent" })
+    gt({ context: "sender of a message from another agent" })`Agent`
   );
 }

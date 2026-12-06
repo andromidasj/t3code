@@ -57,7 +57,7 @@ function RunningThreadsPill() {
     ),
     machineByEnvironmentId: machines,
     primaryEnvironmentId,
-    fallbackLabel: gt("Remote", { $context: "machine location" }),
+    fallbackLabel: gt({ context: "machine location" })`Remote`,
     placementOverrides: threadPlacementOverrides,
   });
   if (model.totalCount === 0) return null;
@@ -76,12 +76,8 @@ function RunningThreadsPill() {
   const machineCount = model.groups.length;
   const tooltip =
     machineCount > 1
-      ? gt("{count} running across {machines} machines ({breakdown})", {
-          count: model.totalCount,
-          machines: machineCount,
-          breakdown: runningThreadsBreakdown(model),
-        })
-      : gt("{count} running", { count: model.totalCount });
+      ? gt`${{ count: model.totalCount }} running across ${{ machines: machineCount }} machines (${{ breakdown: runningThreadsBreakdown(model) }})`
+      : gt`${{ count: model.totalCount }} running`;
 
   return (
     <SidebarMenuItem className="ml-auto shrink-0">
@@ -92,7 +88,7 @@ function RunningThreadsPill() {
               <button
                 type="button"
                 data-testid="running-threads-pill"
-                aria-label={gt("{count} running threads", { count: model.totalCount })}
+                aria-label={gt`${{ count: model.totalCount }} running threads`}
                 className={cn(
                   "flex h-6 cursor-pointer items-center gap-1.5 rounded-full border border-sidebar-border px-2 text-xs tabular-nums text-sidebar-muted-foreground outline-none transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                   open && "bg-sidebar-row-hover text-sidebar-foreground",
@@ -109,12 +105,12 @@ function RunningThreadsPill() {
             width="md"
             padding="compact"
             collisionAvoidance={{ side: "flip", align: "shift" }}
-            aria-label={gt("Running now")}
+            aria-label={gt`Running now`}
           >
             <div data-testid="running-threads-popover" className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2 px-1">
                 <span className="font-medium text-sm">
-                  {gt("Running now", { $context: "popover title, threads working right now" })}
+                  {gt({ context: "popover title, threads working right now" })`Running now`}
                 </span>
                 <CountBadge count={model.totalCount} />
               </div>
@@ -179,7 +175,7 @@ function ThreadRow(props: {
 }) {
   const gt = useGT();
   const { row, project } = props;
-  const title = row.thread.title.trim() === "" ? gt("Untitled thread") : row.thread.title;
+  const title = row.thread.title.trim() === "" ? gt`Untitled thread` : row.thread.title;
   return (
     <button
       type="button"
@@ -197,7 +193,7 @@ function ThreadRow(props: {
       <span className="min-w-0 flex-1 truncate">{title}</span>
       {row.background ? (
         <span className="shrink-0 rounded-sm border border-border px-1 text-2xs text-muted-foreground leading-4">
-          {gt("bg", { $context: "short tag, a bot's background thread" })}
+          {gt({ context: "short tag, a bot's background thread" })`bg`}
         </span>
       ) : null}
       <span className="shrink-0 whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums">

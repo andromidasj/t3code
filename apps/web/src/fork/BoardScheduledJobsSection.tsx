@@ -78,7 +78,7 @@ export function BoardScheduledJobsSection(props: {
   const [open, setOpen] = useState<boolean | null>(null);
   const expanded = !props.collapsible || (open ?? failed > 0);
   if (props.collapsible && props.rows.length === 0) return null;
-  const title = gt("Scheduled jobs");
+  const title = gt`Scheduled jobs`;
   return (
     <section className="flex flex-col gap-2" aria-label={title} data-testid="board-jobs-section">
       <h2 className="flex items-center gap-2 px-3 font-medium text-sm">
@@ -101,7 +101,7 @@ export function BoardScheduledJobsSection(props: {
         <span className="text-muted-foreground tabular-nums">{props.rows.length}</span>
         {failed > 0 ? (
           <Badge size="sm" variant="error">
-            {gt("{count} failed", { count: failed })}
+            {gt`${{ count: failed }} failed`}
           </Badge>
         ) : null}
       </h2>
@@ -138,11 +138,11 @@ function BoardJobListRow({ row }: { row: BoardJobRow }) {
   const health = boardJobHealth(task);
   const healthLabel = {
     failed: task.lastRunError
-      ? gt("Last run failed: {error}", { error: task.lastRunError })
-      : gt("Last run failed"),
-    running: gt("Running", { $context: "scheduled task run status" }),
-    succeeded: gt("Last run succeeded"),
-    idle: task.enabled ? gt("Never run") : gt("Paused"),
+      ? gt`Last run failed: ${{ error: task.lastRunError }}`
+      : gt`Last run failed`,
+    running: gt({ context: "scheduled task run status" })`Running`,
+    succeeded: gt`Last run succeeded`,
+    idle: task.enabled ? gt`Never run` : gt`Paused`,
   }[health];
   const details = [
     row.projectName === null
@@ -214,7 +214,7 @@ function BoardJobListRow({ row }: { row: BoardJobRow }) {
         <ScheduledTaskDeliverySwitch environmentId={environmentId} task={task} />
         <RunJobNowButton environmentId={environmentId} task={task} />
         <IconAction
-          label={gt("Edit {title} in Settings", { title: task.title })}
+          label={gt`Edit ${{ title: task.title }} in Settings`}
           onClick={() =>
             void navigate({
               to: "/settings/scheduled-tasks",
@@ -249,7 +249,7 @@ function RunJobNowButton(props: { environmentId: EnvironmentId; task: ScheduledT
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not run scheduled task"),
+          title: gt`Could not run scheduled task`,
           description: String(squashAtomCommandFailure(result)),
         }),
       );
@@ -257,7 +257,7 @@ function RunJobNowButton(props: { environmentId: EnvironmentId; task: ScheduledT
   };
   return (
     <IconAction
-      label={gt("Run {title} now", { title: task.title })}
+      label={gt`Run ${{ title: task.title }} now`}
       disabled={busy || !canOperate || task.lastRunStatus === "running"}
       onClick={() => void runNow()}
     >

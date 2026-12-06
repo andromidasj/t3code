@@ -16,7 +16,7 @@ export function ComposerProjectMentionGroups<T extends { readonly type: string }
   return (
     <>
       <CommandGroup data-composer-project-mentions="true">
-        <CommandGroupLabel>{gt("Projects & bots")}</CommandGroupLabel>
+        <CommandGroupLabel>{gt`Projects & bots`}</CommandGroupLabel>
         {projects.map(props.renderItem)}
       </CommandGroup>
       {rest.length > 0 ? <CommandGroup>{rest.map(props.renderItem)}</CommandGroup> : null}

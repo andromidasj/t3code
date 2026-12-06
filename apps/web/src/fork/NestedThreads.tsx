@@ -1,7 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, part, plural } from "gt-react";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -65,14 +65,14 @@ function useStatusLabel() {
   const gt = useGT();
   return (status: ShownStatus) =>
     status === "finished"
-      ? gt("finished", { $context: "background thread status" })
+      ? gt({ context: "background thread status" })`finished`
       : status === "approval"
-        ? gt("needs approval", { $context: "background thread status" })
+        ? gt({ context: "background thread status" })`needs approval`
         : status === "input"
-          ? gt("needs input", { $context: "background thread status" })
+          ? gt({ context: "background thread status" })`needs input`
           : status === "failed"
-            ? gt("failed", { $context: "background thread status" })
-            : gt("working", { $context: "background thread status" });
+            ? gt({ context: "background thread status" })`failed`
+            : gt({ context: "background thread status" })`working`;
 }
 
 // The pill sits inside the parent's row, so it keeps clicks, keys and drags to itself.
@@ -88,14 +88,8 @@ function childCountLabel(
   nested: NestedChildThreads<unknown>,
 ) {
   return nested.status === null
-    ? gt(
-        "{count, plural, one {# finished background thread} other {# finished background threads}}",
-        { count: nested.finished.length },
-      )
-    : gt(
-        "{count, plural, one {# active background thread} other {# active background threads}}, {status}",
-        { count: nested.threads.length, status: statusLabel(nested.status) },
-      );
+    ? gt`${plural({ count: nested.finished.length }, { one: part`${{ count: nested.finished.length }} finished background thread`, other: part`${{ count: nested.finished.length }} finished background threads` })}`
+    : gt`${plural({ count: nested.threads.length }, { one: part`${{ count: nested.threads.length }} active background thread`, other: part`${{ count: nested.threads.length }} active background threads` })}, ${{ status: statusLabel(nested.status) }}`;
 }
 
 /**
@@ -225,10 +219,9 @@ function NestedChildList(props: NestedChildListProps & { readonly label: string 
             onClick={() => props.onToggleFinished(nested.parentKey)}
           >
             <span className="tabular-nums">
-              {gt("{count} finished", {
-                count: nested.finished.length,
-                $context: "background threads that finished, behind a toggle",
-              })}
+              {gt({
+                context: "background threads that finished, behind a toggle",
+              })`${{ count: nested.finished.length }} finished`}
             </span>
             <ChevronDownIcon
               aria-hidden
@@ -259,7 +252,7 @@ export function NestedChildrenItem(props: NestedChildListProps & { readonly pare
     <li className="list-none pb-0.5">
       <NestedChildList
         {...props}
-        label={gt("Background threads of {title}", { title: props.parentTitle })}
+        label={gt`Background threads of ${{ title: props.parentTitle }}`}
       />
     </li>
   );
@@ -274,7 +267,7 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
   const key = sidebarThreadKey(thread);
   const status = activeChildStatus(thread) ?? "finished";
   const selected = props.routeThreadKey === key;
-  const title = thread.title.trim() === "" ? gt("Untitled thread") : thread.title;
+  const title = thread.title.trim() === "" ? gt`Untitled thread` : thread.title;
   const environmentLabel = props.showEnvironments
     ? (props.environmentLabelById.get(thread.environmentId) ?? null)
     : null;
@@ -292,7 +285,7 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
         data-testid="fork-nested-child"
         data-thread-key={key}
         aria-current={selected ? "page" : undefined}
-        aria-label={gt("{title}, {status}", { title, status: statusLabel(status) })}
+        aria-label={gt`${{ title }}, ${{ status: statusLabel(status) }}`}
         className={cn(
           "flex h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-start text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           selected
@@ -348,10 +341,7 @@ export function TileChildrenBadge(props: {
       data-testid={`space-grid-child-badge-${nested.parentKey}`}
       data-status={shown}
       aria-expanded={props.open}
-      aria-label={gt("{label}: {children}", {
-        label: props.tileLabel,
-        children: childCountLabel(gt, statusLabel, nested),
-      })}
+      aria-label={gt`${{ label: props.tileLabel }}: ${{ children: childCountLabel(gt, statusLabel, nested) }}`}
       className={cn(
         "absolute top-1 left-1 z-10 inline-flex h-4.5 min-w-4.5 cursor-pointer items-center justify-center gap-0.5 rounded-full px-1 text-2xs font-semibold tabular-nums ring-1 ring-inset outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none",
         BADGE_TONE[shown],
@@ -382,7 +372,7 @@ export function TileChildrenDrawer(
   return (
     <section
       data-testid="space-grid-children-drawer"
-      aria-label={gt("Background threads of {title}", { title: props.tileLabel })}
+      aria-label={gt`Background threads of ${{ title: props.tileLabel }}`}
       className="mx-2 mb-1.5 rounded-lg border border-sidebar-border bg-sidebar-control-surface/50 pb-1"
     >
       <div className="flex h-7 items-center gap-1.5 ps-2.5 pe-1 text-xs">
@@ -394,13 +384,13 @@ export function TileChildrenDrawer(
         </span>
         {count > 0 ? (
           <span className="shrink-0 tabular-nums text-sidebar-muted-foreground">
-            {gt("{count} active", { count, $context: "background threads running or waiting" })}
+            {gt({ context: "background threads running or waiting" })`${{ count }} active`}
           </span>
         ) : null}
         <button
           type="button"
           data-testid="space-grid-children-close"
-          aria-label={gt("Close")}
+          aria-label={gt`Close`}
           className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           onClick={props.onClose}
         >
@@ -429,7 +419,7 @@ export function HiddenParentRow(props: {
   const { parent } = props;
   const ref = scopeThreadRef(parent.environmentId, parent.id);
   const key = sidebarThreadKey(parent);
-  const title = parent.title.trim() === "" ? gt("Untitled thread") : parent.title;
+  const title = parent.title.trim() === "" ? gt`Untitled thread` : parent.title;
   return (
     <li data-testid={`fork-hidden-parent-${key}`} className="group/hidden-parent list-none py-0.5">
       <div
@@ -437,7 +427,7 @@ export function HiddenParentRow(props: {
         tabIndex={0}
         data-sidebar-row={`hidden-parent:${key}`}
         aria-current={props.selected ? "page" : undefined}
-        aria-label={gt("{title}, hidden parent of background threads", { title })}
+        aria-label={gt`${{ title }}, hidden parent of background threads`}
         className={cn(
           "flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 text-start text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           props.selected
@@ -470,7 +460,7 @@ export function HiddenParentRow(props: {
           <button
             type="button"
             data-testid="fork-hidden-parent-settle"
-            aria-label={gt("Settle background threads of {title}", { title })}
+            aria-label={gt`Settle background threads of ${{ title }}`}
             className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-md px-1 text-2xs text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/hidden-parent:opacity-100"
             onClick={(event) => {
               event.stopPropagation();

@@ -317,7 +317,7 @@ export function useSidebarSpaces(input: {
     clearSelection();
     // Skip the slide when immediately opening the editor so its popover anchors cleanly to •••.
     pendingSlideRef.current = null;
-    addForkSpace(gt("New Space"));
+    addForkSpace(gt`New Space`);
     setEditorOpen(true);
   };
   const toggleGrid = (threadKey: string) => {
@@ -352,8 +352,8 @@ export function useSidebarSpaces(input: {
     threadMenu: (api, threadKey) => ({
       show: (baseItems, position, source, placement, options) => {
         const items = withThreadPlacementItem(baseItems, placement, {
-          toMain: gt("Move to main sidebar"),
-          toBackground: gt("Nest under parent"),
+          toMain: gt`Move to main sidebar`,
+          toBackground: gt`Nest under parent`,
         });
         if (shownSpace === null) return api.contextMenu.show(items, position, source, options);
         const inGrid = shownSpace.gridThreadKeys.includes(threadKey);
@@ -362,7 +362,7 @@ export function useSidebarSpaces(input: {
             ...items.filter((item) => item.id !== PROJECT_FILTER_MENU_ID),
             {
               id: GRID_MENU_ID,
-              label: inGrid ? gt("Remove from top grid") : gt("Pin to top grid"),
+              label: inGrid ? gt`Remove from top grid` : gt`Pin to top grid`,
               icon: inGrid ? "pin-off" : "pin",
               separatorBefore: true,
             },
@@ -391,7 +391,7 @@ export function useSidebarSpaces(input: {
             [
               {
                 id: "header",
-                label: gt("New thread in {space}", { space: shownSpace.name }),
+                label: gt`New thread in ${{ space: shownSpace.name }}`,
                 header: true,
               },
               ...groups.map((group) => ({ id: group.projectKey, label: group.displayName })),

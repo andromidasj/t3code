@@ -29,9 +29,9 @@ import {
 function useDeliveryModeLabels(): Record<ScheduledDeliveryMode, string> {
   const gt = useGT();
   return {
-    silent: gt("Silent"),
-    "updates-only": gt("Updates only"),
-    always: gt("Always"),
+    silent: gt`Silent`,
+    "updates-only": gt`Updates only`,
+    always: gt`Always`,
   };
 }
 
@@ -40,17 +40,13 @@ function useScheduledDeliveryHelp(mode: ScheduledDeliveryMode | null): string {
   const gt = useGT();
   switch (mode) {
     case "silent":
-      return gt(
-        "Runs quietly: no notification when it finishes. Failures and requests still notify.",
-      );
+      return gt`Runs quietly: no notification when it finishes. Failures and requests still notify.`;
     case "updates-only":
-      return gt(
-        "No notification for routine runs; the agent speaks up only when it has news. Failures and requests still notify.",
-      );
+      return gt`No notification for routine runs; the agent speaks up only when it has news. Failures and requests still notify.`;
     case "always":
-      return gt("Notifies every time a run finishes.");
+      return gt`Notifies every time a run finishes.`;
     default:
-      return gt("Not set: notifies every time a run finishes, as before.");
+      return gt`Not set: notifies every time a run finishes, as before.`;
   }
 }
 
@@ -68,8 +64,8 @@ function ScheduledDeliveryModePicker(props: {
     <ToggleGroup
       aria-label={
         props.taskTitle === undefined
-          ? gt("Delivery")
-          : gt("Delivery for {title}", { title: props.taskTitle })
+          ? gt`Delivery`
+          : gt`Delivery for ${{ title: props.taskTitle }}`
       }
       value={props.value === null ? [] : [props.value]}
       disabled={props.disabled}
@@ -120,7 +116,7 @@ export function ScheduledTaskDeliverySwitch(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not update scheduled task"),
+          title: gt`Could not update scheduled task`,
           description: String(squashAtomCommandFailure(result)),
         }),
       );
@@ -145,7 +141,7 @@ export function ScheduledDeliveryField(props: {
   const help = useScheduledDeliveryHelp(props.value);
   return (
     <div className="space-y-1.5">
-      <Label render={<div />}>{gt("Delivery")}</Label>
+      <Label render={<div />}>{gt`Delivery`}</Label>
       <ScheduledDeliveryModePicker value={props.value} onChange={props.onChange} />
       <p className="text-xs text-muted-foreground">{help}</p>
     </div>

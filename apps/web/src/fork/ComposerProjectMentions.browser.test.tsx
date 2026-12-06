@@ -100,6 +100,9 @@ it("lists projects first in the @ menu, inserts @Name, and hides workspace files
   await userEvent.keyboard("pen");
   await vi.waitFor(() => expect(menuOptions()[0]).toMatch(/^fork-project:/));
   await expect.element(page.getByRole("option", { name: /Penny/ })).toBeVisible();
+  // This machine's Penny is listed once, as a project mention, not again as upstream's folder link.
+  expect(menuOptions().filter((id) => id.startsWith("project:"))).toEqual([]);
+  expect(page.getByRole("option", { name: /Penny/ }).elements()).toHaveLength(1);
   await userEvent.keyboard("{Enter}");
   // Plain text; the editor shows it like any typed `@word`.
   await vi.waitFor(() => expect(prompt()).toBe("ask @Penny "));
@@ -222,4 +225,11 @@ it("leaves projects out of the @ menu when the setting is off", async () => {
   await vi.waitFor(() => expect(menuOptions()).toContain("path:file:docs/notes.md"));
   expect(menuOptions().some((id) => id.startsWith("fork-project:"))).toBe(false);
   expect(document.body.textContent).not.toContain("Projects & bots");
+
+  // Upstream's own folder link for this machine's projects stays.
+  await userEvent.keyboard("pen");
+  await vi.waitFor(() =>
+    expect(menuOptions()).toContain(`project:${ENVIRONMENT_ID}:project-penny`),
+  );
+  expect(menuOptions().some((id) => id.startsWith("fork-project:"))).toBe(false);
 });

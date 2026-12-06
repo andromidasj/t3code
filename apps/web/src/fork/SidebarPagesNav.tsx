@@ -1,8 +1,7 @@
-import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import { LayoutGridIcon } from "lucide-react";
 
-import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
-import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -19,60 +18,19 @@ import { countNeedsMe, countReadyBoardItems } from "./board.logic";
 import { useBoardData } from "./boardData";
 import { useToggleBoard } from "./boardNavigation";
 import { boardShortcutLabel } from "./boardShortcut";
-import { useForkSettings, type SidebarPageId } from "./forkSettings";
-import {
-  SIDEBAR_PAGE_ICONS,
-  SIDEBAR_PAGE_PATHS,
-  useSidebarPageLabels,
-  useSidebarPageSupport,
-} from "./sidebarPages";
+import { useForkSettings } from "./forkSettings";
 
-/** The workspace pages at the top of the sidebar, in the order and with the pages this Mac chose. */
+/**
+ * The Board's row at the top of the sidebar, while this Mac shows the Board. Pull requests,
+ * Issues and Usage stay in upstream's footer, under its Navigation entries setting.
+ */
 export function SidebarPagesNav() {
-  const { sidebarPages } = useForkSettings();
-  const support = useSidebarPageSupport();
-  const shown = sidebarPages.filter((page) => page.visible && support[page.id]);
-  if (shown.length === 0) return null;
+  const { boardEnabled } = useForkSettings();
+  if (!boardEnabled) return null;
   return (
     <SidebarMenu className="mt-1">
-      {shown.map((page) =>
-        page.id === "board" ? (
-          <SidebarBoardRow key={page.id} />
-        ) : (
-          <SidebarPageRow key={page.id} id={page.id} />
-        ),
-      )}
+      <SidebarBoardRow />
     </SidebarMenu>
-  );
-}
-
-function useOpenSidebarPage() {
-  const navigate = useNavigate();
-  const { isMobile, setOpenMobile } = useSidebar();
-  return (id: Exclude<SidebarPageId, "board">) => {
-    if (isMobile) setOpenMobile(false);
-    if (id === "pull-requests") {
-      void navigate({ to: "/pull-requests", search: readPullRequestListPreferences() });
-    } else if (id === "issues") {
-      void navigate({ to: "/issues", search: readIssueListPreferences() });
-    }
-  };
-}
-
-function SidebarPageRow(props: { id: Exclude<SidebarPageId, "board"> }) {
-  const label = useSidebarPageLabels()[props.id];
-  const Icon = SIDEBAR_PAGE_ICONS[props.id];
-  const openPage = useOpenSidebarPage();
-  const active = useLocation({
-    select: (location) => location.pathname === SIDEBAR_PAGE_PATHS[props.id],
-  });
-  return (
-    <SidebarMenuItem>
-      <SidebarMenuButton isActive={active} onClick={() => openPage(props.id)}>
-        <Icon />
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
   );
 }
 
@@ -89,15 +47,14 @@ function SidebarBoardRow() {
     (state) => selectActiveRightPanel(state.byThreadKey, threadRef) === "board",
   );
   const onBoardPage = useLocation({
-    select: (location) => location.pathname === SIDEBAR_PAGE_PATHS.board,
+    select: (location) => location.pathname === "/board",
   });
   const active = onBoardPage || boardTabShown;
   const { boardUrl } = useForkSettings();
   const board = useBoardData(boardUrl);
   const liveCount = countNeedsMe(useVisibleThreadShells());
   const count = liveCount + countReadyBoardItems(board.data);
-  const name = useSidebarPageLabels().board;
-  const Icon = SIDEBAR_PAGE_ICONS.board;
+  const name = gt({ context: "sidebar link to the board of active threads" })`Board`;
   const label = count > 0 ? gt`Board, ${{ count }} need you` : name;
   return (
     <SidebarMenuItem>
@@ -112,7 +69,7 @@ function SidebarBoardRow() {
                 toggleBoard();
               }}
             >
-              <Icon />
+              <LayoutGridIcon />
               <span className="min-w-0 flex-1 truncate">{name}</span>
               {count > 0 ? (
                 <span

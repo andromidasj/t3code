@@ -28,7 +28,7 @@ import {
 import { act, render } from "../../test/render";
 import { boardPanelHostRef } from "./boardPanels";
 import { openBoardPanel, useBoardPanelStore } from "./boardPanelStore";
-import { DEFAULT_FORK_SETTINGS, updateForkSettings } from "./forkSettings";
+import { updateForkSettings } from "./forkSettings";
 
 // The socket is the only fake layer; see test/appScenarios.renders.tsx.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -84,14 +84,16 @@ const footerLabels = () =>
 it("shows a thread and its pull requests in the Board's right panel, with T3's panel shortcuts", async () => {
   const thread = THREAD;
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
-  updateForkSettings({ sidebarPages: DEFAULT_FORK_SETTINGS.sidebarPages });
+  updateForkSettings({ boardEnabled: true });
   useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
   const { app, router } = await mountBoard();
   await using _app = app;
 
   await expect.element(page.getByRole("button", { name: /^Board/ })).toBeVisible();
   await expect.element(page.getByText(`Thread ${thread.id}`).first()).toBeVisible();
-  expect(footerLabels()).toEqual(["Settings", "Usage"]);
+  // Upstream's footer keeps its own pages; the Board's row sits at the top of the sidebar instead.
+  expect(footerLabels()).toEqual(expect.arrayContaining(["Settings", "Usage"]));
+  expect(footerLabels()).not.toContain("Board");
   const toggle = page.getByRole("button", { name: "Toggle right panel" });
   await expect.element(toggle).toBeDisabled();
   const historyLength = router.history.length;
@@ -135,26 +137,16 @@ it("shows a thread and its pull requests in the Board's right panel, with T3's p
   expect(router.state.location.pathname).toBe("/board");
 });
 
-it("shows only the sidebar pages this Mac chose, in its order", async () => {
-  updateForkSettings({
-    sidebarPages: [
-      { id: "issues", visible: true },
-      { id: "pull-requests", visible: true },
-      { id: "board", visible: false },
-    ],
-  });
-  using _restore = {
-    [Symbol.dispose]: () =>
-      updateForkSettings({ sidebarPages: DEFAULT_FORK_SETTINGS.sidebarPages }),
-  };
+it("leaves the Board's row out of the sidebar when this Mac turns it off", async () => {
+  updateForkSettings({ boardEnabled: false });
+  using _restore = { [Symbol.dispose]: () => updateForkSettings({ boardEnabled: true }) };
   const { app, router: labsRouter } = await mountBoard();
   await using _app = app;
   await expect.element(page.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
   expect(page.getByRole("button", { name: /^Board/ }).elements()).toHaveLength(0);
   await act(() => labsRouter.navigate({ to: "/settings/labs" }));
-  await expect.element(page.getByText("Sidebar pages").first()).toBeVisible();
   await expect
-    .element(page.getByRole("switch", { name: "Show Board in the sidebar" }))
+    .element(page.getByRole("switch", { name: "Show the Board in the sidebar" }))
     .not.toBeChecked();
 });
 
@@ -359,7 +351,7 @@ it("opens the Board tab beside a thread from the sidebar, ⌥⇧⌘B and the pan
   using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
   updateForkSettings({
     boardUrl: "https://board.test/data.json",
-    sidebarPages: DEFAULT_FORK_SETTINGS.sidebarPages,
+    boardEnabled: true,
   });
   using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");

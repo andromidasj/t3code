@@ -70,6 +70,8 @@ export function useForkSidebarNesting(input: {
   readonly routeThreadKey: string | null;
   readonly revealActiveRow: NestedChildListProps["revealRef"];
   readonly routeRowThreadKey: string | null;
+  /** The row layout hides Running subagents, so regular row parents have no toggle. */
+  readonly rowToggleHidden: boolean;
   readonly projectByKey: ReadonlyMap<string, EnvironmentProject>;
   readonly environmentLabelById: ReadonlyMap<EnvironmentId, string | null>;
   readonly showEnvironments: boolean;
@@ -88,7 +90,12 @@ export function useForkSidebarNesting(input: {
     ...input.renderedRowKeys,
     ...hierarchy.hiddenParents.map((row) => row.key),
   ];
-  const nested = useForkNestedThreads({ hierarchy, routeThreadKey, renderedRowKeys });
+  const nested = useForkNestedThreads({
+    hierarchy,
+    routeThreadKey,
+    renderedRowKeys,
+    rowToggleHidden: input.rowToggleHidden,
+  });
   const actionNeeded = useForkActionNeeded({
     threads: input.threads,
     unlistedChildKeys: new Set(input.unlistedChildren.map(sidebarThreadKey)),

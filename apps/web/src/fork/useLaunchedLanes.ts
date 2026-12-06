@@ -5,7 +5,7 @@ import { useContext, useEffect, useSyncExternalStore } from "react";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useQuietThreadShells } from "~/state/entities";
 
-import { isLiveThread } from "./botDock.logic";
+import { isLiveThread } from "./liveThreads.logic";
 import { useForkSettings } from "./forkSettings";
 import {
   isLaunchedLaneCandidate,

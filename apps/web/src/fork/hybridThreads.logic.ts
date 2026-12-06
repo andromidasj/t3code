@@ -5,7 +5,7 @@ import { isListedThreadLineage } from "@t3tools/contracts";
 
 import { resolveAdjacentThreadId } from "~/components/Sidebar.logic";
 
-import { isLiveThread } from "./botDock.logic";
+import { isLiveThread } from "./liveThreads.logic";
 import type { ThreadPlacementOverrides } from "./forkSettings";
 import {
   disabledSidebarHierarchy,
@@ -84,7 +84,7 @@ export interface HybridThreadsOptions<T> {
   readonly unlistedChildren: readonly T[];
   /** The shown Space's grid tiles, which children can nest under. */
   readonly tileParentKeys: ReadonlySet<string>;
-  /** Threads shown above the list (grid tiles, dock main threads), which it leaves out. */
+  /** Threads shown above the list (the Space's grid tiles), which it leaves out. */
   readonly shownAboveKeys: ReadonlySet<string>;
   readonly placementOverrides?: ThreadPlacementOverrides;
   /** Same-environment launched lanes' launchers, a parent where nothing else names one. */

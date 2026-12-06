@@ -1,5 +1,5 @@
 import type { ContextMenuSource } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, part, plural } from "gt-react";
 import { PlusIcon } from "lucide-react";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -43,22 +43,22 @@ export function SpaceSwitcherStrip(props: { readonly spaces: ForkSidebarSpaces }
       try {
         clicked = await api.contextMenu.show(
           [
-            { id: "edit", label: gt("Edit space"), icon: "pencil" },
+            { id: "edit", label: gt`Edit space`, icon: "pencil" },
             {
               id: "default",
-              label: gt("Set as default for new projects"),
+              label: gt`Set as default for new projects`,
               icon: "check",
               disabled: resolved.defaultSpace.id === space.id,
             },
-            { id: "left", label: gt("Move left"), disabled: index <= 0, separatorBefore: true },
+            { id: "left", label: gt`Move left`, disabled: index <= 0, separatorBefore: true },
             {
               id: "right",
-              label: gt("Move right"),
+              label: gt`Move right`,
               disabled: index >= resolved.spaces.length - 1,
             },
             {
               id: "delete",
-              label: gt("Delete space"),
+              label: gt`Delete space`,
               icon: "trash",
               destructive: true,
               disabled: resolved.spaces.length <= 1,
@@ -97,7 +97,7 @@ export function SpaceSwitcherStrip(props: { readonly spaces: ForkSidebarSpaces }
       <span />
       <div
         role="tablist"
-        aria-label={gt("Spaces")}
+        aria-label={gt`Spaces`}
         className="relative flex min-w-0 justify-center gap-1 justify-self-center"
       >
         <span
@@ -117,11 +117,9 @@ export function SpaceSwitcherStrip(props: { readonly spaces: ForkSidebarSpaces }
           const unread = stat?.unreadCount ?? 0;
           const dot = on ? null : needs > 0 ? "needs" : unread > 0 ? "unread" : null;
           const details = [
-            gt("{count, plural, one {# project} other {# projects}}", {
-              count: stat?.projectCount ?? 0,
-            }),
-            needs > 0 ? gt("{count} waiting", { count: needs }) : null,
-            unread > 0 ? gt("{count} unread", { count: unread }) : null,
+            gt`${plural({ count: stat?.projectCount ?? 0 }, { one: part`${{ count: stat?.projectCount ?? 0 }} project`, other: part`${{ count: stat?.projectCount ?? 0 }} projects` })}`,
+            needs > 0 ? gt`${{ count: needs }} waiting` : null,
+            unread > 0 ? gt`${{ count: unread }} unread` : null,
           ].filter((part): part is string => part !== null);
           return (
             <Tooltip key={space.id}>
@@ -171,7 +169,7 @@ export function SpaceSwitcherStrip(props: { readonly spaces: ForkSidebarSpaces }
                 <div className="flex flex-col gap-0.5">
                   <span className="font-semibold">
                     {showShortcuts && index < 9
-                      ? gt("{space} (⌃{number})", { space: space.name, number: index + 1 })
+                      ? gt`${{ space: space.name }} (⌃${{ number: index + 1 }})`
                       : space.name}
                   </span>
                   <span className="text-muted-foreground text-xs">{details.join(" · ")}</span>
@@ -186,7 +184,7 @@ export function SpaceSwitcherStrip(props: { readonly spaces: ForkSidebarSpaces }
           render={
             <button
               type="button"
-              aria-label={gt("New Space")}
+              aria-label={gt`New Space`}
               data-testid="space-strip-add"
               className="flex h-7 w-8 cursor-pointer items-center justify-center justify-self-end rounded-lg text-sidebar-muted-foreground outline-none transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               onClick={spaces.addSpace}
@@ -195,7 +193,7 @@ export function SpaceSwitcherStrip(props: { readonly spaces: ForkSidebarSpaces }
         >
           <PlusIcon className="size-4" />
         </TooltipTrigger>
-        <TooltipPopup side="top">{gt("New Space")}</TooltipPopup>
+        <TooltipPopup side="top">{gt`New Space`}</TooltipPopup>
       </Tooltip>
     </div>
   );

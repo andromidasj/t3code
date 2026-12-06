@@ -465,7 +465,7 @@ export function useComposerMenuItems({
         : gt`No pull requests found in this repository.`;
     }
     if (composerTriggerKind === "path" && hideWorkspaceFiles) {
-      return gt("No matching projects, threads or models.");
+      return gt`No matching projects, threads or models.`;
     }
     return composerTriggerKind === "path"
       ? gt`No matching files or folders.`

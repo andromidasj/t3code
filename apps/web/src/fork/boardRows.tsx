@@ -135,8 +135,8 @@ export function BoardTagChips(props: {
     <>
       {facets.domains.length === 0 ? null : (
         <BoardTagChipGroup
-          label={gt("Filter by domain")}
-          allLabel={gt("All domains", { $context: "board filter for every domain's items" })}
+          label={gt`Filter by domain`}
+          allLabel={gt({ context: "board filter for every domain's items" })`All domains`}
           picked={filter.domains}
           onChange={(domains) => onChange({ ...filter, domains })}
         >
@@ -155,8 +155,8 @@ export function BoardTagChips(props: {
       )}
       {facets.labels.length === 0 ? null : (
         <BoardTagChipGroup
-          label={gt("Filter by label")}
-          allLabel={gt("All labels", { $context: "board filter for items with any label" })}
+          label={gt`Filter by label`}
+          allLabel={gt({ context: "board filter for items with any label" })`All labels`}
           picked={filter.labels}
           onChange={(labels) => onChange({ ...filter, labels })}
         >
@@ -284,7 +284,7 @@ export function BoardThreadRow(props: {
       <span className="flex size-4 shrink-0 items-center justify-center">{props.leading}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate font-medium text-sm">
-          {thread.title.trim() === "" ? gt("Untitled thread") : thread.title}
+          {thread.title.trim() === "" ? gt`Untitled thread` : thread.title}
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
           {projectName === null ? null : <span className="truncate">{projectName}</span>}
@@ -378,7 +378,7 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
           data-desk-action
           className="absolute top-1/2 right-3 flex -translate-y-1/2 opacity-0 focus-within:opacity-100 group-hover/row:opacity-100"
         >
-          <IconAction label={gt("Open in {desk}", { desk: desk.name })} onClick={onOpenDesk}>
+          <IconAction label={gt`Open in ${{ desk: desk.name }}`} onClick={onOpenDesk}>
             <ArrowUpRightIcon />
           </IconAction>
         </span>
@@ -396,10 +396,9 @@ function CheckedTime({ timestamp }: { timestamp: string }) {
     <Tooltip>
       <TooltipTrigger render={<span />}>{relative.label}</TooltipTrigger>
       <TooltipPopup side="top">
-        {gt("Checked {when}", {
-          $context: "when a bot last checked a board item",
-          when: relative.label,
-        })}
+        {gt({
+          context: "when a bot last checked a board item",
+        })`Checked ${{ when: relative.label }}`}
       </TooltipPopup>
     </Tooltip>
   );
@@ -410,18 +409,18 @@ export function boardGroupLabel(group: BoardItemGroup, gt: ReturnType<typeof use
   if (group.domain !== null) return group.domain.label;
   switch (group.id) {
     case "now":
-      return gt("Do now", { $context: "board item priority" });
+      return gt({ context: "board item priority" })`Do now`;
     case "anytime":
-      return gt("Anytime", { $context: "board item priority" });
+      return gt({ context: "board item priority" })`Anytime`;
     case "send":
-      return gt("Send", { $context: "board item type" });
+      return gt({ context: "board item type" })`Send`;
     case "decide":
-      return gt("Decide", { $context: "board item type" });
+      return gt({ context: "board item type" })`Decide`;
     case "do":
-      return gt("Do", { $context: "board item type" });
+      return gt({ context: "board item type" })`Do`;
     case null:
     case "":
-      return gt("Other", { $context: "board items without a priority or type" });
+      return gt({ context: "board items without a priority or type" })`Other`;
     default:
       return group.id;
   }
@@ -445,10 +444,10 @@ export function boardNeedsMeEmpty(
   if (count > 0) return null;
   if (isBoardTagFilterActive(tagFilter)) {
     return hasFolds
-      ? gt("Nothing matching the filters is ready right now.")
-      : gt("Nothing here matches the filters.");
+      ? gt`Nothing matching the filters is ready right now.`
+      : gt`Nothing here matches the filters.`;
   }
-  return hasFolds ? gt("Nothing is ready for you right now.") : gt("Nothing is waiting on you.");
+  return hasFolds ? gt`Nothing is ready for you right now.` : gt`Nothing is waiting on you.`;
 }
 
 /** A sub-header inside Needs me, for one priority, type, desk or domain. */

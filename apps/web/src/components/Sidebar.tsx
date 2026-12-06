@@ -280,7 +280,7 @@ import { SidebarPagesNav } from "~/fork/SidebarPagesNav";
 import { ProjectScopeMultiSelectHint, SidebarFilterBar } from "~/fork/SidebarFilterBar";
 import { isProjectScopeMultiSelectClick } from "~/fork/sidebarHierarchy";
 import { useForkSidebarNesting } from "~/fork/useForkSidebarNesting";
-import { adjacentRowKey } from "~/fork/hybridThreads.logic";
+import { adjacentRowKey, resolveListedRouteKey } from "~/fork/hybridThreads.logic";
 import {
   forkRouteRowThreadKey,
   useForkLineageScope,
@@ -566,6 +566,8 @@ function useSidebarThreads(input: {
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
+  // An open nested lane has no row; the lists hold its parent, which must stay visible.
+  const listedRouteThreadKey = resolveListedRouteKey(partition.forkHierarchy, routeRowThreadKey);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
@@ -582,7 +584,7 @@ function useSidebarThreads(input: {
     workingShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
-    workingRouteThreadKey: routeRowThreadKey,
+    workingRouteThreadKey: listedRouteThreadKey,
     parkedRouteThreadKey: shelfRouteThreadKey,
     settledLimit: settledVisibleCount,
     isListedSettled: olderSettledShelf.isListed,
@@ -608,7 +610,7 @@ function useSidebarThreads(input: {
           // A closed folder previews nothing; either way the open thread stays listed.
           const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
           const tail = folder.threads.slice(previewCount);
-          const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
+          const hidden = tail.filter((thread) => threadShellKey(thread) !== listedRouteThreadKey);
           const listsAll = showAll || hidden.length === 0;
           return {
             group: folder.group,
@@ -617,7 +619,7 @@ function useSidebarThreads(input: {
               ? folder.threads
               : [
                   ...folder.threads.slice(0, previewCount),
-                  ...routeThreadOnly(tail, routeRowThreadKey),
+                  ...routeThreadOnly(tail, listedRouteThreadKey),
                 ],
             hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
             canShowLess: showAll && hidden.length > 0,
@@ -3422,6 +3424,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     spaces: forkSpaces,
     routeThreadKey,
     routeRowThreadKey,
+    rowToggleHidden: rowLayout.hidden.some((token) => token.id === "subagents"),
     revealActiveRow,
     projectByKey,
     environmentLabelById,

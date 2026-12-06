@@ -229,6 +229,18 @@ export function findNestedParent<T extends HybridThread>(
 }
 
 /**
+ * The key the sidebar lists for the open thread: an open nested lane has no row, so its parent
+ * stands in, which keeps that parent's row visible in a collapsed shelf or folder preview.
+ */
+export function resolveListedRouteKey<T extends HybridThread>(
+  view: SidebarHierarchyView<T>,
+  routeRowThreadKey: string | null,
+): string | null {
+  const nested = findNestedParent(view, routeRowThreadKey);
+  return nested?.placement === "row" ? nested.parentKey : routeRowThreadKey;
+}
+
+/**
  * Prev/next from `currentKey` through `rowKeys`. An open nested lane has no row, so it steps as if
  * it sat right under its parent's row, or where its hidden parent's dimmed row sits even when a
  * shelf also lists the parent (before `beforeKey`, or, when that is null or in a collapsed folder,

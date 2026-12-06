@@ -100,12 +100,64 @@ export interface ForkNestedThreads {
   readonly visibleChildKeys: ReadonlySet<string>;
 }
 
+/**
+ * Whether a row parent shows its children. With the row's toggle hidden by the layout, a regular
+ * row parent has no way to reopen, so it stays expanded; hidden parents and tiles keep theirs.
+ */
+export function resolveRowExpanded<T>(input: {
+  readonly parentKey: string;
+  readonly collapsed: ReadonlySet<string>;
+  readonly routeRowParent: string | null;
+  readonly routeClosedByUser: boolean;
+  readonly rowToggleHidden: boolean;
+  readonly hierarchy: Pick<SidebarHierarchyView<T>, "nestedByParentKey" | "hiddenParents">;
+}): boolean {
+  const { parentKey, hierarchy } = input;
+  if (
+    input.rowToggleHidden &&
+    hierarchy.nestedByParentKey.get(parentKey)?.placement === "row" &&
+    !hierarchy.hiddenParents.some((row) => row.key === parentKey)
+  ) {
+    return true;
+  }
+  return (
+    !input.collapsed.has(parentKey) ||
+    (input.routeRowParent === parentKey && !input.routeClosedByUser)
+  );
+}
+
+/** The children the sidebar shows: under rendered, expanded row parents and the open tile. */
+export function collectVisibleChildKeys<T extends SidebarHierarchyThread>(input: {
+  readonly nestedByParentKey: ReadonlyMap<string, NestedChildThreads<T>>;
+  readonly renderedRowKeys: readonly string[];
+  readonly expanded: (parentKey: string) => boolean;
+  readonly finishedExpanded: (parentKey: string) => boolean;
+  readonly openTileKey: string | null;
+}): Set<string> {
+  const rendered = new Set(input.renderedRowKeys);
+  const visibleChildKeys = new Set<string>();
+  for (const nested of input.nestedByParentKey.values()) {
+    const shown =
+      nested.placement === "row"
+        ? rendered.has(nested.parentKey) && input.expanded(nested.parentKey)
+        : input.openTileKey === nested.parentKey;
+    if (!shown) continue;
+    const children = input.finishedExpanded(nested.parentKey)
+      ? [...nested.threads, ...nested.finished]
+      : nested.threads;
+    for (const thread of children) visibleChildKeys.add(sidebarThreadKey(thread));
+  }
+  return visibleChildKeys;
+}
+
 export function useForkNestedThreads<T extends SidebarHierarchyThread>(input: {
   readonly hierarchy: SidebarHierarchyView<T>;
   /** The open thread itself, not the row standing in for it. */
   readonly routeThreadKey: string | null;
   /** The parent rows the list renders, so children of a row hidden in a closed shelf do not count. */
   readonly renderedRowKeys: readonly string[];
+  /** The layout hides the Running subagents toggle, so regular row parents stay expanded. */
+  readonly rowToggleHidden?: boolean;
 }): ForkNestedThreads {
   const current = useSyncExternalStore(subscribe, getState, getState);
   const [collapsedList, setCollapsed] = useLocalStorage(COLLAPSED_PARENTS_KEY, NO_KEYS, ParentKeys);
@@ -126,8 +178,14 @@ export function useForkNestedThreads<T extends SidebarHierarchyThread>(input: {
       ? routeParent.parentKey
       : null;
   const expanded = (parentKey: string) =>
-    !collapsed.has(parentKey) ||
-    (routeRowParent === parentKey && current.rowClosedForRoute !== routeThreadKey);
+    resolveRowExpanded({
+      parentKey,
+      collapsed,
+      routeRowParent,
+      routeClosedByUser: current.rowClosedForRoute === routeThreadKey,
+      rowToggleHidden: input.rowToggleHidden ?? false,
+      hierarchy,
+    });
   const finishedExpanded = (parentKey: string) =>
     openFinished.has(parentKey) ||
     (routeFinishedParent === parentKey && current.finishedClosedForRoute !== routeThreadKey);
@@ -141,19 +199,13 @@ export function useForkNestedThreads<T extends SidebarHierarchyThread>(input: {
     setState({ ...latest, tile: { key: null, routeKey: latest.tile?.routeKey ?? null } });
   }, [staleTile]);
 
-  const rendered = new Set(input.renderedRowKeys);
-  const visibleChildKeys = new Set<string>();
-  for (const nested of nestedByParentKey.values()) {
-    const shown =
-      nested.placement === "row"
-        ? rendered.has(nested.parentKey) && expanded(nested.parentKey)
-        : openTileKey === nested.parentKey;
-    if (!shown) continue;
-    const children = finishedExpanded(nested.parentKey)
-      ? [...nested.threads, ...nested.finished]
-      : nested.threads;
-    for (const thread of children) visibleChildKeys.add(sidebarThreadKey(thread));
-  }
+  const visibleChildKeys = collectVisibleChildKeys({
+    nestedByParentKey,
+    renderedRowKeys: input.renderedRowKeys,
+    expanded,
+    finishedExpanded,
+    openTileKey,
+  });
 
   return {
     isRowExpanded: expanded,

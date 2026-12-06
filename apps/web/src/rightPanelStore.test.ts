@@ -532,6 +532,21 @@ describe("rightPanelStore", () => {
     });
   });
 
+  it("keeps saved per-thread inline overrides, open or closed, and resets the popover", () => {
+    const migrated = migratePersistedRightPanelState({
+      threadPanelVisibilityByThreadKey: {
+        "env-1:thread-A": { inlineOpen: true, popoverOpen: true },
+        "env-1:thread-B": { inlineOpen: false, popoverOpen: true },
+        "env-1:thread-C": { popoverOpen: true },
+        "env-1:thread-D": { inlineOpen: "yes" },
+      },
+    });
+    expect(migrated.threadPanelVisibilityByThreadKey).toEqual({
+      "env-1:thread-A": { inlineOpen: true, popoverOpen: false },
+      "env-1:thread-B": { inlineOpen: false, popoverOpen: false },
+    });
+  });
+
   it("walks a folder browser up and back down in one tab", () => {
     const store = useRightPanelStore.getState();
     const state = () =>

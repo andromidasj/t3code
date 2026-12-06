@@ -57,11 +57,11 @@ function boardOpenFullLabel(): string {
 export function BoardKeysHelp() {
   const gt = useGT();
   const rows: ReadonlyArray<readonly [ReadonlyArray<string>, string]> = [
-    [["J", "↓"], gt("Next row, or next item while one is open")],
-    [["K", "↑"], gt("Previous row, or previous item while one is open")],
-    [["Enter"], gt("Open the row")],
-    [[boardOpenFullLabel()], gt("Open the thread, or an item's bot thread, full screen")],
-    [["Esc"], gt("Close the item")],
+    [["J", "↓"], gt`Next row, or next item while one is open`],
+    [["K", "↑"], gt`Previous row, or previous item while one is open`],
+    [["Enter"], gt`Open the row`],
+    [[boardOpenFullLabel()], gt`Open the thread, or an item's bot thread, full screen`],
+    [["Esc"], gt`Close the item`],
   ];
   return (
     <Tooltip>
@@ -70,7 +70,7 @@ export function BoardKeysHelp() {
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={gt("Keyboard shortcuts for the Board")}
+            aria-label={gt`Keyboard shortcuts for the Board`}
           />
         }
       >

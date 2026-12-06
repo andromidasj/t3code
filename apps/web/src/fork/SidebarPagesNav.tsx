@@ -98,7 +98,7 @@ function SidebarBoardRow() {
   const count = liveCount + countReadyBoardItems(board.data);
   const name = useSidebarPageLabels().board;
   const Icon = SIDEBAR_PAGE_ICONS.board;
-  const label = count > 0 ? gt("Board, {count} need you", { count }) : name;
+  const label = count > 0 ? gt`Board, ${{ count }} need you` : name;
   return (
     <SidebarMenuItem>
       <Tooltip>

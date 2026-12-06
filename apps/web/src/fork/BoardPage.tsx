@@ -427,7 +427,7 @@ export function BoardPage() {
       <>
         {items.notReady.length === 0 ? null : (
           <BoardItemFold
-            label={gt("Not ready", { $context: "board fold of items with nothing to do yet" })}
+            label={gt({ context: "board fold of items with nothing to do yet" })`Not ready`}
             icon={<CircleAlertIcon className="size-3.5 text-warning" />}
             rows={items.notReady}
             selectedKey={activeItemKey}
@@ -436,7 +436,7 @@ export function BoardPage() {
         )}
         {items.later.length === 0 ? null : (
           <BoardItemFold
-            label={gt("Later", { $context: "board fold of items parked for later" })}
+            label={gt({ context: "board fold of items parked for later" })`Later`}
             rows={items.later}
             selectedKey={activeItemKey}
             rowProps={itemRowProps}
@@ -446,13 +446,13 @@ export function BoardPage() {
     );
   const needsMeSection = (
     <BoardSection
-      title={gt("Needs me")}
+      title={gt`Needs me`}
       count={needsMeCount}
       empty={boardNeedsMeEmpty(gt, needsMeCount, tagFilter, folds !== null)}
       footer={folds}
     >
       {liveRows.length > 0 && headedGroups ? (
-        <BoardGroupHeader label={gt("Live threads")} count={liveRows.length}>
+        <BoardGroupHeader label={gt`Live threads`} count={liveRows.length}>
           {liveRows}
         </BoardGroupHeader>
       ) : (
@@ -483,9 +483,9 @@ export function BoardPage() {
 
   const runningSection = (
     <BoardSection
-      title={gt("Running now")}
+      title={gt`Running now`}
       count={model.running.length}
-      empty={model.running.length === 0 ? gt("No threads are running.") : null}
+      empty={model.running.length === 0 ? gt`No threads are running.` : null}
     >
       {model.running.map((row) => (
         <BoardThreadRow
@@ -502,9 +502,9 @@ export function BoardPage() {
   const todaySection =
     board.source === null ? null : (
       <BoardSection
-        title={gt("Today", { $context: "board section, what the bots did today" })}
+        title={gt({ context: "board section, what the bots did today" })`Today`}
         count={today.length}
-        empty={today.length === 0 ? gt("Nothing logged today yet.") : null}
+        empty={today.length === 0 ? gt`Nothing logged today yet.` : null}
       >
         {today.map((row) => (
           <TodayRow
@@ -523,7 +523,7 @@ export function BoardPage() {
 
   const pinnedSection =
     model.pinned.length === 0 ? null : (
-      <BoardSection title={gt("Pinned")} count={model.pinned.length} empty={null}>
+      <BoardSection title={gt`Pinned`} count={model.pinned.length} empty={null}>
         {model.pinned.map((row) => (
           <BoardThreadRow
             key={boardThreadKey(row.thread)}
@@ -553,7 +553,7 @@ export function BoardPage() {
               <ArrowLeftIcon />
               <T context="leaves the board for the last open thread">Back</T>
             </Button>
-            <WorkspaceBreadcrumb ariaLabel={gt("Board breadcrumb")} className="shrink-0">
+            <WorkspaceBreadcrumb ariaLabel={gt`Board breadcrumb`} className="shrink-0">
               <WorkspaceBreadcrumbItem current>
                 <h1 className="truncate">
                   <T context="page title, board of threads that need the user">Board</T>
@@ -562,8 +562,8 @@ export function BoardPage() {
             </WorkspaceBreadcrumb>
             <Badge variant="secondary" size="sm" className="hidden shrink-0 @4xl/board:inline-flex">
               {connectedIds.length === 1
-                ? gt("1 environment")
-                : gt("{count} environments", { count: connectedIds.length })}
+                ? gt`1 environment`
+                : gt`${{ count: connectedIds.length }} environments`}
             </Badge>
             <BoardSyncStatus
               board={board}
@@ -575,22 +575,22 @@ export function BoardPage() {
               data-workspace-titlebar-controls
             >
               <BoardHeaderMenu
-                label={gt("View", { $context: "board view menu" })}
+                label={gt({ context: "board view menu" })`View`}
                 value={view}
                 onChange={(value) =>
                   updateSearch({ boardView: value === "all" ? undefined : value })
                 }
                 options={[
-                  { value: "all", label: gt("All", { $context: "board view" }) },
+                  { value: "all", label: gt({ context: "board view" })`All` },
                   {
                     value: "needs-me",
-                    label: gt("Needs me"),
+                    label: gt`Needs me`,
                     detail: needsMeCount,
                     warn: model.needsMe.length > 0,
                   },
                   {
                     value: "running",
-                    label: gt("Running", { $context: "board view" }),
+                    label: gt({ context: "board view" })`Running`,
                     detail: model.running.length,
                   },
                   ...(board.source === null
@@ -598,7 +598,7 @@ export function BoardPage() {
                     : [
                         {
                           value: "today" as const,
-                          label: gt("Today", { $context: "board view, what the bots did today" }),
+                          label: gt({ context: "board view, what the bots did today" })`Today`,
                           detail: today.length,
                         },
                       ]),
@@ -607,12 +607,10 @@ export function BoardPage() {
                     : [
                         {
                           value: "jobs" as const,
-                          label: gt("Jobs", { $context: "board view, scheduled tasks" }),
+                          label: gt({ context: "board view, scheduled tasks" })`Jobs`,
                           ...(countFailedBoardJobs(jobs.rows) > 0
                             ? {
-                                detail: gt("{count} failed", {
-                                  count: countFailedBoardJobs(jobs.rows),
-                                }),
+                                detail: gt`${{ count: countFailedBoardJobs(jobs.rows) }} failed`,
                                 error: true,
                               }
                             : { detail: jobs.rows.length }),
@@ -623,9 +621,7 @@ export function BoardPage() {
                     : [
                         {
                           value: "web" as const,
-                          label: gt("Web", {
-                            $context: "board view, the bot board's own web page",
-                          }),
+                          label: gt({ context: "board view, the bot board's own web page" })`Web`,
                         },
                       ]),
                 ]}
@@ -633,22 +629,22 @@ export function BoardPage() {
               {view === "web" ? null : <BoardKeysHelp />}
               {view === "all" || view === "needs-me" ? (
                 <BoardHeaderMenu
-                  label={gt("Group", { $context: "board grouping menu" })}
+                  label={gt({ context: "board grouping menu" })`Group`}
                   value={grouping}
                   onChange={setGrouping}
                   options={[
-                    { value: "priority", label: gt("Priority", { $context: "board grouping" }) },
-                    { value: "type", label: gt("Type", { $context: "board grouping" }) },
-                    { value: "bot", label: gt("Bot", { $context: "board grouping" }) },
+                    { value: "priority", label: gt({ context: "board grouping" })`Priority` },
+                    { value: "type", label: gt({ context: "board grouping" })`Type` },
+                    { value: "bot", label: gt({ context: "board grouping" })`Bot` },
                     ...(tagFacets.domains.length === 0
                       ? []
                       : [
                           {
                             value: "domain" as const,
-                            label: gt("Domain", { $context: "board grouping" }),
+                            label: gt({ context: "board grouping" })`Domain`,
                           },
                         ]),
-                    { value: "flat", label: gt("Flat", { $context: "board grouping" }) },
+                    { value: "flat", label: gt({ context: "board grouping" })`Flat` },
                   ]}
                 />
               ) : null}
@@ -665,7 +661,7 @@ export function BoardPage() {
                 rightPanelAvailable={panelAvailable}
                 rightPanelOpen={panelOpen}
                 rightPanelShortcutLabel={shortcutLabelForCommand(keybindings, "rightPanel.toggle")}
-                rightPanelUnavailableLabel={gt("Select an item or thread first")}
+                rightPanelUnavailableLabel={gt`Select an item or thread first`}
                 onToggleTerminal={() => undefined}
                 onToggleRightPanel={togglePanel}
               />
@@ -686,7 +682,7 @@ export function BoardPage() {
                 <div className="mx-2 flex flex-col gap-1.5 empty:hidden">
                   {deskCounts.length > 1 ? (
                     <ToggleGroup
-                      aria-label={gt("Filter by bot")}
+                      aria-label={gt`Filter by bot`}
                       variant="default"
                       size="xs"
                       className="flex-wrap"
@@ -735,21 +731,21 @@ export function BoardPage() {
             open={panelOpen}
             labels={{
               [BOARD_DETAILS_TAB]: {
-                title: gt("Details", { $context: "board item panel tab" }),
+                title: gt({ context: "board item panel tab" })`Details`,
                 ...(selectedItem === null
                   ? {}
                   : { tooltip: plainBoardText(selectedItem.item.ask) }),
                 icon: <FileTextIcon />,
               },
               [BOARD_CHAT_TAB]: {
-                title: gt("Bot chat", { $context: "board item panel tab, the desk bot's thread" }),
+                title: gt({ context: "board item panel tab, the desk bot's thread" })`Bot chat`,
                 ...(selectedItem === null
                   ? {}
-                  : { tooltip: gt("{desk}'s thread", { desk: selectedItem.desk.name }) }),
+                  : { tooltip: gt`${{ desk: selectedItem.desk.name }}'s thread` }),
                 icon: <MessageSquareIcon />,
               },
               [BOARD_THREAD_TAB]: {
-                title: selectedThreadTitle(selection, threads) ?? gt("Thread"),
+                title: selectedThreadTitle(selection, threads) ?? gt`Thread`,
                 icon: <MessageSquareIcon />,
               },
             }}
@@ -758,7 +754,7 @@ export function BoardPage() {
                 {selection.kind === "thread" ||
                 (panelModel.activeTabId === BOARD_CHAT_TAB && selectedDeskThread !== null) ? (
                   <IconAction
-                    label={gt("Open full thread")}
+                    label={gt`Open full thread`}
                     onClick={() => {
                       if (selection.kind === "thread") openFullThread(selection);
                       else if (selectedDeskThread !== null) openFullThread(selectedDeskThread);
@@ -767,7 +763,7 @@ export function BoardPage() {
                     <ArrowUpRightIcon />
                   </IconAction>
                 ) : null}
-                <IconAction label={gt("Close panel")} onClick={closeBoardPanel}>
+                <IconAction label={gt`Close panel`} onClick={closeBoardPanel}>
                   <XIcon />
                 </IconAction>
               </>
@@ -858,9 +854,7 @@ function BoardSyncStatus(props: { board: BoardDataHandle; onConnect: () => void 
   const failing = board.error !== null;
   const details = [
     board.error,
-    board.data?.built
-      ? gt("Built {when}", { when: new Date(board.data.built).toLocaleString() })
-      : null,
+    board.data?.built ? gt`Built ${{ when: new Date(board.data.built).toLocaleString() }}` : null,
     board.resolvedUrl,
   ]
     .filter((line): line is string => line !== null && line !== "")
@@ -898,10 +892,10 @@ function BoardSyncStatus(props: { board: BoardDataHandle; onConnect: () => void 
           </span>
         </TooltipTrigger>
         <TooltipPopup side="bottom" className="max-w-96 whitespace-pre-wrap break-all">
-          {details || gt("Bot board")}
+          {details || gt`Bot board`}
         </TooltipPopup>
       </Tooltip>
-      <IconAction label={gt("Refresh bot board")} onClick={board.refresh}>
+      <IconAction label={gt`Refresh bot board`} onClick={board.refresh}>
         <RefreshIcon size="sm" refreshing={board.loading} />
       </IconAction>
     </div>
@@ -923,11 +917,11 @@ function WebBoardFrame({ url, className }: { url: string; className?: string }) 
           <T>Web board</T>
         </h2>
         <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">{url}</span>
-        <IconAction label={gt("Reload web board")} onClick={() => setReloads((count) => count + 1)}>
+        <IconAction label={gt`Reload web board`} onClick={() => setReloads((count) => count + 1)}>
           <RefreshIcon size="sm" refreshing={false} />
         </IconAction>
         <IconAction
-          label={gt("Open in browser")}
+          label={gt`Open in browser`}
           onClick={() => void readLocalApi()?.shell.openExternal(url)}
         >
           <ExternalLinkIcon />
@@ -936,7 +930,7 @@ function WebBoardFrame({ url, className }: { url: string; className?: string }) 
       <iframe
         key={reloads}
         src={url}
-        title={gt("Web board")}
+        title={gt`Web board`}
         referrerPolicy="no-referrer"
         // oxlint-disable-next-line react/iframe-missing-sandbox -- the board is a page this Mac chose on its own origin; it needs its own storage and API calls
         sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"

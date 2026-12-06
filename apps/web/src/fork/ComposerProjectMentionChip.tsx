@@ -28,11 +28,8 @@ export function ComposerProjectMentionChip({
         inert
           ? undefined
           : mention.description
-            ? gt("Project {name} on {machines}", {
-                name: mention.label,
-                machines: mention.description,
-              })
-            : gt("Project {name}", { name: mention.label })
+            ? gt`Project ${{ name: mention.label }} on ${{ machines: mention.description }}`
+            : gt`Project ${{ name: mention.label }}`
       }
     />
   );

@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { useGT, part, plural } from "gt-react";
 import { ChevronRightIcon, MessageCircleQuestionIcon, ShieldQuestionIcon } from "lucide-react";
 
 import { ProjectFavicon, type ProjectFaviconProject } from "~/components/ProjectFavicon";
@@ -34,20 +34,20 @@ export function ActionNeededStrip(props: {
   const inputs = rows.length - approvals;
   const summary =
     approvals > 0 && inputs > 0
-      ? gt("approvals first", { $context: "how the waiting threads are ordered" })
+      ? gt({ context: "how the waiting threads are ordered" })`approvals first`
       : approvals > 0
-        ? gt("{count, plural, one {# approval} other {# approvals}}", { count: approvals })
-        : gt("{count, plural, one {# question} other {# questions}}", { count: inputs });
+        ? gt`${plural({ count: approvals }, { one: part`${{ count: approvals }} approval`, other: part`${{ count: approvals }} approvals` })}`
+        : gt`${plural({ count: inputs }, { one: part`${{ count: inputs }} question`, other: part`${{ count: inputs }} questions` })}`;
   return (
     <section
       data-testid="action-needed-strip"
-      aria-label={gt("Action needed")}
+      aria-label={gt`Action needed`}
       className="mx-2 mb-1.5 overflow-hidden rounded-lg border border-sidebar-border bg-sidebar-control-surface/50"
     >
       <div className="flex h-7 items-center gap-1.5 px-2.5 text-xs">
         <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
         <span className="font-medium text-sidebar-foreground">
-          {gt("Action needed", { $context: "sidebar strip of threads waiting on the user" })}
+          {gt({ context: "sidebar strip of threads waiting on the user" })`Action needed`}
         </span>
         <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-warning-surface px-1 text-2xs font-semibold tabular-nums leading-none text-warning-foreground">
           {rows.length}
@@ -83,18 +83,18 @@ function ActionNeededRowView(props: {
 }) {
   const gt = useGT();
   const { row, project, space } = props;
-  const title = row.thread.title.trim() === "" ? gt("Untitled thread") : row.thread.title;
+  const title = row.thread.title.trim() === "" ? gt`Untitled thread` : row.thread.title;
   const parentTitle =
     row.parent === null
       ? null
       : row.parent.title.trim() === ""
-        ? gt("Untitled thread")
+        ? gt`Untitled thread`
         : row.parent.title;
   const approval = row.kind === "approval";
   const KindIcon = approval ? ShieldQuestionIcon : MessageCircleQuestionIcon;
   const kindLabel = approval
-    ? gt("Approval", { $context: "thread status: needs approval" })
-    : gt("Input", { $context: "thread status: needs user input" });
+    ? gt({ context: "thread status: needs approval" })`Approval`
+    : gt({ context: "thread status: needs user input" })`Input`;
   return (
     <li className="list-none">
       <button
@@ -102,7 +102,7 @@ function ActionNeededRowView(props: {
         data-testid="action-needed-row"
         data-kind={row.kind}
         data-thread-key={row.key}
-        aria-label={gt("{kind}: {title}", { kind: kindLabel, title })}
+        aria-label={gt`${{ kind: kindLabel }}: ${{ title }}`}
         className="group/action flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-start outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         onClick={() => props.onOpen(row)}
       >

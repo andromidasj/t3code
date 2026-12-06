@@ -252,7 +252,7 @@ export function BoardRightPanelTab(props: {
             </Button>
           }
           actions={
-            <IconAction label={gt("Open full Board")} onClick={() => openFullBoard(openItemKey)}>
+            <IconAction label={gt`Open full Board`} onClick={() => openFullBoard(openItemKey)}>
               <Maximize2Icon />
             </IconAction>
           }
@@ -293,7 +293,7 @@ export function BoardRightPanelTab(props: {
       <>
         {items.notReady.length === 0 ? null : (
           <BoardItemFold
-            label={gt("Not ready", { $context: "board fold of items with nothing to do yet" })}
+            label={gt({ context: "board fold of items with nothing to do yet" })`Not ready`}
             icon={<CircleAlertIcon className="size-3.5 text-warning" />}
             rows={items.notReady}
             selectedKey={null}
@@ -302,7 +302,7 @@ export function BoardRightPanelTab(props: {
         )}
         {items.later.length === 0 ? null : (
           <BoardItemFold
-            label={gt("Later", { $context: "board fold of items parked for later" })}
+            label={gt({ context: "board fold of items parked for later" })`Later`}
             rows={items.later}
             selectedKey={null}
             rowProps={itemRowProps}
@@ -312,13 +312,13 @@ export function BoardRightPanelTab(props: {
     );
   const needsMeSection = (
     <BoardSection
-      title={gt("Needs me")}
+      title={gt`Needs me`}
       count={needsMeCount}
       empty={boardNeedsMeEmpty(gt, needsMeCount, tagFilter, folds !== null)}
       footer={folds}
     >
       {liveRows.length > 0 && headedGroups ? (
-        <BoardGroupHeader label={gt("Live threads")} count={liveRows.length}>
+        <BoardGroupHeader label={gt`Live threads`} count={liveRows.length}>
           {liveRows}
         </BoardGroupHeader>
       ) : (
@@ -348,9 +348,9 @@ export function BoardRightPanelTab(props: {
   );
   const runningSection = (
     <BoardSection
-      title={gt("Running now")}
+      title={gt`Running now`}
       count={model.running.length}
-      empty={model.running.length === 0 ? gt("No threads are running.") : null}
+      empty={model.running.length === 0 ? gt`No threads are running.` : null}
     >
       {model.running.map((row) => (
         <BoardThreadRow
@@ -366,9 +366,9 @@ export function BoardRightPanelTab(props: {
   const todaySection =
     board.source === null ? null : (
       <BoardSection
-        title={gt("Today", { $context: "board section, what the bots did today" })}
+        title={gt({ context: "board section, what the bots did today" })`Today`}
         count={today.length}
-        empty={today.length === 0 ? gt("Nothing logged today.") : null}
+        empty={today.length === 0 ? gt`Nothing logged today.` : null}
       >
         {today.map((row) => (
           <TodayRow
@@ -391,7 +391,7 @@ export function BoardRightPanelTab(props: {
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-3 py-1.5">
         {threadDesk !== null ? (
           <ToggleGroup
-            aria-label={gt("Board scope")}
+            aria-label={gt`Board scope`}
             variant="default"
             size="xs"
             value={[deskSlug === threadDesk.slug ? "desk" : "all"]}
@@ -415,49 +415,49 @@ export function BoardRightPanelTab(props: {
           </ToggleGroup>
         ) : data !== null && data.desks.length > 1 ? (
           <BoardHeaderMenu
-            label={gt("Bot", { $context: "board tab bot filter" })}
+            label={gt({ context: "board tab bot filter" })`Bot`}
             value={deskSlug ?? "all"}
             onChange={(value) => update({ scope: value })}
             options={[
-              { value: "all", label: gt("All bots") },
+              { value: "all", label: gt`All bots` },
               ...data.desks.map((entry) => ({ value: entry.slug, label: entry.name })),
             ]}
           />
         ) : null}
         <div className="min-w-0 flex-1" />
         <BoardHeaderMenu
-          label={gt("View", { $context: "board view menu" })}
+          label={gt({ context: "board view menu" })`View`}
           value={view}
           onChange={setView}
           options={[
             {
               value: "needs-me",
-              label: gt("Needs me"),
+              label: gt`Needs me`,
               detail: needsMeCount,
               warn: model.needsMe.length > 0,
             },
-            { value: "all", label: gt("All", { $context: "board view" }) },
+            { value: "all", label: gt({ context: "board view" })`All` },
             ...(board.source === null
               ? []
               : [
                   {
                     value: "today" as const,
-                    label: gt("Today", { $context: "board view, what the bots did today" }),
+                    label: gt({ context: "board view, what the bots did today" })`Today`,
                     detail: today.length,
                   },
                 ]),
             {
               value: "jobs",
-              label: gt("Jobs", { $context: "board view, scheduled tasks" }),
+              label: gt({ context: "board view, scheduled tasks" })`Jobs`,
               ...(failedJobs > 0
-                ? { detail: gt("{count} failed", { count: failedJobs }), error: true }
+                ? { detail: gt`${{ count: failedJobs }} failed`, error: true }
                 : { detail: jobs.rows.length }),
             },
           ]}
         />
         <BoardKeysHelp />
         <BoardTabStatus board={board} onConnect={() => void navigate({ to: "/settings/labs" })} />
-        <IconAction label={gt("Open full Board")} onClick={() => openFullBoard(null)}>
+        <IconAction label={gt`Open full Board`} onClick={() => openFullBoard(null)}>
           <Maximize2Icon />
         </IconAction>
       </div>
@@ -486,7 +486,7 @@ function BoardTabStatus(props: { board: BoardDataHandle; onConnect: () => void }
   const { board } = props;
   if (board.source === null) {
     return (
-      <IconAction label={gt("Connect Board")} onClick={props.onConnect}>
+      <IconAction label={gt`Connect Board`} onClick={props.onConnect}>
         <PlugIcon />
       </IconAction>
     );
@@ -496,10 +496,7 @@ function BoardTabStatus(props: { board: BoardDataHandle; onConnect: () => void }
     warning = (
       <Tooltip>
         <TooltipTrigger render={<span className="flex size-6 items-center justify-center" />}>
-          <TriangleAlertIcon
-            aria-label={gt("Board unavailable")}
-            className="size-3.5 text-warning"
-          />
+          <TriangleAlertIcon aria-label={gt`Board unavailable`} className="size-3.5 text-warning" />
         </TooltipTrigger>
         <TooltipPopup side="bottom" className="max-w-80 whitespace-pre-wrap break-all">
           {board.error}
@@ -510,7 +507,7 @@ function BoardTabStatus(props: { board: BoardDataHandle; onConnect: () => void }
   return (
     <>
       {warning}
-      <IconAction label={gt("Refresh bot board")} onClick={board.refresh}>
+      <IconAction label={gt`Refresh bot board`} onClick={board.refresh}>
         <RefreshIcon size="sm" refreshing={board.loading} />
       </IconAction>
     </>

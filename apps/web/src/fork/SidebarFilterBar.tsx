@@ -72,7 +72,7 @@ function SidebarProjectViews(props: {
     setNaming(false);
   };
   return (
-    <div className="flex flex-wrap items-center gap-1" aria-label={gt("Saved views")} role="group">
+    <div className="flex flex-wrap items-center gap-1" aria-label={gt`Saved views`} role="group">
       {presets.map((preset) => {
         const active = sameProjectKeys(preset.projectKeys, projectScopeKeys);
         return (
@@ -95,7 +95,7 @@ function SidebarProjectViews(props: {
             {/* Floats over the chip's corner, so the label stays centered and nothing shifts. */}
             <button
               type="button"
-              aria-label={gt("Delete view {name}", { name: preset.name })}
+              aria-label={gt`Delete view ${{ name: preset.name }}`}
               className="absolute -end-1 -top-1 flex size-4 cursor-pointer items-center justify-center rounded-full border border-sidebar-border bg-popover text-muted-foreground opacity-0 shadow-xs outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/chip:opacity-100 group-focus-within/chip:opacity-100"
               onClick={() =>
                 updateForkSettings({
@@ -127,8 +127,8 @@ function SidebarProjectViews(props: {
             size="sm"
             autoFocus
             value={name}
-            placeholder={gt("View name")}
-            aria-label={gt("View name")}
+            placeholder={gt`View name`}
+            aria-label={gt`View name`}
             onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape") {

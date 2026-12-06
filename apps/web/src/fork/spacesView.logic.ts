@@ -1,7 +1,8 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import type { ScopedProjectRef } from "@t3tools/contracts";
 
-import { hasUnseenCompletion, resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
+import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 
 import type { ThreadPlacementOverrides } from "./forkSettings";

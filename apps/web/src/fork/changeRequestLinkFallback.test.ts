@@ -57,6 +57,26 @@ describe("resolveChangeRequestLinkTargetAnywhere", () => {
     expect(target).toMatchObject({ project: devCheckout, repository: "acme/app", number: 42 });
   });
 
+  it("prefers another environment's exact checkout to a lent no-remote project on the source", () => {
+    const target = resolveChangeRequestLinkTargetAnywhere({
+      ...base,
+      projects: [desk, devCheckout],
+      environmentId: bots,
+      projectId: desk.id,
+    });
+    expect(target?.project).toBe(devCheckout);
+  });
+
+  it("still lends the source's no-remote project when no environment has the checkout", () => {
+    const target = resolveChangeRequestLinkTargetAnywhere({
+      ...base,
+      projects: [desk],
+      environmentId: bots,
+      projectId: desk.id,
+    });
+    expect(target?.project).toBe(desk);
+  });
+
   it("prefers the primary environment among the fallbacks", () => {
     const target = resolveChangeRequestLinkTargetAnywhere({
       ...base,

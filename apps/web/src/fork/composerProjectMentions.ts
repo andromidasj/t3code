@@ -113,6 +113,42 @@ export function composerProjectMentionText(
   return `@${item.label} `;
 }
 
+const normalizeFolderPath = (path: string) => {
+  const slashed = path.trim().replaceAll("\\", "/");
+  return slashed.length > 1 ? slashed.replace(/\/+$/u, "") : slashed;
+};
+
+/**
+ * Workspace search results without the folders that are another project of the same environment
+ * already listed as a project mention, such as a project nested inside the workspace.
+ */
+export function omitProjectMentionDirectories<
+  T extends { readonly kind: string; readonly path: string },
+>(input: {
+  readonly entries: ReadonlyArray<T>;
+  /** The folder the search ran in; relative entry paths are inside it. */
+  readonly cwd: string | null;
+  readonly environmentId: string;
+  readonly mentions: ReadonlyArray<Pick<ComposerProjectMentionItem, "project">>;
+}): ReadonlyArray<T> {
+  const roots = new Set(
+    input.mentions.flatMap(({ project }) =>
+      project.environmentId === input.environmentId && project.workspaceRoot
+        ? [normalizeFolderPath(project.workspaceRoot)]
+        : [],
+    ),
+  );
+  if (roots.size === 0) return input.entries;
+  const cwd = input.cwd === null ? null : normalizeFolderPath(input.cwd);
+  return input.entries.filter((entry) => {
+    if (entry.kind !== "directory") return true;
+    const path = normalizeFolderPath(entry.path);
+    const resolved =
+      path.startsWith("/") || /^[A-Za-z]:\//u.test(path) || cwd === null ? path : `${cwd}/${path}`;
+    return !roots.has(normalizeFolderPath(resolved));
+  });
+}
+
 /** The menu's items split into the leading project mentions and everything else. */
 export function splitComposerProjectMentions<T extends { readonly type: string }>(
   items: ReadonlyArray<T>,

@@ -14,6 +14,7 @@ import {
   collectComposerProjectMentions,
   composerProjectMentionText,
   matchComposerProjectMentionItems,
+  omitProjectMentionDirectories,
   splitComposerProjectMentions,
   withComposerProjectMentionTokens,
 } from "./composerProjectMentions";
@@ -248,5 +249,55 @@ describe("withComposerProjectMentionTokens", () => {
     expect(withComposerProjectMentionTokens("read @README.md ", tokens, names, () => [])).toBe(
       tokens,
     );
+  });
+});
+
+describe("omitProjectMentionDirectories", () => {
+  const mention = (environmentId: EnvironmentId, workspaceRoot: string) => ({
+    project: {
+      environmentId,
+      workspaceRoot,
+      title: "project",
+      faviconPath: null,
+      projectIcon: null,
+    },
+  });
+  const entries = [
+    { kind: "directory", path: "apps/eagle" },
+    { kind: "directory", path: "apps/eagle/src" },
+    { kind: "file", path: "apps/eagle" },
+    { kind: "directory", path: "apps/other/" },
+    { kind: "directory", path: "/work/repo/apps/mac-only" },
+  ] as const;
+
+  it("drops a nested same-environment project folder the mentions already list", () => {
+    const result = omitProjectMentionDirectories({
+      entries,
+      cwd: "/work/repo/",
+      environmentId: BOTS,
+      mentions: [mention(BOTS, "/work/repo/apps/eagle/"), mention(BOTS, "/work/repo/apps/other")],
+    });
+    expect(result).toEqual([
+      { kind: "directory", path: "apps/eagle/src" },
+      { kind: "file", path: "apps/eagle" },
+      { kind: "directory", path: "/work/repo/apps/mac-only" },
+    ]);
+  });
+
+  it("matches absolute entry paths, and leaves other environments' projects alone", () => {
+    const absolute = omitProjectMentionDirectories({
+      entries,
+      cwd: "/work/repo",
+      environmentId: BOTS,
+      mentions: [mention(BOTS, "/work/repo/apps/mac-only")],
+    });
+    expect(absolute).toHaveLength(entries.length - 1);
+    const otherEnvironment = omitProjectMentionDirectories({
+      entries,
+      cwd: "/work/repo",
+      environmentId: BOTS,
+      mentions: [mention(MAC, "/work/repo/apps/eagle")],
+    });
+    expect(otherEnvironment).toBe(entries);
   });
 });

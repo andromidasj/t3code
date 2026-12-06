@@ -19,6 +19,7 @@ import {
   adjacentRowKey,
   applyHybridThreads,
   findNestedParent,
+  resolveListedRouteKey,
   selectUnlistedChildren,
   type HybridThreadsOptions,
 } from "./hybridThreads.logic";
@@ -173,6 +174,15 @@ describe("applyHybridThreads", () => {
       "approves",
     ]);
     expect(findNestedParent(result.forkHierarchy, key(asks))?.parentKey).toBe(key(parent));
+  });
+
+  it("lists the parent for an open nested lane, so a collapsed shelf keeps its row", () => {
+    const result = hybrid({ activeThreads: [parent], workingThreads: [running] });
+    expect(resolveListedRouteKey(result.forkHierarchy, key(running))).toBe(key(parent));
+    // A listed row, an unrelated thread and no route list themselves.
+    expect(resolveListedRouteKey(result.forkHierarchy, key(parent))).toBe(key(parent));
+    expect(resolveListedRouteKey(result.forkHierarchy, "env:other")).toBe("env:other");
+    expect(resolveListedRouteKey(result.forkHierarchy, null)).toBeNull();
   });
 
   it("folds finished children behind the toggle under the active ones, newest first", () => {

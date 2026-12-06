@@ -150,7 +150,10 @@ export function useComposerMenuItems({
   const projectMentionItems = useComposerProjectMentionItems(
     isPathTrigger ? pathTriggerQuery : null,
   );
-  const hideWorkspaceFiles = useForkSettings().hideComposerWorkspaceFiles;
+  const forkSettings = useForkSettings();
+  const hideWorkspaceFiles = forkSettings.hideComposerWorkspaceFiles;
+  // Fork: project mentions already list this machine's projects, so its folder links would repeat them.
+  const offersProjectFolders = !forkSettings.composerProjectMentions;
   const searchWorkspaceFiles = isPathTrigger && !hideWorkspaceFiles;
   const workspaceEntries = useComposerPathSearch(
     {
@@ -252,15 +255,17 @@ export function useComposerMenuItems({
           modelOptionsByInstance: modelMentions.modelOptionsByInstance,
           query: composerTrigger.query,
         }),
-        ...matchComposerProjectItems({
-          projects,
-          environmentId,
-          query: composerTrigger.query,
-        }).map((item) => ({
-          ...item,
-          pathKind: "directory" as const,
-          searchTarget: { environmentId, cwd: gitCwd, query: composerTrigger.query.trim() },
-        })),
+        ...(offersProjectFolders
+          ? matchComposerProjectItems({
+              projects,
+              environmentId,
+              query: composerTrigger.query,
+            }).map((item) => ({
+              ...item,
+              pathKind: "directory" as const,
+              searchTarget: { environmentId, cwd: gitCwd, query: composerTrigger.query.trim() },
+            }))
+          : []),
         ...workspaceEntries.entries.map((entry) => ({
           id: `path:${entry.kind}:${entry.path}`,
           type: "path" as const,

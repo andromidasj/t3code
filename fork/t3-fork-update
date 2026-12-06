@@ -12,6 +12,7 @@ APP_NAME="T3 Code (Beta)"
 APP="/Applications/$APP_NAME.app"
 STAGED="/Applications/.$APP_NAME.updating.app"
 STATE_DIR="$HOME/.local/state/t3-fork-update"
+CACHE_DIR="$STATE_DIR/cache"
 # Fork builds all carry the upstream version (0.1.9 for fork-0.1.9-1, -2, ...), so the app's own
 # version can't tell them apart; remember the installed release tag instead.
 MARKER="$STATE_DIR/installed-tag"
@@ -36,10 +37,14 @@ done
 
 work=""
 mount=""
+downloading_part=""
 staging_active=false
 cleanup() {
   if [ -n "$mount" ]; then
     hdiutil detach "$mount" -quiet 2>/dev/null || true
+  fi
+  if [ -n "$downloading_part" ]; then
+    rm -f "$downloading_part"
   fi
   if [ -n "$work" ]; then
     rm -rf "$work"
@@ -172,7 +177,10 @@ quit_app() {
     fi
     osascript -e "quit app \"$APP_NAME\""
     for _ in $(seq 1 60); do running || break; sleep 0.5; done
-    running && { echo "$APP_NAME didn't quit; close it and run this again." >&2; exit 1; }
+    if running; then
+      echo "$APP_NAME didn't quit; close it and run this again." >&2
+      exit 1
+    fi
   fi
 }
 
@@ -227,11 +235,15 @@ field() {
     const r = JSON.parse(argv[0]);
     if (argv[1] === "tag") return r.tag_name;
     const dmg = r.assets.find((a) => a.name.endsWith("-arm64.dmg"));
-    return dmg ? dmg.browser_download_url : "";
+    if (!dmg) return "";
+    if (argv[1] === "dmg") return dmg.browser_download_url;
+    if (argv[1] === "size") return String(dmg.size || "");
+    return "";
   }' "$release_json" "$1"
 }
 tag=$(field tag)
 dmg_url=$(field dmg)
+dmg_size=$(field size)
 [ -n "$dmg_url" ] || { echo "Release $tag has no arm64 DMG yet (still building?)." >&2; exit 1; }
 
 installed=$(cat "$MARKER" 2>/dev/null || true)
@@ -241,13 +253,54 @@ if [ "$installed" = "$tag" ] && ! $force; then
 fi
 echo "Installed: ${installed:-unknown}  Latest: $tag"
 
+dmg_name=$(basename "$dmg_url")
+mkdir -p "$CACHE_DIR"
+cached_dmg="$CACHE_DIR/$tag-$dmg_name"
+
+download_dmg() {
+  downloading_part="$cached_dmg.part.$$"
+  rm -f "$downloading_part"
+  echo "Downloading $dmg_name..."
+  curl -fL --progress-bar -o "$downloading_part" "$dmg_url"
+  rm -f "$CACHE_DIR"/*.dmg
+  mv -f "$downloading_part" "$cached_dmg"
+  downloading_part=""
+}
+
+use_cache=false
+if [ -f "$cached_dmg" ]; then
+  if [ -n "$dmg_size" ]; then
+    actual_size=$(stat -f%z "$cached_dmg" 2>/dev/null || echo "")
+    if [ "$actual_size" = "$dmg_size" ]; then
+      use_cache=true
+    else
+      rm -f "$cached_dmg"
+    fi
+  elif [ -s "$cached_dmg" ]; then
+    use_cache=true
+  fi
+fi
+
+if $use_cache; then
+  echo "Using cached $dmg_name..."
+else
+  download_dmg
+fi
+
 work=$(mktemp -d)
 mount="$work/mount"
-
-echo "Downloading $(basename "$dmg_url")..."
-curl -fL --progress-bar -o "$work/app.dmg" "$dmg_url"
 mkdir "$mount"
-hdiutil attach "$work/app.dmg" -nobrowse -readonly -quiet -mountpoint "$mount"
+if ! hdiutil attach "$cached_dmg" -nobrowse -readonly -quiet -mountpoint "$mount"; then
+  if $use_cache; then
+    echo "Cached $dmg_name failed to mount; re-downloading..." >&2
+    rm -f "$cached_dmg"
+    download_dmg
+    hdiutil attach "$cached_dmg" -nobrowse -readonly -quiet -mountpoint "$mount"
+  else
+    rm -f "$cached_dmg"
+    exit 1
+  fi
+fi
 [ -d "$mount/$APP_NAME.app" ] || { echo "The DMG has no $APP_NAME.app." >&2; exit 1; }
 
 sign_hash=$(find_signing_hash)
@@ -256,5 +309,6 @@ install_staged_app "$mount/$APP_NAME.app" "$sign_hash"
 
 mkdir -p "$STATE_DIR"
 echo "$tag" > "$MARKER"
+rm -rf "$CACHE_DIR"
 echo "Installed $tag. Opening $APP_NAME..."
 open "$APP"

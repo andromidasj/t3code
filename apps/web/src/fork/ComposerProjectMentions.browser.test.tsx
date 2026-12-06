@@ -49,7 +49,6 @@ it("lists projects first in the @ menu, inserts @Name, and hides workspace files
     JSON.stringify({
       collapseAgentTurns: false,
       sidebarHierarchyEnabled: false,
-      botDockEnabled: false,
       spacesEnabled: false,
       composerProjectMentions: true,
       hideComposerWorkspaceFiles: true,

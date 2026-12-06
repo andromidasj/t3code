@@ -34,7 +34,7 @@ import { useQuietThreadShells } from "~/state/entities";
 import { useThreadSelectionStore } from "~/threadSelectionStore";
 import { useUiStateStore } from "~/uiStateStore";
 
-import { isLiveThread } from "./botDock.logic";
+import { isLiveThread } from "./liveThreads.logic";
 import {
   addForkSpace,
   readForkSettings,

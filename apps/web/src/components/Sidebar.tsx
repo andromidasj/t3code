@@ -277,7 +277,6 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarPagesNav } from "~/fork/SidebarPagesNav";
-import { BotDock, useBotDock } from "~/fork/BotDock";
 import { ProjectScopeMultiSelectHint, SidebarFilterBar } from "~/fork/SidebarFilterBar";
 import { isProjectScopeMultiSelectClick } from "~/fork/sidebarHierarchy";
 import { useForkSidebarNesting } from "~/fork/useForkSidebarNesting";
@@ -461,7 +460,7 @@ function useSidebarThreads(input: {
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly forkLineageScope: ReadonlySet<string> | null;
-  readonly forkDockedThreadKeys: ReadonlySet<string>;
+  readonly forkShownAboveThreadKeys: ReadonlySet<string>;
   /** Fork: live tasks delegated from a listed thread, which nest or group under their parent. */
   readonly forkUnlistedChildren: readonly EnvironmentThreadShell[];
   /** Fork: the Space's grid tiles, which children nest under. */
@@ -484,7 +483,7 @@ function useSidebarThreads(input: {
     projectScopeKey,
     scopedProjectKeys,
     forkLineageScope,
-    forkDockedThreadKeys,
+    forkShownAboveThreadKeys,
     forkUnlistedChildren,
     forkTileParentKeys,
     forkLauncherEdges,
@@ -552,7 +551,7 @@ function useSidebarThreads(input: {
     sortActiveBySend: folderGroups !== null,
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
-  const partition = useForkSidebarHierarchy(upstreamPartition, forkDockedThreadKeys, {
+  const partition = useForkSidebarHierarchy(upstreamPartition, forkShownAboveThreadKeys, {
     lineageThreads: threads,
     // The scope the partition used, so a child lists only where its parent can.
     unlistedChildren: forkUnlistedChildren.filter((thread) =>
@@ -1254,16 +1253,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : routeUtilityPathname === null
         ? null
         : `page:${routeUtilityPathname}`);
-  const botDock = useBotDock({
-    groups: projectGroups,
-    threads: listedThreads,
-    routeThreadKey: routeRowThreadKey,
-    projectScopeKeys: chosenProjectScopeKeys,
-  });
-  // Fork: the dock's main threads or the Space's grid, which the list leaves out.
-  const forkShownAboveThreadKeys = forkSpaces.enabled
-    ? forkSpaces.gridThreadKeys
-    : botDock.mainThreadKeys;
+  // Fork: the Space's grid, which the list leaves out.
+  const forkShownAboveThreadKeys = forkSpaces.gridThreadKeys;
 
   // History, the palette and links can open a thread the scope hides or the list
   // scrolled away; a remount starts at the top, so each mount scrolls to the open
@@ -1489,7 +1480,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectScopeKey,
     scopedProjectKeys,
     forkLineageScope: revealWidensScope ? null : forkLineageScope,
-    forkDockedThreadKeys: forkShownAboveThreadKeys,
+    forkShownAboveThreadKeys,
     forkUnlistedChildren,
     forkTileParentKeys: forkSpaces.gridThreadKeys,
     forkLauncherEdges,
@@ -3726,20 +3717,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onOpenThread={navigateToThread}
               onNewThread={startThreadInProjectFolder}
               nesting={forkNesting.grid}
-            />
-            <BotDock
-              dock={botDock}
-              projectScopeKeys={projectScopeKeys}
-              routeThreadKey={routeRowThreadKey}
-              providerEntriesByEnvironment={providerEntriesByEnvironment}
-              environmentLabelById={environmentLabelById}
-              showEnvironments={showProjectEnvironments}
-              canUnpin={canPinProject}
-              onProjectScopeChange={setProjectScopeKeys}
-              onOpenThread={navigateToThread}
-              onNewThread={startThreadInProjectFolder}
-              onOpenProjectSettings={openProjectSettings}
-              onUnpin={toggleProjectGroupPin}
             />
             <SidebarFilterBar
               hidden={isSearchingThreads}

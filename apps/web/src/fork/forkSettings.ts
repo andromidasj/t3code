@@ -44,6 +44,12 @@ export interface ForkSettings {
   readonly hideComposerWorkspaceFiles: boolean;
   /** Two-finger sideways swipes no longer go back or forward (they still switch Spaces). */
   readonly disableHistorySwipeNavigation: boolean;
+  /**
+   * A plain click opens a nested lane (sidebar, Pinned Grid drawer) or a chat link to another
+   * connected machine's thread in the side panel; ⌘/Ctrl or middle click opens it full screen.
+   * Off swaps the two.
+   */
+  readonly openInSidePanelOnClick: boolean;
 }
 
 export const FORK_SETTINGS_STORAGE_KEY = "t3code:fork:settings:v1";
@@ -63,6 +69,7 @@ export const DEFAULT_FORK_SETTINGS: ForkSettings = {
   composerProjectMentions: true,
   hideComposerWorkspaceFiles: true,
   disableHistorySwipeNavigation: true,
+  openInSidePanelOnClick: true,
 };
 
 type ForkSettingsStorage = Pick<Storage, "getItem" | "setItem">;
@@ -199,6 +206,10 @@ function parseForkSettings(raw: string | null): ForkSettings {
       typeof record.disableHistorySwipeNavigation === "boolean"
         ? record.disableHistorySwipeNavigation
         : DEFAULT_FORK_SETTINGS.disableHistorySwipeNavigation,
+    openInSidePanelOnClick:
+      typeof record.openInSidePanelOnClick === "boolean"
+        ? record.openInSidePanelOnClick
+        : DEFAULT_FORK_SETTINGS.openInSidePanelOnClick,
   };
 }
 

@@ -109,6 +109,7 @@ import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
 import { useTheme } from "~/hooks/useTheme";
 import { useDeviceState } from "~/state/device";
+import { useEnvironment } from "~/state/environments";
 import type { PreviewPanelInlineSize } from "~/hooks/usePreviewPanelInlineSize";
 import {
   pullRequestEnvironment,
@@ -822,7 +823,12 @@ function SurfaceIcon({
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":
-      return <SideChatTabIcon environmentId={environmentId} threadId={surface.threadId} />;
+      return (
+        <SideChatTabIcon
+          environmentId={surface.environmentId ?? environmentId}
+          threadId={surface.threadId}
+        />
+      );
     case "linked-thread":
       return <MessagesSquare className="size-3 shrink-0" />;
     case "workflow-run":
@@ -867,6 +873,17 @@ const selectSideChatTabTitle = (shell: EnvironmentThreadShell | null) =>
     : shell.lineage.sideChat === true
       ? shell.title
       : formatSubagentDisplayTitle(shell.title);
+
+/**
+ * Fork: the name of the environment a thread tab from another environment runs on, such as a
+ * delegated lane on another machine; null for the panel's own environment's threads.
+ */
+function useOtherEnvironmentLabel(environmentId: EnvironmentId | null): string | null {
+  const gt = useGT();
+  const environment = useEnvironment(environmentId);
+  if (environmentId === null) return null;
+  return environment?.label ?? gt`another environment`;
+}
 
 // Static dots: a side chat or subagent tab can stay open for a whole run.
 function SideChatTabIcon(props: { environmentId: EnvironmentId | null; threadId: ThreadId }) {
@@ -1136,12 +1153,18 @@ function RightPanelTab(
       strip.style.removeProperty("--selected-tab-drag-transform");
     };
   }, [groupTranslation, tabListRef]);
+  // Fork: a thread tab can show another connected environment's thread.
+  const sideChatEnvironmentId =
+    surface.kind === "thread" ? (surface.environmentId ?? props.environmentId) : null;
   const sideChatShellAtom =
-    surface.kind === "thread" && props.environmentId !== null
+    surface.kind === "thread" && sideChatEnvironmentId !== null
       ? environmentThreadShells.quietThreadShellAtom(
-          scopeThreadRef(props.environmentId, surface.threadId),
+          scopeThreadRef(sideChatEnvironmentId, surface.threadId),
         )
       : NO_THREAD_SHELL;
+  const otherEnvironmentLabel = useOtherEnvironmentLabel(
+    surface.kind === "thread" ? (surface.environmentId ?? null) : null,
+  );
   const sideChatTitle = useAtomValue(sideChatShellAtom, selectSideChatTabTitle);
   const title = sideChatTitle ?? props.title;
   const sideChatState = useAtomValue(sideChatShellAtom, sideChatTabState);
@@ -1252,6 +1275,14 @@ function RightPanelTab(
               >
                 {title}
               </span>
+              {otherEnvironmentLabel === null ? null : (
+                <span
+                  data-testid="right-panel-tab-environment"
+                  className="ms-1 max-w-16 shrink-0 truncate rounded-sm border border-border px-1 text-2xs leading-3.5 text-muted-foreground"
+                >
+                  {otherEnvironmentLabel}
+                </span>
+              )}
             </button>
           }
           label={
@@ -1261,6 +1292,8 @@ function RightPanelTab(
                 environmentId={props.environmentId}
                 title={title}
               />
+            ) : otherEnvironmentLabel !== null ? (
+              gt`${{ title }} on ${{ label: otherEnvironmentLabel }}`
             ) : sideChatTitle === null ? (
               title
             ) : (

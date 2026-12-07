@@ -8,6 +8,7 @@ import {
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { type ClosedViewEntry, useClosedViewStore } from "./closedViewStore";
+import { threadSurface } from "./rightPanelStore";
 
 const refA = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-A"));
 const diff = (threadRef: typeof refA) =>
@@ -90,5 +91,39 @@ describe("closedViewStore", () => {
     const saved = JSON.stringify(await storage!.getItem(name!));
     expect(saved).not.toContain("private.example");
     expect(saved).not.toContain("Private page");
+  });
+
+  it("keeps another environment's closed thread tab across a reload", async () => {
+    const store = useClosedViewStore.getState();
+    const remote = threadSurface(ThreadId.make("launch:abc"), "mcp" as EnvironmentId);
+    const remoteId = store.remember({ kind: "panel-tab", threadRef: refA, surface: remote });
+    const ownId = store.remember({
+      kind: "panel-tab",
+      threadRef: refA,
+      surface: threadSurface(ThreadId.make("mcp:launch:abc")),
+    });
+    const forgedId = store.remember({
+      kind: "panel-tab",
+      threadRef: refA,
+      // An id that names another thread than the tab's own fields.
+      surface: { ...remote, id: "thread-env:mcp:other" },
+    });
+    expect(forgedId).not.toBe(remoteId);
+    // Saved by an earlier version, so loading it checks every entry.
+    const { storage, name } = useClosedViewStore.persist.getOptions();
+    await storage!.setItem(name!, {
+      state: { entries: useClosedViewStore.getState().entries },
+      version: 2,
+    });
+
+    await useClosedViewStore.persist.rehydrate();
+
+    expect(useClosedViewStore.getState().entries.map((entry) => entry.id)).toEqual([
+      ownId,
+      remoteId,
+    ]);
+    expect(useClosedViewStore.getState().entries.at(-1)).toMatchObject({
+      surface: { kind: "thread", threadId: "launch:abc", environmentId: "mcp" },
+    });
   });
 });

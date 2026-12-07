@@ -1,5 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
 import type {
@@ -189,6 +190,8 @@ export type ActiveChildStatus = "approval" | "input" | "failed" | "working";
 /** A parent's background children that are not settled or snoozed. */
 export interface NestedChildThreads<T> {
   readonly parentKey: string;
+  /** The parent itself, which its key cannot be split back into safely. */
+  readonly parentRef: ScopedThreadRef;
   /** Under a row of the list (a dimmed one when the parent is hidden), or a grid tile. */
   readonly placement: "row" | "tile";
   /** Running, waiting on the user or failed: approvals first, then input, failures, running. */

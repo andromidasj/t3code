@@ -17,7 +17,7 @@ import {
   useRightPanelStore,
 } from "../rightPanelStore";
 import { connectPairing, reachesEnvironment } from "../connection/onboarding";
-import { openLinkedThreadRead } from "../lib/sideChatPane";
+import { canOpenThreadInPanel, openLinkedThreadRead, openSideThread } from "../lib/sideChatPane";
 import type { LinkedThreadSurface } from "../linkedThreadSurface";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { useEnvironment } from "./environments";
@@ -26,9 +26,10 @@ import { useEnvironmentQuery } from "./query";
 import { useAtomCommand } from "./use-atom-command";
 
 /**
- * How a click opens a thread `panelRef` says is on a linked environment: in place when this client
- * is connected there, else read-only through `panelRef`'s environment, in its right panel or on
- * the main screen as the click asks. A saved environment whose link is gone opens in place.
+ * How a click opens a thread `panelRef` says is on a linked environment: read-only through
+ * `panelRef`'s environment when this client is not connected there; fork: when it is, the thread
+ * itself, as a tab beside `panelRef` or on the main screen. Either way the click picks the place.
+ * A saved environment whose link is gone opens in place. `panel` says whether a panel can show it.
  */
 export function useLinkedThreadOpener(
   panelRef: ScopedThreadRef,
@@ -42,6 +43,7 @@ export function useLinkedThreadOpener(
   title: string | null,
 ): {
   readonly mode: Exclude<LinkedThreadOpen, "unavailable">;
+  readonly panel: boolean;
   readonly open: (intent: SideThreadOpenIntent) => void;
 } | null {
   const navigate = useNavigate();
@@ -60,8 +62,10 @@ export function useLinkedThreadOpener(
     linked: links.has(thread.environmentId),
   });
   const mode = resolved === "direct" ? "direct" : "linked";
+  const threadRef = scopeThreadRef(thread.environmentId, thread.threadId);
   return {
     mode,
+    panel: mode === "linked" || (connected && canOpenThreadInPanel(threadRef, panelRef)),
     open: (intent) => {
       if (mode === "linked") {
         openLinkedThreadRead({
@@ -78,9 +82,12 @@ export function useLinkedThreadOpener(
         });
         return;
       }
-      void navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.threadId)),
+      openSideThread({
+        threadRef,
+        panelRef,
+        intent,
+        navigate: (ref) =>
+          void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) }),
       });
     },
   };
@@ -262,14 +269,20 @@ export function useConnectLinkedEnvironment(
       setState({ phase: "idle" });
       if (tabClosed) return outcome;
       const shouldNavigate = stayed();
+      const threadRef = scopeThreadRef(surface.environmentId, surface.threadId);
       // The thread opens where every thread on a connected environment does, so its tab is done.
-      if (panelRef !== null) useRightPanelStore.getState().closeSurface(panelRef, surface.id);
+      // Fork: in a panel, the thread itself takes the read-only tab's place, in the background
+      // when the user has moved to another tab or thread meanwhile.
+      if (panelRef !== null) {
+        useRightPanelStore.getState().replaceWithThread(panelRef, surface.id, threadRef);
+        return outcome;
+      }
       if (!shouldNavigate) return outcome;
       void navigate({
         to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(surface.environmentId, surface.threadId)),
+        params: buildThreadRouteParams(threadRef),
         // The read-only page has nothing left to go back to.
-        replace: panelRef === null,
+        replace: true,
       });
       return outcome;
     }

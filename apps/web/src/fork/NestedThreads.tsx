@@ -7,18 +7,25 @@ import {
   ChevronDownIcon,
   CircleAlertIcon,
   MessageCircleQuestionIcon,
+  PanelRightIcon,
   ShieldQuestionIcon,
   XIcon,
 } from "lucide-react";
+import {
+  sideThreadOpenIntentOf,
+  type SideThreadOpenIntent,
+} from "@t3tools/client-runtime/side-thread";
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent, ReactNode } from "react";
 
 import { ProjectFavicon, type ProjectFaviconProject } from "~/components/ProjectFavicon";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 import { contextMenuSourceOf } from "~/contextMenuSource";
-import { cn } from "~/lib/utils";
+import { cn, isMacPlatform } from "~/lib/utils";
 import { useThreadShell } from "~/state/entities";
 
 import { activeChildStatus } from "./hybridThreads.logic";
+import { forkSidePanelOpenTarget } from "./sidePanelLanes";
 import {
   sidebarThreadKey,
   type ActiveChildStatus,
@@ -159,6 +166,20 @@ export interface NestedChildListProps {
   readonly revealRef?:
     | ((row: HTMLElement, threadKey: string) => (() => void) | undefined)
     | undefined;
+  /**
+   * Opening a child as a tab beside the open thread (or its parent): the hover button, and a
+   * plain click or ⌘/Ctrl and middle click, whichever `openOnClick` does not give the main view.
+   */
+  readonly sidePanel?: NestedChildSidePanel | undefined;
+}
+
+export interface NestedChildSidePanel {
+  /** Children open as tabs in the open thread's panel, by thread key. */
+  readonly openThreadKeys: ReadonlySet<string>;
+  /** Labs `openInSidePanelOnClick`: a plain click (and Enter) opens the side panel. */
+  readonly openOnClick: boolean;
+  readonly canOpen: (ref: ScopedThreadRef, parentRef: ScopedThreadRef) => boolean;
+  readonly open: (ref: ScopedThreadRef, parentRef: ScopedThreadRef) => void;
 }
 
 /** The connector: a line down the children, ending in an elbow at the last row's middle. */
@@ -271,9 +292,23 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
   const environmentLabel = props.showEnvironments
     ? (props.environmentLabelById.get(thread.environmentId) ?? null)
     : null;
-  const { revealRef } = props;
+  const { revealRef, sidePanel } = props;
+  const { parentRef } = props.nested;
+  const canOpenInSidePanel = sidePanel?.canOpen(ref, parentRef) === true;
+  const inSidePanel = sidePanel?.openThreadKeys.has(key) === true;
+  const openInSidePanel = () => sidePanel?.open(ref, parentRef);
+  // A plain click and Enter go where the setting says; ⌘/Ctrl and a middle click the other way.
+  const openFor = (intent: SideThreadOpenIntent) => {
+    const target = forkSidePanelOpenTarget({
+      openInSidePanelOnClick: sidePanel?.openOnClick === true,
+      intent,
+      panelAvailable: canOpenInSidePanel,
+    });
+    if (target === "panel") openInSidePanel();
+    else props.onOpen(ref);
+  };
   return (
-    <li className="relative list-none ps-3">
+    <li className="group/nested-child relative list-none ps-3">
       <Connector last={props.last} />
       <button
         type="button"
@@ -286,15 +321,37 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
         data-thread-key={key}
         aria-current={selected ? "page" : undefined}
         aria-label={gt`${{ title }}, ${{ status: statusLabel(status) }}`}
+        data-in-side-panel={inSidePanel || undefined}
         className={cn(
           "flex h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-start text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          canOpenInSidePanel && "pe-7",
           selected
             ? "bg-sidebar-row-selected text-sidebar-foreground"
             : status === "finished"
               ? "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
               : "text-sidebar-foreground/85 hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
         )}
-        onClick={() => props.onOpen(ref)}
+        onClick={(event: ReactMouseEvent) =>
+          openFor(sideThreadOpenIntentOf(event, isMacPlatform(navigator.platform)))
+        }
+        // ⌘/Ctrl+Enter matches ⌘/Ctrl-click; a plain Enter clicks the button.
+        onKeyDown={(event: KeyboardEvent) => {
+          if (event.key !== "Enter" || !canOpenInSidePanel) return;
+          if (sideThreadOpenIntentOf(event, isMacPlatform(navigator.platform)) !== "alternate") {
+            return;
+          }
+          event.preventDefault();
+          openFor("alternate");
+        }}
+        // Middle button: keeps the browser's autoscroll from starting under the click.
+        onMouseDown={(event: ReactMouseEvent) => {
+          if (event.button === 1 && canOpenInSidePanel) event.preventDefault();
+        }}
+        onAuxClick={(event: ReactMouseEvent) => {
+          if (event.button !== 1 || !canOpenInSidePanel) return;
+          event.preventDefault();
+          openFor("alternate");
+        }}
         onContextMenu={(event: ReactMouseEvent) => {
           event.preventDefault();
           props.onContextMenu(
@@ -312,6 +369,33 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
           </span>
         ) : null}
       </button>
+      {canOpenInSidePanel ? (
+        <SharedTooltipTrigger
+          side="right"
+          label={inSidePanel ? gt`Shown in side panel` : gt`Open in side panel`}
+          render={
+            <button
+              type="button"
+              data-testid="fork-nested-child-side-panel"
+              aria-label={
+                inSidePanel
+                  ? gt`Show ${{ title }} in side panel`
+                  : gt`Open ${{ title }} in side panel`
+              }
+              aria-pressed={inSidePanel}
+              className={cn(
+                "absolute top-1/2 right-1 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm outline-none transition-opacity hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                inSidePanel
+                  ? "text-info-foreground opacity-100"
+                  : "text-sidebar-muted-foreground opacity-0 group-hover/nested-child:opacity-100",
+              )}
+              onClick={openInSidePanel}
+            />
+          }
+        >
+          <PanelRightIcon aria-hidden className="size-3.5" />
+        </SharedTooltipTrigger>
+      ) : null}
     </li>
   );
 }

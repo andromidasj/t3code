@@ -3508,8 +3508,11 @@ export default function ChatView(props: ChatViewProps) {
     },
   });
   // An embedded thread's commands run in its host's terminal, which is the host's checkout.
+  // Fork: a host on another environment is another machine's checkout.
   const runsOutsideHostCheckout =
-    embedded && (activeThread?.worktreePath ?? null) !== panelHostWorktreePath;
+    embedded &&
+    (parentPanel.hostRef.environmentId !== environmentId ||
+      (activeThread?.worktreePath ?? null) !== panelHostWorktreePath);
   // A maximized panel covers the terminal drawer the command runs in.
   const runSideChatShellCommandStable = useStableCallback((command: string) => {
     if (activeThreadRef) useRightPanelStore.getState().setMaximized(activeThreadRef, false);

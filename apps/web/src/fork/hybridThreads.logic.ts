@@ -1,3 +1,4 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { activeThreadSortKey } from "@t3tools/client-runtime/state/thread-sort";
@@ -172,8 +173,10 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
   const hidden: Array<{ key: string; parent: T; sortKey: string }> = [];
   for (const [parentKey, list] of lists) {
     const ranked = list.threads.toSorted((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status]);
+    const parent = index.get(parentKey)!;
     nestedByParentKey.set(parentKey, {
       parentKey,
+      parentRef: scopeThreadRef(parent.environmentId, parent.id),
       placement: options.tileParentKeys.has(parentKey) && !rowKeys.has(parentKey) ? "tile" : "row",
       threads: ranked.map((entry) => entry.thread),
       finished: list.finished.toSorted(byNewestActivity),
@@ -185,7 +188,7 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
     );
     hidden.push({
       key: parentKey,
-      parent: index.get(parentKey)!,
+      parent,
       sortKey: activeThreadSortKey({ createdAt: new Date(newest).toISOString() }),
     });
   }

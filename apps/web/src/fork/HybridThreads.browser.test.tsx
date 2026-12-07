@@ -22,6 +22,7 @@ import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { readLocalApi } from "~/localApi";
+import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { useDelegatedUnderParent, useProjects, useQuietThreadShells } from "~/state/entities";
 import { makeThreadFixture } from "~/test-fixtures";
 import type { Project } from "~/types";
@@ -164,6 +165,8 @@ function setup(
   stack.defer(() => updateForkSettings({ ...DEFAULT_FORK_SETTINGS, spacesEnabled: false }));
   resetNestedThreadsState();
   stack.defer(resetNestedThreadsState);
+  useRightPanelStore.setState({ byThreadKey: {} });
+  stack.defer(() => useRightPanelStore.setState({ byThreadKey: {} }));
   for (const storageKey of [
     COLLAPSED_PARENTS_KEY,
     "t3code:fork:sidebar-open-finished",
@@ -281,8 +284,15 @@ describe("Hybrid nested threads", () => {
     await vi.waitFor(() => expect(nestedTitles()).toEqual([key(asks), key(running)]));
     expect(JSON.parse(localStorage.getItem(COLLAPSED_PARENTS_KEY)!)).toEqual([]);
 
+    // With no thread open, a plain click opens the lane beside its parent, which opens.
     await userEvent.click(page.getByRole("button", { name: /^Lane running/ }));
-    expect(navigatedTo(navigate)).toEqual(["Lane running"]);
+    expect(navigatedTo(navigate)).toEqual(["Parent thread"]);
+    expect(
+      selectThreadRightPanelState(
+        useRightPanelStore.getState().byThreadKey,
+        scopeThreadRef(env, parent.id),
+      ).surfaces.map((surface) => surface.id),
+    ).toEqual(["thread:Lane running"]);
 
     // Both lanes finish: they fold behind "2 finished", and the toggle shows a quiet count.
     world.setThreads([
@@ -850,5 +860,170 @@ describe("Action needed strip", () => {
     await vi.waitFor(() => expect(row(orphan)).not.toBeNull());
     expect(strip()).toBeNull();
     expect(document.querySelector('[data-testid^="fork-hidden-parent-"]')).toBeNull();
+  });
+});
+
+describe("Opening nested lanes in the side panel", () => {
+  const panelIds = (id: ThreadId) =>
+    selectThreadRightPanelState(
+      useRightPanelStore.getState().byThreadKey,
+      scopeThreadRef(env, id),
+    ).surfaces.map((surface) => surface.id);
+  const child = (entry: { readonly id: ThreadId }) =>
+    document.querySelector<HTMLElement>(
+      `[data-testid="fork-nested-child"][data-thread-key="${key(entry)}"]`,
+    )!;
+  const sideButton = (entry: { readonly id: ThreadId }) =>
+    child(entry).parentElement!.querySelector<HTMLElement>(
+      '[data-testid="fork-nested-child-side-panel"]',
+    );
+  const modifierClick = (element: HTMLElement) =>
+    element.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true, ctrlKey: true }),
+    );
+  const middleClick = (element: HTMLElement) =>
+    element.dispatchEvent(
+      new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
+    );
+  const modifierEnter = (element: HTMLElement) =>
+    element.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+        metaKey: true,
+        ctrlKey: true,
+      }),
+    );
+
+  it("opens a lane beside the open thread on a plain click and Enter by default", async () => {
+    using stack = new DisposableStack();
+    const parent = shell("Parent thread");
+    const other = shell("Other thread");
+    const laneA = shell("Lane A", { from: "Parent thread", bot: true, status: "running" });
+    const laneB = shell("Lane B", { from: "Parent thread", bot: true, status: "approval" });
+    const world = setup(stack, [parent, other, laneA, laneB]);
+    expect(readForkSettings().openInSidePanelOnClick).toBe(true);
+    world.open(other.id);
+    await using screen = await renderSidebar();
+    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+    await vi.waitFor(() => expect(nestedTitles()).toEqual([key(laneB), key(laneA)]));
+
+    // A plain click: a tab beside the open thread, which stays open.
+    await userEvent.click(child(laneA));
+    expect(panelIds(other.id)).toEqual(["thread:Lane A"]);
+    expect(navigate).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(sideButton(laneA)!.getAttribute("aria-pressed")).toBe("true"));
+
+    // Enter on a focused lane matches the plain click.
+    child(laneB).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(panelIds(other.id)).toEqual(["thread:Lane A", "thread:Lane B"]);
+    expect(navigate).not.toHaveBeenCalled();
+
+    // The hover button always opens (or focuses) the tab.
+    await userEvent.click(sideButton(laneA)!);
+    expect(panelIds(other.id)).toEqual(["thread:Lane A", "thread:Lane B"]);
+    expect(navigate).not.toHaveBeenCalled();
+
+    // ⌘/Ctrl-click, ⌘/Ctrl+Enter and a middle click open the lane full screen instead.
+    modifierClick(child(laneA));
+    expect(navigatedTo(navigate)).toEqual(["Lane A"]);
+    modifierEnter(child(laneB));
+    expect(navigatedTo(navigate)).toEqual(["Lane A", "Lane B"]);
+    middleClick(child(laneA));
+    expect(navigatedTo(navigate)).toEqual(["Lane A", "Lane B", "Lane A"]);
+    expect(panelIds(other.id)).toEqual(["thread:Lane A", "thread:Lane B"]);
+
+    // Viewing Lane A full screen, a plain click on Lane B opens it beside Lane A.
+    navigate.mockClear();
+    world.open(laneA.id);
+    await vi.waitFor(() => expect(child(laneA).getAttribute("aria-current")).toBe("page"));
+    await userEvent.click(child(laneB));
+    expect(panelIds(laneA.id)).toEqual(["thread:Lane B"]);
+    expect(navigate).not.toHaveBeenCalled();
+
+    // A plain click on the open lane itself opens it beside its parent, which then opens.
+    await userEvent.click(child(laneA));
+    expect(panelIds(parent.id)).toEqual(["thread:Lane A"]);
+    expect(navigatedTo(navigate)).toEqual(["Parent thread"]);
+  });
+
+  it("opens a lane full screen on a plain click with the Labs setting off", async () => {
+    using stack = new DisposableStack();
+    const parent = shell("Parent thread");
+    const other = shell("Other thread");
+    const laneA = shell("Lane A", { from: "Parent thread", bot: true, status: "running" });
+    const laneB = shell("Lane B", { from: "Parent thread", bot: true, status: "approval" });
+    const world = setup(stack, [parent, other, laneA, laneB], { openInSidePanelOnClick: false });
+    world.open(other.id);
+    await using screen = await renderSidebar();
+    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+    await vi.waitFor(() => expect(nestedTitles()).toEqual([key(laneB), key(laneA)]));
+    expect(sideButton(laneA)!.getAttribute("aria-pressed")).toBe("false");
+
+    // ⌘/Ctrl-click: a tab beside the open thread, which stays open.
+    modifierClick(child(laneA));
+    expect(panelIds(other.id)).toEqual(["thread:Lane A"]);
+    expect(navigate).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(sideButton(laneA)!.getAttribute("aria-pressed")).toBe("true"));
+    expect(child(laneA).dataset.inSidePanel).toBe("true");
+    expect(sideButton(laneB)!.getAttribute("aria-pressed")).toBe("false");
+
+    middleClick(child(laneB));
+    expect(panelIds(other.id)).toEqual(["thread:Lane A", "thread:Lane B"]);
+
+    // The context menu offers it first.
+    useRightPanelStore.setState({ byThreadKey: {} });
+    const show = vi.fn(async () => "fork-open-in-side-panel");
+    vi.mocked(readLocalApi).mockReturnValue({
+      contextMenu: { show, close: vi.fn() },
+    } as unknown as LocalApi);
+    child(laneB).dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 4, clientY: 4 }),
+    );
+    await vi.waitFor(() => expect(panelIds(other.id)).toEqual(["thread:Lane B"]));
+    const items = (show.mock.calls[0] as unknown as [Array<{ id: string; label: string }>])[0];
+    expect(items[0]).toEqual({ id: "fork-open-in-side-panel", label: "Open in side panel" });
+    expect(navigate).not.toHaveBeenCalled();
+
+    // A plain click and Enter open the lane on the main screen; ⌘/Ctrl+Enter beside.
+    await userEvent.click(child(laneA));
+    expect(navigatedTo(navigate)).toEqual(["Lane A"]);
+    child(laneB).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(navigatedTo(navigate)).toEqual(["Lane A", "Lane B"]);
+    modifierEnter(child(laneA));
+    expect(panelIds(other.id)).toEqual(["thread:Lane B", "thread:Lane A"]);
+    expect(navigatedTo(navigate)).toEqual(["Lane A", "Lane B"]);
+
+    // With no thread open, the hover button opens the lane beside its parent, and the parent.
+    navigate.mockClear();
+    useRightPanelStore.setState({ byThreadKey: {} });
+    world.open(null);
+    await vi.waitFor(() => expect(sideButton(laneA)).not.toBeNull());
+    await userEvent.click(sideButton(laneA)!);
+    expect(panelIds(parent.id)).toEqual(["thread:Lane A"]);
+    expect(navigatedTo(navigate)).toEqual(["Parent thread"]);
+  });
+
+  it("offers no side panel for the parent row's own menu, only for lanes", async () => {
+    using stack = new DisposableStack();
+    const parent = shell("Parent thread");
+    const lane = shell("Lane A", { from: "Parent thread", bot: true, status: "running" });
+    const world = setup(stack, [parent, lane]);
+    world.open(parent.id);
+    const show = vi.fn(async () => null);
+    vi.mocked(readLocalApi).mockReturnValue({
+      contextMenu: { show, close: vi.fn() },
+    } as unknown as LocalApi);
+    await using _screen = await renderSidebar();
+    await vi.waitFor(() => expect(row(parent)).not.toBeNull());
+    row(parent)!.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 4, clientY: 4 }),
+    );
+    await vi.waitFor(() => expect(show).toHaveBeenCalled());
+    const items = (show.mock.calls[0] as unknown as [Array<{ id: string }>])[0];
+    expect(items.some((item) => item.id === "fork-open-in-side-panel")).toBe(false);
   });
 });

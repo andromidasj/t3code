@@ -28,6 +28,22 @@ describe("disableHistorySwipeNavigation", () => {
   });
 });
 
+describe("openInSidePanelOnClick", () => {
+  it("is on by default, including for settings saved before it existed", () => {
+    expect(DEFAULT_FORK_SETTINGS.openInSidePanelOnClick).toBe(true);
+    expect(readForkSettings(storage({ spacesEnabled: true })).openInSidePanelOnClick).toBe(true);
+    expect(readForkSettings(storage({ openInSidePanelOnClick: "no" })).openInSidePanelOnClick).toBe(
+      true,
+    );
+  });
+
+  it("keeps a saved choice", () => {
+    expect(
+      readForkSettings(storage({ openInSidePanelOnClick: false })).openInSidePanelOnClick,
+    ).toBe(false);
+  });
+});
+
 describe("threadPlacementOverrides", () => {
   it("defaults to none, including for settings saved before it existed", () => {
     expect(DEFAULT_FORK_SETTINGS.threadPlacementOverrides).toEqual({});

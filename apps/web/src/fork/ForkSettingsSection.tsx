@@ -195,6 +195,20 @@ export function ForkSettingsSection() {
           />
         }
       />
+      <SettingsRow
+        devicePreference
+        title={gt`Open lanes and other machines' threads in the side panel`}
+        description={gt`On: a plain click on a nested lane in the sidebar or Pinned Grid, or on a chat link to a thread on another connected machine, opens it in the side panel beside the current thread; ⌘-click (Ctrl-click off macOS) or a middle click opens it full screen. Off: a plain click opens it full screen, and ⌘/Ctrl-click, a middle click or the lane's panel button opens it in the side panel.`}
+        control={
+          <Switch
+            checked={settings.openInSidePanelOnClick}
+            onCheckedChange={(checked) =>
+              updateForkSettings({ openInSidePanelOnClick: Boolean(checked) })
+            }
+            aria-label={gt`Open lanes and other machines' threads in the side panel`}
+          />
+        }
+      />
       {settings.sidebarFilterPresets.length > 0 ? (
         <SettingsRow
           devicePreference

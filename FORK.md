@@ -59,6 +59,23 @@ keeps your sign-in, settings and threads.
      collapses them; a layout that hides that item hides the toggle too; collapsed parents and open finished toggles are kept on this Mac. A grid
      tile gets a corner badge that opens its lanes in one drawer under the grid (× or the badge
      closes it). Opening a nested lane opens its parent for it unless you closed it there.
+     A plain click on a nested lane (or Enter on it), its hover panel button or its menu's "Open
+     in side panel" opens the lane as a tab in the open thread's right panel (beside its parent,
+     which then opens, when no thread is open or the lane itself is); ⌘-click (Ctrl-click off
+     macOS, also ⌘/Ctrl+Enter) or a middle click opens it full screen instead. The panel button
+     stays lit while the lane is a tab there and always opens the panel. Those tabs, and a
+     thread's delegated-lane rows, cards and thread links, also open threads of another
+     environment this client is connected to (a `dev` lane beside a `bots` coordinator) as live,
+     writable tabs named with that machine's label; a plain click on a chat link to such a thread
+     opens it beside the thread too, and ⌘/Ctrl or a middle click full screen (links to this
+     machine's threads open as before). Settings → Labs → Customizations → "Open lanes and other
+     machines' threads in the side panel" (on by default) turns the plain click back to full
+     screen for both, with ⌘/Ctrl, middle click and the panel button opening the side panel.
+     Such a tab keeps the lane's own right panel, since the coordinator's file, diff and terminal
+     tabs are another machine's: its tool diffs, file links and its own lanes open there, with
+     the lane full screen, and its shell-command buttons are hidden. Threads on environments this
+     client is not connected to still open read-only, and connecting from that tab turns it into
+     the live one in place.
      When the parent itself is hidden (settled, snoozed, out of the Space or project scope, or
      archived), it shows as a dimmed row in the active list, ranked by its lanes' newest
      activity, holding them; a click opens the parent, its check settles the lanes the same way
@@ -220,3 +237,4 @@ Base: `v0.1.14`.
 | Nested-lane toggle in the row's Running subagents slot     | follows PR #42576          | the nesting patch is dropped            |
 | Only the Board atop the sidebar; PRs and Issues upstream's | follows PR #45136          | the Board patch is dropped              |
 | `@` menu lists this machine's projects once                | follows PR #44864          | the `@` mentions patch is dropped       |
+| Click opens other envs' threads & nested lanes in panel    | none (fork-only)           | upstream shows other envs in the panel  |

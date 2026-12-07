@@ -176,6 +176,21 @@ describe("applyHybridThreads", () => {
     expect(findNestedParent(result.forkHierarchy, key(asks))?.parentKey).toBe(key(parent));
   });
 
+  it("names the parent itself, even on an environment whose id has a colon", () => {
+    const studio = EnvironmentId.make("mac:studio");
+    const studioParent = thread("parent", { environmentId: studio, createdBy: "user" });
+    const lane = thread("lane:1", {
+      environmentId: remote,
+      delegatedFrom: { environmentId: studio, threadId: studioParent.id, title: "" },
+      run: "running",
+    });
+    const result = hybrid({ activeThreads: [studioParent, lane] });
+    const nested = findNestedParent(result.forkHierarchy, key(lane));
+    expect(nested?.parentKey).toBe(key(studioParent));
+    // Split at its first colon, the key would name thread `studio:parent` of environment `mac`.
+    expect(nested?.parentRef).toEqual({ environmentId: studio, threadId: studioParent.id });
+  });
+
   it("lists the parent for an open nested lane, so a collapsed shelf keeps its row", () => {
     const result = hybrid({ activeThreads: [parent], workingThreads: [running] });
     expect(resolveListedRouteKey(result.forkHierarchy, key(running))).toBe(key(parent));
@@ -868,6 +883,7 @@ describe("adjacentRowKey", () => {
         key(root),
         {
           parentKey: key(root),
+          parentRef: { environmentId: root.environmentId, threadId: root.id },
           placement: "row" as const,
           threads: [lane],
           finished: [],

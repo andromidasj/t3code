@@ -137,3 +137,8 @@ export function useEnvironmentMachines() {
 export function useConnectedEnvironmentIds() {
   return useAtomValue(environmentSummaries.connectedEnvironmentIdsAtom);
 }
+
+/** The environments this client is connected to now, for handlers. */
+export function readConnectedEnvironmentIds(): readonly EnvironmentId[] {
+  return appAtomRegistry.get(environmentSummaries.connectedEnvironmentIdsAtom);
+}

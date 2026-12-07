@@ -3,11 +3,14 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import type { LocalApi } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
+import { DEFAULT_FORK_SETTINGS, updateForkSettings } from "../../fork/forkSettings";
 import { isMacPlatform } from "../../lib/utils";
 import { linkedThreadSurface } from "../../linkedThreadSurface";
+import { readLocalApi } from "../../localApi";
 import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
 import { MarkdownThreadLink } from "./MarkdownThreadLink";
 
@@ -61,6 +64,7 @@ vi.mock(import("../ThreadChipHoverCard"), () => ({ ThreadChipHoverCard: () => <s
 vi.mock(import("../contextChipParts"), () => ({
   UnresolvedChip: ({ label }: { label: string }) => <span>{label}</span>,
 }));
+vi.mock(import("../../localApi"), { spy: true });
 vi.mock(import("../../state/orchestration"), () => ({
   orchestrationEnvironment: { threadLinkMetadata: () => state.reply } as never,
 }));
@@ -208,5 +212,94 @@ it.for([{ name: "a machine only this environment links to", linkedId: "linked-vm
       expect(screen.router?.state.location.pathname).toBe(`/linked/environment/${linkedId}/there`),
     );
     expect(panel().surfaces).toHaveLength(1);
+  },
+);
+
+it.for([
+  { openInSidePanelOnClick: true, plain: "panel", alternate: "main" },
+  { openInSidePanelOnClick: false, plain: "main", alternate: "panel" },
+] as const)(
+  "opens a connected machine's thread link with openInSidePanelOnClick $openInSidePanelOnClick",
+  async ({ openInSidePanelOnClick, plain, alternate }) => {
+    const { registry } = setup();
+    using _registry = { [Symbol.dispose]: () => registry.dispose() };
+    using _settings = {
+      [Symbol.dispose]: () => updateForkSettings({ ...DEFAULT_FORK_SETTINGS }),
+    };
+    updateForkSettings({ openInSidePanelOnClick });
+    const show = vi.fn(async (_items: unknown): Promise<string | null> => null);
+    vi.mocked(readLocalApi).mockReturnValue({
+      contextMenu: { show, close: vi.fn() },
+    } as unknown as LocalApi);
+    using _localApi = { [Symbol.dispose]: () => vi.mocked(readLocalApi).mockRestore() };
+    const environmentId = EnvironmentId.make("environment");
+    await using screen = await render(
+      <RegistryContext value={registry}>
+        <MarkdownThreadLink
+          environmentId={environmentId}
+          threadRef={HERE}
+          link={{
+            environmentId: EnvironmentId.make("remote"),
+            threadId: ThreadId.make("older-thread"),
+          }}
+          label={null}
+        />
+      </RegistryContext>,
+    );
+    const chip = screen.getByRole("link", { name: "Thread, Remote thread" });
+    await expect.element(chip).toBeVisible();
+    const tab = "thread-env:remote:older-thread";
+    const mainPath = "/remote/older-thread";
+    const resetPanel = () => useRightPanelStore.setState({ byThreadKey: {} });
+    /** Where the last gesture went, then puts the route and panel back. */
+    const landed = async (): Promise<"panel" | "main"> => {
+      await vi.waitFor(() =>
+        expect(
+          panel().surfaces.some((surface) => surface.id === tab) ||
+            screen.router?.state.location.pathname === mainPath,
+        ).toBe(true),
+      );
+      const place = screen.router?.state.location.pathname === mainPath ? "main" : "panel";
+      if (place === "panel") expect(panel()).toMatchObject({ isOpen: true, activeSurfaceId: tab });
+      else expect(panel().surfaces).toEqual([]);
+      resetPanel();
+      await act(() => screen.router?.navigate({ to: "/" }));
+      return place;
+    };
+
+    await chip.click();
+    expect(await landed()).toBe(plain);
+
+    // ⌘/Ctrl-click and a middle click open the other place, never a browser tab as well.
+    const modifier = isMacPlatform(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+    const element = chip.element();
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, ...modifier });
+    await act(() => element.dispatchEvent(click));
+    expect(click.defaultPrevented).toBe(true);
+    expect(await landed()).toBe(alternate);
+    const middle = new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 });
+    await act(() => element.dispatchEvent(middle));
+    expect(middle.defaultPrevented).toBe(true);
+    expect(await landed()).toBe(alternate);
+
+    // The context menu offers both places either way.
+    for (const choice of ["panel", "main"] as const) {
+      show.mockResolvedValueOnce(choice);
+      await act(() =>
+        element.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            clientX: 4,
+            clientY: 4,
+          }),
+        ),
+      );
+      expect(await landed()).toBe(choice);
+    }
+    expect(show.mock.calls[0]![0]).toEqual([
+      { id: "panel", label: "Open in side panel" },
+      { id: "main", label: "Open in main view" },
+    ]);
   },
 );

@@ -14,7 +14,6 @@ import {
   type PreviewSessionSnapshot,
   type ServerSettings,
 } from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { readThreadShell } from "../../state/entities";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -31,6 +30,7 @@ import {
   selectThreadPanelOpen,
   type FileTabMode,
   type RightPanelSurface,
+  threadSurfaceRef,
   useRightPanelStore,
   withPullRequestUrlHost,
 } from "../../rightPanelStore";
@@ -240,9 +240,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       focusTerminal(activeThreadRef, surface.activeTerminalId);
     }
     if (surface.kind === "thread") {
-      const kind = sideThreadKindOf(
-        readThreadShell(scopeThreadRef(activeThreadRef.environmentId, surface.threadId)),
-      );
+      const kind = sideThreadKindOf(readThreadShell(threadSurfaceRef(activeThreadRef, surface)));
       // A thread with no composer, or one not known yet, takes focus as any other tab does.
       requestWorkspaceFocus(
         kind !== null && sideThreadComposer(kind) === "composer"

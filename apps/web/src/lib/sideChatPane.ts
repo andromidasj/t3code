@@ -4,6 +4,7 @@ import {
   type SideThreadOpenIntent,
 } from "@t3tools/client-runtime/side-thread";
 import type {
+  EnvironmentId,
   OrchestrationV2ThreadShell,
   ScopedThreadRef,
   SideThreadOpenTarget,
@@ -14,6 +15,7 @@ import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
 import type { useNavigate } from "@tanstack/react-router";
 
 import { getClientSettings } from "../hooks/useSettings";
+import { readConnectedEnvironmentIds } from "../state/environments";
 import { linkedThreadRouteParams } from "../linkedThreadSurface";
 import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
 
@@ -50,16 +52,23 @@ export function resolveThreadOpenRoute(
 }
 
 /**
- * Whether `panelRef`'s right panel can show `threadRef` as a tab: a thread of the same environment
- * that is not the one the panel belongs to.
+ * Whether `panelRef`'s right panel can show `threadRef` as a tab: a thread that is not the one
+ * the panel belongs to, of the panel's environment or (fork) of another environment this client
+ * is connected to now. A thread of an environment it is not connected to opens read-only
+ * instead (`openLinkedThreadRead`).
  */
-function canOpenThreadInPanel(
+export function canOpenThreadInPanel(
   threadRef: ScopedThreadRef,
   panelRef: ScopedThreadRef | null,
+  /** The environments connected now; read from the app when absent. */
+  connectedEnvironmentIds?: readonly EnvironmentId[],
 ): panelRef is ScopedThreadRef {
   if (panelRef === null) return false;
   const host = rightPanelHostRef(panelRef);
-  return host.environmentId === threadRef.environmentId && host.threadId !== threadRef.threadId;
+  if (host.environmentId === threadRef.environmentId) return host.threadId !== threadRef.threadId;
+  return (connectedEnvironmentIds ?? readConnectedEnvironmentIds()).includes(
+    threadRef.environmentId,
+  );
 }
 
 /**
@@ -79,7 +88,7 @@ export function openSideThread(input: {
     panelAvailable: canOpenThreadInPanel(threadRef, panelRef),
   });
   if (target === "panel" && panelRef !== null) {
-    useRightPanelStore.getState().openThread(panelRef, threadRef.threadId);
+    useRightPanelStore.getState().openThread(panelRef, threadRef.threadId, threadRef.environmentId);
   } else {
     input.navigate(threadRef);
   }

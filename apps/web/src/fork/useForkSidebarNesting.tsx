@@ -20,6 +20,7 @@ import {
 } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
 import { useForkActionNeeded } from "./useActionNeeded";
+import type { ForkLaneSidePanel } from "./useForkLaneSidePanel";
 import { useForkNestedThreads } from "./useNestedThreads";
 import type { ForkSidebarSpaces } from "./useSidebarSpaces";
 
@@ -84,6 +85,8 @@ export function useForkSidebarNesting(input: {
   ) => void;
   /** Settles a hidden parent's background lanes, not the parent. */
   readonly onSettleBackgroundLanes: (parent: ScopedThreadRef) => void;
+  /** Opening lanes beside the open thread (`useForkLaneSidePanel`). */
+  readonly sidePanel: ForkLaneSidePanel;
 }): ForkSidebarNesting {
   const { hierarchy, routeThreadKey } = input;
   const renderedRowKeys = [
@@ -119,6 +122,7 @@ export function useForkSidebarNesting(input: {
     onContextMenu: input.onThreadContextMenu,
     onToggleFinished: nested.toggleFinished,
     revealRef: routeThreadKey === input.routeRowThreadKey ? input.revealActiveRow : undefined,
+    sidePanel: input.sidePanel.rows,
   };
   const hiddenParentKeys = new Set(hierarchy.hiddenParents.map((row) => row.key));
   // A hidden parent's children sit under its dimmed row, not under its own row on a shelf.

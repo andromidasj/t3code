@@ -58,6 +58,7 @@ import {
   type ThreadPlacementMenuInput,
   type ThreadPlacementMenuId,
 } from "./threadPlacementMenu";
+import { type SidePanelMenuId, withSidePanelItem } from "./sidePanelLanes";
 
 export type SpacesThread = EnvironmentThreadShell;
 export type SpacesGroup = SidebarProjectSnapshot;
@@ -97,7 +98,8 @@ export interface ForkSidebarSpaces {
   readonly setEditorOpen: (open: boolean) => void;
   /**
    * The thread menu, with Move to main sidebar / Nest under parent and Pin to top grid added and
-   * the project filter left out when Spaces are on.
+   * the project filter left out when Spaces are on, and Open in side panel first when
+   * `sidePanel` offers it (a background lane a panel can show).
    */
   readonly threadMenu: (
     api: LocalApi,
@@ -108,7 +110,8 @@ export interface ForkSidebarSpaces {
       position: { x: number; y: number },
       source: ContextMenuSource,
       placement: ThreadPlacementMenuInput,
-    ) => Promise<T | typeof GRID_MENU_ID | ThreadPlacementMenuId | null>;
+      sidePanel?: boolean,
+    ) => Promise<T | typeof GRID_MENU_ID | ThreadPlacementMenuId | SidePanelMenuId | null>;
   };
   /** Starts the toolbar's new thread in the Space's projects; false leaves it to upstream. */
   readonly newThread: (input: {
@@ -349,11 +352,15 @@ export function useSidebarSpaces(input: {
     editorOpen: enabled && editorOpen,
     setEditorOpen,
     threadMenu: (api, threadKey) => ({
-      show: (baseItems, position, source, placement) => {
-        const items = withThreadPlacementItem(baseItems, placement, {
-          toMain: gt`Move to main sidebar`,
-          toBackground: gt`Nest under parent`,
-        });
+      show: (baseItems, position, source, placement, sidePanel = false) => {
+        const items = withSidePanelItem(
+          withThreadPlacementItem(baseItems, placement, {
+            toMain: gt`Move to main sidebar`,
+            toBackground: gt`Nest under parent`,
+          }),
+          sidePanel,
+          gt`Open in side panel`,
+        );
         if (shownSpace === null) return api.contextMenu.show(items, position, source);
         const inGrid = shownSpace.gridThreadKeys.includes(threadKey);
         return api.contextMenu.show<(typeof items)[number]["id"] | typeof GRID_MENU_ID>(

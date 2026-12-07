@@ -1,10 +1,20 @@
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { ThreadContextRecord, ProjectId } from "@t3tools/contracts";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  sideThreadOpenIntentOf,
+  type SideThreadOpenIntent,
+} from "@t3tools/client-runtime/side-thread";
+import type { ThreadContextRecord, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { MessagesSquareIcon } from "lucide-react";
 import { useGT } from "gt-react";
 
-import { resolveThreadOpenRoute } from "~/lib/sideChatPane";
+import { useForkSettings } from "~/fork/forkSettings";
+import { forkSidePanelOpenTarget } from "~/fork/sidePanelLanes";
+import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
+import { canOpenThreadInPanel, resolveThreadOpenRoute } from "~/lib/sideChatPane";
+import { isMacPlatform } from "~/lib/utils";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { useConnectedEnvironmentIds } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useProject, useThreadShell } from "~/state/entities";
 import { orchestrationEnvironment } from "~/state/orchestration";
@@ -20,6 +30,13 @@ export function ThreadContextChip(props: {
   projectId?: ProjectId | null;
   copyMarkdown?: string;
   unreadable?: boolean;
+  /**
+   * Fork: the thread the chip is written in. A thread of another environment this client is
+   * connected to then also opens beside it: a plain click while Labs `openInSidePanelOnClick` is
+   * on (⌘/Ctrl or a middle click opens the main view), else ⌘/Ctrl or a middle click, and the
+   * context menu either way.
+   */
+  panelRef?: ScopedThreadRef | null;
 }) {
   const gt = useGT();
   const { environmentId, threadId } = props.record;
@@ -37,6 +54,30 @@ export function ThreadContextChip(props: {
   const project = useProject(projectId ? scopeProjectRef(environmentId, projectId) : null);
   const title = shell?.title?.trim() || metadata?.title.trim() || props.record.title;
   const navigate = useNavigate();
+  const trigger = useSideThreadTrigger();
+  const connectedEnvironmentIds = useConnectedEnvironmentIds();
+  const panelRef = props.panelRef ?? null;
+  const threadRef = scopeThreadRef(environmentId, threadId);
+  const sidePanel =
+    panelRef !== null &&
+    panelRef.environmentId !== environmentId &&
+    canOpenThreadInPanel(threadRef, panelRef, connectedEnvironmentIds);
+  const { openInSidePanelOnClick } = useForkSettings();
+  // Fork: where a gesture opens the thread. A plain click opens the side panel while the Labs
+  // setting is on (⌘/Ctrl and a middle click then open the main view), else the other way round.
+  const openFor = (intent: SideThreadOpenIntent) => {
+    const target = forkSidePanelOpenTarget({
+      openInSidePanelOnClick,
+      intent,
+      panelAvailable: true,
+    });
+    if (target === "main") {
+      void navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
+    } else if (panelRef !== null) {
+      useRightPanelStore.getState().openThread(panelRef, threadId, environmentId);
+    }
+  };
+  const sidePanelHandlers = sidePanel ? trigger(openFor) : {};
   return (
     <Tooltip>
       <TooltipTrigger
@@ -48,7 +89,23 @@ export function ThreadContextChip(props: {
               <Link
                 to="/$environmentId/$threadId"
                 params={{ environmentId, threadId }}
+                {...sidePanelHandlers}
                 onClick={(event) => {
+                  if (sidePanel) {
+                    const intent = sideThreadOpenIntentOf(event, isMacPlatform(navigator.platform));
+                    const plain =
+                      event.button === 0 &&
+                      !event.metaKey &&
+                      !event.ctrlKey &&
+                      !event.shiftKey &&
+                      !event.altKey;
+                    // Off, a plain click stays the link's own navigation.
+                    if (intent === "alternate" || (plain && openInSidePanelOnClick)) {
+                      event.preventDefault();
+                      openFor(intent);
+                      return;
+                    }
+                  }
                   if (shell?.lineage.sideChat !== true || event.button !== 0) return;
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   // A side chat opens as a tab beside its parent, not as its own page.

@@ -356,7 +356,7 @@ function RemoteSubagentRow(props: {
               size="sm"
               variant="ghost"
               part="row"
-              {...(opener ? trigger(opener.open, { panel: opener.mode === "linked" }) : {})}
+              {...(opener ? trigger(opener.open, { panel: opener.panel }) : {})}
             />
           }
         >

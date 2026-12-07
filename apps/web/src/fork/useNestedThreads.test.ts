@@ -1,3 +1,4 @@
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { NestedChildThreads, SidebarHierarchyThread } from "./sidebarHierarchy";
@@ -10,6 +11,7 @@ const nestedEntry = (
   children: readonly string[],
 ): NestedChildThreads<SidebarHierarchyThread> => ({
   parentKey,
+  parentRef: parseScopedThreadKey(parentKey)!,
   placement,
   threads: children.map(
     (key) => ({ environmentId: "env", id: key.replace("env:", "") }) as SidebarHierarchyThread,

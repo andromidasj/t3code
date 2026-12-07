@@ -3,7 +3,8 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { linkedThreadSurface } from "../linkedThreadSurface";
-import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
+import { useClosedViewStore } from "../closedViewStore";
+import { selectThreadRightPanelState, threadSurface, useRightPanelStore } from "../rightPanelStore";
 import { useConnectLinkedEnvironment } from "./linkedThreadView";
 
 const pairing = vi.hoisted(() => ({
@@ -53,19 +54,25 @@ describe("useConnectLinkedEnvironment", () => {
     {
       choice: "switches tabs",
       act: () => useRightPanelStore.getState().activateSurface(ref, "diff"),
-      navigations: 0,
       isOpen: true,
+      activeSurfaceId: "diff",
     },
     {
+      // Fork: the live thread replaces the read-only tab, still selected behind the hidden panel.
       choice: "hides the panel",
       act: () => useRightPanelStore.getState().close(ref),
-      navigations: 0,
       isOpen: false,
+      activeSurfaceId: "thread-env:env-2:remote",
     },
-    { choice: "keeps the linked tab selected", navigations: 1, isOpen: true },
+    {
+      // Fork: the connected thread itself replaces the read-only tab, beside the same thread.
+      choice: "keeps the linked tab selected",
+      isOpen: true,
+      activeSurfaceId: "thread-env:env-2:remote",
+    },
   ])(
     "respects the panel when the user $choice during pairing",
-    async ({ act, navigations, isOpen }) => {
+    async ({ act, isOpen, activeSurfaceId }) => {
       const surface = linkedThreadSurface({
         viaEnvironmentId: ref.environmentId,
         environmentId: EnvironmentId.make("env-2"),
@@ -74,9 +81,12 @@ describe("useConnectLinkedEnvironment", () => {
         title: null,
       });
       useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
+      useClosedViewStore.setState({ entries: [] });
       const store = useRightPanelStore.getState();
       store.open(ref, "diff");
       store.openLinkedThread(ref, surface);
+      store.open(ref, "files");
+      store.activateSurface(ref, surface.id);
       const requested = Promise.withResolvers<void>();
       const response = Promise.withResolvers<{ _tag: "Success" }>();
       pairing.navigate.mockClear();
@@ -91,13 +101,19 @@ describe("useConnectLinkedEnvironment", () => {
       response.resolve({ _tag: "Success" });
 
       expect(await result).toEqual({ type: "connected" });
-      expect(pairing.navigate).toHaveBeenCalledTimes(navigations);
-      expect(
-        selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref),
-      ).toMatchObject({
-        activeSurfaceId: "diff",
-        isOpen,
-      });
+      expect(pairing.navigate).not.toHaveBeenCalled();
+      const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref);
+      expect(panel).toMatchObject({ activeSurfaceId, isOpen });
+      // In the read-only tab's place, which reopen does not offer back.
+      expect(panel.surfaces.map((tab) => tab.id)).toEqual([
+        "diff",
+        "thread-env:env-2:remote",
+        "files",
+      ]);
+      expect(panel.surfaces[1]).toEqual(
+        threadSurface(ThreadId.make("remote"), EnvironmentId.make("env-2")),
+      );
+      expect(useClosedViewStore.getState().entries).toEqual([]);
     },
   );
 });

@@ -290,6 +290,8 @@ import { SpaceFrame } from "~/fork/SpaceFrame";
 import { SpaceHeader } from "~/fork/SpaceHeader";
 import { SpaceSwitcherStrip } from "~/fork/SpaceSwitcherStrip";
 import type { LauncherEdges } from "~/fork/sidebarLineage";
+import { isSidePanelMenuId } from "~/fork/sidePanelLanes";
+import { useForkLaneSidePanel } from "~/fork/useForkLaneSidePanel";
 import { applyThreadPlacement, isThreadPlacementMenuId } from "~/fork/threadPlacementMenu";
 import { useForkLauncherEdges } from "~/fork/useLaunchedLanes";
 import { isSpaceGridMenuId, useSidebarSpaces } from "~/fork/useSidebarSpaces";
@@ -3147,6 +3149,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  // Fork: nested lanes open beside the open thread from their row and the thread menu.
+  const forkLaneSidePanel = useForkLaneSidePanel({
+    hierarchy: forkHierarchy,
+    routeRef: routeThreadRef,
+    onOpenThread: navigateToThread,
+  });
   const handleThreadContextMenu = useStableCallback(
     (
       threadRef: ScopedThreadRef,
@@ -3262,9 +3270,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 !forkSpaces.gridThreadKeys.has(threadKey) &&
                 !forkHierarchy.unlistedChildKeys.has(threadKey),
             },
+            !fromSearch && forkLaneSidePanel.offers(threadRef),
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
+        if (isSidePanelMenuId(clicked.value)) {
+          forkLaneSidePanel.open(threadRef);
+          return;
+        }
         if (isSpaceGridMenuId(clicked.value)) {
           forkSpaces.toggleGrid(threadKey);
           return;
@@ -3672,6 +3685,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     onOpenThread: navigateToThread,
     onThreadContextMenu: handleThreadContextMenu,
     onSettleBackgroundLanes: (parent) => void settleBackgroundLanes(parent),
+    sidePanel: forkLaneSidePanel,
   });
   return (
     <SidebarFolderDrop className={forkSpaces.enabled ? "isolate overflow-x-clip" : undefined}>

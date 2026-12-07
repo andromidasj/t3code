@@ -334,6 +334,7 @@ describe("fork settings storage", () => {
       composerProjectMentions: true,
       hideComposerWorkspaceFiles: true,
       disableHistorySwipeNavigation: true,
+      openInSidePanelOnClick: true,
     };
     expect(readForkSettings(storage)).toEqual(expected);
     expect(JSON.parse(storage.values.get(FORK_SETTINGS_STORAGE_KEY) ?? "null")).toEqual(expected);

@@ -4,7 +4,6 @@ import {
   AuthTerminalOperateScope,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { agentControlledBrowserCloseConfirmation } from "../components/ChatView.logic";
 import { useClosedViewStore } from "../closedViewStore";
@@ -19,6 +18,7 @@ import { setActivePreviewTab, useThreadPreviewState } from "../previewStateStore
 import {
   selectActiveRightPanelSurface,
   selectThreadRightPanelState,
+  threadSurfaceRef,
   useRightPanelStore,
   type RightPanelSurface,
 } from "../rightPanelStore";
@@ -76,15 +76,17 @@ export function useRightPanelSurfaceClose(input: {
       surface.kind === "thread" &&
       // Only a side chat the shell still lists is thrown away with its tab; a subagent belongs to
       // its parent's work, and an unlisted side chat is already deleted.
-      readThreadShell(scopeThreadRef(ref.environmentId, surface.threadId))?.lineage.sideChat ===
-        true &&
-      readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
+      readThreadShell(threadSurfaceRef(ref, surface))?.lineage.sideChat === true &&
+      readEnvironmentScope(
+        threadSurfaceRef(ref, surface).environmentId,
+        AuthOrchestrationOperateScope,
+      )
     ) {
-      const sideChatRef = scopeThreadRef(ref.environmentId, surface.threadId);
+      const sideChatRef = threadSurfaceRef(ref, surface);
       // The server keeps a side chat with a run or message. Reopen cannot tell one it deleted from
       // an idle subagent the shell leaves out, so forget the tab once the server has removed it.
       void deleteThread({
-        environmentId: ref.environmentId,
+        environmentId: sideChatRef.environmentId,
         input: { threadId: surface.threadId, onlyIfUnused: true },
       }).then(async (result) => {
         if (result._tag !== "Success" || !(await waitForThreadShellRemoval(sideChatRef))) return;

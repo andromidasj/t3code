@@ -40,6 +40,7 @@ import {
   selectActiveRightPanel,
   selectSelectedRightPanelSurface,
   selectThreadRightPanelState,
+  threadSurfaceRef,
   useRightPanelStore,
 } from "../rightPanelStore";
 import { blockConfirmationShortcut } from "../shortcuts/dispatcher";
@@ -196,6 +197,11 @@ export function ReopenClosedViewShortcut() {
       }
       const shellLive =
         appAtomRegistry.get(environmentShell.stateValueAtom(ref.environmentId)).status === "live";
+      // Fork: a thread tab can show another environment's thread, which that environment holds.
+      const tabThreadRef =
+        entry.kind === "panel-tab" && entry.surface.kind === "thread"
+          ? threadSurfaceRef(ref, entry.surface)
+          : null;
       return {
         environmentKnown: catalog.entries.has(ref.environmentId),
         catalogReady: catalog.isReady,
@@ -208,11 +214,10 @@ export function ReopenClosedViewShortcut() {
             ? familyRow(ownerFamilies, ref) !== null
             : shellLive),
         sideChatExists:
-          entry.kind !== "panel-tab" ||
-          entry.surface.kind !== "thread" ||
-          readThreadShell(scopeThreadRef(ref.environmentId, entry.surface.threadId)) !== null ||
+          tabThreadRef === null ||
+          readThreadShell(tabThreadRef) !== null ||
           // The shell leaves idle subagents out, so one it does not list may still exist.
-          appAtomRegistry.get(serverEnvironment.configValueAtom(ref.environmentId))
+          appAtomRegistry.get(serverEnvironment.configValueAtom(tabThreadRef.environmentId))
             ?.shellThreadFamilies === true,
         shellLive,
         panel,

@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { ResolvedKeybindingsConfig, ScopedThreadRef } from "@t3tools/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import {
@@ -25,6 +25,10 @@ const state = vi.hoisted(() => ({
   toast: vi.fn(),
   workflowIds: ["remote"],
   shellLive: true,
+  /** The threads the shells list, by scoped key; null lists every thread. */
+  listedThreadKeys: null as Set<string> | null,
+  /** The environments whose shells leave idle subagents out. */
+  shellThreadFamilies: new Set<string>(),
 }));
 
 vi.mock(import("./workflows/useWorkflowEnvironmentIds"), () => ({
@@ -90,12 +94,20 @@ vi.mock(import("../state/server"), async (original) => {
     serverEnvironment: {
       ...actual.serverEnvironment,
       workflowsLive: (() => workflows) as never,
+      configValueAtom: ((environmentId: string) =>
+        Atom.make({
+          shellThreadFamilies: state.shellThreadFamilies.has(environmentId),
+        })) as never,
     },
   };
 });
 vi.mock(import("../state/entities"), async (original) => ({
   ...(await original()),
-  readThreadShell: (() => ({ projectId: "project-1", worktreePath: null })) as never,
+  readThreadShell: ((threadRef: ScopedThreadRef) =>
+    state.listedThreadKeys === null ||
+    state.listedThreadKeys.has(`${threadRef.environmentId}:${threadRef.threadId}`)
+      ? { projectId: "project-1", worktreePath: null }
+      : null) as never,
   readProject: (() =>
     state.workspaceAvailable ? { workspaceRoot: "/work/project" } : null) as never,
 }));
@@ -107,7 +119,12 @@ vi.mock(import("./ui/toast"), async (original) => {
 import { useClosedViewStore } from "../closedViewStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "../state/server";
-import { PULL_REQUESTS_PANEL_REF, useRightPanelStore } from "../rightPanelStore";
+import {
+  PULL_REQUESTS_PANEL_REF,
+  selectThreadRightPanelState,
+  threadSurface,
+  useRightPanelStore,
+} from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { writePullRequestListPreferences } from "./pullRequest/pullRequestListPreferences";
 import { ReopenClosedViewShortcut } from "./ReopenClosedViewShortcut";
@@ -149,6 +166,8 @@ function setup() {
     workspaceAvailable: true,
     workflowIds: ["remote"],
     shellLive: true,
+    listedThreadKeys: null,
+    shellThreadFamilies: new Set<string>(),
   });
   setWorkflowRuns(["run-1"]);
   state.navigate.mockResolvedValue(undefined);
@@ -222,6 +241,34 @@ describe("root reopen shortcut", () => {
     });
     expect(state.navigate).toHaveBeenCalledTimes(2);
     expect(useClosedViewStore.getState().entries).toEqual([]);
+  });
+
+  it("checks a closed tab of another environment's thread on that environment", async () => {
+    setup();
+    // The host's environment lists neither lane; `dev` lists its lane.
+    state.listedThreadKeys = new Set(["remote:thread-1", "dev:lane"]);
+    const live = threadSurface(ThreadId.make("lane"), EnvironmentId.make("dev"));
+    const gone = threadSurface(ThreadId.make("gone"), EnvironmentId.make("dev"));
+    const store = useClosedViewStore.getState();
+    const goneId = store.remember({ kind: "panel-tab", threadRef: ref, surface: gone });
+    store.remember({ kind: "panel-tab", threadRef: ref, surface: live });
+    await using _view = await renderShortcut();
+
+    await act(() => {
+      press();
+    });
+
+    const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref);
+    expect(panel.surfaces).toEqual([live]);
+    expect(panel.activeSurfaceId).toBe(live.id);
+    // `dev` does not list the other lane, and a host shell that leaves idle subagents out
+    // cannot vouch for another environment's thread.
+    state.shellThreadFamilies = new Set(["remote"]);
+    await act(() => {
+      press();
+    });
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref)).toBe(panel);
+    expect(useClosedViewStore.getState().entries.map((entry) => entry.id)).toEqual([goneId]);
   });
 
   it("reopens a closed pull request tab from another route with saved list preferences and no foreign search params", async () => {

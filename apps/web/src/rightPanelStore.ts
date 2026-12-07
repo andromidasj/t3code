@@ -138,22 +138,62 @@ export interface BoardSurfacePatch {
 
 export type BoardSurface = { id: "board"; kind: "board" } & BoardSurfacePatch;
 
-export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
+export type ThreadSurface = {
+  /** `thread:<thread>` for the panel's own environment, `thread-env:…` for another's. */
+  id: `thread:${string}` | `thread-env:${string}`;
+  kind: "thread";
+  threadId: ThreadId;
+  /**
+   * Fork: set only for a thread of another connected environment than the panel's, such as a
+   * delegated lane on another machine; absent means the panel's own environment.
+   */
+  environmentId?: EnvironmentId;
+};
 
-const threadSurface = (threadId: ThreadId): ThreadSurface => ({
-  id: `thread:${threadId}`,
-  kind: "thread",
-  threadId,
-});
+/**
+ * A thread tab. Another environment's thread gets the environment in its id, so two
+ * environments' threads never share a tab, while the panel's own keep the id saved tabs have.
+ * Its own prefix, with both parts encoded, keeps it apart from any own thread's id, even one with
+ * colons (`thread:mcp:launch:abc` is never thread `launch:abc` of environment `mcp`).
+ */
+export const threadSurface = (
+  threadId: ThreadId,
+  environmentId?: EnvironmentId | null,
+): ThreadSurface =>
+  environmentId === undefined || environmentId === null
+    ? { id: `thread:${threadId}`, kind: "thread", threadId }
+    : {
+        id: `thread-env:${encodeURIComponent(environmentId)}:${encodeURIComponent(threadId)}`,
+        kind: "thread",
+        threadId,
+        environmentId,
+      };
+
+/** The thread a thread tab in `panelRef`'s panel shows. */
+export function threadSurfaceRef(
+  panelRef: ScopedThreadRef,
+  surface: Pick<ThreadSurface, "threadId" | "environmentId">,
+): ScopedThreadRef {
+  return scopeThreadRef(surface.environmentId ?? panelRef.environmentId, surface.threadId);
+}
 
 /**
  * A saved thread surface with its id rebuilt, or null when it names no thread. Builds before
- * subagents opened here saved it as `side-chat`.
+ * subagents opened here saved it as `side-chat`. A saved environment equal to
+ * `hostEnvironmentId`, the panel's own, is dropped.
  */
-export function decodeThreadSurface(surface: object): ThreadSurface | null {
-  const { kind, threadId } = surface as Record<string, unknown>;
+export function decodeThreadSurface(
+  surface: object,
+  hostEnvironmentId?: EnvironmentId | null,
+): ThreadSurface | null {
+  const { kind, threadId, environmentId } = surface as Record<string, unknown>;
   if ((kind !== "thread" && kind !== "side-chat") || typeof threadId !== "string") return null;
-  return threadId === "" ? null : threadSurface(ThreadId.make(threadId));
+  if (threadId === "") return null;
+  const otherEnvironmentId =
+    typeof environmentId === "string" && environmentId !== "" && environmentId !== hostEnvironmentId
+      ? EnvironmentId.make(environmentId)
+      : null;
+  return threadSurface(ThreadId.make(threadId), otherEnvironmentId);
 }
 
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
@@ -227,7 +267,18 @@ interface RightPanelStoreState {
     >,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
-  openThread: (ref: ScopedThreadRef, threadId: ThreadId) => void;
+  /**
+   * Opens `threadId` as a tab beside `ref`. `environmentId` (default `ref`'s) names the thread's
+   * environment; fork: another connected environment's thread opens here too.
+   */
+  openThread: (ref: ScopedThreadRef, threadId: ThreadId, environmentId?: EnvironmentId) => void;
+  /**
+   * Fork: puts thread `threadRef` in tab `surfaceId`'s place, such as the live thread for its
+   * read-only tab once this client connects. It keeps the tab's index and whether it is active
+   * (or the thread's own tab's, already open, which it then replaces), and records no closed tab.
+   * The host thread itself has no tab, so it only removes `surfaceId`. Does nothing without it.
+   */
+  replaceWithThread: (ref: ScopedThreadRef, surfaceId: string, threadRef: ScopedThreadRef) => void;
   openLinkedThread: (ref: ScopedThreadRef, target: LinkedThreadTarget) => void;
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
@@ -560,6 +611,32 @@ const upsertSurface = (
   activeSurfaceId: activate ? surface.id : current.activeSurfaceId,
 });
 
+/**
+ * Fork: `replacement` in tab `surfaceId`'s place, or no tab there when null. An open tab of the
+ * replacement goes, and it is active when either was. Unchanged without `surfaceId`.
+ */
+const replaceSurface = (
+  current: ThreadRightPanelState,
+  surfaceId: string,
+  replacement: RightPanelSurface | null,
+): ThreadRightPanelState => {
+  const index = current.surfaces.findIndex((surface) => surface.id === surfaceId);
+  if (index === -1) return current;
+  const replacedIds = new Set([surfaceId, replacement?.id]);
+  const before = current.surfaces.slice(0, index).filter((s) => !replacedIds.has(s.id));
+  const after = current.surfaces.slice(index + 1).filter((s) => !replacedIds.has(s.id));
+  const surfaces = [...before, ...(replacement === null ? [] : [replacement]), ...after];
+  const wasActive = current.activeSurfaceId !== null && replacedIds.has(current.activeSurfaceId);
+  return {
+    ...current,
+    isOpen: surfaces.length > 0 && current.isOpen,
+    surfaces,
+    activeSurfaceId: !wasActive
+      ? current.activeSurfaceId
+      : (replacement?.id ?? surfaces[Math.min(before.length, surfaces.length - 1)]?.id ?? null),
+  };
+};
+
 const updateThreadStateMap = (
   byThreadKey: Record<string, ThreadRightPanelState>,
   threadKey: string,
@@ -820,8 +897,14 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                     if (!surface || typeof surface !== "object") return [];
                     const kind = (surface as { kind?: string }).kind;
                     if (kind === "thread" || kind === "side-chat") {
-                      const decoded = decodeThreadSurface(surface);
-                      return decoded === null ? [] : [decoded];
+                      const decoded = decodeThreadSurface(
+                        surface,
+                        parseScopedThreadKey(threadKey)?.environmentId,
+                      );
+                      if (decoded === null) return [];
+                      if ("id" in surface && decoded.id !== surface.id)
+                        renamedSurfaceIds.set(surface.id, decoded.id);
+                      return [decoded];
                     }
                     // Also drops kinds this build does not know, such as one a newer build saved.
                     if (!(RIGHT_PANEL_KINDS as ReadonlyArray<unknown>).includes(kind)) return [];
@@ -1174,14 +1257,32 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             );
           }),
         ),
-      openThread: (ref, threadId) =>
-        set((state) =>
-          rightPanelHostRef(ref).threadId === threadId
-            ? state
-            : userAction(state, scopedThreadKey(ref), (current) =>
-                upsertSurface(current, threadSurface(threadId)),
-              ),
-        ),
+      openThread: (ref, threadId, environmentId = ref.environmentId) =>
+        set((state) => {
+          const host = rightPanelHostRef(ref);
+          if (host.environmentId === environmentId && host.threadId === threadId) return state;
+          const surface = threadSurface(
+            threadId,
+            environmentId === host.environmentId ? null : environmentId,
+          );
+          return userAction(state, scopedThreadKey(ref), (current) =>
+            upsertSurface(current, surface),
+          );
+        }),
+      replaceWithThread: (ref, surfaceId, threadRef) =>
+        set((state) => {
+          const host = rightPanelHostRef(ref);
+          const replacement =
+            host.environmentId === threadRef.environmentId && host.threadId === threadRef.threadId
+              ? null
+              : threadSurface(
+                  threadRef.threadId,
+                  threadRef.environmentId === host.environmentId ? null : threadRef.environmentId,
+                );
+          return userAction(state, scopedThreadKey(ref), (current) =>
+            replaceSurface(current, surfaceId, replacement),
+          );
+        }),
       openLinkedThread: (ref, target) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {

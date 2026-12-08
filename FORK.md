@@ -196,7 +196,11 @@ certificate (once per Mac), and `--resign` re-signs the currently installed app 
 
 ## Patches
 
-Base: `v0.1.14`.
+Base: `v0.1.15`. No patch dropped on this rebase: v0.1.15 ships none of their features (it still
+turns off macOS cursor auto-hide, PRs #34656, #25598 and #34437 stay closed, and it adds no
+background-thread nesting, routine-turn folding, per-task scheduled notifications or cross-environment
+PR link lookup). `chat.citeSelection` now presses the Cite button in upstream's new selection
+toolbar (Cite, Ask in side chat, Read from here).
 
 | Patch                                                      | Upstream                   | Drop when                               |
 | ---------------------------------------------------------- | -------------------------- | --------------------------------------- |

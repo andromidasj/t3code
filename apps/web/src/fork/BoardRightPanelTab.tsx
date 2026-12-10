@@ -11,7 +11,7 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import * as Schema from "effect/Schema";
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import { Button } from "~/components/ui/button";
@@ -174,6 +174,11 @@ export function BoardRightPanelTab(props: {
     };
   };
 
+  const [openFolds, setOpenFolds] = useState<{ notReady: boolean; later: boolean }>({
+    notReady: false,
+    later: false,
+  });
+
   // The item replaces the list here, so the row that had focus goes with it; keep focus in the
   // tab so its keys keep working.
   const keepFocusInTab = () => {
@@ -186,7 +191,17 @@ export function BoardRightPanelTab(props: {
   };
   const backToList = () => {
     const key = openItemKey;
-    flushSync(() => update({ itemKey: null }));
+    const inNotReady = key !== null && items.notReady.some((row) => row.key === key);
+    const inLater = key !== null && items.later.some((row) => row.key === key);
+    flushSync(() => {
+      if (inNotReady || inLater) {
+        setOpenFolds((current) => ({
+          notReady: current.notReady || inNotReady,
+          later: current.later || inLater,
+        }));
+      }
+      update({ itemKey: null });
+    });
     const row =
       key === null || containerRef.current === null
         ? null
@@ -297,6 +312,8 @@ export function BoardRightPanelTab(props: {
             icon={<CircleAlertIcon className="size-3.5 text-warning" />}
             rows={items.notReady}
             selectedKey={null}
+            open={openFolds.notReady}
+            onOpenChange={(open) => setOpenFolds((current) => ({ ...current, notReady: open }))}
             rowProps={itemRowProps}
           />
         )}
@@ -305,6 +322,8 @@ export function BoardRightPanelTab(props: {
             label={gt({ context: "board fold of items parked for later" })`Later`}
             rows={items.later}
             selectedKey={null}
+            open={openFolds.later}
+            onOpenChange={(open) => setOpenFolds((current) => ({ ...current, later: open }))}
             rowProps={itemRowProps}
           />
         )}

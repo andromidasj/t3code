@@ -477,10 +477,14 @@ export function BoardItemFold(props: {
   icon?: ReactNode;
   rows: ReadonlyArray<BoardItemRow>;
   selectedKey: string | null;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   rowProps: (row: BoardItemRow) => BoardItemListRowProps;
 }) {
   const holdsSelection = props.rows.some((row) => row.key === props.selectedKey);
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = props.open ?? uncontrolledOpen;
+  const setOpen = props.onOpenChange ?? setUncontrolledOpen;
   // Stays open once it held the selection, so closing that item leaves its row to take focus.
   if (holdsSelection && !open) setOpen(true);
   return (

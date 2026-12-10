@@ -49,13 +49,14 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 const THREAD = threadWithHistory("thread-b", 1);
 const DESK_THREAD = threadWithHistory("thread-desk", 1);
 // A user binding on ⌘Enter while the panel is open, which Board rows must leave alone.
+const BASE_KEYBINDINGS = [
+  ...DEFAULT_RESOLVED_KEYBINDINGS,
+  ...compileResolvedKeybindingsConfig([
+    { key: "mod+enter", command: "rightPanel.toggle", when: "rightPanelOpen" },
+  ]),
+];
 installFakeEnvironment([THREAD, DESK_THREAD], {
-  keybindings: [
-    ...DEFAULT_RESOLVED_KEYBINDINGS,
-    ...compileResolvedKeybindingsConfig([
-      { key: "mod+enter", command: "rightPanel.toggle", when: "rightPanelOpen" },
-    ]),
-  ],
+  keybindings: BASE_KEYBINDINGS,
 });
 
 async function mountBoard() {
@@ -806,4 +807,51 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
   first.element().focus();
   await userEvent.keyboard("j");
   expect(document.activeElement?.getAttribute("data-board-row")).toBe("chief/second");
+});
+
+it("lets a user plain-Escape binding win before closing the Board panel", async () => {
+  installFakeEnvironment([THREAD, DESK_THREAD], {
+    keybindings: [
+      ...BASE_KEYBINDINGS,
+      ...compileResolvedKeybindingsConfig([
+        { key: "escape", command: "commandPalette.toggle", when: "rightPanelOpen" },
+      ]),
+    ],
+  });
+  using _keybindings = {
+    [Symbol.dispose]: () => {
+      installFakeEnvironment([THREAD, DESK_THREAD], { keybindings: BASE_KEYBINDINGS });
+    },
+  };
+  const environmentFetch = globalThis.fetch;
+  const board = {
+    built: "2026-12-01T10:00:00-06:00",
+    desks: [
+      {
+        name: "Chief",
+        slug: "chief",
+        items: [{ id: "first", type: "do", ask: "Ask first", when: "now", body: "First details" }],
+        rows: [],
+        today: [],
+        errors: [],
+      },
+    ],
+  };
+  globalThis.fetch = async (input, init) =>
+    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
+      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
+      : environmentFetch(input, init);
+  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
+  updateForkSettings({ boardUrl: "https://board.test/data.json" });
+  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  const { app } = await mountBoard();
+  await using _app = app;
+
+  await page.getByRole("button", { name: /Ask first/ }).click();
+  await expect.element(page.getByText("First details")).toBeVisible();
+  expect(useBoardPanelStore.getState().open).toBe(true);
+  await userEvent.keyboard("{Escape}");
+  // Board's default Escape handler yields to the user's plain-Escape binding.
+  expect(useBoardPanelStore.getState().open).toBe(true);
 });

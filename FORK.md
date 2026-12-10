@@ -242,3 +242,4 @@ toolbar (Cite, Ask in side chat, Read from here).
 | Only the Board atop the sidebar; PRs and Issues upstream's | follows PR #45136          | the Board patch is dropped              |
 | `@` menu lists this machine's projects once                | follows PR #44864          | the `@` mentions patch is dropped       |
 | Click opens other envs' threads & nested lanes in panel    | none (fork-only)           | upstream shows other envs in the panel  |
+| Require `~~` for strikethrough (disable single-`~` `<del>`) | none (fork-only)           | upstream sets `singleTilde: false`      |

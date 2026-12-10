@@ -1437,7 +1437,9 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
     autolinkBoundaries: true,
     // CommonMark's flanking rules leave `**文本。**后续` unclosed; this lets CJK emphasis close.
     cjk: true,
-    singleTilde: !extensions.userMessage,
+    // Disable GFM single-tilde strikethrough (~x~) across all messages so approximate
+    // values (~$20, ~100ms) and paths (~/foo) never strike through; ~~double~~ still strikes.
+    singleTilde: false,
     leadingWhitespace: extensions.leadingWhitespace === true,
     windowsPaths: true,
     codeMeta: true,
@@ -1582,7 +1584,7 @@ export function markdownTree(
     cjk: true,
     skipHtml: options.skipHtml === true,
     escapeHtml: options.escapeHtml === true,
-    singleTilde: options.singleTilde !== false,
+    singleTilde: options.singleTilde === true,
     math: options.math === true,
     texDelimiters: options.math === true,
   });

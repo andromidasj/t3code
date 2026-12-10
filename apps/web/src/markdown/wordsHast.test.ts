@@ -121,6 +121,17 @@ describe("wordsHast", () => {
     );
   });
 
+  it("keeps single tildes literal in assistant messages while keeping double-tilde strikethrough", () => {
+    const markdown =
+      "(agree mode, ~$0.052 each ≈ ~$0.10/entity), adds **2 calls** (~$0.10/trust) and ~~removed~~";
+    expect(wordsHtml(markdown)).toBe(
+      '<p dir="ltr">(agree mode, ~$0.052 each ≈ ~$0.10/entity), adds <strong>2 calls</strong> (~$0.10/trust) and <del>removed</del></p>',
+    );
+    expect(wordsHtml("Compare ~$20 vs ~$30, ~one~, and ~~two~~.")).toBe(
+      '<p dir="ltr">Compare ~$20 vs ~$30, ~one~, and <del>two</del>.</p>',
+    );
+  });
+
   it("keeps the composer's tildes and list numbers in user messages", () => {
     const markdown = "Install as ~/a/x, then (~/b.md). ~one~ ~~two~~\n\n3. three\n5. five";
     expect(wordsHtml(markdown, { extensions: { userMessage: true } })).toBe(

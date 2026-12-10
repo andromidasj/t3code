@@ -397,4 +397,38 @@ describe("Board tab beside a thread", () => {
     await userEvent.keyboard("{Escape}");
     expect(boardSurface(ref)).toMatchObject({ itemKey: "eagle-eye/reviewPr" });
   });
+
+  it("unfolds the fold and focuses its row on Escape from a folded item so J continues from there", async () => {
+    using stack = new DisposableStack();
+    await setup(stack, {
+      ...BOARD,
+      desks: [
+        desk("Eagle Eye", "eagle-eye", [
+          item("reviewPr", "Review the PR?"),
+          item("blockedOne", "Blocked one?", { banner: "waiting" }),
+          item("blockedTwo", "Blocked two?", { banner: "waiting" }),
+        ]),
+      ],
+    });
+    const ref = refOf(eagleMain);
+    useRightPanelStore.getState().openBoard(ref, { scope: "all" });
+    await using _screen = await render(<BoardTabHarness threadRef={ref} />);
+
+    await expect
+      .element(page.getByRole("button", { name: /^Not ready/ }))
+      .toHaveAttribute("aria-expanded", "false");
+    await page.getByRole("button", { name: /Review the PR\?/ }).click();
+    await expect.element(page.getByText("Details for reviewPr.")).toBeVisible();
+    // Step into the collapsed Not ready fold, then Escape back to the list.
+    await userEvent.keyboard("j");
+    await expect.element(page.getByText("Details for blockedOne.")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(page.getByRole("button", { name: /^Not ready/ }))
+      .toHaveAttribute("aria-expanded", "true");
+    expect(document.activeElement?.getAttribute("data-board-row")).toBe("eagle-eye/blockedOne");
+    // J continues to the next row instead of resetting to the top of the list.
+    await userEvent.keyboard("j");
+    expect(document.activeElement?.getAttribute("data-board-row")).toBe("eagle-eye/blockedTwo");
+  });
 });

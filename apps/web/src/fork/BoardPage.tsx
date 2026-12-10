@@ -325,21 +325,7 @@ export function BoardPage() {
   };
 
   const onPanelKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (isCommandPaletteOpen()) return;
-    if (
-      panelOpen &&
-      shouldEscapeCloseBoardPanel(
-        event,
-        event.target instanceof Element ? event.target : null,
-        boardOverlayOpen(document),
-      )
-    ) {
-      event.preventDefault();
-      closeBoardPanel();
-      returnFocusToSelectedRow();
-      return;
-    }
-    if (event.defaultPrevented) return;
+    if (isCommandPaletteOpen() || event.defaultPrevented) return;
     const command = resolveShortcutCommand(event, keybindings, {
       context: { ...boardShortcutContext(), rightPanelOpen: panelOpen },
     });
@@ -350,8 +336,22 @@ export function BoardPage() {
       activeId: panelModel.activeTabId,
     });
     if (action === null) {
-      // A key the user bound to a command keeps it.
-      if (command === null) onBoardKey(event);
+      // A key the user bound to a command keeps it (including a plain Escape binding).
+      if (command !== null) return;
+      if (
+        panelOpen &&
+        shouldEscapeCloseBoardPanel(
+          event,
+          event.target instanceof Element ? event.target : null,
+          boardOverlayOpen(document),
+        )
+      ) {
+        event.preventDefault();
+        closeBoardPanel();
+        returnFocusToSelectedRow();
+        return;
+      }
+      onBoardKey(event);
       return;
     }
     event.preventDefault();

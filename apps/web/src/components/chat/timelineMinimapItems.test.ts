@@ -42,9 +42,10 @@ describe("resolveTimelineMinimapPreview", () => {
       id: "turn-1",
       rowIndex: 0,
       userText: "Deploy takes 2~3 days, review 4~5 days",
-      assistantText: null,
+      assistantText: "Costs ~$20 now (~$30 later), ~~old~~",
     });
     expect(preview?.userText).toBe("Deploy takes 2~3 days, review 4~5 days");
+    expect(preview?.assistantText).toBe("Costs ~$20 now (~$30 later), old");
   });
   it("leaves out a GitHub alert marker the message shows as the callout's label", () => {
     const preview = resolveTimelineMinimapPreview({

@@ -185,12 +185,14 @@ export function BoardItemAnswer(props: {
       threadId = ThreadId.make(target.threadId);
       const shell = readThreadShell(scopeThreadRef(environmentId, threadId));
       // The server keeps the thread's own model; these only matter to a thread it must restart.
+      // A busy thread takes the answer after its current turn instead of being steered.
       input = {
         threadId,
         message,
         runtimeMode: shell?.runtimeMode ?? DEFAULT_RUNTIME_MODE,
         interactionMode: shell?.interactionMode ?? DEFAULT_INTERACTION_MODE,
         createdAt,
+        dispatchMode: "queue",
         resendUntilAnswered: true,
       };
     } else {

@@ -167,7 +167,8 @@ keeps your sign-in, settings and threads.
      An item's details open with its summary; its History, Background and For … sections sit
      folded below the rest. Under the summary, one button per answer (the bot's recommended one
      filled; a `do` item with none gets Done, Snooze and Can't) and a one-line reply each post
-     `Board <id>: <answer>` through the normal send. Answers go to the item's `thread`, else the
+     `Board <id>: <answer>` through the normal send, queued behind a running turn rather than
+     steering it. Answers go to the item's `thread`, else the
      desk's main thread (board.json's `thread`, then the thread Open in <bot> finds), else a new
      thread titled with the ask in the Drommy project on `bots`. Change, beside "Answers go to",
      sends one item's answers elsewhere on this Mac (the desk's main thread, a new thread in its

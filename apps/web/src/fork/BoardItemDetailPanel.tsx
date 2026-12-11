@@ -33,6 +33,7 @@ import {
   NotReadyBadge,
   WhenBadge,
 } from "./boardBadges";
+import { BoardItemAnswer } from "./BoardItemAnswer";
 import type { BoardData } from "./boardData";
 import type { BoardItemStep } from "./boardKeys.logic";
 import { IconAction } from "./boardPanels";
@@ -242,6 +243,13 @@ function BoardItemDetails(props: {
             />
           </div>
         )}
+
+        <BoardItemAnswer
+          itemKey={props.row.key}
+          item={item}
+          markdownEnvironmentId={props.markdownEnvironmentId}
+          panelThreadRef={props.panelRef}
+        />
 
         {item.unblocks.length === 0 ? null : (
           <div className="flex flex-wrap items-center gap-1.5 text-xs">

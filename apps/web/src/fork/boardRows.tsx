@@ -478,11 +478,13 @@ export function BoardItemFold(props: {
   rows: ReadonlyArray<BoardItemRow>;
   selectedKey: string | null;
   open?: boolean;
+  /** Where an uncontrolled fold starts. */
+  defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   rowProps: (row: BoardItemRow) => BoardItemListRowProps;
 }) {
   const holdsSelection = props.rows.some((row) => row.key === props.selectedKey);
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(props.defaultOpen ?? false);
   const open = props.open ?? uncontrolledOpen;
   const setOpen = props.onOpenChange ?? setUncontrolledOpen;
   // Stays open once it held the selection, so closing that item leaves its row to take focus.

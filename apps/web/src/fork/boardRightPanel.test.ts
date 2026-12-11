@@ -128,6 +128,7 @@ const desk = (slug: string, name: string): BoardDesk => ({
   errors: [],
   domains: [],
   labels: [],
+  thread: null,
 });
 const project = (
   environmentId: EnvironmentId,

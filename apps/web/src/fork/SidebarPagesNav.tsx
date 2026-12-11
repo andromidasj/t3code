@@ -15,9 +15,9 @@ import { selectActiveRightPanel, useRightPanelStore } from "~/rightPanelStore";
 import { useVisibleThreadShells } from "~/state/entities";
 
 import { countNeedsMe, countReadyBoardItems } from "./board.logic";
-import { useBoardData } from "./boardData";
 import { useToggleBoard } from "./boardNavigation";
 import { boardShortcutLabel } from "./boardShortcut";
+import { useAnsweredBoardData } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
 
 /**
@@ -51,7 +51,7 @@ function SidebarBoardRow() {
   });
   const active = onBoardPage || boardTabShown;
   const { boardUrl } = useForkSettings();
-  const board = useBoardData(boardUrl);
+  const board = useAnsweredBoardData(boardUrl);
   const liveCount = countNeedsMe(useVisibleThreadShells());
   const count = liveCount + countReadyBoardItems(board.data);
   const name = gt({ context: "sidebar link to the board of active threads" })`Board`;

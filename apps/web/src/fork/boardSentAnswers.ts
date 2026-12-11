@@ -1,0 +1,161 @@
+import * as Schema from "effect/Schema";
+
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+
+import { boardItemKey } from "./board.logic";
+import type { BoardAnswerDestination } from "./boardAnswer.logic";
+import { useBoardData, type BoardData, type BoardItem } from "./boardData";
+
+export interface BoardSentAnswer {
+  readonly answer: string;
+  /** The item as it read when answered; a bot that rewrites it asks again. */
+  readonly fingerprint: string;
+  readonly sentAt: string;
+  readonly environmentId: string;
+  readonly threadId: string;
+}
+
+export type BoardSentAnswers = Readonly<Record<string, BoardSentAnswer>>;
+
+const SENT_ANSWERS_KEY = "t3code:fork:board-sent-answers";
+const SentAnswersSchema = Schema.Record(
+  Schema.String,
+  Schema.Struct({
+    answer: Schema.String,
+    fingerprint: Schema.String,
+    sentAt: Schema.String,
+    environmentId: Schema.String,
+    threadId: Schema.String,
+  }),
+);
+const NO_SENT_ANSWERS: BoardSentAnswers = {};
+
+/** Answers sent from this Mac's Board, by item key; shared by every Board view. */
+export function useBoardSentAnswers() {
+  return useLocalStorage(SENT_ANSWERS_KEY, NO_SENT_ANSWERS, SentAnswersSchema);
+}
+
+type AnsweredItem = Pick<BoardItem, "ask" | "summary" | "options" | "checked" | "status">;
+
+export const boardAnswerFingerprint = (item: Pick<BoardItem, "ask" | "summary" | "options">) =>
+  JSON.stringify([item.ask, item.summary, item.options.map((option) => option.label)]);
+
+const time = (value: string | null) => (value === null ? Number.NaN : Date.parse(value));
+
+/** The bot looked at the item again after the answer went out. */
+const checkedSince = (item: AnsweredItem, entry: BoardSentAnswer) =>
+  time(item.checked) > time(entry.sentAt);
+
+/**
+ * The answer sent for this item, while it still stands: the item reads as it did, and the bot
+ * either hasn't looked again or is still working on it. Null when the item can be answered.
+ */
+export function findBoardSentAnswer(
+  sent: BoardSentAnswers,
+  key: string,
+  item: AnsweredItem,
+): BoardSentAnswer | null {
+  const entry = sent[key];
+  if (entry === undefined || entry.fingerprint !== boardAnswerFingerprint(item)) return null;
+  return checkedSince(item, entry) && item.status !== "working" ? null : entry;
+}
+
+const KEPT_SENT_ANSWERS = 100;
+
+/** Adds an answer and keeps only the newest ones, so the record stays small. */
+export function recordBoardSentAnswer(
+  sent: BoardSentAnswers,
+  key: string,
+  entry: BoardSentAnswer,
+): BoardSentAnswers {
+  const entries = Object.entries({ ...sent, [key]: entry })
+    .toSorted(([, a], [, b]) => b.sentAt.localeCompare(a.sentAt))
+    .slice(0, KEPT_SENT_ANSWERS);
+  return Object.fromEntries(entries);
+}
+
+// Long enough for a bot to pick an answer up; after that the item waits on Josh again.
+const ANSWERED_HERE_FOR_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * The board with items answered from this Mac shown as being worked on, until the bot's next
+ * check of them says otherwise (it sets `status: working` itself, or rewrites the item).
+ */
+export function withAnswersFromHere(
+  data: BoardData | null,
+  sent: BoardSentAnswers,
+  now: number,
+): BoardData | null {
+  if (data === null || Object.keys(sent).length === 0) return data;
+  let changed = false;
+  const desks = data.desks.map((desk) => {
+    let deskChanged = false;
+    const items = desk.items.map((item) => {
+      if (item.status === "working") return item;
+      const entry = findBoardSentAnswer(sent, boardItemKey(desk.slug, item.id), item);
+      if (entry === null || checkedSince(item, entry)) return item;
+      if (now - time(entry.sentAt) > ANSWERED_HERE_FOR_MS) return item;
+      deskChanged = true;
+      return { ...item, status: "working" };
+    });
+    if (!deskChanged) return desk;
+    changed = true;
+    return { ...desk, items };
+  });
+  return changed ? { ...data, desks } : data;
+}
+
+/** useBoardData with this Mac's answers laid over it, so every count and list agrees. */
+export function useAnsweredBoardData(boardSource: string) {
+  const board = useBoardData(boardSource);
+  const [sent] = useBoardSentAnswers();
+  // The last read stands in for the clock: it moves every 30 seconds, plenty for a 2-hour expiry.
+  const now = board.lastFetchedAt === null ? Number.NaN : Date.parse(board.lastFetchedAt);
+  return { ...board, data: withAnswersFromHere(board.data, sent, now) };
+}
+
+const DestinationSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("thread"),
+    environmentId: Schema.String,
+    threadId: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("new"),
+    environmentId: Schema.String,
+    projectId: Schema.String,
+    projectTitle: Schema.String,
+  }),
+]);
+
+export interface BoardAnswerRoute {
+  readonly destination: BoardAnswerDestination;
+  /** The item's `thread` when this was picked; a bot that moves the item drops the pick. */
+  readonly forThread: string | null;
+}
+
+const ANSWER_ROUTES_KEY = "t3code:fork:board-answer-routes";
+const AnswerRoutesSchema = Schema.Record(
+  Schema.String,
+  Schema.Struct({ destination: DestinationSchema, forThread: Schema.NullOr(Schema.String) }),
+);
+const NO_ANSWER_ROUTES: Readonly<Record<string, BoardAnswerRoute>> = {};
+
+/** Where this Mac sends one item's answers instead of the item's own thread. */
+export function useBoardAnswerRoute(key: string, itemThread: string | null) {
+  const [routes, setRoutes] = useLocalStorage(
+    ANSWER_ROUTES_KEY,
+    NO_ANSWER_ROUTES,
+    AnswerRoutesSchema,
+  );
+  const route = routes[key];
+  const override = route !== undefined && route.forThread === itemThread ? route.destination : null;
+  const setOverride = (destination: BoardAnswerDestination | null) =>
+    setRoutes((current) => {
+      const { [key]: _dropped, ...rest } = current;
+      return destination === null
+        ? rest
+        : { ...rest, [key]: { destination, forThread: itemThread } };
+    });
+  return [override, setOverride] as const;
+}

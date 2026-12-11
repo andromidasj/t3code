@@ -14,20 +14,33 @@ import {
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
-import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
-import { CheckIcon, SendHorizontalIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, SendHorizontalIcon } from "lucide-react";
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { MarkdownThreadLink } from "~/components/chat/MarkdownThreadLink";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
-import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { m } from "~/i18n/messages";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
-import { readProject, readThreadShell, useProjects } from "~/state/entities";
+import {
+  readProject,
+  readThreadShell,
+  useProjects,
+  useThreadShell,
+  useVisibleThreadShells,
+} from "~/state/entities";
 import {
   readEnvironment,
   readEnvironmentProviders,
@@ -38,32 +51,28 @@ import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE } from "~/types";
 
-import { plainBoardText } from "./board.logic";
+import { findDeskThreadRef, matchDeskProjects, plainBoardText } from "./board.logic";
 import {
   BOARD_FALLBACK_ENVIRONMENT,
-  BOARD_FALLBACK_PROJECT,
-  boardAnswerFingerprint,
+  boardAnswerChoices,
   boardAnswerMessage,
+  boardDestinationKey,
   boardItemAnswers,
+  fallbackDestination,
+  resolveBoardAnswerTarget,
+  threadLinkDestination,
+  type BoardAnswerChoice,
+  type BoardAnswerDestination,
+  type BoardAnswerRouting,
+} from "./boardAnswer.logic";
+import type { BoardDesk, BoardItem } from "./boardData";
+import {
+  boardAnswerFingerprint,
   findBoardSentAnswer,
   recordBoardSentAnswer,
-  resolveBoardAnswerTarget,
-  type BoardSentAnswers,
-} from "./boardAnswer.logic";
-import type { BoardItem } from "./boardData";
-
-const SENT_ANSWERS_KEY = "t3code:fork:board-sent-answers";
-const SentAnswersSchema = Schema.Record(
-  Schema.String,
-  Schema.Struct({
-    answer: Schema.String,
-    fingerprint: Schema.String,
-    sentAt: Schema.String,
-    environmentId: Schema.String,
-    threadId: Schema.String,
-  }),
-);
-const NO_SENT_ANSWERS: BoardSentAnswers = {};
+  useBoardAnswerRoute,
+  useBoardSentAnswers,
+} from "./boardSentAnswers";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
 
@@ -98,12 +107,13 @@ function newThreadDefaults(
 }
 
 /**
- * One button per answer and a one-line reply. Either posts `Board <id>: <answer>` to the item's
- * thread (or a new Drommy thread on bots) once; a bot that rewrites the item can be answered again.
+ * One button per answer and a one-line reply. Either posts `Board <id>: <answer>` once to where
+ * the item's answers go (see resolveBoardAnswerTarget), which this Mac can change per item.
  */
 export function BoardItemAnswer(props: {
   itemKey: string;
   item: BoardItem;
+  desk: BoardDesk;
   /** The environment the Board renders links in. */
   markdownEnvironmentId: EnvironmentId | null;
   /** The thread the Board sits beside, so a sent thread's link opens next to it. */
@@ -113,12 +123,11 @@ export function BoardItemAnswer(props: {
   const { item, itemKey } = props;
   const { environments } = useEnvironments();
   const projects = useProjects();
+  const threads = useVisibleThreadShells();
   const connectedIds = useConnectedEnvironmentIds();
-  const [sentAnswers, setSentAnswers] = useLocalStorage(
-    SENT_ANSWERS_KEY,
-    NO_SENT_ANSWERS,
-    SentAnswersSchema,
-  );
+  const [sentAnswers, setSentAnswers] = useBoardSentAnswers();
+  const [override, setOverride] = useBoardAnswerRoute(itemKey, item.thread);
+  const [pasting, setPasting] = useState(false);
   const [reply, setReply] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -127,7 +136,24 @@ export function BoardItemAnswer(props: {
 
   const answers = boardItemAnswers(item);
   const sent = findBoardSentAnswer(sentAnswers, itemKey, item);
-  const target = resolveBoardAnswerTarget(item.thread, environments, projects);
+  const routing: BoardAnswerRouting = {
+    override,
+    itemThread: item.thread,
+    deskThread: props.desk.thread,
+    deskLiveThread: findDeskThreadRef(props.desk, projects, threads),
+    fallback: fallbackDestination(environments, projects),
+  };
+  const target = resolveBoardAnswerTarget(routing);
+  const defaultTarget = resolveBoardAnswerTarget({ ...routing, override: null });
+  const choices = boardAnswerChoices(routing, matchDeskProjects(props.desk, projects));
+  const pickDestination = (destination: BoardAnswerDestination | null) => {
+    const same =
+      destination !== null &&
+      (defaultTarget.kind === "thread" || defaultTarget.kind === "new") &&
+      boardDestinationKey(destination) === boardDestinationKey(defaultTarget);
+    setOverride(same ? null : destination);
+    setError(null);
+  };
   const targetEnvironmentId =
     target.kind === "thread" || target.kind === "new"
       ? EnvironmentId.make(target.environmentId)
@@ -166,7 +192,7 @@ export function BoardItemAnswer(props: {
       const projectId = ProjectId.make(target.projectId);
       const defaults = newThreadDefaults(environmentId, projectId);
       if (defaults === null) {
-        setError(gt`${{ project: BOARD_FALLBACK_PROJECT }} has no model to start a thread with.`);
+        setError(gt`${{ project: target.projectTitle }} has no model to start a thread with.`);
         return;
       }
       threadId = newThreadId();
@@ -251,6 +277,13 @@ export function BoardItemAnswer(props: {
       />
     );
 
+  const destinationLabel = (destination: BoardAnswerDestination) =>
+    destination.kind === "thread" ? (
+      threadLink(destination.environmentId, destination.threadId)
+    ) : (
+      <span>{gt`a new thread in ${{ project: destination.projectTitle }}`}</span>
+    );
+
   const status = (() => {
     if (sent !== null) {
       return (
@@ -269,34 +302,83 @@ export function BoardItemAnswer(props: {
         </>
       );
     }
-    if (error !== null) return <span className="text-destructive-foreground">{error}</span>;
+    if (pasting) {
+      return (
+        <Input
+          size="sm"
+          autoFocus
+          className="min-w-0 flex-1"
+          placeholder={gt`Paste a t3-thread:// link, then Enter`}
+          aria-label={gt`Thread link for this item's answers`}
+          onBlur={() => setPasting(false)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              setPasting(false);
+              return;
+            }
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            const destination = threadLinkDestination(event.currentTarget.value);
+            if (destination === null) {
+              setError(gt`That isn't a T3 thread link.`);
+              return;
+            }
+            pickDestination(destination);
+            setPasting(false);
+          }}
+        />
+      );
+    }
+    const changeMenu = (
+      <AnswerRouteMenu
+        desk={props.desk}
+        choices={choices}
+        currentKey={
+          target.kind === "thread" || target.kind === "new" ? boardDestinationKey(target) : null
+        }
+        overridden={override !== null}
+        onPick={pickDestination}
+        onPaste={() => setPasting(true)}
+      />
+    );
+    if (error !== null) {
+      return (
+        <>
+          <span className="text-destructive-foreground">{error}</span>
+          {changeMenu}
+        </>
+      );
+    }
     switch (target.kind) {
       case "bad-link":
         return (
-          <span>{gt`This item's thread isn't a T3 thread link, so it can't be answered here.`}</span>
+          <>
+            <span>{gt`This item's thread isn't a T3 thread link.`}</span>
+            {changeMenu}
+          </>
         );
-      case "no-fallback":
+      case "none":
         return (
-          <span>
-            {gt`This item has no thread, and no ${{ project: BOARD_FALLBACK_PROJECT }} project on ${{ environment: BOARD_FALLBACK_ENVIRONMENT }} is connected.`}
-          </span>
+          <>
+            <span>{gt`Nowhere to send answers yet: the item and its desk name no thread.`}</span>
+            {changeMenu}
+          </>
         );
-      case "thread":
+      default:
         return connected ? (
           <>
             <span>{gt`Answers go to`}</span>
-            {threadLink(target.environmentId, target.threadId)}
+            {destinationLabel(target)}
+            {changeMenu}
           </>
         ) : (
-          <span>{gt`Connect to this item's machine to answer it.`}</span>
-        );
-      case "new":
-        return (
-          <span>
-            {connected
-              ? gt`Answers start a new thread in ${{ project: BOARD_FALLBACK_PROJECT }} on ${{ environment: BOARD_FALLBACK_ENVIRONMENT }}.`
-              : gt`Connect to ${{ environment: BOARD_FALLBACK_ENVIRONMENT }} to answer.`}
-          </span>
+          <>
+            <span>{gt`Connect to this item's machine to answer it.`}</span>
+            {changeMenu}
+          </>
         );
     }
   })();
@@ -348,5 +430,79 @@ export function BoardItemAnswer(props: {
         {status}
       </p>
     </section>
+  );
+}
+
+/** Picks where one item's answers go on this Mac: a listed place or a pasted thread link. */
+function AnswerRouteMenu(props: {
+  desk: BoardDesk;
+  choices: ReadonlyArray<BoardAnswerChoice>;
+  currentKey: string | null;
+  overridden: boolean;
+  onPick: (destination: BoardAnswerDestination | null) => void;
+  onPaste: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <Menu>
+      <MenuTrigger
+        aria-label={gt`Change where answers go`}
+        render={<Button size="xs" variant="ghost-muted" />}
+      >
+        {gt`Change`}
+        <ChevronDownIcon aria-hidden />
+      </MenuTrigger>
+      <MenuPopup align="start" side="bottom">
+        <MenuRadioGroup
+          value={props.currentKey ?? ""}
+          onValueChange={(key) => {
+            const choice = props.choices.find((entry) => entry.key === key);
+            if (choice !== undefined) props.onPick(choice.destination);
+          }}
+        >
+          {props.choices.map((choice) => (
+            <MenuRadioItem key={choice.key} value={choice.key} closeOnClick>
+              <AnswerChoiceLabel choice={choice} deskName={props.desk.name} />
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+        <MenuSeparator />
+        <MenuItem onClick={props.onPaste}>{gt`Paste a thread link…`}</MenuItem>
+        {props.overridden ? (
+          <MenuItem onClick={() => props.onPick(null)}>{gt`Back to the default`}</MenuItem>
+        ) : null}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function AnswerChoiceLabel(props: { choice: BoardAnswerChoice; deskName: string }) {
+  const gt = useGT();
+  const { destination, role } = props.choice;
+  const shell = useThreadShell(
+    destination.kind === "thread"
+      ? scopeThreadRef(
+          EnvironmentId.make(destination.environmentId),
+          ThreadId.make(destination.threadId),
+        )
+      : null,
+  );
+  if (destination.kind === "new") {
+    return role === "fallback" ? (
+      <span>
+        {gt`New thread in ${{ project: destination.projectTitle }} on ${{ environment: BOARD_FALLBACK_ENVIRONMENT }}`}
+      </span>
+    ) : (
+      <span>{gt`New thread in ${{ project: destination.projectTitle }}`}</span>
+    );
+  }
+  const title = shell?.title ?? gt`a thread this Mac hasn't loaded`;
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span className="truncate">{title}</span>
+      <span className="text-muted-foreground text-xs">
+        {role === "item" ? gt`The item's thread` : gt`${{ desk: props.deskName }}'s main thread`}
+      </span>
+    </span>
   );
 }

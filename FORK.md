@@ -167,10 +167,15 @@ keeps your sign-in, settings and threads.
      An item's details open with its summary; its History, Background and For … sections sit
      folded below the rest. Under the summary, one button per answer (the bot's recommended one
      filled; a `do` item with none gets Done, Snooze and Can't) and a one-line reply each post
-     `Board <id>: <answer>` to the item's `thread` through the normal send, or start a thread
-     titled with the ask in the Drommy project on `bots` when the item names none. An item takes
-     one answer: it then shows as sent (kept on this Mac) until the bot rewrites its ask, summary
-     or options. Tab and Enter work the buttons; Enter sends the reply, Escape leaves it for J/K.
+     `Board <id>: <answer>` through the normal send. Answers go to the item's `thread`, else the
+     desk's main thread (board.json's `thread`, then the thread Open in <bot> finds), else a new
+     thread titled with the ask in the Drommy project on `bots`. Change, beside "Answers go to",
+     sends one item's answers elsewhere on this Mac (the desk's main thread, a new thread in its
+     project or a pasted thread link) until the bot moves the item. An item takes one answer and
+     then sits under In progress, out of every count, until the bot checks it again: a bot that
+     sets `status: working` keeps it there, one that clears it hands it back. Answers kept on
+     this Mac stop counting after 2 hours with no check. Tab and Enter work the buttons; Enter
+     sends the reply, Escape leaves it for J/K.
      An open item shows "3 of 12" with previous/next buttons, in the list's order and filter,
      in views that list items (Needs me, All); they stop at either end. Keys, on the Board
      page and in the tab while focus is on the Board (never in a field): J/K or ↓/↑ move down
@@ -277,3 +282,4 @@ toolbar (Cite, Ask in side chat, Read from here).
 | Board item summary and folded History/Background sections   | none (fork-only)           | the Board patch is dropped              |
 | Board answer buttons and reply, sent to the item's thread   | none (fork-only)           | the Board patch is dropped              |
 | Keys that size the right panel to 2/3, 1/2 or 1/3           | none (fork-only)           | upstream ships panel size shortcuts     |
+| Board answer routing menu and In progress fold              | none (fork-only)           | the Board patch is dropped              |

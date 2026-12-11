@@ -247,6 +247,7 @@ function BoardItemDetails(props: {
         <BoardItemAnswer
           itemKey={props.row.key}
           item={item}
+          desk={desk}
           markdownEnvironmentId={props.markdownEnvironmentId}
           panelThreadRef={props.panelRef}
         />

@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  boardAnswerFingerprint,
   boardAnswerMessage,
   boardItemAnswers,
-  findBoardSentAnswer,
-  recordBoardSentAnswer,
+  fallbackDestination,
   resolveBoardAnswerTarget,
-  type BoardSentAnswer,
+  type BoardAnswerRouting,
 } from "./boardAnswer.logic";
 
 describe("boardItemAnswers", () => {
@@ -20,6 +18,7 @@ describe("boardItemAnswers", () => {
       "Can't",
     ]);
     expect(boardItemAnswers({ type: "send", options: [] })).toEqual([]);
+    expect(boardAnswerMessage("hallway", "  Main bedroom ")).toBe("Board hallway: Main bedroom");
   });
 });
 
@@ -29,49 +28,45 @@ describe("resolveBoardAnswerTarget", () => {
     { environmentId: "env-bots", label: "Bots" },
   ];
   const drommy = { environmentId: "env-bots", id: "p-drommy", title: "Drommy", archivedAt: null };
+  const fallback = fallbackDestination(environments, [drommy]);
+  const routing: BoardAnswerRouting = {
+    override: null,
+    itemThread: null,
+    deskThread: null,
+    deskLiveThread: null,
+    fallback,
+  };
 
-  it("sends to the item's own thread and never falls back past a broken link", () => {
-    expect(resolveBoardAnswerTarget("t3-thread://v2/env-dev/t-1", environments, [drommy])).toEqual({
+  it("prefers this Mac's pick, then the item's thread, then the desk's threads, then Drommy", () => {
+    const pick = { kind: "thread", environmentId: "env-dev", threadId: "picked" } as const;
+    const item = "t3-thread://v2/env-bots/mcp%3Aabc";
+    const desk = "t3-thread://v2/env-bots/desk";
+    const live = { environmentId: "env-bots", threadId: "live" };
+    expect(resolveBoardAnswerTarget({ ...routing, override: pick, itemThread: item })).toBe(pick);
+    expect(resolveBoardAnswerTarget({ ...routing, itemThread: item, deskThread: desk })).toEqual({
       kind: "thread",
-      environmentId: "env-dev",
-      threadId: "t-1",
+      environmentId: "env-bots",
+      threadId: "mcp:abc",
     });
     expect(
-      resolveBoardAnswerTarget("t3-thread://v2/env-bots/mcp%3Aabc", environments, [drommy]),
-    ).toEqual({ kind: "thread", environmentId: "env-bots", threadId: "mcp:abc" });
-    expect(resolveBoardAnswerTarget("https://example.com", environments, [drommy])).toEqual({
-      kind: "bad-link",
+      resolveBoardAnswerTarget({ ...routing, deskThread: desk, deskLiveThread: live }),
+    ).toMatchObject({ threadId: "desk" });
+    expect(resolveBoardAnswerTarget({ ...routing, deskLiveThread: live })).toMatchObject({
+      threadId: "live",
     });
-  });
-
-  it("starts a thread in Drommy on bots only, skipping archived and other machines' copies", () => {
-    const elsewhere = { ...drommy, environmentId: "env-dev", id: "p-dev" };
-    const archived = { ...drommy, id: "p-old", archivedAt: "2026-12-01T00:00:00Z" };
-    expect(resolveBoardAnswerTarget(null, environments, [elsewhere, archived, drommy])).toEqual({
+    expect(resolveBoardAnswerTarget(routing)).toEqual({
       kind: "new",
       environmentId: "env-bots",
       projectId: "p-drommy",
-    });
-    expect(resolveBoardAnswerTarget(null, environments, [elsewhere, archived])).toEqual({
-      kind: "no-fallback",
+      projectTitle: "Drommy",
     });
   });
-});
 
-describe("sent answers", () => {
-  const item = { ask: "Pick a spot", summary: "It reads warm.", options: [] };
-  const entry = (sentAt: string): BoardSentAnswer => ({
-    answer: "Done",
-    fingerprint: boardAnswerFingerprint(item),
-    sentAt,
-    environmentId: "env-bots",
-    threadId: "t-1",
-  });
-
-  it("stays sent until the bot rewrites the item", () => {
-    const sent = recordBoardSentAnswer({}, "chief/a", entry("2026-12-11T09:00:00Z"));
-    expect(findBoardSentAnswer(sent, "chief/a", item)?.answer).toBe("Done");
-    expect(findBoardSentAnswer(sent, "chief/a", { ...item, summary: "New facts." })).toBeNull();
-    expect(boardAnswerMessage("hallway", "  Main bedroom ")).toBe("Board hallway: Main bedroom");
+  it("never falls back past a broken link, and has no Drommy on another machine", () => {
+    expect(resolveBoardAnswerTarget({ ...routing, itemThread: "https://example.com" })).toEqual({
+      kind: "bad-link",
+    });
+    const elsewhere = { ...drommy, environmentId: "env-dev" };
+    expect(fallbackDestination(environments, [elsewhere])).toBeNull();
   });
 });

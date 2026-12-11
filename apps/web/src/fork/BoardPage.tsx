@@ -9,6 +9,7 @@ import {
   CircleAlertIcon,
   ExternalLinkIcon,
   FileTextIcon,
+  HourglassIcon,
   MessageSquareIcon,
   PlugIcon,
   XIcon,
@@ -61,7 +62,8 @@ import {
   type BoardThreadRef,
   type BoardView,
 } from "./board.logic";
-import { useBoardData, type BoardDataHandle } from "./boardData";
+import { type BoardDataHandle } from "./boardData";
+import { useAnsweredBoardData } from "./boardSentAnswers";
 import { BoardScheduledJobsSection, useBoardScheduledJobs } from "./BoardScheduledJobsSection";
 import { countFailedBoardJobs } from "./boardJobs";
 import { BoardItemDetailPanel } from "./BoardItemDetailPanel";
@@ -123,7 +125,7 @@ export function BoardPage() {
   const leaveBoard = useLeaveBoard();
   const search = useSearch({ from: "/_chat/board" });
   const { boardUrl } = useForkSettings();
-  const board = useBoardData(boardUrl);
+  const board = useAnsweredBoardData(boardUrl);
   const webUrl = normalizeBoardUrl(boardUrl);
   const threads = useVisibleThreadShells();
   const projects = useProjects();
@@ -423,8 +425,18 @@ export function BoardPage() {
     />
   ));
   const folds =
-    items.notReady.length + items.later.length === 0 ? null : (
+    items.inProgress.length + items.notReady.length + items.later.length === 0 ? null : (
       <>
+        {items.inProgress.length === 0 ? null : (
+          <BoardItemFold
+            label={gt({ context: "board fold of answered items a bot is working on" })`In progress`}
+            icon={<HourglassIcon className="size-3.5 text-info" />}
+            rows={items.inProgress}
+            selectedKey={activeItemKey}
+            rowProps={itemRowProps}
+            defaultOpen
+          />
+        )}
         {items.notReady.length === 0 ? null : (
           <BoardItemFold
             label={gt({ context: "board fold of items with nothing to do yet" })`Not ready`}

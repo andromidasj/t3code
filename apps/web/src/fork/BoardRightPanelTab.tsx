@@ -6,6 +6,7 @@ import { T, useGT } from "gt-react";
 import {
   ArrowLeftIcon,
   CircleAlertIcon,
+  HourglassIcon,
   Maximize2Icon,
   PlugIcon,
   TriangleAlertIcon,
@@ -47,9 +48,9 @@ import {
   type BoardThreadRef,
 } from "./board.logic";
 import type { BoardDataHandle } from "./boardData";
-import { useBoardData } from "./boardData";
 import { BoardItemDetailPanel } from "./BoardItemDetailPanel";
 import { BoardKeysHelp, clickBoardRowFull, findBoardRow, moveBoardRowFocus } from "./boardKeys";
+import { useAnsweredBoardData } from "./boardSentAnswers";
 import {
   boardItemSequence,
   boardItemStep,
@@ -102,7 +103,7 @@ export function BoardRightPanelTab(props: {
   const gt = useGT();
   const navigate = useNavigate();
   const { boardUrl } = useForkSettings();
-  const board = useBoardData(boardUrl);
+  const board = useAnsweredBoardData(boardUrl);
   const threads = useVisibleThreadShells();
   const projects = useProjects();
   const connectedIds = useConnectedEnvironmentIds();
@@ -174,10 +175,11 @@ export function BoardRightPanelTab(props: {
     };
   };
 
-  const [openFolds, setOpenFolds] = useState<{ notReady: boolean; later: boolean }>({
-    notReady: false,
-    later: false,
-  });
+  const [openFolds, setOpenFolds] = useState<{
+    inProgress: boolean;
+    notReady: boolean;
+    later: boolean;
+  }>({ inProgress: true, notReady: false, later: false });
 
   // The item replaces the list here, so the row that had focus goes with it; keep focus in the
   // tab so its keys keep working.
@@ -191,11 +193,13 @@ export function BoardRightPanelTab(props: {
   };
   const backToList = () => {
     const key = openItemKey;
+    const inProgress = key !== null && items.inProgress.some((row) => row.key === key);
     const inNotReady = key !== null && items.notReady.some((row) => row.key === key);
     const inLater = key !== null && items.later.some((row) => row.key === key);
     flushSync(() => {
-      if (inNotReady || inLater) {
+      if (inProgress || inNotReady || inLater) {
         setOpenFolds((current) => ({
+          inProgress: current.inProgress || inProgress,
           notReady: current.notReady || inNotReady,
           later: current.later || inLater,
         }));
@@ -304,8 +308,19 @@ export function BoardRightPanelTab(props: {
     />
   ));
   const folds =
-    items.notReady.length + items.later.length === 0 ? null : (
+    items.inProgress.length + items.notReady.length + items.later.length === 0 ? null : (
       <>
+        {items.inProgress.length === 0 ? null : (
+          <BoardItemFold
+            label={gt({ context: "board fold of answered items a bot is working on" })`In progress`}
+            icon={<HourglassIcon className="size-3.5 text-info" />}
+            rows={items.inProgress}
+            selectedKey={null}
+            open={openFolds.inProgress}
+            onOpenChange={(open) => setOpenFolds((current) => ({ ...current, inProgress: open }))}
+            rowProps={itemRowProps}
+          />
+        )}
         {items.notReady.length === 0 ? null : (
           <BoardItemFold
             label={gt({ context: "board fold of items with nothing to do yet" })`Not ready`}

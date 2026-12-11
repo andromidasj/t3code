@@ -198,6 +198,8 @@ export interface BoardItemRow {
 export interface BoardItemLists {
   /** What Josh can act on now (not later, no banner), best next step first. */
   readonly ready: ReadonlyArray<BoardItemRow>;
+  /** Items a bot is acting on after Josh answered: `status: working`, or answered from here. */
+  readonly inProgress: ReadonlyArray<BoardItemRow>;
   /** Items with a banner: open, but nothing for Josh to do yet. */
   readonly notReady: ReadonlyArray<BoardItemRow>;
   /** `when: later` items, folded away below the rest. */
@@ -208,9 +210,11 @@ const WHEN_RANK: Readonly<Record<string, number>> = { now: 0, anytime: 1 };
 
 const isBoardItemLater = (item: Pick<BoardItem, "when">) => item.when === "later";
 
-/** Something Josh can act on now: not parked for later and not marked not ready. */
-const isBoardItemReady = (item: Pick<BoardItem, "when" | "banner">) =>
-  !isBoardItemLater(item) && item.banner === null;
+const isBoardItemWorking = (item: Pick<BoardItem, "status">) => item.status === "working";
+
+/** Something Josh can act on now: not parked for later, not marked not ready, not being worked on. */
+const isBoardItemReady = (item: Pick<BoardItem, "when" | "banner" | "status">) =>
+  !isBoardItemLater(item) && item.banner === null && !isBoardItemWorking(item);
 
 const deskVisible = (desk: BoardDesk, deskFilter: string | null | undefined) =>
   deskFilter === null || deskFilter === undefined || desk.slug === deskFilter;
@@ -225,9 +229,10 @@ export function rankBoardItems(
   deskFilter?: string | null,
   tagFilter: BoardTagFilter = NO_TAG_FILTER,
 ): BoardItemLists {
-  if (data === null) return { ready: [], notReady: [], later: [] };
+  if (data === null) return { ready: [], inProgress: [], notReady: [], later: [] };
   const deskOrder = new Map(data.desks.map((desk, index) => [desk.slug, index]));
   const ready: BoardItemRow[] = [];
+  const inProgress: BoardItemRow[] = [];
   const notReady: BoardItemRow[] = [];
   const later: BoardItemRow[] = [];
   for (const desk of data.desks) {
@@ -235,7 +240,14 @@ export function rankBoardItems(
     for (const item of desk.items) {
       if (!boardItemMatchesTags(item, tagFilter)) continue;
       const row = { key: boardItemKey(desk.slug, item.id), desk, item };
-      (isBoardItemLater(item) ? later : item.banner !== null ? notReady : ready).push(row);
+      (isBoardItemWorking(item)
+        ? inProgress
+        : isBoardItemLater(item)
+          ? later
+          : item.banner !== null
+            ? notReady
+            : ready
+      ).push(row);
     }
   }
   const compare = (a: BoardItemRow, b: BoardItemRow) =>
@@ -246,6 +258,7 @@ export function rankBoardItems(
     a.item.id.localeCompare(b.item.id);
   return {
     ready: ready.sort(compare),
+    inProgress: inProgress.sort(compare),
     notReady: notReady.sort(compare),
     later: later.sort(compare),
   };

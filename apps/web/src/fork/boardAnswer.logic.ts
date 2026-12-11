@@ -1,4 +1,4 @@
-import { parseBoardThreadHref } from "./board.logic";
+import { parseBoardThreadHref, type BoardThreadRef } from "./board.logic";
 import type { BoardItem, BoardItemOption } from "./boardData";
 
 /** What a `do` item with no options of its own offers (bot-desk BOARD.md). */
@@ -17,16 +17,30 @@ export function boardItemAnswers(
 export const boardAnswerMessage = (itemId: string, answer: string) =>
   `Board ${itemId}: ${answer.trim()}`;
 
-// An item with no `thread` starts a thread here (Josh's chief of staff desk).
+// The last resort for an item no desk thread claims (Josh's chief of staff desk).
 export const BOARD_FALLBACK_PROJECT = "Drommy";
 export const BOARD_FALLBACK_ENVIRONMENT = "bots";
 
-export type BoardAnswerTarget =
+/** Where an answer goes: a thread that exists, or a new thread in a project. */
+export type BoardAnswerDestination =
   | { readonly kind: "thread"; readonly environmentId: string; readonly threadId: string }
-  | { readonly kind: "new"; readonly environmentId: string; readonly projectId: string }
-  /** `thread` is set but isn't a thread link, so the answer has nowhere safe to go. */
+  | {
+      readonly kind: "new";
+      readonly environmentId: string;
+      readonly projectId: string;
+      readonly projectTitle: string;
+    };
+
+export type BoardAnswerTarget =
+  | BoardAnswerDestination
+  /** The item's `thread` isn't a thread link, so the answer has nowhere safe to go. */
   | { readonly kind: "bad-link" }
-  | { readonly kind: "no-fallback" };
+  | { readonly kind: "none" };
+
+export const boardDestinationKey = (destination: BoardAnswerDestination) =>
+  destination.kind === "thread"
+    ? `thread:${destination.environmentId}/${destination.threadId}`
+    : `new:${destination.environmentId}/${destination.projectId}`;
 
 // Links percent-encode ids such as `mcp:…`; the thread's own id never holds a `%`.
 function decodedId(id: string): string {
@@ -37,25 +51,28 @@ function decodedId(id: string): string {
   }
 }
 
+/** A `t3-thread://` (or desktop `t3code://threads/`) link as a destination, or null. */
+export function threadLinkDestination(href: string | null): BoardAnswerDestination | null {
+  const ref = href === null ? null : parseBoardThreadHref(href.trim());
+  return ref === null
+    ? null
+    : { kind: "thread", environmentId: ref.environmentId, threadId: decodedId(ref.threadId) };
+}
+
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.toLowerCase();
 
-/** Where an item's answer goes: its own thread, else a new thread in Drommy on bots. */
-export function resolveBoardAnswerTarget(
-  thread: string | null,
+interface RoutingProject {
+  readonly environmentId: string;
+  readonly id: string;
+  readonly title: string;
+  readonly archivedAt?: string | null | undefined;
+}
+
+/** A new thread in the Drommy project on the machine labelled `bots`, when this client has it. */
+export function fallbackDestination(
   environments: ReadonlyArray<{ readonly environmentId: string; readonly label: string }>,
-  projects: ReadonlyArray<{
-    readonly environmentId: string;
-    readonly id: string;
-    readonly title: string;
-    readonly archivedAt?: string | null | undefined;
-  }>,
-): BoardAnswerTarget {
-  if (thread !== null) {
-    const ref = parseBoardThreadHref(thread);
-    return ref === null
-      ? { kind: "bad-link" }
-      : { kind: "thread", environmentId: ref.environmentId, threadId: decodedId(ref.threadId) };
-  }
+  projects: ReadonlyArray<RoutingProject>,
+): BoardAnswerDestination | null {
   const environmentIds = new Set(
     environments
       .filter((environment) => sameName(environment.label, BOARD_FALLBACK_ENVIRONMENT))
@@ -68,44 +85,82 @@ export function resolveBoardAnswerTarget(
       sameName(candidate.title, BOARD_FALLBACK_PROJECT),
   );
   return project === undefined
-    ? { kind: "no-fallback" }
-    : { kind: "new", environmentId: project.environmentId, projectId: project.id };
+    ? null
+    : {
+        kind: "new",
+        environmentId: project.environmentId,
+        projectId: project.id,
+        projectTitle: project.title,
+      };
 }
 
-export interface BoardSentAnswer {
-  readonly answer: string;
-  /** The item as it read when answered; a bot that rewrites it asks again. */
-  readonly fingerprint: string;
-  readonly sentAt: string;
-  readonly environmentId: string;
-  readonly threadId: string;
+export interface BoardAnswerRouting {
+  /** Picked on this Mac for this item, if any. */
+  readonly override: BoardAnswerDestination | null;
+  /** The item's `thread` (board.py fills it from the desk's board.json when the item has none). */
+  readonly itemThread: string | null;
+  /** The desk's board.json `thread`. */
+  readonly deskThread: string | null;
+  /** The thread Open in <desk> uses: the desk project's pinned or latest thread. */
+  readonly deskLiveThread: BoardThreadRef | null;
+  /** Drommy on bots, the last resort. */
+  readonly fallback: BoardAnswerDestination | null;
 }
 
-export type BoardSentAnswers = Readonly<Record<string, BoardSentAnswer>>;
-
-export const boardAnswerFingerprint = (item: Pick<BoardItem, "ask" | "summary" | "options">) =>
-  JSON.stringify([item.ask, item.summary, item.options.map((option) => option.label)]);
-
-/** The answer already sent for this item as it reads now, or null while it can be answered. */
-export function findBoardSentAnswer(
-  sent: BoardSentAnswers,
-  key: string,
-  item: Pick<BoardItem, "ask" | "summary" | "options">,
-): BoardSentAnswer | null {
-  const entry = sent[key];
-  return entry !== undefined && entry.fingerprint === boardAnswerFingerprint(item) ? entry : null;
+/**
+ * Where an answer goes: this Mac's pick, else the item's thread, else the desk's main thread
+ * (board.json, then the one Open in <desk> finds), else a new thread in Drommy on bots.
+ */
+export function resolveBoardAnswerTarget(routing: BoardAnswerRouting): BoardAnswerTarget {
+  if (routing.override !== null) return routing.override;
+  if (routing.itemThread !== null) {
+    return threadLinkDestination(routing.itemThread) ?? { kind: "bad-link" };
+  }
+  const deskThread = threadLinkDestination(routing.deskThread);
+  if (deskThread !== null) return deskThread;
+  if (routing.deskLiveThread !== null) return { kind: "thread", ...routing.deskLiveThread };
+  return routing.fallback ?? { kind: "none" };
 }
 
-const KEPT_SENT_ANSWERS = 100;
+export type BoardAnswerChoiceRole = "item" | "desk" | "project" | "fallback";
 
-/** Adds an answer and keeps only the newest ones, so the record stays small. */
-export function recordBoardSentAnswer(
-  sent: BoardSentAnswers,
-  key: string,
-  entry: BoardSentAnswer,
-): BoardSentAnswers {
-  const entries = Object.entries({ ...sent, [key]: entry })
-    .toSorted(([, a], [, b]) => b.sentAt.localeCompare(a.sentAt))
-    .slice(0, KEPT_SENT_ANSWERS);
-  return Object.fromEntries(entries);
+export interface BoardAnswerChoice {
+  readonly key: string;
+  readonly role: BoardAnswerChoiceRole;
+  readonly destination: BoardAnswerDestination;
+}
+
+/** The places the answer menu offers, each once: the item's thread, the desk's, new threads. */
+export function boardAnswerChoices(
+  routing: BoardAnswerRouting,
+  deskProjects: ReadonlyArray<RoutingProject>,
+): ReadonlyArray<BoardAnswerChoice> {
+  const candidates: Array<[BoardAnswerChoiceRole, BoardAnswerDestination | null]> = [
+    ["item", threadLinkDestination(routing.itemThread)],
+    [
+      "desk",
+      threadLinkDestination(routing.deskThread) ??
+        (routing.deskLiveThread === null ? null : { kind: "thread", ...routing.deskLiveThread }),
+    ],
+    ...deskProjects
+      .filter((project) => !project.archivedAt)
+      .map((project): [BoardAnswerChoiceRole, BoardAnswerDestination] => [
+        "project",
+        {
+          kind: "new",
+          environmentId: project.environmentId,
+          projectId: project.id,
+          projectTitle: project.title,
+        },
+      ]),
+    ["fallback", routing.fallback],
+  ];
+  const choices: BoardAnswerChoice[] = [];
+  for (const [role, destination] of candidates) {
+    if (destination === null) continue;
+    const key = boardDestinationKey(destination);
+    if (choices.some((choice) => choice.key === key)) continue;
+    choices.push({ key, role, destination });
+  }
+  return choices;
 }

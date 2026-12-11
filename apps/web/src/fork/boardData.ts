@@ -34,6 +34,8 @@ export interface BoardItem {
   readonly details: string | null;
   /** History, Background and For … sections, shown collapsed. */
   readonly folds: ReadonlyArray<BoardItemFoldSection>;
+  /** `working` while a bot acts on Josh's answer; null when the item waits on him. */
+  readonly status: string | null;
 }
 
 export interface BoardItemOption {
@@ -79,6 +81,8 @@ export interface BoardDesk {
   readonly domains: ReadonlyArray<BoardDomain>;
   /** The desk's label vocabulary, in chip order. */
   readonly labels: ReadonlyArray<string>;
+  /** board.json's `thread`: the desk's main thread, where answers go by default. */
+  readonly thread: string | null;
 }
 
 export interface BoardData {
@@ -145,6 +149,7 @@ function parseItem(value: unknown): BoardItem | null {
     thread: textOrNull(text(value.thread).trim()),
     details: typeof value.details === "string" ? value.details : null,
     folds: Array.isArray(value.folds) ? value.folds.map(parseFold).filter(present) : [],
+    status: textOrNull(value.status),
   };
 }
 
@@ -199,6 +204,7 @@ function parseDesk(value: unknown): BoardDesk | null {
     errors: texts(value.errors),
     domains: list(value.domains).map(parseDomain).filter(present),
     labels: texts(value.labels),
+    thread: textOrNull(text(value.thread).trim()),
   };
 }
 

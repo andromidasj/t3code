@@ -439,6 +439,7 @@ function item(id: string, overrides: Partial<BoardItem> = {}): BoardItem {
     thread: null,
     details: null,
     folds: [],
+    status: null,
     ...overrides,
   };
 }
@@ -453,6 +454,7 @@ function desk(slug: string, items: BoardItem[], overrides: Partial<BoardDesk> = 
     errors: [],
     domains: [],
     labels: [],
+    thread: null,
     ...overrides,
   };
 }
@@ -523,6 +525,7 @@ describe("parseBoardPayload", () => {
         thread: "t3-thread://v2/bots/thread-1",
         details: "Run `vp check`.",
         folds: [{ title: "History", text: "Asked twice." }],
+        status: null,
       },
       expect.objectContaining({
         id: "legacy",
@@ -617,7 +620,7 @@ describe("board page fallback", () => {
 });
 
 describe("rankBoardItems", () => {
-  it("splits ready, not ready and later, ordering now before anytime, then reach and rank", () => {
+  it("splits ready, in progress, not ready and later, ordering now before anytime, then reach and rank", () => {
     const data = board(
       desk("chief", [
         item("anytime-wide", { when: "anytime", reach: 3 }),
@@ -625,6 +628,7 @@ describe("rankBoardItems", () => {
         item("not-ready", { banner: "waiting on Zach" }),
         item("not-ready-later", { banner: "parked", when: "later" }),
         item("later", { when: "later" }),
+        item("answered", { status: "working", when: "later", reach: 5 }),
       ]),
       desk("house", [
         item("now-rank0"),
@@ -640,6 +644,7 @@ describe("rankBoardItems", () => {
       "anytime-wide",
       "anytime",
     ]);
+    expect(lists.inProgress.map((row) => row.key)).toEqual(["chief/answered"]);
     expect(lists.notReady.map((row) => row.key)).toEqual(["chief/not-ready"]);
     expect(lists.later.map((row) => row.key)).toEqual(["chief/later", "chief/not-ready-later"]);
     // The sidebar's count is the rows listed as ready.
@@ -649,7 +654,7 @@ describe("rankBoardItems", () => {
       "now-rank0",
       "anytime",
     ]);
-    expect(rankBoardItems(null)).toEqual({ ready: [], notReady: [], later: [] });
+    expect(rankBoardItems(null)).toEqual({ ready: [], inProgress: [], notReady: [], later: [] });
   });
 
   it("counts ready items per desk so the chips add up to Needs me, keeping desks with none ready", () => {

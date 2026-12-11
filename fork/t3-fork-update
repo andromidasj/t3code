@@ -1,8 +1,9 @@
 #!/bin/bash
 # Installs the latest andromidasj/t3code fork build over "T3 Code (Beta)" on this Mac.
-# Usage: t3-fork-update [-y] [--force] [--setup-signing] [--resign]
+# Usage: t3-fork-update [-y] [--force] [--tag <tag>] [--setup-signing] [--resign]
 #   -y               don't ask before quitting T3 Code
 #   --force          reinstall even if the latest build is already installed
+#   --tag <tag>      install that release (e.g. a nightly-fork-* prerelease) instead of the latest
 #   --setup-signing  create & trust a local code-signing cert (stops keychain prompts after updates)
 #   --resign         re-sign the currently installed app with the local cert (no download)
 set -euo pipefail
@@ -24,15 +25,23 @@ assume_yes=false
 force=false
 do_setup_signing=false
 do_resign=false
-for arg in "$@"; do
-  case "$arg" in
+release_tag=""
+while [ $# -gt 0 ]; do
+  case "$1" in
     -y | --yes) assume_yes=true ;;
     --force) force=true ;;
+    --tag)
+      [ $# -ge 2 ] && [ -n "$2" ] || { echo "--tag needs a release tag" >&2; exit 2; }
+      release_tag="$2"
+      shift
+      ;;
+    --tag=*) release_tag="${1#--tag=}" ;;
     --setup-signing) do_setup_signing=true ;;
     --resign) do_resign=true ;;
-    -h | --help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "Unknown option: $arg" >&2; exit 2 ;;
+    -h | --help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
+  shift
 done
 
 work=""
@@ -228,8 +237,16 @@ if $do_resign; then
   exit 0
 fi
 
-release_json=$(curl -fsSL -H "Accept: application/vnd.github+json" \
-  "https://api.github.com/repos/$REPO/releases/latest")
+# releases/latest skips prereleases, so nightly builds install only by --tag.
+if [ -n "$release_tag" ]; then
+  release_url="https://api.github.com/repos/$REPO/releases/tags/$release_tag"
+else
+  release_url="https://api.github.com/repos/$REPO/releases/latest"
+fi
+release_json=$(curl -fsSL -H "Accept: application/vnd.github+json" "$release_url") || {
+  echo "Could not read release ${release_tag:-latest} from $REPO." >&2
+  exit 1
+}
 field() {
   osascript -l JavaScript -e 'function run(argv) {
     const r = JSON.parse(argv[0]);
@@ -251,7 +268,11 @@ if [ "$installed" = "$tag" ] && ! $force; then
   echo "Already on $tag."
   exit 0
 fi
-echo "Installed: ${installed:-unknown}  Latest: $tag"
+if [ -n "$release_tag" ]; then
+  echo "Installed: ${installed:-unknown}  Requested: $tag"
+else
+  echo "Installed: ${installed:-unknown}  Latest: $tag"
+fi
 
 dmg_name=$(basename "$dmg_url")
 mkdir -p "$CACHE_DIR"

@@ -194,6 +194,24 @@ certificate (once per Mac), and `--resign` re-signs the currently installed app 
   clears quarantine, signs locally with `T3 Code Fork Local Signing` if set up, reopens). The app
   can't self-update: macOS updates need an Apple-signed build.
 
+## Nightly branch
+
+`josh/nightly` is a one-time hop: the same patches rebased onto upstream nightly
+`v0.1.16-nightly.20261211.6042`, the first base with **View → Use Custom Frontend…** (upstream's
+`docs/user/custom-frontends.md`), which stable `v0.1.15` lacks. It lets the Mac app load a live
+`vp run dev:web --share` server from this branch while a custom page is designed.
+
+- Tags: `nightly-fork-<nightly version without v>-<n>`, e.g.
+  `nightly-fork-0.1.16-nightly.20261211.6042-1`. Not `fork-*`, which the daily sync parses. The
+  workflow stamps the nightly version and publishes a prerelease, so `releases/latest` stays on
+  the stable fork build.
+- Install: `t3-fork-update --tag <tag>` (the copy on this branch adds `--tag`). A plain
+  `t3-fork-update` goes back to the latest stable fork build.
+- No patch dropped: the nightly ships none of their features. Upstream moved the project menu into
+  `SidebarProjectScopeMenu`, so the multi-select glue lives there.
+- When stable `v0.1.16` ships, the daily sync rebases `josh/patches` onto it as usual and this
+  branch is retired; it is never merged into `josh/patches` or synced again.
+
 ## Patches
 
 Base: `v0.1.15`. No patch dropped on this rebase: v0.1.15 ships none of their features (it still
@@ -202,44 +220,44 @@ background-thread nesting, routine-turn folding, per-task scheduled notification
 PR link lookup). `chat.citeSelection` now presses the Cite button in upstream's new selection
 toolbar (Cite, Ask in side chat, Read from here).
 
-| Patch                                                      | Upstream                   | Drop when                               |
-| ---------------------------------------------------------- | -------------------------- | --------------------------------------- |
-| Restore macOS cursor auto-hide while typing                | reverts part of c2d44a312c | upstream hides the cursor while typing  |
-| Bindable `chat.citeSelection` command                      | PR #34656                  | that PR or an equivalent merges         |
-| "Open in new threads" setting for Thread details           | PR #25598                  | that PR or an equivalent merges         |
-| ⌘⌥←/→ switch to the next/previous right panel tab          | PR #34437                  | that PR or an equivalent merges         |
-| ⌘⌥1–9 jump to a right panel tab (9 = last)                 | none (fork-only)           | upstream ships tab jump shortcuts       |
-| PR links open via any environment with the repo            | none (fork-only)           | upstream resolves links across envs     |
-| Board view (`/board`, ⌥⇧⌘B) and per-Mac settings           | none (fork-only)           | upstream ships a cross-thread board     |
-| Board shows bot-desk items, Today and details              | none (fork-only)           | the Board patch is dropped              |
-| Board right panel, sidebar Board row, "Open in" desk       | none (fork-only)           | the Board patch is dropped              |
-| Collapse routine bot updates in threads                    | none (fork-only)           | upstream folds agent-to-agent turns     |
-| Scheduled task delivery modes                              | none (fork-only)           | upstream ships per-task notify modes    |
-| Background threads nest under their parent                 | none (fork-only)           | upstream separates bot threads          |
-| Scheduled jobs health on the Board (Jobs)                  | none (fork-only)           | the Board patch is dropped              |
-| Project scope follows delegated threads                    | none (fork-only)           | upstream scopes lanes with their parent |
-| Arc-style Spaces sidebar with pinned thread grids          | none (fork-only)           | upstream ships sidebar spaces           |
-| Spaces swipe-back, strip pill and slide polish             | none (fork-only)           | the Spaces patch is dropped             |
-| Keep bot turns with questions or new handoffs open         | none (fork-only)           | the folding patch is dropped            |
-| Projects & bots in `@` mentions; hide files                | none (fork-only)           | upstream mentions projects with `@`     |
-| Keep sidebar background native under Spaces                | none (fork-only)           | the Spaces patch is dropped             |
-| `@` project mentions as one chip with their icon           | none (fork-only)           | the `@` mentions patch is dropped       |
-| Setting to turn off swipe back/forward                     | none (fork-only)           | upstream makes the swipe optional       |
-| Only bot lanes nest under a parent                         | none (fork-only)           | the sidebar filter patch is dropped     |
-| Per-thread nest-under-parent placement override            | none (fork-only)           | the sidebar filter patch is dropped     |
-| ⌘1–9 start with the Space's Pinned Grid tiles              | none (fork-only)           | the Spaces patch is dropped             |
-| Hide the Space strip with one Space; New Space in •••      | none (fork-only)           | the Spaces patch is dropped             |
-| Running threads pill in the footer, by machine             | none (fork-only)           | upstream shows running threads          |
-| Native in-app image preview from Board items               | none (fork-only)           | the Board patch is dropped              |
-| Only fold explicitly routine bot turns & keep images       | none (fork-only)           | the folding patch is dropped            |
-| Board tab beside a thread (sidebar, ⌥⇧⌘B, + menu)          | none (fork-only)           | the Board patch is dropped              |
-| Settling a parent settles its background lanes             | none (fork-only)           | the sidebar filter patch is dropped     |
-| Running lanes settle when done (app must be open)          | none (fork-only)           | the sidebar filter patch is dropped     |
-| Action needed strip for hidden waiting bot lanes           | none (fork-only)           | the sidebar filter patch is dropped     |
-| Same-env launched lanes nest under their launcher          | none (fork-only)           | the sidebar filter patch is dropped     |
-| Board times in one column; item prev/next and keys         | none (fork-only)           | the Board patch is dropped              |
-| Nested-lane toggle in the row's Running subagents slot     | follows PR #42576          | the nesting patch is dropped            |
-| Only the Board atop the sidebar; PRs and Issues upstream's | follows PR #45136          | the Board patch is dropped              |
-| `@` menu lists this machine's projects once                | follows PR #44864          | the `@` mentions patch is dropped       |
-| Click opens other envs' threads & nested lanes in panel    | none (fork-only)           | upstream shows other envs in the panel  |
+| Patch                                                       | Upstream                   | Drop when                               |
+| ----------------------------------------------------------- | -------------------------- | --------------------------------------- |
+| Restore macOS cursor auto-hide while typing                 | reverts part of c2d44a312c | upstream hides the cursor while typing  |
+| Bindable `chat.citeSelection` command                       | PR #34656                  | that PR or an equivalent merges         |
+| "Open in new threads" setting for Thread details            | PR #25598                  | that PR or an equivalent merges         |
+| ⌘⌥←/→ switch to the next/previous right panel tab           | PR #34437                  | that PR or an equivalent merges         |
+| ⌘⌥1–9 jump to a right panel tab (9 = last)                  | none (fork-only)           | upstream ships tab jump shortcuts       |
+| PR links open via any environment with the repo             | none (fork-only)           | upstream resolves links across envs     |
+| Board view (`/board`, ⌥⇧⌘B) and per-Mac settings            | none (fork-only)           | upstream ships a cross-thread board     |
+| Board shows bot-desk items, Today and details               | none (fork-only)           | the Board patch is dropped              |
+| Board right panel, sidebar Board row, "Open in" desk        | none (fork-only)           | the Board patch is dropped              |
+| Collapse routine bot updates in threads                     | none (fork-only)           | upstream folds agent-to-agent turns     |
+| Scheduled task delivery modes                               | none (fork-only)           | upstream ships per-task notify modes    |
+| Background threads nest under their parent                  | none (fork-only)           | upstream separates bot threads          |
+| Scheduled jobs health on the Board (Jobs)                   | none (fork-only)           | the Board patch is dropped              |
+| Project scope follows delegated threads                     | none (fork-only)           | upstream scopes lanes with their parent |
+| Arc-style Spaces sidebar with pinned thread grids           | none (fork-only)           | upstream ships sidebar spaces           |
+| Spaces swipe-back, strip pill and slide polish              | none (fork-only)           | the Spaces patch is dropped             |
+| Keep bot turns with questions or new handoffs open          | none (fork-only)           | the folding patch is dropped            |
+| Projects & bots in `@` mentions; hide files                 | none (fork-only)           | upstream mentions projects with `@`     |
+| Keep sidebar background native under Spaces                 | none (fork-only)           | the Spaces patch is dropped             |
+| `@` project mentions as one chip with their icon            | none (fork-only)           | the `@` mentions patch is dropped       |
+| Setting to turn off swipe back/forward                      | none (fork-only)           | upstream makes the swipe optional       |
+| Only bot lanes nest under a parent                          | none (fork-only)           | the sidebar filter patch is dropped     |
+| Per-thread nest-under-parent placement override             | none (fork-only)           | the sidebar filter patch is dropped     |
+| ⌘1–9 start with the Space's Pinned Grid tiles               | none (fork-only)           | the Spaces patch is dropped             |
+| Hide the Space strip with one Space; New Space in •••       | none (fork-only)           | the Spaces patch is dropped             |
+| Running threads pill in the footer, by machine              | none (fork-only)           | upstream shows running threads          |
+| Native in-app image preview from Board items                | none (fork-only)           | the Board patch is dropped              |
+| Only fold explicitly routine bot turns & keep images        | none (fork-only)           | the folding patch is dropped            |
+| Board tab beside a thread (sidebar, ⌥⇧⌘B, + menu)           | none (fork-only)           | the Board patch is dropped              |
+| Settling a parent settles its background lanes              | none (fork-only)           | the sidebar filter patch is dropped     |
+| Running lanes settle when done (app must be open)           | none (fork-only)           | the sidebar filter patch is dropped     |
+| Action needed strip for hidden waiting bot lanes            | none (fork-only)           | the sidebar filter patch is dropped     |
+| Same-env launched lanes nest under their launcher           | none (fork-only)           | the sidebar filter patch is dropped     |
+| Board times in one column; item prev/next and keys          | none (fork-only)           | the Board patch is dropped              |
+| Nested-lane toggle in the row's Running subagents slot      | follows PR #42576          | the nesting patch is dropped            |
+| Only the Board atop the sidebar; PRs and Issues upstream's  | follows PR #45136          | the Board patch is dropped              |
+| `@` menu lists this machine's projects once                 | follows PR #44864          | the `@` mentions patch is dropped       |
+| Click opens other envs' threads & nested lanes in panel     | none (fork-only)           | upstream shows other envs in the panel  |
 | Require `~~` for strikethrough (disable single-`~` `<del>`) | none (fork-only)           | upstream sets `singleTilde: false`      |

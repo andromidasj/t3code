@@ -105,7 +105,7 @@ describe("boardAnswerChoices", () => {
       deskLiveThread: null,
       fallback: null,
     };
-    const choices = boardAnswerChoices(routing, [project], [project], threads);
+    const choices = boardAnswerChoices(routing, [project], threads);
     expect(choices.map((choice) => [choice.role, choice.key])).toEqual([
       ["item", "thread:env/main"],
       ["project", "new:env/p"],
@@ -114,6 +114,6 @@ describe("boardAnswerChoices", () => {
       ["recent", "thread:env/fresh"],
       ["recent", "thread:env/old"],
     ]);
-    expect(choices[2]?.projectTitle).toBe("MaxRewards");
+    expect(choices[2]?.projectId).toBe("p");
   });
 });

@@ -172,7 +172,7 @@ keeps your sign-in, settings and threads.
      thread titled with the ask in the Drommy project on `bots`. Change, beside "Answers go to",
      sends one item's answers elsewhere on this Mac (the desk's main thread, a new thread in its
      project, any pinned thread, one of the 12 latest threads or a pasted thread link) until the
-     bot moves the item. A button's text is the answer, sent word for word. An item takes one answer and
+     bot moves the item. The list is read when the menu opens and holds still while it's open. A button's text is the answer, sent word for word. An item takes one answer and
      then sits under In progress, out of every count, until the bot checks it again: a bot that
      sets `status: working` keeps it there, one that clears it hands it back. Answers kept on
      this Mac stop counting after 2 hours with no check. Tab and Enter work the buttons; Enter

@@ -19,6 +19,7 @@ import { CheckIcon, ChevronDownIcon, SendHorizontalIcon } from "lucide-react";
 import { Fragment, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { MarkdownThreadLink } from "~/components/chat/MarkdownThreadLink";
+import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import {
@@ -38,6 +39,7 @@ import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances
 import {
   readProject,
   readThreadShell,
+  useProject,
   useProjects,
   useThreadShell,
   useVisibleThreadShells,
@@ -146,12 +148,9 @@ export function BoardItemAnswer(props: {
   };
   const target = resolveBoardAnswerTarget(routing);
   const defaultTarget = resolveBoardAnswerTarget({ ...routing, override: null });
-  const choices = boardAnswerChoices(
-    routing,
-    matchDeskProjects(props.desk, projects),
-    projects,
-    threads,
-  );
+  // Read when the menu opens, so recent threads don't reshuffle under the pointer.
+  const readChoices = () =>
+    boardAnswerChoices(routing, matchDeskProjects(props.desk, projects), threads);
   const pickDestination = (destination: BoardAnswerDestination | null) => {
     const same =
       destination !== null &&
@@ -341,7 +340,7 @@ export function BoardItemAnswer(props: {
     const changeMenu = (
       <AnswerRouteMenu
         desk={props.desk}
-        choices={choices}
+        readChoices={readChoices}
         currentKey={
           target.kind === "thread" || target.kind === "new" ? boardDestinationKey(target) : null
         }
@@ -442,38 +441,41 @@ export function BoardItemAnswer(props: {
 /** Picks where one item's answers go on this Mac: a listed place or a pasted thread link. */
 function AnswerRouteMenu(props: {
   desk: BoardDesk;
-  choices: ReadonlyArray<BoardAnswerChoice>;
+  readChoices: () => ReadonlyArray<BoardAnswerChoice>;
   currentKey: string | null;
   overridden: boolean;
   onPick: (destination: BoardAnswerDestination | null) => void;
   onPaste: () => void;
 }) {
   const gt = useGT();
+  const [choices, setChoices] = useState<ReadonlyArray<BoardAnswerChoice>>([]);
   const pick = (key: string) => {
-    const choice = props.choices.find((entry) => entry.key === key);
+    const choice = choices.find((entry) => entry.key === key);
     if (choice !== undefined) props.onPick(choice.destination);
   };
   const sections = [
     {
       key: "places",
       label: null,
-      choices: props.choices.filter(
-        (choice) => choice.role !== "pinned" && choice.role !== "recent",
-      ),
+      choices: choices.filter((choice) => choice.role !== "pinned" && choice.role !== "recent"),
     },
     {
       key: "pinned",
       label: gt`Pinned`,
-      choices: props.choices.filter((choice) => choice.role === "pinned"),
+      choices: choices.filter((choice) => choice.role === "pinned"),
     },
     {
       key: "recent",
       label: gt`Recent`,
-      choices: props.choices.filter((choice) => choice.role === "recent"),
+      choices: choices.filter((choice) => choice.role === "recent"),
     },
   ].filter((section) => section.choices.length > 0);
   return (
-    <Menu>
+    <Menu
+      onOpenChange={(open) => {
+        if (open) setChoices(props.readChoices());
+      }}
+    >
       <MenuTrigger
         aria-label={gt`Change where answers go`}
         render={<Button size="xs" variant="ghost-muted" />}
@@ -507,42 +509,42 @@ function AnswerRouteMenu(props: {
 
 function AnswerChoiceLabel(props: { choice: BoardAnswerChoice; deskName: string }) {
   const gt = useGT();
-  const { destination, role } = props.choice;
+  const { destination, role, projectId } = props.choice;
+  const environmentId = EnvironmentId.make(destination.environmentId);
   const shell = useThreadShell(
     destination.kind === "thread"
-      ? scopeThreadRef(
-          EnvironmentId.make(destination.environmentId),
-          ThreadId.make(destination.threadId),
-        )
+      ? scopeThreadRef(environmentId, ThreadId.make(destination.threadId))
       : null,
   );
+  const project = useProject(
+    projectId === null ? null : scopeProjectRef(environmentId, ProjectId.make(projectId)),
+  );
+  let title: string;
+  let detail: string | null = null;
   if (destination.kind === "new") {
-    return role === "fallback" ? (
-      <span>
-        {gt`New thread in ${{ project: destination.projectTitle }} on ${{ environment: BOARD_FALLBACK_ENVIRONMENT }}`}
-      </span>
-    ) : (
-      <span>{gt`New thread in ${{ project: destination.projectTitle }}`}</span>
-    );
-  }
-  const title = shell?.title ?? gt`a thread this Mac hasn't loaded`;
-  if (role === "pinned" || role === "recent") {
-    return (
-      <span className="flex min-w-0 flex-col">
-        <span className="truncate">{title}</span>
-        {props.choice.projectTitle === null ? null : (
-          <span className="truncate text-muted-foreground text-xs">
-            {props.choice.projectTitle}
-          </span>
-        )}
-      </span>
-    );
+    title =
+      role === "fallback"
+        ? gt`New thread in ${{ project: destination.projectTitle }} on ${{ environment: BOARD_FALLBACK_ENVIRONMENT }}`
+        : gt`New thread in ${{ project: destination.projectTitle }}`;
+  } else {
+    title = shell?.title ?? gt`a thread this Mac hasn't loaded`;
+    detail =
+      role === "item"
+        ? gt`The item's thread`
+        : role === "desk"
+          ? gt`${{ desk: props.deskName }}'s main thread`
+          : (project?.title ?? null);
   }
   return (
-    <span className="flex min-w-0 flex-col">
-      <span className="truncate">{title}</span>
-      <span className="text-muted-foreground text-xs">
-        {role === "item" ? gt`The item's thread` : gt`${{ desk: props.deskName }}'s main thread`}
+    <span className="flex min-w-0 items-center gap-2">
+      <span className="flex size-4 shrink-0 items-center justify-center">
+        {project === null ? null : <ProjectFavicon project={project} className="size-4" defer />}
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate">{title}</span>
+        {detail === null ? null : (
+          <span className="truncate text-muted-foreground text-xs">{detail}</span>
+        )}
       </span>
     </span>
   );

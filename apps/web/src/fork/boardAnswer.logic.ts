@@ -130,8 +130,8 @@ export interface BoardAnswerChoice {
   readonly key: string;
   readonly role: BoardAnswerChoiceRole;
   readonly destination: BoardAnswerDestination;
-  /** The project a pinned or recent thread sits in. */
-  readonly projectTitle: string | null;
+  /** The project the thread sits in or the new thread starts in, when this client lists it. */
+  readonly projectId: string | null;
 }
 
 export const BOARD_RECENT_THREAD_LIMIT = 12;
@@ -145,7 +145,6 @@ const time = (iso: string | null) => (iso === null ? 0 : Date.parse(iso) || 0);
 export function boardAnswerChoices(
   routing: BoardAnswerRouting,
   deskProjects: ReadonlyArray<RoutingProject>,
-  projects: ReadonlyArray<RoutingProject>,
   threads: ReadonlyArray<
     Pick<
       BoardThreadInput,
@@ -202,27 +201,19 @@ export function boardAnswerChoices(
     ...pinned.map((thread) => asThread("pinned", thread)),
     ...recent.map((thread) => asThread("recent", thread)),
   ];
-  const projectTitle = (destination: BoardAnswerDestination) => {
-    if (destination.kind === "new") return destination.projectTitle;
-    const thread = listed.find(
-      (entry) =>
-        entry.environmentId === destination.environmentId && entry.id === destination.threadId,
-    );
-    const project =
-      thread === undefined
-        ? undefined
-        : projects.find(
-            (entry) =>
-              entry.environmentId === thread.environmentId && entry.id === thread.projectId,
-          );
-    return project?.title ?? null;
-  };
+  const projectId = (destination: BoardAnswerDestination) =>
+    destination.kind === "new"
+      ? destination.projectId
+      : (threads.find(
+          (entry) =>
+            entry.environmentId === destination.environmentId && entry.id === destination.threadId,
+        )?.projectId ?? null);
   const choices: BoardAnswerChoice[] = [];
   for (const [role, destination] of candidates) {
     if (destination === null) continue;
     const key = boardDestinationKey(destination);
     if (choices.some((choice) => choice.key === key)) continue;
-    choices.push({ key, role, destination, projectTitle: projectTitle(destination) });
+    choices.push({ key, role, destination, projectId: projectId(destination) });
   }
   return choices;
 }

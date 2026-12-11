@@ -432,6 +432,11 @@ function item(id: string, overrides: Partial<BoardItem> = {}): BoardItem {
     reach: 0,
     domain: null,
     labels: [],
+    summary: "",
+    options: [],
+    thread: null,
+    details: null,
+    folds: [],
     ...overrides,
   };
 }
@@ -473,7 +478,13 @@ describe("parseBoardPayload", () => {
               checked: "2026-11-24T22:03:00-06:00",
               rank: 9,
               reach: 2,
+              summary: "Checks take an hour by hand. ",
+              options: [{ label: "Yes", recommended: true }, { label: "No" }, { label: "" }, 4],
+              thread: "t3-thread://v2/bots/thread-1",
+              details: "Run `vp check`.",
+              folds: [{ title: "History", text: "Asked twice." }, { text: "no title" }],
             },
+            { id: "legacy", options: "Ship it* | Wait |  " },
             { type: "do" },
             "nonsense",
           ],
@@ -502,7 +513,26 @@ describe("parseBoardPayload", () => {
         reach: 2,
         domain: null,
         labels: [],
+        summary: "Checks take an hour by hand.",
+        options: [
+          { label: "Yes", recommended: true },
+          { label: "No", recommended: false },
+        ],
+        thread: "t3-thread://v2/bots/thread-1",
+        details: "Run `vp check`.",
+        folds: [{ title: "History", text: "Asked twice." }],
       },
+      expect.objectContaining({
+        id: "legacy",
+        summary: "",
+        options: [
+          { label: "Ship it", recommended: true },
+          { label: "Wait", recommended: false },
+        ],
+        thread: null,
+        details: null,
+        folds: [],
+      }),
     ]);
     expect(eagle?.domains).toEqual([]);
     expect(eagle?.labels).toEqual([]);

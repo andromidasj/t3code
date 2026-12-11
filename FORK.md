@@ -160,6 +160,8 @@ keeps your sign-in, settings and threads.
      Today or Jobs, and ⤢ opens the full Board. Click an item for its details in the tab
      (← Board goes back, pull request links open as tabs beside it); another bot's item has
      Open in <bot>, which opens that bot's thread with the item's details beside it.
+     An item's details open with its summary; its History, Background and For … sections sit
+     folded below the rest.
      An open item shows "3 of 12" with previous/next buttons, in the list's order and filter,
      in views that list items (Needs me, All); they stop at either end. Keys, on the Board
      page and in the tab while focus is on the Board (never in a field): J/K or ↓/↑ move down
@@ -263,3 +265,4 @@ toolbar (Cite, Ask in side chat, Read from here).
 | `@` menu lists this machine's projects once                 | follows PR #44864          | the `@` mentions patch is dropped       |
 | Click opens other envs' threads & nested lanes in panel     | none (fork-only)           | upstream shows other envs in the panel  |
 | Require `~~` for strikethrough (disable single-`~` `<del>`) | none (fork-only)           | upstream sets `singleTilde: false`      |
+| Board item summary and folded History/Background sections   | none (fork-only)           | the Board patch is dropped              |

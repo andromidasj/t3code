@@ -4,6 +4,7 @@ import {
   ArrowUpRightIcon,
   CheckIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   ChevronUpIcon,
   CopyIcon,
   TriangleAlertIcon,
@@ -173,6 +174,9 @@ function BoardItemDetails(props: {
   const environmentId = props.markdownEnvironmentId ?? undefined;
   const mediaThreadRef = props.mediaThreadRef ?? undefined;
   const pullRequestPanelRef = props.panelRef ?? undefined;
+  // A board.py from before the details/folds split sends only the whole body.
+  const details = item.details ?? item.body;
+  const folds = item.details === null ? [] : item.folds;
   return (
     <div className="h-full overflow-y-auto">
       <div className="flex flex-col gap-4 p-4">
@@ -226,6 +230,19 @@ function BoardItemDetails(props: {
           </div>
         </div>
 
+        {item.summary === "" ? null : (
+          <div className="text-sm leading-relaxed">
+            <ChatMarkdown
+              inline
+              text={rewriteBoardThreadLinks(item.summary)}
+              cwd={undefined}
+              environmentId={environmentId}
+              mediaThreadRef={mediaThreadRef}
+              pullRequestPanelRef={pullRequestPanelRef}
+            />
+          </div>
+        )}
+
         {item.unblocks.length === 0 ? null : (
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-muted-foreground">
@@ -252,10 +269,10 @@ function BoardItemDetails(props: {
           </div>
         )}
 
-        {item.body.trim() === "" ? null : (
+        {details.trim() === "" ? null : (
           <div className="border-border border-t pt-4">
             <ChatMarkdown
-              text={rewriteBoardThreadLinks(item.body)}
+              text={rewriteBoardThreadLinks(details)}
               cwd={undefined}
               environmentId={environmentId}
               mediaThreadRef={mediaThreadRef}
@@ -263,6 +280,24 @@ function BoardItemDetails(props: {
             />
           </div>
         )}
+
+        {folds.map((fold) => (
+          <details key={fold.title} className="group/fold rounded-lg border border-border">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
+              <ChevronRightIcon className="size-3.5 shrink-0 group-open/fold:rotate-90" />
+              {fold.title}
+            </summary>
+            <div className="border-border border-t px-3 py-3">
+              <ChatMarkdown
+                text={rewriteBoardThreadLinks(fold.text)}
+                cwd={undefined}
+                environmentId={environmentId}
+                mediaThreadRef={mediaThreadRef}
+                pullRequestPanelRef={pullRequestPanelRef}
+              />
+            </div>
+          </details>
+        ))}
 
         {item.path === "" ? null : (
           <p className="break-all font-mono text-2xs text-muted-foreground">{item.path}</p>

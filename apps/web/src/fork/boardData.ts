@@ -25,6 +25,25 @@ export interface BoardItem {
   /** The slug of one of its desk's `domains`, or null when the desk doesn't tag items. */
   readonly domain: string | null;
   readonly labels: ReadonlyArray<string>;
+  /** One or two sentences: why it matters now and what the bot recommends. */
+  readonly summary: string;
+  readonly options: ReadonlyArray<BoardItemOption>;
+  /** The `t3-thread://` link of the thread that owns the item, where answers go. */
+  readonly thread: string | null;
+  /** The body without its folded sections; null from a board.py that predates the split. */
+  readonly details: string | null;
+  /** History, Background and For … sections, shown collapsed. */
+  readonly folds: ReadonlyArray<BoardItemFoldSection>;
+}
+
+export interface BoardItemOption {
+  readonly label: string;
+  readonly recommended: boolean;
+}
+
+export interface BoardItemFoldSection {
+  readonly title: string;
+  readonly text: string;
 }
 
 export interface BoardWorkRow {
@@ -75,8 +94,33 @@ const text = (value: unknown, fallback = "") => (typeof value === "string" ? val
 const textOrNull = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
 const texts = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+const present = <T>(value: T | null): value is T => value !== null;
 const finite = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
+
+function parseOption(value: unknown): BoardItemOption | null {
+  if (typeof value === "string") {
+    const label = value.trim();
+    const recommended = label.endsWith("*");
+    const bare = recommended ? label.slice(0, -1).trim() : label;
+    return bare === "" ? null : { label: bare, recommended };
+  }
+  if (!isRecord(value)) return null;
+  const label = text(value.label).trim();
+  return label === "" ? null : { label, recommended: value.recommended === true };
+}
+
+/** board.py's `[{label, recommended}]`, or the frontmatter's own `A | B* | C`. */
+function parseOptions(value: unknown): BoardItemOption[] {
+  const entries = typeof value === "string" ? value.split("|") : Array.isArray(value) ? value : [];
+  return entries.map(parseOption).filter(present);
+}
+
+function parseFold(value: unknown): BoardItemFoldSection | null {
+  if (!isRecord(value)) return null;
+  const title = text(value.title).trim();
+  return title === "" ? null : { title, text: text(value.text) };
+}
 
 function parseItem(value: unknown): BoardItem | null {
   if (!isRecord(value)) return null;
@@ -96,6 +140,11 @@ function parseItem(value: unknown): BoardItem | null {
     reach: finite(value.reach) ?? 0,
     domain: textOrNull(value.domain),
     labels: texts(value.labels),
+    summary: text(value.summary).trim(),
+    options: parseOptions(value.options),
+    thread: textOrNull(text(value.thread).trim()),
+    details: typeof value.details === "string" ? value.details : null,
+    folds: Array.isArray(value.folds) ? value.folds.map(parseFold).filter(present) : [],
   };
 }
 
@@ -134,8 +183,6 @@ function parseToday(value: unknown): BoardTodayEvent | null {
   }
   return { t: value.t, text: value.text };
 }
-
-const present = <T>(value: T | null): value is T => value !== null;
 
 function parseDesk(value: unknown): BoardDesk | null {
   if (!isRecord(value)) return null;

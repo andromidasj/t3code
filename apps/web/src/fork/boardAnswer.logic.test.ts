@@ -1,6 +1,8 @@
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  boardAnswerChoices,
   boardAnswerMessage,
   boardItemAnswers,
   fallbackDestination,
@@ -68,5 +70,50 @@ describe("resolveBoardAnswerTarget", () => {
     });
     const elsewhere = { ...drommy, environmentId: "env-dev" };
     expect(fallbackDestination(environments, [elsewhere])).toBeNull();
+  });
+});
+
+describe("boardAnswerChoices", () => {
+  it("lists the item's places, then pinned threads, then recent ones, each once", () => {
+    const project = { environmentId: "env", id: "p", title: "MaxRewards", archivedAt: null };
+    const thread = (id: string, updatedAt: string, pinnedAt: string | null = null) => ({
+      environmentId: EnvironmentId.make("env"),
+      id: ThreadId.make(id),
+      projectId: ProjectId.make("p"),
+      archivedAt: null,
+      deletedAt: null,
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: ThreadId.make(id),
+      },
+      pinnedAt,
+      updatedAt,
+    });
+    const threads = [
+      thread("old", "2026-12-01T00:00:00Z"),
+      thread("main", "2026-12-11T09:00:00Z", "2026-12-02T00:00:00Z"),
+      thread("pin-new", "2026-12-03T00:00:00Z", "2026-12-10T00:00:00Z"),
+      thread("pin-old", "2026-12-04T00:00:00Z", "2026-12-05T00:00:00Z"),
+      thread("fresh", "2026-12-11T12:00:00Z"),
+      { ...thread("gone", "2026-12-11T13:00:00Z"), archivedAt: "2026-12-11T13:00:00Z" },
+    ];
+    const routing: BoardAnswerRouting = {
+      override: null,
+      itemThread: "t3-thread://v2/env/main",
+      deskThread: null,
+      deskLiveThread: null,
+      fallback: null,
+    };
+    const choices = boardAnswerChoices(routing, [project], [project], threads);
+    expect(choices.map((choice) => [choice.role, choice.key])).toEqual([
+      ["item", "thread:env/main"],
+      ["project", "new:env/p"],
+      ["pinned", "thread:env/pin-new"],
+      ["pinned", "thread:env/pin-old"],
+      ["recent", "thread:env/fresh"],
+      ["recent", "thread:env/old"],
+    ]);
+    expect(choices[2]?.projectTitle).toBe("MaxRewards");
   });
 });

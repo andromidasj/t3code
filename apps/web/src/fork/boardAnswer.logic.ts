@@ -1,4 +1,6 @@
-import { parseBoardThreadHref, type BoardThreadRef } from "./board.logic";
+import { isListedThreadLineage } from "@t3tools/contracts";
+
+import { parseBoardThreadHref, type BoardThreadInput, type BoardThreadRef } from "./board.logic";
 import type { BoardItem, BoardItemOption } from "./boardData";
 
 /** What a `do` item with no options of its own offers (bot-desk BOARD.md). */
@@ -122,19 +124,62 @@ export function resolveBoardAnswerTarget(routing: BoardAnswerRouting): BoardAnsw
   return routing.fallback ?? { kind: "none" };
 }
 
-export type BoardAnswerChoiceRole = "item" | "desk" | "project" | "fallback";
+export type BoardAnswerChoiceRole = "item" | "desk" | "project" | "fallback" | "pinned" | "recent";
 
 export interface BoardAnswerChoice {
   readonly key: string;
   readonly role: BoardAnswerChoiceRole;
   readonly destination: BoardAnswerDestination;
+  /** The project a pinned or recent thread sits in. */
+  readonly projectTitle: string | null;
 }
 
-/** The places the answer menu offers, each once: the item's thread, the desk's, new threads. */
+export const BOARD_RECENT_THREAD_LIMIT = 12;
+
+const time = (iso: string | null) => (iso === null ? 0 : Date.parse(iso) || 0);
+
+/**
+ * The places the answer menu offers, each once: the item's thread, the desk's, new threads,
+ * then every pinned thread (newest pin first) and the most recently updated threads.
+ */
 export function boardAnswerChoices(
   routing: BoardAnswerRouting,
   deskProjects: ReadonlyArray<RoutingProject>,
+  projects: ReadonlyArray<RoutingProject>,
+  threads: ReadonlyArray<
+    Pick<
+      BoardThreadInput,
+      | "environmentId"
+      | "id"
+      | "projectId"
+      | "archivedAt"
+      | "deletedAt"
+      | "lineage"
+      | "pinnedAt"
+      | "updatedAt"
+    >
+  >,
 ): ReadonlyArray<BoardAnswerChoice> {
+  const listed = threads.filter(
+    (thread) =>
+      thread.archivedAt === null &&
+      thread.deletedAt === null &&
+      isListedThreadLineage(thread.lineage),
+  );
+  const pinned = listed
+    .filter((thread) => thread.pinnedAt !== null)
+    .toSorted((a, b) => time(b.pinnedAt) - time(a.pinnedAt));
+  const recent = listed
+    .filter((thread) => thread.pinnedAt === null)
+    .toSorted((a, b) => time(b.updatedAt) - time(a.updatedAt))
+    .slice(0, BOARD_RECENT_THREAD_LIMIT);
+  const asThread = (
+    role: BoardAnswerChoiceRole,
+    thread: (typeof listed)[number],
+  ): [BoardAnswerChoiceRole, BoardAnswerDestination] => [
+    role,
+    { kind: "thread", environmentId: thread.environmentId, threadId: thread.id },
+  ];
   const candidates: Array<[BoardAnswerChoiceRole, BoardAnswerDestination | null]> = [
     ["item", threadLinkDestination(routing.itemThread)],
     [
@@ -154,13 +199,30 @@ export function boardAnswerChoices(
         },
       ]),
     ["fallback", routing.fallback],
+    ...pinned.map((thread) => asThread("pinned", thread)),
+    ...recent.map((thread) => asThread("recent", thread)),
   ];
+  const projectTitle = (destination: BoardAnswerDestination) => {
+    if (destination.kind === "new") return destination.projectTitle;
+    const thread = listed.find(
+      (entry) =>
+        entry.environmentId === destination.environmentId && entry.id === destination.threadId,
+    );
+    const project =
+      thread === undefined
+        ? undefined
+        : projects.find(
+            (entry) =>
+              entry.environmentId === thread.environmentId && entry.id === thread.projectId,
+          );
+    return project?.title ?? null;
+  };
   const choices: BoardAnswerChoice[] = [];
   for (const [role, destination] of candidates) {
     if (destination === null) continue;
     const key = boardDestinationKey(destination);
     if (choices.some((choice) => choice.key === key)) continue;
-    choices.push({ key, role, destination });
+    choices.push({ key, role, destination, projectTitle: projectTitle(destination) });
   }
   return choices;
 }

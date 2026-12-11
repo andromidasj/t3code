@@ -16,13 +16,14 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { useGT } from "gt-react";
 import { CheckIcon, ChevronDownIcon, SendHorizontalIcon } from "lucide-react";
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { MarkdownThreadLink } from "~/components/chat/MarkdownThreadLink";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import {
   Menu,
+  MenuGroupLabel,
   MenuItem,
   MenuPopup,
   MenuRadioGroup,
@@ -145,7 +146,12 @@ export function BoardItemAnswer(props: {
   };
   const target = resolveBoardAnswerTarget(routing);
   const defaultTarget = resolveBoardAnswerTarget({ ...routing, override: null });
-  const choices = boardAnswerChoices(routing, matchDeskProjects(props.desk, projects));
+  const choices = boardAnswerChoices(
+    routing,
+    matchDeskProjects(props.desk, projects),
+    projects,
+    threads,
+  );
   const pickDestination = (destination: BoardAnswerDestination | null) => {
     const same =
       destination !== null &&
@@ -443,6 +449,29 @@ function AnswerRouteMenu(props: {
   onPaste: () => void;
 }) {
   const gt = useGT();
+  const pick = (key: string) => {
+    const choice = props.choices.find((entry) => entry.key === key);
+    if (choice !== undefined) props.onPick(choice.destination);
+  };
+  const sections = [
+    {
+      key: "places",
+      label: null,
+      choices: props.choices.filter(
+        (choice) => choice.role !== "pinned" && choice.role !== "recent",
+      ),
+    },
+    {
+      key: "pinned",
+      label: gt`Pinned`,
+      choices: props.choices.filter((choice) => choice.role === "pinned"),
+    },
+    {
+      key: "recent",
+      label: gt`Recent`,
+      choices: props.choices.filter((choice) => choice.role === "recent"),
+    },
+  ].filter((section) => section.choices.length > 0);
   return (
     <Menu>
       <MenuTrigger
@@ -452,20 +481,20 @@ function AnswerRouteMenu(props: {
         {gt`Change`}
         <ChevronDownIcon aria-hidden />
       </MenuTrigger>
-      <MenuPopup align="start" side="bottom">
-        <MenuRadioGroup
-          value={props.currentKey ?? ""}
-          onValueChange={(key) => {
-            const choice = props.choices.find((entry) => entry.key === key);
-            if (choice !== undefined) props.onPick(choice.destination);
-          }}
-        >
-          {props.choices.map((choice) => (
-            <MenuRadioItem key={choice.key} value={choice.key} closeOnClick>
-              <AnswerChoiceLabel choice={choice} deskName={props.desk.name} />
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
+      <MenuPopup align="start" side="bottom" className="max-w-80">
+        {sections.map((section, index) => (
+          <Fragment key={section.key}>
+            {index > 0 ? <MenuSeparator /> : null}
+            <MenuRadioGroup value={props.currentKey ?? ""} onValueChange={pick}>
+              {section.label === null ? null : <MenuGroupLabel>{section.label}</MenuGroupLabel>}
+              {section.choices.map((choice) => (
+                <MenuRadioItem key={choice.key} value={choice.key} closeOnClick>
+                  <AnswerChoiceLabel choice={choice} deskName={props.desk.name} />
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </Fragment>
+        ))}
         <MenuSeparator />
         <MenuItem onClick={props.onPaste}>{gt`Paste a thread link…`}</MenuItem>
         {props.overridden ? (
@@ -497,6 +526,18 @@ function AnswerChoiceLabel(props: { choice: BoardAnswerChoice; deskName: string 
     );
   }
   const title = shell?.title ?? gt`a thread this Mac hasn't loaded`;
+  if (role === "pinned" || role === "recent") {
+    return (
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate">{title}</span>
+        {props.choice.projectTitle === null ? null : (
+          <span className="truncate text-muted-foreground text-xs">
+            {props.choice.projectTitle}
+          </span>
+        )}
+      </span>
+    );
+  }
   return (
     <span className="flex min-w-0 flex-col">
       <span className="truncate">{title}</span>

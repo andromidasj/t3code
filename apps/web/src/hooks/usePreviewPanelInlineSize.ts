@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { type ResizableWidthHandlers, useResizableWidth } from "./useResizableWidth";
 import { observeResize } from "../lib/observeResize";
@@ -8,6 +8,8 @@ export interface PreviewPanelInlineSize {
   readonly handlers: ResizableWidthHandlers;
   /** Ref-callback body for the panel host: measures the row the panel shares. */
   readonly observeRow: (host: HTMLElement) => () => void;
+  /** Sets the width to a share of the measured row, within the usual bounds. */
+  readonly setFraction: (fraction: number) => void;
 }
 
 const PREVIEW_PANEL_WIDTH_STORAGE_KEY = "t3code:preview-panel-width";
@@ -30,7 +32,8 @@ export function usePreviewPanelInlineSize(
   const [maxWidth, setMaxWidth] = useState(() =>
     getPreviewPanelMaxWidth(typeof window === "undefined" ? 1280 : window.innerWidth),
   );
-  const { width, handlers } = useResizableWidth({
+  const rowRef = useRef<HTMLElement | null>(null);
+  const { width, setWidth, handlers } = useResizableWidth({
     storageKey: options.widthStorageKey ?? PREVIEW_PANEL_WIDTH_STORAGE_KEY,
     defaultWidth: options.defaultWidth ?? PREVIEW_PANEL_DEFAULT_WIDTH,
     minWidth: PREVIEW_PANEL_MIN_WIDTH,
@@ -39,6 +42,7 @@ export function usePreviewPanelInlineSize(
   });
   const observeRow = (host: HTMLElement) => {
     const row = container ?? (enabled ? host.parentElement : null) ?? null;
+    rowRef.current = row;
     // Ref callbacks run before paint, so the width is clamped without an over-wide
     // flash on mount. Only the derived cap is stored: the row resizes every frame
     // of a sidebar drag, but an unchanged cap skips re-rendering the owner.
@@ -60,9 +64,14 @@ export function usePreviewPanelInlineSize(
       window.removeEventListener("resize", onResize);
       if (frame !== 0) window.cancelAnimationFrame(frame);
       stopObserving?.();
+      if (rowRef.current === row) rowRef.current = null;
     };
   };
-  return { width, handlers, observeRow };
+  const setFraction = (fraction: number) => {
+    const row = rowRef.current;
+    if (row) setWidth(Math.round(row.clientWidth * fraction));
+  };
+  return { width, handlers, observeRow, setFraction };
 }
 
 function getPreviewPanelMaxWidth(viewportWidth: number, containerWidth?: number): number {

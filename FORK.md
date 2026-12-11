@@ -144,6 +144,10 @@ keeps your sign-in, settings and threads.
      "Disable swipe-to-navigate back/forward" (on by default) stops two-finger sideways swipes
      from going back or forward and showing the arrow; the shortcuts and header arrows still
      work, and swipes still switch Spaces.
+     "Right panel size keys" set the open right panel (thread, Board, pull requests, issues) to
+     2/3, 1/2 or 1/3 of the space beside the sidebar: ⌘⌃⌥⇧4, 5 and 6 by default, numpad digits
+     too. Click one to record another key; Backspace clears it. They do nothing while the panel
+     is maximized, and the panel's own limits still apply (the chat keeps 360px).
    - Board: the header's View and Group menus pick what shows. Needs me counts live threads
      waiting on you plus ready bot-desk items, the same number as the sidebar's Board button and
      the bot chips until a domain or label is picked (the sidebar keeps the whole board's count);
@@ -272,3 +276,4 @@ toolbar (Cite, Ask in side chat, Read from here).
 | Require `~~` for strikethrough (disable single-`~` `<del>`) | none (fork-only)           | upstream sets `singleTilde: false`      |
 | Board item summary and folded History/Background sections   | none (fork-only)           | the Board patch is dropped              |
 | Board answer buttons and reply, sent to the item's thread   | none (fork-only)           | the Board patch is dropped              |
+| Keys that size the right panel to 2/3, 1/2 or 1/3           | none (fork-only)           | upstream ships panel size shortcuts     |

@@ -1,5 +1,10 @@
 import { useSyncExternalStore } from "react";
 
+import {
+  DEFAULT_PANEL_SIZE_SHORTCUTS,
+  normalizePanelSizeShortcuts,
+  type PanelSizeShortcuts,
+} from "./panelSizeShortcuts.logic";
 import { addNewSpace, normalizeSidebarSpaces, type SidebarSpace } from "./spaces.logic";
 
 /**
@@ -50,6 +55,8 @@ export interface ForkSettings {
    * Off swaps the two.
    */
   readonly openInSidePanelOnClick: boolean;
+  /** Keys that size the right panel to 2/3, 1/2 or 1/3 of its row. */
+  readonly panelSizeShortcuts: PanelSizeShortcuts;
 }
 
 export const FORK_SETTINGS_STORAGE_KEY = "t3code:fork:settings:v1";
@@ -70,6 +77,7 @@ export const DEFAULT_FORK_SETTINGS: ForkSettings = {
   hideComposerWorkspaceFiles: true,
   disableHistorySwipeNavigation: true,
   openInSidePanelOnClick: true,
+  panelSizeShortcuts: DEFAULT_PANEL_SIZE_SHORTCUTS,
 };
 
 type ForkSettingsStorage = Pick<Storage, "getItem" | "setItem">;
@@ -210,6 +218,7 @@ function parseForkSettings(raw: string | null): ForkSettings {
       typeof record.openInSidePanelOnClick === "boolean"
         ? record.openInSidePanelOnClick
         : DEFAULT_FORK_SETTINGS.openInSidePanelOnClick,
+    panelSizeShortcuts: normalizePanelSizeShortcuts(record.panelSizeShortcuts),
   };
 }
 

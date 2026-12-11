@@ -46,6 +46,7 @@ import {
   readForkSettings,
   updateForkSettings,
 } from "./forkSettings";
+import { DEFAULT_PANEL_SIZE_SHORTCUTS } from "./panelSizeShortcuts.logic";
 
 const ENV = EnvironmentId.make("env-1");
 const OTHER_ENV = EnvironmentId.make("env-2");
@@ -335,6 +336,7 @@ describe("fork settings storage", () => {
       hideComposerWorkspaceFiles: true,
       disableHistorySwipeNavigation: true,
       openInSidePanelOnClick: true,
+      panelSizeShortcuts: DEFAULT_PANEL_SIZE_SHORTCUTS,
     };
     expect(readForkSettings(storage)).toEqual(expected);
     expect(JSON.parse(storage.values.get(FORK_SETTINGS_STORAGE_KEY) ?? "null")).toEqual(expected);

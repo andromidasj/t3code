@@ -263,6 +263,7 @@ export function BoardRightPanelTab(props: {
           mediaThreadRef={threadRef}
           panelRef={threadRef}
           onSelectItem={showItem}
+          onAnswered={backToList}
           step={itemStep}
           leading={
             <Button size="xs" variant="ghost" className="-ml-2 shrink-0" onClick={backToList}>

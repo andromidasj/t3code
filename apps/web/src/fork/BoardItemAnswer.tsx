@@ -121,6 +121,8 @@ export function BoardItemAnswer(props: {
   markdownEnvironmentId: EnvironmentId | null;
   /** The thread the Board sits beside, so a sent thread's link opens next to it. */
   panelThreadRef: ScopedThreadRef | null;
+  /** Runs once an answer is sent, after the sent state is saved. */
+  onSent?: () => void;
 }) {
   const gt = useGT();
   const { item, itemKey } = props;
@@ -251,6 +253,7 @@ export function BoardItemAnswer(props: {
           threadId,
         }),
       );
+      props.onSent?.();
     } finally {
       sendingItems.delete(itemKey);
       setPending(null);

@@ -172,13 +172,15 @@ keeps your sign-in, settings and threads.
      folded below the rest. Under the summary, one button per answer (the bot's recommended one
      filled; a `do` item with none gets Done, Snooze and Can't) and a one-line reply each post
      `Board <id>: <answer>` through the normal send, queued behind a running turn rather than
-     steering it. Answers go to the item's `thread`, else the
-     desk's main thread (board.json's `thread`, then the thread Open in <bot> finds), else a new
-     thread titled with the ask in the Drommy project on `bots`. Change, beside "Answers go to",
-     sends one item's answers elsewhere on this Mac (the desk's main thread, a new thread in its
-     project, any pinned thread, one of the 12 latest threads or a pasted thread link) until the
-     bot moves the item. The list is read when the menu opens and holds still while it's open. A button's text is the answer, sent word for word. An item takes one answer and
-     then sits under In progress, out of every count, until the bot checks it again: a bot that
+     steering it. Sending closes the item and puts focus back on its row in the list (the
+     Board's panel closes; a thread's Board tab goes back to its list). Answers go to the item's
+     `thread`, else the desk's main thread (board.json's `thread`, then the thread Open in <bot>
+     finds), else a new thread titled with the ask in the Drommy project on `bots`. Change,
+     beside "Answers go to", sends one item's answers elsewhere on this Mac (the desk's main
+     thread, a new thread in its project, any pinned thread, one of the 12 latest threads or a
+     pasted thread link) until the bot moves the item. The list is read when the menu opens and
+     holds still while it's open. A button's text is the answer, sent word for word. An item
+     takes one answer and then sits under In progress, out of every count, until the bot checks it again: a bot that
      sets `status: working` keeps it there, one that clears it hands it back. Answers kept on
      this Mac stop counting after 2 hours with no check. Tab and Enter work the buttons; Enter
      sends the reply, Escape leaves it for J/K.

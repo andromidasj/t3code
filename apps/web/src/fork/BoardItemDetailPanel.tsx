@@ -56,6 +56,8 @@ export function BoardItemDetailPanel(props: {
   /** The Board panel's entry that pull request links open in. */
   panelRef: ScopedThreadRef | null;
   onSelectItem: (key: string) => void;
+  /** Runs once an answer to the item is sent. */
+  onAnswered: () => void;
   /** Where the item sits in the list it was opened from; null when that list does not show it. */
   step: BoardItemStep | null;
   /** Before the desk badge, such as the Board tab's way back to its list. */
@@ -108,6 +110,7 @@ export function BoardItemDetailPanel(props: {
             mediaThreadRef={props.mediaThreadRef}
             panelRef={props.panelRef}
             onSelectItem={props.onSelectItem}
+            onAnswered={props.onAnswered}
           />
         )}
       </div>
@@ -169,6 +172,7 @@ function BoardItemDetails(props: {
   mediaThreadRef: ScopedThreadRef | null;
   panelRef: ScopedThreadRef | null;
   onSelectItem: (key: string) => void;
+  onAnswered: () => void;
 }) {
   const { item, desk } = props.row;
   const domain = boardItemDomain(desk, item);
@@ -250,6 +254,7 @@ function BoardItemDetails(props: {
           desk={desk}
           markdownEnvironmentId={props.markdownEnvironmentId}
           panelThreadRef={props.panelRef}
+          onSent={props.onAnswered}
         />
 
         {item.unblocks.length === 0 ? null : (

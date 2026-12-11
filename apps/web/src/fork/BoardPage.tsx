@@ -818,6 +818,10 @@ export function BoardPage() {
                     )}
                     panelRef={hostRef}
                     onSelectItem={openItem}
+                    onAnswered={() => {
+                      closeBoardPanel();
+                      returnFocusToSelectedRow();
+                    }}
                     step={itemStep}
                   />
                 );

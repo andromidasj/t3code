@@ -18,6 +18,8 @@ import type { ReactElement } from "react";
 import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
 import { findComposerProjectMention } from "~/fork/composerProjectMentionRegistry";
 import { ComposerProjectMentionChip } from "~/fork/ComposerProjectMentionChip";
+import { ComposerBoardLinkChip } from "~/fork/BoardItemLink";
+import { parseBoardLinkSource } from "~/fork/boardLinks";
 import { composerFileNeedsReattach } from "~/composerDraftStore";
 import type {
   ComposerDraftContextRecord,
@@ -86,6 +88,17 @@ export function CollapsedComposerPromptPreview(props: {
           </ContextChip>
         );
       case "mention": {
+        const boardLink = parseBoardLinkSource(segment.source);
+        if (boardLink) {
+          return (
+            <ComposerBoardLinkChip
+              key={key}
+              label={boardLink.label}
+              itemId={boardLink.itemId}
+              inert
+            />
+          );
+        }
         const projectMention = findComposerProjectMention(segment.path);
         if (projectMention) {
           return <ComposerProjectMentionChip key={key} mention={projectMention} inert />;

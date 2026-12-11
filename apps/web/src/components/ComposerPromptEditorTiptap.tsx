@@ -147,6 +147,8 @@ import { getTimelinePageScrollKey } from "./chat/pageScrollController";
 import { ContextChip } from "./ContextChip";
 import { useComposerProjectMention } from "~/fork/composerProjectMentionRegistry";
 import { ComposerProjectMentionChip } from "~/fork/ComposerProjectMentionChip";
+import { ComposerBoardLinkChip } from "~/fork/BoardItemLink";
+import { parseBoardLinkSource } from "~/fork/boardLinks";
 import {
   ComposerContextActionsContext,
   ComposerContextReferenceChip,
@@ -384,6 +386,21 @@ function ComposerMentionNodeView({ node }: NodeViewProps) {
     resolvePathLinkTarget(path, actions.cwd ?? ""),
   );
   const projectMention = useComposerProjectMention(path);
+  const boardLink = parseBoardLinkSource(String(node.attrs.source ?? ""));
+  if (boardLink) {
+    return (
+      <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
+        <ComposerBoardLinkChip
+          label={boardLink.label}
+          itemId={boardLink.itemId}
+          dir="auto"
+          contentEditable={false}
+          spellCheck={false}
+          data-composer-mention-chip="true"
+        />
+      </NodeViewWrapper>
+    );
+  }
   if (projectMention) {
     return (
       <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>

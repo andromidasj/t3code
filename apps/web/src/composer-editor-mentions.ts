@@ -7,6 +7,7 @@ import {
   composerMathRanges,
   type ComposerInlineToken,
 } from "@t3tools/shared/composerInlineTokens";
+import { withBoardLinkTokens } from "~/fork/boardLinks";
 import { withComposerProjectMentions } from "~/fork/composerProjectMentionRegistry";
 import { markdownMathRanges } from "~/markdown/wordsHast";
 
@@ -100,9 +101,12 @@ function collectModelTokens(text: string, inlineTokens: ReadonlyArray<ComposerIn
 }
 
 export function collectComposerPromptInlineTokens(text: string) {
-  const inlineTokens = withComposerProjectMentions(
+  const inlineTokens = withBoardLinkTokens(
     text,
-    collectComposerInlineTokens(text, { findMath: markdownMathRanges }),
+    withComposerProjectMentions(
+      text,
+      collectComposerInlineTokens(text, { findMath: markdownMathRanges }),
+    ),
   );
   const models = collectModelTokens(text, inlineTokens);
   const tokens =

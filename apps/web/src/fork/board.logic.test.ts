@@ -39,6 +39,13 @@ import {
   type BoardItem,
 } from "./boardData";
 import {
+  collectBoardLinkTokens,
+  formatBoardItemLink,
+  matchComposerBoardItems,
+  parseBoardLinkHref,
+  parseBoardLinkSource,
+} from "./boardLinks";
+import {
   DEFAULT_FORK_SETTINGS,
   FORK_SETTINGS_STORAGE_KEY,
   normalizeBoardSource,
@@ -1046,5 +1053,40 @@ describe("plainBoardText", () => {
     expect(plainBoardText("Approve [EAG-487](https://x/EAG-487) and `cliproxy` **tonight**")).toBe(
       "Approve EAG-487 and cliproxy tonight",
     );
+  });
+});
+
+describe("board links", () => {
+  it("round-trips an item through the link bots write and the composer's chip", () => {
+    const link = formatBoardItemLink(
+      "chief",
+      item("EAG-81 (v2)", { ask: "Pick a **launch** [date]" }),
+    );
+    expect(link).toBe("[Pick a launch date](t3-board://chief/EAG-81%20%28v2%29)");
+    const text = `Next: ${link} and ![img](t3-board://chief/x)`;
+    const [token, ...rest] = collectBoardLinkTokens(text);
+    expect(rest).toEqual([]);
+    expect(text.slice(token!.start, token!.end)).toBe(link);
+    expect(parseBoardLinkSource(token!.source)).toEqual({
+      deskSlug: "chief",
+      itemId: "EAG-81 (v2)",
+      label: "Pick a launch date",
+    });
+    expect(parseBoardLinkHref("t3-board://chief")).toBeNull();
+    expect(parseBoardLinkHref("t3-board://chief/a/b")).toBeNull();
+  });
+
+  it("lists a desk's open items for `$`, best match first, leaving out items in progress", () => {
+    const data = board(
+      desk("chief", [
+        item("pricingPage", { ask: "Approve the launchClip pricing page" }),
+        item("launchClip", { ask: "Pick a launch date" }),
+        item("launchClips2026", { ask: "Sign off", status: "working" }),
+      ]),
+      desk("ops", [item("launchClipOps")]),
+    );
+    const ids = (query: string) =>
+      matchComposerBoardItems({ data, deskSlug: "chief", query }).map((entry) => entry.label);
+    expect(ids("launchclip")).toEqual(["launchClip", "pricingPage"]);
   });
 });

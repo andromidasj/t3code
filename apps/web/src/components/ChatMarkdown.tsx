@@ -96,6 +96,8 @@ import { parseComposerContextHref } from "@t3tools/shared/composerContextReferen
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { AssistantCitationEmbed } from "./chat/AssistantCitationChip";
 import { MarkdownThreadLink } from "./chat/MarkdownThreadLink";
+import { BoardItemCard, BoardItemInlineLink } from "~/fork/BoardItemLink";
+import { parseBoardLinkHref, standaloneBoardLink } from "~/fork/boardLinks";
 import { artifactTemplateFromHastProperties } from "@t3tools/shared/codexArtifactTemplates";
 import {
   decodeMarkdownLinkEscapes,
@@ -266,6 +268,8 @@ interface ChatMarkdownProps {
   /** Fork: real thread used only for loading and previewing local media without opening files in its panel. */
   mediaThreadRef?: ScopedThreadRef | undefined;
   pullRequestPanelRef?: ScopedThreadRef | undefined;
+  /** Fork: a Board item link alone in its paragraph renders as the item's card. */
+  boardItemCards?: boolean | undefined;
   environmentId?: EnvironmentId | undefined;
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
   isStreaming?: boolean;
@@ -454,6 +458,7 @@ function markdownUrlTransform(href: string) {
   if (parseAssistantCitationHref(href)) return href;
   if (parseComposerContextHref(href)) return href;
   if (parseThreadLinkHref(href)) return href;
+  if (parseBoardLinkHref(href)) return href;
   if (isWindowsDrivePathHref(href)) return href;
   if (isLocalEditorFileHref(href)) return href;
   if (parseMarkdownSandboxFileLink(href)) return href;
@@ -600,6 +605,7 @@ function useChatMarkdownState(
     threadRef,
     mediaThreadRef,
     pullRequestPanelRef,
+    boardItemCards = true,
     environmentId: explicitEnvironmentId,
     onTaskListChange,
     isStreaming = false,
@@ -1140,6 +1146,7 @@ function useChatMarkdownState(
   };
 
   const componentState = {
+    boardItemCards,
     agentDirectories,
     canOperateHost,
     canOperatePreview,
@@ -1272,8 +1279,20 @@ const CHAT_MARKDOWN_COMPONENTS = {
     }
     return <div {...props}>{children}</div>;
   },
-  p: function MarkdownParagraph({ node: _node, children, ...props }) {
-    const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
+  p: function MarkdownParagraph({ node, children, ...props }) {
+    const { skills, threadRef, environmentId, boardItemCards } = use(ChatMarkdownRendererContext);
+    const boardLink = boardItemCards ? standaloneBoardLink(node) : null;
+    if (boardLink) {
+      return (
+        <BoardItemCard
+          target={boardLink}
+          label={boardLink.label}
+          markdown={`[${boardLink.label}](${boardLink.href})`}
+          threadRef={threadRef}
+          environmentId={environmentId}
+        />
+      );
+    }
     return (
       <p {...props}>
         {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId)}
@@ -1411,6 +1430,16 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const trailing = after !== undefined && CITATION_ENDS_BLOCK.test(text.slice(after));
     if (citation) {
       return <AssistantCitationEmbed citation={citation} leading={leading} trailing={trailing} />;
+    }
+    const boardLink = href ? parseBoardLinkHref(href) : null;
+    if (boardLink) {
+      return (
+        <BoardItemInlineLink
+          target={boardLink}
+          label={hastPlainTextDeep(node) || boardLink.itemId}
+          threadRef={threadRef}
+        />
+      );
     }
     const threadLink = href ? parseThreadLinkHref(href) : null;
     if (threadLink) {
@@ -2182,6 +2211,7 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
   const cached = markdownIslandOptionsByState.get(state);
   if (cached) return cached;
   const {
+    boardItemCards,
     cwd,
     headingLevelOffset,
     imageBaseDir,
@@ -2215,6 +2245,9 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
           );
         }
         case "p":
+          return (
+            (boardItemCards && standaloneBoardLink(node) !== null) || hastTextHasChip(node, skills)
+          );
         case "li":
           return hastTextHasChip(node, skills);
         default:

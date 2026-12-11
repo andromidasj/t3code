@@ -1051,7 +1051,6 @@ export function useThreadActions() {
     return result;
   };
 
-
   const requestUnpinConfirmation = (message: string) => {
     const localApi = readLocalApi();
     return requestThreadUnpinConfirmation({

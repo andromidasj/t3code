@@ -93,10 +93,10 @@ export interface HybridThreadsOptions<T> {
 }
 
 /**
- * Nests bots' background lanes under the thread that spawned them. A lane goes under its nearest
- * ancestor the sidebar shows (a row or a grid tile); with none, under a dimmed row for its
- * nearest ancestor that is not itself nested. A lane with no known ancestor stays an ordinary row.
- * Settled and snoozed lanes stay on their shelves.
+ * Nests bots' background lanes under their nearest ancestor the sidebar shows (a row or a tile),
+ * else the nearest one not itself nested, whose dimmed row joins the active list only while a lane
+ * runs, waits on the user or failed (snoozed: waits or failed). Parentless lanes keep their rows;
+ * settled and snoozed lanes stay on their shelves.
  */
 export function applyHybridThreads<T extends HybridThread, P extends SidebarPartitionLists<T>>(
   partition: P & SidebarPartitionLists<T>,
@@ -169,6 +169,7 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
     lists.set(parentKey, list);
   }
 
+  const snoozedKeys = new Set(partition.snoozedThreads.map(keyOf));
   const nestedByParentKey = new Map<string, NestedChildThreads<T>>();
   const hidden: Array<{ key: string; parent: T; sortKey: string }> = [];
   for (const [parentKey, list] of lists) {
@@ -183,6 +184,11 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
       status: ranked[0]?.status ?? null,
     });
     if (isVisible(parentKey)) continue;
+    // Lanes that hold no dimmed row stay with the parent's own row on its shelf.
+    const holdsDimmedRow = snoozedKeys.has(parentKey)
+      ? ranked.some((entry) => entry.status !== "working")
+      : ranked.length > 0;
+    if (!holdsDimmedRow) continue;
     const newest = Math.max(
       ...[...list.threads.map((entry) => entry.thread), ...list.finished].map(lastActivityMs),
     );

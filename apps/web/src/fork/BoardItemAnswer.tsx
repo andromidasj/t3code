@@ -21,6 +21,7 @@ import { Fragment, useRef, useState, type FormEvent, type KeyboardEvent } from "
 import { MarkdownThreadLink } from "~/components/chat/MarkdownThreadLink";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { Button } from "~/components/ui/button";
+import { Group, GroupSeparator } from "~/components/ui/group";
 import { Input } from "~/components/ui/input";
 import {
   Menu,
@@ -123,6 +124,10 @@ export function BoardItemAnswer(props: {
   panelThreadRef: ScopedThreadRef | null;
   /** Runs once an answer is sent, after the sent state is saved. */
   onSent?: () => void;
+  /** Puts an answer's message in the chat's own reply box; each answer button then offers it. */
+  onAddToMessage?: ((message: string) => void) | undefined;
+  /** Hides the buttons and reply field once an answer is on its way, leaving the status line. */
+  collapseWhenSent?: boolean;
 }) {
   const gt = useGT();
   const { item, itemKey } = props;
@@ -393,49 +398,79 @@ export function BoardItemAnswer(props: {
     }
   })();
 
+  const { onAddToMessage } = props;
+  const collapsed = props.collapseWhenSent === true && (sent !== null || pending !== null);
+
   return (
     <section aria-label={gt`Answer`} className="flex flex-col gap-2">
-      {answers.length === 0 ? null : (
+      {answers.length === 0 || collapsed ? null : (
         <div role="group" aria-label={gt`Answers`} className="flex flex-wrap gap-1.5">
-          {answers.map((option) => (
-            <Button
-              key={option.label}
-              size="sm"
-              variant={option.recommended ? "default" : "outline"}
-              // Not `disabled`: focus stays on the button that sent, so the Board's keys still work.
-              aria-disabled={locked || undefined}
-              aria-pressed={sent === null ? undefined : sent.answer === option.label}
-              onClick={() => void send(option.label)}
-            >
-              {sent?.answer === option.label ? <CheckIcon /> : null}
-              {option.label}
-              {option.recommended ? <span className="sr-only">{gt`(recommended)`}</span> : null}
-            </Button>
-          ))}
+          {answers.map((option) => {
+            const variant = option.recommended ? "default" : "outline";
+            const button = (
+              <Button
+                key={option.label}
+                size="sm"
+                variant={variant}
+                // Not `disabled`: focus stays on the button that sent, so the Board's keys still work.
+                aria-disabled={locked || undefined}
+                aria-pressed={sent === null ? undefined : sent.answer === option.label}
+                onClick={() => void send(option.label)}
+              >
+                {sent?.answer === option.label ? <CheckIcon /> : null}
+                {option.label}
+                {option.recommended ? <span className="sr-only">{gt`(recommended)`}</span> : null}
+              </Button>
+            );
+            if (onAddToMessage === undefined) return button;
+            return (
+              <Group key={option.label}>
+                {button}
+                <GroupSeparator />
+                <Menu>
+                  <MenuTrigger
+                    aria-label={gt`More ways to answer "${{ answer: option.label }}"`}
+                    render={<Button size="icon-sm" variant={variant} />}
+                  >
+                    <ChevronDownIcon aria-hidden />
+                  </MenuTrigger>
+                  <MenuPopup align="end" side="bottom">
+                    <MenuItem
+                      onClick={() => onAddToMessage(boardAnswerMessage(item.id, option.label))}
+                    >
+                      {gt`Add to my message`}
+                    </MenuItem>
+                  </MenuPopup>
+                </Menu>
+              </Group>
+            );
+          })}
         </div>
       )}
-      <form ref={formRef} className="flex gap-1.5" onSubmit={onSubmit}>
-        <Input
-          size="sm"
-          className="min-w-0 flex-1"
-          value={reply}
-          placeholder={gt`Reply…`}
-          aria-label={gt`Reply`}
-          disabled={sent !== null || !connected}
-          readOnly={pending !== null}
-          onChange={(event) => setReply(event.currentTarget.value)}
-          onKeyDown={onReplyKeyDown}
-        />
-        <Button
-          type="submit"
-          size="sm"
-          variant="outline"
-          aria-disabled={locked || reply.trim() === "" || undefined}
-        >
-          <SendHorizontalIcon />
-          {gt`Send`}
-        </Button>
-      </form>
+      {collapsed ? null : (
+        <form ref={formRef} className="flex gap-1.5" onSubmit={onSubmit}>
+          <Input
+            size="sm"
+            className="min-w-0 flex-1"
+            value={reply}
+            placeholder={gt`Reply…`}
+            aria-label={gt`Reply`}
+            disabled={sent !== null || !connected}
+            readOnly={pending !== null}
+            onChange={(event) => setReply(event.currentTarget.value)}
+            onKeyDown={onReplyKeyDown}
+          />
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            aria-disabled={locked || reply.trim() === "" || undefined}
+          >
+            <SendHorizontalIcon />
+            {gt`Send`}
+          </Button>
+        </form>
+      )}
       <p className="flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground text-xs">
         {status}
       </p>

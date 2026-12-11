@@ -4,8 +4,10 @@ import { T, useGT } from "gt-react";
 import { LayoutGridIcon, PanelRightOpenIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 
+import { useComposerHandleContext } from "~/composerHandleContext";
 import { ContextChipShell } from "~/components/contextChipParts";
 import { Badge } from "~/components/ui/badge";
+import { toastManager } from "~/components/ui/toast";
 import { useRightPanelStore } from "~/rightPanelStore";
 
 import { boardDeskColors, findBoardItem, plainBoardText } from "./board.logic";
@@ -75,6 +77,8 @@ export function BoardItemCard(props: {
   const source = useShownBoardSource();
   const board = useAnsweredBoardData(source);
   const open = useOpenBoardItem(props.threadRef);
+  // Side panes and pop-outs provide no composer here, so an answer never lands in another thread's.
+  const composerRef = useComposerHandleContext();
   if (source === "") return <p>{props.label}</p>;
   const key = boardLinkItemKey(props.target);
   const row = findBoardItem(board.data, key);
@@ -101,6 +105,17 @@ export function BoardItemCard(props: {
   }
 
   const { item, desk } = row;
+  const addToMessage = (message: string) => {
+    const composer = composerRef?.current;
+    const prompt = composer?.getSendContext().prompt ?? "";
+    const separator = prompt === "" || prompt.endsWith("\n") ? "" : "\n";
+    if (composer?.insertTextAtEnd(`${separator}${message}`) === true) return;
+    toastManager.add({
+      type: "error",
+      title: gt`Unable to add to your message`,
+      description: gt`The composer is busy; try again once it is ready.`,
+    });
+  };
   return (
     <div
       data-markdown-copy={props.markdown}
@@ -139,6 +154,10 @@ export function BoardItemCard(props: {
         desk={desk}
         markdownEnvironmentId={props.environmentId ?? null}
         panelThreadRef={props.threadRef ?? null}
+        onAddToMessage={
+          composerRef !== null && props.threadRef !== undefined ? addToMessage : undefined
+        }
+        collapseWhenSent
       />
     </div>
   );

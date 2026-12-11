@@ -203,8 +203,9 @@ export interface NestedChildThreads<T> {
 }
 
 /**
- * A parent the list does not show (settled, snoozed, out of scope or archived) whose background
- * children are still live: a dimmed row in the active list that holds them.
+ * A parent the list does not show (settled, snoozed, out of scope or archived) with a background
+ * child running, waiting on the user or failed (snoozed: waiting or failed): a dimmed row in the
+ * active list that holds its children.
  */
 export interface HiddenParentRow<T> {
   readonly key: string;

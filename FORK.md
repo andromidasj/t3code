@@ -207,6 +207,8 @@ certificate (once per Mac), and `--resign` re-signs the currently installed app 
   the stable fork build.
 - Install: `t3-fork-update --tag <tag>` (the copy on this branch adds `--tag`). A plain
   `t3-fork-update` goes back to the latest stable fork build.
+- Builds keep the name "T3 Code (Beta)" (upstream names nightlies "T3 Code (Nightly)"), so they
+  replace the installed app and keep its keychain sign-in. Only the icon marks them as nightly.
 - No patch dropped: the nightly ships none of their features. Upstream moved the project menu into
   `SidebarProjectScopeMenu`, so the multi-select glue lives there.
 - When stable `v0.1.16` ships, the daily sync rebases `josh/patches` onto it as usual and this

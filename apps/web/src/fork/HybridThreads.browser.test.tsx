@@ -23,7 +23,12 @@ import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSetti
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { readLocalApi } from "~/localApi";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
-import { useDelegatedUnderParent, useProjects, useQuietThreadShells } from "~/state/entities";
+import {
+  useDelegatedUnderParent,
+  useProjects,
+  useQuietThreadShells,
+  useServerConfigs,
+} from "~/state/entities";
 import { makeThreadFixture } from "~/test-fixtures";
 import type { Project } from "~/types";
 
@@ -361,6 +366,37 @@ describe("Hybrid nested threads", () => {
       expect(document.querySelector('[data-testid^="fork-hidden-parent-"]')).toBeNull(),
     );
     expect(nestedTitles()).toEqual([]);
+  });
+
+  it("keeps a snoozed parent's quiet lanes with it until one waits on the user", async () => {
+    using stack = new DisposableStack();
+    const parent = {
+      ...shell("Snoozed parent"),
+      snoozedAt: "2026-01-01T00:00:00.000Z",
+      snoozedUntil: "2099-01-01T00:00:00.000Z",
+    };
+    const idle = shell("Idle thread");
+    const running = shell("Lane running", { from: "Snoozed parent", bot: true, status: "running" });
+    const done = shell("Lane done", { from: "Snoozed parent", bot: true, status: "completed" });
+    const world = setup(stack, [parent, idle, running, done]);
+    // Snoozing applies only with the environment's server config loaded.
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([[env, { environment: { environmentId: env } } as never]]),
+    );
+    stack.defer(() => vi.mocked(useServerConfigs).mockRestore());
+    await using _screen = await renderSidebar();
+
+    // The collapsed Snoozed shelf holds the parent and its running and finished lanes.
+    await expect.element(page.getByText("Idle thread")).toBeInTheDocument();
+    expect(row(parent)).toBeNull();
+    expect(document.querySelector('[data-testid^="fork-hidden-parent-"]')).toBeNull();
+    expect(nestedTitles()).toEqual([]);
+
+    const asks = shell("Lane asks", { from: "Snoozed parent", bot: true, status: "approval" });
+    world.setThreads([parent, idle, running, done, asks]);
+    const dimmed = page.getByTestId(`fork-hidden-parent-${key(parent)}`);
+    await expect.element(dimmed).toBeInTheDocument();
+    await vi.waitFor(() => expect(nestedTitles()).toEqual([key(asks), key(running)]));
   });
 
   it("opens the parent of an active lane that is open, unless the user closed it", async () => {

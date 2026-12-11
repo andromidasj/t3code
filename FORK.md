@@ -77,9 +77,13 @@ keeps your sign-in, settings and threads.
      client is not connected to still open read-only, and connecting from that tab turns it into
      the live one in place.
      When the parent itself is hidden (settled, snoozed, out of the Space or project scope, or
-     archived), it shows as a dimmed row in the active list, ranked by its lanes' newest
-     activity, holding them; a click opens the parent, its check settles the lanes the same way
-     settling the parent would, and the row goes once none is left. A lane with no known parent
+     archived) and one of its lanes is running, waiting on you or failed, it shows as a dimmed
+     row in the active list, ranked by its lanes' newest activity, holding them; a snoozed
+     parent comes back this way only for a lane waiting on you or failed. A click opens the
+     parent, its check settles the lanes the same way settling the parent would, and the row
+     goes once no such lane is left. Otherwise its lanes stay under the parent's own row wherever
+     it is (its Snoozed or Settled shelf, its own Space; search finds them) and come back with
+     it. A lane with no known parent
      is an ordinary row. Settled and snoozed lanes stay on their shelves. Settling a thread
      settles its background lanes at any depth, from every place the app settles (the Settle
      button, settle-and-advance, the thread menu, drag to Settled, the keyboard shortcut); one

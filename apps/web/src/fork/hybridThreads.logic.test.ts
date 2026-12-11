@@ -257,6 +257,42 @@ describe("applyHybridThreads", () => {
     expect(ids(result.activeThreads)).toEqual([]);
   });
 
+  it.each([
+    ["settled", { settledThreads: [parent] }],
+    ["snoozed", { snoozedThreads: [parent] }],
+  ] as const)(
+    "keeps a %s parent's finished lanes on its shelf row, with no dimmed row",
+    (_label, lists) => {
+      const result = hybrid({ ...lists, activeThreads: [done] }, { all: [parent, done] });
+      expect(result.forkHierarchy.hiddenParents).toEqual([]);
+      expect(nestedOf(result, parent)).toMatchObject({ placement: "row", status: null });
+      expect(ids(nestedOf(result, parent).finished)).toEqual(["done"]);
+      expect(ids(result.activeThreads)).toEqual([]);
+    },
+  );
+
+  it("gives a snoozed parent a dimmed row only for lanes waiting on the user or failed", () => {
+    const quiet = hybrid(
+      { snoozedThreads: [parent], workingThreads: [running], activeThreads: [done] },
+      { all: [parent, running, done] },
+    );
+    expect(quiet.forkHierarchy.hiddenParents).toEqual([]);
+    expect(nestedOf(quiet, parent).status).toBe("working");
+    for (const lane of [asks, approves, failed]) {
+      const loud = hybrid(
+        { snoozedThreads: [parent], workingThreads: [running], activeThreads: [lane] },
+        { all: [parent, running, lane] },
+      );
+      expect(loud.forkHierarchy.hiddenParents.map((row) => row.key)).toEqual([key(parent)]);
+    }
+    // A settled parent still shows its running lanes until they finish.
+    const settled = hybrid(
+      { settledThreads: [parent], workingThreads: [running] },
+      { all: [parent, running] },
+    );
+    expect(settled.forkHierarchy.hiddenParents.map((row) => row.key)).toEqual([key(parent)]);
+  });
+
   it("drops the dimmed row once its children are settled or snoozed", () => {
     const result = hybrid({ settledThreads: [parent, done], snoozedThreads: [asks] });
     expect(result.forkHierarchy.hiddenParents).toEqual([]);
@@ -272,7 +308,7 @@ describe("applyHybridThreads", () => {
       ...child,
       latestRun: {
         runId: RunId.make("child-run"),
-        status: "completed" as const,
+        status: "running" as const,
         requestedAt: null,
         startedAt: at(day),
         completedAt: at(day),
@@ -368,8 +404,8 @@ describe("applyHybridThreads", () => {
   });
 
   it("ends safely on cycles and missing parents, as ordinary rows", () => {
-    const a = thread("a", { from: "b" });
-    const b = thread("b", { from: "a" });
+    const a = thread("a", { from: "b", run: "running" });
+    const b = thread("b", { from: "a", run: "running" });
     const orphan = thread("orphan", { from: "gone" });
     const cycle = hybrid({ activeThreads: [a, b, orphan] });
     expect(ids(cycle.activeThreads)).toEqual(["orphan"]);

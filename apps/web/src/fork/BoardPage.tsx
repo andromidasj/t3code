@@ -98,6 +98,7 @@ import {
   BOARD_THREAD_TAB,
   boardOverlayOpen,
   boardPanelShortcutAction,
+  boardYieldsKeyTo,
   shouldEscapeCloseBoardPanel,
   type BoardPanelSelection,
 } from "./boardPanel.logic";
@@ -337,7 +338,7 @@ export function BoardPage() {
     });
     if (action === null) {
       // A key the user bound to a command keeps it (including a plain Escape binding).
-      if (command !== null) return;
+      if (boardYieldsKeyTo(command, event)) return;
       if (
         panelOpen &&
         shouldEscapeCloseBoardPanel(

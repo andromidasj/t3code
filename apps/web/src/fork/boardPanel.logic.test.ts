@@ -10,6 +10,7 @@ import {
   boardPanelShortcutAction,
   boardTabAt,
   resolveBoardActiveTab,
+  boardYieldsKeyTo,
   sameBoardPanelSelection,
   shouldEscapeCloseBoardPanel,
 } from "./boardPanel.logic";
@@ -151,6 +152,15 @@ describe("boardPanelShortcutAction", () => {
   it("ignores other commands", () => {
     expect(boardPanelShortcutAction("chat.new", open)).toBeNull();
     expect(boardPanelShortcutAction(null, open)).toBeNull();
+  });
+});
+
+describe("boardYieldsKeyTo", () => {
+  it("leaves a bound key to its command, except upstream's deferred Escape stop", () => {
+    expect(boardYieldsKeyTo(null, { key: "Escape" })).toBe(false);
+    expect(boardYieldsKeyTo("thread.stop", { key: "Escape" })).toBe(false);
+    expect(boardYieldsKeyTo("rightPanel.close", { key: "Escape" })).toBe(true);
+    expect(boardYieldsKeyTo("thread.stop", { key: "." })).toBe(true);
   });
 });
 

@@ -290,9 +290,8 @@ import { useForkLaneSidePanel } from "~/fork/useForkLaneSidePanel";
 import { applyThreadPlacement, isThreadPlacementMenuId } from "~/fork/threadPlacementMenu";
 import { useForkLauncherEdges } from "~/fork/useLaunchedLanes";
 import { isSpaceGridMenuId, useSidebarSpaces } from "~/fork/useSidebarSpaces";
-import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
-import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
   composerDraftHasUserContent,
   DraftId,

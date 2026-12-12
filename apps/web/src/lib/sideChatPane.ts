@@ -60,11 +60,9 @@ export function resolveThreadOpenRoute(
 }
 
 /**
- * Whether `panelRef`'s right panel can show `threadRef` as a tab: a thread that is not the one
- * the panel belongs to, of the panel's environment or (fork) of another environment this client
- * is connected to now. A thread of an environment it is not connected to opens read-only
- * instead (`openLinkedThreadRead`). A thread pop-out shows one conversation, so its panel takes
- * none.
+ * Whether `panelRef`'s right panel can show `threadRef` as a tab: not the panel's own thread, of
+ * its environment or (fork) of another one connected now; others open read-only
+ * (`openLinkedThreadRead`). A thread pop-out's panel takes none.
  */
 export function canOpenThreadInPanel(
   threadRef: ScopedThreadRef,

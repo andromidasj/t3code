@@ -155,6 +155,17 @@ export function isFreeBoardKey(event: BoardKeyEvent, target: BoardKeyTarget): bo
 }
 
 /**
+ * Whether a key bound to `command` belongs to that command rather than the Board. Upstream's
+ * default Escape `thread.stop` runs only when nothing else took Escape, so it claims nothing.
+ */
+export function boardYieldsKeyTo(
+  command: KeybindingCommand | null,
+  event: Pick<KeyboardEvent, "key">,
+): boolean {
+  return command !== null && !(command === "thread.stop" && event.key === "Escape");
+}
+
+/**
  * Whether Escape should close the Board's panel: nothing handled it yet, and focus is not in a
  * field, and no dialog, popover or menu is open to take it first.
  */

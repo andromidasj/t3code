@@ -1883,7 +1883,16 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             patchBoardSurface(upsertSurface(current, singletonSurface("board")), patch),
           ),
         ),
-      toggleBoard: (ref) => get().toggle(ref, "board"),
+      toggleBoard: (ref) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const active = current.surfaces.find(
+              (surface) => surface.id === current.activeSurfaceId,
+            );
+            if (current.isOpen && active?.kind === "board") return { ...current, isOpen: false };
+            return upsertSurface(current, singletonSurface("board"));
+          }),
+        ),
       updateBoardSurface: (ref, patch) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => patchBoardSurface(current, patch)),

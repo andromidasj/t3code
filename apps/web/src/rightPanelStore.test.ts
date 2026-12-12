@@ -391,6 +391,7 @@ describe("rightPanelStore", () => {
         useRightPanelStore.getState().threadPanelVisibilityByThreadKey,
         refA,
         "popover",
+        true,
       );
     store.open(refA, "subagents");
     store.setThreadPanelOpen(refA, "popover", true);

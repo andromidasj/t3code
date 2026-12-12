@@ -56,6 +56,7 @@ import {
   boardKeyFromEvent,
   boardKeyRegion,
 } from "./boardKeys.logic";
+import { boardYieldsKeyTo } from "./boardPanel.logic";
 import { countFailedBoardJobs } from "./boardJobs";
 import { IconAction } from "./boardPanels";
 import { openBoardPanel } from "./boardPanelStore";
@@ -217,7 +218,11 @@ export function BoardRightPanelTab(props: {
     // Nothing focuses the tab through body; a portal from it (an image preview) is not its region.
     if (boardKeyRegion(document, target, null) === null) return;
     const key = boardKeyFromEvent(event.nativeEvent, target);
-    if (key === null || resolveShortcutCommand(event.nativeEvent, keybindings) !== null) return;
+    if (
+      key === null ||
+      boardYieldsKeyTo(resolveShortcutCommand(event.nativeEvent, keybindings), event.nativeEvent)
+    )
+      return;
     if (key.type === "open-full") {
       if (!clickBoardRowFull(event.nativeEvent)) return;
     } else if (openItemKey === null) {

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off extendsNativeError:off globalDate:off - A small fork-only IPC handler kept outside the Effect runtime so upstream rebases never touch it.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch, effecttsgo/extends-native-error, effecttsgo/global-date -- A small fork-only IPC handler kept outside the Effect runtime so upstream rebases never touch it.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

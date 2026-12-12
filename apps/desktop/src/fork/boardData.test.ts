@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Reads a real board folder in a temporary directory.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads a real board folder in a temporary directory.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

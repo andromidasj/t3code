@@ -43,7 +43,7 @@ export function withThreadPlacementItem<T extends string>(
   input: ThreadPlacementMenuInput,
   labels: { readonly toMain: string; readonly toBackground: string },
 ): readonly ContextMenuItem<T | typeof MENU_ID>[] {
-  if (!input.eligible) return items;
+  if (!input.eligible || input.thread.group != null) return items;
   const target = threadPlacementTarget(input.thread, readForkSettings().threadPlacementOverrides);
   return [
     ...items,

@@ -29,7 +29,7 @@ export type SidebarHierarchyThread = Pick<
   Partial<
     Pick<
       EnvironmentThreadShell,
-      "pendingBackgroundTasks" | "createdAt" | "unsettledAt" | "activeOrderKey"
+      "pendingBackgroundTasks" | "createdAt" | "unsettledAt" | "activeOrderKey" | "group"
     >
   > & {
     readonly source: { readonly createdBy: string };
@@ -90,6 +90,7 @@ export function isBackgroundBotThread(
   thread: SidebarHierarchyThread,
   placementOverrides?: ThreadPlacementOverrides,
 ): boolean {
+  if (thread.group != null) return false;
   const override = placementOverrides?.[sidebarThreadKey(thread)];
   if (override !== undefined) return override === "background";
   return isBotOpened(thread) && !isPointedAtUser(thread) && isBackgroundLane(thread);

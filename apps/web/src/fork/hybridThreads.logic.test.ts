@@ -149,6 +149,21 @@ describe("applyHybridThreads", () => {
   const done = thread("done", { from: "parent", run: "completed" });
   const forked = thread("forked", { parent: "parent", run: "running" });
   const jobs = thread("jobs", { title: "Desk · scheduled jobs" });
+
+  it("keeps grouped lanes in their own rows even with an old nesting override", () => {
+    const group = { id: "manual", name: "Manual" };
+    const grouped = { ...running, group };
+    const delegated = { ...asks, group };
+    const result = hybrid(
+      { activeThreads: [parent, grouped] },
+      {
+        unlistedChildren: [delegated],
+        placementOverrides: { [sidebarThreadKey(grouped)]: "background" },
+      },
+    );
+    expect(ids(result.activeThreads)).toEqual(["parent", "running", "asks"]);
+    expect(result.forkHierarchy.hiddenThreads).toHaveLength(0);
+  });
   const worktree = thread("worktree", { worktreePath: "/worktrees/lane" });
   const nestedOf = (result: ReturnType<typeof hybrid>, entry: Thread) =>
     result.forkHierarchy.nestedByParentKey.get(key(entry))!;

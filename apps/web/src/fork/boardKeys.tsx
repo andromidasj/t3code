@@ -4,6 +4,7 @@ import { KeyboardIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { homeShortcutLabel } from "./boardShortcut";
 import { formatShortcutLabel } from "~/keybindings";
 
 /** Marks a Board list row's button (boardRows.tsx); the value is the row's item or thread key. */
@@ -57,6 +58,7 @@ function boardOpenFullLabel(): string {
 export function BoardKeysHelp() {
   const gt = useGT();
   const rows: ReadonlyArray<readonly [ReadonlyArray<string>, string]> = [
+    [[homeShortcutLabel()], gt`Home`],
     [["J", "↓"], gt`Next row, or next item while one is open`],
     [["K", "↑"], gt`Previous row, or previous item while one is open`],
     [["Enter"], gt`Open the row`],

@@ -39,7 +39,7 @@ const COMPOSER_PROJECT_MENTION_LIMIT = 10;
 const WORD_START = /[\s\-_./]/u;
 
 /** 0 for a prefix match, 1 when a later word starts with the query, 2 for any substring, else null. */
-function matchTier(name: string, query: string): number | null {
+export function matchTier(name: string, query: string): number | null {
   if (query === "") return 0;
   const lower = name.toLowerCase();
   if (lower.startsWith(query)) return 0;

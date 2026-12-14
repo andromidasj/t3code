@@ -55,6 +55,8 @@ import { matchComposerModelItems } from "./composerModelMentions";
 import { omitProjectMentionDirectories } from "~/fork/composerProjectMentions";
 import { useForkSettings } from "~/fork/forkSettings";
 import { useComposerProjectMentionItems } from "~/fork/useComposerProjectMentions";
+import { useComposerBoardItemMentions } from "~/fork/useComposerBoardItemMentions";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ModelEsque } from "./providerIconUtils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import {
@@ -150,6 +152,11 @@ export function useComposerMenuItems({
   // Fork: projects lead the `@` menu, and workspace files can be left out (no search runs).
   const projectMentionItems = useComposerProjectMentionItems(
     isPathTrigger ? pathTriggerQuery : null,
+  );
+  // Fork: in a bot's thread, `$` lists its desk's open Board items in place of skills.
+  const boardItemMentions = useComposerBoardItemMentions(
+    composerTrigger?.kind === "skill" ? composerTrigger.query : null,
+    activeThreadId === null ? null : scopeThreadRef(environmentId, activeThreadId),
   );
   const forkSettings = useForkSettings();
   const hideWorkspaceFiles = forkSettings.hideComposerWorkspaceFiles;
@@ -365,6 +372,9 @@ export function useComposerMenuItems({
       );
       return dedupeSlashMenuItems(searchSlashCommandItems(slashCommandItems, query));
     }
+    if (composerTrigger.kind === "skill" && boardItemMentions !== null) {
+      return [...boardItemMentions];
+    }
     if (composerTrigger.kind === "skill") {
       return searchProviderSkills(selectedProviderSkills, composerTrigger.query).map((skill) => ({
         id: `skill:${selectedProvider}:${skill.name}`,
@@ -451,7 +461,8 @@ export function useComposerMenuItems({
   })();
   const isLoading =
     (composerTriggerKind === "path" && workspaceEntries.isPending) ||
-    ((composerTriggerKind === "skill" || composerTriggerKind === "slash-command") &&
+    (((composerTriggerKind === "skill" && boardItemMentions === null) ||
+      composerTriggerKind === "slash-command") &&
       workspaceSkillsScanning) ||
     (composerTriggerKind === "pull-request" &&
       pullRequestProjectId !== null &&
@@ -461,6 +472,9 @@ export function useComposerMenuItems({
         pullRequestTriggerNumber !== debouncedPullRequestNumber ||
         exactPullRequestLookup.isPending));
   const emptyState = (() => {
+    if (composerTriggerKind === "skill" && boardItemMentions !== null) {
+      return gt`No open Board items match.`;
+    }
     if (composerTriggerKind === "skill") {
       return gt`No skills found. Try / to browse provider commands.`;
     }

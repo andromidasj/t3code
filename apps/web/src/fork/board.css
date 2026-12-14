@@ -1,0 +1,33 @@
+@theme {
+  --color-home-dusk: #141627;
+  --color-home-lagoon: #10212e;
+  --color-board-decision: #ffbf76;
+  --color-board-active: #5ee4c5;
+  --color-board-blocked: #b6a1ff;
+  --color-board-waiting: #fc90ad;
+  --color-board-goal: #f9df76;
+  --color-board-later: #87aafc;
+  --color-board-reference: #8492ac;
+}
+
+.board-map {
+  @variant light {
+    --color-board-decision: var(--warning-foreground);
+    --color-board-active: var(--success-foreground);
+    --color-board-blocked: var(--info-foreground);
+    --color-board-waiting: var(--destructive-foreground);
+    --color-board-goal: var(--warning-foreground);
+    --color-board-later: var(--info-foreground);
+    --color-board-reference: var(--muted-foreground);
+  }
+}
+
+.board-sky {
+  background:
+    radial-gradient(
+        color-mix(in srgb, var(--muted-foreground) 20%, transparent) 0.75px,
+        transparent 0.75px
+      )
+      0 0 / 20px 20px,
+    var(--background);
+}

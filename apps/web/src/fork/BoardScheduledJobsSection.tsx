@@ -163,6 +163,7 @@ function BoardJobListRow({ row }: { row: BoardJobRow }) {
         </span>
       ),
     },
+    task.gateScript ? { key: "gate", node: <span className="shrink-0">{gt`Gated`}</span> } : null,
     task.lastRunAt === null
       ? null
       : {
@@ -257,7 +258,11 @@ function RunJobNowButton(props: { environmentId: EnvironmentId; task: ScheduledT
   };
   return (
     <IconAction
-      label={gt`Run ${{ title: task.title }} now`}
+      label={
+        task.gateScript
+          ? gt`Run ${{ title: task.title }} now without checking the gate`
+          : gt`Run ${{ title: task.title }} now`
+      }
       disabled={busy || !canOperate || task.lastRunStatus === "running"}
       onClick={() => void runNow()}
     >

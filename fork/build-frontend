@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tag=${1:?Expected frontend-X.Y.Z-N}
+if [[ ! $tag =~ ^frontend-([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+$ ]]; then
+  echo 'Expected frontend-X.Y.Z-N' >&2
+  exit 2
+fi
+version=${BASH_REMATCH[1]}
+grep -Fq "Base: \`v${version}\`." FORK.md || { echo 'Tag does not match FORK.md' >&2; exit 2; }
+if [[ -n ${VITE_HTTP_URL:-}${VITE_WS_URL:-} ]]; then
+  echo 'Leave backend URLs unset for desktop' >&2
+  exit 2
+fi
+export APP_VERSION="$version" T3CODE_SINGLE_ORIGIN_DEV=1 T3CODE_WEB_SOURCEMAP=false
+unset GITHUB_REPOSITORY
+export VITE_BOARD_BENCHMARKS='' VITE_BOARD_GOAL_SCOPES='{}'
+(cd apps/web && vp build)
+test -s apps/web/dist/index.html
+test -d apps/web/dist/assets
+model=(apps/web/dist/assets/potion-8m-q8-*.bin)
+if [[ ${#model[@]} != 1 ]] || ! cmp -s apps/web/src/fork/potion-8m-q8.bin "${model[0]}"; then
+  echo 'Missing or mismatched Board milestone model in the frontend build' >&2
+  exit 1
+fi
+mkdir -p release
+tar -C apps/web/dist -czf "release/$tag.tar.gz" .
+(cd release && shasum -a 256 "$tag.tar.gz" > "$tag.tar.gz.sha256")

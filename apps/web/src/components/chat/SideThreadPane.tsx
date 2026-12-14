@@ -130,6 +130,8 @@ export function SubagentPaneHeader(props: {
  * composer or the read-only bar, as it does on the main screen.
  */
 export default function SideThreadPane(props: {
+  /** Board panels have no composer of their own. */
+  readonly addToOwner?: boolean;
   /** The thread whose panel shows the tab. */
   readonly parentRef: ScopedThreadRef;
   readonly surface: ThreadSurface;
@@ -220,9 +222,13 @@ export default function SideThreadPane(props: {
     if (!canAddToChat) return;
     useComposerDraftStore
       .getState()
-      .addThreadContexts(parentRef, [threadContextRecord(threadRef, shell.title)], {
-        insertAtCaret: false,
-      });
+      .addThreadContexts(
+        props.addToOwner ? ownerParentRef : parentRef,
+        [threadContextRecord(threadRef, shell.title)],
+        {
+          insertAtCaret: false,
+        },
+      );
   };
 
   const deleteSideChat = async () => {

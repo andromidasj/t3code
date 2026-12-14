@@ -1,0 +1,158 @@
+import type { Element as HastElement } from "hast";
+
+import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
+
+import { boardItemKey, plainBoardText, rankBoardItems } from "./board.logic";
+import type { BoardData, BoardItem } from "./boardData";
+import { matchTier } from "./composerProjectMentions";
+
+/**
+ * `[ask](t3-board://<desk>/<item id>)`: how bots (see bot-desk's BOARD.md) and the composer's `$`
+ * menu point at an open Board item. Alone in its paragraph it renders as the item's card.
+ */
+const BOARD_LINK_PREFIX = "t3-board://";
+
+export interface BoardLinkTarget {
+  readonly deskSlug: string;
+  readonly itemId: string;
+}
+
+export function parseBoardLinkHref(href: string): BoardLinkTarget | null {
+  if (!href.startsWith(BOARD_LINK_PREFIX)) return null;
+  const parts = href.slice(BOARD_LINK_PREFIX.length).split("/");
+  if (parts.length !== 2) return null;
+  try {
+    const [deskSlug = "", itemId = ""] = parts.map(decodeURIComponent);
+    return deskSlug === "" || itemId === "" ? null : { deskSlug, itemId };
+  } catch {
+    return null;
+  }
+}
+
+// Parentheses too, or a Markdown link would end at the first `)` in an id.
+const encodeSegment = (value: string) =>
+  encodeURIComponent(value).replaceAll("(", "%28").replaceAll(")", "%29");
+
+export const formatBoardLinkHref = (target: BoardLinkTarget) =>
+  `${BOARD_LINK_PREFIX}${encodeSegment(target.deskSlug)}/${encodeSegment(target.itemId)}`;
+
+export const boardLinkItemKey = (target: BoardLinkTarget) =>
+  boardItemKey(target.deskSlug, target.itemId);
+
+/** A Markdown link to an item, labeled with its ask. */
+export function formatBoardItemLink(deskSlug: string, item: Pick<BoardItem, "id" | "ask">): string {
+  const label =
+    plainBoardText(item.ask)
+      .replace(/[[\]\\\r\n]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim() || item.id;
+  return `[${label}](${formatBoardLinkHref({ deskSlug, itemId: item.id })})`;
+}
+
+const BOARD_LINK = /(?<!!)\[([^[\]\n]{1,512})\]\((t3-board:\/\/[^\s)]+)\)/g;
+
+/** A board link in composer text, shaped like the composer's file mention tokens. */
+export interface BoardLinkToken {
+  readonly type: "mention";
+  /** The link's href; the label stays in `source`. */
+  readonly value: string;
+  readonly source: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+export function collectBoardLinkTokens(text: string): BoardLinkToken[] {
+  if (!text.includes(BOARD_LINK_PREFIX)) return [];
+  return [...text.matchAll(BOARD_LINK)].flatMap((match) => {
+    const href = match[2] ?? "";
+    if (parseBoardLinkHref(href) === null) return [];
+    return [
+      {
+        type: "mention" as const,
+        value: href,
+        source: match[0],
+        start: match.index,
+        end: match.index + match[0].length,
+      },
+    ];
+  });
+}
+
+/** The composer's inline tokens with board links added; a link replaces anything it overlaps. */
+export function withBoardLinkTokens<T extends { readonly start: number; readonly end: number }>(
+  text: string,
+  tokens: ReadonlyArray<T>,
+): ReadonlyArray<T | BoardLinkToken> {
+  const links = collectBoardLinkTokens(text);
+  if (links.length === 0) return tokens;
+  return [
+    ...tokens.filter((token) =>
+      links.every((link) => token.end <= link.start || token.start >= link.end),
+    ),
+    ...links,
+  ].sort((left, right) => left.start - right.start);
+}
+
+/** The label and target of a board link as the composer stores it, or null for anything else. */
+export function parseBoardLinkSource(
+  source: string,
+): (BoardLinkTarget & { readonly label: string }) | null {
+  const match = /^\[([^[\]\n]*)\]\((t3-board:\/\/[^\s)]+)\)$/.exec(source);
+  const target = match === null ? null : parseBoardLinkHref(match[2] ?? "");
+  return target === null ? null : { ...target, label: match?.[1]?.trim() || target.itemId };
+}
+
+/** The board link a paragraph holds and nothing else, which renders as the item's card. */
+export function standaloneBoardLink(
+  node: HastElement | undefined,
+): (BoardLinkTarget & { readonly label: string; readonly href: string }) | null {
+  if (node === undefined) return null;
+  const content = node.children.filter(
+    (child) => !(child.type === "text" && child.value.trim() === ""),
+  );
+  const only = content.length === 1 ? content[0] : undefined;
+  if (only?.type !== "element" || only.tagName !== "a") return null;
+  const href = only.properties?.href;
+  const target = typeof href === "string" ? parseBoardLinkHref(href) : null;
+  if (target === null || typeof href !== "string") return null;
+  return { ...target, href, label: hastPlainTextDeep(only) || target.itemId };
+}
+
+/** An open item in the composer's `$` menu. */
+export interface ComposerBoardItemMention {
+  readonly id: string;
+  readonly type: "fork-board-item";
+  readonly label: string;
+  readonly description: string;
+  /** What a pick inserts, without the trailing space. */
+  readonly linkText: string;
+}
+
+const COMPOSER_BOARD_ITEM_LIMIT = 12;
+
+/**
+ * A desk's open items matching the `$` query by id or ask, best match first, in board order
+ * within a match. Items a bot is already working on are left out.
+ */
+export function matchComposerBoardItems(input: {
+  readonly data: BoardData | null;
+  readonly deskSlug: string;
+  readonly query: string;
+  readonly limit?: number;
+}): ComposerBoardItemMention[] {
+  const query = input.query.trim().toLowerCase();
+  const lists = rankBoardItems(input.data, input.deskSlug);
+  const ranked = [...lists.ready, ...lists.notReady, ...lists.later].flatMap((row, order) => {
+    const tiers = [matchTier(row.item.id, query), matchTier(plainBoardText(row.item.ask), query)];
+    const found = tiers.filter((tier): tier is number => tier !== null);
+    return found.length === 0 ? [] : [{ row, order, tier: Math.min(...found) }];
+  });
+  ranked.sort((a, b) => a.tier - b.tier || a.order - b.order);
+  return ranked.slice(0, input.limit ?? COMPOSER_BOARD_ITEM_LIMIT).map(({ row }) => ({
+    id: `fork-board-item:${row.key}`,
+    type: "fork-board-item",
+    label: row.item.id,
+    description: plainBoardText(row.item.ask),
+    linkText: formatBoardItemLink(row.desk.slug, row.item),
+  }));
+}

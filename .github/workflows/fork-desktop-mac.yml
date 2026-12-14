@@ -1,20 +1,42 @@
-name: Fork desktop build (macOS)
-
-# Builds the patched macOS app for this fork and attaches the DMG to a GitHub release.
-# Push a tag named fork-<upstream version>-<n> (e.g. fork-0.1.9-1) on the patch branch.
+name: Fork frontend and fallback desktop
 
 on:
   push:
     tags:
       - "fork-*"
+      - "frontend-*"
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  frontend:
+    if: github.repository == 'andromidasj/t3code' && startsWith(github.ref, 'refs/tags/frontend-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/web... --filter=t3... --filter=@t3tools/scripts...
+      - name: Build the version-matched frontend
+        run: |
+          cp .env.example .env
+          bash fork/build-frontend "$GITHUB_REF_NAME"
+      - name: Verify checksum and boot the built frontend
+        run: |
+          (cd release && shasum -a 256 -c "$GITHUB_REF_NAME.tar.gz.sha256")
+          node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+          node apps/web/scripts/verify-built-boot.ts
+      - name: Publish without replacing the desktop release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/*.tar.gz release/*.sha256 --verify-tag --prerelease --latest=false --title "$GITHUB_REF_NAME" --notes 'Extract into a new folder. In the matching official desktop version choose View → Use Custom Frontend… and select the folder containing index.html. See FORK.md for rollback.'
+
   build:
-    if: github.repository == 'andromidasj/t3code'
+    if: github.repository == 'andromidasj/t3code' && !startsWith(github.ref, 'refs/tags/frontend-')
     runs-on: macos-latest
     timeout-minutes: 90
     steps:

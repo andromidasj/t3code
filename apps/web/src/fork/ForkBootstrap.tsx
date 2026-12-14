@@ -1,9 +1,15 @@
+import { useBoardEnvironment, useHomeOnLaunch } from "./boardSource";
 import { isMacPlatform } from "@t3tools/shared/keybindingMatching";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useLayoutEffect } from "react";
 
-import { BOARD_PATH, startBoardReturnTracking, useToggleBoard } from "./boardNavigation";
-import { isBoardShortcut } from "./boardShortcut";
+import {
+  BOARD_PATH,
+  startBoardReturnTracking,
+  useBoardDestination,
+  useToggleBoard,
+} from "./boardNavigation";
+import { isBoardShortcut, isHomeShortcut } from "./boardShortcut";
 import { readForkSettings } from "./forkSettings";
 import { SettleWhenDone } from "./SettleWhenDoneWatcher";
 import { useComposerProjectMentionRegistrySync } from "./useComposerProjectMentions";
@@ -20,6 +26,9 @@ export function ForkBootstrap() {
   const navigate = useNavigate();
   const router = useRouter();
   const toggleBoard = useToggleBoard(router);
+  const open = useBoardDestination();
+  const [homeOnLaunch] = useHomeOnLaunch();
+  const [boardEnvironment] = useBoardEnvironment();
   useComposerProjectMentionRegistrySync();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to router navigation to remember the Board's return page
@@ -33,16 +42,25 @@ export function ForkBootstrap() {
     const settings = readForkSettings();
     if (!settings.boardEnabled || !settings.openBoardOnLaunch) return;
     if (router.state.location.pathname !== "/") return;
-    void navigate({ to: BOARD_PATH, replace: true });
-  }, [navigate, router]);
+    void navigate({
+      to: BOARD_PATH,
+      replace: true,
+      search: homeOnLaunch
+        ? { boardView: "home", boardEnvironment: boardEnvironment || undefined }
+        : {},
+    });
+  }, [navigate, router, homeOnLaunch, boardEnvironment]);
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
-    if (!isBoardShortcut(event, isMacPlatform(navigator.platform))) return;
+    const mac = isMacPlatform(navigator.platform);
+    const home = isHomeShortcut(event, mac);
+    if (!home && !isBoardShortcut(event, mac)) return;
     if (!readForkSettings().boardEnabled) return;
     event.preventDefault();
     event.stopPropagation();
-    toggleBoard();
+    if (home) void open("home");
+    else toggleBoard();
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the window Board shortcut

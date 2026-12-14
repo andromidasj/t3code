@@ -1,5 +1,10 @@
 import { useSyncExternalStore } from "react";
 
+import {
+  DEFAULT_PANEL_SIZE_SHORTCUTS,
+  normalizePanelSizeShortcuts,
+  type PanelSizeShortcuts,
+} from "./panelSizeShortcuts.logic";
 import { addNewSpace, normalizeSidebarSpaces, type SidebarSpace } from "./spaces.logic";
 
 /**
@@ -24,6 +29,8 @@ export interface ForkSettings {
   readonly boardEnabled: boolean;
   /** Raw text as typed; read it through normalizeBoardSource or normalizeBoardUrl. */
   readonly boardUrl: string;
+  readonly boardFileProject: string;
+  readonly boardFilePath: string;
   readonly openBoardOnLaunch: boolean;
   /** Fold routine agent-to-agent and automation turns in a thread into one strip. */
   readonly collapseAgentTurns: boolean;
@@ -50,6 +57,8 @@ export interface ForkSettings {
    * Off swaps the two.
    */
   readonly openInSidePanelOnClick: boolean;
+  /** Keys that size the right panel to 2/3, 1/2 or 1/3 of its row. */
+  readonly panelSizeShortcuts: PanelSizeShortcuts;
 }
 
 export const FORK_SETTINGS_STORAGE_KEY = "t3code:fork:settings:v1";
@@ -57,6 +66,8 @@ export const FORK_SETTINGS_STORAGE_KEY = "t3code:fork:settings:v1";
 export const DEFAULT_FORK_SETTINGS: ForkSettings = {
   boardEnabled: true,
   boardUrl: "",
+  boardFileProject: "",
+  boardFilePath: "",
   openBoardOnLaunch: false,
   collapseAgentTurns: true,
   sidebarHierarchyEnabled: true,
@@ -70,6 +81,7 @@ export const DEFAULT_FORK_SETTINGS: ForkSettings = {
   hideComposerWorkspaceFiles: true,
   disableHistorySwipeNavigation: true,
   openInSidePanelOnClick: true,
+  panelSizeShortcuts: DEFAULT_PANEL_SIZE_SHORTCUTS,
 };
 
 type ForkSettingsStorage = Pick<Storage, "getItem" | "setItem">;
@@ -119,7 +131,7 @@ export function normalizeBoardSource(raw: string): string | null {
  * (now upstream's Navigation entries). The Board's entry there was the setting, so a Mac that hid
  * it keeps the Board hidden; else `boardEnabled` decides.
  */
-export function resolveBoardEnabled(record: Readonly<Record<string, unknown>>): boolean {
+function resolveBoardEnabled(record: Readonly<Record<string, unknown>>): boolean {
   if (Array.isArray(record.sidebarPages)) {
     for (const entry of record.sidebarPages) {
       if (typeof entry !== "object" || entry === null) continue;
@@ -173,6 +185,8 @@ function parseForkSettings(raw: string | null): ForkSettings {
     boardEnabled: resolveBoardEnabled(record),
     boardUrl:
       typeof record.boardUrl === "string" ? record.boardUrl : DEFAULT_FORK_SETTINGS.boardUrl,
+    boardFileProject: typeof record.boardFileProject === "string" ? record.boardFileProject : "",
+    boardFilePath: typeof record.boardFilePath === "string" ? record.boardFilePath : "",
     openBoardOnLaunch:
       typeof record.openBoardOnLaunch === "boolean"
         ? record.openBoardOnLaunch
@@ -210,6 +224,7 @@ function parseForkSettings(raw: string | null): ForkSettings {
       typeof record.openInSidePanelOnClick === "boolean"
         ? record.openInSidePanelOnClick
         : DEFAULT_FORK_SETTINGS.openInSidePanelOnClick,
+    panelSizeShortcuts: normalizePanelSizeShortcuts(record.panelSizeShortcuts),
   };
 }
 

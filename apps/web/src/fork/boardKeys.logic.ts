@@ -8,14 +8,19 @@ import {
 } from "./boardPanel.logic";
 
 /**
- * The items prev/next steps through: ready items in the order their groups show, then the Not
- * ready and Later folds, as the Needs me list reads top to bottom.
+ * The items prev/next steps through: ready items in the order their groups show, then the In
+ * progress, Not ready and Later folds, as the Needs me list reads top to bottom.
  */
 export function boardItemSequence(
   groups: ReadonlyArray<BoardItemGroup>,
-  lists: Pick<BoardItemLists, "notReady" | "later">,
+  lists: Pick<BoardItemLists, "inProgress" | "notReady" | "later">,
 ): ReadonlyArray<BoardItemRow> {
-  return [...groups.flatMap((group) => group.rows), ...lists.notReady, ...lists.later];
+  return [
+    ...groups.flatMap((group) => group.rows),
+    ...lists.inProgress,
+    ...lists.notReady,
+    ...lists.later,
+  ];
 }
 
 export interface BoardItemStep {

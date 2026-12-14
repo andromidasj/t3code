@@ -120,7 +120,7 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
     ...options.unlistedChildren,
   ]) {
     const key = keyOf(thread);
-    if (pooled.has(key) || shownAboveKeys.has(key)) continue;
+    if (thread.group != null || pooled.has(key) || shownAboveKeys.has(key)) continue;
     pooled.add(key);
     pool.push(thread);
   }

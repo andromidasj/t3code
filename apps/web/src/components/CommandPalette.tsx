@@ -1,3 +1,6 @@
+import { useBoardDestination } from "~/fork/boardNavigation";
+import { useForkSettings } from "~/fork/forkSettings";
+import { HouseIcon, GitForkIcon } from "lucide-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -468,6 +471,8 @@ function OpenCommandPaletteDialog(props: {
   ) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
 }) {
+  const { boardEnabled } = useForkSettings();
+  const openBoardDestination = useBoardDestination();
   const gt = useGT();
   const messages = useMessages();
   const router = useRouter();
@@ -2058,6 +2063,26 @@ function OpenCommandPaletteDialog(props: {
         queueWorkspaceFocusFromPalette(direction);
       },
     });
+  }
+
+  if (boardEnabled) {
+    for (const boardView of ["home", "map"] as const) {
+      actionItems.push({
+        kind: "action",
+        value: "action:board:" + boardView,
+        searchTerms: ["board", "home", "map", "dependencies"],
+        title: boardView === "home" ? gt`Open Home` : gt`Open project map`,
+        icon:
+          boardView === "home" ? (
+            <HouseIcon className={ITEM_ICON_CLASS} />
+          ) : (
+            <GitForkIcon className={ITEM_ICON_CLASS} />
+          ),
+        run: async () => {
+          await openBoardDestination(boardView);
+        },
+      });
+    }
   }
 
   actionItems.push({

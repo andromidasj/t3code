@@ -339,5 +339,8 @@ describe("root reopen shortcut", () => {
     expect(state.setShortcuts).toHaveBeenCalledWith(
       expect.arrayContaining([expect.objectContaining({ command: "thread.copyReference" })]),
     );
+    expect(state.setShortcuts).not.toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ command: "rightPanel.nextTab" })]),
+    );
   });
 });

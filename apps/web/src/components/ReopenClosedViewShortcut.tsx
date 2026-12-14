@@ -78,9 +78,6 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "rightPanel.new",
   "rightPanel.close",
   "thread.copyReference",
-  "rightPanel.nextTab",
-  "rightPanel.previousTab",
-  ...RIGHT_PANEL_JUMP_KEYBINDING_COMMANDS,
   "preview.focusUrl",
   "preview.zoomIn",
   "preview.zoomOut",
@@ -439,6 +436,13 @@ export function ReopenClosedViewShortcut() {
     const commands = [
       ...(hasHistory ? (["view.reopenClosed"] as const) : []),
       ...PREVIEW_FORWARDED_COMMANDS,
+      ...(window.t3ForkBridge
+        ? ([
+            "rightPanel.nextTab",
+            "rightPanel.previousTab",
+            ...RIGHT_PANEL_JUMP_KEYBINDING_COMMANDS,
+          ] as const)
+        : []),
     ];
     void preview
       .setForwardedShortcuts(

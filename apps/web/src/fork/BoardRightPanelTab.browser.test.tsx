@@ -13,6 +13,7 @@ import { act, render } from "../../test/render";
 import { BoardRightPanelTab } from "./BoardRightPanelTab";
 import { DEFAULT_FORK_SETTINGS, updateForkSettings } from "./forkSettings";
 
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- predates this rule; replace with a fake-driver scenario when this suite is next reworked
 vi.mock("../state/entities", { spy: true });
 
 const bots = EnvironmentId.make("bots");
@@ -132,13 +133,12 @@ describe("Board tab beside a thread", () => {
 
     // Eagle Eye's thread opens on Eagle Eye's items only.
     await expect.element(page.getByRole("button", { name: /Review the PR\?/ })).toBeVisible();
-    const scope = page.getByRole("group", { name: "Board scope" });
-    await expect
-      .element(scope.getByRole("button", { name: "Eagle Eye" }))
-      .toHaveAttribute("aria-pressed", "true");
+    const scope = page.getByRole("button", { name: /^Board scope:/ });
+    await expect.element(scope).toHaveAttribute("aria-label", "Board scope: Eagle Eye");
     expect(text()).not.toContain("Close the month?");
 
-    await scope.getByRole("button", { name: "All" }).click();
+    await scope.click();
+    await page.getByRole("menuitemradio", { name: "All bots" }).click();
     await expect.element(page.getByRole("button", { name: /Close the month\?/ })).toBeVisible();
     expect(boardSurface(ref)).toMatchObject({ scope: "all" });
 
@@ -166,7 +166,8 @@ describe("Board tab beside a thread", () => {
     expect(boardSurface(ref)).toMatchObject({ itemKey: null });
 
     // Back on the thread's own bot, its items need no hand-off.
-    await scope.getByRole("button", { name: "Eagle Eye" }).click();
+    await scope.click();
+    await page.getByRole("menuitemradio", { name: "Eagle Eye" }).click();
     await page.getByRole("button", { name: /Review the PR\?/ }).click();
     await expect.element(page.getByText("Details for reviewPr.")).toBeVisible();
     expect(page.getByRole("button", { name: /^Open in/ }).elements()).toHaveLength(0);
@@ -209,7 +210,7 @@ describe("Board tab beside a thread", () => {
 
     await expect.element(page.getByRole("button", { name: /Close the month\?/ })).toBeVisible();
     await expect.element(page.getByRole("button", { name: /Review the PR\?/ })).toBeVisible();
-    expect(page.getByRole("group", { name: "Board scope" }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: /^Board scope:/ }).elements()).toHaveLength(0);
 
     await page.getByRole("button", { name: /^Bot:/ }).click();
     await page.getByRole("menuitemradio", { name: "Penny" }).click();
@@ -320,13 +321,10 @@ describe("Board tab beside a thread", () => {
     expect(text()).not.toContain("Ship the fix?");
     expect(review.element().textContent).toContain("Web app");
     expect(review.element().textContent).toContain("#review");
-    const domains = page.getByRole("group", { name: "Filter by domain" });
-    await expect
-      .element(domains.getByRole("button", { name: /^Web app/ }))
-      .toHaveAttribute("aria-pressed", "true");
-    await expect.element(page.getByRole("group", { name: "Filter by label" })).toBeVisible();
-
-    await domains.getByRole("button", { name: "All domains" }).click();
+    await expect.element(page.getByRole("button", { name: /^Filter by label:/ })).toBeVisible();
+    await page.getByRole("button", { name: "Filter by domain: Web app" }).click();
+    await page.getByRole("menuitemcheckbox", { name: "All domains" }).click();
+    await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("button", { name: /Ship the fix\?/ })).toBeVisible();
     expect(JSON.parse(localStorage.getItem("t3code:fork:board-tag-filter") ?? "null")).toEqual({
       domains: [],

@@ -6,6 +6,7 @@ import { T, useGT } from "gt-react";
 import {
   ArrowLeftIcon,
   CircleAlertIcon,
+  HourglassIcon,
   Maximize2Icon,
   PlugIcon,
   TriangleAlertIcon,
@@ -17,7 +18,7 @@ import { flushSync } from "react-dom";
 import { Button } from "~/components/ui/button";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { Spinner } from "~/components/ui/spinner";
-import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
@@ -40,6 +41,7 @@ import {
   deskLineageThreads,
   deskProjectKeys,
   findBoardItem,
+  boardItemThreadRef,
   findDeskThreadRef,
   findThreadDesk,
   resolveBoardTabDesk,
@@ -47,9 +49,9 @@ import {
   type BoardThreadRef,
 } from "./board.logic";
 import type { BoardDataHandle } from "./boardData";
-import { useBoardData } from "./boardData";
 import { BoardItemDetailPanel } from "./BoardItemDetailPanel";
 import { BoardKeysHelp, clickBoardRowFull, findBoardRow, moveBoardRowFocus } from "./boardKeys";
+import { useAnsweredBoardData } from "./boardSentAnswers";
 import {
   boardItemSequence,
   boardItemStep,
@@ -66,7 +68,7 @@ import {
   BoardItemFold,
   BoardItemListRow,
   BoardSection,
-  BoardTagChips,
+  BoardTagMenus,
   BoardThreadRow,
   TodayRow,
   UrgencyBadge,
@@ -79,7 +81,6 @@ import {
 } from "./boardRows";
 import { BoardScheduledJobsSection, useBoardScheduledJobs } from "./BoardScheduledJobsSection";
 import { BOARD_PATH } from "./boardNavigation";
-import { useForkSettings } from "./forkSettings";
 
 const BOARD_TAB_VIEWS = ["needs-me", "all", "today", "jobs"] as const;
 type BoardTabView = (typeof BOARD_TAB_VIEWS)[number];
@@ -102,8 +103,7 @@ export function BoardRightPanelTab(props: {
   const { threadRef, surface } = props;
   const gt = useGT();
   const navigate = useNavigate();
-  const { boardUrl } = useForkSettings();
-  const board = useBoardData(boardUrl);
+  const board = useAnsweredBoardData();
   const threads = useVisibleThreadShells();
   const projects = useProjects();
   const connectedIds = useConnectedEnvironmentIds();
@@ -175,10 +175,25 @@ export function BoardRightPanelTab(props: {
     };
   };
 
-  const [openFolds, setOpenFolds] = useState<{ notReady: boolean; later: boolean }>({
-    notReady: false,
-    later: false,
-  });
+  // Files open beside the Board when they live on this thread's machine, else in the thread
+  // that owns them.
+  const openFileIn = (found: BoardThreadRef | null) => {
+    const target = found === null ? null : toThreadRef(found);
+    return (path: string, line: number | undefined) => {
+      if (target === null || target.environmentId === threadRef.environmentId) {
+        useRightPanelStore.getState().openFile(threadRef, path, line);
+        return;
+      }
+      useRightPanelStore.getState().openFile(target, path, line);
+      openThread(target);
+    };
+  };
+
+  const [openFolds, setOpenFolds] = useState<{
+    inProgress: boolean;
+    notReady: boolean;
+    later: boolean;
+  }>({ inProgress: true, notReady: false, later: false });
 
   // The item replaces the list here, so the row that had focus goes with it; keep focus in the
   // tab so its keys keep working.
@@ -192,11 +207,13 @@ export function BoardRightPanelTab(props: {
   };
   const backToList = () => {
     const key = openItemKey;
+    const inProgress = key !== null && items.inProgress.some((row) => row.key === key);
     const inNotReady = key !== null && items.notReady.some((row) => row.key === key);
     const inLater = key !== null && items.later.some((row) => row.key === key);
     flushSync(() => {
-      if (inNotReady || inLater) {
+      if (inProgress || inNotReady || inLater) {
         setOpenFolds((current) => ({
+          inProgress: current.inProgress || inProgress,
           notReady: current.notReady || inNotReady,
           later: current.later || inLater,
         }));
@@ -252,18 +269,26 @@ export function BoardRightPanelTab(props: {
 
   if (openItemKey !== null) {
     const row = findBoardItem(data, openItemKey);
+    const itemThread = row === null ? null : boardItemThreadRef(row, projects, threads);
     return (
-      <div {...containerProps} className="h-full min-h-0 outline-none">
+      <div
+        {...containerProps}
+        className="h-full min-h-0 outline-none [&_button:enabled]:cursor-pointer"
+      >
         <BoardItemDetailPanel
           itemKey={openItemKey}
           row={row}
           data={data}
           deskColor={row === null ? undefined : deskColors.get(row.desk.slug)}
           onOpenDesk={row === null ? null : handoffFor(row)}
-          markdownEnvironmentId={threadRef.environmentId}
-          mediaThreadRef={threadRef}
+          markdownEnvironmentId={
+            itemThread === null ? threadRef.environmentId : toThreadRef(itemThread).environmentId
+          }
+          mediaThreadRef={itemThread === null ? threadRef : toThreadRef(itemThread)}
           panelRef={threadRef}
+          onOpenFile={openFileIn(itemThread)}
           onSelectItem={showItem}
+          onAnswered={backToList}
           step={itemStep}
           leading={
             <Button size="xs" variant="ghost" className="-ml-2 shrink-0" onClick={backToList}>
@@ -309,8 +334,19 @@ export function BoardRightPanelTab(props: {
     />
   ));
   const folds =
-    items.notReady.length + items.later.length === 0 ? null : (
+    items.inProgress.length + items.notReady.length + items.later.length === 0 ? null : (
       <>
+        {items.inProgress.length === 0 ? null : (
+          <BoardItemFold
+            label={gt({ context: "board fold of answered items a bot is working on" })`In progress`}
+            icon={<HourglassIcon className="size-3.5 text-info" />}
+            rows={items.inProgress}
+            selectedKey={null}
+            open={openFolds.inProgress}
+            onOpenChange={(open) => setOpenFolds((current) => ({ ...current, inProgress: open }))}
+            rowProps={itemRowProps}
+          />
+        )}
         {items.notReady.length === 0 ? null : (
           <BoardItemFold
             label={gt({ context: "board fold of items with nothing to do yet" })`Not ready`}
@@ -394,49 +430,44 @@ export function BoardRightPanelTab(props: {
         count={today.length}
         empty={today.length === 0 ? gt`Nothing logged today.` : null}
       >
-        {today.map((row) => (
-          <TodayRow
-            key={row.key}
-            row={row}
-            color={deskColors.get(row.desk.slug)}
-            showDesk={deskSlug === null}
-            time={formatShortTimestamp(row.event.t, timestampFormat)}
-            environmentId={threadRef.environmentId}
-            mediaThreadRef={threadRef}
-            panelRef={threadRef}
-          />
-        ))}
+        {today.map((row) => {
+          const found = findDeskThreadRef(row.desk, projects, threads);
+          const deskThread = found === null ? threadRef : toThreadRef(found);
+          return (
+            <TodayRow
+              key={row.key}
+              row={row}
+              color={deskColors.get(row.desk.slug)}
+              showDesk={deskSlug === null}
+              time={formatShortTimestamp(row.event.t, timestampFormat)}
+              environmentId={deskThread.environmentId}
+              mediaThreadRef={deskThread}
+              panelRef={threadRef}
+              onOpenFile={openFileIn(found)}
+            />
+          );
+        })}
       </BoardSection>
     );
   const failedJobs = countFailedBoardJobs(jobs.rows);
 
   return (
-    <div {...containerProps} className="flex h-full min-h-0 flex-col outline-none">
+    <div
+      {...containerProps}
+      className="flex h-full min-h-0 flex-col outline-none [&_button:enabled]:cursor-pointer"
+    >
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-3 py-1.5">
         {threadDesk !== null ? (
-          <ToggleGroup
-            aria-label={gt`Board scope`}
-            variant="default"
-            size="xs"
-            value={[deskSlug === threadDesk.slug ? "desk" : "all"]}
-            onValueChange={(next) => {
-              const value = next[0];
-              if (value === undefined) return;
-              update({ scope: value === "all" ? "all" : null });
-            }}
-          >
-            <Toggle value="desk" variant="pill">
-              <span
-                aria-hidden
-                className="size-2 rounded-full"
-                style={{ background: deskColors.get(threadDesk.slug) }}
-              />
-              {threadDesk.name}
-            </Toggle>
-            <Toggle value="all" variant="pill">
-              <T context="board tab scope, every bot's items">All</T>
-            </Toggle>
-          </ToggleGroup>
+          <BoardHeaderMenu
+            compact
+            label={gt`Board scope`}
+            value={deskSlug === threadDesk.slug ? "desk" : "all"}
+            onChange={(value) => update({ scope: value === "all" ? "all" : null })}
+            options={[
+              { value: "desk", label: threadDesk.name },
+              { value: "all", label: gt`All bots` },
+            ]}
+          />
         ) : data !== null && data.desks.length > 1 ? (
           <BoardHeaderMenu
             label={gt({ context: "board tab bot filter" })`Bot`}
@@ -485,11 +516,11 @@ export function BoardRightPanelTab(props: {
           <Maximize2Icon />
         </IconAction>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex flex-col gap-5 px-1 py-3">
+      <div className="min-h-0 flex-1 overflow-y-auto px-1">
+        <div className="chat-content-lane flex flex-col gap-5 py-3">
           {view === "needs-me" || view === "all" ? (
-            <div className="mx-2 flex flex-col gap-1.5 empty:hidden">
-              <BoardTagChips facets={tagFacets} filter={tagFilter} onChange={setTagFilter} />
+            <div className="mx-2 flex flex-wrap gap-1.5 empty:hidden">
+              <BoardTagMenus facets={tagFacets} filter={tagFilter} onChange={setTagFilter} />
             </div>
           ) : null}
           {view === "needs-me" || view === "all" ? needsMeSection : null}

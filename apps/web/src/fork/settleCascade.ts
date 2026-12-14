@@ -24,7 +24,7 @@ function followsParent(
   thread: EnvironmentThreadShell,
   placementOverrides: ThreadPlacementOverrides,
 ): boolean {
-  if (thread.pinnedAt != null || thread.deletedAt !== null) return false;
+  if (thread.group != null || thread.pinnedAt != null || thread.deletedAt !== null) return false;
   if (!isForkListedLineage(thread)) return false;
   if (thread.latestUserAuthoredMessageAt != null) return false;
   if (isBackgroundBotThread(thread, placementOverrides)) return true;

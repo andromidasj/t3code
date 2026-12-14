@@ -1,13 +1,61 @@
 # andromidasj/t3code
 
 A personal fork of [pingdotgg/t3code](https://github.com/pingdotgg/t3code) that carries a few small
-client-side patches on top of each **stable** upstream release. Only the macOS desktop app is built
-from it; servers stay on official releases.
+client-side patches on top of each **stable** upstream release. Servers stay on official releases.
 
-## Set up a Mac
+## Try the frontend in the official desktop
 
-Apple Silicon only. Works whether or not the official app is installed; it replaces it in place and
-keeps your sign-in, settings and threads.
+1. Match the version in About to `frontend-X.Y.Z-N`. The `frontend-*` tag builds a prerelease
+   archive and checksum, never the latest desktop release. To build from a prepared checkout,
+   run `bash fork/build-frontend frontend-0.1.16-4` with `vp` on PATH and no backend overrides.
+2. After testing, deliver the archive to the Mac. Run `fork/t3-frontend-deploy frontend-X.Y.Z-N.tar.gz "$EXPECTED_SHA256"`
+   with the digest from the trusted builder, not from an untrusted download. Pass `--app` with the
+   official app bundle path if it isn't in the default location. Use a new revision for each change.
+3. **Once**, choose **View → Use Custom Frontend…** and trust the printed `Current` directory.
+   For later deliveries run the same deploy command with the new archive and digest. Save drafts
+   first: the desktop watches `Current` and reloads after the swap. Don't point it at a symlink
+   or a versioned folder. The previous build goes to `History` for manual rollback. To resume
+   updates after a rollback, reselect `Current`. If the desktop version changes, use **View →
+   Restore Bundled Frontend** until a matching build is ready.
+   **One command on any Mac:** releases from this repo's `frontend-*` workflow are the trusted builds.
+   Install the two helpers once:
+
+```bash
+mkdir -p ~/.local/bin && for f in t3-frontend-update t3-frontend-deploy; do
+  curl -fsSL "https://raw.githubusercontent.com/andromidasj/t3code/josh/patches/fork/$f" -o ~/.local/bin/$f
+  chmod +x ~/.local/bin/$f
+done
+```
+
+Then `t3-frontend-update` reads the installed desktop version, picks the newest matching
+`frontend-X.Y.Z-N` release, checks the download against the release checksum and runs
+`t3-frontend-deploy`. It does nothing when `Current` is already that revision; `--check` only
+reports. To ship a change, commit it, then push a new tag, such as
+`git tag frontend-0.1.16-N && git push fork frontend-0.1.16-N`.
+
+4. In **Settings → Labs → Customizations → Board data source**, choose a project and enter
+   a folder or `data.json` on its machine. Project-relative paths work too. Alternatively, select
+   **Environment folder**, choose the machine, enter the absolute folder and click **Connect**.
+   This reads through T3 without custom desktop IPC or cross-origin HTTP. The Board web address
+   remains optional for Web view. A truncated refresh leaves the last complete snapshot visible.
+
+Before switching permanently, test Board updates and replies, Spaces, grouping and undo, remote
+panel edits and preview shortcuts. Stock 0.1.16 does not forward the fork's panel tab shortcuts
+from a focused embedded preview. On macOS the custom frontend hides the pointer during text edits
+until pointer activity or focus loss. Native controls and embedded previews keep their own cursors.
+Check the source checkout for
+uncommitted and untracked frontend changes before assuming the archive includes a local preview.
+
+Use one app at a time in your normal macOS login. Record any custom frontend URL or folder,
+let local agents finish, quit the app and back up the app, profile and server state. Be ready
+to re-pair saved connections if the signing identity changes. Keep the old app until verified.
+Restore Bundled Frontend clears the saved choice; reselect the recorded source to recover a
+previous custom UI. A separate login is optional for isolation; changing the server home alone
+does not isolate the Electron profile.
+
+## Set up the fallback Mac app
+
+Apple Silicon only. The updater replaces the app in place; do not use it to test the frontend.
 
 1. Install the updater (once per Mac), then open a new Terminal window:
 
@@ -38,9 +86,9 @@ keeps your sign-in, settings and threads.
    - Settings → Labs → Customizations: whether the Board's row sits at the top of the sidebar
      (Pull requests, Issues and Usage stay in upstream's footer; hide them per device under
      Settings → General → Navigation entries), where this Mac's bot board lives (saved on this
-     Mac only) and whether the app opens on the Board. The bot board is bot-desk `board.py`'s
-     output: its web address (e.g. `https://host:8447/`) or its folder on this Mac (e.g.
-     `~/dev/bot/.board`). The desktop app reads `data.json` there, or the data `index.html` embeds.
+     Mac only) and whether the app opens on Home or the Board. The bot board is bot-desk `board.py`'s
+     output: choose a project as above, or use a web address or a folder on this Mac with
+     the fallback app. The latter also supports data embedded in `index.html`.
      "Collapse routine bot updates" (on by default) folds routine agent-to-agent turns (replies
      starting with 🤖 or `FYI:`, or short "nothing new" acks) and non-`Always` scheduled check-ins
      into one "Bot activity" strip; running, failed, waiting, 👉/⚠️, `?`, embedded Markdown image,
@@ -149,7 +197,28 @@ keeps your sign-in, settings and threads.
      "Disable swipe-to-navigate back/forward" (on by default) stops two-finger sideways swipes
      from going back or forward and showing the arrow; the shortcuts and header arrows still
      work, and swipes still switch Spaces.
-   - Board: the header's View and Group menus pick what shows. Needs me counts live threads
+     "Right panel size keys" set the open right panel (thread, Board, pull requests, issues) to
+     2/3, 1/2 or 1/3 of the space beside the sidebar: ⌘⌃⌥⇧4, 5 and 6 by default, numpad digits
+     too. Click one to record another key; Backspace clears it. They do nothing while the panel
+     is maximized, and the panel's own limits still apply (the chat keeps 360px).
+   - Home (⌥⇧⌘H) puts decisions first. Pick Personal or Work here or in Labs on each device.
+     The landscape follows the local clock through dawn, day, golden hour, dusk and night.
+     The view menu stays beside Back. From a view opened through Home, Back returns to Home.
+     The environment picker filters the connected data independently. The 1h and 24h views
+     show local count samples collected while Home is open and the latest known run per thread.
+     Expand an orchestrator to see its workers. Personal shows reader trends from the Board or
+     a local import. A single run gets percentage bars and a separate older trend when another
+     set in the same tier has repeated runs. Each line compares runs on just one test set.
+     Work shows linked PRs and Linear tickets, with unknown PR status separate.
+     Click a project to set its local priority, deadline, next step and verified checkpoints.
+     Complete requires scope, build, QA, full production rollout and verified analytics.
+   - Project map shows milestones by due date. Expand Other work or open a milestone to trace its
+     prerequisites from left to right. Gold highlights a longest required chain by step count.
+     Supporting work never counts as a blocker. Automatic links use a bundled on-device model.
+     Set a domain, edit success criteria or exclude a match. Device edits stay local.
+     Use **Copy milestone for bot** to share one.
+   - Board: lists and item details follow the chat width setting. Choose a view beside Back and a
+     grouping beside the Board filters. Needs me counts live threads
      waiting on you plus ready bot-desk items, the same number as the sidebar's Board button and
      the bot chips until a domain or label is picked (the sidebar keeps the whole board's count);
      items not ready yet and later ones fold below it. Group (kept on this Mac)
@@ -165,6 +234,25 @@ keeps your sign-in, settings and threads.
      Today or Jobs, and ⤢ opens the full Board. Click an item for its details in the tab
      (← Board goes back, pull request links open as tabs beside it); another bot's item has
      Open in <bot>, which opens that bot's thread with the item's details beside it.
+     An item's details open with its summary; its History, Background and For … sections sit
+     folded below the rest. Under the summary, one button per answer (the bot's recommended one
+     filled; a `do` item with none gets Done, Snooze and Can't) and a one-line reply each post
+     `Board <id>: <answer>` through the normal send, queued behind a running turn rather than
+     steering it. Sending closes the item and puts focus back on its row in the list (the
+     Board's panel closes; a thread's Board tab goes back to its list). Answers go to the item's
+     `thread`, else the desk's main thread (board.json's `thread`, then the thread Open in <bot>
+     finds), else a new thread titled with the ask in the Drommy project on `bots`. Change,
+     beside "Answers go to", sends one item's answers elsewhere on this Mac (the desk's main
+     thread, a new thread in its project, any pinned thread, one of the 12 latest threads or a
+     pasted thread link) until the bot moves the item. The list is read when the menu opens and
+     holds still while it's open. A button's text is the answer, sent word for word. An item
+     takes one answer and then sits under In progress, out of every count, until the bot checks it again: a bot that
+     sets `status: working` keeps it there, one that clears it hands it back. Answers kept on
+     this Mac stop counting after 2 hours with no check. Tab and Enter work the buttons; Enter
+     sends the reply, Escape leaves it for J/K. **Add to my message** beside an answer or Send
+     appends to the current chat draft without sending. From the standalone Board it opens the
+     draft in the existing answer thread instead. **Explain this** on a supported
+     item opens a separate Side chat draft; it never submits an answer.
      An open item shows "3 of 12" with previous/next buttons, in the list's order and filter,
      in views that list items (Needs me, All); they stop at either end. Keys, on the Board
      page and in the tab while focus is on the Board (never in a field): J/K or ↓/↑ move down
@@ -207,13 +295,14 @@ kept: v0.1.16 still turns off macOS cursor auto-hide and has no Thread details o
 setting, right panel tab shortcuts, single-tilde opt-out for assistant Markdown, background-thread
 nesting, routine-turn folding, per-task scheduled notifications or cross-environment side-panel
 tabs. v0.1.16 adds experimental thread groups (#51000) and custom frontends (#51214, #51722); the
-nesting patches sit beside thread groups unchanged for now. Its new default Escape → `thread.stop`
+fork leaves explicitly grouped threads out of automatic nesting and cascade settling. Group
+membership alone does not identify a parent. The new default Escape → `thread.stop`
 binding yields to the Board, which still closes the open item on Escape.
 
 | Patch                                                       | Upstream                   | Drop when                               |
 | ----------------------------------------------------------- | -------------------------- | --------------------------------------- |
 | Restore macOS cursor auto-hide while typing                 | reverts part of c2d44a312c | upstream hides the cursor while typing  |
-| "Open in new threads" setting for Thread details            | PR #25598                  | that PR or an equivalent merges         |
+| "Open in new threads" setting for Thread details            | PR #51794                  | a stable release includes the setting   |
 | ⌘⌥←/→ switch to the next/previous right panel tab           | PR #34437                  | that PR or an equivalent merges         |
 | ⌘⌥1–9 jump to a right panel tab (9 = last)                  | none (fork-only)           | upstream ships tab jump shortcuts       |
 | PR links open via any environment with the repo             | none (fork-only)           | upstream resolves links across envs     |
@@ -231,7 +320,7 @@ binding yields to the Board, which still closes the open item on Escape.
 | Projects & bots in `@` mentions; hide files                 | none (fork-only)           | upstream mentions projects with `@`     |
 | Keep sidebar background native under Spaces                 | none (fork-only)           | the Spaces patch is dropped             |
 | `@` project mentions as one chip with their icon            | none (fork-only)           | the `@` mentions patch is dropped       |
-| Setting to turn off swipe back/forward                      | none (fork-only)           | upstream makes the swipe optional       |
+| Setting to turn off swipe back/forward                      | PR #28370                  | upstream makes the swipe optional       |
 | Only bot lanes nest under a parent                          | none (fork-only)           | the sidebar filter patch is dropped     |
 | Per-thread nest-under-parent placement override             | none (fork-only)           | the sidebar filter patch is dropped     |
 | ⌘1–9 start with the Space's Pinned Grid tiles               | none (fork-only)           | the Spaces patch is dropped             |
@@ -250,3 +339,7 @@ binding yields to the Board, which still closes the open item on Escape.
 | `@` menu lists this machine's projects once                 | follows PR #44864          | the `@` mentions patch is dropped       |
 | Click opens other envs' threads & nested lanes in panel     | none (fork-only)           | upstream shows other envs in the panel  |
 | Require `~~` for strikethrough (disable single-`~` `<del>`) | none (fork-only)           | upstream sets `singleTilde: false`      |
+| Board item summary and folded History/Background sections   | none (fork-only)           | the Board patch is dropped              |
+| Board answer buttons and reply, sent to the item's thread   | none (fork-only)           | the Board patch is dropped              |
+| Keys that size the right panel to 2/3, 1/2 or 1/3           | none (fork-only)           | upstream ships panel size shortcuts     |
+| Board answer routing menu and In progress fold              | none (fork-only)           | the Board patch is dropped              |

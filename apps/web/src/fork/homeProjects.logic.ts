@@ -1,0 +1,259 @@
+import { isStandaloneIssueLink } from "@t3tools/client-runtime/issue-links";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  legacyThreadPullRequestKey,
+  threadPullRequestKeyOf,
+  visibleThreadPullRequests,
+} from "@t3tools/client-runtime/thread-pull-requests";
+import type { ThreadPullRequestSnapshot } from "@t3tools/contracts";
+import { parseUrl } from "@t3tools/shared/url";
+import * as Schema from "effect/Schema";
+
+import { boardProjectKey, boardThreadKey, parseBoardThreadHref } from "./board.logic";
+import type { BoardDesk } from "./boardData";
+import { workCell } from "./boardMap";
+import { isForkListedLineage } from "./sidebarLineage";
+
+export const checkpoints = ["scope", "build", "qa", "rollout", "analytics"] as const;
+type Checkpoint = (typeof checkpoints)[number];
+
+export const HomePlans = Schema.Record(
+  Schema.String,
+  Schema.Struct({
+    priority: Schema.String,
+    due: Schema.String,
+    next: Schema.String,
+    verified: Schema.NullOr(Schema.Array(Schema.Literals(checkpoints))),
+  }),
+);
+export type HomePlan = (typeof HomePlans.Type)[string];
+
+export function verifiedStage(
+  verified: readonly Checkpoint[] | null,
+): Checkpoint | "complete" | null {
+  if (verified === null) return null;
+  return checkpoints.find((step) => !verified.includes(step)) ?? "complete";
+}
+
+export interface HomeLink {
+  readonly key: string;
+  readonly label: string;
+  readonly url: string;
+  readonly title: string;
+  readonly projects: Set<string>;
+  readonly snapshot: ThreadPullRequestSnapshot | null;
+  boardStatus: string;
+}
+
+interface HomeProject {
+  readonly key: string;
+  readonly name: string;
+  readonly threads: EnvironmentThreadShell[];
+  readonly prs: HomeLink[];
+  readonly tickets: HomeLink[];
+  readonly unknownPrs: HomeLink[];
+}
+
+function webUrl(raw: string) {
+  const url = parseUrl(raw);
+  if (!url || url.username || url.password) return null;
+  return url.protocol === "https:" || url.protocol === "http:" ? url : null;
+}
+
+// Linear team keys repeat across workspaces, and the title slug can change.
+function linearRef(url: URL) {
+  if (url.host !== "linear.app" || !isStandaloneIssueLink(url.href)) return null;
+  const [, workspace, , label] = url.pathname.split("/");
+  return label ? { key: workspace + "/" + label, label } : null;
+}
+
+export function homeProjectLinks(
+  threads: readonly EnvironmentThreadShell[],
+  desks: readonly BoardDesk[],
+) {
+  const projects = new Map<string, HomeProject>();
+  const threadProjects = new Map<string, string>();
+  const pulls = new Map<string, HomeLink>();
+  const issues = new Map<string, HomeLink>();
+
+  function project(key: string, name: string) {
+    const group: HomeProject = projects.get(key) ?? {
+      key,
+      name,
+      threads: [],
+      prs: [],
+      unknownPrs: [],
+      tickets: [],
+    };
+    projects.set(key, group);
+    return group;
+  }
+
+  for (const thread of threads) {
+    if (thread.deletedAt || thread.archivedAt || !isForkListedLineage(thread)) continue;
+    const base = boardProjectKey(thread.environmentId, thread.projectId);
+    const key = thread.group ? base + "\u0000" + thread.group.id : base;
+    const settled = thread.settledOverride === "settled";
+    const name = thread.group?.name ?? "";
+    if (!settled) project(key, name).threads.push(thread);
+    threadProjects.set(boardThreadKey(thread), key);
+
+    const links = thread.pullRequests;
+    const branch = thread.branchPullRequest ?? thread.linkedPullRequest;
+    const branchKey = branch && legacyThreadPullRequestKey(branch);
+    const linked = visibleThreadPullRequests(links);
+    const includeBranch =
+      branchKey &&
+      !links.some((link) => threadPullRequestKeyOf(link) === threadPullRequestKeyOf(branchKey));
+    const visible =
+      includeBranch && branch && branchKey
+        ? [...linked, { ...branch, ...branchKey, snapshot: null }]
+        : linked;
+
+    for (const link of visible) {
+      const url = webUrl(link.url);
+      if (!url) continue;
+      const id = threadPullRequestKeyOf(link);
+      const previous = pulls.get(id);
+      const owners = previous?.projects ?? new Set<string>();
+      if (!settled || link.snapshot?.state === "open") {
+        project(key, name);
+        owners.add(key);
+      }
+      // Keep closed snapshots in the index so a stale duplicate never revives a PR.
+      if (
+        previous?.snapshot &&
+        (!link.snapshot ||
+          Date.parse(previous.snapshot.syncedAt) >= Date.parse(link.snapshot.syncedAt))
+      )
+        continue;
+      pulls.set(id, {
+        key: id,
+        label: link.repository + "#" + link.number,
+        url: url.href,
+        title: link.snapshot?.title ?? thread.title,
+        projects: owners,
+        snapshot: link.snapshot,
+        boardStatus: "",
+      });
+    }
+    if (settled) continue;
+    for (const issue of thread.issues ?? []) {
+      if (issue.tracker !== "linear") continue;
+      const url = webUrl(issue.url);
+      const ref = url && linearRef(url);
+      if (!ref) continue;
+      const owners = issues.get(ref.key)?.projects ?? new Set<string>();
+      owners.add(key);
+      issues.set(ref.key, {
+        ...ref,
+        url: issue.url,
+        title: issue.title,
+        projects: owners,
+        snapshot: null,
+        boardStatus: "",
+      });
+    }
+  }
+
+  for (const desk of desks) {
+    for (const row of desk.rows) {
+      const name =
+        workCell(row, "project") ||
+        desk.domains.find((domain) => domain.slug === row.domain)?.label ||
+        row.domain ||
+        desk.name;
+      const ref = parseBoardThreadHref(row.url ?? "");
+      const owner = ref && threadProjects.get(ref.environmentId + "\u0000" + ref.threadId);
+      const key = owner ?? JSON.stringify([desk.slug, name]);
+      const status = workCell(row, "status", "state");
+      const title =
+        workCell(row, "what", "what for", "title", "what it does + started time") || row.id;
+      // Skip dependency columns. A reference there needn't be active work on this project.
+      const fields = row.cells.filter((_, i) =>
+        /^(id|ticket|pr|linear|pull request|what|what for|what it does \+ started time|title)$/i.test(
+          row.cols[i]?.trim() ?? "",
+        ),
+      );
+      const urls = new Set(fields.join(" ").match(/https?:\/\/[^\s)>\]]+/g) ?? []);
+      if (row.url) urls.add(row.url);
+      for (const raw of urls) {
+        const url = webUrl(raw);
+        if (!url) continue;
+        const issue = linearRef(url);
+        const pull = issue ? null : sourceControlClients.parseChangeRequestUrl(url.href)?.link;
+        if (!issue && !pull) continue;
+        const id = issue?.key ?? threadPullRequestKeyOf(pull!);
+        const index = issue ? issues : pulls;
+        const existing = index.get(id);
+        const primary = raw === row.url || urls.size === 1;
+        const boardStatus =
+          workCell(row, issue ? "ticket status" : "pr status") || (primary ? status : "");
+        if (existing) {
+          existing.boardStatus ||= boardStatus;
+          if (existing.projects.size) continue;
+        }
+        project(key, name);
+        index.set(id, {
+          key: id,
+          label: issue?.label ?? pull!.repository + "#" + pull!.number,
+          url: url.href,
+          title,
+          projects: new Set([key]),
+          snapshot: existing?.snapshot ?? null,
+          boardStatus,
+        });
+      }
+    }
+  }
+
+  const prs: HomeLink[] = [];
+  const unknownPrs: HomeLink[] = [];
+  for (const link of pulls.values()) {
+    if (!link.projects.size) continue;
+    const state = link.snapshot?.state ?? link.boardStatus.toLowerCase();
+    if (state === "closed" || state === "merged") continue;
+    const active = state === "open" || state === "draft";
+    (active ? prs : unknownPrs).push(link);
+    for (const key of link.projects) projects.get(key)?.[active ? "prs" : "unknownPrs"].push(link);
+  }
+  const tickets = [...issues.values()];
+  for (const ticket of tickets) {
+    for (const key of ticket.projects) projects.get(key)?.tickets.push(ticket);
+  }
+  const groups = [...projects.values()].filter(
+    (entry) =>
+      entry.threads.length || entry.prs.length || entry.unknownPrs.length || entry.tickets.length,
+  );
+  return { prs, unknownPrs, tickets, projects: groups };
+}
+
+export function homeProjects(
+  links: ReturnType<typeof homeProjectLinks>,
+  projectNames: ReadonlyMap<string, string>,
+  plans: typeof HomePlans.Type,
+) {
+  return links.projects
+    .map((project) => {
+      const plan = plans[project.key];
+      return {
+        ...project,
+        name:
+          project.name ||
+          projectNames.get(project.key) ||
+          project.threads[0]?.projectId ||
+          project.key,
+        plan,
+        stage: verifiedStage(plan?.verified ?? null),
+      };
+    })
+    .sort(
+      (a, b) =>
+        (Number(a.plan?.priority) || Infinity) - (Number(b.plan?.priority) || Infinity) ||
+        (a.plan?.due || "z").localeCompare(b.plan?.due || "z") ||
+        a.name.localeCompare(b.name),
+    );
+}
+
+export type HomeProjectRow = ReturnType<typeof homeProjects>[number];

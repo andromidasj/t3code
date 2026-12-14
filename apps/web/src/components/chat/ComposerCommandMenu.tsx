@@ -18,6 +18,7 @@ import {
 import {
   BlocksIcon,
   FolderIcon,
+  LayoutGridIcon,
   MessagesSquareIcon,
   PackageIcon,
   SettingsIcon,
@@ -40,6 +41,7 @@ import { ComposerBanner } from "./ComposerBanner";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 import { ProjectFavicon } from "../ProjectFavicon";
 import type { ComposerProjectMentionItem } from "~/fork/composerProjectMentions";
+import type { ComposerBoardItemMention } from "~/fork/boardLinks";
 import { ComposerProjectMentionGroups } from "~/fork/ComposerProjectMentionGroups";
 
 export type ComposerCommandItem =
@@ -109,7 +111,8 @@ export type ComposerCommandItem =
       label: string;
       description: string;
     }
-  | ComposerProjectMentionItem;
+  | ComposerProjectMentionItem
+  | ComposerBoardItemMention;
 
 const HIDDEN_BY_MODAL = '[aria-hidden="true"], [inert]';
 
@@ -243,7 +246,11 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
           <CommandList
             id={props.listId}
             aria-label={
-              props.triggerKind ? m(LISTBOX_LABEL_BY_TRIGGER[props.triggerKind]) : undefined
+              props.items[0]?.type === "fork-board-item"
+                ? gt`Board items`
+                : props.triggerKind
+                  ? m(LISTBOX_LABEL_BY_TRIGGER[props.triggerKind])
+                  : undefined
             }
             className="min-h-0 scroll-pb-6"
             scrollAreaClassName="max-h-72"
@@ -354,6 +361,9 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
       ) : null}
       {props.item.type === "fork-project" ? (
         <ProjectFavicon project={props.item.project} className="size-4 shrink-0" />
+      ) : null}
+      {props.item.type === "fork-board-item" ? (
+        <LayoutGridIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
       ) : null}
       {props.item.type === "thread" ? (
         <MessagesSquareIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />

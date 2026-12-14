@@ -79,7 +79,7 @@ function isBoardCandidate(thread: BoardThreadInput): boolean {
  * A parent shows its subagent's open request the way the sidebar does. A proposed plan counts
  * only once the thread stops working; until then it may still change.
  */
-function resolveBoardUrgency(thread: BoardThreadInput): BoardUrgency | null {
+export function resolveBoardUrgency(thread: BoardThreadInput): BoardUrgency | null {
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") return "approval";
   if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") return "input";
   if (thread.hasActionableProposedPlan && !threadRuntimeIsActive(thread.runtime)) return "plan";
@@ -136,7 +136,7 @@ export function countNeedsMe(threads: ReadonlyArray<BoardThreadInput>): number {
   return count;
 }
 
-export type BoardView = "all" | "needs-me" | "running" | "today" | "jobs" | "web";
+export type BoardView = "home" | "map" | "all" | "needs-me" | "running" | "today" | "jobs" | "web";
 
 /**
  * The board's URL state: its view and desk filter. Keys carry a `board` prefix because the router
@@ -145,10 +145,16 @@ export type BoardView = "all" | "needs-me" | "running" | "today" | "jobs" | "web
  */
 export interface BoardSearch {
   readonly boardView?: BoardView | undefined;
+  readonly boardFrom?: "home" | undefined;
+  readonly boardNode?: string | undefined;
+  readonly boardGoal?: string | undefined;
+  readonly boardEnvironment?: string | undefined;
   readonly boardDesk?: string | undefined;
 }
 
 const BOARD_VIEWS: ReadonlySet<string> = new Set<BoardView>([
+  "home",
+  "map",
   "all",
   "needs-me",
   "running",
@@ -166,9 +172,27 @@ export function boardSearchFromUrl(search: Record<string, unknown>): BoardSearch
       ? (search.boardView as BoardView)
       : undefined;
   const desk = boundedId(search.boardDesk);
+  const environment = boundedId(search.boardEnvironment);
+  const goal = view === "map" ? boundedId(search.boardGoal) : undefined;
+  const node = view === "map" ? boundedId(search.boardNode) : undefined;
   return {
     ...(view === undefined || view === "all" ? {} : { boardView: view }),
+    ...(view !== "home" && search.boardFrom === "home" ? { boardFrom: "home" as const } : {}),
     ...(desk === undefined ? {} : { boardDesk: desk }),
+    ...(goal === undefined ? {} : { boardGoal: goal }),
+    ...(node === undefined ? {} : { boardNode: node }),
+    ...(environment === undefined ? {} : { boardEnvironment: environment }),
+  };
+}
+
+/** Only drill-downs reached through Home return there. A direct Board link still exits to chat. */
+export function boardViewSearch(previous: BoardSearch, view: BoardView): BoardSearch {
+  return {
+    boardView: view === "all" ? undefined : view,
+    boardFrom:
+      view !== "home" && (previous.boardView === "home" || previous.boardFrom === "home")
+        ? "home"
+        : undefined,
   };
 }
 
@@ -198,6 +222,8 @@ export interface BoardItemRow {
 export interface BoardItemLists {
   /** What Josh can act on now (not later, no banner), best next step first. */
   readonly ready: ReadonlyArray<BoardItemRow>;
+  /** Items a bot is acting on after Josh answered: `status: working`, or answered from here. */
+  readonly inProgress: ReadonlyArray<BoardItemRow>;
   /** Items with a banner: open, but nothing for Josh to do yet. */
   readonly notReady: ReadonlyArray<BoardItemRow>;
   /** `when: later` items, folded away below the rest. */
@@ -208,9 +234,11 @@ const WHEN_RANK: Readonly<Record<string, number>> = { now: 0, anytime: 1 };
 
 const isBoardItemLater = (item: Pick<BoardItem, "when">) => item.when === "later";
 
-/** Something Josh can act on now: not parked for later and not marked not ready. */
-const isBoardItemReady = (item: Pick<BoardItem, "when" | "banner">) =>
-  !isBoardItemLater(item) && item.banner === null;
+const isBoardItemWorking = (item: Pick<BoardItem, "status">) => item.status === "working";
+
+/** Something Josh can act on now: not parked for later, not marked not ready, not being worked on. */
+const isBoardItemReady = (item: Pick<BoardItem, "when" | "banner" | "status">) =>
+  !isBoardItemLater(item) && item.banner === null && !isBoardItemWorking(item);
 
 const deskVisible = (desk: BoardDesk, deskFilter: string | null | undefined) =>
   deskFilter === null || deskFilter === undefined || desk.slug === deskFilter;
@@ -225,9 +253,10 @@ export function rankBoardItems(
   deskFilter?: string | null,
   tagFilter: BoardTagFilter = NO_TAG_FILTER,
 ): BoardItemLists {
-  if (data === null) return { ready: [], notReady: [], later: [] };
+  if (data === null) return { ready: [], inProgress: [], notReady: [], later: [] };
   const deskOrder = new Map(data.desks.map((desk, index) => [desk.slug, index]));
   const ready: BoardItemRow[] = [];
+  const inProgress: BoardItemRow[] = [];
   const notReady: BoardItemRow[] = [];
   const later: BoardItemRow[] = [];
   for (const desk of data.desks) {
@@ -235,7 +264,14 @@ export function rankBoardItems(
     for (const item of desk.items) {
       if (!boardItemMatchesTags(item, tagFilter)) continue;
       const row = { key: boardItemKey(desk.slug, item.id), desk, item };
-      (isBoardItemLater(item) ? later : item.banner !== null ? notReady : ready).push(row);
+      (isBoardItemWorking(item)
+        ? inProgress
+        : isBoardItemLater(item)
+          ? later
+          : item.banner !== null
+            ? notReady
+            : ready
+      ).push(row);
     }
   }
   const compare = (a: BoardItemRow, b: BoardItemRow) =>
@@ -246,6 +282,7 @@ export function rankBoardItems(
     a.item.id.localeCompare(b.item.id);
   return {
     ready: ready.sort(compare),
+    inProgress: inProgress.sort(compare),
     notReady: notReady.sort(compare),
     later: later.sort(compare),
   };
@@ -347,7 +384,7 @@ export const NO_TAG_FILTER: BoardTagFilter = { domains: [], labels: [] };
 export const isBoardTagFilterActive = (filter: BoardTagFilter) =>
   filter.domains.length > 0 || filter.labels.length > 0;
 
-function boardItemMatchesTags(
+export function boardItemMatchesTags(
   item: Pick<BoardItem, "domain" | "labels">,
   filter: BoardTagFilter,
 ): boolean {
@@ -373,7 +410,7 @@ export function boardItemDomain(
   );
 }
 
-/** Every domain the shown desks' items use: each desk's own order, then the next desk's. */
+/** Keep each desk’s own domain order, including work that has no decision attached. */
 function boardDomains(
   data: BoardData | null,
   deskFilter: string | null | undefined,
@@ -382,11 +419,12 @@ function boardDomains(
   for (const desk of data?.desks ?? []) {
     if (!deskVisible(desk, deskFilter)) continue;
     const used = new Set(desk.items.map((item) => item.domain));
+    for (const row of desk.rows) if (row.domain) used.add(row.domain);
     for (const domain of desk.domains) {
       if (used.has(domain.slug) && !domains.has(domain.slug)) domains.set(domain.slug, domain);
     }
-    for (const item of desk.items) {
-      const domain = boardItemDomain(desk, item);
+    for (const slug of used) {
+      const domain = boardItemDomain(desk, { domain: slug });
       if (domain !== null && !domains.has(domain.slug)) domains.set(domain.slug, domain);
     }
   }
@@ -396,16 +434,12 @@ function boardDomains(
 export interface BoardTagFacets {
   /**
    * With each domain's ready items that pass the label picks, and each label's that pass the
-   * domain picks: what picking that chip too would add to Needs me.
+   * domain picks: what selecting that option would add to Needs me.
    */
   readonly domains: ReadonlyArray<{ readonly domain: BoardDomain; readonly count: number }>;
   readonly labels: ReadonlyArray<{ readonly label: string; readonly count: number }>;
 }
 
-/**
- * The domain and label chips for the shown desks: only tags their items use, in the desks'
- * order, so a board without them shows no chips.
- */
 export function boardTagFacets(
   data: BoardData | null,
   deskFilter?: string | null,
@@ -419,6 +453,8 @@ export function boardTagFacets(
   for (const desk of data?.desks ?? []) {
     if (!deskVisible(desk, deskFilter)) continue;
     vocabulary.push(...desk.labels);
+    for (const row of desk.rows)
+      for (const label of row.labels ?? []) if (!labelCounts.has(label)) labelCounts.set(label, 0);
     for (const item of desk.items) {
       const ready = isBoardItemReady(item);
       if (item.domain !== null) {
@@ -650,6 +686,27 @@ export function findDeskThreadRef(
   return best === null ? null : { environmentId: best.environmentId, threadId: best.id };
 }
 
+/**
+ * The thread an item's file links open in: the item's own thread when this client lists it,
+ * else its desk's. Its environment is the machine that holds the item's files.
+ */
+export function boardItemThreadRef(
+  row: { readonly item: Pick<BoardItem, "thread">; readonly desk: BoardDesk },
+  projects: ReadonlyArray<BoardProjectInput>,
+  threads: ReadonlyArray<BoardThreadInput>,
+): BoardThreadRef | null {
+  const own = row.item.thread === null ? null : parseBoardThreadHref(row.item.thread.trim());
+  if (
+    own !== null &&
+    threads.some(
+      (thread) => thread.environmentId === own.environmentId && thread.id === own.threadId,
+    )
+  ) {
+    return own;
+  }
+  return findDeskThreadRef(row.desk, projects, threads);
+}
+
 /** Keys of the projects that belong to a desk, for filtering live threads by desk. */
 export function deskProjectKeys(
   desk: BoardDesk,
@@ -773,4 +830,41 @@ export function boardDeskColors(data: BoardData | null): ReadonlyMap<string, str
       DESK_COLORS[index % DESK_COLORS.length] ?? BOARD_DOMAIN_FALLBACK_COLOR,
     ]),
   );
+}
+
+/** Desk activity and work belong to the desk host. Explicit item links can point elsewhere. */
+export function boardForEnvironment(
+  data: BoardData | null,
+  environment: string | undefined,
+  projects: readonly BoardProjectInput[],
+  sourceEnvironment: string | undefined,
+): BoardData | null {
+  if (!environment || !data) return data;
+  const desks = data.desks.flatMap((desk) => {
+    const candidates = new Set(
+      matchDeskProjects(desk, projects).map((project) => project.environmentId),
+    );
+    const owner =
+      (desk.thread && parseBoardThreadHref(desk.thread)?.environmentId) ||
+      sourceEnvironment ||
+      (candidates.size === 1 ? [...candidates][0] : undefined);
+    const local = owner === environment;
+    const items = desk.items.filter(
+      (item) =>
+        ((item.thread ? parseBoardThreadHref(item.thread)?.environmentId : null) ?? owner) ===
+        environment,
+    );
+    if (!local && !items.length) return [];
+    return [
+      {
+        ...desk,
+        items,
+        benchmarks: local ? (desk.benchmarks ?? []) : [],
+        milestones: local ? (desk.milestones ?? []) : [],
+        rows: local ? desk.rows : [],
+        today: local ? desk.today : [],
+      },
+    ];
+  });
+  return { ...data, desks };
 }

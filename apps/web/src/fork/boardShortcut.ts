@@ -27,3 +27,16 @@ export function isBoardShortcut(
   if (event.code !== "KeyB" || !event.shiftKey || !event.altKey) return false;
   return isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
+
+export function homeShortcutLabel(platform?: string) {
+  return formatShortcutLabel({ ...BOARD_SHORTCUT, key: "h" }, platform);
+}
+
+export function isHomeShortcut(event: KeyboardEvent, isMac: boolean) {
+  return (
+    event.code === "KeyH" &&
+    event.altKey &&
+    event.shiftKey &&
+    (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+  );
+}

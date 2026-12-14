@@ -23,6 +23,12 @@ const item = (id: string, overrides: Partial<BoardItem> = {}): BoardItem => ({
   reach: 0,
   domain: null,
   labels: [],
+  summary: "",
+  options: [],
+  thread: null,
+  details: null,
+  folds: [],
+  status: null,
   ...overrides,
 });
 
@@ -43,6 +49,7 @@ const DATA: BoardData = {
       errors: [],
       domains: [],
       labels: [],
+      thread: null,
     },
     {
       name: "Eagle",
@@ -53,6 +60,7 @@ const DATA: BoardData = {
       errors: [],
       domains: [],
       labels: [],
+      thread: null,
     },
   ],
 };

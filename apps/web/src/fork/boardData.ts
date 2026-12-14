@@ -1,9 +1,11 @@
+import { readerScore, type ReaderScore } from "./readerScores";
+import { parseBoardFile, useBoardSource } from "./boardSource";
 import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
 import { m } from "~/i18n/messages";
 
-import { normalizeBoardSource } from "./forkSettings";
+import { useForkSettings } from "./forkSettings";
 
 /** One open item from a desk's open/*.md, as bot-desk board.py's page_data writes it. */
 export interface BoardItem {
@@ -25,9 +27,32 @@ export interface BoardItem {
   /** The slug of one of its desk's `domains`, or null when the desk doesn't tag items. */
   readonly domain: string | null;
   readonly labels: ReadonlyArray<string>;
+  /** One or two sentences: why it matters now and what the bot recommends. */
+  readonly summary: string;
+  readonly options: ReadonlyArray<BoardItemOption>;
+  /** The `t3-thread://` link of the thread that owns the item, where answers go. */
+  readonly thread: string | null;
+  /** The body without its folded sections; null from a board.py that predates the split. */
+  readonly details: string | null;
+  /** History, Background and For … sections, shown collapsed. */
+  readonly folds: ReadonlyArray<BoardItemFoldSection>;
+  /** `working` while a bot acts on Josh's answer; null when the item waits on him. */
+  readonly status: string | null;
+}
+
+export interface BoardItemOption {
+  readonly label: string;
+  readonly recommended: boolean;
+}
+
+export interface BoardItemFoldSection {
+  readonly title: string;
+  readonly text: string;
 }
 
 export interface BoardWorkRow {
+  readonly domain?: string | null;
+  readonly labels?: ReadonlyArray<string>;
   readonly id: string;
   readonly url: string | null;
   readonly section: string;
@@ -50,6 +75,8 @@ export interface BoardDomain {
 }
 
 export interface BoardDesk {
+  readonly milestones?: readonly BoardWorkRow[];
+  readonly benchmarks?: readonly ReaderScore[];
   readonly name: string;
   readonly slug: string;
   readonly items: ReadonlyArray<BoardItem>;
@@ -60,6 +87,8 @@ export interface BoardDesk {
   readonly domains: ReadonlyArray<BoardDomain>;
   /** The desk's label vocabulary, in chip order. */
   readonly labels: ReadonlyArray<string>;
+  /** board.json's `thread`: the desk's main thread, where answers go by default. */
+  readonly thread: string | null;
 }
 
 export interface BoardData {
@@ -75,8 +104,33 @@ const text = (value: unknown, fallback = "") => (typeof value === "string" ? val
 const textOrNull = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
 const texts = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+const present = <T>(value: T | null): value is T => value !== null;
 const finite = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
+
+function parseOption(value: unknown): BoardItemOption | null {
+  if (typeof value === "string") {
+    const label = value.trim();
+    const recommended = label.endsWith("*");
+    const bare = recommended ? label.slice(0, -1).trim() : label;
+    return bare === "" ? null : { label: bare, recommended };
+  }
+  if (!isRecord(value)) return null;
+  const label = text(value.label).trim();
+  return label === "" ? null : { label, recommended: value.recommended === true };
+}
+
+/** board.py's `[{label, recommended}]`, or the frontmatter's own `A | B* | C`. */
+function parseOptions(value: unknown): BoardItemOption[] {
+  const entries = typeof value === "string" ? value.split("|") : Array.isArray(value) ? value : [];
+  return entries.map(parseOption).filter(present);
+}
+
+function parseFold(value: unknown): BoardItemFoldSection | null {
+  if (!isRecord(value)) return null;
+  const title = text(value.title).trim();
+  return title === "" ? null : { title, text: text(value.text) };
+}
 
 function parseItem(value: unknown): BoardItem | null {
   if (!isRecord(value)) return null;
@@ -96,6 +150,12 @@ function parseItem(value: unknown): BoardItem | null {
     reach: finite(value.reach) ?? 0,
     domain: textOrNull(value.domain),
     labels: texts(value.labels),
+    summary: text(value.summary).trim(),
+    options: parseOptions(value.options),
+    thread: textOrNull(text(value.thread).trim()),
+    details: typeof value.details === "string" ? value.details : null,
+    folds: Array.isArray(value.folds) ? value.folds.map(parseFold).filter(present) : [],
+    status: textOrNull(value.status),
   };
 }
 
@@ -123,6 +183,8 @@ function parseRow(value: unknown): BoardWorkRow | null {
     section: text(value.section),
     cols: texts(value.cols),
     cells: texts(value.cells),
+    domain: textOrNull(value.domain),
+    labels: texts(value.labels),
     blockedBy: texts(value.blocked_by),
     unblocks: texts(value.unblocks),
   };
@@ -135,8 +197,6 @@ function parseToday(value: unknown): BoardTodayEvent | null {
   return { t: value.t, text: value.text };
 }
 
-const present = <T>(value: T | null): value is T => value !== null;
-
 function parseDesk(value: unknown): BoardDesk | null {
   if (!isRecord(value)) return null;
   const name = text(value.name).trim();
@@ -145,13 +205,16 @@ function parseDesk(value: unknown): BoardDesk | null {
   const list = (entries: unknown) => (Array.isArray(entries) ? entries : []);
   return {
     name: name || slug,
+    benchmarks: list(value.benchmarks).map(readerScore).filter(present),
     slug,
     items: list(value.items).map(parseItem).filter(present),
+    milestones: list(value.milestones).map(parseRow).filter(present),
     rows: list(value.rows).map(parseRow).filter(present),
     today: list(value.today).map(parseToday).filter(present),
     errors: texts(value.errors),
     domains: list(value.domains).map(parseDomain).filter(present),
     labels: texts(value.labels),
+    thread: textOrNull(text(value.thread).trim()),
   };
 }
 
@@ -250,8 +313,18 @@ async function readInBrowser(source: string): Promise<ReadResult> {
   return { ok: false, error: misses.join("; ") };
 }
 
-async function readBoard(source: string): Promise<ReadResult> {
+export async function readBoard(source: string, projectKey = ""): Promise<ReadResult> {
   try {
+    const file = parseBoardFile(source);
+    if (projectKey || file) {
+      const { readBoardFile } = await import("./readBoardFile");
+      const data = parseBoardText(
+        await readBoardFile(file ?? { projectKey, relativePath: source }),
+      );
+      return data === null
+        ? { ok: false, error: m(msg("The board data isn't in board.py's format.")) }
+        : { ok: true, data, resolvedUrl: source };
+    }
     const bridge = typeof window === "undefined" ? undefined : window.t3ForkBridge;
     return bridge ? await readThroughBridge(bridge, source) : await readInBrowser(source);
   } catch (cause) {
@@ -290,6 +363,7 @@ interface BoardDataStore {
 /** One poller per source, shared by the sidebar row and the Board page. */
 function createBoardDataStore(
   source: string,
+  projectKey: string,
   onActive: (store: BoardDataStore) => void,
   onIdle: (store: BoardDataStore) => void,
 ): BoardDataStore {
@@ -310,7 +384,7 @@ function createBoardDataStore(
     inflight = true;
     lastStartedAt = Date.now();
     publish({ loading: true });
-    void readBoard(source).then((result) => {
+    void readBoard(source, projectKey).then((result) => {
       inflight = false;
       const lastFetchedAt = new Date().toISOString();
       publish(
@@ -368,19 +442,21 @@ function createBoardDataStore(
 
 const stores = new Map<string, BoardDataStore>();
 
-function storeFor(source: string): BoardDataStore {
-  let store = stores.get(source);
+function storeFor(source: string, projectKey: string): BoardDataStore {
+  const key = JSON.stringify([projectKey, source]);
+  let store = stores.get(key);
   if (store === undefined) {
     store = createBoardDataStore(
       source,
+      projectKey,
       (active) => {
-        if (!stores.has(source)) stores.set(source, active);
+        if (!stores.has(key)) stores.set(key, active);
       },
       (idle) => {
-        if (stores.get(source) === idle) stores.delete(source);
+        if (stores.get(key) === idle) stores.delete(key);
       },
     );
-    stores.set(source, store);
+    stores.set(key, store);
   }
   return store;
 }
@@ -399,9 +475,11 @@ export interface BoardDataHandle extends BoardDataSnapshot {
  * The board at `boardSource` (Settings → Labs), reloaded every 30 seconds while the window is
  * visible and when it regains focus. Every caller with the same source shares one poller.
  */
-export function useBoardData(boardSource: string): BoardDataHandle {
-  const source = normalizeBoardSource(boardSource);
-  const store = source === null ? null : storeFor(source);
+export function useBoardData(active: boolean): BoardDataHandle {
+  const settings = useForkSettings();
+  const selected = useBoardSource(settings);
+  const source = active ? selected : null;
+  const store = source === null ? null : storeFor(source, settings.boardFileProject);
   const snapshot = useSyncExternalStore(
     store?.subscribe ?? noSubscription,
     store?.getSnapshot ?? emptySnapshot,

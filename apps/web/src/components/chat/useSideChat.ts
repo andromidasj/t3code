@@ -53,6 +53,7 @@ export function useSideChat(input: {
     readonly modelSelection: ModelSelection | undefined;
   };
   readonly onError: (message: string) => void;
+  readonly panelRef?: ScopedThreadRef | undefined;
 }) {
   const m = useMessages();
   const pendingRef = useRef(false);
@@ -169,7 +170,9 @@ export function useSideChat(input: {
       if (modelSelection !== undefined) drafts.setModelSelection(targetRef, modelSelection);
       if (draft !== undefined) drafts.setPrompt(targetRef, draft);
     }
-    useRightPanelStore.getState().openThread(threadRef, targetThreadId);
+    useRightPanelStore
+      .getState()
+      .openThread(input.panelRef ?? threadRef, targetThreadId, threadRef.environmentId);
     return true;
   };
   const begin = async (content: SideChatStart) => {
@@ -183,6 +186,7 @@ export function useSideChat(input: {
   return {
     available: input.threadRef !== null,
     open: useStableCallback((message?: SideChatMessage) => begin(message ? { message } : {})),
+    openDraftAsync: useStableCallback((draft: string) => begin({ draft })),
     openDraft: useStableCallback((draft: string) => {
       if (!input.threadRef || pendingRef.current) return false;
       void begin({ draft });

@@ -1,5 +1,7 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
+import { MessageSquareIcon } from "lucide-react";
+import { useRightPanelSurfaceClose } from "~/hooks/useRightPanelSurfaceClose";
 import { useGT } from "gt-react";
 import type { MouseEvent, ReactNode } from "react";
 
@@ -22,6 +24,7 @@ import {
 } from "~/rightPanelStore";
 
 import {
+  BOARD_DETAILS_TAB,
   boardBaseTabs,
   boardPanelHostThreadId,
   resolveBoardActiveTab,
@@ -92,18 +95,19 @@ export function boardPanelHostRef(
   return ref;
 }
 
+type BoardSurface = Extract<RightPanelSurface, { kind: "pull-request" | "thread" }>;
 export interface BoardPanelModel {
   readonly selection: BoardPanelSelection;
   readonly hostRef: ScopedThreadRef | null;
   readonly tabIds: ReadonlyArray<string>;
-  readonly pullRequests: ReadonlyArray<BoardPullRequestSurface>;
+  readonly surfaces: ReadonlyArray<BoardSurface>;
   readonly activeTabId: string | null;
   /** Shows a tab and remembers the pick for this selection. */
   readonly activate: (tabId: string) => void;
-  readonly closePullRequest: (surfaceId: string) => void;
+  readonly closeTab: (surfaceId: string) => void;
 }
 
-/** The tabs of the Board's panel: the selection's own, then the pull requests opened from it. */
+/** The selection's own tabs come first, followed by its side chats and pull requests. */
 export function useBoardPanelModel(
   selection: BoardPanelSelection,
   hostRef: ScopedThreadRef | null,
@@ -116,11 +120,16 @@ export function useBoardPanelModel(
     hostRef === null ? 0 : (state.userActionRevisionByThreadKey[scopedThreadKey(hostRef)] ?? 0),
   );
   const choice = useBoardPanelStore((state) => state.choices[boardPanelHostThreadId(selection)]);
-  const pullRequests = panelState.surfaces.filter(
-    (surface): surface is BoardPullRequestSurface => surface.kind === "pull-request",
+  const { closeSurface } = useRightPanelSurfaceClose({
+    threadRef: hostRef,
+    terminalLabelsById: new Map(),
+  });
+  const surfaces = panelState.surfaces.filter(
+    (surface): surface is BoardSurface =>
+      surface.kind === "pull-request" || surface.kind === "thread",
   );
   const baseTabs = boardBaseTabs(selection, hasDeskThread);
-  const tabIds = [...baseTabs, ...pullRequests.map((surface) => surface.id)];
+  const tabIds = [...baseTabs, ...surfaces.map((surface) => surface.id)];
   const activeTabId = resolveBoardActiveTab({
     tabIds,
     choice,
@@ -138,15 +147,17 @@ export function useBoardPanelModel(
     }
     chooseBoardTab(selection, { tabId, revision: currentRevision() });
   };
-  const closePullRequest = (surfaceId: string) => {
+  const closeTab = (surfaceId: string) => {
     if (hostRef === null) return;
-    useRightPanelStore.getState().closeSurface(hostRef, surfaceId);
+    const surface = surfaces.find((tab) => tab.id === surfaceId);
+    if (!surface) return;
+    closeSurface(surface);
     // Closing a background tab keeps the one in view, as browser tabs do.
     if (activeTabId !== null && activeTabId !== surfaceId) {
       chooseBoardTab(selection, { tabId: activeTabId, revision: currentRevision() });
     }
   };
-  return { selection, hostRef, tabIds, pullRequests, activeTabId, activate, closePullRequest };
+  return { selection, hostRef, tabIds, surfaces, activeTabId, activate, closeTab };
 }
 
 export interface BoardTabLabel {
@@ -169,12 +180,12 @@ export function BoardRightPanel(props: {
 }) {
   const gt = useGT();
   const { model } = props;
-  const activePullRequest =
-    model.pullRequests.find((surface) => surface.id === model.activeTabId) ?? null;
+  const activeSurface = model.surfaces.find((surface) => surface.id === model.activeTabId) ?? null;
   const tabLabel = (tabId: string): BoardTabLabel => {
     const own = props.labels[tabId];
     if (own !== undefined) return own;
-    const surface = model.pullRequests.find((entry) => entry.id === tabId);
+    const surface = model.surfaces.find((entry) => entry.id === tabId);
+    if (surface?.kind === "thread") return { title: gt`Side chat`, icon: <MessageSquareIcon /> };
     return {
       title: surface === undefined ? tabId : `#${surface.number}`,
       ...(surface === undefined ? {} : { tooltip: `${surface.repository}#${surface.number}` }),
@@ -211,7 +222,7 @@ export function BoardRightPanel(props: {
                 label={label}
                 active={tabId === model.activeTabId}
                 onActivate={() => model.activate(tabId)}
-                onClose={closable ? () => model.closePullRequest(tabId) : null}
+                onClose={closable ? () => model.closeTab(tabId) : null}
               />
             );
           })}
@@ -221,9 +232,18 @@ export function BoardRightPanel(props: {
         </div>
       </div>
       <div className="min-h-0 flex-1">
-        {activePullRequest !== null && model.hostRef !== null ? (
-          <BoardPullRequestTab surface={activePullRequest} hostRef={model.hostRef} />
-        ) : model.activeTabId === null ? null : (
+        {model.selection.kind === "item" && (
+          <div
+            className="h-full"
+            key={model.selection.key}
+            hidden={model.activeTabId !== BOARD_DETAILS_TAB}
+          >
+            {props.renderTab(BOARD_DETAILS_TAB)}
+          </div>
+        )}
+        {activeSurface?.kind === "pull-request" && model.hostRef !== null ? (
+          <BoardPullRequestTab surface={activeSurface} hostRef={model.hostRef} />
+        ) : model.activeTabId === null || model.activeTabId === BOARD_DETAILS_TAB ? null : (
           props.renderTab(model.activeTabId)
         )}
       </div>
@@ -331,6 +351,7 @@ function BoardPullRequestTab(props: {
 export function BoardSideThread(props: {
   hostRef: ScopedThreadRef;
   threadId: string;
+  surface?: Extract<RightPanelSurface, { kind: "thread" }>;
   onClose: () => void;
   onOpenFull: () => void;
 }) {
@@ -346,7 +367,8 @@ export function BoardSideThread(props: {
     <SideThreadPane
       key={`${hostRef.environmentId}/${threadId}`}
       parentRef={hostRef}
-      surface={{ id: `thread:${threadId}`, kind: "thread", threadId }}
+      addToOwner
+      surface={props.surface ?? { id: `thread:${threadId}`, kind: "thread", threadId }}
       parentPanel={parentPanel}
       onClose={props.onClose}
     />

@@ -92,6 +92,12 @@ describe("backgroundDescendants", () => {
   const settle = (threads: readonly EnvironmentThreadShell[], overrides = {}) =>
     ids(backgroundDescendants(key(parent), threads, { placementOverrides: overrides, now: NOW }));
 
+  it("stops at a native group, including a delegated task or its descendants", () => {
+    const group = { id: "keep", name: "Keep" };
+    expect(settle([parent, { ...done, group }, grandchild, { ...delegated, group }])).toEqual([]);
+    expect(settle([parent, done, grandchild])).toEqual(["done", "grandchild"]);
+  });
+
   it("names the lanes between each lane and the parent, nearest the parent first", () => {
     const greatGrandchild = shell("great-grandchild", { from: "grandchild" });
     const threads = [parent, running, done, grandchild, greatGrandchild];

@@ -29,6 +29,7 @@ import { render } from "../../test/render";
 import { buildBoardJobs } from "./boardJobs";
 
 // The socket is the only fake layer; see test/appScenarios.renders.tsx.
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- predates this rule; replace with a fake-driver scenario when this suite is next reworked
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
     importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
@@ -38,6 +39,7 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- predates this rule; replace with a fake-driver scenario when this suite is next reworked
 vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   ...(await original()),
   trackRpcRequestSent: () => {},
@@ -46,6 +48,7 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 const jobs = vi.hoisted(() => ({ tasks: [] as ScheduledTask[] }));
 
 // The fake environment never answers the scheduled task subscription; these stand in for it.
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- predates this rule; replace with a fake-driver scenario when this suite is next reworked
 vi.mock(import("./BoardScheduledJobsSection"), async (original) => {
   const actual = await original();
   return {
@@ -103,7 +106,7 @@ async function mountBoard(path = "/board") {
 
 it("shows scheduled job health on the Board, failed jobs first, with delivery and actions", async () => {
   jobs.tasks = [
-    task("Morning brief"),
+    task("Morning brief", { gateScript: "exit 1" }),
     task("Nightly backup", { lastRunStatus: "failed", lastRunError: "disk full" }),
     task("Old watcher", { enabled: false, lastRunStatus: "never", lastRunAt: null }),
   ];
@@ -127,6 +130,10 @@ it("shows scheduled job health on the Board, failed jobs first, with delivery an
     .element(page.getByRole("img", { name: "Last run failed: disk full" }))
     .toBeInTheDocument();
   await expect.element(page.getByText("Every 60 min").first()).toBeVisible();
+  await expect.element(page.getByText("Gated")).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Run Morning brief now without checking the gate" }))
+    .toBeInTheDocument();
   const delivery = page.getByRole("group", { name: "Delivery for Nightly backup" });
   await expect.element(delivery).toBeVisible();
   await expect

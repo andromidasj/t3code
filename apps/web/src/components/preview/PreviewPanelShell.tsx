@@ -15,6 +15,7 @@ import {
 import { RESIZABLE_WIDTH_PROPERTY } from "~/hooks/useResizableWidth";
 import { canReturnFocusTo, workspaceAreaProps } from "../../lib/workspaceFocus";
 import { cn } from "~/lib/utils";
+import { usePanelSizeShortcuts } from "~/fork/usePanelSizeShortcuts";
 
 import { RightPanelResizeHandle } from "./RightPanelResizeHandle";
 
@@ -93,7 +94,8 @@ function PreviewPanelShellFrame(
   const focusOrigin = useRef<HTMLElement | null>(null);
   const lastBlurred = useRef<EventTarget | null>(null);
   const pressedToggle = useRef<HTMLElement | null>(null);
-  const { width, handlers, observeRow } = props.inlineSize;
+  const { width, handlers, observeRow, setFraction } = props.inlineSize;
+  usePanelSizeShortcuts({ active: isInline && open && !maximized, setFraction });
   // Width animates only for an open or close. Any other width change disables
   // the transition in the same commit that changes the width, so the browser
   // never starts one; the next open or close re-enables it in its own commit,

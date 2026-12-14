@@ -1,7 +1,14 @@
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { ArrowUpRightIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import { useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import {
+  ArrowUpRightIcon,
+  SendIcon,
+  SplitIcon,
+  ListTodoIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+} from "lucide-react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { RelativeTime } from "~/components/RelativeTime";
@@ -10,12 +17,14 @@ import { Button } from "~/components/ui/button";
 import {
   Menu,
   MenuItemDetail,
+  MenuCheckboxItem,
+  MenuSeparator,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import * as Schema from "effect/Schema";
 
@@ -42,7 +51,7 @@ import {
   type BoardTodayRow,
   type BoardUrgency,
 } from "./board.logic";
-import { DeskBadge, DomainBadge, ItemTypeBadge, LabelBadge, WhenBadge } from "./boardBadges";
+import { DeskBadge } from "./boardBadges";
 import { IconAction } from "./boardPanels";
 
 export type ThreadOpener = (thread: BoardThreadInput, full: boolean) => void;
@@ -74,100 +83,89 @@ export function useBoardTagFilter() {
   );
 }
 
-// Not a slug board.py allows, so no domain or label can take the "All" chip's place.
-const ALL_TAGS = "*";
-
-/** One row of multi-select chips with an All chip that clears it. */
-function BoardTagChipGroup(props: {
-  label: string;
-  allLabel: string;
-  picked: ReadonlyArray<string>;
-  onChange: (next: ReadonlyArray<string>) => void;
-  children: ReactNode;
-}) {
-  const { picked } = props;
-  return (
-    <ToggleGroup
-      aria-label={props.label}
-      variant="default"
-      size="xs"
-      multiple
-      className="flex-wrap"
-      value={picked.length === 0 ? [ALL_TAGS] : [...picked]}
-      onValueChange={(next) => {
-        if (next.includes(ALL_TAGS) && picked.length > 0) props.onChange([]);
-        else props.onChange(next.filter((value) => value !== ALL_TAGS));
-      }}
-    >
-      <Toggle value={ALL_TAGS} variant="pill">
-        {props.allLabel}
-      </Toggle>
-      {props.children}
-    </ToggleGroup>
-  );
-}
-
-export function ChipCount({ count }: { count: number }) {
-  return (
-    <span
-      className={cn(
-        "tabular-nums",
-        count === 0 ? "text-muted-foreground/60" : "text-muted-foreground",
-      )}
-    >
-      {count}
-    </span>
-  );
-}
-
-/**
- * Domain and label filter chips, each with its ready items. Renders nothing for a board whose
- * desks don't tag their items.
- */
-export function BoardTagChips(props: {
+export function BoardTagMenus({
+  showCounts = true,
+  facets,
+  filter,
+  onChange,
+}: {
+  showCounts?: boolean;
   facets: BoardTagFacets;
   filter: BoardTagFilter;
   onChange: (next: BoardTagFilter) => void;
 }) {
   const gt = useGT();
-  const { facets, filter, onChange } = props;
   return (
     <>
-      {facets.domains.length === 0 ? null : (
-        <BoardTagChipGroup
-          label={gt`Filter by domain`}
-          allLabel={gt({ context: "board filter for every domain's items" })`All domains`}
-          picked={filter.domains}
-          onChange={(domains) => onChange({ ...filter, domains })}
-        >
-          {facets.domains.map(({ domain, count }) => (
-            <Toggle key={domain.slug} value={domain.slug} variant="pill">
-              <span
-                aria-hidden
-                className="size-2 rounded-full"
-                style={{ background: domain.color }}
-              />
-              {domain.label}
-              <ChipCount count={count} />
-            </Toggle>
-          ))}
-        </BoardTagChipGroup>
-      )}
-      {facets.labels.length === 0 ? null : (
-        <BoardTagChipGroup
-          label={gt`Filter by label`}
-          allLabel={gt({ context: "board filter for items with any label" })`All labels`}
-          picked={filter.labels}
-          onChange={(labels) => onChange({ ...filter, labels })}
-        >
-          {facets.labels.map(({ label, count }) => (
-            <Toggle key={label} value={label} variant="pill">
-              <span className="font-mono">#{label}</span>
-              <ChipCount count={count} />
-            </Toggle>
-          ))}
-        </BoardTagChipGroup>
-      )}
+      {(["domains", "labels"] as const).map((key) => {
+        const domains = key === "domains";
+        const label = domains ? gt`Filter by domain` : gt`Filter by label`;
+        const all = domains
+          ? gt({ context: "board filter for every domain's items" })`All domains`
+          : gt({ context: "board filter for items with any label" })`All labels`;
+        const options = domains
+          ? facets.domains.map(({ domain, count }) => ({
+              value: domain.slug,
+              title: domain.label,
+              count,
+              color: domain.color,
+            }))
+          : facets.labels.map(({ label, count }) => ({
+              value: label,
+              title: "#" + label,
+              count,
+              color: null,
+            }));
+        const picked = filter[key];
+        if (!options.length) return null;
+        const names = options.filter((o) => picked.includes(o.value)).map((o) => o.title);
+        const title = names.length
+          ? names[0] + (names.length > 1 ? " +" + (names.length - 1) : "")
+          : all;
+        return (
+          <Menu key={key}>
+            <MenuTrigger
+              aria-label={label + ": " + title}
+              render={<Button size="sm" variant={picked.length ? "secondary" : "ghost"} />}
+            >
+              <span className="max-w-32 truncate">{title}</span>
+              <ChevronDownIcon />
+            </MenuTrigger>
+            <MenuPopup
+              align="start"
+              className="max-h-80 overflow-y-auto [&_[role=menuitemcheckbox]]:cursor-pointer"
+            >
+              <MenuCheckboxItem
+                closeOnClick={false}
+                checked={!picked.length}
+                onCheckedChange={() => onChange({ ...filter, [key]: [] })}
+              >
+                {all}
+              </MenuCheckboxItem>
+              <MenuSeparator />
+              {options.map((o) => (
+                <MenuCheckboxItem
+                  key={o.value}
+                  checked={picked.includes(o.value)}
+                  closeOnClick={false}
+                  onCheckedChange={(checked) =>
+                    onChange({
+                      ...filter,
+                      [key]: checked ? [...picked, o.value] : picked.filter((v) => v !== o.value),
+                    })
+                  }
+                >
+                  {o.color && (
+                    <span className="size-2 rounded-full" style={{ background: o.color }} />
+                  )}
+                  {o.title}
+                  {showCounts && <MenuItemDetail>{o.count}</MenuItemDetail>}
+                </MenuCheckboxItem>
+              ))}
+            </MenuPopup>
+          </Menu>
+        );
+      })}
     </>
   );
 }
@@ -184,6 +182,7 @@ interface BoardHeaderMenuOption<Value extends string> {
 /** A compact `Label: Value ▾` menu for the Board's header. */
 export function BoardHeaderMenu<Value extends string>(props: {
   label: string;
+  compact?: boolean;
   value: Value;
   options: ReadonlyArray<BoardHeaderMenuOption<Value>>;
   onChange: (value: Value) => void;
@@ -194,20 +193,20 @@ export function BoardHeaderMenu<Value extends string>(props: {
     <Menu>
       <MenuTrigger
         aria-label={`${props.label}: ${current.label}`}
-        render={<Button variant="outline" size="sm" />}
+        render={<Button variant={props.compact ? "ghost" : "outline"} size="sm" />}
         className="min-w-0 shrink-0"
       >
-        <span className="text-muted-foreground">{props.label}:</span>
+        {!props.compact && <span className="text-muted-foreground">{props.label}:</span>}
         <span className="truncate">{current.label}</span>
         <ChevronDownIcon aria-hidden className="size-3 shrink-0 text-muted-foreground/70" />
       </MenuTrigger>
-      <MenuPopup align="end" side="bottom">
+      <MenuPopup align="end" side="bottom" className="[&_[role=menuitemradio]]:cursor-pointer">
         <MenuRadioGroup value={props.value} onValueChange={(next) => props.onChange(next as Value)}>
           {props.options.map((option) => (
             <MenuRadioItem key={option.value} value={option.value} closeOnClick>
               <span className="flex min-w-0 items-center">
                 <span className="min-w-0 truncate">{option.label}</span>
-                {option.detail === undefined || option.detail === 0 ? null : (
+                {option.detail === undefined || (option.detail === 0 && !props.compact) ? null : (
                   <MenuItemDetail>
                     <span
                       className={cn(
@@ -238,15 +237,17 @@ export function BoardSection(props: {
   footer?: ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="flex items-center gap-2 px-3 font-medium text-sm">
+    <section className="flex min-w-0 flex-col gap-3 ">
+      <h2 className="flex items-center gap-2 px-3 text-base font-semibold tracking-tight">
         {props.title}
-        <span className="text-muted-foreground tabular-nums">{props.count}</span>
+        <span className="text-sm font-normal text-muted-foreground tabular-nums">
+          {props.count}
+        </span>
       </h2>
       {props.empty !== null ? (
         <p className="px-3 text-muted-foreground text-sm">{props.empty}</p>
       ) : (
-        <div className="flex flex-col gap-0.5">{props.children}</div>
+        <div className="flex flex-col divide-y divide-border/60">{props.children}</div>
       )}
       {props.footer ? <div className="flex flex-col gap-0.5">{props.footer}</div> : null}
     </section>
@@ -307,6 +308,8 @@ export function BoardThreadRow(props: {
 }
 
 export interface BoardItemListRowProps {
+  brief?: boolean;
+  featured?: boolean;
   row: BoardItemRow;
   color: string | undefined;
   showDesk: boolean;
@@ -323,11 +326,13 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
   const { item, desk } = props.row;
   const { onOpenDesk } = props;
   const domain = props.showDomain ? boardItemDomain(desk, item) : null;
+  const Icon = item.type === "send" ? SendIcon : item.type === "decide" ? SplitIcon : ListTodoIcon;
   // The desk action sits over the time column on hover, so every row's time ends at one x.
   return (
     <div
       className={cn(
-        "group/row relative flex min-w-0 items-center rounded-md hover:bg-accent",
+        "group/row relative flex min-w-0 items-center rounded-lg",
+        props.featured ? "hover:bg-foreground/5" : "hover:bg-accent/65",
         props.selected && "bg-accent",
       )}
     >
@@ -335,37 +340,84 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
         type="button"
         data-board-row={props.row.key}
         aria-current={props.selected || undefined}
-        className={cn(ROW_CLASS, "hover:bg-transparent", item.banner !== null && "opacity-75")}
+        className={cn(
+          ROW_CLASS,
+          "items-start py-3 hover:bg-transparent",
+          item.banner !== null && "opacity-75",
+        )}
         onClick={(event: MouseEvent) => {
           if (onOpenDesk !== null && opensFullThread(event)) onOpenDesk();
           else props.onOpen();
         }}
         onDoubleClick={onOpenDesk ?? undefined}
       >
-        <span className="flex size-4 shrink-0 items-center justify-center">
-          <span
-            aria-hidden
-            className="size-2 rounded-full"
-            style={{ background: props.color } as CSSProperties}
-          />
+        <span className="mt-0.5 grid size-5 shrink-0 place-items-center text-muted-foreground">
+          <Icon className="size-4" />
         </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate font-medium text-sm">{plainBoardText(item.ask)}</span>
-          <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-muted-foreground text-xs">
-            {props.showDesk ? <DeskBadge desk={desk} color={props.color} /> : null}
-            {domain === null ? null : <DomainBadge domain={domain} />}
-            <ItemTypeBadge type={item.type} />
-            {item.when === "later" ? null : <WhenBadge when={item.when} />}
-            {item.labels.map((label) => (
-              <LabelBadge key={label} label={label} />
-            ))}
-            <span className="truncate font-mono">{item.id}</span>
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span
+            className={
+              props.featured
+                ? "text-lg font-semibold leading-snug tracking-tight text-balance"
+                : "line-clamp-2 text-sm leading-5 font-medium"
+            }
+          >
+            {plainBoardText(item.ask)}
+          </span>
+          {item.summary && (
+            <span
+              className={
+                props.featured
+                  ? "line-clamp-4 text-sm leading-relaxed text-foreground/80"
+                  : props.brief
+                    ? "line-clamp-1 text-xs text-muted-foreground"
+                    : "line-clamp-2 text-sm leading-5 text-muted-foreground"
+              }
+            >
+              {plainBoardText(item.summary)}
+            </span>
+          )}
+          <span className="mt-1 flex min-w-0 items-center gap-2 overflow-hidden text-2xs text-muted-foreground whitespace-nowrap">
+            {props.showDesk && (
+              <span className="flex items-center gap-1.5 font-medium text-foreground/80">
+                <span className="size-1.5 rounded-full" style={{ backgroundColor: props.color }} />
+                {desk.name}
+              </span>
+            )}
+            {domain && <span>{domain.label}</span>}
+            {(!props.brief || item.type !== "do") && (
+              <span>
+                {item.type === "send"
+                  ? gt({ context: "board item type" })`Send`
+                  : item.type === "decide"
+                    ? gt({ context: "board item type" })`Decide`
+                    : item.type === "do"
+                      ? gt({ context: "board item type" })`Do`
+                      : item.type}
+              </span>
+            )}
+            {item.when === "now" ? (
+              <span className="text-warning-foreground dark:text-board-decision">{gt({
+                context: "board item priority",
+              })`Do now`}</span>
+            ) : item.when === "anytime" ? (
+              <span>{gt({ context: "board item timing" })`Anytime`}</span>
+            ) : null}
+            {!props.brief &&
+              item.labels.map((label) => (
+                <span key={label} className="text-muted-foreground">
+                  #{label}
+                </span>
+              ))}
+            {!props.brief && (
+              <span className="truncate font-mono text-muted-foreground">{item.id}</span>
+            )}
           </span>
         </span>
         <span
           data-board-time
           className={cn(
-            "w-14 shrink-0 text-right text-muted-foreground text-xs tabular-nums",
+            "shrink-0 text-right text-muted-foreground text-2xs tabular-nums",
             onOpenDesk !== null &&
               "group-hover/row:opacity-0 group-has-[[data-desk-action]:focus-within]/row:opacity-0",
           )}
@@ -459,7 +511,7 @@ export function BoardGroupHeader(props: {
 }) {
   return (
     <div className="flex flex-col gap-0.5" role="group" aria-label={props.label}>
-      <h3 className="flex items-center gap-1.5 px-3 pt-2 pb-0.5 font-medium text-muted-foreground text-xs">
+      <h3 className="mt-1 flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2 text-2xs font-semibold uppercase tracking-widest text-muted-foreground">
         {props.color === undefined ? null : (
           <span aria-hidden className="size-2 rounded-full" style={{ background: props.color }} />
         )}
@@ -478,11 +530,14 @@ export function BoardItemFold(props: {
   rows: ReadonlyArray<BoardItemRow>;
   selectedKey: string | null;
   open?: boolean;
+  /** Where an uncontrolled fold starts. */
+  defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
+  reveal?: (button: HTMLButtonElement | null, expand: () => void) => void;
   rowProps: (row: BoardItemRow) => BoardItemListRowProps;
 }) {
   const holdsSelection = props.rows.some((row) => row.key === props.selectedKey);
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(props.defaultOpen ?? false);
   const open = props.open ?? uncontrolledOpen;
   const setOpen = props.onOpenChange ?? setUncontrolledOpen;
   // Stays open once it held the selection, so closing that item leaves its row to take focus.
@@ -491,6 +546,7 @@ export function BoardItemFold(props: {
     <>
       <button
         type="button"
+        ref={(button) => props.reveal?.(button, () => setOpen(true))}
         data-board-row={`fold:${props.label}`}
         aria-expanded={open}
         className={cn(ROW_CLASS, "py-1.5 text-muted-foreground text-xs")}
@@ -521,6 +577,8 @@ export function TodayRow(props: {
   mediaThreadRef: ScopedThreadRef | null;
   /** The Board panel's entry that pull request links open in. */
   panelRef: ScopedThreadRef | null;
+  /** Opens a file link in a thread's side panel; null leaves it to the default app. */
+  onOpenFile: ((path: string, line: number | undefined) => void) | null;
 }) {
   const { row } = props;
   return (
@@ -537,6 +595,7 @@ export function TodayRow(props: {
           environmentId={props.environmentId ?? undefined}
           mediaThreadRef={props.mediaThreadRef ?? undefined}
           pullRequestPanelRef={props.panelRef ?? undefined}
+          onOpenFileInPanel={props.onOpenFile ?? undefined}
         />
       </div>
     </div>

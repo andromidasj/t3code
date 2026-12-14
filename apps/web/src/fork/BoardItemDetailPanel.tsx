@@ -1,11 +1,16 @@
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { closeBoardPanel } from "./boardPanelStore";
+import { workCell } from "./boardMap";
 import { T, useGT } from "gt-react";
 import {
   ArrowUpRightIcon,
   CheckIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   ChevronUpIcon,
   CopyIcon,
+  GitForkIcon,
   TriangleAlertIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -19,6 +24,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 
 import {
+  boardViewSearch,
   boardItemDomain,
   findBoardItemById,
   rewriteBoardThreadLinks,
@@ -32,6 +38,7 @@ import {
   NotReadyBadge,
   WhenBadge,
 } from "./boardBadges";
+import { BoardItemAnswer } from "./BoardItemAnswer";
 import type { BoardData } from "./boardData";
 import type { BoardItemStep } from "./boardKeys.logic";
 import { IconAction } from "./boardPanels";
@@ -53,7 +60,12 @@ export function BoardItemDetailPanel(props: {
   mediaThreadRef: ScopedThreadRef | null;
   /** The Board panel's entry that pull request links open in. */
   panelRef: ScopedThreadRef | null;
+  /** Opens a file link in a thread's side panel; null leaves it to the default app. */
+  onOpenFile: ((path: string, line: number | undefined) => void) | null;
   onSelectItem: (key: string) => void;
+  /** Runs once an answer to the item is sent. */
+  onAnswered: () => void;
+  onOpenDraft?: (ref: ScopedThreadRef) => void;
   /** Where the item sits in the list it was opened from; null when that list does not show it. */
   step: BoardItemStep | null;
   /** Before the desk badge, such as the Board tab's way back to its list. */
@@ -100,12 +112,16 @@ export function BoardItemDetailPanel(props: {
           </p>
         ) : (
           <BoardItemDetails
+            key={row.key}
             row={row}
             data={props.data}
             markdownEnvironmentId={props.markdownEnvironmentId}
             mediaThreadRef={props.mediaThreadRef}
             panelRef={props.panelRef}
+            onOpenFile={props.onOpenFile}
             onSelectItem={props.onSelectItem}
+            onAnswered={props.onAnswered}
+            onOpenDraft={props.onOpenDraft}
           />
         )}
       </div>
@@ -166,16 +182,37 @@ function BoardItemDetails(props: {
   markdownEnvironmentId: EnvironmentId | null;
   mediaThreadRef: ScopedThreadRef | null;
   panelRef: ScopedThreadRef | null;
+  onOpenFile: ((path: string, line: number | undefined) => void) | null;
   onSelectItem: (key: string) => void;
+  onAnswered: () => void;
+  onOpenDraft: ((ref: ScopedThreadRef) => void) | undefined;
 }) {
   const { item, desk } = props.row;
+  const navigate = useNavigate();
+  const gt = useGT();
+  const showMap = () => {
+    closeBoardPanel();
+    void navigate({
+      to: "/board",
+      search: (previous) => ({
+        boardEnvironment: previous.boardEnvironment,
+        ...boardViewSearch(previous, "map"),
+        boardDesk: desk.slug,
+        boardNode: props.row.key,
+      }),
+    });
+  };
   const domain = boardItemDomain(desk, item);
   const environmentId = props.markdownEnvironmentId ?? undefined;
   const mediaThreadRef = props.mediaThreadRef ?? undefined;
   const pullRequestPanelRef = props.panelRef ?? undefined;
+  const onOpenFileInPanel = props.onOpenFile ?? undefined;
+  // A board.py from before the details/folds split sends only the whole body.
+  const details = item.details ?? item.body;
+  const folds = item.details === null ? [] : item.folds;
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="flex flex-col gap-4 p-4">
+    <div className="h-full overflow-y-auto px-4">
+      <div className="chat-content-lane flex flex-col gap-4 py-4">
         {item.banner === null ? null : (
           <div
             role="note"
@@ -193,6 +230,7 @@ function BoardItemDetails(props: {
                 environmentId={environmentId}
                 mediaThreadRef={mediaThreadRef}
                 pullRequestPanelRef={pullRequestPanelRef}
+                onOpenFileInPanel={onOpenFileInPanel}
               />
             </div>
           </div>
@@ -207,6 +245,7 @@ function BoardItemDetails(props: {
               environmentId={environmentId}
               mediaThreadRef={mediaThreadRef}
               pullRequestPanelRef={pullRequestPanelRef}
+              onOpenFileInPanel={onOpenFileInPanel}
             />
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
@@ -223,8 +262,36 @@ function BoardItemDetails(props: {
                 <RelativeTime timestamp={item.checked} />
               </span>
             )}
+            <Button size="xs" variant="ghost" onClick={showMap}>
+              <GitForkIcon />
+              {gt`Project map`}
+            </Button>
           </div>
         </div>
+
+        {item.summary === "" ? null : (
+          <div className="text-sm leading-relaxed">
+            <ChatMarkdown
+              inline
+              text={rewriteBoardThreadLinks(item.summary)}
+              cwd={undefined}
+              environmentId={environmentId}
+              mediaThreadRef={mediaThreadRef}
+              pullRequestPanelRef={pullRequestPanelRef}
+              onOpenFileInPanel={onOpenFileInPanel}
+            />
+          </div>
+        )}
+
+        <BoardItemAnswer
+          itemKey={props.row.key}
+          item={item}
+          desk={desk}
+          markdownEnvironmentId={props.markdownEnvironmentId}
+          panelThreadRef={props.panelRef}
+          onSent={props.onAnswered}
+          onOpenDraft={props.onOpenDraft}
+        />
 
         {item.unblocks.length === 0 ? null : (
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -233,36 +300,71 @@ function BoardItemDetails(props: {
             </span>
             {item.unblocks.map((ref) => {
               const target = findBoardItemById(props.data, ref, desk.slug);
+              const work = desk.rows.find((row) => row.id === ref);
+              if (!target && work)
+                return (
+                  <Button
+                    key={ref}
+                    size="xs-multiline"
+                    variant="outline"
+                    className="max-w-full"
+                    onClick={showMap}
+                  >
+                    <span className="text-start wrap-anywhere">
+                      {workCell(work, "what", "what for", "title") || ref}
+                    </span>
+                  </Button>
+                );
               return target === null ? (
-                <Badge key={ref} size="sm" variant="outline">
-                  <span className="font-mono">{ref}</span>
+                <Badge key={ref} size="sm" variant="outline" className="max-w-full">
+                  <span className="truncate font-mono">{ref}</span>
                 </Badge>
               ) : (
                 <Badge
                   key={ref}
                   size="sm"
                   variant="outline"
-                  className="cursor-pointer"
+                  className="max-w-full cursor-pointer"
                   render={<button type="button" onClick={() => props.onSelectItem(target.key)} />}
                 >
-                  <span className="font-mono">{ref}</span>
+                  <span className="truncate font-mono">{ref}</span>
                 </Badge>
               );
             })}
           </div>
         )}
 
-        {item.body.trim() === "" ? null : (
+        {details.trim() === "" ? null : (
           <div className="border-border border-t pt-4">
             <ChatMarkdown
-              text={rewriteBoardThreadLinks(item.body)}
+              text={rewriteBoardThreadLinks(details)}
               cwd={undefined}
               environmentId={environmentId}
               mediaThreadRef={mediaThreadRef}
               pullRequestPanelRef={pullRequestPanelRef}
+              onOpenFileInPanel={onOpenFileInPanel}
             />
           </div>
         )}
+
+        {folds.map((fold) => (
+          <details key={fold.title} className="group/fold rounded-lg border border-border">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
+              <ChevronRightIcon className="size-3.5 shrink-0 group-open/fold:rotate-90" />
+              {fold.title}
+            </summary>
+            <div className="border-border border-t px-3 py-3">
+              <ChatMarkdown
+                text={rewriteBoardThreadLinks(fold.text)}
+                cwd={undefined}
+                environmentId={environmentId}
+                mediaThreadRef={mediaThreadRef}
+                pullRequestPanelRef={pullRequestPanelRef}
+                onOpenFileInPanel={onOpenFileInPanel}
+              />
+            </div>
+          </details>
+        ))}
 
         {item.path === "" ? null : (
           <p className="break-all font-mono text-2xs text-muted-foreground">{item.path}</p>

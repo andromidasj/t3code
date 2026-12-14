@@ -6,6 +6,9 @@ import { withoutAssistantCitationHash } from "~/lib/assistantCitationNavigation"
 import { useRightPanelStore } from "~/rightPanelStore";
 import { resolveThreadRouteRef } from "~/threadRoutes";
 
+import { boardViewSearch } from "./board.logic";
+import { closeBoardPanel } from "./boardPanelStore";
+import { useBoardEnvironment } from "./boardSource";
 import { useForkSettings } from "./forkSettings";
 
 export const BOARD_PATH = "/board";
@@ -22,6 +25,22 @@ export function startBoardReturnTracking(router: AnyRouter): () => void {
   };
   record();
   return router.subscribe("onResolved", record);
+}
+
+export function useBoardDestination() {
+  const navigate = useNavigate();
+  const [environment] = useBoardEnvironment();
+  return (boardView: "home" | "map" | "all") => {
+    closeBoardPanel();
+    return navigate({
+      to: BOARD_PATH,
+      search: (previous) => ({
+        ...boardViewSearch(previous, boardView),
+        boardDesk: previous.boardDesk,
+        boardEnvironment: previous.boardEnvironment ?? (environment || undefined),
+      }),
+    });
+  };
 }
 
 export function useLeaveBoard() {
@@ -41,9 +60,11 @@ function routeThreadRefOf(router: AnyRouter): ScopedThreadRef | null {
 export function useToggleBoard(router: AnyRouter) {
   const navigate = useNavigate();
   const leaveBoard = useLeaveBoard();
+  const open = useBoardDestination();
   return () => {
     if (router.state.location.pathname === BOARD_PATH) {
-      void leaveBoard();
+      if (["home", "map"].includes(router.state.location.search.boardView ?? "")) void open("all");
+      else void leaveBoard();
       return;
     }
     const threadRef = routeThreadRefOf(router);

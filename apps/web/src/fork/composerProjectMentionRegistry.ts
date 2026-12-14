@@ -55,7 +55,7 @@ export function withComposerProjectMentions<
   );
 }
 
-setComposerInlineTokenExtension(withComposerProjectMentions);
+setComposerInlineTokenExtension("projectMentions", withComposerProjectMentions);
 
 function subscribe(onChange: () => void): () => void {
   listeners.add(onChange);

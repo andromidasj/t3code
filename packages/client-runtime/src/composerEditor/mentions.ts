@@ -15,11 +15,27 @@ type ComposerInlineTokenExtension = (
   tokens: ReadonlyArray<ComposerInlineToken>,
 ) => ReadonlyArray<ComposerInlineToken>;
 
-let inlineTokenExtension: ComposerInlineTokenExtension | null = null;
+// Fork: the web app reads `@Project` names and board links as mentions (apps/web/src/fork).
+// Applied in this order, so a board link replaces a project mention inside it.
+const inlineTokenExtensions: Record<
+  "projectMentions" | "boardLinks",
+  ComposerInlineTokenExtension | null
+> = { projectMentions: null, boardLinks: null };
 
-/** Fork: lets the web app read `@Project` names as mentions (apps/web/src/fork). */
-export function setComposerInlineTokenExtension(extension: ComposerInlineTokenExtension | null) {
-  inlineTokenExtension = extension;
+export function setComposerInlineTokenExtension(
+  slot: keyof typeof inlineTokenExtensions,
+  extension: ComposerInlineTokenExtension | null,
+) {
+  inlineTokenExtensions[slot] = extension;
+}
+
+function withInlineTokenExtensions(text: string, tokens: ReadonlyArray<ComposerInlineToken>) {
+  let result = tokens;
+  const { projectMentions, boardLinks } = inlineTokenExtensions;
+  for (const extension of [projectMentions, boardLinks]) {
+    if (extension !== null) result = extension(text, result);
+  }
+  return result;
 }
 
 export type ComposerPromptSegment =
@@ -138,10 +154,7 @@ function withPastedSecretFiles(text: string, tokens: ReadonlyArray<ComposerInlin
 
 export function collectComposerPromptInlineTokens(text: string) {
   const collected = collectComposerInlineTokens(text, { findMath: markdownMathRanges });
-  const inlineTokens = withPastedSecretFiles(
-    text,
-    inlineTokenExtension === null ? collected : inlineTokenExtension(text, collected),
-  );
+  const inlineTokens = withPastedSecretFiles(text, withInlineTokenExtensions(text, collected));
   const models = collectModelTokens(text, inlineTokens);
   const tokens =
     models.length === 0

@@ -1,5 +1,9 @@
+import { BoardItemAnswer } from "./BoardItemAnswer";
+import { BoardHome, BoardHomeCustomize } from "./BoardHome";
+import { BoardMapView } from "./BoardMapView";
+import { parseBoardFile, useBoardEnvironment } from "./boardSource";
 import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedProjectKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -9,6 +13,7 @@ import {
   CircleAlertIcon,
   ExternalLinkIcon,
   FileTextIcon,
+  HourglassIcon,
   MessageSquareIcon,
   PlugIcon,
   XIcon,
@@ -24,7 +29,7 @@ import { Button } from "~/components/ui/button";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
-import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
@@ -43,6 +48,8 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { formatShortTimestamp } from "~/timestampFormat";
 
 import {
+  boardForEnvironment,
+  boardViewSearch,
   boardDeskColors,
   boardItemView,
   boardDeskCounts,
@@ -53,6 +60,7 @@ import {
   collectBoardToday,
   deskProjectKeys,
   findBoardItem,
+  boardItemThreadRef,
   findDeskThreadRef,
   plainBoardText,
   type BoardItemRow,
@@ -61,7 +69,8 @@ import {
   type BoardThreadRef,
   type BoardView,
 } from "./board.logic";
-import { useBoardData, type BoardDataHandle } from "./boardData";
+import { type BoardDataHandle } from "./boardData";
+import { useAnsweredBoardData } from "./boardSentAnswers";
 import { BoardScheduledJobsSection, useBoardScheduledJobs } from "./BoardScheduledJobsSection";
 import { countFailedBoardJobs } from "./boardJobs";
 import { BoardItemDetailPanel } from "./BoardItemDetailPanel";
@@ -79,9 +88,8 @@ import {
   BoardItemFold,
   BoardItemListRow,
   BoardSection,
-  BoardTagChips,
+  BoardTagMenus,
   BoardThreadRow,
-  ChipCount,
   TodayRow,
   UrgencyBadge,
   UrgencyDot,
@@ -123,8 +131,8 @@ export function BoardPage() {
   const navigate = useNavigate();
   const leaveBoard = useLeaveBoard();
   const search = useSearch({ from: "/_chat/board" });
-  const { boardUrl } = useForkSettings();
-  const board = useBoardData(boardUrl);
+  const { boardUrl, boardFileProject } = useForkSettings();
+  const board = useAnsweredBoardData();
   const webUrl = normalizeBoardUrl(boardUrl);
   const threads = useVisibleThreadShells();
   const projects = useProjects();
@@ -136,11 +144,26 @@ export function BoardPage() {
   const [savedGrouping, setGrouping] = useBoardGrouping();
   const [savedTagFilter, setTagFilter] = useBoardTagFilter();
 
-  const data = board.data;
+  const scopeId = search.boardEnvironment;
+  const [, saveEnvironment] = useBoardEnvironment();
+  const data = boardForEnvironment(
+    board.data,
+    scopeId,
+    projects,
+    parseScopedProjectKey(boardFileProject)?.environmentId ??
+      parseBoardFile(board.source ?? "")?.environmentId,
+  );
+  const scopedThreads = scopeId
+    ? threads.filter((thread) => thread.environmentId === scopeId)
+    : threads;
+  const scopedConnections = scopeId ? connectedIds.filter((id) => id === scopeId) : connectedIds;
   const deskColors = boardDeskColors(data);
   const deskCounts = boardDeskCounts(data, savedTagFilter);
   const deskThreads = new Map(
-    (data?.desks ?? []).map((desk) => [desk.slug, findDeskThreadRef(desk, projects, threads)]),
+    (data?.desks ?? []).map((desk) => [
+      desk.slug,
+      findDeskThreadRef(desk, projects, scopedThreads),
+    ]),
   );
   const filterDesk =
     search.boardDesk === undefined
@@ -149,8 +172,8 @@ export function BoardPage() {
   const filterProjectKeys = filterDesk === null ? null : deskProjectKeys(filterDesk, projects);
   const listedThreads =
     filterProjectKeys === null
-      ? threads
-      : threads.filter((thread) =>
+      ? scopedThreads
+      : scopedThreads.filter((thread) =>
           filterProjectKeys.has(boardProjectKey(thread.environmentId, thread.projectId)),
         );
 
@@ -162,7 +185,7 @@ export function BoardPage() {
   );
   const showEnvironment = environments.length > 1;
   const model = buildBoardModel(listedThreads, projectNames);
-  const jobs = useBoardScheduledJobs(connectedIds, projectNames, filterProjectKeys);
+  const jobs = useBoardScheduledJobs(scopedConnections, projectNames, filterProjectKeys);
   const { tagFacets, tagFilter, grouping, items, itemGroups } = boardItemView(
     data,
     filterDesk?.slug ?? null,
@@ -172,13 +195,18 @@ export function BoardPage() {
   const today = collectBoardToday(data, filterDesk?.slug ?? null);
   // One count everywhere: live threads waiting on the user plus ready Board items.
   const needsMeCount = model.needsMe.length + items.ready.length;
-  const primaryConnectedId = connectedIds[0] ?? null;
+  const primaryConnectedId = scopedConnections[0] ?? null;
 
   const view: BoardView =
     search.boardView === "web" && webUrl === null ? "all" : (search.boardView ?? "all");
+  const useChatWidth = view !== "map" && view !== "home";
   // Only the views that show Needs me have items to step through.
   const itemSequence =
-    view === "all" || view === "needs-me" ? boardItemSequence(itemGroups, items) : [];
+    view === "home"
+      ? items.ready.slice(0, Math.max(0, 3 - model.needsMe.length))
+      : view === "all" || view === "needs-me"
+        ? boardItemSequence(itemGroups, items)
+        : [];
 
   // The panel: the selection, the environment its tabs live in, and its tabs.
   const selection = panel.selection;
@@ -193,6 +221,8 @@ export function BoardPage() {
   const selectedItem = selectedItemKey === null ? null : findBoardItem(data, selectedItemKey);
   const selectedDeskThread =
     selectedItem === null ? null : (deskThreads.get(selectedItem.desk.slug) ?? null);
+  const selectedItemThread =
+    selectedItem === null ? null : boardItemThreadRef(selectedItem, projects, scopedThreads);
   const itemStep = boardItemStep(itemSequence, selectedItemKey);
   const listRef = useRef<HTMLDivElement>(null);
   const hostEnvironmentFor = (target: BoardPanelSelection): string | null => {
@@ -227,6 +257,22 @@ export function BoardPage() {
       ? null
       : { environmentId: fallback.environmentId, threadId: fallback.id };
   };
+  // The Board has no thread panel of its own, so a file opens in the side panel of the thread
+  // that owns it.
+  const openFileIn = (found: BoardThreadRef | null | undefined) =>
+    found == null
+      ? null
+      : (path: string, line: number | undefined) => {
+          useRightPanelStore.getState().openFile(
+            {
+              environmentId: EnvironmentId.make(found.environmentId),
+              threadId: ThreadId.make(found.threadId),
+            },
+            path,
+            line,
+          );
+          openFullThread(found);
+        };
   const panelModel = useBoardPanelModel(
     selection ?? BOARD_LINKS_SELECTION,
     hostRef,
@@ -305,11 +351,23 @@ export function BoardPage() {
     const region = boardKeyRegion(document, target, list);
     if (region === null) return;
     const key = boardKeyFromEvent(event, target);
+    if (
+      key?.type === "close" &&
+      view === "map" &&
+      search.boardNode &&
+      !panelOpen &&
+      !boardOverlayOpen(document)
+    ) {
+      event.preventDefault();
+      updateSearch({ boardNode: undefined });
+      return;
+    }
     if (list === null || key === null || key.type === "close") return;
     if (key.type === "open-full") {
       if (clickBoardRowFull(event)) event.preventDefault();
       return;
     }
+    if (view === "map") return;
     const fromList = region === list;
     if (key.arrow && !fromList) return;
     event.preventDefault();
@@ -360,9 +418,8 @@ export function BoardPage() {
     if (event.repeat) return;
     if (action.type === "toggle") togglePanel();
     else if (action.type === "activate") panelModel.activate(action.tabId);
-    else if (panelModel.pullRequests.some((surface) => surface.id === panelModel.activeTabId)) {
-      // Like the Issues page, closing takes the pull request tab first.
-      panelModel.closePullRequest(panelModel.activeTabId ?? "");
+    else if (panelModel.surfaces.some((surface) => surface.id === panelModel.activeTabId)) {
+      panelModel.closeTab(panelModel.activeTabId ?? "");
     } else closeBoardPanel();
   });
 
@@ -423,9 +480,29 @@ export function BoardPage() {
       timestamp={row.thread.updatedAt}
     />
   ));
+  const pendingFold = useRef<"later" | "working" | null>(null);
+  const revealFold =
+    (fold: "later" | "working") => (button: HTMLButtonElement | null, expand: () => void) => {
+      if (!button || pendingFold.current !== fold) return;
+      pendingFold.current = null;
+      expand();
+      button.focus();
+      button.scrollIntoView({ block: "start" });
+    };
   const folds =
-    items.notReady.length + items.later.length === 0 ? null : (
+    items.inProgress.length + items.notReady.length + items.later.length === 0 ? null : (
       <>
+        {items.inProgress.length === 0 ? null : (
+          <BoardItemFold
+            label={gt({ context: "board fold of answered items a bot is working on" })`In progress`}
+            icon={<HourglassIcon className="size-3.5 text-info" />}
+            reveal={revealFold("working")}
+            rows={items.inProgress}
+            selectedKey={activeItemKey}
+            rowProps={itemRowProps}
+            defaultOpen
+          />
+        )}
         {items.notReady.length === 0 ? null : (
           <BoardItemFold
             label={gt({ context: "board fold of items with nothing to do yet" })`Not ready`}
@@ -438,6 +515,7 @@ export function BoardPage() {
         {items.later.length === 0 ? null : (
           <BoardItemFold
             label={gt({ context: "board fold of items parked for later" })`Later`}
+            reveal={revealFold("later")}
             rows={items.later}
             selectedKey={activeItemKey}
             rowProps={itemRowProps}
@@ -488,7 +566,7 @@ export function BoardPage() {
       count={model.running.length}
       empty={model.running.length === 0 ? gt`No threads are running.` : null}
     >
-      {model.running.map((row) => (
+      {(view === "home" ? model.running.slice(0, 3) : model.running).map((row) => (
         <BoardThreadRow
           key={boardThreadKey(row.thread)}
           row={row}
@@ -507,16 +585,17 @@ export function BoardPage() {
         count={today.length}
         empty={today.length === 0 ? gt`Nothing logged today yet.` : null}
       >
-        {today.map((row) => (
+        {(view === "home" ? today.slice(0, 4) : today).map((row) => (
           <TodayRow
             key={row.key}
             row={row}
             color={deskColors.get(row.desk.slug)}
             showDesk={filterDesk === null}
             time={formatShortTimestamp(row.event.t, timestampFormat)}
-            environmentId={primaryConnectedId}
+            environmentId={mediaThreadFor(row.desk.slug, primaryConnectedId)?.environmentId ?? null}
             mediaThreadRef={mediaThreadFor(row.desk.slug, primaryConnectedId)}
             panelRef={linksRef}
+            onOpenFile={openFileIn(deskThreads.get(row.desk.slug))}
           />
         ))}
       </BoardSection>
@@ -536,36 +615,127 @@ export function BoardPage() {
       </BoardSection>
     );
 
+  const sourceKey = boardFileProject
+    ? [boardFileProject, board.source]
+    : (board.source ?? "").split(/[?#]/)[0];
+  const source = JSON.stringify([sourceKey, scopeId]);
+  const scope = JSON.stringify([source, filterDesk?.slug]);
+  const openView = (boardView: BoardView) => {
+    closeBoardPanel();
+    updateSearch({
+      ...boardViewSearch(search, boardView),
+      boardNode: undefined,
+      boardGoal: undefined,
+    });
+  };
+  const map = (
+    <BoardMapView
+      key={JSON.stringify([view, scope, tagFilter])}
+      panelOpen={panelOpen}
+      source={source}
+      goalKey={search.boardGoal}
+      onGoal={(boardGoal) => {
+        closeBoardPanel();
+        updateSearch({ boardView: "map", boardNode: undefined, boardGoal });
+      }}
+      selectedKey={search.boardNode}
+      data={data}
+      scope={scope}
+      desk={filterDesk?.slug ?? null}
+      tags={tagFilter}
+      onOpen={openItem}
+      onExpand={(boardNode) => {
+        closeBoardPanel();
+        updateSearch({ ...boardViewSearch(search, "map"), boardNode });
+      }}
+    />
+  );
+  const selectedEnvironment = environments.find((e) => e.environmentId === scopeId);
+  const allLabel = gt`All environments`;
   return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+    <SidebarInset className="[&_button:enabled:not([aria-disabled=true])]:cursor-pointer [&_summary]:cursor-pointer h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="relative flex min-h-0 flex-1">
         <div className="@container/board flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
           <WorkspacePageHeader
             electron={isElectron}
             reserveNativeControls={!panelOpen}
-            className="relative bg-background"
+            className="relative border-b border-border/60"
           >
             <Button
               size="sm"
               variant="ghost"
               className="-ml-1.5 shrink-0 [-webkit-app-region:no-drag]"
-              onClick={() => void leaveBoard()}
+              onClick={() => (search.boardFrom === "home" ? openView("home") : void leaveBoard())}
             >
               <ArrowLeftIcon />
-              <T context="leaves the board for the last open thread">Back</T>
+              <T>Back</T>
             </Button>
             <WorkspaceBreadcrumb ariaLabel={gt`Board breadcrumb`} className="shrink-0">
               <WorkspaceBreadcrumbItem current>
-                <h1 className="truncate">
-                  <T context="page title, board of threads that need the user">Board</T>
+                <h1 className="min-w-0 [-webkit-app-region:no-drag]">
+                  <BoardHeaderMenu<BoardView>
+                    compact
+                    label={gt({ context: "board view menu" })`View`}
+                    value={view}
+                    onChange={(value) => {
+                      if (value === view) return;
+                      if (value === "home" || value === "map" || view === "home" || view === "map")
+                        openView(value);
+                      else updateSearch(boardViewSearch(search, value));
+                    }}
+                    options={[
+                      { value: "home", label: gt`Home` },
+                      { value: "map", label: gt`Project map` },
+                      { value: "all", label: gt({ context: "board view" })`All work` },
+                      {
+                        value: "needs-me",
+                        label: gt`Needs me`,
+                        detail: needsMeCount,
+                        warn: model.needsMe.length > 0,
+                      },
+                      {
+                        value: "running",
+                        label: gt({ context: "board view" })`Running`,
+                        detail: model.running.length,
+                      },
+                      ...(board.source === null && view !== "today"
+                        ? []
+                        : [
+                            {
+                              value: "today" as const,
+                              label: gt({ context: "board view, what the bots did today" })`Today`,
+                              detail: today.length,
+                            },
+                          ]),
+                      ...(jobs.total === 0 && view !== "jobs"
+                        ? []
+                        : [
+                            {
+                              value: "jobs" as const,
+                              label: gt({ context: "board view, scheduled tasks" })`Jobs`,
+                              ...(countFailedBoardJobs(jobs.rows) > 0
+                                ? {
+                                    detail: gt`${{ count: countFailedBoardJobs(jobs.rows) }} failed`,
+                                    error: true,
+                                  }
+                                : { detail: jobs.rows.length }),
+                            },
+                          ]),
+                      ...(webUrl === null
+                        ? []
+                        : [
+                            {
+                              value: "web" as const,
+                              label: gt({
+                                context: "board view, the bot board's own web page",
+                              })`Web`,
+                            },
+                          ]),
+                    ]}
+                  />
                 </h1>
               </WorkspaceBreadcrumbItem>
             </WorkspaceBreadcrumb>
-            <Badge variant="secondary" size="sm" className="hidden shrink-0 @4xl/board:inline-flex">
-              {connectedIds.length === 1
-                ? gt`1 environment`
-                : gt`${{ count: connectedIds.length }} environments`}
-            </Badge>
             <BoardSyncStatus
               board={board}
               onConnect={() => void navigate({ to: "/settings/labs" })}
@@ -575,80 +745,7 @@ export function BoardPage() {
               className="flex min-w-0 items-center gap-2 [-webkit-app-region:no-drag]"
               data-workspace-titlebar-controls
             >
-              <BoardHeaderMenu
-                label={gt({ context: "board view menu" })`View`}
-                value={view}
-                onChange={(value) =>
-                  updateSearch({ boardView: value === "all" ? undefined : value })
-                }
-                options={[
-                  { value: "all", label: gt({ context: "board view" })`All` },
-                  {
-                    value: "needs-me",
-                    label: gt`Needs me`,
-                    detail: needsMeCount,
-                    warn: model.needsMe.length > 0,
-                  },
-                  {
-                    value: "running",
-                    label: gt({ context: "board view" })`Running`,
-                    detail: model.running.length,
-                  },
-                  ...(board.source === null
-                    ? []
-                    : [
-                        {
-                          value: "today" as const,
-                          label: gt({ context: "board view, what the bots did today" })`Today`,
-                          detail: today.length,
-                        },
-                      ]),
-                  ...(jobs.total === 0 && view !== "jobs"
-                    ? []
-                    : [
-                        {
-                          value: "jobs" as const,
-                          label: gt({ context: "board view, scheduled tasks" })`Jobs`,
-                          ...(countFailedBoardJobs(jobs.rows) > 0
-                            ? {
-                                detail: gt`${{ count: countFailedBoardJobs(jobs.rows) }} failed`,
-                                error: true,
-                              }
-                            : { detail: jobs.rows.length }),
-                        },
-                      ]),
-                  ...(webUrl === null
-                    ? []
-                    : [
-                        {
-                          value: "web" as const,
-                          label: gt({ context: "board view, the bot board's own web page" })`Web`,
-                        },
-                      ]),
-                ]}
-              />
-              {view === "web" ? null : <BoardKeysHelp />}
-              {view === "all" || view === "needs-me" ? (
-                <BoardHeaderMenu
-                  label={gt({ context: "board grouping menu" })`Group`}
-                  value={grouping}
-                  onChange={setGrouping}
-                  options={[
-                    { value: "priority", label: gt({ context: "board grouping" })`Priority` },
-                    { value: "type", label: gt({ context: "board grouping" })`Type` },
-                    { value: "bot", label: gt({ context: "board grouping" })`Bot` },
-                    ...(tagFacets.domains.length === 0
-                      ? []
-                      : [
-                          {
-                            value: "domain" as const,
-                            label: gt({ context: "board grouping" })`Domain`,
-                          },
-                        ]),
-                    { value: "flat", label: gt({ context: "board grouping" })`Flat` },
-                  ]}
-                />
-              ) : null}
+              {view === "web" || view === "map" ? null : <BoardKeysHelp />}
               <PanelLayoutControls
                 showTerminalControl={false}
                 showThreadPanelControl={false}
@@ -677,43 +774,198 @@ export function BoardPage() {
             <div
               ref={listRef}
               data-board-keys
-              className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
+              key={view}
+              className={cn(
+                view === "map"
+                  ? "flex min-h-0 flex-1 flex-col"
+                  : "topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto",
+                useChatWidth && "px-4 sm:px-6",
+              )}
             >
-              <WorkspacePageContainer width="expanded" className="min-h-full gap-6">
-                <div className="mx-2 flex flex-col gap-1.5 empty:hidden">
-                  {deskCounts.length > 1 ? (
-                    <ToggleGroup
-                      aria-label={gt`Filter by bot`}
-                      variant="default"
-                      size="xs"
-                      className="flex-wrap"
-                      value={[filterDesk?.slug ?? "all"]}
-                      onValueChange={(next) => {
-                        const value = next[0];
-                        if (value === undefined) return;
-                        updateSearch({ boardDesk: value === "all" ? undefined : value });
+              <WorkspacePageContainer
+                width="expanded"
+                className={cn(
+                  "gap-4 px-4 pt-4 sm:px-6",
+                  view === "map" ? "min-h-0 max-w-none flex-1 pb-5" : "min-h-full max-w-[1280px]",
+                  useChatWidth && "max-w-(--chat-content-max-width) px-0 sm:px-0",
+                )}
+              >
+                <div className="flex flex-wrap items-center gap-x-1 gap-y-2 text-muted-foreground">
+                  <BoardHeaderMenu
+                    compact
+                    label={gt`Environment`}
+                    value={scopeId ?? ""}
+                    options={[
+                      { value: "", label: allLabel },
+                      ...environments.map((e) => ({
+                        value: e.environmentId as string,
+                        label: e.label,
+                      })),
+                      ...(scopeId && !selectedEnvironment
+                        ? [{ value: scopeId, label: gt`Offline` }]
+                        : []),
+                    ]}
+                    onChange={(value) => {
+                      closeBoardPanel();
+                      saveEnvironment(value);
+                      updateSearch({
+                        boardNode: undefined,
+                        boardGoal: undefined,
+                        boardEnvironment: value || undefined,
+                        boardDesk: undefined,
+                      });
+                    }}
+                  />
+                  {deskCounts.length > 1 && (
+                    <BoardHeaderMenu
+                      compact
+                      label={gt`Filter by bot`}
+                      value={filterDesk?.slug ?? ""}
+                      options={[
+                        { value: "", label: gt`All bots` },
+                        ...deskCounts.map(({ desk, count }) => ({
+                          value: desk.slug,
+                          label: desk.name,
+                          ...(view === "map" ? {} : { detail: count }),
+                        })),
+                      ]}
+                      onChange={(value) => {
+                        closeBoardPanel();
+                        updateSearch({
+                          boardDesk: value || undefined,
+                          boardNode: undefined,
+                          boardGoal: undefined,
+                        });
                       }}
-                    >
-                      <Toggle value="all" variant="pill">
-                        <T context="board filter for every bot's items">All bots</T>
-                      </Toggle>
-                      {deskCounts.map(({ desk, count }) => (
-                        <Toggle key={desk.slug} value={desk.slug} variant="pill">
-                          <span
-                            aria-hidden
-                            className="size-2 rounded-full"
-                            style={{ background: deskColors.get(desk.slug) }}
-                          />
-                          {desk.name}
-                          <ChipCount count={count} />
-                        </Toggle>
-                      ))}
-                    </ToggleGroup>
-                  ) : null}
+                    />
+                  )}
+                  {(view === "home" ||
+                    (view === "map" && !search.boardGoal) ||
+                    view === "needs-me" ||
+                    view === "all") && (
+                    <BoardTagMenus
+                      showCounts={view !== "map"}
+                      facets={tagFacets}
+                      filter={tagFilter}
+                      onChange={(filter) => {
+                        setTagFilter(filter);
+                        if (search.boardNode) updateSearch({ boardNode: undefined });
+                      }}
+                    />
+                  )}
                   {view === "all" || view === "needs-me" ? (
-                    <BoardTagChips facets={tagFacets} filter={tagFilter} onChange={setTagFilter} />
+                    <div className="ml-auto">
+                      <BoardHeaderMenu
+                        label={gt({ context: "board grouping menu" })`Group`}
+                        value={grouping}
+                        onChange={setGrouping}
+                        options={[
+                          { value: "priority", label: gt({ context: "board grouping" })`Priority` },
+                          { value: "type", label: gt({ context: "board grouping" })`Type` },
+                          { value: "bot", label: gt({ context: "board grouping" })`Bot` },
+                          ...(tagFacets.domains.length === 0
+                            ? []
+                            : [
+                                {
+                                  value: "domain" as const,
+                                  label: gt({ context: "board grouping" })`Domain`,
+                                },
+                              ]),
+                          { value: "flat", label: gt({ context: "board grouping" })`Flat` },
+                        ]}
+                      />
+                    </div>
                   ) : null}
+                  {view === "home" && <BoardHomeCustomize scope={scope} />}
                 </div>
+                {view === "map" && map}
+                {view === "home" && (
+                  <BoardHome
+                    source={source}
+                    scope={scope}
+                    tags={tagFilter}
+                    openNode={(boardNode) => {
+                      closeBoardPanel();
+                      updateSearch({ ...boardViewSearch(search, "map"), boardNode });
+                    }}
+                    desks={filterDesk ? [filterDesk] : (data?.desks ?? [])}
+                    planScope={JSON.stringify(sourceKey)}
+                    ready={needsMeCount}
+                    running={model.running.length}
+                    threads={listedThreads}
+                    connectedIds={scopedConnections}
+                    label={selectedEnvironment?.label ?? (scopeId ? gt`Offline` : allLabel)}
+                    projectNames={projectNames}
+                    todayCount={today.length}
+                    canSample={
+                      scopedConnections.length > 0 &&
+                      (board.source === null || (board.data !== null && !board.error))
+                    }
+                    openThread={(thread) => openThread(thread, false)}
+                    open={openView}
+                    decisions={
+                      <BoardSection
+                        title={gt`Needs me`}
+                        count={needsMeCount}
+                        empty={needsMeCount === 0 ? gt`Nothing is waiting on you.` : null}
+                        footer={
+                          needsMeCount > 3 ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openView("needs-me")}
+                            >{gt`Show all`}</Button>
+                          ) : null
+                        }
+                      >
+                        {liveRows.slice(0, 3).map((row, index) => (
+                          <div
+                            key={row.key}
+                            className={
+                              index === 0
+                                ? "rounded-xl border border-board-decision/20 bg-board-decision/6 py-1"
+                                : ""
+                            }
+                          >
+                            {row}
+                          </div>
+                        ))}
+                        {items.ready
+                          .slice(0, Math.max(0, 3 - liveRows.length))
+                          .map((row, index) => {
+                            const lead = index === 0 && liveRows.length === 0;
+                            return (
+                              <div
+                                key={row.key}
+                                className={
+                                  lead
+                                    ? "rounded-xl border border-board-blocked/25 bg-linear-to-br from-board-blocked/12 to-board-blocked/4 p-2"
+                                    : "py-1"
+                                }
+                              >
+                                <BoardItemListRow brief featured={lead} {...itemRowProps(row)} />
+                                {lead && !panelOpen && row.item.options.length > 0 && (
+                                  <div className="px-2 pt-3 pb-2">
+                                    <BoardItemAnswer
+                                      itemKey={row.key}
+                                      desk={row.desk}
+                                      item={row.item}
+                                      markdownEnvironmentId={primaryConnectedId}
+                                      panelThreadRef={null}
+                                      onOpenDraft={openFullThread}
+                                      optionsOnly
+                                      collapseWhenSent
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                      </BoardSection>
+                    }
+                    today={today.length ? todaySection : null}
+                  />
+                )}
                 {view === "all" || view === "needs-me" ? needsMeSection : null}
                 {view === "all" || view === "running" ? runningSection : null}
                 {view === "all" || view === "today" ? todaySection : null}
@@ -770,6 +1022,22 @@ export function BoardPage() {
               </>
             }
             renderTab={(tabId) => {
+              const surface = panelModel.surfaces.find((tab) => tab.id === tabId);
+              if (surface?.kind === "thread" && hostRef)
+                return (
+                  <BoardSideThread
+                    hostRef={hostRef}
+                    threadId={surface.threadId}
+                    surface={surface}
+                    onClose={() => panelModel.closeTab(tabId)}
+                    onOpenFull={() =>
+                      openFullThread({
+                        environmentId: surface.environmentId ?? hostRef.environmentId,
+                        threadId: surface.threadId,
+                      })
+                    }
+                  />
+                );
               if (tabId === BOARD_THREAD_TAB && selection.kind === "thread" && hostRef !== null) {
                 return (
                   <BoardSideThread
@@ -800,13 +1068,30 @@ export function BoardPage() {
                     onOpenDesk={
                       selectedDeskThread === null ? null : () => openFullThread(selectedDeskThread)
                     }
-                    markdownEnvironmentId={hostRef?.environmentId ?? null}
-                    mediaThreadRef={mediaThreadFor(
-                      selectedItem?.desk.slug ?? null,
-                      hostRef?.environmentId ?? null,
-                    )}
+                    markdownEnvironmentId={
+                      selectedItemThread === null
+                        ? (hostRef?.environmentId ?? null)
+                        : EnvironmentId.make(selectedItemThread.environmentId)
+                    }
+                    mediaThreadRef={
+                      selectedItemThread === null
+                        ? mediaThreadFor(
+                            selectedItem?.desk.slug ?? null,
+                            hostRef?.environmentId ?? null,
+                          )
+                        : {
+                            environmentId: EnvironmentId.make(selectedItemThread.environmentId),
+                            threadId: ThreadId.make(selectedItemThread.threadId),
+                          }
+                    }
                     panelRef={hostRef}
+                    onOpenFile={openFileIn(selectedItemThread)}
                     onSelectItem={openItem}
+                    onOpenDraft={openFullThread}
+                    onAnswered={() => {
+                      closeBoardPanel();
+                      returnFocusToSelectedRow();
+                    }}
                     step={itemStep}
                   />
                 );

@@ -1,10 +1,13 @@
+import { readBoard } from "./boardData";
 import { createMemoryHistory } from "@tanstack/react-router";
+import { WS_METHODS, type ProjectReadFileInput } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
   compileResolvedKeybindingsConfig,
 } from "@t3tools/shared/keybindings";
 import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -21,7 +24,9 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
+  answerRpc,
   installFakeEnvironment,
+  dispatchedCommands,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
@@ -31,6 +36,7 @@ import { openBoardPanel, useBoardPanelStore } from "./boardPanelStore";
 import { updateForkSettings } from "./forkSettings";
 
 // The socket is the only fake layer; see test/appScenarios.renders.tsx.
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- predates this rule; replace with a fake-driver scenario when this suite is next reworked
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
     importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
@@ -40,6 +46,7 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- predates this rule; replace with a fake-driver scenario when this suite is next reworked
 vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   ...(await original()),
   trackRpcRequestSent: () => {},
@@ -151,6 +158,84 @@ it("leaves the Board's row out of the sidebar when this Mac turns it off", async
     .not.toBeChecked();
 });
 
+it("reads the selected project file without a fork bridge and rejects a truncated refresh", async () => {
+  const contents = JSON.stringify({
+    built: "2026-11-25T10:00:00-06:00",
+    desks: [
+      {
+        name: "Render scenarios",
+        slug: "render",
+        items: [
+          {
+            id: "confirm",
+            ask: "Review project file?",
+            type: "decide",
+            when: "now",
+            body: "Review this.",
+          },
+        ],
+      },
+    ],
+  });
+  const reads: ProjectReadFileInput[] = [];
+  let truncated = false;
+  using _read = answerRpc(WS_METHODS.projectsReadFile, (input: ProjectReadFileInput) => {
+    reads.push(input);
+    return Effect.succeed({
+      relativePath: input.relativePath,
+      contents,
+      truncated,
+      byteLength: contents.length,
+    });
+  });
+  using _board = {
+    [Symbol.dispose]: () => void updateForkSettings({ boardFileProject: "", boardFilePath: "" }),
+  };
+  const { app, router } = await mountBoard();
+  await using _app = app;
+  await act(() => router.navigate({ to: "/settings/labs" }));
+  await page.getByRole("combobox", { name: "Board data source" }).click();
+  await page.getByRole("option", { name: /· render$/ }).click();
+  const file = page.getByRole("textbox", { name: "Board file on selected machine" });
+  await file.fill(".board");
+  await act(() => router.navigate({ to: "/board" }));
+  const row = page.getByRole("button", { name: /Review project file\?/ });
+  await vi.waitFor(() => expect(reads.length).toBeGreaterThan(0), { timeout: 4500 });
+  await expect.element(row).toBeVisible();
+  expect(reads[0]).toMatchObject({ cwd: "/workspace/render", relativePath: ".board/data.json" });
+  truncated = true;
+  await page.getByRole("button", { name: "Refresh bot board" }).click();
+  await expect.element(page.getByText(/Stale, built/)).toBeVisible();
+  await expect.element(row).toBeVisible();
+  await act(() => router.navigate({ to: "/settings/labs" }));
+  const picker = page.getByRole("combobox", { name: "Board data source" });
+  await picker.click();
+  await page.getByRole("option", { name: "Environment folder" }).click();
+  await page.getByRole("textbox", { name: "Board folder" }).fill("/workspace/shared/data.json");
+  const connect = page.getByRole("button", { name: "Connect", exact: true });
+  await connect.click();
+  await expect.element(page.getByText(/exceeds the server's read limit/)).toBeVisible();
+  truncated = false;
+  await connect.click();
+  await expect.element(page.getByRole("button", { name: "Disconnect", exact: true })).toBeVisible();
+  await act(() => router.navigate({ to: "/board", search: { boardView: "home" } }));
+  await expect.element(row).toBeVisible();
+  expect(reads.at(-1)).toMatchObject({ cwd: "/workspace/shared", relativePath: "data.json" });
+  await act(() => router.navigate({ to: "/settings/labs" }));
+  await expect.element(picker).toHaveTextContent("Environment folder");
+  await page.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await expect.element(picker).toHaveTextContent("Board address");
+  await picker.click();
+  await page.getByRole("option", { name: /· render$/ }).click();
+  await expect.element(file).toHaveValue(".board");
+  await act(() => router.navigate({ to: "/board" }));
+  await expect.element(row).toBeVisible();
+  expect(reads.at(-1)).toMatchObject({
+    cwd: "/workspace/render",
+    relativePath: ".board/data.json",
+  });
+});
+
 it("opens a Board item's details beside the board and its desk's thread in one click", async () => {
   const environmentFetch = globalThis.fetch;
   const board = {
@@ -204,7 +289,7 @@ it("opens a Board item's details beside the board and its desk's thread in one c
     .toBeVisible();
 
   // Both threads share the project, so the desk's thread is whichever the desk lookup picks.
-  await userEvent.click(row, { modifiers: ["Control"] });
+  await userEvent.click(row, { modifiers: ["ControlOrMeta"] });
   await vi.waitFor(() =>
     expect([THREAD.id, DESK_THREAD.id].map((id) => `/${ENVIRONMENT_ID}/${id}`)).toContain(
       router.state.location.pathname,
@@ -274,12 +359,13 @@ it("groups ready items under Needs me and keeps every count in step", async () =
   );
   expect(text(heading)).toBe("Needsme4");
   await expect.element(page.getByRole("button", { name: "Board, 4 need you" })).toBeVisible();
-  const chips = page.getByRole("group", { name: "Filter by bot" });
-  expect(
-    [...chips.element().querySelectorAll('[data-slot="toggle"]')]
-      .slice(1)
-      .map((chip) => text(chip)),
-  ).toEqual(["Chief2", "EagleEye2", "Mortie0"]);
+  await page.getByRole("button", { name: /^Filter by bot:/ }).click();
+  expect(page.getByRole("menuitemradio").elements().slice(1).map(text)).toEqual([
+    "Chief2",
+    "EagleEye2",
+    "Mortie0",
+  ]);
+  await userEvent.keyboard("{Escape}");
   const notReady = page.getByRole("button", { name: /^Not ready/ });
   await expect.element(notReady).toHaveAttribute("aria-expanded", "false");
   await expect.element(page.getByRole("button", { name: /^Later/ })).toBeVisible();
@@ -291,9 +377,9 @@ it("groups ready items under Needs me and keeps every count in step", async () =
   const renew = itemRows().find((row) => row.textContent?.includes("renewDomain"))!;
   expect(text(renew)).toBe("AskaboutrenewDomainChiefDoDonowrenewDomain");
 
-  // Desks that don't tag their items get no domain or label chips and no Domain grouping.
-  expect(page.getByRole("group", { name: "Filter by domain" }).elements()).toHaveLength(0);
-  expect(page.getByRole("group", { name: "Filter by label" }).elements()).toHaveLength(0);
+  // Desks that don't tag their items get no domain or label menus and no Domain grouping.
+  expect(page.getByRole("button", { name: /^Filter by domain:/ }).elements()).toHaveLength(0);
+  expect(page.getByRole("button", { name: /^Filter by label:/ }).elements()).toHaveLength(0);
   const pickGrouping = async (name: string) => {
     await page.getByRole("button", { name: /^Group:/ }).click();
     await page.getByRole("menuitemradio", { name }).click();
@@ -406,6 +492,10 @@ it("opens the Board tab beside a thread from the sidebar, ⌥⇧⌘B and the pan
   await act(() => router.navigate({ to: "/settings/labs" }));
   await userEvent.keyboard("{Meta>}{Alt>}{Shift>}b{/Shift}{/Alt}{/Meta}");
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/board"));
+  await userEvent.keyboard("{Meta>}{Alt>}{Shift>}h{/Shift}{/Alt}{/Meta}");
+  await expect.poll(() => router.state.location.search.boardView).toBe("home");
+  await page.getByRole("button", { name: "Project map", exact: true }).click();
+  await expect.poll(() => router.state.location.search.boardView).toBe("map");
 });
 
 it("filters by domain and label, groups by domain and shows each item's tags", async () => {
@@ -467,17 +557,24 @@ it("filters by domain and label, groups by domain and shows each item's tags", a
     [...document.querySelectorAll("button")]
       .filter((button) => button.textContent?.startsWith("Ask about"))
       .map((row) => text(row));
-  const chipTexts = (name: string) =>
-    [...page.getByRole("group", { name }).element().querySelectorAll('[data-slot="toggle"]')].map(
-      (chip) => text(chip),
-    );
+  const menuTexts = async (name: string) => {
+    await page.getByRole("button", { name: new RegExp("^" + name) }).click();
+    const options = page.getByRole("menuitemcheckbox").elements().map(text);
+    await userEvent.keyboard("{Escape}");
+    return options;
+  };
+  const filter = async (kind: "domain" | "label", name: string | RegExp) => {
+    await page.getByRole("button", { name: new RegExp("^Filter by " + kind) }).click();
+    await page.getByRole("menuitemcheckbox", { name }).click();
+    await userEvent.keyboard("{Escape}");
+  };
   const needsMeHeading = () =>
     text([...document.querySelectorAll("h2")].find((h2) => h2.textContent?.startsWith("Needs me")));
 
-  // One desk: no bot chips, but domain and label chips counting what's ready.
-  expect(page.getByRole("group", { name: "Filter by bot" }).elements()).toHaveLength(0);
-  expect(chipTexts("Filter by domain")).toEqual(["Alldomains", "Webapp2", "Ops1"]);
-  expect(chipTexts("Filter by label")).toEqual([
+  // One desk: no bot menus, but domain and label menus counting what's ready.
+  expect(page.getByRole("button", { name: /^Filter by bot:/ }).elements()).toHaveLength(0);
+  expect(await menuTexts("Filter by domain")).toEqual(["Alldomains", "Webapp2", "Ops1"]);
+  expect(await menuTexts("Filter by label")).toEqual([
     "Alllabels",
     "#review2",
     "#look1",
@@ -493,35 +590,28 @@ it("filters by domain and label, groups by domain and shows each item's tags", a
     ]),
   );
 
-  const domains = page.getByRole("group", { name: "Filter by domain" });
-  await domains.getByRole("button", { name: /^Web app/ }).click();
+  await filter("domain", /^Web app/);
   await vi.waitFor(() => expect(itemRows()).toHaveLength(2));
   expect(needsMeHeading()).toBe("Needsme2");
   await expect
-    .element(domains.getByRole("button", { name: "All domains" }))
-    .toHaveAttribute("aria-pressed", "false");
+    .element(page.getByRole("button", { name: "Filter by domain: Web app" }))
+    .toBeVisible();
   expect(JSON.parse(localStorage.getItem("t3code:fork:board-tag-filter") ?? "null")).toEqual({
     domains: ["web"],
     labels: [],
   });
-  // Picks add up within a row, and narrow across rows.
-  await domains.getByRole("button", { name: /^Ops/ }).click();
+  // Picks add up within a filter, and narrow across filters.
+  await filter("domain", /^Ops/);
   await vi.waitFor(() => expect(itemRows()).toHaveLength(3));
-  await page
-    .getByRole("group", { name: "Filter by label" })
-    .getByRole("button", { name: /^#production/ })
-    .click();
+  await filter("label", /^#production/);
   await vi.waitFor(() => expect(itemRows()).toEqual([expect.stringContaining("deploy")]));
-  await page
-    .getByRole("group", { name: "Filter by label" })
-    .getByRole("button", { name: "All labels" })
-    .click();
-  await domains.getByRole("button", { name: /^Ops/ }).click();
-  await domains.getByRole("button", { name: /^Web app/ }).click();
+  await filter("label", "All labels");
+  await filter("domain", /^Ops/);
+  await filter("domain", /^Web app/);
   await vi.waitFor(() => expect(itemRows()).toHaveLength(4));
   await expect
-    .element(domains.getByRole("button", { name: "All domains" }))
-    .toHaveAttribute("aria-pressed", "true");
+    .element(page.getByRole("button", { name: "Filter by domain: All domains" }))
+    .toBeVisible();
 
   // Grouped by domain, in the desk's order; rows leave out the domain their heading shows.
   await page.getByRole("button", { name: /^Group:/ }).click();
@@ -535,24 +625,18 @@ it("filters by domain and label, groups by domain and shows each item's tags", a
   await vi.waitFor(() =>
     expect(itemRows().find((row) => row?.endsWith("retro"))).toContain("WorkOps"),
   );
-  await domains.getByRole("button", { name: /^Web app/ }).click();
+  await filter("domain", /^Web app/);
   await vi.waitFor(() => expect(groups()).toEqual([]));
   expect(itemRows()[0]).toBe("AskaboutheroWorkWebappDoDonow#look#reviewhero");
-  await domains.getByRole("button", { name: "All domains" }).click();
+  await filter("domain", "All domains");
   await vi.waitFor(() => expect(groups()).toEqual(["Webapp2", "Ops1", "Other1"]));
 
   // A filter that leaves matches only in the folds says nothing matching is ready.
-  await page
-    .getByRole("group", { name: "Filter by label" })
-    .getByRole("button", { name: /^#retro/ })
-    .click();
+  await filter("label", /^#retro/);
   await expect
     .element(page.getByText("Nothing matching the filters is ready right now."))
     .toBeVisible();
-  await page
-    .getByRole("group", { name: "Filter by label" })
-    .getByRole("button", { name: "All labels" })
-    .click();
+  await filter("label", "All labels");
 
   // The open item shows its domain and labels.
   await page.getByRole("button", { name: /^Ask about hero/ }).click();
@@ -854,4 +938,494 @@ it("lets a user plain-Escape binding win before closing the Board panel", async 
   await userEvent.keyboard("{Escape}");
   // Board's default Escape handler yields to the user's plain-Escape binding.
   expect(useBoardPanelStore.getState().open).toBe(true);
+});
+
+it("opens a clarification draft from Home without answering or leaving the Board", async () => {
+  const owner = threadWithHistory("clarification-owner", 1);
+  using _environment = installFakeEnvironment([THREAD, DESK_THREAD, owner], {
+    acceptCommands: true,
+  });
+  const environmentFetch = globalThis.fetch;
+  const board = {
+    built: "2026-12-11T22:30:00-06:00",
+    desks: [
+      {
+        name: "Render scenarios",
+        slug: "render",
+        items: [
+          {
+            id: "testing",
+            thread: `t3-thread://v2/${ENVIRONMENT_ID}/${owner.id}`,
+            ask: "Use a separate workspace for this test?",
+            summary:
+              "The current workspace has local settings. A clean copy lets us run one offline test without touching your database.",
+            type: "decide",
+            when: "now",
+            options: ["Allow one run*", "Keep paused"],
+            unblocks: ["validation"],
+            reach: 3,
+          },
+        ],
+        rows: [
+          {
+            id: "approval",
+            section: "Waiting",
+            cols: ["id", "what", "who"],
+            cells: ["approval", "Review the draft", "You and Studio"],
+          },
+          {
+            id: "validation",
+            section: "Queued",
+            cols: ["id", "what"],
+            cells: ["validation", "Validate"],
+            unblocks: ["pilot"],
+          },
+          {
+            id: "pilot",
+            section: "Milestones",
+            cols: ["id", "what"],
+            cells: ["pilot", "Pilot ready"],
+          },
+        ],
+      },
+    ],
+  };
+  globalThis.fetch = async (input, init) =>
+    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
+      ? Response.json(board)
+      : environmentFetch(input, init);
+  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
+  updateForkSettings({ boardEnabled: true, boardUrl: "https://board.test/data.json" });
+  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  const { app, router } = await mountBoard();
+  await using _app = app;
+  await act(() => router.navigate({ to: "/board", search: { boardView: "home" } }));
+  await expect.element(page.getByRole("heading", { name: "At a glance" })).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: "Worker activity" })).toBeVisible();
+  expect(page.getByRole("button", { name: "Expand map" }).query()).toBeNull();
+  expect(page.getByPlaceholder("Add a reminder on this device").query()).toBeNull();
+  await page.getByText("Handoffs", { exact: false }).last().click();
+  await expect.element(page.getByRole("heading", { name: "Shared with you" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /Review the draft/ })).toBeVisible();
+  using _files = answerRpc(WS_METHODS.projectsReadFile, (request: unknown) => {
+    expect(request).toMatchObject({ cwd: "/workspace/.board", relativePath: "data.json" });
+    return Effect.succeed({
+      contents: JSON.stringify(board),
+      relativePath: "data.json",
+      byteLength: 500,
+      truncated: false,
+    });
+  });
+  expect(await readBoard("t3-environment:" + ENVIRONMENT_ID + "/workspace/.board")).toMatchObject({
+    ok: true,
+    data: { desks: [{ slug: "render" }] },
+  });
+  await page.getByRole("button", { name: "Project map", exact: true }).first().click();
+  await page.getByRole("button", { name: /^Pilot ready/ }).click();
+  await expect.poll(() => router.state.location.search.boardGoal).toBe("render/pilot");
+  await expect.element(page.getByText("Longest required path")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Validate", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "All work", exact: true }).click();
+  await expect.poll(() => router.state.location.search.boardGoal).toBeUndefined();
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByRole("button", { name: "Project map", exact: true }).first().click();
+  const otherWork = page.getByText("Other work", { exact: true });
+  await expect.element(otherWork).toBeVisible();
+  expect(otherWork.element().closest("details")?.open).toBe(false);
+  await otherWork.click();
+  await expect.element(page.getByRole("button", { name: "Review the draft" })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Project map", exact: true }))
+    .toHaveAttribute("data-active", "true");
+  await page.getByRole("button", { name: /^Use a separate workspace/ }).click();
+  await expect.element(page.getByRole("button", { name: "Open item" })).toBeVisible();
+  await page.getByRole("button", { name: "Open item" }).click();
+  await expect.element(page.getByRole("group", { name: "Answers" })).toBeVisible();
+  await page.getByPlaceholder("Reply…").fill("Keep my draft");
+  await page.getByRole("button", { name: "Explain this" }).click();
+  await expect.element(page.getByRole("tab", { name: "Side chat" })).toBeVisible();
+  expect(activeTab()).toBe("Side chat");
+  expect(tabs()).toEqual(["Details", "Bot chat", "Side chat"]);
+  expect(dispatchedCommands()).toContainEqual(
+    expect.objectContaining({ type: "thread.fork", sourceThreadId: owner.id, sideChat: true }),
+  );
+  await expect
+    .poll(() => page.getByTestId("composer-editor").query()?.textContent)
+    .toContain("Use a separate workspace");
+  expect(
+    dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+  ).toHaveLength(0);
+  await page.getByRole("tab", { name: "Details" }).click();
+  await expect.element(page.getByPlaceholder("Reply…")).toHaveValue("Keep my draft");
+  await page.getByRole("tab", { name: "Side chat" }).click();
+  await page.getByRole("button", { name: "Close side chat" }).click();
+  await expect.element(page.getByRole("button", { name: /^Allow one run/ })).toBeVisible();
+  expect(router.state.location.pathname).toBe("/board");
+  await page.getByRole("button", { name: "Project map", exact: true }).last().click();
+  await expect.poll(() => router.state.location.search.boardNode).toBe("render/testing");
+  await page.getByRole("button", { name: "Show all", exact: true }).click();
+  await expect
+    .element(page.getByRole("button", { name: "Pilot ready", exact: true }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Pilot ready", exact: true }).click();
+  await expect.poll(() => router.state.location.search.boardGoal).toBe("render/pilot");
+  await page.getByRole("button", { name: "Pilot ready", exact: true }).click();
+  await expect.element(page.getByText("Blocked by", { exact: true })).toBeVisible();
+});
+
+it("links a new milestone on device, scopes it to a domain and remembers dismissed matches", async () => {
+  const source = "https://milestones.test/data.json";
+  const environmentFetch = globalThis.fetch;
+  const board = {
+    desks: [
+      {
+        name: "Studio",
+        slug: "studio",
+        items: [
+          { id: "store", ask: "Send checkout receipts", domain: "shop" },
+          { id: "teams", ask: "Send checkout receipts to teams", domain: "enterprise" },
+          { id: "hold", ask: "Send checkout receipts after the launch", domain: "shop" },
+        ],
+      },
+    ],
+  };
+  globalThis.fetch = async (input, init) =>
+    String(input instanceof Request ? input.url : input) === source
+      ? Response.json(board)
+      : environmentFetch(input, init);
+  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
+  updateForkSettings({ boardEnabled: true, boardUrl: source });
+  using _board = {
+    [Symbol.dispose]: () => {
+      updateForkSettings({ boardUrl: "" });
+      localStorage.removeItem("t3code:fork:milestones:" + JSON.stringify([source, null]));
+    },
+  };
+  const { app, router } = await mountBoard();
+  await using _app = app;
+  await act(() => router.navigate({ to: "/board", search: { boardView: "map" } }));
+  await page.getByRole("button", { name: "Add milestone" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabelText("Milestone name").fill("Launch checkout receipts");
+  await dialog.getByRole("button", { name: /Filter by domain/ }).click();
+  await page.getByRole("menuitemradio", { name: "shop" }).click();
+  await expect.element(dialog.getByText("1 AI match", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect
+    .element(page.getByRole("button", { name: "Send checkout receipts", exact: true }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Edit milestone" }).click();
+  await dialog.getByRole("checkbox", { name: /Send checkout receipts store/ }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => document.querySelectorAll("[data-map-node]").length).toBe(1);
+  await page.getByRole("button", { name: "Edit milestone" }).click();
+  await expect.element(dialog.getByText(/store · Excluded/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Reset", exact: true }).click();
+  await dialog.getByRole("button", { name: "Require", exact: true }).click();
+  await dialog.getByRole("checkbox", { name: /Link related work/ }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => document.querySelectorAll("[data-map-node]").length).toBe(2);
+  await expect.element(page.getByText("Contributes", { exact: true })).not.toBeInTheDocument();
+});
+
+it("stages Board choices in the open chat and standalone replies in the answer thread", async () => {
+  const current = threadWithHistory("board-current", 1);
+  const owner = threadWithHistory("board-owner", 1);
+  using _environment = installFakeEnvironment([current, owner], { acceptCommands: true });
+  const source = "https://board-draft.test/data.json";
+  const board = {
+    desks: [
+      {
+        name: "Render scenarios",
+        slug: "render",
+        items: [
+          {
+            id: "deploy",
+            ask: "Ready to deploy?",
+            type: "decide",
+            when: "now",
+            options: ["Run checks*", "Wait"],
+            unblocks: ["verify"],
+            thread: `t3-thread://v2/${ENVIRONMENT_ID}/${owner.id}`,
+          },
+        ],
+        rows: [{ id: "verify", cols: ["what"], cells: ["Verify " + "results".repeat(50)] }],
+      },
+    ],
+  };
+  const environmentFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) =>
+    String(input instanceof Request ? input.url : input) === source
+      ? Response.json(board)
+      : environmentFetch(input, init);
+  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
+  updateForkSettings({ boardEnabled: true, boardUrl: source });
+  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  const { app, router } = await mountBoard();
+  await using _app = app;
+  const threadRef = { environmentId: ENVIRONMENT_ID, threadId: current.id };
+  await act(() => router.navigate({ to: "/$environmentId/$threadId", params: threadRef }));
+  const editor = page.getByTestId("composer-editor");
+  await editor.click();
+  await userEvent.keyboard("Existing draft");
+  const composer = editor.element().closest('[data-chat-composer-main-surface="true"]')!;
+  const chatWidth = composer.getBoundingClientRect().width;
+  await act(() => {
+    useRightPanelStore.getState().openBoard(threadRef, { itemKey: "render/deploy" });
+    useRightPanelStore.getState().setMaximized(threadRef, true);
+  });
+  const answer = page.getByRole("region", { name: "Answer" });
+  await expect.element(answer).toBeVisible();
+  const lane = answer.element().parentElement!;
+  await expect.poll(() => lane.getBoundingClientRect().width).toBeCloseTo(chatWidth, 0);
+  expect(lane.scrollWidth).toBe(lane.clientWidth);
+  const add = page.getByRole("menuitem", { name: "Add to my message" });
+  await page.getByRole("button", { name: /More ways to answer.*Run checks/ }).click();
+  await add.click();
+  await expect.element(editor).toBeVisible();
+  await expect.poll(() => editor.element().textContent).toContain("Existing draft");
+  await expect.poll(() => editor.element().textContent).toContain("Board deploy: Run checks");
+  await act(() => router.navigate({ to: "/board" }));
+  await page.getByRole("button", { name: /Ready to deploy/ }).click();
+  await page.getByPlaceholder("Reply…").fill("Check the logs first");
+  await page.getByRole("button", { name: "More actions for Reply" }).click();
+  await add.click();
+  await expect.poll(() => router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${owner.id}`);
+  await expect
+    .poll(() => editor.query()?.textContent)
+    .toContain("Board deploy: Check the logs first");
+  expect(editor.element().textContent).not.toContain("Existing draft");
+  expect(
+    dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+  ).toHaveLength(0);
+});
+
+it("stages a typed card reply in the current composer without sending it", async () => {
+  const card = threadWithHistory("card-reply", 1);
+  using _environment = installFakeEnvironment(
+    [
+      DESK_THREAD,
+      {
+        ...card,
+        items: card.items.map((item) =>
+          item.type === "assistant_message"
+            ? { ...item, text: "[Review request limits](t3-board://studio/budget)" }
+            : item,
+        ),
+      },
+    ],
+    { acceptCommands: true },
+  );
+  const source = "https://reply.test/data.json";
+  const environmentFetch = globalThis.fetch;
+  const board = {
+    desks: [
+      {
+        slug: "studio",
+        name: "Studio",
+        items: [
+          {
+            id: "budget",
+            ask: "How much budget should each request hold?",
+            summary: "Reserve enough for the largest expected request.",
+            type: "decide",
+            options: ["Use the maximum*", "Add a safety margin"],
+            thread: `t3-thread://v2/${ENVIRONMENT_ID}/${DESK_THREAD.id}`,
+          },
+        ],
+      },
+    ],
+  };
+  globalThis.fetch = async (input, init) =>
+    String(input instanceof Request ? input.url : input) === source
+      ? Response.json(board)
+      : environmentFetch(input, init);
+  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
+  updateForkSettings({ boardEnabled: true, boardUrl: source });
+  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  const { app, router } = await mountBoard();
+  await using _app = app;
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: card.id },
+    }),
+  );
+  const reply = page.getByPlaceholder("Reply…");
+  const editor = page.getByTestId("composer-editor");
+  const menu = page.getByRole("button", { name: "More actions for Reply" });
+  await expect.element(reply).toBeVisible();
+  await expect.element(menu).toBeDisabled();
+  await editor.click();
+  await userEvent.keyboard("First thought");
+  await reply.fill("  How often do we hit that limit?  ");
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Add to my message" }).click();
+  await expect.element(reply).toHaveValue("");
+  await expect.element(editor).toHaveFocus();
+  await expect
+    .poll(() => (editor.element() as HTMLElement).innerText.split("\n").filter(Boolean))
+    .toEqual(["First thought", "Board budget: How often do we hit that limit?"]);
+  expect(
+    dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+  ).toHaveLength(0);
+
+  await reply.fill("Use the maximum");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .poll(() => dispatchedCommands().filter((command) => command.type === "message.dispatch"))
+    .toMatchObject([{ threadId: DESK_THREAD.id, text: "Board budget: Use the maximum" }]);
+});
+
+it("keeps the Work stage across profile and environment changes without showing reader data", async () => {
+  using _environment = installFakeEnvironment([THREAD, DESK_THREAD]);
+  const source = "https://focus.test/data.json";
+  const environmentFetch = globalThis.fetch;
+  const board = {
+    desks: [
+      {
+        name: "Render scenarios",
+        slug: "render",
+        thread: `t3-thread://v2/${ENVIRONMENT_ID}/${DESK_THREAD.id}`,
+        items: [
+          {
+            id: "release",
+            type: "decide",
+            ask: "Roll out offline mode to all users?",
+            summary:
+              "The pilot passed QA. Full rollout will enable offline access for every account.",
+            options: ["Start rollout*", "Keep the pilot"],
+            thread: `t3-thread://v2/${ENVIRONMENT_ID}/${DESK_THREAD.id}`,
+          },
+        ],
+        benchmarks: [
+          {
+            id: "run__raw-filename__1",
+            createdAt: "2026-12-09T16:00:00Z",
+            benchmarkVersion: "v1",
+            tier: "screen",
+            sample: "raw-filename.jsonl",
+            stateDigest: "state-a",
+            config: { model: "test", promptVersion: "one" },
+            codeVersion: "commit",
+            short: 0,
+            readings: 189,
+            trapCatchRate: 0.9,
+            criticalMissRate: 0.04,
+            falseAlarmRate: 0.08,
+            failedReadings: 0,
+          },
+        ],
+      },
+    ],
+  };
+  const runs = board.desks[0]!.benchmarks;
+  for (const day of [2, 3]) {
+    runs.push({
+      ...runs[0]!,
+      id: "run__raw-filename__" + day,
+      createdAt: `2026-12-0${day}T16:00:00Z`,
+      readings: 74,
+      stateDigest: "state-b",
+      trapCatchRate: day / 4,
+    });
+  }
+  globalThis.fetch = async (input, init) =>
+    String(input instanceof Request ? input.url : input) === source
+      ? Response.json(board)
+      : environmentFetch(input, init);
+  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
+  updateForkSettings({ boardEnabled: true, boardUrl: source });
+  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  const { app, router } = await mountBoard();
+  await using _app = app;
+  await act(() => router.navigate({ to: "/board", search: { boardView: "home" } }));
+  const profile = page.getByRole("button", { name: /^Home profile/ });
+  const selectProfile = async (name: string) => {
+    await profile.click();
+    await page.getByRole("menuitemradio", { name, exact: true }).click();
+  };
+  await expect.element(page.getByText("Screening · 189 readings")).toBeVisible();
+  await expect.element(page.getByText("View run details")).toBeVisible();
+  await expect.element(page.getByText(/One run on this set/)).toBeVisible();
+  const decision = page.getByRole("button", { name: /^Roll out offline mode/ });
+  await decision.hover();
+  const highlight = decision.element().parentElement!;
+  expect(parseFloat(getComputedStyle(highlight).borderRadius)).toBeGreaterThan(0);
+  const answers = page.getByRole("group", { name: "Answers", exact: true }).element();
+  expect(
+    answers.getBoundingClientRect().top - highlight.getBoundingClientRect().bottom,
+  ).toBeGreaterThanOrEqual(8);
+
+  const earlier = page.getByRole("button", { name: /Earlier trend.*74 readings.*2 runs/ });
+  await expect.element(earlier).toBeVisible();
+  expect(earlier.element().querySelectorAll("polyline")).toHaveLength(3);
+  await earlier.click();
+  await expect.element(page.getByText("Compare all 2 runs")).toBeVisible();
+  const back = page.getByRole("button", { name: "Back", exact: true });
+  const picker = page.getByRole("button", { name: /^View:/ });
+  const homeX = picker.element().getBoundingClientRect().x;
+  await page
+    .getByRole("button", { name: /^Today/ })
+    .first()
+    .click();
+  await expect.element(picker).toHaveAccessibleName("View: Today");
+  expect(picker.element().getBoundingClientRect().x).toBeCloseTo(homeX, 0);
+  await picker.click();
+  await page.getByRole("menuitemradio", { name: /^Running/ }).click();
+  await expect.element(picker).toHaveAccessibleName("View: Running");
+  await back.click();
+  await expect.element(picker).toHaveAccessibleName("View: Home");
+  await page.getByRole("button", { name: /^Running now/ }).click();
+  await expect.element(picker).toHaveAccessibleName("View: Running");
+  await back.click();
+  await expect.element(picker).toHaveAccessibleName("View: Home");
+  await expect.element(page.getByRole("button", { name: /^Start rollout/ })).toBeVisible();
+  await page.getByRole("button", { name: "24h", exact: true }).click();
+  await selectProfile("Work");
+  expect(page.getByText("Reader benchmarks").query()).toBeNull();
+  await expect
+    .element(page.getByRole("button", { name: "1h", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await page.getByText("Stage unknown").first().click();
+  await page.getByRole("textbox", { name: "Next step" }).fill("Check production events");
+  for (const name of ["Scope", "Build", "QA", "Full production rollout"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+  }
+  await expect.element(page.getByText("Live · verifying")).toBeVisible();
+  await act(() =>
+    router.navigate({
+      to: "/board",
+      search: { boardView: "home", boardEnvironment: ENVIRONMENT_ID },
+    }),
+  );
+  await page.viewport(390, 880);
+  await page
+    .getByRole("button", { name: /^Needs me \d/ })
+    .first()
+    .click();
+  await expect.element(picker).toHaveAccessibleName("View: Needs me");
+  const group = page.getByRole("button", { name: /^Group:/ });
+  await expect.element(group).toBeVisible();
+  expect(group.element().getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+  await back.click();
+  await expect.element(picker).toHaveAccessibleName("View: Home");
+  expect(router.state.location.search.boardEnvironment).toBe(ENVIRONMENT_ID);
+  await page.viewport(1400, 900);
+  await page.getByText("Live · verifying").click();
+  await expect
+    .element(page.getByRole("textbox", { name: "Next step" }))
+    .toHaveValue("Check production events");
+  await page.getByRole("button", { name: "Analytics verified", exact: true }).click();
+  await expect.element(page.getByText("Complete", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Reset stage" }).click();
+  await selectProfile("Personal");
+  await expect.element(page.getByRole("heading", { name: "Reader benchmarks" })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "24h", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "1h", exact: true }).click();
 });

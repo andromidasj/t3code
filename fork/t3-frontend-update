@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Install the newest fork frontend release that matches this Mac's T3 desktop."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+
+REPO = "andromidasj/t3code"
+FRONTENDS = Path.home() / "Library/Application Support/T3 Frontends"
+
+
+def fetch(url, accept="application/vnd.github+json"):
+    request = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "t3-frontend-update"})
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token and url.startswith("https://api.github.com/"):
+        request.add_header("Authorization", f"Bearer {token}")
+    return urllib.request.urlopen(request, timeout=60)
+
+
+def releases(version):
+    pattern = re.compile(rf"frontend-{re.escape(version)}-(\d+)")
+    found = []
+    for page in range(1, 6):
+        with fetch(f"https://api.github.com/repos/{REPO}/releases?per_page=100&page={page}") as response:
+            batch = json.load(response)
+        for release in batch:
+            match = pattern.fullmatch(release["tag_name"])
+            if match and not release["draft"]:
+                found.append((int(match[1]), release))
+        if len(batch) < 100:
+            break
+    return sorted(found, key=lambda item: item[0])
+
+
+def installed():
+    marker = FRONTENDS / "Current/.t3-frontend"
+    return marker.read_text().split()[0] if marker.is_file() else None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app", type=Path, default=Path("/Applications/T3 Code (Beta).app"))
+    parser.add_argument("--check", action="store_true", help="report only; install nothing")
+    args = parser.parse_args()
+    if sys.platform != "darwin":
+        parser.error("Run on the Mac with the official desktop app")
+    with (args.app / "Contents/Info.plist").open("rb") as info:
+        version = plistlib.load(info)["CFBundleShortVersionString"]
+    current = installed()
+    available = releases(version)
+    if not available:
+        sys.exit(f"No frontend-{version}-N release on {REPO} yet")
+    revision, release = available[-1]
+    tag = release["tag_name"]
+    current_match = re.fullmatch(rf"frontend-{re.escape(version)}-(\d+)", current or "")
+    if current_match and int(current_match[1]) >= revision:
+        print(f"Up to date: {current}")
+        return
+    print(f"Installed: {current or 'none'} · newest: {tag}")
+    if args.check:
+        return
+    assets = {asset["name"]: asset["browser_download_url"] for asset in release["assets"]}
+    archive_name = f"{tag}.tar.gz"
+    if archive_name not in assets or archive_name + ".sha256" not in assets:
+        sys.exit(f"{tag} is missing its archive or checksum")
+    with fetch(assets[archive_name + ".sha256"], "application/octet-stream") as response:
+        digest = response.read().decode().split()[0]
+    if not re.fullmatch(r"[a-f0-9]{64}", digest):
+        sys.exit("Invalid checksum file")
+    deploy = shutil.which("t3-frontend-deploy") or str(Path(__file__).with_name("t3-frontend-deploy"))
+    with tempfile.TemporaryDirectory() as folder:
+        archive = Path(folder) / archive_name
+        checksum = hashlib.sha256()
+        with fetch(assets[archive_name], "application/octet-stream") as response, archive.open("wb") as output:
+            for block in iter(lambda: response.read(1024 * 1024), b""):
+                checksum.update(block)
+                output.write(block)
+        if checksum.hexdigest() != digest:
+            sys.exit("Download does not match the release checksum")
+        # The window reloads as soon as Current changes.
+        subprocess.run([sys.executable, deploy, str(archive), digest, "--app", str(args.app)], check=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -28,6 +28,7 @@ export type LaunchedLaneThread = Pick<
   | "pinnedAt"
   | "latestUserAuthoredMessageAt"
 > & {
+  readonly group?: EnvironmentThreadShell["group"];
   readonly source: Pick<EnvironmentThreadShell["source"], "createdBy" | "creationSource">;
 };
 
@@ -47,6 +48,7 @@ export function isLaunchedLane(thread: LaunchedLaneThread): boolean {
   return (
     thread.source.createdBy === "agent" &&
     thread.source.creationSource === "mcp" &&
+    thread.group == null &&
     thread.lineage.parentThreadId === null &&
     thread.delegatedFrom == null &&
     thread.workflowRun == null &&

@@ -140,6 +140,10 @@ function Welcome({
 
 interface HomeProps {
   source: string;
+  /** The Board's data source as read, for files kept beside it. */
+  boardSource: string | null;
+  /** Where this view's metric history is kept. */
+  historyScope: string;
   planScope: string;
   scope: string;
   label: string;
@@ -284,11 +288,11 @@ function Focus(props: HomeProps & { work: boolean }) {
         </div>
       </div>
       <HomeMetrics
-        source={props.source}
+        source={props.boardSource}
         now={now}
         hours={hours}
         ready={props.canSample}
-        scope={JSON.stringify([work, props.scope, props.tags, metrics.length])}
+        scope={JSON.stringify([work, props.historyScope, props.tags, metrics.length])}
         metrics={metrics}
       />
       {links && focus && (

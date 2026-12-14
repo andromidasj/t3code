@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 
+import { parseBoardFile } from "./boardSource";
+
 const minute = 60_000;
 /** One sample per bucket: counts move in steps, and 288 a day keeps the file small. */
 export const METRIC_BUCKET = 5 * minute;
@@ -11,6 +13,28 @@ export const METRIC_FLUSH = minute;
  * write goes to the slot that doesn't hold the newest intact copy, so a torn write loses nothing.
  */
 export const METRIC_SLOTS = ["home-metrics-a.json", "home-metrics-b.json"] as const;
+
+/**
+ * The key a view's history is kept under. An environment filter that leaves out no connected
+ * environment counts the same threads as no filter, so it shares that history.
+ */
+export function metricHistoryScope(
+  sourceKey: unknown,
+  environmentId: string | undefined,
+  connectedIds: readonly string[],
+  desk: string | undefined,
+) {
+  const narrows = environmentId !== undefined && connectedIds.some((id) => id !== environmentId);
+  return JSON.stringify([JSON.stringify([sourceKey, narrows ? environmentId : undefined]), desk]);
+}
+
+/** The Board file the history lives beside, or null when the Board isn't read through T3. */
+export function metricsFileFor(source: string | null, projectKey: string) {
+  if (source === null) return null;
+  const file = parseBoardFile(source);
+  if (file) return file;
+  return projectKey ? { projectKey, relativePath: source } : null;
+}
 
 export const MetricSamples = Schema.Array(
   Schema.Struct({ at: Schema.Number, counts: Schema.Array(Schema.Number) }),
@@ -94,7 +118,7 @@ export function createMetricsFileStore(io: MetricsIo, clock = () => Date.now()):
       }
     },
     record: (scope, samples) => {
-      pending.set(scope, samples);
+      if (samples.length > 0) pending.set(scope, samples);
     },
     flush: () => {
       queue = queue.then(async () => {

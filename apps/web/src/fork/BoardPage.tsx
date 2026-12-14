@@ -1,5 +1,6 @@
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardHome, BoardHomeCustomize } from "./BoardHome";
+import { metricHistoryScope } from "./homeMetricsFile";
 import { BoardMapView } from "./BoardMapView";
 import { parseBoardFile, useBoardEnvironment } from "./boardSource";
 import { useAtomValue } from "@effect/atom-react";
@@ -892,6 +893,13 @@ export function BoardPage() {
                 {view === "home" && (
                   <BoardHome
                     source={source}
+                    boardSource={board.source}
+                    historyScope={metricHistoryScope(
+                      sourceKey,
+                      scopeId,
+                      connectedIds,
+                      filterDesk?.slug,
+                    )}
                     scope={scope}
                     tags={tagFilter}
                     openNode={(boardNode) => {

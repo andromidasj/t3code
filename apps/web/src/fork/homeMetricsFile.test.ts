@@ -6,6 +6,8 @@ import {
   METRIC_SLOTS,
   METRIC_WINDOW,
   mergeSamples,
+  metricHistoryScope,
+  metricsFileFor,
   readSlots,
   type MetricsIo,
 } from "./homeMetricsFile";
@@ -89,11 +91,37 @@ describe("home metrics file", () => {
       },
       () => now,
     );
+    store.record("empty", []);
+    await store.flush();
     store.record("home", [sample(0, 4)]);
     await store.flush();
     expect(folder.writes).toEqual([]);
     failing = false;
     await store.flush();
-    expect(JSON.parse(folder.files.get(METRIC_SLOTS[0])!).series.home).toEqual([sample(0, 4)]);
+    expect(JSON.parse(folder.files.get(METRIC_SLOTS[0])!).series).toEqual({ home: [sample(0, 4)] });
+  });
+
+  it("finds the Board folder from the Board's own source, not a view key", () => {
+    expect(metricsFileFor("t3-environment:env-1/Users/me/desk/.board", "")).toEqual({
+      environmentId: "env-1",
+      folder: "/Users/me/desk/.board",
+    });
+    expect(metricsFileFor("open/data.json", "project-key")).toEqual({
+      projectKey: "project-key",
+      relativePath: "open/data.json",
+    });
+    expect(metricsFileFor(JSON.stringify(["t3-environment:env-1/x", null]), "")).toBeNull();
+    expect(metricsFileFor("https://board.example/data.json", "")).toBeNull();
+    expect(metricsFileFor(null, "")).toBeNull();
+  });
+
+  it("keeps one history when the environment filter names the only connected environment", () => {
+    const all = metricHistoryScope("src", undefined, ["env-1"], undefined);
+    // The key Home used before, so the history already on this device carries over.
+    expect(all).toBe(JSON.stringify([JSON.stringify(["src", null]), null]));
+    expect(metricHistoryScope("src", "env-1", ["env-1"], undefined)).toBe(all);
+    expect(metricHistoryScope("src", "env-1", [], undefined)).toBe(all);
+    expect(metricHistoryScope("src", "env-1", ["env-1", "env-2"], undefined)).not.toBe(all);
+    expect(metricHistoryScope("src", undefined, ["env-1"], "work")).not.toBe(all);
   });
 });

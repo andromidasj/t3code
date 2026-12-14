@@ -20,6 +20,7 @@ import "~/components/ChatView";
 import "./BoardPage";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
+import { readComposerDraftPrompt } from "~/composerDraftStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   ENVIRONMENT_ID,
@@ -1129,7 +1130,7 @@ it("links a new milestone on device, scopes it to a domain and remembers dismiss
   await expect.element(page.getByText("Contributes", { exact: true })).not.toBeInTheDocument();
 });
 
-it("stages Board choices in the open chat and standalone replies in the answer thread", async () => {
+it("stages Board choices in the answer thread's draft, in the background beside another chat", async () => {
   const current = threadWithHistory("board-current", 1);
   const owner = threadWithHistory("board-owner", 1);
   using _environment = installFakeEnvironment([current, owner], { acceptCommands: true });
@@ -1184,9 +1185,11 @@ it("stages Board choices in the open chat and standalone replies in the answer t
   const add = page.getByRole("menuitem", { name: "Add to my message" });
   await page.getByRole("button", { name: /More ways to answer.*Run checks/ }).click();
   await add.click();
-  await expect.element(editor).toBeVisible();
-  await expect.poll(() => editor.element().textContent).toContain("Existing draft");
-  await expect.poll(() => editor.element().textContent).toContain("Board deploy: Run checks");
+  const ownerRef = { environmentId: ENVIRONMENT_ID, threadId: owner.id };
+  await expect.poll(() => readComposerDraftPrompt(ownerRef)).toBe("Board deploy: Run checks");
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${current.id}`);
+  expect(editor.element().textContent).toContain("Existing draft");
+  expect(editor.element().textContent).not.toContain("Board deploy");
   await act(() => router.navigate({ to: "/board" }));
   await page.getByRole("button", { name: /Ready to deploy/ }).click();
   await page.getByPlaceholder("Reply…").fill("Check the logs first");
@@ -1196,13 +1199,14 @@ it("stages Board choices in the open chat and standalone replies in the answer t
   await expect
     .poll(() => editor.query()?.textContent)
     .toContain("Board deploy: Check the logs first");
+  expect(editor.element().textContent).toContain("Board deploy: Run checks");
   expect(editor.element().textContent).not.toContain("Existing draft");
   expect(
     dispatchedCommands().filter((command) => command.type === "message.dispatch"),
   ).toHaveLength(0);
 });
 
-it("stages a typed card reply in the current composer without sending it", async () => {
+it("keeps a typed card reply across navigation and stages it in the answer thread without sending", async () => {
   const card = threadWithHistory("card-reply", 1);
   using _environment = installFakeEnvironment(
     [
@@ -1261,13 +1265,25 @@ it("stages a typed card reply in the current composer without sending it", async
   await editor.click();
   await userEvent.keyboard("First thought");
   await reply.fill("  How often do we hit that limit?  ");
+  await act(() => router.navigate({ to: "/board" }));
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: card.id },
+    }),
+  );
+  await expect.element(reply).toHaveValue("  How often do we hit that limit?  ");
   await menu.click();
   await page.getByRole("menuitem", { name: "Add to my message" }).click();
   await expect.element(reply).toHaveValue("");
-  await expect.element(editor).toHaveFocus();
   await expect
-    .poll(() => (editor.element() as HTMLElement).innerText.split("\n").filter(Boolean))
-    .toEqual(["First thought", "Board budget: How often do we hit that limit?"]);
+    .poll(() =>
+      readComposerDraftPrompt({ environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id }),
+    )
+    .toBe("Board budget: How often do we hit that limit?");
+  expect((editor.element() as HTMLElement).innerText.split("\n").filter(Boolean)).toEqual([
+    "First thought",
+  ]);
   expect(
     dispatchedCommands().filter((command) => command.type === "message.dispatch"),
   ).toHaveLength(0);

@@ -1,17 +1,63 @@
 import { Tooltip, TooltipTrigger, TooltipPopup } from "~/components/ui/tooltip";
-import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { useEffect, useId, type ReactNode } from "react";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
 
-const History = Schema.Array(
-  Schema.Struct({ at: Schema.Number, counts: Schema.Array(Schema.Number) }),
-);
-const empty: typeof History.Type = [];
+import { parseBoardFile } from "./boardSource";
+import { useForkSettings } from "./forkSettings";
+import {
+  createMetricsFileStore,
+  METRIC_BUCKET,
+  METRIC_FLUSH,
+  MetricSamples as History,
+  mergeSamples,
+  type MetricsFileStore,
+} from "./homeMetricsFile";
+
+const empty: History = [];
 const minute = 60_000;
-const day = 1440 * minute;
-const bucket = 5 * minute;
+
+interface ScheduledStore {
+  readonly store: MetricsFileStore;
+  schedule: () => void;
+}
+const stores = new Map<string, ScheduledStore>();
+
+/** The file store beside the Board's data.json, or null when the Board isn't read through T3. */
+function metricsStoreFor(source: string, projectKey: string): ScheduledStore | null {
+  const file = parseBoardFile(source) ?? (projectKey ? { projectKey, relativePath: source } : null);
+  if (!file) return null;
+  const key = JSON.stringify([projectKey, source]);
+  const existing = stores.get(key);
+  if (existing) return existing;
+  const store = createMetricsFileStore({
+    read: async (name) => (await import("./readBoardFile")).boardSiblingIo(file).read(name),
+    write: async (name, text) =>
+      (await import("./readBoardFile")).boardSiblingIo(file).write(name, text),
+  });
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const entry: ScheduledStore = {
+    store,
+    schedule: () => {
+      timer ??= setTimeout(() => {
+        timer = null;
+        void store.flush();
+      }, METRIC_FLUSH);
+    },
+  };
+  if (stores.size === 0 && typeof window !== "undefined") {
+    const flushAll = () => {
+      for (const { store: each } of stores.values()) void each.flush();
+    };
+    window.addEventListener("pagehide", flushAll);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flushAll();
+    });
+  }
+  stores.set(key, entry);
+  return entry;
+}
 
 export interface HomeMetric {
   name: string;
@@ -26,7 +72,7 @@ function Sparkline({
   hours,
   index,
 }: {
-  samples: typeof History.Type;
+  samples: History;
   now: number;
   hours: 1 | 24;
   index: number;
@@ -91,12 +137,15 @@ const tones = [
   "text-success-foreground dark:text-board-active",
 ];
 export function HomeMetrics({
+  source,
   scope,
   metrics,
   hours,
   now,
   ready,
 }: {
+  /** The Board source; its folder keeps the history when the Board is read through T3. */
+  source: string;
   scope: string;
   metrics: readonly HomeMetric[];
   hours: 1 | 24;
@@ -104,23 +153,44 @@ export function HomeMetrics({
   ready: boolean;
 }) {
   const gt = useGT();
+  const { boardFileProject } = useForkSettings();
+  const files = metricsStoreFor(source, boardFileProject);
+  // Device storage paints at once; the file beside the Board data keeps the day across restarts,
+  // app updates and other devices.
   const [samples, save] = useLocalStorage("t3code:fork:home-metrics:" + scope, empty, History);
   const counts = metrics.map((metric) => metric.value);
   const last = samples.at(-1);
   const update =
     !last ||
-    Math.floor(last.at / bucket) !== Math.floor(now / bucket) ||
+    Math.floor(last.at / METRIC_BUCKET) !== Math.floor(now / METRIC_BUCKET) ||
     counts.some((v, i) => last.counts[i] !== v);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Record the visible counts in device storage on the shared clock tick or when live data changes.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Merge the saved day from the Board folder once per view; it outlives this device's storage.
+  useEffect(() => {
+    if (!files) return;
+    let live = true;
+    void files.store.load(scope).then((saved) => {
+      if (!live) return;
+      save((current) => {
+        const merged = mergeSamples([current, saved], Date.now());
+        files.store.record(scope, merged);
+        return merged;
+      });
+      files.schedule();
+    });
+    return () => {
+      live = false;
+    };
+  }, [files, scope, save]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Record the visible counts on the shared clock tick or when live data changes.
   useEffect(() => {
     if (!ready || !update) return;
-    save((current) => [
-      ...current.filter(
-        (s) => s.at >= now - day && Math.floor(s.at / bucket) < Math.floor(now / bucket),
-      ),
-      { at: now, counts },
-    ]);
-  }, [counts, now, ready, save, update]);
+    save((current) => {
+      const next = mergeSamples([current, [{ at: now, counts }]], now);
+      files?.store.record(scope, next);
+      return next;
+    });
+    files?.schedule();
+  }, [counts, files, now, ready, save, scope, update]);
   return (
     <div
       className={cn(
@@ -153,7 +223,11 @@ export function HomeMetrics({
               </span>
             </span>
           </TooltipTrigger>
-          <TooltipPopup>{gt`Local history while Home is open · ${{ hours }}h`}</TooltipPopup>
+          <TooltipPopup>
+            {files
+              ? gt`History while Home is open, saved beside the Board data · ${{ hours }}h`
+              : gt`Local history while Home is open · ${{ hours }}h`}
+          </TooltipPopup>
         </Tooltip>
       ))}
     </div>

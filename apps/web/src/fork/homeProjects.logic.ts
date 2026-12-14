@@ -13,7 +13,13 @@ import * as Schema from "effect/Schema";
 import { boardProjectKey, boardThreadKey, parseBoardThreadHref } from "./board.logic";
 import type { BoardDesk } from "./boardData";
 import { workCell } from "./boardMap";
-import { isForkListedLineage } from "./sidebarLineage";
+import { sidebarThreadKey } from "./sidebarHierarchy";
+import {
+  indexLineageThreads,
+  isForkListedLineage,
+  lineageAncestorKeys,
+  type LauncherEdges,
+} from "./sidebarLineage";
 
 export const checkpoints = ["scope", "build", "qa", "rollout", "analytics"] as const;
 type Checkpoint = (typeof checkpoints)[number];
@@ -68,11 +74,64 @@ function linearRef(url: URL) {
   return label ? { key: workspace + "/" + label, label } : null;
 }
 
-export function homeProjectLinks(
+/** Work that belongs to no project thread: it still counts in the headline totals. */
+const UNFILED = "\u0001unfiled";
+
+const slug = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
+/**
+ * A desk's projects are the threads pinned beside its main thread, in the main thread's project.
+ * Null when no desk names a main thread this client knows, or nothing else is pinned there.
+ */
+function pinnedProjectThreads(
   threads: readonly EnvironmentThreadShell[],
   desks: readonly BoardDesk[],
 ) {
+  for (const desk of desks) {
+    const ref = parseBoardThreadHref(desk.thread ?? "");
+    const main =
+      ref &&
+      threads.find(
+        (thread) => thread.environmentId === ref.environmentId && thread.id === ref.threadId,
+      );
+    if (!main) continue;
+    const pinned = threads.filter(
+      (thread) =>
+        thread !== main &&
+        thread.pinnedAt !== null &&
+        thread.archivedAt === null &&
+        thread.deletedAt === null &&
+        thread.environmentId === main.environmentId &&
+        thread.projectId === main.projectId,
+    );
+    if (pinned.length > 0)
+      return new Map(pinned.map((thread) => [sidebarThreadKey(thread), thread]));
+  }
+  return null;
+}
+
+export function homeProjectLinks(
+  threads: readonly EnvironmentThreadShell[],
+  desks: readonly BoardDesk[],
+  launchers?: LauncherEdges,
+) {
   const projects = new Map<string, HomeProject>();
+  const pinned = pinnedProjectThreads(threads, desks);
+  const lineage = pinned && indexLineageThreads(threads);
+  const projectOf = (thread: EnvironmentThreadShell) => {
+    const own = sidebarThreadKey(thread);
+    const key = pinned!.has(own)
+      ? own
+      : (lineageAncestorKeys(thread, lineage!, launchers).find((id) => pinned!.has(id)) ?? UNFILED);
+    return { key, name: pinned!.get(key)?.title ?? "" };
+  };
+  const labelProjects = new Map(
+    Array.from(pinned ?? [], ([key, thread]) => [slug(thread.title), key]),
+  );
   const threadProjects = new Map<string, string>();
   const pulls = new Map<string, HomeLink>();
   const issues = new Map<string, HomeLink>();
@@ -93,9 +152,13 @@ export function homeProjectLinks(
   for (const thread of threads) {
     if (thread.deletedAt || thread.archivedAt || !isForkListedLineage(thread)) continue;
     const base = boardProjectKey(thread.environmentId, thread.projectId);
-    const key = thread.group ? base + "\u0000" + thread.group.id : base;
+    const { key, name } = pinned
+      ? projectOf(thread)
+      : {
+          key: thread.group ? base + "\u0000" + thread.group.id : base,
+          name: thread.group?.name ?? "",
+        };
     const settled = thread.settledOverride === "settled";
-    const name = thread.group?.name ?? "";
     if (!settled) project(key, name).threads.push(thread);
     threadProjects.set(boardThreadKey(thread), key);
 
@@ -159,6 +222,7 @@ export function homeProjectLinks(
 
   for (const desk of desks) {
     for (const row of desk.rows) {
+      const labelled = pinned && row.labels?.map(slug).find((label) => labelProjects.has(label));
       const name =
         workCell(row, "project") ||
         desk.domains.find((domain) => domain.slug === row.domain)?.label ||
@@ -166,7 +230,13 @@ export function homeProjectLinks(
         desk.name;
       const ref = parseBoardThreadHref(row.url ?? "");
       const owner = ref && threadProjects.get(ref.environmentId + "\u0000" + ref.threadId);
-      const key = owner ?? JSON.stringify([desk.slug, name]);
+      const key =
+        owner ??
+        (pinned
+          ? labelled
+            ? labelProjects.get(labelled)!
+            : UNFILED
+          : JSON.stringify([desk.slug, name]));
       const status = workCell(row, "status", "state");
       const title =
         workCell(row, "what", "what for", "title", "what it does + started time") || row.id;
@@ -194,7 +264,7 @@ export function homeProjectLinks(
           existing.boardStatus ||= boardStatus;
           if (existing.projects.size) continue;
         }
-        project(key, name);
+        project(key, pinned?.get(key)?.title ?? name);
         index.set(id, {
           key: id,
           label: issue?.label ?? pull!.repository + "#" + pull!.number,
@@ -224,7 +294,8 @@ export function homeProjectLinks(
   }
   const groups = [...projects.values()].filter(
     (entry) =>
-      entry.threads.length || entry.prs.length || entry.unknownPrs.length || entry.tickets.length,
+      entry.key !== UNFILED &&
+      (entry.threads.length || entry.prs.length || entry.unknownPrs.length || entry.tickets.length),
   );
   return { prs, unknownPrs, tickets, projects: groups };
 }

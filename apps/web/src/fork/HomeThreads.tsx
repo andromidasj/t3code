@@ -40,12 +40,31 @@ const clock = new Intl.DateTimeFormat(undefined, {
   hourCycle: "h23",
 });
 
-function RunBar({ row, since, now }: { row: ActivityRow; since: number; now: number }) {
-  const gt = useGT();
+const bar =
+  "relative h-5 overflow-hidden rounded-sm border-r border-board-active/50 bg-muted/50 @lg/activity:h-6";
+const block = "absolute inset-y-1 min-w-0.5 rounded-sm border border-current/70 bg-current/25";
+
+function segment(row: ActivityRow, since: number, now: number) {
   const end = row.end ?? now;
   const position = (time: number) => 100 * Math.min(1, Math.max(0, (time - since) / (now - since)));
   const left = position(row.start ?? end);
-  const visible = end >= since && (row.start !== null || row.end !== null);
+  if (end < since || (row.start === null && row.end === null)) return null;
+  return { left: `min(${left}%, 100% - 2px)`, width: Math.max(0, position(end) - left) + "%" };
+}
+
+function Ticks() {
+  return [0, 25, 50, 75].map((tick) => (
+    <span
+      key={tick}
+      className="absolute inset-y-0 border-l border-border"
+      style={{ left: tick + "%" }}
+    />
+  ));
+}
+
+function RunBar({ row, since, now }: { row: ActivityRow; since: number; now: number }) {
+  const gt = useGT();
+  const place = segment(row, since, now);
   const range =
     row.start !== null
       ? [clock.format(row.start), row.end === null ? gt`Now` : clock.format(row.end)].join(" – ")
@@ -54,33 +73,49 @@ function RunBar({ row, since, now }: { row: ActivityRow; since: number; now: num
         : gt`Run time unavailable`;
   return (
     <Tooltip>
-      <TooltipTrigger
-        render={<span />}
-        className={cn(
-          track,
-          colors[row.state],
-          "relative h-5 overflow-hidden rounded-sm border-r border-board-active/50 bg-muted/50 @lg/activity:h-6",
-        )}
-      >
+      <TooltipTrigger render={<span />} className={cn(track, colors[row.state], bar)}>
         <span className="sr-only">{range}</span>
-        {[0, 25, 50, 75].map((tick) => (
-          <span
-            key={tick}
-            className="absolute inset-y-0 border-l border-border"
-            style={{ left: tick + "%" }}
-          />
-        ))}
-        {visible && (
-          <span
-            className="absolute inset-y-1 min-w-0.5 rounded-sm border border-current/70 bg-current/25"
-            style={{
-              left: `min(${left}%, 100% - 2px)`,
-              width: Math.max(0, position(end) - left) + "%",
-            }}
-          />
-        )}
+        <Ticks />
+        {place && <span className={block} style={place} />}
       </TooltipTrigger>
       <TooltipPopup>{range}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+/** Every run in a group on one track, the most urgent drawn on top. */
+function GroupBar({
+  rows,
+  since,
+  now,
+}: {
+  rows: readonly ActivityRow[];
+  since: number;
+  now: number;
+}) {
+  const gt = useGT();
+  const placed = rows.flatMap((row) => {
+    const place = segment(row, since, now);
+    return place ? [{ row, place }] : [];
+  });
+  const first = Math.min(...placed.map(({ row }) => row.start ?? row.end ?? now));
+  const live = placed.some(({ row }) => row.end === null);
+  const last = Math.max(...placed.map(({ row }) => row.end ?? now));
+  const range =
+    placed.length === 0
+      ? gt`Run time unavailable`
+      : [clock.format(first), live ? gt`Now` : clock.format(last)].join(" – ");
+  const runs = placed.length;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span />} className={cn(track, bar)}>
+        <span className="sr-only">{range}</span>
+        <Ticks />
+        {placed.toReversed().map(({ row, place }) => (
+          <span key={row.key} className={cn(block, colors[row.state])} style={place} />
+        ))}
+      </TooltipTrigger>
+      <TooltipPopup>{gt`${{ runs }} runs · ${{ range }}`}</TooltipPopup>
     </Tooltip>
   );
 }
@@ -198,14 +233,14 @@ export function HomeThreads({
           return (
             <div key={key} className="py-1">
               {grouped && (
-                <div className="flex items-center gap-1">
+                <div className={cn(rail, "rounded-md py-1.5 text-xs hover:bg-muted")}>
                   <button
                     type="button"
                     aria-expanded={open}
                     onClick={() => setExpanded({ ...expanded, [key]: !open })}
-                    className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-1 py-2 text-left text-xs hover:bg-muted"
+                    className="flex min-w-0 flex-col gap-0.5 text-left"
                   >
-                    <span className="flex min-w-0 flex-1 basis-48 items-center gap-1.5">
+                    <span className="flex min-w-0 items-center gap-1.5">
                       <ChevronRightIcon className={cn("size-3.5 shrink-0", open && "rotate-90")} />
                       <span className="line-clamp-2 font-medium wrap-anywhere">{title}</span>
                       <span className="max-w-1/3 truncate text-muted-foreground">
@@ -225,14 +260,23 @@ export function HomeThreads({
                       })}
                     </span>
                   </button>
-                  <Button
-                    variant="ghost-muted"
-                    size="icon-xs"
-                    aria-label={gt`Open ${{ title }}`}
-                    onClick={() => openThread(parent)}
-                  >
-                    <ArrowUpRightIcon />
-                  </Button>
+                  <GroupBar rows={rows} since={since} now={now} />
+                  <span className="flex items-center justify-between gap-1">
+                    <span
+                      className={cn(colors[rows[0]!.state], "flex items-center gap-1.5 text-2xs")}
+                    >
+                      <span className="size-1.5 rounded-full bg-current" />
+                      {labels[rows[0]!.state]}
+                    </span>
+                    <Button
+                      variant="ghost-muted"
+                      size="icon-xs"
+                      aria-label={gt`Open ${{ title }}`}
+                      onClick={() => openThread(parent)}
+                    >
+                      <ArrowUpRightIcon />
+                    </Button>
+                  </span>
                 </div>
               )}
               {(!grouped || open) &&

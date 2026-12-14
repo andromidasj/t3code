@@ -15,6 +15,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { CheckIcon, ChevronDownIcon, SendHorizontalIcon } from "lucide-react";
 import {
@@ -45,6 +46,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { toastManager } from "~/components/ui/toast";
 import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { useComposerHandleContext } from "~/composerHandleContext";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { m } from "~/i18n/messages";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
@@ -94,6 +96,8 @@ const BOARD_KEYS_REGION = "[data-board-keys]";
 
 // Read synchronously, so a double click or a held Enter can't start a second send.
 const sendingItems = new Set<string>();
+const REPLY_DRAFT_KEY = "t3code:fork:board-reply:";
+const ReplyDraft = Schema.NullOr(Schema.String);
 
 /** The model and permissions a new thread in the project starts with, as the New thread button picks them. */
 function newThreadDefaults(
@@ -152,7 +156,10 @@ export function BoardItemAnswer(props: {
   const [sentAnswers, setSentAnswers] = useBoardSentAnswers();
   const [override, setOverride] = useBoardAnswerRoute(itemKey, item.thread);
   const [pasting, setPasting] = useState(false);
-  const [reply, setReply] = useState("");
+  // Kept like a chat composer draft, across navigation and restarts, until sent or added to a message.
+  const [savedReply, saveReply] = useLocalStorage(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft);
+  const reply = savedReply ?? "";
+  const setReply = (text: string) => saveReply(text === "" ? null : text);
   const formRef = useRef<HTMLFormElement>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -417,19 +424,17 @@ export function BoardItemAnswer(props: {
     const message = boardAnswerMessage(item.id, answer);
     const suffix = (prompt: string) =>
       prompt !== "" && !prompt.endsWith("\n") ? `\n${message}` : message;
-    if (onOpenDraft && target.kind === "thread") {
-      const ref = scopeThreadRef(
-        EnvironmentId.make(target.environmentId),
-        ThreadId.make(target.threadId),
-      );
-      const thread = readThreadShell(ref);
-      const prompt = readComposerDraftPrompt(ref);
-      if (thread && !thread.deletedAt && !thread.archivedAt && prompt !== null) {
-        useComposerDraftStore.getState().setPrompt(ref, prompt + suffix(prompt));
-        onOpenDraft(ref);
-        return true;
-      }
-    } else if (!onOpenDraft && panelThreadRef) {
+    const targetRef =
+      target.kind === "thread"
+        ? scopeThreadRef(EnvironmentId.make(target.environmentId), ThreadId.make(target.threadId))
+        : null;
+    const openHere =
+      !onOpenDraft &&
+      panelThreadRef !== null &&
+      (targetRef === null ||
+        (targetRef.environmentId === panelThreadRef.environmentId &&
+          targetRef.threadId === panelThreadRef.threadId));
+    if (openHere) {
       const composer = composerRef?.current;
       const context = composer?.getSendContext();
       if (
@@ -438,6 +443,17 @@ export function BoardItemAnswer(props: {
         composer?.insertTextAtEnd(suffix(context.prompt))
       ) {
         useRightPanelStore.getState().setMaximized(panelThreadRef, false);
+        return true;
+      }
+    } else if (targetRef) {
+      // The answer thread isn't the open chat, so its draft takes the line without leaving this view.
+      const thread = readThreadShell(targetRef);
+      const prompt = readComposerDraftPrompt(targetRef);
+      if (thread && !thread.deletedAt && !thread.archivedAt && prompt !== null) {
+        useComposerDraftStore.getState().setPrompt(targetRef, prompt + suffix(prompt));
+        const title = thread.title.trim() === "" ? gt`Untitled thread` : thread.title;
+        if (onOpenDraft) onOpenDraft(targetRef);
+        else toastManager.add({ type: "success", title: gt`Added to your draft in ${{ title }}` });
         return true;
       }
     }

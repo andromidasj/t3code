@@ -21,6 +21,7 @@ import {
   lineageProjectKey,
   resolveLineageScopedThreadKeys,
   type LineageThread,
+  type LauncherEdges,
 } from "./sidebarLineage";
 
 export type BoardThreadInput = Pick<
@@ -75,6 +76,14 @@ function isBoardCandidate(thread: BoardThreadInput): boolean {
   );
 }
 
+/** Which threads count as working now. Needs me and Pinned keep the Board's own listing. */
+export interface BoardModelRules<T> {
+  /** Defaults to the Board's listing: not a subagent, side chat or workflow step. */
+  readonly listed?: (thread: T) => boolean;
+  /** Defaults to an active runtime. */
+  readonly running?: (thread: T) => boolean;
+}
+
 /**
  * A parent shows its subagent's open request the way the sidebar does. A proposed plan counts
  * only once the thread stops working; until then it may still change.
@@ -100,31 +109,36 @@ export function boardRunningSince(thread: BoardThreadInput): string {
 export function buildBoardModel<T extends BoardThreadInput>(
   threads: ReadonlyArray<T>,
   projectNames: ReadonlyMap<string, string>,
+  rules: BoardModelRules<T> = {},
 ): BoardModel<T> {
+  const listed = rules.listed ?? ((thread: T) => isListedThreadLineage(thread.lineage));
+  const running = rules.running ?? ((thread: T) => threadRuntimeIsActive(thread.runtime));
   const needsMe: NeedsMeRow<T>[] = [];
-  const running: BoardRow<T>[] = [];
+  const working: BoardRow<T>[] = [];
   const pinned: BoardRow<T>[] = [];
   for (const thread of threads) {
-    if (!isBoardCandidate(thread)) continue;
+    if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
+    const candidate = isListedThreadLineage(thread.lineage);
+    if (!candidate && !listed(thread)) continue;
     const projectName =
       projectNames.get(boardProjectKey(thread.environmentId, thread.projectId)) ?? null;
-    const urgency = resolveBoardUrgency(thread);
+    const urgency = candidate ? resolveBoardUrgency(thread) : null;
     if (urgency !== null) needsMe.push({ thread, projectName, urgency });
-    else if (threadRuntimeIsActive(thread.runtime)) running.push({ thread, projectName });
-    if (thread.pinnedAt !== null) pinned.push({ thread, projectName });
+    else if (running(thread)) working.push({ thread, projectName });
+    if (candidate && thread.pinnedAt !== null) pinned.push({ thread, projectName });
   }
   needsMe.sort(
     (a, b) =>
       URGENCY_RANK[a.urgency] - URGENCY_RANK[b.urgency] ||
       timestamp(b.thread.updatedAt) - timestamp(a.thread.updatedAt),
   );
-  running.sort(
+  working.sort(
     (a, b) =>
       timestamp(boardRunningSince(b.thread)) - timestamp(boardRunningSince(a.thread)) ||
       timestamp(b.thread.updatedAt) - timestamp(a.thread.updatedAt),
   );
   pinned.sort((a, b) => timestamp(b.thread.pinnedAt) - timestamp(a.thread.pinnedAt));
-  return { needsMe, running, pinned, needsMeCount: needsMe.length };
+  return { needsMe, running: working, pinned, needsMeCount: needsMe.length };
 }
 
 /** The number the sidebar's Board button shows, without building the rows. */
@@ -767,13 +781,14 @@ export function deskLineageThreads<T extends BoardLineageThread>(
   desk: BoardDesk,
   projects: ReadonlyArray<BoardProjectInput>,
   threads: ReadonlyArray<T>,
+  launchers?: LauncherEdges,
 ): ReadonlyArray<T> {
   const projectKeys = new Set(
     matchDeskProjects(desk, projects).map((project) =>
       lineageProjectKey({ environmentId: project.environmentId, projectId: project.id }),
     ),
   );
-  const keys = resolveLineageScopedThreadKeys(threads, projectKeys) ?? new Set<string>();
+  const keys = resolveLineageScopedThreadKeys(threads, projectKeys, launchers) ?? new Set<string>();
   return threads.filter((thread) =>
     keys.has(scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id })),
   );

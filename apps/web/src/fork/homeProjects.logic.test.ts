@@ -11,6 +11,7 @@ import { makeThreadFixture } from "~/test-fixtures";
 import { boardProjectKey } from "./board.logic";
 import { parseBoardPayload } from "./boardData";
 import { homeProjectLinks, homeProjects, verifiedStage } from "./homeProjects.logic";
+import { sidebarThreadKey } from "./sidebarHierarchy";
 
 const linkedAt = "2026-11-11T12:00:00.000Z";
 const projectId = ProjectId.make("app");
@@ -124,5 +125,50 @@ describe("work projects", () => {
     ]);
     expect(verifiedStage(["scope", "build", "qa", "rollout"])).toBe("analytics");
     expect(verifiedStage(["scope", "build", "qa", "rollout", "analytics"])).toBe("complete");
+  });
+});
+
+describe("pinned project threads", () => {
+  it("groups work under the threads pinned beside the Board's main thread", () => {
+    const at = "2026-12-14T14:00:00.000Z";
+    const main = makeThreadFixture({ id: ThreadId.make("main"), projectId, pinnedAt: at });
+    const adoption = makeThreadFixture({
+      id: ThreadId.make("adoption"),
+      projectId,
+      title: "Web Adoption",
+      pinnedAt: at,
+    });
+    const lane = makeThreadFixture({ id: ThreadId.make("lane"), projectId, pullRequests: [pr] });
+    const oldDesk = makeThreadFixture({
+      id: ThreadId.make("old"),
+      projectId: ProjectId.make("old-desk"),
+      pullRequests: [{ ...pr, url: pr.url + "9", number: 219 }],
+    });
+    const board = parseBoardPayload({
+      desks: [
+        {
+          slug: "work",
+          name: "Work",
+          thread: `t3-thread://v2/${main.environmentId}/${main.id}`,
+          rows: [
+            {
+              id: "ticket",
+              cols: ["id", "What for"],
+              cells: ["ticket", "[ENG-3](https://linear.app/team/issue/ENG-3)"],
+              labels: ["web-adoption"],
+            },
+          ],
+        },
+      ],
+    });
+    const links = homeProjectLinks(
+      [main, adoption, lane, oldDesk],
+      board!.desks,
+      new Map([[sidebarThreadKey(lane), sidebarThreadKey(adoption)]]),
+    );
+    expect(links.projects.map((p) => [p.name, p.prs.length, p.tickets.length])).toEqual([
+      ["Web Adoption", 1, 1],
+    ]);
+    expect(links.prs.map((link) => link.url).toSorted()).toEqual([pr.url, pr.url + "9"]);
   });
 });

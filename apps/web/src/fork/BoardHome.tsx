@@ -33,6 +33,7 @@ import { HomeMetrics } from "./HomeMetrics";
 import { HomeProfilePicker, useHomeProfile } from "./HomeProfile";
 import { HomeProjects } from "./HomeProjects";
 import { homeProjectLinks } from "./homeProjects.logic";
+import { readForkLauncherEdges } from "./useLaunchedLanes";
 import { HomeThreads } from "./HomeThreads";
 import dawn from "./home-dawn.png";
 import day from "./home-day.png";
@@ -197,7 +198,7 @@ function Focus(props: HomeProps & { work: boolean }) {
       )
       .map((row) => ({ desk, row, key: boardItemKey(desk.slug, row.id), ...waitingOwner(row) })),
   );
-  const links = work ? homeProjectLinks(threads, desks) : null;
+  const links = work ? homeProjectLinks(threads, desks, readForkLauncherEdges(threads)) : null;
   const metrics = [
     {
       name: gt`Needs me`,

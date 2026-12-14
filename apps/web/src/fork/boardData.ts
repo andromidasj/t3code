@@ -74,7 +74,19 @@ export interface BoardDomain {
   readonly color: string;
 }
 
+/** A project's plan as its project thread keeps it on the Board, for Work Home. */
+export interface BoardProjectPlan {
+  /** The project thread's `t3-thread://` link. */
+  readonly thread: string;
+  readonly priority: string;
+  readonly due: string;
+  readonly next: string;
+  /** Verified checkpoints; null when the thread hasn't assessed the stage. */
+  readonly verified: ReadonlyArray<string> | null;
+}
+
 export interface BoardDesk {
+  readonly projects?: readonly BoardProjectPlan[];
   readonly milestones?: readonly BoardWorkRow[];
   readonly benchmarks?: readonly ReaderScore[];
   readonly name: string;
@@ -197,6 +209,19 @@ function parseToday(value: unknown): BoardTodayEvent | null {
   return { t: value.t, text: value.text };
 }
 
+function parseProjectPlan(value: unknown): BoardProjectPlan | null {
+  if (!isRecord(value)) return null;
+  const thread = text(value.thread).trim();
+  if (thread === "") return null;
+  return {
+    thread,
+    priority: text(value.priority).trim(),
+    due: text(value.due).trim(),
+    next: text(value.next).trim(),
+    verified: Array.isArray(value.verified) ? texts(value.verified) : null,
+  };
+}
+
 function parseDesk(value: unknown): BoardDesk | null {
   if (!isRecord(value)) return null;
   const name = text(value.name).trim();
@@ -206,6 +231,7 @@ function parseDesk(value: unknown): BoardDesk | null {
   return {
     name: name || slug,
     benchmarks: list(value.benchmarks).map(readerScore).filter(present),
+    projects: list(value.projects).map(parseProjectPlan).filter(present),
     slug,
     items: list(value.items).map(parseItem).filter(present),
     milestones: list(value.milestones).map(parseRow).filter(present),

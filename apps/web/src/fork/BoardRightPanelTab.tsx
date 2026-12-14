@@ -48,6 +48,8 @@ import {
   type BoardItemRow,
   type BoardThreadRef,
 } from "./board.logic";
+import { sidebarBoardRules } from "./runningThreads.logic";
+import { readForkLauncherEdges } from "./useLaunchedLanes";
 import type { BoardDataHandle } from "./boardData";
 import { BoardItemDetailPanel } from "./BoardItemDetailPanel";
 import { BoardKeysHelp, clickBoardRowFull, findBoardRow, moveBoardRowFocus } from "./boardKeys";
@@ -130,8 +132,11 @@ export function BoardRightPanelTab(props: {
   const projectNames = new Map(
     projects.map((project) => [boardProjectKey(project.environmentId, project.id), project.title]),
   );
-  const listedThreads = desk === null ? threads : deskLineageThreads(desk, projects, threads);
-  const model = buildBoardModel(listedThreads, projectNames);
+  const listedThreads =
+    desk === null
+      ? threads
+      : deskLineageThreads(desk, projects, threads, readForkLauncherEdges(threads));
+  const model = buildBoardModel(listedThreads, projectNames, sidebarBoardRules);
   const { tagFacets, tagFilter, grouping, items, itemGroups } = boardItemView(
     data,
     deskSlug,

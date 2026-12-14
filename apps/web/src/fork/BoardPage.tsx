@@ -68,7 +68,10 @@ import {
   type BoardThreadInput,
   type BoardThreadRef,
   type BoardView,
+  deskLineageThreads,
 } from "./board.logic";
+import { sidebarBoardRules } from "./runningThreads.logic";
+import { readForkLauncherEdges } from "./useLaunchedLanes";
 import { type BoardDataHandle } from "./boardData";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { BoardScheduledJobsSection, useBoardScheduledJobs } from "./BoardScheduledJobsSection";
@@ -169,12 +172,15 @@ export function BoardPage() {
     search.boardDesk === undefined
       ? null
       : (data?.desks.find((desk) => desk.slug === search.boardDesk) ?? null);
-  const filterProjectKeys = filterDesk === null ? null : deskProjectKeys(filterDesk, projects);
+  // A desk's threads include the lanes its threads delegated or launched in other projects.
   const listedThreads =
-    filterProjectKeys === null
+    filterDesk === null
       ? scopedThreads
-      : scopedThreads.filter((thread) =>
-          filterProjectKeys.has(boardProjectKey(thread.environmentId, thread.projectId)),
+      : deskLineageThreads(
+          filterDesk,
+          projects,
+          scopedThreads,
+          readForkLauncherEdges(scopedThreads),
         );
 
   const projectNames = new Map(
@@ -184,8 +190,12 @@ export function BoardPage() {
     environments.map((environment) => [environment.environmentId as string, environment.label]),
   );
   const showEnvironment = environments.length > 1;
-  const model = buildBoardModel(listedThreads, projectNames);
-  const jobs = useBoardScheduledJobs(scopedConnections, projectNames, filterProjectKeys);
+  const model = buildBoardModel(listedThreads, projectNames, sidebarBoardRules);
+  const jobs = useBoardScheduledJobs(
+    scopedConnections,
+    projectNames,
+    filterDesk === null ? null : deskProjectKeys(filterDesk, projects),
+  );
   const { tagFacets, tagFilter, grouping, items, itemGroups } = boardItemView(
     data,
     filterDesk?.slug ?? null,

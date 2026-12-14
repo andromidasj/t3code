@@ -233,6 +233,26 @@ describe("buildBoardModel", () => {
     expect(model.pinned[0]?.projectName).toBeNull();
   });
 
+  it("counts working threads by the rules it is given, without widening Needs me or Pinned", () => {
+    const parent = ThreadId.make("parent");
+    const lane = thread("lane", {
+      lineage: { parentThreadId: parent, relationshipToParent: "subagent", rootThreadId: parent },
+      hasPendingUserInput: true,
+      pinnedAt: "2026-11-19T00:00:00.000Z",
+    });
+    const waiting = thread("waiting", { runtime: runtime("waiting") });
+    const threads = [lane, waiting, thread("idle")];
+    const working = new Set(["lane", "waiting"]);
+    const model = buildBoardModel(threads, names, {
+      listed: (candidate) => candidate.id === lane.id,
+      running: (candidate) => working.has(candidate.id),
+    });
+    expect(ids(model.running)).toEqual(["lane", "waiting"]);
+    expect(model.needsMe).toEqual([]);
+    expect(model.pinned).toEqual([]);
+    expect(ids(buildBoardModel(threads, names).running)).toEqual(["waiting"]);
+  });
+
   it("counts what Needs Me lists", () => {
     const threads = [
       thread("a", { hasPendingApprovals: true }),

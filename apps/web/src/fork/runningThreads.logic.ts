@@ -1,4 +1,5 @@
 import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 
 import type { ThreadPlacementOverrides } from "./forkSettings";
@@ -113,3 +114,10 @@ export function buildRunningThreads<T extends RunningThreadInput>(input: {
 export function runningThreadsBreakdown(model: RunningThreadsModel): string {
   return model.groups.map((group) => `${group.label}: ${group.threads.length}`).join(", ");
 }
+
+/** The sidebar's running rule for the Board, so its Running now agrees with the sidebar's count. */
+export const sidebarBoardRules = {
+  listed: (thread: EnvironmentThreadShell) => isForkListedLineage(thread),
+  running: (thread: EnvironmentThreadShell) =>
+    threadRuntimeIsActive(thread.runtime) || isThreadRunning(thread),
+};

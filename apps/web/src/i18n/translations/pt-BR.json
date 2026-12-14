@@ -23657,6 +23657,11 @@
   "a836efe46185e806": "Press keys…",
   "0039f2b1e52f0855": "Use an http://, https:// or file:// address, or a path starting with / or ~/.",
   "4f113bb0bc732b3d": "Clear",
+  "dad4300cce4835e3": [
+    "History while Home is open, saved beside the Board data · ",
+    ["hours"],
+    "h"
+  ],
   "c889f62a541ecde1": "finished",
   "f78f1ce5ad55ec3e": "needs approval",
   "f0201ac282a6c757": "needs input",

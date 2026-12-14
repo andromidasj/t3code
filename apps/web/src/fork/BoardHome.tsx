@@ -284,6 +284,7 @@ function Focus(props: HomeProps & { work: boolean }) {
         </div>
       </div>
       <HomeMetrics
+        source={props.source}
         now={now}
         hours={hours}
         ready={props.canSample}

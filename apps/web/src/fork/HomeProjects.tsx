@@ -1,17 +1,27 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { useGT } from "gt-react";
-import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, CircleIcon, XIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CircleIcon,
+  HourglassIcon,
+  XIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
 
 import { boardThreadKey } from "./board.logic";
+import type { BoardChunkState } from "./boardData";
 import {
   checkpoints,
+  chunkProgress,
   type homeProjectLinks,
   homeProjects,
   HomePlans,
@@ -22,6 +32,23 @@ import {
 
 type OpenThread = (thread: EnvironmentThreadShell) => void;
 const emptyPlans: typeof HomePlans.Type = {};
+
+const chunkBar: Record<BoardChunkState, string> = {
+  done: "bg-current",
+  active: "bg-current/55",
+  waiting: "bg-[repeating-linear-gradient(135deg,currentColor_0_3px,transparent_3px_6px)]",
+  todo: "bg-foreground/12",
+};
+const waitTone = {
+  calm: "bg-foreground/5 text-muted-foreground",
+  amber: "bg-warning-surface text-warning-foreground",
+  red: "bg-destructive/12 text-destructive-foreground",
+};
+
+function useChunkLabels(): Record<BoardChunkState, string> {
+  const gt = useGT();
+  return { done: gt`Done`, active: gt`Active`, waiting: gt`Waiting`, todo: gt`To do` };
+}
 
 function LinkStatus({ link }: { link: HomeLink }) {
   const gt = useGT();
@@ -75,15 +102,22 @@ function LinkList({ title, links }: { title: string; links: readonly HomeLink[] 
 
 function ProjectCard({
   project,
+  now,
   selected,
   toggle,
 }: {
   project: HomeProjectRow;
+  now: number;
   selected: boolean;
   toggle: () => void;
 }) {
   const gt = useGT();
+  const chunkLabels = useChunkLabels();
   const { name, plan, stage, prs, tickets, unknownPrs } = project;
+  const progress = chunkProgress(project.chunks, project.waiting, plan?.due ?? "", now);
+  const { chunks, waiting } = progress;
+  const complete = chunks ? progress.done === chunks.length : stage === "complete";
+  const notes = progress.current.filter((chunk) => chunk.note);
   const stages = {
     scope: gt`Planning`,
     build: gt`Building`,
@@ -100,7 +134,7 @@ function ProjectCard({
       onClick={toggle}
       className={cn(
         "flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-xl border border-border bg-linear-to-br from-current/5 to-transparent p-3.5 text-left text-xs hover:border-current/50 aria-expanded:border-current/80",
-        stage === "complete"
+        complete
           ? "text-success-foreground dark:text-board-active"
           : priority === "1"
             ? "text-warning-foreground dark:text-board-decision"
@@ -120,28 +154,98 @@ function ProjectCard({
           </time>
         )}
       </span>
-      <span className="mt-auto flex w-full flex-col gap-1.5">
-        <span className="flex justify-between gap-1.5 font-medium">
-          <span>{stage ? stages[stage] : gt`Stage unknown`}</span>
-          {plan?.verified && (
-            <span className="font-mono">
-              {plan.verified.length}/{checkpoints.length}
+      {waiting && (
+        <span
+          data-wait={waiting.level}
+          className={cn(
+            "flex w-full flex-col gap-0.5 rounded-md px-2 py-1 text-2xs",
+            waitTone[waiting.level],
+          )}
+        >
+          <span className="flex items-start gap-1 font-medium">
+            <HourglassIcon className="mt-px size-3 shrink-0" />
+            <span className="wrap-anywhere">
+              {gt`Waiting on ${{ on: waiting.on }} · ${{ elapsed: waiting.elapsed }}`}
+            </span>
+          </span>
+          {waiting.level !== "calm" && (
+            <span className="pl-4 wrap-anywhere">
+              {waiting.switchTo
+                ? gt`Nudge or switch to ${{ chunk: waiting.switchTo }}`
+                : gt`Nudge it along`}
             </span>
           )}
         </span>
-        <span className="flex gap-1" aria-hidden>
-          {checkpoints.map((step) => (
-            <span
-              key={step}
-              className={cn(
-                "h-1 flex-1 rounded-sm",
-                plan?.verified?.includes(step) ? "bg-current" : "bg-foreground/12",
-              )}
-            />
+      )}
+      {chunks ? (
+        <span className="mt-auto flex w-full flex-col gap-1.5">
+          <span className="flex justify-between gap-1.5 font-medium">
+            <span>{gt`${{ done: progress.done }} of ${{ total: chunks.length }} done`}</span>
+          </span>
+          <span
+            className="grid w-full gap-1"
+            style={{ gridTemplateColumns: `repeat(${chunks.length}, minmax(0, 1fr))` }}
+          >
+            {chunks.map((chunk) => (
+              <span
+                key={chunk.title}
+                data-chunk={chunk.state}
+                className="flex min-w-0 flex-col gap-1"
+              >
+                <span className={cn("h-1 rounded-sm", chunkBar[chunk.state])} />
+                <span
+                  className={cn(
+                    "flex min-w-0 text-2xs leading-tight",
+                    chunk.state === "active" || chunk.state === "waiting"
+                      ? "text-foreground"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  <span lang="en" className="line-clamp-2 min-w-0 hyphens-auto">
+                    {chunk.title}
+                  </span>
+                  <span className="sr-only">{chunkLabels[chunk.state]}</span>
+                </span>
+              </span>
+            ))}
+          </span>
+        </span>
+      ) : (
+        <span className="mt-auto flex w-full flex-col gap-1.5">
+          <span className="flex justify-between gap-1.5 font-medium">
+            <span>{stage ? stages[stage] : gt`Stage unknown`}</span>
+            {plan?.verified && (
+              <span className="font-mono">
+                {plan.verified.length}/{checkpoints.length}
+              </span>
+            )}
+          </span>
+          <span className="flex gap-1" aria-hidden>
+            {checkpoints.map((step) => (
+              <span
+                key={step}
+                className={cn(
+                  "h-1 flex-1 rounded-sm",
+                  plan?.verified?.includes(step) ? "bg-current" : "bg-foreground/12",
+                )}
+              />
+            ))}
+          </span>
+        </span>
+      )}
+      {notes.length > 0 ? (
+        <span className="flex w-full flex-col gap-1 text-xs text-foreground">
+          <span className="text-2xs text-muted-foreground">{gt`What's next`}</span>
+          {notes.map((chunk) => (
+            <span key={chunk.title} className="line-clamp-2 wrap-anywhere">
+              <span className="font-medium">{chunk.title}</span>
+              {": " + chunk.note}
+            </span>
           ))}
         </span>
-      </span>
-      {plan?.next && <span className="text-xs wrap-anywhere text-foreground">{plan.next}</span>}
+      ) : (
+        plan?.next && <span className="text-xs wrap-anywhere text-foreground">{plan.next}</span>
+      )}
       <span className="flex w-full flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
         <span>
           {gt`Active PRs`} {prs.length}
@@ -173,7 +277,8 @@ function ProjectDetail({
   close: () => void;
 }) {
   const gt = useGT();
-  const { name, threads, plan, prs, tickets, unknownPrs, kept } = project;
+  const chunkLabels = useChunkLabels();
+  const { name, threads, plan, prs, tickets, unknownPrs, kept, chunks } = project;
   const labels = {
     scope: gt`Scope`,
     build: gt`Build`,
@@ -227,6 +332,24 @@ function ProjectDetail({
           />
         </label>
       </div>
+      {chunks && (
+        <ol className="flex min-w-0 flex-col text-xs">
+          {chunks.map((chunk) => (
+            <li
+              key={chunk.title}
+              className="flex min-w-0 items-baseline gap-2 border-t border-border/75 py-1.5"
+            >
+              <span className="w-14 shrink-0 text-2xs text-muted-foreground">
+                {chunkLabels[chunk.state]}
+              </span>
+              <span className="min-w-0 wrap-anywhere">
+                <span className="font-medium">{chunk.title}</span>
+                {chunk.note && <span className="text-muted-foreground">{" · " + chunk.note}</span>}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
       <div className="flex flex-wrap items-center gap-1.5">
         {checkpoints.map((step) => {
           const checked = verified.includes(step);
@@ -311,6 +434,7 @@ export function HomeProjects({
     emptyPlans,
     HomePlans,
   );
+  const now = Date.parse(useNowMinute() + ":00Z");
   const [selected, select] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const projects = homeProjects(links, projectNames, plans);
@@ -349,6 +473,7 @@ export function HomeProjects({
           <ProjectCard
             key={project.key}
             project={project}
+            now={now}
             selected={project === current}
             toggle={() => select(project === current ? null : project.key)}
           />

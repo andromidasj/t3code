@@ -83,6 +83,24 @@ export interface BoardProjectPlan {
   readonly next: string;
   /** Verified checkpoints; null when the thread hasn't assessed the stage. */
   readonly verified: ReadonlyArray<string> | null;
+  /** The project's own big pieces in order; null when the thread keeps none. */
+  readonly chunks: ReadonlyArray<BoardProjectChunk> | null;
+  /** What the project waits on, since an ISO time; null when nothing blocks it. */
+  readonly waiting: BoardProjectWaiting | null;
+}
+
+export const boardChunkStates = ["done", "active", "waiting", "todo"] as const;
+export type BoardChunkState = (typeof boardChunkStates)[number];
+
+export interface BoardProjectChunk {
+  readonly title: string;
+  readonly state: BoardChunkState;
+  readonly note: string;
+}
+
+export interface BoardProjectWaiting {
+  readonly on: string;
+  readonly since: string;
 }
 
 export interface BoardDesk {
@@ -219,7 +237,27 @@ function parseProjectPlan(value: unknown): BoardProjectPlan | null {
     due: text(value.due).trim(),
     next: text(value.next).trim(),
     verified: Array.isArray(value.verified) ? texts(value.verified) : null,
+    chunks: parseChunks(value.chunks),
+    waiting: parseWaiting(value.waiting),
   };
+}
+
+function parseChunks(value: unknown): BoardProjectChunk[] | null {
+  if (!Array.isArray(value)) return null;
+  const chunks = value.flatMap((entry): BoardProjectChunk[] => {
+    if (!isRecord(entry)) return [];
+    const title = text(entry.title).trim();
+    const state = boardChunkStates.find((known) => known === entry.state);
+    return title && state ? [{ title, state, note: text(entry.note).trim() }] : [];
+  });
+  return chunks.length > 0 ? chunks : null;
+}
+
+function parseWaiting(value: unknown): BoardProjectWaiting | null {
+  if (!isRecord(value)) return null;
+  const on = text(value.on).trim();
+  const since = text(value.since).trim();
+  return on && Number.isFinite(Date.parse(since)) ? { on, since } : null;
 }
 
 function parseDesk(value: unknown): BoardDesk | null {

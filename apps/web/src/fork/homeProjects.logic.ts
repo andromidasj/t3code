@@ -12,7 +12,7 @@ import { parseUrl } from "@t3tools/shared/url";
 import * as Schema from "effect/Schema";
 
 import { boardProjectKey, boardThreadKey, parseBoardThreadHref } from "./board.logic";
-import type { BoardDesk } from "./boardData";
+import type { BoardDesk, BoardProjectChunk, BoardProjectWaiting } from "./boardData";
 import { workCell } from "./boardMap";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import {
@@ -35,6 +35,60 @@ export const HomePlans = Schema.Record(
   }),
 );
 export type HomePlan = (typeof HomePlans.Type)[string];
+
+/** A plan a project thread keeps on the Board, with its chunks and what it waits on. */
+interface KeptPlan extends HomePlan {
+  readonly chunks: readonly BoardProjectChunk[] | null;
+  readonly waiting: BoardProjectWaiting | null;
+}
+
+const HOUR = 60 * 60 * 1000;
+
+export type WaitLevel = "calm" | "amber" | "red";
+
+/** "45m", "1h 20m", "2d 3h": how long a project has waited. */
+export function formatElapsed(ms: number) {
+  const minutes = Math.max(0, Math.floor(ms / 60_000));
+  if (minutes < 60) return minutes + "m";
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours + "h" + (minutes % 60 ? " " + (minutes % 60) + "m" : "");
+  return Math.floor(hours / 24) + "d" + (hours % 24 ? " " + (hours % 24) + "h" : "");
+}
+
+function localDate(ms: number) {
+  const day = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return day.getFullYear() + "-" + pad(day.getMonth() + 1) + "-" + pad(day.getDate());
+}
+
+/**
+ * Progress through a project's chunks and how its wait looks at `now`. A wait on a project due
+ * today (or overdue) turns amber after an hour and red after two, naming the first chunk that
+ * can move instead.
+ */
+export function chunkProgress(
+  chunks: readonly BoardProjectChunk[] | null,
+  wait: BoardProjectWaiting | null,
+  due: string,
+  now: number,
+) {
+  const elapsed = wait ? Math.max(0, now - Date.parse(wait.since)) : 0;
+  const pressing = due !== "" && due <= localDate(now);
+  const level: WaitLevel =
+    !pressing || elapsed < HOUR ? "calm" : elapsed < 2 * HOUR ? "amber" : "red";
+  return {
+    chunks,
+    done: chunks?.filter((chunk) => chunk.state === "done").length ?? 0,
+    current: chunks?.filter((chunk) => chunk.state === "active" || chunk.state === "waiting") ?? [],
+    waiting: wait && {
+      on: wait.on,
+      elapsed: formatElapsed(elapsed),
+      level,
+      switchTo:
+        chunks?.find((chunk) => chunk.state === "active" || chunk.state === "todo")?.title ?? null,
+    },
+  };
+}
 
 export function verifiedStage(
   verified: readonly Checkpoint[] | null,
@@ -131,7 +185,7 @@ export function homeProjectLinks(
     return { key, name: pinned!.get(key)?.title ?? "" };
   };
   // Plans the project threads keep on the Board win over plans typed on this device.
-  const boardPlans = new Map<string, HomePlan>();
+  const boardPlans = new Map<string, KeptPlan>();
   for (const desk of desks) {
     for (const plan of desk.projects ?? []) {
       const ref = parseBoardThreadHref(plan.thread);
@@ -147,6 +201,8 @@ export function homeProjectLinks(
           next: plan.next,
           verified:
             verified === null ? null : checkpoints.filter((step) => verified.includes(step)),
+          chunks: plan.chunks,
+          waiting: plan.waiting,
         },
       );
     }
@@ -340,6 +396,8 @@ export function homeProjects(
           project.key,
         plan,
         kept: kept !== undefined,
+        chunks: kept?.chunks ?? null,
+        waiting: kept?.waiting ?? null,
         stage: verifiedStage(plan?.verified ?? null),
       };
     })

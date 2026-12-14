@@ -10,7 +10,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { makeThreadFixture } from "~/test-fixtures";
 import { boardProjectKey } from "./board.logic";
 import { parseBoardPayload } from "./boardData";
-import { homeProjectLinks, homeProjects, verifiedStage } from "./homeProjects.logic";
+import {
+  chunkProgress,
+  formatElapsed,
+  homeProjectLinks,
+  homeProjects,
+  verifiedStage,
+} from "./homeProjects.logic";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 
 const linkedAt = "2026-11-11T12:00:00.000Z";
@@ -213,5 +219,111 @@ describe("pinned project threads", () => {
         verified: ["scope", "build"],
       },
     });
+  });
+});
+
+describe("project chunks", () => {
+  const at = "2026-12-14T14:00:00.000Z";
+  const main = makeThreadFixture({ id: ThreadId.make("main"), projectId, pinnedAt: at });
+  const reel = makeThreadFixture({
+    id: ThreadId.make("reel"),
+    projectId,
+    title: "Launch Reel",
+    pinnedAt: at,
+  });
+  const site = makeThreadFixture({
+    id: ThreadId.make("site"),
+    projectId,
+    title: "Site",
+    pinnedAt: at,
+  });
+  const plan = (thread: typeof reel, extra: object) => ({
+    thread: `t3-thread://v2/${thread.environmentId}/${thread.id}`,
+    priority: "1",
+    due: "2026-12-14",
+    next: "Export the film",
+    verified: ["scope"],
+    ...extra,
+  });
+  const rows = (projects: object[]) => {
+    const board = parseBoardPayload({
+      desks: [
+        {
+          slug: "work",
+          name: "Work",
+          thread: `t3-thread://v2/${main.environmentId}/${main.id}`,
+          projects,
+        },
+      ],
+    });
+    return homeProjects(homeProjectLinks([main, reel, site], board!.desks), new Map(), {});
+  };
+
+  it("passes a project's chunks and wait through and leaves projects without them on the stage bar", () => {
+    const [withChunks, without] = rows([
+      plan(reel, {
+        chunks: [
+          { title: "Animation", state: "waiting", note: "Review" },
+          { title: "", state: "done" },
+          { title: "Deploy", state: "shipped" },
+          { title: "Phone test", state: "todo" },
+        ],
+        waiting: { on: "Anik", since: "2026-12-14T11:53:00-06:00" },
+      }),
+      plan(site, { priority: "2", chunks: [], waiting: { on: "Anik", since: "soon" } }),
+    ]);
+    expect(withChunks).toMatchObject({
+      name: "Launch Reel",
+      chunks: [
+        { title: "Animation", state: "waiting", note: "Review" },
+        { title: "Phone test", state: "todo", note: "" },
+      ],
+      waiting: { on: "Anik", since: "2026-12-14T11:53:00-06:00" },
+    });
+    expect(without).toMatchObject({ name: "Site", chunks: null, waiting: null, stage: "build" });
+  });
+
+  it("reads today's Board data, which has no chunks yet", () => {
+    const [project] = rows([plan(reel, {})]);
+    expect(project).toMatchObject({ kept: true, chunks: null, waiting: null, stage: "build" });
+  });
+
+  it("warms a wait on a project due today after an hour and names the chunk to switch to", () => {
+    const chunks = [
+      { title: "Animation", state: "waiting", note: "Review" },
+      { title: "Mobile", state: "active", note: "Draft #2102" },
+      { title: "Deploy", state: "todo", note: "" },
+      { title: "Copy", state: "done", note: "" },
+    ] as const;
+    const waiting = { on: "Anik", since: "2026-12-14T17:00:00.000Z" };
+    const minutes = (n: number) => Date.parse(waiting.since) + n * 60_000;
+    const at = (n: number, due = "2026-12-14") => chunkProgress(chunks, waiting, due, minutes(n));
+    expect(at(45)).toMatchObject({
+      done: 1,
+      current: [{ title: "Animation" }, { title: "Mobile" }],
+      waiting: { on: "Anik", elapsed: "45m", level: "calm", switchTo: "Mobile" },
+    });
+    expect(at(60).waiting?.level).toBe("amber");
+    expect(at(125).waiting).toMatchObject({ level: "red", elapsed: "2h 5m" });
+    expect(at(125, "2026-12-13").waiting?.level).toBe("red");
+    expect(at(125, "2026-12-17").waiting?.level).toBe("calm");
+    expect(at(125, "").waiting?.level).toBe("calm");
+    expect(chunkProgress(null, null, "2026-12-14", minutes(0))).toMatchObject({
+      chunks: null,
+      done: 0,
+      current: [],
+      waiting: null,
+    });
+  });
+
+  it("formats a wait compactly", () => {
+    expect([0, 59, 60, 61, 24 * 60, 27 * 60 + 5].map((m) => formatElapsed(m * 60_000))).toEqual([
+      "0m",
+      "59m",
+      "1h",
+      "1h 1m",
+      "1d",
+      "1d 3h",
+    ]);
   });
 });

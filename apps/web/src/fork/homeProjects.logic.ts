@@ -6,7 +6,8 @@ import {
   threadPullRequestKeyOf,
   visibleThreadPullRequests,
 } from "@t3tools/client-runtime/thread-pull-requests";
-import type { ThreadPullRequestSnapshot } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, type ThreadPullRequestSnapshot } from "@t3tools/contracts";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { parseUrl } from "@t3tools/shared/url";
 import * as Schema from "effect/Schema";
 
@@ -129,6 +130,27 @@ export function homeProjectLinks(
       : (lineageAncestorKeys(thread, lineage!, launchers).find((id) => pinned!.has(id)) ?? UNFILED);
     return { key, name: pinned!.get(key)?.title ?? "" };
   };
+  // Plans the project threads keep on the Board win over plans typed on this device.
+  const boardPlans = new Map<string, HomePlan>();
+  for (const desk of desks) {
+    for (const plan of desk.projects ?? []) {
+      const ref = parseBoardThreadHref(plan.thread);
+      if (!ref) continue;
+      const verified = plan.verified;
+      boardPlans.set(
+        scopedThreadKey(
+          scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId)),
+        ),
+        {
+          priority: plan.priority,
+          due: plan.due,
+          next: plan.next,
+          verified:
+            verified === null ? null : checkpoints.filter((step) => verified.includes(step)),
+        },
+      );
+    }
+  }
   const labelProjects = new Map(
     Array.from(pinned ?? [], ([key, thread]) => [slug(thread.title), key]),
   );
@@ -297,7 +319,7 @@ export function homeProjectLinks(
       entry.key !== UNFILED &&
       (entry.threads.length || entry.prs.length || entry.unknownPrs.length || entry.tickets.length),
   );
-  return { prs, unknownPrs, tickets, projects: groups };
+  return { prs, unknownPrs, tickets, projects: groups, boardPlans };
 }
 
 export function homeProjects(
@@ -307,7 +329,8 @@ export function homeProjects(
 ) {
   return links.projects
     .map((project) => {
-      const plan = plans[project.key];
+      const kept = links.boardPlans.get(project.key);
+      const plan = kept ?? plans[project.key];
       return {
         ...project,
         name:
@@ -316,6 +339,7 @@ export function homeProjects(
           project.threads[0]?.projectId ||
           project.key,
         plan,
+        kept: kept !== undefined,
         stage: verifiedStage(plan?.verified ?? null),
       };
     })

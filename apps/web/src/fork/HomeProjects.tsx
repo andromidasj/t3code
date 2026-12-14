@@ -173,7 +173,7 @@ function ProjectDetail({
   close: () => void;
 }) {
   const gt = useGT();
-  const { name, threads, plan, prs, tickets, unknownPrs } = project;
+  const { name, threads, plan, prs, tickets, unknownPrs, kept } = project;
   const labels = {
     scope: gt`Scope`,
     build: gt`Build`,
@@ -199,6 +199,7 @@ function ProjectDetail({
             size="compact"
             type="number"
             min={1}
+            readOnly={kept}
             value={plan?.priority ?? ""}
             onChange={(e) => {
               if (e.target.validity.valid) update({ priority: e.target.value });
@@ -210,6 +211,7 @@ function ProjectDetail({
           <Input
             type="date"
             size="compact"
+            readOnly={kept}
             value={plan?.due ?? ""}
             onChange={(e) => update({ due: e.target.value })}
           />
@@ -219,6 +221,7 @@ function ProjectDetail({
           <Input
             size="compact"
             maxLength={150}
+            readOnly={kept}
             value={plan?.next ?? ""}
             onChange={(e) => update({ next: e.target.value })}
           />
@@ -233,6 +236,7 @@ function ProjectDetail({
               variant={checked ? "outline" : "ghost"}
               size="xs"
               aria-pressed={checked}
+              disabled={kept}
               onClick={() =>
                 update({
                   verified: checked ? verified.filter((s) => s !== step) : [...verified, step],
@@ -244,7 +248,7 @@ function ProjectDetail({
             </Button>
           );
         })}
-        {plan?.verified && (
+        {plan?.verified && !kept && (
           <Button
             size="xs"
             variant="ghost"
@@ -253,7 +257,9 @@ function ProjectDetail({
         )}
       </div>
       <p className="text-2xs text-muted-foreground">
-        {gt`Mark each checkpoint when verified. All five are required for completion. Changes stay on this device.`}
+        {kept
+          ? gt`The project thread keeps this plan on the Board. Ask it to change anything here.`
+          : gt`Mark each checkpoint when verified. All five are required for completion. Changes stay on this device.`}
       </p>
       <div className="grid min-w-0 gap-4 @xl/work:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-3">

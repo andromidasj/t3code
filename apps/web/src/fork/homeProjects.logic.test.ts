@@ -171,4 +171,47 @@ describe("pinned project threads", () => {
     ]);
     expect(links.prs.map((link) => link.url).toSorted()).toEqual([pr.url, pr.url + "9"]);
   });
+  it("takes a project's plan from the Board over one typed on this device", () => {
+    const at = "2026-12-14T14:00:00.000Z";
+    const main = makeThreadFixture({ id: ThreadId.make("main"), projectId, pinnedAt: at });
+    const reel = makeThreadFixture({
+      id: ThreadId.make("reel"),
+      projectId,
+      title: "Launch Reel",
+      pinnedAt: at,
+    });
+    const board = parseBoardPayload({
+      desks: [
+        {
+          slug: "work",
+          name: "Work",
+          thread: `t3-thread://v2/${main.environmentId}/${main.id}`,
+          projects: [
+            {
+              thread: `t3-thread://v2/${reel.environmentId}/${reel.id}`,
+              priority: "1",
+              due: "2026-12-14",
+              next: "Export the film",
+              verified: ["build", "scope", "unknown"],
+            },
+          ],
+        },
+      ],
+    });
+    const links = homeProjectLinks([main, reel], board!.desks);
+    const [project] = homeProjects(links, new Map(), {
+      [sidebarThreadKey(reel)]: { priority: "3", due: "", next: "typed", verified: null },
+    });
+    expect(project).toMatchObject({
+      name: "Launch Reel",
+      kept: true,
+      stage: "qa",
+      plan: {
+        priority: "1",
+        due: "2026-12-14",
+        next: "Export the film",
+        verified: ["scope", "build"],
+      },
+    });
+  });
 });

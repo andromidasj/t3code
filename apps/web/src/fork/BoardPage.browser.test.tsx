@@ -1,6 +1,10 @@
 import { readBoard } from "./boardData";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { WS_METHODS, type ProjectReadFileInput } from "@t3tools/contracts";
+import {
+  WS_METHODS,
+  type ProjectReadFileInput,
+  type ProjectWriteFileInput,
+} from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
@@ -179,6 +183,8 @@ it("reads the selected project file without a fork bridge and rejects a truncate
     ],
   });
   const reads: ProjectReadFileInput[] = [];
+  // Home also reads its metric history beside the Board file.
+  const boardReads = () => reads.filter((read) => read.relativePath.endsWith("data.json"));
   let truncated = false;
   using _read = answerRpc(WS_METHODS.projectsReadFile, (input: ProjectReadFileInput) => {
     reads.push(input);
@@ -203,7 +209,10 @@ it("reads the selected project file without a fork bridge and rejects a truncate
   const row = page.getByRole("button", { name: /Review project file\?/ });
   await vi.waitFor(() => expect(reads.length).toBeGreaterThan(0), { timeout: 4500 });
   await expect.element(row).toBeVisible();
-  expect(reads[0]).toMatchObject({ cwd: "/workspace/render", relativePath: ".board/data.json" });
+  expect(boardReads()[0]).toMatchObject({
+    cwd: "/workspace/render",
+    relativePath: ".board/data.json",
+  });
   truncated = true;
   await page.getByRole("button", { name: "Refresh bot board" }).click();
   await expect.element(page.getByText(/Stale, built/)).toBeVisible();
@@ -221,7 +230,10 @@ it("reads the selected project file without a fork bridge and rejects a truncate
   await expect.element(page.getByRole("button", { name: "Disconnect", exact: true })).toBeVisible();
   await act(() => router.navigate({ to: "/board", search: { boardView: "home" } }));
   await expect.element(row).toBeVisible();
-  expect(reads.at(-1)).toMatchObject({ cwd: "/workspace/shared", relativePath: "data.json" });
+  expect(boardReads().at(-1)).toMatchObject({
+    cwd: "/workspace/shared",
+    relativePath: "data.json",
+  });
   await act(() => router.navigate({ to: "/settings/labs" }));
   await expect.element(picker).toHaveTextContent("Environment folder");
   await page.getByRole("button", { name: "Disconnect", exact: true }).click();
@@ -231,10 +243,62 @@ it("reads the selected project file without a fork bridge and rejects a truncate
   await expect.element(file).toHaveValue(".board");
   await act(() => router.navigate({ to: "/board" }));
   await expect.element(row).toBeVisible();
-  expect(reads.at(-1)).toMatchObject({
+  expect(boardReads().at(-1)).toMatchObject({
     cwd: "/workspace/render",
     relativePath: ".board/data.json",
   });
+});
+
+it("keeps Home's metric history in files beside the Board data", async () => {
+  const folder = "/workspace/render/.board";
+  const board = JSON.stringify({
+    built: "2026-12-14T12:00:00-06:00",
+    desks: [{ name: "Render scenarios", slug: "render", items: [] }],
+  });
+  const saved = JSON.stringify({ saved: 1, series: {} });
+  const files = new Map([[folder + "/home-metrics-a.json", saved]]);
+  const writes: ProjectWriteFileInput[] = [];
+  using _read = answerRpc(WS_METHODS.projectsReadFile, (input: ProjectReadFileInput) => {
+    const contents =
+      input.relativePath === "data.json" ? board : files.get(input.cwd + "/" + input.relativePath);
+    return Effect.succeed({
+      relativePath: input.relativePath,
+      contents: contents ?? "",
+      byteLength: contents?.length ?? 0,
+      truncated: false,
+      exists: contents !== undefined,
+    });
+  });
+  using _write = answerRpc(WS_METHODS.projectsWriteFile, (input: ProjectWriteFileInput) => {
+    writes.push(input);
+    files.set(input.cwd + "/" + input.relativePath, input.contents);
+    return Effect.succeed({ relativePath: input.relativePath });
+  });
+  localStorage.setItem(
+    "t3code:fork:board-file",
+    JSON.stringify("t3-environment:" + ENVIRONMENT_ID + folder),
+  );
+  using _source = {
+    [Symbol.dispose]: () => localStorage.removeItem("t3code:fork:board-file"),
+  };
+  const { app, router } = await mountBoard();
+  await using _app = app;
+  await act(() => router.navigate({ to: "/board", search: { boardView: "home" } }));
+  await expect.element(page.getByRole("heading", { name: "At a glance" })).toBeVisible();
+  // Hiding the window writes at once instead of on the next minute.
+  const ours = () => writes.filter((write) => write.cwd === folder);
+  await vi.waitFor(
+    () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("pagehide"));
+      expect(ours().length).toBeGreaterThan(0);
+    },
+    { timeout: 4500 },
+  );
+  // The newest intact copy sat in slot a, so the write goes to slot b.
+  expect(ours()[0]!.relativePath).toBe("home-metrics-b.json");
+  const written = JSON.parse(ours()[0]!.contents) as { series: Record<string, unknown[]> };
+  expect(Object.values(written.series).some((samples) => samples.length > 0)).toBe(true);
 });
 
 it("opens a Board item's details beside the board and its desk's thread in one click", async () => {

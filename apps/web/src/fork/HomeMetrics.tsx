@@ -4,7 +4,6 @@ import { useEffect, useId, type ReactNode } from "react";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
 
-import { parseBoardFile } from "./boardSource";
 import { useForkSettings } from "./forkSettings";
 import {
   createMetricsFileStore,
@@ -12,6 +11,7 @@ import {
   METRIC_FLUSH,
   MetricSamples as History,
   mergeSamples,
+  metricsFileFor,
   type MetricsFileStore,
 } from "./homeMetricsFile";
 
@@ -25,8 +25,8 @@ interface ScheduledStore {
 const stores = new Map<string, ScheduledStore>();
 
 /** The file store beside the Board's data.json, or null when the Board isn't read through T3. */
-function metricsStoreFor(source: string, projectKey: string): ScheduledStore | null {
-  const file = parseBoardFile(source) ?? (projectKey ? { projectKey, relativePath: source } : null);
+function metricsStoreFor(source: string | null, projectKey: string): ScheduledStore | null {
+  const file = metricsFileFor(source, projectKey);
   if (!file) return null;
   const key = JSON.stringify([projectKey, source]);
   const existing = stores.get(key);
@@ -144,8 +144,8 @@ export function HomeMetrics({
   now,
   ready,
 }: {
-  /** The Board source; its folder keeps the history when the Board is read through T3. */
-  source: string;
+  /** The Board's own source; its folder keeps the history when the Board is read through T3. */
+  source: string | null;
   scope: string;
   metrics: readonly HomeMetric[];
   hours: 1 | 24;

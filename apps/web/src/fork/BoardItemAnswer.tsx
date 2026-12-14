@@ -46,7 +46,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { toastManager } from "~/components/ui/toast";
 import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { useComposerHandleContext } from "~/composerHandleContext";
-import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { readLocalStorageValue, useLocalStorage } from "~/hooks/useLocalStorage";
 import { m } from "~/i18n/messages";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
@@ -98,6 +98,11 @@ const BOARD_KEYS_REGION = "[data-board-keys]";
 const sendingItems = new Set<string>();
 const REPLY_DRAFT_KEY = "t3code:fork:board-reply:";
 const ReplyDraft = Schema.NullOr(Schema.String);
+
+/** Whether a typed reply for this item is saved on this device. */
+export function hasBoardReplyDraft(itemKey: string): boolean {
+  return readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft) !== null;
+}
 
 /** The model and permissions a new thread in the project starts with, as the New thread button picks them. */
 function newThreadDefaults(

@@ -1206,7 +1206,7 @@ it("stages Board choices in the answer thread's draft, in the background beside 
   ).toHaveLength(0);
 });
 
-it("keeps a typed card reply across navigation and stages it in the answer thread without sending", async () => {
+it("opens a folded card, keeps its typed reply across navigation and stages it in the answer thread", async () => {
   const card = threadWithHistory("card-reply", 1);
   using _environment = installFakeEnvironment(
     [
@@ -1260,6 +1260,10 @@ it("keeps a typed card reply across navigation and stages it in the answer threa
   const reply = page.getByPlaceholder("Reply…");
   const editor = page.getByTestId("composer-editor");
   const menu = page.getByRole("button", { name: "More actions for Reply" });
+  const ask = page.getByRole("button", { name: "How much budget should each request hold?" });
+  await expect.element(ask).toHaveAttribute("aria-expanded", "false");
+  expect(reply.query()).toBeNull();
+  await ask.click();
   await expect.element(reply).toBeVisible();
   await expect.element(menu).toBeDisabled();
   await editor.click();

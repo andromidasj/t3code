@@ -49,12 +49,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, default=Path("/Applications/T3 Code (Beta).app"))
     parser.add_argument("--check", action="store_true", help="report only; install nothing")
+    parser.add_argument(
+        "--if-mismatched",
+        action="store_true",
+        help="act only when Current was built for another desktop version (for the launch agent)",
+    )
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("Run on the Mac with the official desktop app")
     with (args.app / "Contents/Info.plist").open("rb") as info:
         version = plistlib.load(info)["CFBundleShortVersionString"]
     current = installed()
+    # The launch agent must not reload a window in use for a same-version revision. After a
+    # desktop update, the stale frontend is already running against a newer app, so swap it.
+    if args.if_mismatched and (current is None or current.startswith(f"frontend-{version}-")):
+        return
     available = releases(version)
     if not available:
         sys.exit(f"No frontend-{version}-N release on {REPO} yet")

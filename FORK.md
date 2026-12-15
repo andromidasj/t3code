@@ -33,6 +33,19 @@ Then `t3-frontend-update` reads the installed desktop version, picks the newest 
 reports. To ship a change, commit it, then push a new tag, such as
 `git tag frontend-0.1.16-N && git push fork frontend-0.1.16-N`.
 
+To follow desktop updates automatically, install the launch agent once (it also refreshes
+both helpers; `--remove` uninstalls it):
+
+```bash
+curl -fsSL "https://raw.githubusercontent.com/andromidasj/t3code/josh/patches/fork/t3-frontend-agent" | sh
+```
+
+At login and every 15 minutes it runs `t3-frontend-update --if-mismatched`, which does
+nothing unless the official desktop has updated past the version `Current` was built for.
+Then it installs the matching release as soon as one exists, so same-version revisions never
+reload a window in use. The Drommy fork sync builds `frontend-X.Y.Z-1` within hours of each
+upstream stable. Log: `~/Library/Logs/t3-frontend-update.log`.
+
 4. In **Settings → Labs → Customizations → Board data source**, choose a project and enter
    a folder or `data.json` on its machine. Project-relative paths work too. Alternatively, select
    **Environment folder**, choose the machine, enter the absolute folder and click **Connect**.

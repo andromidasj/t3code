@@ -1,3 +1,4 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import type { ScopedProjectRef } from "@t3tools/contracts";
@@ -260,4 +261,58 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
     stats,
     spaceIdsByThreadKey,
   };
+}
+
+/** What the shown Space holds, for pages outside the sidebar that follow it. */
+export interface SpaceScope {
+  readonly space: SidebarSpace;
+  /** Scoped keys of the loaded threads the Space lists, lanes included. */
+  readonly threadKeys: ReadonlySet<string>;
+  /** `environmentId:projectId` of every project in the Space. */
+  readonly projectKeys: ReadonlySet<string>;
+  /** True for the default Space, which also holds projects no Space lists. */
+  readonly isDefault: boolean;
+}
+
+/**
+ * The active Space's threads and projects, by the sidebar's own rule: a thread lists in its
+ * project's Space and in those of the threads it was delegated, spawned or launched from. Null
+ * with a single Space, where there is nothing to narrow.
+ */
+export function resolveSpaceScope<T extends SpacesThread, G extends SpacesGroup>(input: {
+  readonly state: SidebarSpacesState;
+  readonly groups: ReadonlyArray<G>;
+  readonly threads: ReadonlyArray<T>;
+  readonly launcherEdges?: LauncherEdges;
+}): SpaceScope | null {
+  const resolved = resolveSpaces(input.state);
+  if (resolved.spaces.length < 2) return null;
+  const space = resolved.activeSpace;
+  const projects = indexSpaceProjects(resolved, input.groups);
+  const lineage = indexLineageThreads(input.threads);
+  const threadKeys = new Set<string>();
+  for (const [key, thread] of lineage) {
+    if (
+      threadSpaceIds(thread, lineage, projects.spaceByRefKey, input.launcherEdges).includes(
+        space.id,
+      )
+    ) {
+      threadKeys.add(key);
+    }
+  }
+  const projectKeys = new Set<string>();
+  for (const [key, spaceId] of projects.spaceByRefKey)
+    if (spaceId === space.id) projectKeys.add(key);
+  return { space, threadKeys, projectKeys, isDefault: space.id === resolved.defaultSpace.id };
+}
+
+/** The threads a Space lists, or all of them without a scope. */
+export function filterSpaceThreads<T extends SpacesThread>(
+  scope: SpaceScope | null,
+  threads: ReadonlyArray<T>,
+): ReadonlyArray<T> {
+  if (scope === null) return threads;
+  return threads.filter((thread) =>
+    scope.threadKeys.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
+  );
 }

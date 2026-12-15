@@ -15,6 +15,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   boardForEnvironment,
+  boardForSpace,
   boardDeskCounts,
   boardItemView,
   boardItemKey,
@@ -1394,4 +1395,46 @@ it("keeps supporting work separate from requirements across desk exports, exclus
   const manual = projectGraph(data, null, [{ ...local, auto: false, requires: ["cart"] }], index);
   expect(manual.get(target.key)?.before.has("office/cart")).toBe(true);
   expect(manual.get(target.key)?.goal?.support.has("office/cart")).toBe(false);
+});
+
+describe("boardForSpace", () => {
+  const project = (id: string, title: string, workspaceRoot: string): BoardProjectInput => ({
+    environmentId: ENV,
+    id: ProjectId.make(id),
+    title,
+    workspaceRoot,
+    archivedAt: null,
+  });
+  const drommy = project("p-drommy", "Drommy", "/home/josh/bots/personal");
+  const eagle = project("p-eagle", "Eagle Eye", "/home/josh/bots/eagle-eye");
+  const projects = [drommy, eagle];
+  const data = {
+    built: "2026-12-14T20:00:00-06:00",
+    desks: [
+      desk("personal", [item("a", { path: "/home/josh/bots/personal/open/a.md" })]),
+      desk("eagle-eye", [item("b", { path: "/home/josh/bots/eagle-eye/open/b.md" })], {
+        name: "Eagle Eye",
+      }),
+      desk("orphan", []),
+    ],
+  };
+  const keys = (...list: BoardProjectInput[]) =>
+    new Set(list.map((entry) => `${entry.environmentId}:${entry.id}`));
+
+  it("keeps the desks whose projects are in the Space", () => {
+    const shown = boardForSpace(data, projects, { projectKeys: keys(eagle), isDefault: false });
+    expect(shown?.desks.map((entry) => entry.slug)).toEqual(["eagle-eye"]);
+  });
+
+  it("leaves a desk with no loaded project in the default Space", () => {
+    const shown = boardForSpace(data, projects, { projectKeys: keys(drommy), isDefault: true });
+    expect(shown?.desks.map((entry) => entry.slug)).toEqual(["personal", "orphan"]);
+  });
+
+  it("returns the data untouched without a Space", () => {
+    expect(boardForSpace(data, projects, null)).toBe(data);
+    expect(boardForSpace(null, projects, { projectKeys: keys(eagle), isDefault: false })).toBe(
+      null,
+    );
+  });
 });

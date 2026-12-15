@@ -23,9 +23,18 @@ export function metricHistoryScope(
   environmentId: string | undefined,
   connectedIds: readonly string[],
   desk: string | undefined,
+  space?: string,
 ) {
   const narrows = environmentId !== undefined && connectedIds.some((id) => id !== environmentId);
-  return JSON.stringify([JSON.stringify([sourceKey, narrows ? environmentId : undefined]), desk]);
+  const base = [JSON.stringify([sourceKey, narrows ? environmentId : undefined]), desk];
+  // Unscoped history keeps its key from before Spaces narrowed Home.
+  return JSON.stringify(space === undefined ? base : [...base, space]);
+}
+
+/** Home's scope line: the Space, then the machine it narrows to; else the machine or "all". */
+export function homeScopeLabel(space: string | null, environment: string | null, all: string) {
+  if (space === null) return environment ?? all;
+  return environment === null ? space : `${space} · ${environment}`;
 }
 
 /** The Board file the history lives beside, or null when the Board isn't read through T3. */

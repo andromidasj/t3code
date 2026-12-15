@@ -17,7 +17,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
-import { CheckIcon, ChevronDownIcon, SendHorizontalIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, PlusIcon, SendHorizontalIcon } from "lucide-react";
 import {
   Fragment,
   useRef,
@@ -48,9 +48,10 @@ import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftS
 import { useComposerHandleContext } from "~/composerHandleContext";
 import { readLocalStorageValue, useLocalStorage } from "~/hooks/useLocalStorage";
 import { m } from "~/i18n/messages";
-import { newMessageId, newThreadId } from "~/lib/utils";
+import { isMacPlatform, newMessageId, newThreadId } from "~/lib/utils";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { useShortcutModifierState } from "~/shortcutModifierState";
 import {
   readProject,
   readThreadShell,
@@ -169,6 +170,9 @@ export function BoardItemAnswer(props: {
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const modifiers = useShortcutModifierState();
+  const isMac = isMacPlatform(navigator.platform);
+  const modifierHeld = isMac ? modifiers.metaKey : modifiers.ctrlKey;
 
   const answers = boardItemAnswers(item);
   const sent = findBoardSentAnswer(sentAnswers, itemKey, item);
@@ -294,7 +298,13 @@ export function BoardItemAnswer(props: {
   };
   // Escape leaves the field for the item, where J/K and Escape work again.
   const onReplyKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Enter" && canDraft && (isMac ? event.metaKey : event.ctrlKey)) {
+      event.preventDefault();
+      addReply();
+      return;
+    }
+    if (event.key !== "Escape") return;
     const region = event.currentTarget.closest<HTMLElement>(BOARD_KEYS_REGION);
     if (region === null) return;
     event.preventDefault();
@@ -470,6 +480,12 @@ export function BoardItemAnswer(props: {
     return false;
   };
   const replyDisabled = locked || reply.trim() === "";
+  const addReply = () => {
+    if (replyDisabled) return;
+    if (addToMessage(reply)) setReply("");
+  };
+  // Like the chat composer's Send turning into Queue: holding ⌘ (Ctrl elsewhere) adds instead.
+  const showAdd = canDraft && modifierHeld;
   const withDraftMenu = (button: ReactElement, option?: BoardItemOption) => {
     if (!canDraft) return button;
     const disabled = option ? locked : replyDisabled;
@@ -495,8 +511,8 @@ export function BoardItemAnswer(props: {
               disabled={disabled}
               onClick={() => {
                 if (disabled) return;
-                const added = addToMessage(option?.label ?? reply);
-                if (added && !option) setReply("");
+                if (option) addToMessage(option.label);
+                else addReply();
               }}
             >
               {gt`Add to my message`}
@@ -533,7 +549,13 @@ export function BoardItemAnswer(props: {
                 // Not `disabled`: focus stays on the button that sent, so the Board's keys still work.
                 aria-disabled={locked || undefined}
                 aria-pressed={sent === null ? undefined : sent.answer === option.label}
-                onClick={() => void send(option.label)}
+                onClick={(event) => {
+                  if (canDraft && (isMac ? event.metaKey : event.ctrlKey)) {
+                    if (!locked) addToMessage(option.label);
+                    return;
+                  }
+                  void send(option.label);
+                }}
               >
                 {sent?.answer === option.label ? <CheckIcon /> : null}
                 {option.label}
@@ -563,9 +585,14 @@ export function BoardItemAnswer(props: {
               size="sm"
               variant="outline"
               aria-disabled={replyDisabled || undefined}
+              onClick={(event) => {
+                if (!canDraft || !(isMac ? event.metaKey : event.ctrlKey)) return;
+                event.preventDefault();
+                addReply();
+              }}
             >
-              <SendHorizontalIcon />
-              {gt`Send`}
+              {showAdd ? <PlusIcon /> : <SendHorizontalIcon />}
+              {showAdd ? gt`Add` : gt`Send`}
             </Button>,
           )}
         </form>

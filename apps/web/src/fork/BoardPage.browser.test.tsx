@@ -1356,6 +1356,21 @@ it("opens a folded card, keeps its typed reply across navigation and stages it i
     dispatchedCommands().filter((command) => command.type === "message.dispatch"),
   ).toHaveLength(0);
 
+  await reply.fill("Also check retries");
+  await userEvent.keyboard("{ControlOrMeta>}");
+  await expect.element(page.getByRole("button", { name: "Add", exact: true })).toBeVisible();
+  await userEvent.keyboard("{Enter}{/ControlOrMeta}");
+  await expect.element(reply).toHaveValue("");
+  await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      readComposerDraftPrompt({ environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id }),
+    )
+    .toBe("Board budget: How often do we hit that limit?\nBoard budget: Also check retries");
+  expect(
+    dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+  ).toHaveLength(0);
+
   await reply.fill("Use the maximum");
   await userEvent.keyboard("{Enter}");
   await expect

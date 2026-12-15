@@ -264,7 +264,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      this Mac stop counting after 2 hours with no check. Tab and Enter work the buttons; Enter
      sends the reply, Escape leaves it for J/K. **Add to my message** beside an answer or Send
      appends to the current chat draft without sending. From the standalone Board it opens the
-     draft in the existing answer thread instead. **Explain this** on a supported
+     draft in the existing answer thread instead. Holding ⌘ (Ctrl off macOS) turns Send into
+     **Add**: ⌘-click or ⌘Enter in the reply adds it, and ⌘-click on an answer adds that answer.
+     **Explain this** on a supported
      item opens a separate Side chat draft; it never submits an answer.
      An open item shows "3 of 12" with previous/next buttons, in the list's order and filter,
      in views that list items (Needs me, All); they stop at either end. Keys, on the Board

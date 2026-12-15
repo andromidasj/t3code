@@ -27,6 +27,7 @@ const item = (id: string, overrides: Partial<BoardItem> = {}): BoardItem => ({
   options: [],
   thread: null,
   details: null,
+  startsAt: null,
   folds: [],
   status: null,
   ...overrides,

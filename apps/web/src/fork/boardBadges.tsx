@@ -1,4 +1,4 @@
-import { T } from "gt-react";
+import { T, useGT } from "gt-react";
 import type { CSSProperties } from "react";
 
 import { Badge } from "~/components/ui/badge";
@@ -68,7 +68,31 @@ export function ItemTypeBadge({ type }: { type: string }) {
   );
 }
 
-export function WhenBadge({ when }: { when: BoardItem["when"] }) {
+export function boardStartLabel(startsAt: string, gt: ReturnType<typeof useGT>): string {
+  const time = new Date(startsAt).toLocaleString([], {
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return gt({ context: "board item that waits until a start time" })`From ${{ time }}`;
+}
+
+export function WhenBadge({
+  when,
+  startsAt = null,
+}: {
+  when: BoardItem["when"];
+  startsAt?: BoardItem["startsAt"];
+}) {
+  const gt = useGT();
+  // boardData reads an item as "anytime" only while its start time is ahead.
+  if (when === "anytime" && startsAt !== null) {
+    return (
+      <Badge size="sm" variant="secondary" className="shrink-0">
+        {boardStartLabel(startsAt, gt)}
+      </Badge>
+    );
+  }
   switch (when) {
     case "now":
       return (

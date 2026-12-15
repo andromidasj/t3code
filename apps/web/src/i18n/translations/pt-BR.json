@@ -23770,6 +23770,7 @@
   "3506d651cf1d6ede": "Delete space",
   "13540218591f694b": [["count"], " unread"],
   "14320ce5ad4b2e2c": [["space"], " (⌃", ["number"], ")"],
+  "941aac92ae196ce2": ["From ", ["time"]],
   "15304e159c67c24d": "Send",
   "88e126ca5f868359": "Decide",
   "611e22bd9219195b": "Do",

@@ -51,7 +51,7 @@ import {
   type BoardTodayRow,
   type BoardUrgency,
 } from "./board.logic";
-import { DeskBadge } from "./boardBadges";
+import { boardStartLabel, DeskBadge } from "./boardBadges";
 import { IconAction } from "./boardPanels";
 
 export type ThreadOpener = (thread: BoardThreadInput, full: boolean) => void;
@@ -401,7 +401,11 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
                 context: "board item priority",
               })`Do now`}</span>
             ) : item.when === "anytime" ? (
-              <span>{gt({ context: "board item timing" })`Anytime`}</span>
+              <span>
+                {item.startsAt === null
+                  ? gt({ context: "board item timing" })`Anytime`
+                  : boardStartLabel(item.startsAt, gt)}
+              </span>
             ) : null}
             {!props.brief &&
               item.labels.map((label) => (

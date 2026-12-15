@@ -1,0 +1,44 @@
+#!/bin/sh
+# Install (or with --remove, remove) a per-user launch agent that runs
+# `t3-frontend-update --if-mismatched` at login and every 15 minutes. It only swaps Current when
+# the official desktop has updated to a version the installed frontend wasn't built for.
+# Also refreshes both helpers in ~/.local/bin from josh/patches.
+set -eu
+label=com.andromidasj.t3-frontend-update
+plist="$HOME/Library/LaunchAgents/$label.plist"
+domain="gui/$(id -u)"
+launchctl bootout "$domain/$label" 2>/dev/null || true
+if [ "${1:-}" = "--remove" ]; then
+  rm -f "$plist"
+  echo "Removed $label"
+  exit 0
+fi
+bin="$HOME/.local/bin"
+updater="$bin/t3-frontend-update"
+python="$(command -v python3)"
+mkdir -p "$bin" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+for f in t3-frontend-update t3-frontend-deploy; do
+  curl -fsSL "https://raw.githubusercontent.com/andromidasj/t3code/josh/patches/fork/$f" -o "$bin/$f.new"
+  chmod +x "$bin/$f.new"
+  mv "$bin/$f.new" "$bin/$f"
+done
+cat > "$plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key>
+  <array><string>$python</string><string>$updater</string><string>--if-mismatched</string></array>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>900</integer>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/t3-frontend-update.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/t3-frontend-update.log</string>
+</dict>
+</plist>
+PLIST
+plutil -lint "$plist" >/dev/null
+launchctl bootstrap "$domain" "$plist"
+echo "Installed $label; log: ~/Library/Logs/t3-frontend-update.log"

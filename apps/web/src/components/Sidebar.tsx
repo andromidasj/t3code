@@ -282,7 +282,7 @@ import {
   useForkUnlistedChildren,
 } from "~/fork/useSidebarHierarchy";
 import { SpaceFrame } from "~/fork/SpaceFrame";
-import { SpaceHeader } from "~/fork/SpaceHeader";
+import { SpaceGrid, SpaceHeader } from "~/fork/SpaceHeader";
 import { SpaceSwitcherStrip } from "~/fork/SpaceSwitcherStrip";
 import type { LauncherEdges } from "~/fork/sidebarLineage";
 import { isSidePanelMenuId } from "~/fork/sidePanelLanes";
@@ -3731,8 +3731,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            <SpaceHeader spaces={forkSpaces} showEnvironments={showProjectEnvironments} />
             <SidebarPagesNav />
-            <SpaceHeader
+            <SpaceGrid
               spaces={forkSpaces}
               providerEntriesByEnvironment={providerEntriesByEnvironment}
               environmentLabelById={environmentLabelById}

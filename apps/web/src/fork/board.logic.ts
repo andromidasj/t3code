@@ -721,6 +721,28 @@ export function boardItemThreadRef(
   return findDeskThreadRef(row.desk, projects, threads);
 }
 
+/**
+ * The desks a Space shows: those with a project in it. A desk that matches no loaded project
+ * stays with the default Space, so it never drops out of every view.
+ */
+export function boardForSpace(
+  data: BoardData | null,
+  projects: ReadonlyArray<BoardProjectInput>,
+  scope: { readonly projectKeys: ReadonlySet<string>; readonly isDefault: boolean } | null,
+): BoardData | null {
+  if (data === null || scope === null) return data;
+  const desks = data.desks.filter((desk) => {
+    const matched = matchDeskProjects(desk, projects);
+    if (matched.length === 0) return scope.isDefault;
+    return matched.some((project) =>
+      scope.projectKeys.has(
+        lineageProjectKey({ environmentId: project.environmentId, projectId: project.id }),
+      ),
+    );
+  });
+  return desks.length === data.desks.length ? data : { ...data, desks };
+}
+
 /** Keys of the projects that belong to a desk, for filtering live threads by desk. */
 export function deskProjectKeys(
   desk: BoardDesk,

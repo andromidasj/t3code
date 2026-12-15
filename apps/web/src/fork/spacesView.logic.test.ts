@@ -5,7 +5,13 @@ import { makeThreadFixture } from "~/test-fixtures";
 
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import type { SidebarSpacesState } from "./spaces.logic";
-import { buildSpacesView, conciseThreadLabel, type SpacesGroup } from "./spacesView.logic";
+import {
+  buildSpacesView,
+  conciseThreadLabel,
+  filterSpaceThreads,
+  resolveSpaceScope,
+  type SpacesGroup,
+} from "./spacesView.logic";
 
 const bots = EnvironmentId.make("bots");
 const dev = EnvironmentId.make("dev");
@@ -289,5 +295,48 @@ describe("cross-Space badges", () => {
     };
     const result = view([main, remote]);
     expect(result.spaceIdsByThreadKey.get(key(remote))).toEqual(["eye"]);
+  });
+});
+
+describe("resolveSpaceScope", () => {
+  const bot = thread("bot", "eagle", { bot: true });
+  const lane = thread("lane", "repo", { delegatedFrom: "bot", bot: true });
+  const repoOwn = thread("repo-own", "repo");
+  const desk = thread("desk", "chief");
+  const misc = thread("misc", "misc");
+  const all = [bot, lane, repoOwn, desk, misc];
+  const scope = (activeSpaceId: string) =>
+    resolveSpaceScope({ state: state({ activeSpaceId }), groups, threads: all });
+
+  it("holds the Space's own threads and the lanes delegated from them", () => {
+    const eye = scope("eye");
+    expect(eye?.space.id).toBe("eye");
+    expect(eye?.isDefault).toBe(false);
+    expect([...(eye?.threadKeys ?? [])].toSorted()).toEqual([key(bot), key(lane)].toSorted());
+    expect([...(eye?.projectKeys ?? [])]).toEqual(["bots:eagle"]);
+  });
+
+  it("lists a repo thread in the Space that holds its project, even with no bot parent", () => {
+    const work = scope("work");
+    expect(work?.threadKeys.has(key(repoOwn))).toBe(true);
+    expect(work?.threadKeys.has(key(lane))).toBe(true);
+    expect(filterSpaceThreads(work, all).map((entry) => entry.id)).toEqual(["lane", "repo-own"]);
+  });
+
+  it("gives the default Space every project no Space lists", () => {
+    const home = scope("home");
+    expect(home?.isDefault).toBe(true);
+    expect(filterSpaceThreads(home, all).map((entry) => entry.id)).toEqual(["desk"]);
+    expect(home?.projectKeys.has("bots:chief")).toBe(true);
+  });
+
+  it("narrows nothing with a single Space", () => {
+    const single = resolveSpaceScope({
+      state: { spaces: [], defaultSpaceId: null, activeSpaceId: null },
+      groups,
+      threads: all,
+    });
+    expect(single).toBeNull();
+    expect(filterSpaceThreads(single, all)).toBe(all);
   });
 });

@@ -12,13 +12,15 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { cn } from "~/lib/utils";
 import { selectActiveRightPanel, useRightPanelStore } from "~/rightPanelStore";
-import { useVisibleThreadShells } from "~/state/entities";
+import { useProjects, useVisibleThreadShells } from "~/state/entities";
 
-import { countNeedsMe, countReadyBoardItems } from "./board.logic";
+import { boardForSpace, countNeedsMe, countReadyBoardItems } from "./board.logic";
 import { useBoardDestination, useToggleBoard } from "./boardNavigation";
 import { boardShortcutLabel, homeShortcutLabel } from "./boardShortcut";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
+import { filterSpaceThreads } from "./spacesView.logic";
+import { useSpaceScope } from "./useSpaceScope";
 
 /**
  * The Board's row at the top of the sidebar, while this Mac shows the Board. Pull requests,
@@ -89,8 +91,12 @@ function SidebarBoardRow() {
   });
   const active = onBoardPage || boardTabShown;
   const board = useAnsweredBoardData();
-  const liveCount = countNeedsMe(useVisibleThreadShells());
-  const count = liveCount + countReadyBoardItems(board.data);
+  const threads = useVisibleThreadShells();
+  const projects = useProjects();
+  // Counts what the Board shows: the active Space's threads and desks.
+  const space = useSpaceScope(threads);
+  const liveCount = countNeedsMe(filterSpaceThreads(space, threads));
+  const count = liveCount + countReadyBoardItems(boardForSpace(board.data, projects, space));
   const name = gt({ context: "sidebar link to the board of active threads" })`Board`;
   const label = count > 0 ? gt`Board, ${{ count }} need you` : name;
   return (

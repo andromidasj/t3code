@@ -6,6 +6,7 @@ import {
   METRIC_SLOTS,
   METRIC_WINDOW,
   mergeSamples,
+  homeScopeLabel,
   metricHistoryScope,
   metricsFileFor,
   readSlots,
@@ -122,6 +123,17 @@ describe("home metrics file", () => {
     expect(metricHistoryScope("src", "env-1", ["env-1"], undefined)).toBe(all);
     expect(metricHistoryScope("src", "env-1", [], undefined)).toBe(all);
     expect(metricHistoryScope("src", "env-1", ["env-1", "env-2"], undefined)).not.toBe(all);
+    expect(metricHistoryScope("src", undefined, ["env-1"], undefined, undefined)).toBe(all);
+    expect(metricHistoryScope("src", undefined, ["env-1"], undefined, "eye")).not.toBe(all);
     expect(metricHistoryScope("src", undefined, ["env-1"], "work")).not.toBe(all);
+  });
+});
+
+describe("homeScopeLabel", () => {
+  it("names the Space, then the machine it narrows to", () => {
+    expect(homeScopeLabel("Eagle Eye", null, "All environments")).toBe("Eagle Eye");
+    expect(homeScopeLabel("Eagle Eye", "dev", "All environments")).toBe("Eagle Eye · dev");
+    expect(homeScopeLabel(null, "dev", "All environments")).toBe("dev");
+    expect(homeScopeLabel(null, null, "All environments")).toBe("All environments");
   });
 });

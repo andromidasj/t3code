@@ -1,6 +1,8 @@
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardHome, BoardHomeCustomize } from "./BoardHome";
-import { metricHistoryScope } from "./homeMetricsFile";
+import { homeScopeLabel, metricHistoryScope } from "./homeMetricsFile";
+import { filterSpaceThreads } from "./spacesView.logic";
+import { useSpaceScope } from "./useSpaceScope";
 import { BoardMapView } from "./BoardMapView";
 import { parseBoardFile, useBoardEnvironment } from "./boardSource";
 import { useAtomValue } from "@effect/atom-react";
@@ -50,6 +52,7 @@ import { formatShortTimestamp } from "~/timestampFormat";
 
 import {
   boardForEnvironment,
+  boardForSpace,
   boardViewSearch,
   boardDeskColors,
   boardItemView,
@@ -150,16 +153,24 @@ export function BoardPage() {
 
   const scopeId = search.boardEnvironment;
   const [, saveEnvironment] = useBoardEnvironment();
-  const data = boardForEnvironment(
-    board.data,
-    scopeId,
+  // The Board and Home follow the sidebar's active Space: its projects' threads and lanes, and
+  // the desks whose projects it holds.
+  const space = useSpaceScope(threads);
+  const spaceThreads = filterSpaceThreads(space, threads);
+  const data = boardForSpace(
+    boardForEnvironment(
+      board.data,
+      scopeId,
+      projects,
+      parseScopedProjectKey(boardFileProject)?.environmentId ??
+        parseBoardFile(board.source ?? "")?.environmentId,
+    ),
     projects,
-    parseScopedProjectKey(boardFileProject)?.environmentId ??
-      parseBoardFile(board.source ?? "")?.environmentId,
+    space,
   );
   const scopedThreads = scopeId
-    ? threads.filter((thread) => thread.environmentId === scopeId)
-    : threads;
+    ? spaceThreads.filter((thread) => thread.environmentId === scopeId)
+    : spaceThreads;
   const scopedConnections = scopeId ? connectedIds.filter((id) => id === scopeId) : connectedIds;
   const deskColors = boardDeskColors(data);
   const deskCounts = boardDeskCounts(data, savedTagFilter);
@@ -899,6 +910,7 @@ export function BoardPage() {
                       scopeId,
                       connectedIds,
                       filterDesk?.slug,
+                      space?.space.id,
                     )}
                     scope={scope}
                     tags={tagFilter}
@@ -912,7 +924,11 @@ export function BoardPage() {
                     running={model.running.length}
                     threads={listedThreads}
                     connectedIds={scopedConnections}
-                    label={selectedEnvironment?.label ?? (scopeId ? gt`Offline` : allLabel)}
+                    label={homeScopeLabel(
+                      space?.space.name ?? null,
+                      selectedEnvironment?.label ?? (scopeId ? gt`Offline` : null),
+                      allLabel,
+                    )}
                     projectNames={projectNames}
                     todayCount={today.length}
                     canSample={

@@ -126,7 +126,7 @@ export function BoardItemCard(props: {
       <div className="flex min-w-0 items-center gap-1.5">
         <DeskBadge desk={desk} color={boardDeskColors(board.data).get(desk.slug)} />
         <ItemTypeBadge type={item.type} />
-        <WhenBadge when={item.when} />
+        <WhenBadge when={item.when} startsAt={item.startsAt} />
         {item.banner === null ? null : <NotReadyBadge />}
         {item.status === "working" ? (
           <Badge size="sm" variant="info" className="shrink-0">

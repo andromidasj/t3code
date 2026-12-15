@@ -355,7 +355,7 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
             {props.showDesk ? <DeskBadge desk={desk} color={props.color} /> : null}
             {domain === null ? null : <DomainBadge domain={domain} />}
             <ItemTypeBadge type={item.type} />
-            {item.when === "later" ? null : <WhenBadge when={item.when} />}
+            {item.when === "later" ? null : <WhenBadge when={item.when} startsAt={item.startsAt} />}
             {item.labels.map((label) => (
               <LabelBadge key={label} label={label} />
             ))}

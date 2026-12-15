@@ -221,7 +221,7 @@ function BoardItemDetails(props: {
           <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
             {domain === null ? null : <DomainBadge domain={domain} />}
             <ItemTypeBadge type={item.type} />
-            <WhenBadge when={item.when} />
+            <WhenBadge when={item.when} startsAt={item.startsAt} />
             {item.banner === null ? null : <NotReadyBadge />}
             {item.labels.map((label) => (
               <LabelBadge key={label} label={label} />

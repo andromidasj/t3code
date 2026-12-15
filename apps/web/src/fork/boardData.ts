@@ -13,6 +13,11 @@ export interface BoardItem {
   readonly ask: string;
   /** "now" | "anytime" | "later", or whatever a desk wrote. */
   readonly when: string;
+  /**
+   * The item's start time (ISO), or null. Before it the item reads as "anytime", from then on as
+   * "now"; judged on every read, so it switches without a rebuild of the board.
+   */
+  readonly startsAt: string | null;
   readonly unblocks: ReadonlyArray<string>;
   /** Set when the item is not ready yet: the reason. */
   readonly banner: string | null;
@@ -126,15 +131,27 @@ function parseFold(value: unknown): BoardItemFoldSection | null {
   return title === "" ? null : { title, text: text(value.text) };
 }
 
+function parseStartsAt(value: unknown): string | null {
+  const startsAt = textOrNull(value);
+  return startsAt !== null && Number.isFinite(Date.parse(startsAt)) ? startsAt : null;
+}
+
 function parseItem(value: unknown): BoardItem | null {
   if (!isRecord(value)) return null;
   const id = text(value.id).trim();
   if (id === "") return null;
+  const startsAt = parseStartsAt(value.startsAt);
   return {
     id,
     type: text(value.type),
     ask: text(value.ask, id),
-    when: text(value.when, "now") || "now",
+    when:
+      startsAt === null
+        ? text(value.when, "now") || "now"
+        : Date.parse(startsAt) > Date.now()
+          ? "anytime"
+          : "now",
+    startsAt,
     unblocks: texts(value.unblocks),
     banner: textOrNull(value.banner),
     path: text(value.path),

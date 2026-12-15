@@ -1,5 +1,5 @@
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   boardDeskCounts,
@@ -445,6 +445,7 @@ function item(id: string, overrides: Partial<BoardItem> = {}): BoardItem {
     options: [],
     thread: null,
     details: null,
+    startsAt: null,
     folds: [],
     status: null,
     ...overrides,
@@ -531,6 +532,7 @@ describe("parseBoardPayload", () => {
         ],
         thread: "t3-thread://v2/bots/thread-1",
         details: "Run `vp check`.",
+        startsAt: null,
         folds: [{ title: "History", text: "Asked twice." }],
         status: null,
       },
@@ -543,6 +545,7 @@ describe("parseBoardPayload", () => {
         ],
         thread: null,
         details: null,
+        startsAt: null,
         folds: [],
       }),
     ]);
@@ -584,6 +587,37 @@ describe("parseBoardPayload", () => {
       ["web", ["send", "review"]],
       [null, []],
     ]);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("reads an item with a start time as anytime before it and now from then on", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-15T14:00:00-06:00"));
+    const parsed = parseBoardPayload({
+      built: "",
+      desks: [
+        {
+          name: "Work",
+          slug: "work",
+          items: [
+            { id: "soon", when: "now", startsAt: "2026-12-15T14:01:00-06:00" },
+            { id: "started", when: "anytime", startsAt: "2026-12-15T13:59:00-06:00" },
+            { id: "garbled", when: "anytime", startsAt: "not a time" },
+            { id: "plain", when: "later" },
+          ],
+        },
+      ],
+    });
+    expect(parsed!.desks[0]?.items.map((entry) => [entry.id, entry.when])).toEqual([
+      ["soon", "anytime"],
+      ["started", "now"],
+      ["garbled", "anytime"],
+      ["plain", "later"],
+    ]);
+    expect(parsed!.desks[0]?.items[2]?.startsAt).toBeNull();
   });
 
   it("rejects payloads without desks", () => {

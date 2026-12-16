@@ -6,7 +6,7 @@ import { filterSpaceThreads } from "./spacesView.logic";
 import { useSpaceScope } from "./useSpaceScope";
 import { parseBoardFile, useBoardEnvironment } from "./boardSource";
 import { useAtomValue } from "@effect/atom-react";
-import { parseScopedProjectKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -157,17 +157,7 @@ export function BoardPage() {
   // the desks whose projects it holds.
   const space = useSpaceScope(threads);
   const spaceThreads = filterSpaceThreads(space, threads);
-  const data = boardForSpace(
-    boardForEnvironment(
-      board.data,
-      scopeId,
-      projects,
-      parseScopedProjectKey(boardFileProject)?.environmentId ??
-        parseBoardFile(board.source ?? "")?.environmentId,
-    ),
-    projects,
-    space,
-  );
+  const data = boardForSpace(boardForEnvironment(board.data, scopeId), projects, space);
   const scopedThreads = scopeId
     ? spaceThreads.filter((thread) => thread.environmentId === scopeId)
     : spaceThreads;

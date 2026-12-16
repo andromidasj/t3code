@@ -869,19 +869,11 @@ export function boardDeskColors(data: BoardData | null): ReadonlyMap<string, str
 export function boardForEnvironment(
   data: BoardData | null,
   environment: string | undefined,
-  projects: readonly BoardProjectInput[],
-  sourceEnvironment: string | undefined,
 ): BoardData | null {
   if (!environment || !data) return data;
   const desks = data.desks.flatMap((desk) => {
-    const candidates = new Set(
-      matchDeskProjects(desk, projects).map((project) => project.environmentId),
-    );
-    const owner =
-      desk.environmentId ||
-      (desk.thread && parseBoardThreadHref(desk.thread)?.environmentId) ||
-      sourceEnvironment ||
-      (candidates.size === 1 ? [...candidates][0] : undefined);
+    // Every desk is tagged with the environment it was read from when the Boards merge.
+    const owner = desk.environmentId;
     const local = owner === environment;
     const items = desk.items.filter(
       (item) =>

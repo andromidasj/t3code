@@ -1,9 +1,9 @@
+import { BOARD_DISCOVERING, deskFilterLabel } from "./boardDiscovery";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardHome, BoardHomeCustomize } from "./BoardHome";
 import { homeScopeLabel, metricHistoryScope } from "./homeMetricsFile";
 import { filterSpaceThreads } from "./spacesView.logic";
 import { useSpaceScope } from "./useSpaceScope";
-import { BoardMapView } from "./BoardMapView";
 import { parseBoardFile, useBoardEnvironment } from "./boardSource";
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedProjectKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -221,7 +221,7 @@ export function BoardPage() {
 
   const view: BoardView =
     search.boardView === "web" && webUrl === null ? "all" : (search.boardView ?? "all");
-  const useChatWidth = view !== "map" && view !== "home";
+  const useChatWidth = view !== "home";
   // Only the views that show Needs me have items to step through.
   const itemSequence =
     view === "home"
@@ -373,23 +373,11 @@ export function BoardPage() {
     const region = boardKeyRegion(document, target, list);
     if (region === null) return;
     const key = boardKeyFromEvent(event, target);
-    if (
-      key?.type === "close" &&
-      view === "map" &&
-      search.boardNode &&
-      !panelOpen &&
-      !boardOverlayOpen(document)
-    ) {
-      event.preventDefault();
-      updateSearch({ boardNode: undefined });
-      return;
-    }
     if (list === null || key === null || key.type === "close") return;
     if (key.type === "open-full") {
       if (clickBoardRowFull(event)) event.preventDefault();
       return;
     }
-    if (view === "map") return;
     const fromList = region === list;
     if (key.arrow && !fromList) return;
     event.preventDefault();
@@ -637,41 +625,17 @@ export function BoardPage() {
       </BoardSection>
     );
 
-  const sourceKey = boardFileProject
-    ? [boardFileProject, board.source]
-    : (board.source ?? "").split(/[?#]/)[0];
+  // A project source from before discovery keyed history by its project too.
+  const sourceKey =
+    boardFileProject && parseBoardFile(board.source ?? "") === null
+      ? [boardFileProject, board.source]
+      : (board.source ?? "").split(/[?#]/)[0];
   const source = JSON.stringify([sourceKey, scopeId]);
   const scope = JSON.stringify([source, filterDesk?.slug]);
   const openView = (boardView: BoardView) => {
     closeBoardPanel();
-    updateSearch({
-      ...boardViewSearch(search, boardView),
-      boardNode: undefined,
-      boardGoal: undefined,
-    });
+    updateSearch(boardViewSearch(search, boardView));
   };
-  const map = (
-    <BoardMapView
-      key={JSON.stringify([view, scope, tagFilter])}
-      panelOpen={panelOpen}
-      source={source}
-      goalKey={search.boardGoal}
-      onGoal={(boardGoal) => {
-        closeBoardPanel();
-        updateSearch({ boardView: "map", boardNode: undefined, boardGoal });
-      }}
-      selectedKey={search.boardNode}
-      data={data}
-      scope={scope}
-      desk={filterDesk?.slug ?? null}
-      tags={tagFilter}
-      onOpen={openItem}
-      onExpand={(boardNode) => {
-        closeBoardPanel();
-        updateSearch({ ...boardViewSearch(search, "map"), boardNode });
-      }}
-    />
-  );
   const selectedEnvironment = environments.find((e) => e.environmentId === scopeId);
   const allLabel = gt`All environments`;
   return (
@@ -701,13 +665,11 @@ export function BoardPage() {
                     value={view}
                     onChange={(value) => {
                       if (value === view) return;
-                      if (value === "home" || value === "map" || view === "home" || view === "map")
-                        openView(value);
+                      if (value === "home" || view === "home") openView(value);
                       else updateSearch(boardViewSearch(search, value));
                     }}
                     options={[
                       { value: "home", label: gt`Home` },
-                      { value: "map", label: gt`Project map` },
                       { value: "all", label: gt({ context: "board view" })`All work` },
                       {
                         value: "needs-me",
@@ -767,7 +729,7 @@ export function BoardPage() {
               className="flex min-w-0 items-center gap-2 [-webkit-app-region:no-drag]"
               data-workspace-titlebar-controls
             >
-              {view === "web" || view === "map" ? null : <BoardKeysHelp />}
+              {view === "web" ? null : <BoardKeysHelp />}
               <PanelLayoutControls
                 showTerminalControl={false}
                 showThreadPanelControl={false}
@@ -798,9 +760,7 @@ export function BoardPage() {
               data-board-keys
               key={view}
               className={cn(
-                view === "map"
-                  ? "flex min-h-0 flex-1 flex-col"
-                  : "topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto",
+                "topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto",
                 useChatWidth && "px-4 sm:px-6",
               )}
             >
@@ -808,7 +768,7 @@ export function BoardPage() {
                 width="expanded"
                 className={cn(
                   "gap-4 px-4 pt-4 sm:px-6",
-                  view === "map" ? "min-h-0 max-w-none flex-1 pb-5" : "min-h-full max-w-[1280px]",
+                  "min-h-full max-w-[1280px]",
                   useChatWidth && "max-w-(--chat-content-max-width) px-0 sm:px-0",
                 )}
               >
@@ -831,8 +791,6 @@ export function BoardPage() {
                       closeBoardPanel();
                       saveEnvironment(value);
                       updateSearch({
-                        boardNode: undefined,
-                        boardGoal: undefined,
                         boardEnvironment: value || undefined,
                         boardDesk: undefined,
                       });
@@ -847,33 +805,18 @@ export function BoardPage() {
                         { value: "", label: gt`All bots` },
                         ...deskCounts.map(({ desk, count }) => ({
                           value: desk.slug,
-                          label: desk.name,
-                          ...(view === "map" ? {} : { detail: count }),
+                          label: deskFilterLabel(desk, data?.desks ?? [], environmentLabels),
+                          detail: count,
                         })),
                       ]}
                       onChange={(value) => {
                         closeBoardPanel();
-                        updateSearch({
-                          boardDesk: value || undefined,
-                          boardNode: undefined,
-                          boardGoal: undefined,
-                        });
+                        updateSearch({ boardDesk: value || undefined });
                       }}
                     />
                   )}
-                  {(view === "home" ||
-                    (view === "map" && !search.boardGoal) ||
-                    view === "needs-me" ||
-                    view === "all") && (
-                    <BoardTagMenus
-                      showCounts={view !== "map"}
-                      facets={tagFacets}
-                      filter={tagFilter}
-                      onChange={(filter) => {
-                        setTagFilter(filter);
-                        if (search.boardNode) updateSearch({ boardNode: undefined });
-                      }}
-                    />
+                  {(view === "home" || view === "needs-me" || view === "all") && (
+                    <BoardTagMenus facets={tagFacets} filter={tagFilter} onChange={setTagFilter} />
                   )}
                   {view === "all" || view === "needs-me" ? (
                     <div className="ml-auto">
@@ -900,7 +843,6 @@ export function BoardPage() {
                   ) : null}
                   {view === "home" && <BoardHomeCustomize scope={scope} />}
                 </div>
-                {view === "map" && map}
                 {view === "home" && (
                   <BoardHome
                     source={source}
@@ -914,10 +856,7 @@ export function BoardPage() {
                     )}
                     scope={scope}
                     tags={tagFilter}
-                    openNode={(boardNode) => {
-                      closeBoardPanel();
-                      updateSearch({ ...boardViewSearch(search, "map"), boardNode });
-                    }}
+                    openItem={openItem}
                     desks={filterDesk ? [filterDesk] : (data?.desks ?? [])}
                     planScope={JSON.stringify(sourceKey)}
                     ready={needsMeCount}
@@ -933,6 +872,7 @@ export function BoardPage() {
                     todayCount={today.length}
                     canSample={
                       scopedConnections.length > 0 &&
+                      board.source !== BOARD_DISCOVERING &&
                       (board.source === null || (board.data !== null && !board.error))
                     }
                     openThread={(thread) => openThread(thread, false)}

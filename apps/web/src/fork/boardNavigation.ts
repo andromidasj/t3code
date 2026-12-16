@@ -30,7 +30,7 @@ export function startBoardReturnTracking(router: AnyRouter): () => void {
 export function useBoardDestination() {
   const navigate = useNavigate();
   const [environment] = useBoardEnvironment();
-  return (boardView: "home" | "map" | "all") => {
+  return (boardView: "home" | "all") => {
     closeBoardPanel();
     return navigate({
       to: BOARD_PATH,
@@ -63,7 +63,7 @@ export function useToggleBoard(router: AnyRouter) {
   const open = useBoardDestination();
   return () => {
     if (router.state.location.pathname === BOARD_PATH) {
-      if (["home", "map"].includes(router.state.location.search.boardView ?? "")) void open("all");
+      if (router.state.location.search.boardView === "home") void open("all");
       else void leaveBoard();
       return;
     }

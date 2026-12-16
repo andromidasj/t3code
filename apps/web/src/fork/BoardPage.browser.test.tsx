@@ -1,4 +1,4 @@
-import { readBoard } from "./boardData";
+import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
   WS_METHODS,
@@ -36,6 +36,7 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { act, render } from "../../test/render";
+import { __resetBoardDataForTests } from "./boardData";
 import { boardPanelHostRef } from "./boardPanels";
 import { openBoardPanel, useBoardPanelStore } from "./boardPanelStore";
 import { updateForkSettings } from "./forkSettings";
@@ -70,8 +71,20 @@ const BASE_KEYBINDINGS = [
 installFakeEnvironment([THREAD, DESK_THREAD], {
   keybindings: BASE_KEYBINDINGS,
 });
+// The Board asks every connected environment for its declaration; a test that serves no Board
+// answers "no such file" instead of leaving the read pending for the next test.
+answerRpc(WS_METHODS.projectsReadFile, (input: ProjectReadFileInput) =>
+  Effect.succeed({
+    relativePath: input.relativePath,
+    contents: "",
+    byteLength: 0,
+    truncated: false,
+    exists: false,
+  }),
+);
 
 async function mountBoard() {
+  __resetBoardDataForTests();
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -81,6 +94,35 @@ async function mountBoard() {
   await router.load();
   const app = await render(<AppRoot router={router} />, { router: false });
   return { app, router };
+}
+
+/** The fake environment declares one Board folder and serves its data.json; Home's files start empty. */
+let boardFolders = 0;
+function declareBoard(board: () => unknown, folder = `/board-${(boardFolders += 1)}`) {
+  const read = answerRpc(WS_METHODS.projectsReadFile, (input: ProjectReadFileInput) => {
+    const contents =
+      input.relativePath === "~/.t3/board.json"
+        ? JSON.stringify({ boards: [{ folder }] })
+        : input.cwd === folder && input.relativePath === "data.json"
+          ? JSON.stringify(board())
+          : null;
+    return Effect.succeed({
+      relativePath: input.relativePath,
+      contents: contents ?? "",
+      byteLength: contents?.length ?? 0,
+      truncated: false,
+      exists: contents !== null,
+    });
+  });
+  const write = answerRpc(WS_METHODS.projectsWriteFile, (input: ProjectWriteFileInput) =>
+    Effect.succeed({ relativePath: input.relativePath }),
+  );
+  return {
+    [Symbol.dispose]: () => {
+      write[Symbol.dispose]();
+      read[Symbol.dispose]();
+    },
+  };
 }
 
 const tabButtons = () => [
@@ -163,7 +205,7 @@ it("leaves the Board's row out of the sidebar when this Mac turns it off", async
     .not.toBeChecked();
 });
 
-it("reads the selected project file without a fork bridge and rejects a truncated refresh", async () => {
+it("reads the Board an environment declares, falling back to this client's old setting until it does", async () => {
   const contents = JSON.stringify({
     built: "2026-11-25T10:00:00-06:00",
     desks: [
@@ -186,29 +228,32 @@ it("reads the selected project file without a fork bridge and rejects a truncate
   // Home also reads its metric history beside the Board file.
   const boardReads = () => reads.filter((read) => read.relativePath.endsWith("data.json"));
   let truncated = false;
+  let declaration: string | null = null;
   using _read = answerRpc(WS_METHODS.projectsReadFile, (input: ProjectReadFileInput) => {
     reads.push(input);
+    const text = input.relativePath === "~/.t3/board.json" ? declaration : contents;
     return Effect.succeed({
       relativePath: input.relativePath,
-      contents,
-      truncated,
-      byteLength: contents.length,
+      contents: text ?? "",
+      truncated: text === contents && truncated,
+      byteLength: text?.length ?? 0,
+      exists: text !== null,
     });
+  });
+  // Saved by a build before discovery: a file in the render project.
+  updateForkSettings({
+    boardFileProject: scopedProjectKey(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID)),
+    boardFilePath: ".board",
   });
   using _board = {
     [Symbol.dispose]: () => void updateForkSettings({ boardFileProject: "", boardFilePath: "" }),
   };
   const { app, router } = await mountBoard();
   await using _app = app;
-  await act(() => router.navigate({ to: "/settings/labs" }));
-  await page.getByRole("combobox", { name: "Board data source" }).click();
-  await page.getByRole("option", { name: /· render$/ }).click();
-  const file = page.getByRole("textbox", { name: "Board file on selected machine" });
-  await file.fill(".board");
-  await act(() => router.navigate({ to: "/board" }));
   const row = page.getByRole("button", { name: /Review project file\?/ });
-  await vi.waitFor(() => expect(reads.length).toBeGreaterThan(0), { timeout: 4500 });
+  await vi.waitFor(() => expect(boardReads().length).toBeGreaterThan(0), { timeout: 4500 });
   await expect.element(row).toBeVisible();
+  expect(reads[0]).toMatchObject({ relativePath: "~/.t3/board.json", allowMissing: true });
   expect(boardReads()[0]).toMatchObject({
     cwd: "/workspace/render",
     relativePath: ".board/data.json",
@@ -217,36 +262,23 @@ it("reads the selected project file without a fork bridge and rejects a truncate
   await page.getByRole("button", { name: "Refresh bot board" }).click();
   await expect.element(page.getByText(/Stale, built/)).toBeVisible();
   await expect.element(row).toBeVisible();
-  await act(() => router.navigate({ to: "/settings/labs" }));
-  const picker = page.getByRole("combobox", { name: "Board data source" });
-  await picker.click();
-  await page.getByRole("option", { name: "Environment folder" }).click();
-  await page.getByRole("textbox", { name: "Board folder" }).fill("/workspace/shared/data.json");
-  const connect = page.getByRole("button", { name: "Connect", exact: true });
-  await connect.click();
-  await expect.element(page.getByText(/exceeds the server's read limit/)).toBeVisible();
   truncated = false;
-  await connect.click();
-  await expect.element(page.getByRole("button", { name: "Disconnect", exact: true })).toBeVisible();
-  await act(() => router.navigate({ to: "/board", search: { boardView: "home" } }));
+
+  // Once the environment declares its Board, that folder replaces the old setting.
+  declaration = JSON.stringify({ boards: [{ folder: "/workspace/shared" }] });
+  await page.getByRole("button", { name: "Refresh bot board" }).click();
+  await vi.waitFor(
+    () =>
+      expect(boardReads().at(-1)).toMatchObject({
+        cwd: "/workspace/shared",
+        relativePath: "data.json",
+      }),
+    { timeout: 4500 },
+  );
   await expect.element(row).toBeVisible();
-  expect(boardReads().at(-1)).toMatchObject({
-    cwd: "/workspace/shared",
-    relativePath: "data.json",
-  });
   await act(() => router.navigate({ to: "/settings/labs" }));
-  await expect.element(picker).toHaveTextContent("Environment folder");
-  await page.getByRole("button", { name: "Disconnect", exact: true }).click();
-  await expect.element(picker).toHaveTextContent("Board address");
-  await picker.click();
-  await page.getByRole("option", { name: /· render$/ }).click();
-  await expect.element(file).toHaveValue(".board");
-  await act(() => router.navigate({ to: "/board" }));
-  await expect.element(row).toBeVisible();
-  expect(boardReads().at(-1)).toMatchObject({
-    cwd: "/workspace/render",
-    relativePath: ".board/data.json",
-  });
+  await expect.element(page.getByText(/\/workspace\/shared/)).toBeVisible();
+  expect(page.getByRole("combobox", { name: "Board data source" }).elements()).toHaveLength(0);
 });
 
 it("keeps Home's metric history in files beside the Board data", async () => {
@@ -302,7 +334,6 @@ it("keeps Home's metric history in files beside the Board data", async () => {
 });
 
 it("opens a Board item's details beside the board and its desk's thread in one click", async () => {
-  const environmentFetch = globalThis.fetch;
   const board = {
     built: "2026-11-25T10:00:00-06:00",
     desks: [
@@ -325,13 +356,7 @@ it("opens a Board item's details beside the board and its desk's thread in one c
       },
     ],
   };
-  globalThis.fetch = async (input, init) =>
-    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
-      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
-      : environmentFetch(input, init);
-  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
-  updateForkSettings({ boardUrl: "https://board.test/data.json" });
-  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  using _board = declareBoard(() => board);
   useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
   const { app, router } = await mountBoard();
   await using _app = app;
@@ -363,7 +388,6 @@ it("opens a Board item's details beside the board and its desk's thread in one c
 });
 
 it("groups ready items under Needs me and keeps every count in step", async () => {
-  const environmentFetch = globalThis.fetch;
   const item = (id: string, type: string, when: string, banner?: string) => ({
     id,
     type,
@@ -396,13 +420,7 @@ it("groups ready items under Needs me and keeps every count in step", async () =
       desk("Mortie", "mortie", [item("inspect", "do", "now", "after closing")]),
     ],
   };
-  globalThis.fetch = async (input, init) =>
-    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
-      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
-      : environmentFetch(input, init);
-  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
-  updateForkSettings({ boardUrl: "https://board.test/data.json" });
-  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  using _board = declareBoard(() => board);
   using _grouping = {
     [Symbol.dispose]: () => localStorage.removeItem("t3code:fork:board-grouping"),
   };
@@ -473,7 +491,6 @@ it("groups ready items under Needs me and keeps every count in step", async () =
 });
 
 it("opens the Board tab beside a thread from the sidebar, ⌥⇧⌘B and the panel's + menu", async () => {
-  const environmentFetch = globalThis.fetch;
   const board = {
     built: "2026-11-28T08:00:00-06:00",
     desks: [
@@ -496,16 +513,8 @@ it("opens the Board tab beside a thread from the sidebar, ⌥⇧⌘B and the pan
       },
     ],
   };
-  globalThis.fetch = async (input, init) =>
-    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
-      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
-      : environmentFetch(input, init);
-  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
-  updateForkSettings({
-    boardUrl: "https://board.test/data.json",
-    boardEnabled: true,
-  });
-  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  updateForkSettings({ boardEnabled: true });
+  using _board = declareBoard(() => board);
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   useRightPanelStore.setState({
     byThreadKey: {},
@@ -559,12 +568,9 @@ it("opens the Board tab beside a thread from the sidebar, ⌥⇧⌘B and the pan
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/board"));
   await userEvent.keyboard("{Meta>}{Alt>}{Shift>}h{/Shift}{/Alt}{/Meta}");
   await expect.poll(() => router.state.location.search.boardView).toBe("home");
-  await page.getByRole("button", { name: "Project map", exact: true }).click();
-  await expect.poll(() => router.state.location.search.boardView).toBe("map");
 });
 
 it("filters by domain and label, groups by domain and shows each item's tags", async () => {
-  const environmentFetch = globalThis.fetch;
   const item = (id: string, domain: string | null, labels: ReadonlyArray<string>, extra = {}) => ({
     id,
     type: "do",
@@ -599,13 +605,7 @@ it("filters by domain and label, groups by domain and shows each item's tags", a
       },
     ],
   };
-  globalThis.fetch = async (input, init) =>
-    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
-      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
-      : environmentFetch(input, init);
-  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
-  updateForkSettings({ boardUrl: "https://board.test/data.json" });
-  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  using _board = declareBoard(() => board);
   using _saved = {
     [Symbol.dispose]: () => {
       localStorage.removeItem("t3code:fork:board-grouping");
@@ -711,7 +711,6 @@ it("filters by domain and label, groups by domain and shows each item's tags", a
 });
 
 it("steps through the list and open items from the keyboard, in the view's order", async () => {
-  const environmentFetch = globalThis.fetch;
   const item = (id: string, when: string, banner?: string) => ({
     id,
     type: "do",
@@ -742,13 +741,7 @@ it("steps through the list and open items from the keyboard, in the view's order
       },
     ],
   };
-  globalThis.fetch = async (input, init) =>
-    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
-      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
-      : environmentFetch(input, init);
-  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
-  updateForkSettings({ boardUrl: "https://board.test/data.json" });
-  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  using _board = declareBoard(() => board);
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
   const { app, router } = await mountBoard();
@@ -873,7 +866,6 @@ it("steps through the list and open items from the keyboard, in the view's order
 });
 
 it("keeps a fold open when Escape closes the item that opened it, so focus lands on its row", async () => {
-  const environmentFetch = globalThis.fetch;
   const item = (id: string, ask: string, extra: object = {}) => ({
     id,
     type: "do",
@@ -895,13 +887,7 @@ it("keeps a fold open when Escape closes the item that opened it, so focus lands
       },
     ],
   };
-  globalThis.fetch = async (input, init) =>
-    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
-      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
-      : environmentFetch(input, init);
-  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
-  updateForkSettings({ boardUrl: "https://board.test/data.json" });
-  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  using _board = declareBoard(() => board);
   useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
   const { app } = await mountBoard();
   await using _app = app;
@@ -920,7 +906,6 @@ it("keeps a fold open when Escape closes the item that opened it, so focus lands
 });
 
 it("moves row focus at a narrow width, where the closed mobile sidebar stays mounted", async () => {
-  const environmentFetch = globalThis.fetch;
   const item = (id: string) => ({ id, type: "do", ask: `Ask ${id}`, when: "now", body: id });
   const board = {
     built: "2026-12-01T10:00:00-06:00",
@@ -935,13 +920,7 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
       },
     ],
   };
-  globalThis.fetch = async (input, init) =>
-    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
-      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
-      : environmentFetch(input, init);
-  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
-  updateForkSettings({ boardUrl: "https://board.test/data.json" });
-  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  using _board = declareBoard(() => board);
   useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
   const { app } = await mountBoard();
   await using _app = app;
@@ -972,7 +951,6 @@ it("lets a user plain-Escape binding win before closing the Board panel", async 
       installFakeEnvironment([THREAD, DESK_THREAD], { keybindings: BASE_KEYBINDINGS });
     },
   };
-  const environmentFetch = globalThis.fetch;
   const board = {
     built: "2026-12-01T10:00:00-06:00",
     desks: [
@@ -986,13 +964,7 @@ it("lets a user plain-Escape binding win before closing the Board panel", async 
       },
     ],
   };
-  globalThis.fetch = async (input, init) =>
-    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
-      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
-      : environmentFetch(input, init);
-  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
-  updateForkSettings({ boardUrl: "https://board.test/data.json" });
-  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  using _board = declareBoard(() => board);
   useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
   const { app } = await mountBoard();
   await using _app = app;
@@ -1010,7 +982,6 @@ it("opens a clarification draft from Home without answering or leaving the Board
   using _environment = installFakeEnvironment([THREAD, DESK_THREAD, owner], {
     acceptCommands: true,
   });
-  const environmentFetch = globalThis.fetch;
   const board = {
     built: "2026-12-11T22:30:00-06:00",
     desks: [
@@ -1055,13 +1026,8 @@ it("opens a clarification draft from Home without answering or leaving the Board
       },
     ],
   };
-  globalThis.fetch = async (input, init) =>
-    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
-      ? Response.json(board)
-      : environmentFetch(input, init);
-  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
-  updateForkSettings({ boardEnabled: true, boardUrl: "https://board.test/data.json" });
-  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  updateForkSettings({ boardEnabled: true });
+  using _board = declareBoard(() => board);
   useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
   const { app, router } = await mountBoard();
   await using _app = app;
@@ -1073,39 +1039,8 @@ it("opens a clarification draft from Home without answering or leaving the Board
   await page.getByText("Handoffs", { exact: false }).last().click();
   await expect.element(page.getByRole("heading", { name: "Shared with you" })).toBeVisible();
   await expect.element(page.getByRole("button", { name: /Review the draft/ })).toBeVisible();
-  using _files = answerRpc(WS_METHODS.projectsReadFile, (request: unknown) => {
-    expect(request).toMatchObject({ cwd: "/workspace/.board", relativePath: "data.json" });
-    return Effect.succeed({
-      contents: JSON.stringify(board),
-      relativePath: "data.json",
-      byteLength: 500,
-      truncated: false,
-    });
-  });
-  expect(await readBoard("t3-environment:" + ENVIRONMENT_ID + "/workspace/.board")).toMatchObject({
-    ok: true,
-    data: { desks: [{ slug: "render" }] },
-  });
-  await page.getByRole("button", { name: "Project map", exact: true }).first().click();
-  await page.getByRole("button", { name: /^Pilot ready/ }).click();
-  await expect.poll(() => router.state.location.search.boardGoal).toBe("render/pilot");
-  await expect.element(page.getByText("Longest required path")).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Validate", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "All work", exact: true }).click();
-  await expect.poll(() => router.state.location.search.boardGoal).toBeUndefined();
-  await page.getByRole("button", { name: "Home", exact: true }).click();
-  await page.getByRole("button", { name: "Project map", exact: true }).first().click();
-  const otherWork = page.getByText("Other work", { exact: true });
-  await expect.element(otherWork).toBeVisible();
-  expect(otherWork.element().closest("details")?.open).toBe(false);
-  await otherWork.click();
-  await expect.element(page.getByRole("button", { name: "Review the draft" })).toBeVisible();
-  await expect
-    .element(page.getByRole("button", { name: "Project map", exact: true }))
-    .toHaveAttribute("data-active", "true");
+  // Home's row opens the item beside the Board.
   await page.getByRole("button", { name: /^Use a separate workspace/ }).click();
-  await expect.element(page.getByRole("button", { name: "Open item" })).toBeVisible();
-  await page.getByRole("button", { name: "Open item" }).click();
   await expect.element(page.getByRole("group", { name: "Answers" })).toBeVisible();
   await page.getByPlaceholder("Reply…").fill("Keep my draft");
   await page.getByRole("button", { name: "Explain this" }).click();
@@ -1127,78 +1062,12 @@ it("opens a clarification draft from Home without answering or leaving the Board
   await page.getByRole("button", { name: "Close side chat" }).click();
   await expect.element(page.getByRole("button", { name: /^Allow one run/ })).toBeVisible();
   expect(router.state.location.pathname).toBe("/board");
-  await page.getByRole("button", { name: "Project map", exact: true }).last().click();
-  await expect.poll(() => router.state.location.search.boardNode).toBe("render/testing");
-  await page.getByRole("button", { name: "Show all", exact: true }).click();
-  await expect
-    .element(page.getByRole("button", { name: "Pilot ready", exact: true }))
-    .toBeVisible();
-  await page.getByRole("button", { name: "Pilot ready", exact: true }).click();
-  await expect.poll(() => router.state.location.search.boardGoal).toBe("render/pilot");
-  await page.getByRole("button", { name: "Pilot ready", exact: true }).click();
-  await expect.element(page.getByText("Blocked by", { exact: true })).toBeVisible();
-});
-
-it("links a new milestone on device, scopes it to a domain and remembers dismissed matches", async () => {
-  const source = "https://milestones.test/data.json";
-  const environmentFetch = globalThis.fetch;
-  const board = {
-    desks: [
-      {
-        name: "Studio",
-        slug: "studio",
-        items: [
-          { id: "store", ask: "Send checkout receipts", domain: "shop" },
-          { id: "teams", ask: "Send checkout receipts to teams", domain: "enterprise" },
-          { id: "hold", ask: "Send checkout receipts after the launch", domain: "shop" },
-        ],
-      },
-    ],
-  };
-  globalThis.fetch = async (input, init) =>
-    String(input instanceof Request ? input.url : input) === source
-      ? Response.json(board)
-      : environmentFetch(input, init);
-  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
-  updateForkSettings({ boardEnabled: true, boardUrl: source });
-  using _board = {
-    [Symbol.dispose]: () => {
-      updateForkSettings({ boardUrl: "" });
-      localStorage.removeItem("t3code:fork:milestones:" + JSON.stringify([source, null]));
-    },
-  };
-  const { app, router } = await mountBoard();
-  await using _app = app;
-  await act(() => router.navigate({ to: "/board", search: { boardView: "map" } }));
-  await page.getByRole("button", { name: "Add milestone" }).click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByLabelText("Milestone name").fill("Launch checkout receipts");
-  await dialog.getByRole("button", { name: /Filter by domain/ }).click();
-  await page.getByRole("menuitemradio", { name: "shop" }).click();
-  await expect.element(dialog.getByText("1 AI match", { exact: true })).toBeVisible();
-  await dialog.getByRole("button", { name: "Save", exact: true }).click();
-  await expect
-    .element(page.getByRole("button", { name: "Send checkout receipts", exact: true }))
-    .toBeVisible();
-  await page.getByRole("button", { name: "Edit milestone" }).click();
-  await dialog.getByRole("checkbox", { name: /Send checkout receipts store/ }).click();
-  await dialog.getByRole("button", { name: "Save", exact: true }).click();
-  await expect.poll(() => document.querySelectorAll("[data-map-node]").length).toBe(1);
-  await page.getByRole("button", { name: "Edit milestone" }).click();
-  await expect.element(dialog.getByText(/store · Excluded/)).toBeVisible();
-  await dialog.getByRole("button", { name: "Reset", exact: true }).click();
-  await dialog.getByRole("button", { name: "Require", exact: true }).click();
-  await dialog.getByRole("checkbox", { name: /Link related work/ }).click();
-  await dialog.getByRole("button", { name: "Save", exact: true }).click();
-  await expect.poll(() => document.querySelectorAll("[data-map-node]").length).toBe(2);
-  await expect.element(page.getByText("Contributes", { exact: true })).not.toBeInTheDocument();
 });
 
 it("stages Board choices in the answer thread's draft, in the background beside another chat", async () => {
   const current = threadWithHistory("board-current", 1);
   const owner = threadWithHistory("board-owner", 1);
   using _environment = installFakeEnvironment([current, owner], { acceptCommands: true });
-  const source = "https://board-draft.test/data.json";
   const board = {
     desks: [
       {
@@ -1219,14 +1088,8 @@ it("stages Board choices in the answer thread's draft, in the background beside 
       },
     ],
   };
-  const environmentFetch = globalThis.fetch;
-  globalThis.fetch = async (input, init) =>
-    String(input instanceof Request ? input.url : input) === source
-      ? Response.json(board)
-      : environmentFetch(input, init);
-  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
-  updateForkSettings({ boardEnabled: true, boardUrl: source });
-  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  updateForkSettings({ boardEnabled: true });
+  using _board = declareBoard(() => board);
   useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
   const { app, router } = await mountBoard();
   await using _app = app;
@@ -1286,8 +1149,6 @@ it("opens a folded card, keeps its typed reply across navigation and stages it i
     ],
     { acceptCommands: true },
   );
-  const source = "https://reply.test/data.json";
-  const environmentFetch = globalThis.fetch;
   const board = {
     desks: [
       {
@@ -1306,13 +1167,8 @@ it("opens a folded card, keeps its typed reply across navigation and stages it i
       },
     ],
   };
-  globalThis.fetch = async (input, init) =>
-    String(input instanceof Request ? input.url : input) === source
-      ? Response.json(board)
-      : environmentFetch(input, init);
-  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
-  updateForkSettings({ boardEnabled: true, boardUrl: source });
-  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  updateForkSettings({ boardEnabled: true });
+  using _board = declareBoard(() => board);
   const { app, router } = await mountBoard();
   await using _app = app;
   await act(() =>
@@ -1380,8 +1236,6 @@ it("opens a folded card, keeps its typed reply across navigation and stages it i
 
 it("keeps the Work stage across profile and environment changes without showing reader data", async () => {
   using _environment = installFakeEnvironment([THREAD, DESK_THREAD]);
-  const source = "https://focus.test/data.json";
-  const environmentFetch = globalThis.fetch;
   const board = {
     desks: [
       {
@@ -1431,13 +1285,8 @@ it("keeps the Work stage across profile and environment changes without showing 
       trapCatchRate: day / 4,
     });
   }
-  globalThis.fetch = async (input, init) =>
-    String(input instanceof Request ? input.url : input) === source
-      ? Response.json(board)
-      : environmentFetch(input, init);
-  using _fetch = { [Symbol.dispose]: () => void (globalThis.fetch = environmentFetch) };
-  updateForkSettings({ boardEnabled: true, boardUrl: source });
-  using _board = { [Symbol.dispose]: () => void updateForkSettings({ boardUrl: "" }) };
+  updateForkSettings({ boardEnabled: true });
+  using _board = declareBoard(() => board);
   useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
   const { app, router } = await mountBoard();
   await using _app = app;

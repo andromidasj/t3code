@@ -1,6 +1,4 @@
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
-import { closeBoardPanel } from "./boardPanelStore";
 import { workCell } from "./boardMap";
 import { T, useGT } from "gt-react";
 import {
@@ -10,7 +8,6 @@ import {
   ChevronRightIcon,
   ChevronUpIcon,
   CopyIcon,
-  GitForkIcon,
   TriangleAlertIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -24,7 +21,6 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 
 import {
-  boardViewSearch,
   boardItemDomain,
   findBoardItemById,
   rewriteBoardThreadLinks,
@@ -188,20 +184,6 @@ function BoardItemDetails(props: {
   onOpenDraft: ((ref: ScopedThreadRef) => void) | undefined;
 }) {
   const { item, desk } = props.row;
-  const navigate = useNavigate();
-  const gt = useGT();
-  const showMap = () => {
-    closeBoardPanel();
-    void navigate({
-      to: "/board",
-      search: (previous) => ({
-        boardEnvironment: previous.boardEnvironment,
-        ...boardViewSearch(previous, "map"),
-        boardDesk: desk.slug,
-        boardNode: props.row.key,
-      }),
-    });
-  };
   const domain = boardItemDomain(desk, item);
   const environmentId = props.markdownEnvironmentId ?? undefined;
   const mediaThreadRef = props.mediaThreadRef ?? undefined;
@@ -262,10 +244,6 @@ function BoardItemDetails(props: {
                 <RelativeTime timestamp={item.checked} />
               </span>
             )}
-            <Button size="xs" variant="ghost" onClick={showMap}>
-              <GitForkIcon />
-              {gt`Project map`}
-            </Button>
           </div>
         </div>
 
@@ -303,17 +281,11 @@ function BoardItemDetails(props: {
               const work = desk.rows.find((row) => row.id === ref);
               if (!target && work)
                 return (
-                  <Button
-                    key={ref}
-                    size="xs-multiline"
-                    variant="outline"
-                    className="max-w-full"
-                    onClick={showMap}
-                  >
-                    <span className="text-start wrap-anywhere">
+                  <Badge key={ref} size="sm" variant="outline" className="max-w-full">
+                    <span className="truncate">
                       {workCell(work, "what", "what for", "title") || ref}
                     </span>
-                  </Button>
+                  </Badge>
                 );
               return target === null ? (
                 <Badge key={ref} size="sm" variant="outline" className="max-w-full">

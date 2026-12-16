@@ -1,8 +1,7 @@
 import { HomeProfilePicker } from "./HomeProfile";
-import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { boardSourceFor, useBoardFile, useHomeOnLaunch } from "./boardSource";
+import { useHomeOnLaunch } from "./boardSource";
 import { BoardHeaderMenu } from "./boardRows";
-import { BoardEnvironmentSettings } from "./BoardFileSettings";
+import { BoardSourcesStatus } from "./BoardFileSettings";
 import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { T, useGT, part, plural } from "gt-react";
 import { PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
@@ -13,21 +12,12 @@ import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayo
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Kbd } from "~/components/ui/kbd";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
 import { formatShortcutLabel } from "~/keybindings";
-import { useProjects } from "~/state/entities";
-import { useEnvironmentIdentities } from "~/state/environments";
 
 import {
   addForkSpace,
-  normalizeBoardSource,
+  normalizeBoardUrl,
   updateForkSettings,
   useForkSettings,
   type SidebarFilterPreset,
@@ -41,86 +31,13 @@ import {
 import { removeSidebarFilterPreset, renameSidebarFilterPreset } from "./sidebarHierarchy";
 import { resolveSpaces } from "./spaces.logic";
 
-function BoardFileSettings() {
-  const gt = useGT();
-  const settings = useForkSettings();
-  const [file, setFile] = useBoardFile();
-  const [showEnvironment, setShowEnvironment] = useState(false);
-  const environmentSelected = !settings.boardFileProject && (showEnvironment || !!file);
-  const environments = useEnvironmentIdentities();
-  const projects = useProjects();
-  const choices = projects.map((project) => {
-    const machine = environments.find((entry) => entry.environmentId === project.environmentId);
-    return {
-      key: scopedProjectKey(scopeProjectRef(project.environmentId, project.id)),
-      label: `${machine?.label ?? project.environmentId} · ${project.title}`,
-    };
-  });
-  const selected = choices.find((choice) => choice.key === settings.boardFileProject);
-  return (
-    <>
-      <SettingsRow
-        devicePreference
-        title={gt`Board data source`}
-        description={gt`Read the Board from an address, a folder on a connected machine, or a project.`}
-        control={
-          <div className="grid min-w-0 gap-2 sm:w-80">
-            <Select
-              value={environmentSelected ? "environment" : settings.boardFileProject}
-              onValueChange={(value) => {
-                if (value === null) return;
-                setShowEnvironment(value === "environment");
-                if (value !== "environment") setFile("");
-                updateForkSettings({ boardFileProject: value === "environment" ? "" : value });
-              }}
-            >
-              <SelectTrigger size="sm" aria-label={gt`Board data source`}>
-                <SelectValue>
-                  {environmentSelected
-                    ? gt`Environment folder`
-                    : settings.boardFileProject
-                      ? (selected?.label ?? gt`Project unavailable`)
-                      : gt`Board address`}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                <SelectItem value="">{gt`Board address`}</SelectItem>
-                <SelectItem value="environment">{gt`Environment folder`}</SelectItem>
-                {choices.map((choice) => (
-                  <SelectItem key={choice.key} value={choice.key}>
-                    {choice.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-            {settings.boardFileProject && (
-              <Input
-                size="sm"
-                aria-label={gt`Board file on selected machine`}
-                placeholder={gt`Board folder or data.json`}
-                value={settings.boardFilePath}
-                aria-invalid={boardSourceFor(settings) === null}
-                spellCheck={false}
-                onChange={(event) => updateForkSettings({ boardFilePath: event.target.value })}
-              />
-            )}
-          </div>
-        }
-      />
-      {environmentSelected && (
-        <BoardEnvironmentSettings onDisconnect={() => setShowEnvironment(false)} />
-      )}
-    </>
-  );
-}
-
 /** Settings this fork adds, saved on this Mac only. Shown under Settings, Labs. */
 export function ForkSettingsSection() {
   const gt = useGT();
   const settings = useForkSettings();
   const [homeOnLaunch, setHomeOnLaunch] = useHomeOnLaunch();
   const boardUrlInvalid =
-    settings.boardUrl.trim() !== "" && normalizeBoardSource(settings.boardUrl) === null;
+    settings.boardUrl.trim() !== "" && normalizeBoardUrl(settings.boardUrl) === null;
   const spaceCount = resolveSpaces({
     spaces: settings.spaces,
     defaultSpaceId: settings.defaultSpaceId,
@@ -148,12 +65,12 @@ export function ForkSettingsSection() {
       />
       <SettingsRow
         devicePreference
-        title={gt`Bot board`}
-        description={gt`The Board web address. With a project selected below, this address is only used for the Web view. Local files require the patched desktop app.`}
+        title={gt`Board web page`}
+        description={gt`Optional. The Board's web address, shown in the Board's Web view. The Board's data comes from its environment.`}
         status={
           boardUrlInvalid ? (
             <span className="text-destructive-foreground">
-              <T>Use an http://, https:// or file:// address, or a path starting with / or ~/.</T>
+              <T>Use an http:// or https:// address.</T>
             </span>
           ) : null
         }
@@ -163,10 +80,10 @@ export function ForkSettingsSection() {
               size="sm"
               type="text"
               value={settings.boardUrl}
-              placeholder="https://host:8447/ or ~/dev/bot/.board"
+              placeholder="https://host:8447/"
               spellCheck={false}
               aria-invalid={boardUrlInvalid || undefined}
-              aria-label={gt`Bot board address or path`}
+              aria-label={gt`Board web address`}
               onChange={(event) => updateForkSettings({ boardUrl: event.target.value })}
             />
             <Button
@@ -180,7 +97,7 @@ export function ForkSettingsSection() {
           </div>
         }
       />
-      <BoardFileSettings />
+      <BoardSourcesStatus />
       <SettingsRow
         devicePreference
         title={gt`Open Board on launch`}

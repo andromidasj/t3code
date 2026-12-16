@@ -1,15 +1,5 @@
-import { workIndex } from "./milestoneMatching";
-import {
-  arrangeGoal,
-  goalPath,
-  milestoneClusters,
-  milestoneBrief,
-  milestones,
-  projectGraph,
-  visibleBoardGraph,
-} from "./boardMilestones";
 import { comparisonSets, readBenchmarkText } from "./readerScores";
-import { waitingOwner, boardGraph, boardPath } from "./boardMap";
+import { waitingOwner } from "./boardMap";
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -46,7 +36,6 @@ import {
   type BoardThreadInput,
 } from "./board.logic";
 import {
-  browserBoardCandidates,
   extractBoardDataFromHtml,
   parseBoardPayload,
   parseBoardText,
@@ -64,7 +53,6 @@ import {
 import {
   DEFAULT_FORK_SETTINGS,
   FORK_SETTINGS_STORAGE_KEY,
-  normalizeBoardSource,
   normalizeBoardUrl,
   readForkSettings,
   updateForkSettings,
@@ -265,11 +253,10 @@ describe("buildBoardModel", () => {
 });
 
 describe("boardSearchFromUrl", () => {
-  it("returns only Home drill-downs to Home, including through All and map", () => {
+  it("returns only Home drill-downs to Home, including through All", () => {
     const today = boardViewSearch({ boardView: "home" }, "today");
     const all = boardViewSearch(today, "all");
     expect(boardSearchFromUrl({ ...all })).toEqual({ boardFrom: "home" });
-    expect(boardViewSearch(all, "map").boardFrom).toBe("home");
     expect(boardViewSearch(today, "home").boardFrom).toBeUndefined();
     expect(boardViewSearch({}, "running").boardFrom).toBeUndefined();
     expect(boardSearchFromUrl({ boardView: "home", boardFrom: "home" })).toEqual({
@@ -329,27 +316,6 @@ describe("normalizeBoardUrl", () => {
     expect(normalizeBoardUrl("/board")).toBeNull();
     expect(normalizeBoardUrl("javascript:alert(1)")).toBeNull();
     expect(normalizeBoardUrl("file:///etc/passwd")).toBeNull();
-  });
-});
-
-describe("normalizeBoardSource", () => {
-  it("accepts web URLs, file URLs and absolute or home paths", () => {
-    expect(normalizeBoardSource(" https://host:8447/ ")).toBe("https://host:8447/");
-    expect(normalizeBoardSource("http://127.0.0.1:8447/")).toBe("http://127.0.0.1:8447/");
-    expect(normalizeBoardSource("file:///Users/me/dev/bot/.board/data.json")).toBe(
-      "file:///Users/me/dev/bot/.board/data.json",
-    );
-    expect(normalizeBoardSource("/Users/me/dev/bot/.board")).toBe("/Users/me/dev/bot/.board");
-    expect(normalizeBoardSource("~/dev/bot/.board")).toBe("~/dev/bot/.board");
-  });
-
-  it("rejects other schemes and relative paths", () => {
-    expect(normalizeBoardSource("")).toBeNull();
-    expect(normalizeBoardSource("javascript:alert(1)")).toBeNull();
-    expect(normalizeBoardSource("ftp://host/board")).toBeNull();
-    expect(normalizeBoardSource("dev/bot/.board")).toBeNull();
-    expect(normalizeBoardSource("~someone/board")).toBeNull();
-    expect(normalizeBoardSource("file:///")).toBeNull();
   });
 });
 
@@ -696,18 +662,6 @@ describe("board page fallback", () => {
     expect(parseBoardText(JSON.stringify(data))?.desks).toHaveLength(1);
     expect(parseBoardText("const DATA = /*DATA*/null;\n")).toBeNull();
     expect(parseBoardText("<html></html>")).toBeNull();
-  });
-
-  it("tries data.json before the page for a folder URL in a browser", () => {
-    expect(browserBoardCandidates("https://host:8447/")).toEqual([
-      "https://host:8447/data.json",
-      "https://host:8447/",
-    ]);
-    expect(browserBoardCandidates("https://host/board/index.html#chief")).toEqual([
-      "https://host/board/index.html",
-    ]);
-    expect(browserBoardCandidates("~/dev/bot/.board")).toBeNull();
-    expect(browserBoardCandidates("file:///tmp/data.json")).toBeNull();
   });
 });
 
@@ -1067,6 +1021,30 @@ describe("findDeskThreadRef", () => {
     ).toEqual([]);
   });
 
+  it("keeps a desk read from one machine to that machine's projects", () => {
+    // Both machines have a project at the same path; the desk came from OTHER_ENV's Board.
+    const here = project("p-here", "Chief", "/srv/desks/chief");
+    const there = project("p-there", "Chief", "/srv/desks/chief", {
+      environmentId: OTHER_ENV,
+    });
+    const chief = desk("chief", [item("x", { path: "/srv/desks/chief/open/x.md" })], {
+      environmentId: OTHER_ENV,
+    });
+    expect(matchDeskProjects(chief, [here, there])).toEqual([there]);
+    const threads = [
+      thread("on-here", { projectId: here.id, updatedAt: "2026-11-28T08:00:00.000Z" }),
+      thread("on-there", {
+        projectId: there.id,
+        environmentId: OTHER_ENV,
+        updatedAt: "2026-11-20T08:00:00.000Z",
+      }),
+    ];
+    expect(findDeskThreadRef(chief, [here, there], threads)).toEqual({
+      environmentId: OTHER_ENV,
+      threadId: "on-there",
+    });
+  });
+
   it("returns the pinned thread, else the newest listed thread, in the desk's projects", () => {
     const chief = desk("chief", [], { name: "Chief" });
     const inChief = (id: string, overrides: Partial<BoardThreadInput> = {}) =>
@@ -1193,47 +1171,6 @@ describe("board links", () => {
   });
 });
 
-it("keeps shared gates, cycles and identical ids on separate desks distinct", () => {
-  const data = board(
-    desk("one", [
-      item("a", { unblocks: ["b", "b"] }),
-      item("c", { unblocks: ["b"] }),
-      item("b", { unblocks: ["d"] }),
-      item("d", { unblocks: ["b"] }),
-    ]),
-    desk("two", [item("a")]),
-  );
-  const graph = boardGraph(data, null);
-  const focus = graph.get("one/a");
-  if (!focus) throw new Error("Missing node");
-  expect(boardPath(graph, focus, Infinity).map((level) => level.map((node) => node.id))).toEqual([
-    ["a", "c"],
-    ["b"],
-    ["d"],
-  ]);
-  expect(milestoneClusters(graph, []).other).toEqual([...graph.values()]);
-});
-
-it.each([4, 21, 30, 111])("keeps 137 tasks distinct with %i direct prerequisites", (degree) => {
-  const tasks = Array.from({ length: 136 }, (_, index) =>
-    item(String(index + 1), {
-      unblocks: index >= 111 ? [] : [index < degree ? "release" : String(index)],
-    }),
-  );
-  const graph = projectGraph(board(desk("team", tasks)), null, []);
-  const goals = milestones(graph, NO_TAG_FILTER);
-  const goal = goals[0];
-  if (!goal) throw new Error("Missing release");
-  const { clusters, other } = milestoneClusters(graph, goals);
-  expect(clusters).toHaveLength(1);
-  expect(clusters[0]?.steps).toHaveLength(111);
-  expect(other).toHaveLength(25);
-  const { points, edges, critical } = arrangeGoal(graph, goal);
-  expect(edges).toHaveLength(111);
-  expect(new Set(points.map(({ x, y }) => `${x}/${y}`)).size).toBe(112);
-  expect(critical.size).toBe(113 - degree);
-  expect(points.filter(({ node }) => critical.has(node.key)).every(({ y }) => y === 0)).toBe(true);
-});
 it("respects explicit item ownership when filtering a shared Board by environment", () => {
   const data = board(
     desk("one", [item("local"), item("elsewhere", { thread: "t3-thread://v2/other/thread-a" })]),
@@ -1298,137 +1235,6 @@ it("separates personal and shared handoffs from external waits", () => {
   expect(owner("Josh").group).toBe("you");
   expect(owner("Josh, Zach")).toEqual({ group: "shared", others: "Zach" });
   expect(owner("Joshua").group).toBe("others");
-});
-
-it("traces only the upstream work for a milestone, even with repeat IDs and cycles", () => {
-  const data = board(
-    desk("one", [
-      item("a", { domain: "web", unblocks: ["b", "another"] }),
-      item("b", { unblocks: ["a", "demo"] }),
-      item("c", { unblocks: ["demo"] }),
-    ]),
-    desk("two", [item("b"), item("c")]),
-  );
-  const local = {
-    id: "milestone:pilot",
-    title: "Pilot",
-    due: "2027-02-01",
-    desk: "two",
-    requires: ["b", "c"],
-  };
-  const all = projectGraph(data, null, [local]);
-  const demo = all.get("one/demo");
-  const pilot = all.get("two/milestone:pilot");
-  if (!demo || !pilot) throw new Error("Missing milestones");
-  expect(demo.goal?.source).toBe("linked");
-  expect([...goalPath(all, pilot).keys()]).toEqual([pilot.key, "two/b", "two/c"]);
-  const web = { domains: ["web"], labels: [] };
-  expect(milestones(all, web).map((n) => n.key)).toEqual([demo.key]);
-  const filtered = visibleBoardGraph(all, web);
-  expect([...filtered.keys()]).toEqual(["one/a"]);
-  expect(filtered.get("one/a")?.after.size).toBe(0);
-  const path = visibleBoardGraph(all, web, demo);
-  expect(new Set(path.keys())).toEqual(new Set(["one/a", "one/b", "one/c", demo.key]));
-  const route = arrangeGoal(path, demo);
-  expect(route.cyclic).toBe(true);
-  expect(route.critical.size).toBe(0);
-  expect(
-    milestoneClusters(all, [demo], filtered).clusters[0]?.steps.map((node) => node.id),
-  ).toEqual(["a"]);
-  expect(route.points).toHaveLength(4);
-  expect(route.edges).toHaveLength(4);
-  expect(route.points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true);
-  expect(projectGraph(data, "one", [local]).has(pilot.key)).toBe(false);
-  expect(projectGraph(data, null, []).has(pilot.key)).toBe(false);
-});
-
-it("positions prerequisites before each milestone along the longest path", () => {
-  const data = board(
-    desk("work", [
-      item("first", { unblocks: ["middle", "final"] }),
-      item("middle", { unblocks: ["final"] }),
-    ]),
-  );
-  const graph = projectGraph(data, null, [
-    { id: "milestone:release", title: "Release", due: "", desk: "work", requires: ["final"] },
-  ]);
-  const goal = graph.get("work/milestone:release");
-  if (!goal) throw new Error("Missing goal");
-  const { edges, critical } = arrangeGoal(visibleBoardGraph(graph, NO_TAG_FILTER, goal), goal);
-  expect([...critical]).toEqual(["work/first", "work/middle", "work/final", goal.key]);
-  expect(edges.filter((edge) => edge.critical)).toHaveLength(3);
-  expect(edges).toHaveLength(4);
-  for (const { from, to } of edges) expect(from.x).toBeLessThan(to.x);
-});
-
-it("keeps supporting work separate from requirements across desk exports, exclusions and refreshes", () => {
-  const data = parseBoardPayload({
-    desks: [
-      {
-        slug: "office",
-        items: [
-          { id: "design", ask: "Checkout design", unblocks: ["ship"] },
-          { id: "signup", ask: "Onboarding" },
-          { id: "coupon", ask: "Discount checkout", domain: "retail", unblocks: ["cart"] },
-          { id: "cart", ask: "Checkout with a voucher", domain: "retail" },
-          { id: "later", ask: "Revisit checkout after the launch", domain: "retail" },
-          { id: "tax", ask: "Checkout tax", domain: "retail" },
-          { id: "other", ask: "Wholesale checkout", domain: "wholesale" },
-        ],
-        milestones: [
-          {
-            id: "ship",
-            section: "🟩 Milestones",
-            domain: "retail",
-            cols: ["id", "what", "scope", "includes", "excludes", "due"],
-            cells: ["ship", "Launch", "Checkout", "signup", "tax", "2027-02-11"],
-          },
-        ],
-        rows: [],
-      },
-      { slug: "home", items: [{ id: "cart", ask: "Checkout" }] },
-    ],
-  });
-  const index = workIndex(
-    boardGraph(data, null),
-    (text) => new Float32Array([/checkout/i.test(text) ? 1 : 0]),
-  );
-  const graph = projectGraph(data, null, [], index);
-  const target = graph.get("office/ship");
-  if (!target?.goal) throw new Error("Missing exported milestone");
-  expect(target.goal.due).toBe("2027-02-11");
-  expect(target.goal.support.get("office/signup")?.source).toBe("bot");
-  expect(target.goal.support.get("office/cart")?.source).toBe("match");
-  const route = arrangeGoal(graph, target);
-  expect([...route.critical]).toEqual(["office/design", target.key]);
-  expect(route.supporting.map((node) => node.id)).toEqual(["signup", "cart", "coupon"]);
-  expect([...target.before]).toEqual(["office/design", "office/signup", "office/cart"]);
-  expect([...goalPath(graph, target).keys()]).toEqual([
-    target.key,
-    "office/design",
-    "office/signup",
-    "office/cart",
-    "office/coupon",
-  ]);
-  expect(JSON.parse(milestoneBrief(graph, target))).toMatchObject({
-    required: ["design"],
-    includes: ["signup"],
-    excludes: ["tax"],
-    suggestionsForReview: [{ id: "cart", topic: "Checkout" }],
-  });
-  const local = {
-    desk: "office",
-    id: "ship",
-    title: "Launch",
-    due: "",
-    requires: [],
-    excluded: ["cart", "coupon"],
-  };
-  const refresh = projectGraph(data, null, [local], index);
-  expect([...(refresh.get(target.key)?.before ?? [])]).toEqual(["office/design", "office/signup"]);
-  const manual = projectGraph(data, null, [{ ...local, auto: false, requires: ["cart"] }], index);
-  expect(manual.get(target.key)?.before.has("office/cart")).toBe(true);
-  expect(manual.get(target.key)?.goal?.support.has("office/cart")).toBe(false);
 });
 
 describe("boardForSpace", () => {

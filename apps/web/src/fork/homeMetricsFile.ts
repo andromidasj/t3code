@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { BOARD_DISCOVERING } from "./boardDiscovery";
 import { parseBoardFile } from "./boardSource";
 
 const minute = 60_000;
@@ -39,7 +40,7 @@ export function homeScopeLabel(space: string | null, environment: string | null,
 
 /** The Board file the history lives beside, or null when the Board isn't read through T3. */
 export function metricsFileFor(source: string | null, projectKey: string) {
-  if (source === null) return null;
+  if (source === null || source === BOARD_DISCOVERING) return null;
   const file = parseBoardFile(source);
   if (file) return file;
   return projectKey ? { projectKey, relativePath: source } : null;

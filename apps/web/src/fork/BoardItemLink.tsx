@@ -9,22 +9,29 @@ import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 
-import { boardDeskColors, findBoardItem, plainBoardText } from "./board.logic";
+import { boardDeskColors, boardItemKey, findBoardItem, plainBoardText } from "./board.logic";
 import { DeskBadge, ItemTypeBadge, NotReadyBadge, WhenBadge } from "./boardBadges";
 import { BoardItemAnswer, hasBoardReplyDraft } from "./BoardItemAnswer";
+import type { BoardData } from "./boardData";
+import { resolveBoardLinkDesk } from "./boardDiscovery";
 import { boardLinkItemKey, formatBoardLinkHref, type BoardLinkTarget } from "./boardLinks";
 import { BOARD_PATH } from "./boardNavigation";
 import { IconAction } from "./boardPanels";
 import { openBoardPanel } from "./boardPanelStore";
 import { useAnsweredBoardData } from "./boardSentAnswers";
-import { useBoardSource } from "./boardSource";
 import { useForkSettings } from "./forkSettings";
 
-/** The Board source when this Mac shows the Board, else "" (which reads nothing). */
-function useShownBoardSource(): string {
-  const settings = useForkSettings();
-  const source = useBoardSource(settings);
-  return settings.boardEnabled ? (source ?? "") : "";
+/**
+ * The merged Board's key for a link: the desk its board names, on the machine the link was
+ * written on when two machines use the same desk slug.
+ */
+function linkItemKey(
+  data: BoardData | null,
+  target: BoardLinkTarget,
+  environmentId: string | null | undefined,
+) {
+  const desk = resolveBoardLinkDesk(data, target, environmentId);
+  return desk === null ? boardLinkItemKey(target) : boardItemKey(desk.slug, target.itemId);
 }
 
 /** Opens an item in the Board tab beside the thread, or on the Board page outside a thread. */
@@ -46,15 +53,16 @@ export function BoardItemInlineLink(props: {
   readonly label: string;
   readonly threadRef: ScopedThreadRef | undefined;
 }) {
-  const source = useShownBoardSource();
+  const { boardEnabled } = useForkSettings();
+  const board = useAnsweredBoardData(boardEnabled);
   const open = useOpenBoardItem(props.threadRef);
-  if (source === "") return <span>{props.label}</span>;
+  if (!boardEnabled || board.source === null) return <span>{props.label}</span>;
   return (
     <a
       href={formatBoardLinkHref(props.target)}
       onClick={(event) => {
         event.preventDefault();
-        open(boardLinkItemKey(props.target));
+        open(linkItemKey(board.data, props.target, props.threadRef?.environmentId));
       }}
     >
       {props.label}
@@ -75,13 +83,17 @@ export function BoardItemCard(props: {
   readonly environmentId: EnvironmentId | null | undefined;
 }) {
   const gt = useGT();
-  const source = useShownBoardSource();
-  const board = useAnsweredBoardData(source !== "");
+  const { boardEnabled } = useForkSettings();
+  const board = useAnsweredBoardData(boardEnabled);
   const open = useOpenBoardItem(props.threadRef);
-  const key = boardLinkItemKey(props.target);
+  const key = linkItemKey(
+    board.data,
+    props.target,
+    props.environmentId ?? props.threadRef?.environmentId,
+  );
   // Cards start folded to their tags and ask, unless a typed reply is waiting in one.
   const [expanded, setExpanded] = useState(() => hasBoardReplyDraft(key));
-  if (source === "") return <p>{props.label}</p>;
+  if (!boardEnabled || board.source === null) return <p>{props.label}</p>;
   const row = findBoardItem(board.data, key);
   const openButton = (
     <IconAction label={gt`Open on the Board`} onClick={() => open(key)}>

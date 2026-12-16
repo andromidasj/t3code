@@ -13,6 +13,7 @@ import { waitForProject } from "~/state/entities";
 import { projectEnvironment } from "~/state/projects";
 import { readEnvironmentScope } from "~/state/session";
 
+import { BOARD_DECLARATION_PATH, parseBoardDeclaration } from "./boardDiscovery";
 import type { MetricsIo } from "./homeMetricsFile";
 
 export type BoardFile =
@@ -57,6 +58,26 @@ export async function readBoardFile(file: BoardFile): Promise<string> {
     throw new Error(m(msg("The Board file exceeds the server's read limit.")));
   if (result.value.exists === false) throw new Error(m(msg("No data.json in this folder.")));
   return result.value.contents;
+}
+
+/**
+ * The Board folders an environment declares, [] when it declares none, or null when it can't
+ * be asked (no file access, or the read failed).
+ */
+export async function readBoardDeclaration(environmentId: string): Promise<string[] | null> {
+  const id = EnvironmentId.make(environmentId);
+  if (!readEnvironmentScope(id, AuthFilesystemReadScope)) return null;
+  const result = await executeAtomQuery(
+    appAtomRegistry,
+    projectEnvironment.readFile({
+      environmentId: id,
+      // The server expands `~/` to its own account's home; cwd only frames errors.
+      input: { cwd: "/", relativePath: BOARD_DECLARATION_PATH, allowMissing: true },
+    }),
+    { label: "Read Board declaration", reportFailure: false, refresh: true },
+  );
+  if (result._tag === "Failure" || result.value.truncated) return null;
+  return result.value.exists === false ? [] : parseBoardDeclaration(result.value.contents);
 }
 
 /** Reads and writes files beside the Board's data.json, through the same environment. */

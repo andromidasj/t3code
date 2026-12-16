@@ -6,6 +6,7 @@ import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
 import { boardItemKey, plainBoardText, rankBoardItems } from "./board.logic";
 import type { BoardData, BoardItem } from "./boardData";
 import { matchTier } from "./composerProjectMentions";
+import { deskSourceSlug } from "./boardDiscovery";
 
 /**
  * `[ask](t3-board://<desk>/<item id>)`: how bots (see bot-desk's BOARD.md) and the composer's `$`
@@ -156,6 +157,6 @@ export function matchComposerBoardItems(input: {
     type: "fork-board-item",
     label: row.item.id,
     description: plainBoardText(row.item.ask),
-    linkText: formatBoardItemLink(row.desk.slug, row.item),
+    linkText: formatBoardItemLink(deskSourceSlug(row.desk), row.item),
   }));
 }

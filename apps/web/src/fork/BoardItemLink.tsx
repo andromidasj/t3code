@@ -56,6 +56,7 @@ export function BoardItemInlineLink(props: {
   readonly target: BoardLinkTarget;
   readonly label: string;
   readonly threadRef: ScopedThreadRef | undefined;
+  readonly environmentId: EnvironmentId | null | undefined;
 }) {
   const { boardEnabled } = useForkSettings();
   const board = useAnsweredBoardData(boardEnabled);
@@ -66,7 +67,13 @@ export function BoardItemInlineLink(props: {
       href={formatBoardLinkHref(props.target)}
       onClick={(event) => {
         event.preventDefault();
-        open(linkItemKey(board.data, props.target, props.threadRef?.environmentId));
+        open(
+          linkItemKey(
+            board.data,
+            props.target,
+            props.environmentId ?? props.threadRef?.environmentId,
+          ),
+        );
       }}
     >
       {props.label}

@@ -177,7 +177,7 @@ describe("resolveBoardLinkDesk", () => {
     expect(resolveBoardLinkDesk(merged, target, null)?.slug).toBe("work");
   });
 
-  it("stays on the link's machine when its item is gone there or the machine isn't loaded", () => {
+  it("stays on the link's machine when its item or desk is gone there or it isn't loaded", () => {
     expect(resolveBoardLinkDesk(merged, { deskSlug: "work", itemId: "onlyWork" }, BOTS)?.slug).toBe(
       "work@env-bots",
     );
@@ -185,13 +185,18 @@ describe("resolveBoardLinkDesk", () => {
     expect(
       resolveBoardLinkDesk(botsOnly, { deskSlug: "work", itemId: "cardData" }, WORK),
     ).toBeNull();
+    // The Mac stops declaring its work folder but still has another Board loaded.
+    const macPersonal = { ...mac, data: data("", desk("personal", [item("taxes")])) };
+    const undeclared = mergeBoards([macPersonal, bots], WORK);
+    expect(
+      resolveBoardLinkDesk(undeclared, { deskSlug: "work", itemId: "cardData" }, WORK),
+    ).toBeNull();
+    expect(
+      resolveBoardLinkDesk(merged, { deskSlug: "personal", itemId: "dentist" }, WORK),
+    ).toBeNull();
   });
 
-  it("looks elsewhere only when the link's machine has no such desk and one desk holds the item", () => {
-    expect(
-      resolveBoardLinkDesk(merged, { deskSlug: "personal", itemId: "dentist" }, WORK)?.slug,
-    ).toBe("personal@env-bots");
-    expect(resolveBoardLinkDesk(merged, { deskSlug: "personal", itemId: "x" }, WORK)).toBeNull();
+  it("prefers the primary's desk holding the item when the link names no machine", () => {
     expect(resolveBoardLinkDesk(merged, { deskSlug: "personal", itemId: "x" }, null)?.slug).toBe(
       "personal@env-bots",
     );

@@ -43,16 +43,11 @@ export interface LoadedBoard {
   readonly data: BoardData;
 }
 
-const labelSlug = (label: string) =>
-  label
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "") || "machine";
-
 /**
  * Every loaded Board as one, each desk tagged with its environment and source. Desks from a
- * non-primary environment get `<slug>@<machine>`, so item keys never depend on what else is
- * loaded; `sourceSlug` keeps the slug their own board and `t3-board://` links use.
+ * non-primary environment get `<slug>@<environmentId>`, so item keys never depend on labels or
+ * on what else is loaded; `sourceSlug` keeps the slug their own board and `t3-board://` links
+ * use, and the machine's label only reaches the display name.
  */
 export function mergeBoards(
   boards: readonly LoadedBoard[],
@@ -68,7 +63,7 @@ export function mergeBoards(
     if (board.data.built > built) built = board.data.built;
     const local = board.environmentId === primary;
     for (const desk of board.data.desks) {
-      const base = local ? desk.slug : `${desk.slug}@${labelSlug(board.environmentLabel)}`;
+      const base = local ? desk.slug : `${desk.slug}@${board.environmentId}`;
       let slug = base;
       for (let n = 2; taken.has(slug); n += 1) slug = `${base}-${n}`;
       taken.add(slug);

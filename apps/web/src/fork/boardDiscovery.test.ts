@@ -121,24 +121,21 @@ describe("mergeBoards", () => {
     expect(merged.built).toBe("2026-12-16T07:30:00-06:00");
     expect(merged.desks.map((entry) => [entry.slug, entry.environmentId, entry.source])).toEqual([
       ["work", WORK, work.source],
-      ["personal@bots", BOTS, bots.source],
-      ["work@bots", BOTS, bots.source],
+      ["personal@env-bots", BOTS, bots.source],
+      ["work@env-bots", BOTS, bots.source],
     ]);
   });
 
   it("names another machine's desks after it, keeping the slug its board links use", () => {
     const merged = mergeBoards([work, bots], WORK)!;
-    expect(merged.desks[1]).toMatchObject({ slug: "personal@bots", name: "personal" });
+    expect(merged.desks[1]).toMatchObject({ slug: "personal@env-bots", name: "personal" });
     expect(merged.desks[2]).toMatchObject({
-      slug: "work@bots",
+      slug: "work@env-bots",
       sourceSlug: "work",
       name: "work · bots",
     });
     expect(findBoardItem(merged, "work/cardData")?.desk.environmentId).toBe(WORK);
-    expect(findBoardItem(merged, "work@bots/cardData")?.desk.environmentId).toBe(BOTS);
-    // A third machine with the same label still gets a unique slug.
-    const again = mergeBoards([work, bots, { ...bots, source: "s3", environmentId: "e3" }], WORK)!;
-    expect(again.desks.map((entry) => entry.slug)).toContain("work@bots-2");
+    expect(findBoardItem(merged, "work@env-bots/cardData")?.desk.environmentId).toBe(BOTS);
   });
 
   it("keeps each desk's key when another machine connects or drops out", () => {
@@ -147,6 +144,10 @@ describe("mergeBoards", () => {
     expect(keys([bots])).toEqual(keys([work, bots]).slice(1));
     expect(findBoardItem(mergeBoards([bots], WORK), "work/cardData")).toBeNull();
     expect(keys([work])).toEqual(["work"]);
+    // Two other machines with the same label keep their own keys when either drops out.
+    const spare = { ...bots, source: "s3", environmentId: "env-spare" };
+    expect(keys([spare])).toEqual(keys([work, bots, spare]).slice(3));
+    expect(keys([work, bots])).toEqual(keys([work, bots, spare]).slice(0, 3));
   });
 
   it("is null with nothing loaded", () => {
@@ -171,14 +172,14 @@ describe("resolveBoardLinkDesk", () => {
 
   it("finds the desk on the machine the link was written on when slugs collide", () => {
     const target = { deskSlug: "work", itemId: "cardData" };
-    expect(resolveBoardLinkDesk(merged, target, BOTS)?.slug).toBe("work@bots");
+    expect(resolveBoardLinkDesk(merged, target, BOTS)?.slug).toBe("work@env-bots");
     expect(resolveBoardLinkDesk(merged, target, WORK)?.slug).toBe("work");
     expect(resolveBoardLinkDesk(merged, target, null)?.slug).toBe("work");
   });
 
   it("stays on the link's machine when its item is gone there or the machine isn't loaded", () => {
     expect(resolveBoardLinkDesk(merged, { deskSlug: "work", itemId: "onlyWork" }, BOTS)?.slug).toBe(
-      "work@bots",
+      "work@env-bots",
     );
     const botsOnly = mergeBoards([bots], WORK);
     expect(
@@ -189,17 +190,17 @@ describe("resolveBoardLinkDesk", () => {
   it("looks elsewhere only when the link's machine has no such desk and one desk holds the item", () => {
     expect(
       resolveBoardLinkDesk(merged, { deskSlug: "personal", itemId: "dentist" }, WORK)?.slug,
-    ).toBe("personal@bots");
+    ).toBe("personal@env-bots");
     expect(resolveBoardLinkDesk(merged, { deskSlug: "personal", itemId: "x" }, WORK)).toBeNull();
     expect(resolveBoardLinkDesk(merged, { deskSlug: "personal", itemId: "x" }, null)?.slug).toBe(
-      "personal@bots",
+      "personal@env-bots",
     );
     expect(resolveBoardLinkDesk(merged, { deskSlug: "nobody", itemId: "x" }, WORK)).toBeNull();
     expect(resolveBoardLinkDesk(null, { deskSlug: "work", itemId: "x" }, WORK)).toBeNull();
   });
 
   it("writes composer links with the slug the desk's own board uses", () => {
-    const renamed = merged!.desks.find((entry) => entry.slug === "work@bots")!;
+    const renamed = merged!.desks.find((entry) => entry.slug === "work@env-bots")!;
     const [mention] = matchComposerBoardItems({ data: merged, deskSlug: renamed.slug, query: "" });
     expect(mention?.linkText).toBe(formatBoardItemLink("work", renamed.items[0]!));
   });
@@ -259,7 +260,7 @@ describe("loading each environment's Boards", () => {
     await expect.poll(() => published).toEqual([["work"]]);
     answerBots(["/home/me/.board"]);
     await done;
-    expect(published.at(-1)).toEqual(["work", "personal@bots"]);
+    expect(published.at(-1)).toEqual(["work", "personal@env-bots"]);
   });
 
   it("keeps a machine's last Boards while it can't be asked, with an error line", async () => {
@@ -267,7 +268,7 @@ describe("loading each environment's Boards", () => {
     const declared = { [WORK]: ["/Users/me/hub/.board"], [BOTS]: ["/home/me/.board"] };
     await loadBoards(scope, results, reading(declared), () => {});
     await loadBoards(scope, results, reading({ ...declared, [WORK]: null }), () => {});
-    expect(slugs(results)).toEqual(["work", "personal@bots"]);
+    expect(slugs(results)).toEqual(["work", "personal@env-bots"]);
     expect(boardSnapshot(scope, results).error).toMatch(/^Mac: /);
   });
 
@@ -276,10 +277,10 @@ describe("loading each environment's Boards", () => {
     await loadBoards(scope, results, reading({ [BOTS]: ["/home/me/.board"] }), () => {});
     // The primary's old Board, not the secondary's declared one, holds Home's metric history.
     expect(boardSnapshot(scope, results)).toMatchObject({ source: scope.legacy });
-    expect(slugs(results)).toEqual(["old", "personal@bots"]);
+    expect(slugs(results)).toEqual(["old", "personal@env-bots"]);
     const declared = { [WORK]: ["/Users/me/hub/.board"], [BOTS]: ["/home/me/.board"] };
     await loadBoards(scope, results, reading(declared), () => {});
-    expect(slugs(results)).toEqual(["work", "personal@bots"]);
+    expect(slugs(results)).toEqual(["work", "personal@env-bots"]);
     const elsewhere = { ...scope, legacyEnvironment: "env-gone" };
     await loadBoards(elsewhere, results, reading({}), () => {});
     expect(slugs(results)).toBeUndefined();
@@ -335,13 +336,13 @@ describe("machines", () => {
     const botsDesk = desk("personal", [], { name: "Helper", environmentId: BOTS });
     expect(deskFilterLabel(botsDesk, [workDesk, botsDesk], labels)).toBe("Helper · bots");
     expect(deskFilterLabel(botsDesk, [botsDesk], labels)).toBe("Helper");
-    const renamed = desk("work@bots", [], {
+    const renamed = desk("work@env-bots", [], {
       name: "work · bots",
       sourceSlug: "work",
       environmentId: BOTS,
     });
     expect(deskFilterLabel(renamed, [workDesk, renamed], labels)).toBe("work · bots");
-    const unshared = desk("personal@bots", [], {
+    const unshared = desk("personal@env-bots", [], {
       name: "personal",
       sourceSlug: "personal",
       environmentId: BOTS,
@@ -368,7 +369,9 @@ describe("machines", () => {
       ],
       WORK,
     );
-    expect(boardForEnvironment(merged, BOTS)?.desks.map((d) => d.slug)).toEqual(["personal@bots"]);
+    expect(boardForEnvironment(merged, BOTS)?.desks.map((d) => d.slug)).toEqual([
+      "personal@env-bots",
+    ]);
     expect(boardForEnvironment(merged, WORK)?.desks.map((d) => d.slug)).toEqual(["work"]);
   });
 });

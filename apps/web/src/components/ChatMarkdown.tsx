@@ -1501,6 +1501,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
           target={boardLink}
           label={hastPlainTextDeep(node) || boardLink.itemId}
           threadRef={threadRef}
+          environmentId={environmentId}
         />
       );
     }

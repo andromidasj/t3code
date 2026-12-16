@@ -87,9 +87,9 @@ export const deskSourceSlug = (desk: Pick<BoardDesk, "slug" | "sourceSlug">) =>
 
 /**
  * The merged desk a `t3-board://<desk>/<id>` link means. With the environment the link was
- * written on: that machine's desk of that name, even when its item is gone; another machine's
- * only when the link's machine has a Board without that desk and exactly one desk holds the
- * item; none when the link's machine has no Board loaded.
+ * written on: only that machine's desk of that name (the one holding the item first), even
+ * when the item is gone, and none when that machine has no such desk loaded. With no known
+ * machine: the first desk holding the item, the primary's first.
  */
 export function resolveBoardLinkDesk(
   data: BoardData | null,
@@ -97,13 +97,14 @@ export function resolveBoardLinkDesk(
   environmentId: string | null | undefined,
 ): BoardDesk | null {
   if (data === null) return null;
-  const named = data.desks.filter((desk) => deskSourceSlug(desk) === target.deskSlug);
-  const holding = named.filter((desk) => desk.items.some((item) => item.id === target.itemId));
-  if (!environmentId) return holding[0] ?? named[0] ?? null;
-  const own = named.find((desk) => desk.environmentId === environmentId);
-  if (own) return own;
-  const loaded = data.desks.some((desk) => desk.environmentId === environmentId);
-  return loaded && holding.length === 1 ? holding[0]! : null;
+  const named = data.desks.filter(
+    (desk) =>
+      deskSourceSlug(desk) === target.deskSlug &&
+      (!environmentId || desk.environmentId === environmentId),
+  );
+  return (
+    named.find((desk) => desk.items.some((item) => item.id === target.itemId)) ?? named[0] ?? null
+  );
 }
 
 /** The environment a legacy per-client source reads from, or null for a URL or path. */

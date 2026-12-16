@@ -349,14 +349,10 @@ export function parseBoardText(body: string): BoardData | null {
   return parseBoardPayload(extractBoardDataFromHtml(body));
 }
 
-interface ForkBridge {
-  readonly readBoardData: (source: string) => Promise<unknown>;
-}
-
 declare global {
   interface Window {
     /** Installed by the fork's fallback desktop preload; absent in the official app. */
-    t3ForkBridge?: ForkBridge;
+    t3ForkBridge?: unknown;
   }
 }
 
@@ -394,8 +390,6 @@ export interface BoardDataSnapshot {
   readonly data: BoardData | null;
   readonly error: string | null;
   readonly lastFetchedAt: string | null;
-  /** The Boards read, one source per line. */
-  readonly resolvedUrl: string | null;
   readonly loading: boolean;
   readonly boards: ReadonlyArray<BoardSourceStatus>;
   /**
@@ -409,7 +403,6 @@ const EMPTY_SNAPSHOT: BoardDataSnapshot = {
   data: null,
   error: null,
   lastFetchedAt: null,
-  resolvedUrl: null,
   loading: false,
   boards: [],
   source: null,
@@ -588,7 +581,7 @@ export async function loadBoards(
 export function boardSnapshot(
   scope: BoardScope,
   results: ReadonlyMap<string, EnvironmentBoards>,
-): Pick<BoardDataSnapshot, "data" | "error" | "resolvedUrl" | "boards" | "source"> {
+): Pick<BoardDataSnapshot, "data" | "error" | "boards" | "source"> {
   const ordered = scope.environments.map((environment) => results.get(environment.environmentId));
   const answered = ordered.filter((result) => result !== undefined);
   const statuses = answered.flatMap((result) => result.statuses);
@@ -610,7 +603,6 @@ export function boardSnapshot(
       scope.primary,
     ),
     error: errors.length > 0 ? errors.join("\n") : null,
-    resolvedUrl: statuses.map((status) => status.source).join("\n") || null,
     boards: statuses,
     source,
   };

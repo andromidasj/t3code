@@ -105,7 +105,6 @@ async function setup(stack: DisposableStack, board: object = BOARD) {
     data: parseBoardPayload(board),
     error: null,
     lastFetchedAt: null,
-    resolvedUrl: source,
     loading: false,
     boards: [],
     source,

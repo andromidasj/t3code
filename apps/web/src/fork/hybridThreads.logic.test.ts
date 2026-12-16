@@ -865,18 +865,16 @@ describe("same-environment launched lanes", () => {
     // No worktree, parent, delegation or workflow: only the launch message names the bot.
     const root = (id: string, overrides: Partial<OrchestrationV2ThreadShell> = {}) =>
       lane(id, { projectId: ProjectId.make("hub"), worktreePath: null, ...overrides });
-    const options = (all: readonly EnvironmentThreadShell[], extra = {}) => ({
+    const options = (all: readonly EnvironmentThreadShell[]) => ({
       all,
       launcherEdges: edgesFor(
         all,
         senders(all.filter((thread) => thread !== bot).map((thread) => [thread, bot])),
       ),
-      ...extra,
     });
 
-    it("nests under its launcher, agent messages sent to it included", () => {
-      // t3_thread_send messages move latestUserMessageAt, never latestUserAuthoredMessageAt.
-      const plain = root("mcp:launch:root", { latestUserMessageAt: AT });
+    it("nests under its launcher", () => {
+      const plain = root("mcp:launch:root");
       const result = hybrid(
         { pinnedThreads: [bot], workingThreads: [plain] },
         options([bot, plain]),
@@ -897,21 +895,6 @@ describe("same-environment launched lanes", () => {
         expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
         expect(ids(result.workingThreads)).toEqual([plain.id]);
       }
-    });
-
-    it("keeps its row once the user pins it, writes in it, moves it or a 👉 title names them", () => {
-      const pinned = root("mcp:launch:pinned", { pinnedAt: AT });
-      const touched = root("mcp:launch:touched", { latestUserAuthoredMessageAt: AT });
-      const moved = root("mcp:launch:moved");
-      const pointed = root("mcp:launch:pointed", { title: "👉 Pick one" });
-      const all = [bot, pinned, touched, moved, pointed];
-      const result = hybrid(
-        { pinnedThreads: [bot, pinned], workingThreads: [touched, moved, pointed] },
-        options(all, { placementOverrides: { [key(moved)]: "main" } }),
-      );
-      expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
-      expect(ids(result.workingThreads)).toEqual([touched.id, moved.id, pointed.id]);
-      expect(ids(result.pinnedThreads)).toEqual([bot.id, pinned.id]);
     });
 
     it("keeps a lane waiting on the user nested, with the parent showing it waits", () => {

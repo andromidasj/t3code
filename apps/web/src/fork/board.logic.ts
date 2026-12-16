@@ -15,6 +15,7 @@ import {
   type BoardItem,
   type BoardTodayEvent,
 } from "./boardData";
+import { deskSourceSlug } from "./boardDiscovery";
 import {
   indexLineageThreads,
   lineageAncestorKeys,
@@ -632,7 +633,7 @@ export function matchDeskProjects<P extends BoardProjectInput>(
   projects: ReadonlyArray<P>,
 ): ReadonlyArray<P> {
   const roots = deskRoots(desk);
-  const slug = (desk.sourceSlug ?? desk.slug).toLowerCase();
+  const slug = deskSourceSlug(desk).toLowerCase();
   const name = desk.name.toLowerCase();
   const score = (project: P) => {
     const root = trimSlash(project.workspaceRoot);

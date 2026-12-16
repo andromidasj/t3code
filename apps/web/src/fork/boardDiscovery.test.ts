@@ -108,46 +108,61 @@ describe("mergeBoards", () => {
   };
 
   it("tags each desk with its machine and source, keeping board order", () => {
-    const merged = mergeBoards([work, bots])!;
+    const merged = mergeBoards([work, bots], WORK)!;
     expect(merged.built).toBe("2026-12-16T07:30:00-06:00");
     expect(merged.desks.map((entry) => [entry.slug, entry.environmentId, entry.source])).toEqual([
       ["work", WORK, work.source],
-      ["personal", BOTS, bots.source],
+      ["personal@bots", BOTS, bots.source],
       ["work@bots", BOTS, bots.source],
     ]);
   });
 
-  it("renames a slug another machine already uses, keeping the slug its board links use", () => {
-    const merged = mergeBoards([work, bots])!;
-    const renamed = merged.desks[2]!;
-    expect(renamed).toMatchObject({ slug: "work@bots", sourceSlug: "work", name: "work · bots" });
+  it("names another machine's desks after it, keeping the slug its board links use", () => {
+    const merged = mergeBoards([work, bots], WORK)!;
+    expect(merged.desks[1]).toMatchObject({ slug: "personal@bots", name: "personal" });
+    expect(merged.desks[2]).toMatchObject({
+      slug: "work@bots",
+      sourceSlug: "work",
+      name: "work · bots",
+    });
     expect(findBoardItem(merged, "work/cardData")?.desk.environmentId).toBe(WORK);
     expect(findBoardItem(merged, "work@bots/cardData")?.desk.environmentId).toBe(BOTS);
     // A third machine with the same label still gets a unique slug.
-    const again = mergeBoards([work, bots, { ...bots, source: "s3", environmentId: "e3" }])!;
+    const again = mergeBoards([work, bots, { ...bots, source: "s3", environmentId: "e3" }], WORK)!;
     expect(again.desks.map((entry) => entry.slug)).toContain("work@bots-2");
   });
 
+  it("keeps each desk's key when another machine connects or drops out", () => {
+    const keys = (boards: Parameters<typeof mergeBoards>[0]) =>
+      mergeBoards(boards, WORK)!.desks.map((entry) => entry.slug);
+    expect(keys([bots])).toEqual(keys([work, bots]).slice(1));
+    expect(findBoardItem(mergeBoards([bots], WORK), "work/cardData")).toBeNull();
+    expect(keys([work])).toEqual(["work"]);
+  });
+
   it("is null with nothing loaded", () => {
-    expect(mergeBoards([])).toBeNull();
+    expect(mergeBoards([], WORK)).toBeNull();
   });
 });
 
 describe("resolveBoardLinkDesk", () => {
-  const merged = mergeBoards([
-    {
-      source: "a",
-      environmentId: WORK,
-      environmentLabel: "Mac",
-      data: data("", desk("work", [item("cardData"), item("onlyWork")])),
-    },
-    {
-      source: "b",
-      environmentId: BOTS,
-      environmentLabel: "bots",
-      data: data("", desk("work", [item("cardData")]), desk("personal", [item("dentist")])),
-    },
-  ]);
+  const merged = mergeBoards(
+    [
+      {
+        source: "a",
+        environmentId: WORK,
+        environmentLabel: "Mac",
+        data: data("", desk("work", [item("cardData"), item("onlyWork")])),
+      },
+      {
+        source: "b",
+        environmentId: BOTS,
+        environmentLabel: "bots",
+        data: data("", desk("work", [item("cardData")]), desk("personal", [item("dentist")])),
+      },
+    ],
+    WORK,
+  );
 
   it("finds the desk on the machine the link was written on when slugs collide", () => {
     const target = { deskSlug: "work", itemId: "cardData" };
@@ -161,7 +176,7 @@ describe("resolveBoardLinkDesk", () => {
       "work",
     );
     expect(resolveBoardLinkDesk(merged, { deskSlug: "personal", itemId: "x" }, WORK)?.slug).toBe(
-      "personal",
+      "personal@bots",
     );
     expect(resolveBoardLinkDesk(merged, { deskSlug: "nobody", itemId: "x" }, WORK)).toBeNull();
     expect(resolveBoardLinkDesk(null, { deskSlug: "work", itemId: "x" }, WORK)).toBeNull();
@@ -215,28 +230,41 @@ describe("machines", () => {
     const botsDesk = desk("personal", [], { name: "Helper", environmentId: BOTS });
     expect(deskFilterLabel(botsDesk, [workDesk, botsDesk], labels)).toBe("Helper · bots");
     expect(deskFilterLabel(botsDesk, [botsDesk], labels)).toBe("Helper");
-    const renamed = desk("work@bots", [], { name: "work · bots", environmentId: BOTS });
+    const renamed = desk("work@bots", [], {
+      name: "work · bots",
+      sourceSlug: "work",
+      environmentId: BOTS,
+    });
     expect(deskFilterLabel(renamed, [workDesk, renamed], labels)).toBe("work · bots");
+    const unshared = desk("personal@bots", [], {
+      name: "personal",
+      sourceSlug: "personal",
+      environmentId: BOTS,
+    });
+    expect(deskFilterLabel(unshared, [workDesk, unshared], labels)).toBe("personal · bots");
   });
 
   it("filters the merged Board to one machine by where each desk was read", () => {
-    const merged = mergeBoards([
-      {
-        source: "a",
-        environmentId: WORK,
-        environmentLabel: "Mac",
-        // The desk thread link names no machine the filter could use.
-        data: data("", desk("work", [item("cardData")], { rows: [], thread: null })),
-      },
-      {
-        source: "b",
-        environmentId: BOTS,
-        environmentLabel: "bots",
-        data: data("", desk("personal", [item("dentist")])),
-      },
-    ]);
+    const merged = mergeBoards(
+      [
+        {
+          source: "a",
+          environmentId: WORK,
+          environmentLabel: "Mac",
+          // The desk thread link names no machine the filter could use.
+          data: data("", desk("work", [item("cardData")], { rows: [], thread: null })),
+        },
+        {
+          source: "b",
+          environmentId: BOTS,
+          environmentLabel: "bots",
+          data: data("", desk("personal", [item("dentist")])),
+        },
+      ],
+      WORK,
+    );
     expect(boardForEnvironment(merged, BOTS, [], undefined)?.desks.map((d) => d.slug)).toEqual([
-      "personal",
+      "personal@bots",
     ]);
     expect(boardForEnvironment(merged, WORK, [], undefined)?.desks.map((d) => d.slug)).toEqual([
       "work",
@@ -247,21 +275,27 @@ describe("machines", () => {
 describe("answer routing across machines", () => {
   it("sends an answer to the item's own machine's thread from the merged Board", () => {
     const thread = `t3-thread://v2/${BOTS}/mcp:launch:abc`;
-    const merged = mergeBoards([
-      {
-        source: "a",
-        environmentId: WORK,
-        environmentLabel: "Mac",
-        data: data("", desk("work", [item("cardData")], { thread: `t3-thread://v2/${WORK}/main` })),
-      },
-      {
-        source: "b",
-        environmentId: BOTS,
-        environmentLabel: "bots",
-        data: data("", desk("eagle-eye", [item("handoff", { thread })], { thread })),
-      },
-    ]);
-    const row = findBoardItem(merged, "eagle-eye/handoff")!;
+    const merged = mergeBoards(
+      [
+        {
+          source: "a",
+          environmentId: WORK,
+          environmentLabel: "Mac",
+          data: data(
+            "",
+            desk("work", [item("cardData")], { thread: `t3-thread://v2/${WORK}/main` }),
+          ),
+        },
+        {
+          source: "b",
+          environmentId: BOTS,
+          environmentLabel: "bots",
+          data: data("", desk("eagle-eye", [item("handoff", { thread })], { thread })),
+        },
+      ],
+      WORK,
+    );
+    const row = findBoardItem(merged, "eagle-eye@bots/handoff")!;
     expect(
       resolveBoardAnswerTarget({
         override: null,

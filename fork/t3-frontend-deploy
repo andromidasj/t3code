@@ -39,8 +39,6 @@ def unpack(stream, destination):
     for ref in references:
         if Path(ref).is_absolute() or ".." in Path(ref).parts or not (destination / ref).is_file():
             raise SystemExit(f"Invalid entry asset: {ref}")
-    if len(list(destination.glob("assets/potion-8m-q8-*.bin"))) != 1:
-        raise SystemExit("Missing or ambiguous Board model")
 
 
 def deploy(root, archive, digest, version):

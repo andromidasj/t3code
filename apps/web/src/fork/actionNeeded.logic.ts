@@ -60,7 +60,7 @@ export function buildActionNeeded<T extends ActionNeededThread>(input: {
 }): ReadonlyArray<ActionNeededRow<T>> {
   const isBackground = (thread: T) =>
     input.unlistedChildKeys.has(sidebarThreadKey(thread)) ||
-    isBackgroundBotThread(thread, input.placementOverrides);
+    isBackgroundBotThread(thread, input.placementOverrides, input.launcherEdges);
   let index: LineageIndex<T> | null = null;
   const rows: Array<ActionNeededRow<T>> = [];
   for (const thread of input.threads) {

@@ -59,8 +59,9 @@ export function isLaunchedLane(thread: LaunchedLaneThread): boolean {
 }
 
 /**
- * A launched lane the sidebar would list as an ownerless bot lane: live (not archived, settled
- * or snoozed) and a background lane under the fork's usual rules.
+ * A launched lane that would nest once its launcher is known: live (not archived, settled or
+ * snoozed) and a background lane under the fork's usual rules, counting it as launched. A lane
+ * launched into the project root has nothing else that makes it one.
  */
 export function isLaunchedLaneCandidate<T extends EnvironmentThreadShell>(
   thread: T,
@@ -68,7 +69,9 @@ export function isLaunchedLaneCandidate<T extends EnvironmentThreadShell>(
   placementOverrides?: ThreadPlacementOverrides,
 ): boolean {
   return (
-    isLaunchedLane(thread) && isLive(thread) && isBackgroundBotThread(thread, placementOverrides)
+    isLaunchedLane(thread) &&
+    isLive(thread) &&
+    isBackgroundBotThread(thread, placementOverrides, new Set([sidebarThreadKey(thread)]))
   );
 }
 

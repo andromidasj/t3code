@@ -205,4 +205,15 @@ describe("backgroundDescendants", () => {
     });
     expect(ids(result)).toEqual(["mcp:launch:1"]);
   });
+
+  it("follows the launcher of a lane launched into the project root", () => {
+    const launched = shell("mcp:launch:root");
+    const options = { placementOverrides: {}, now: NOW };
+    expect(backgroundDescendants(key(parent), [parent, launched], options)).toEqual([]);
+    const result = backgroundDescendants(key(parent), [parent, launched], {
+      ...options,
+      launcherEdges: new Map([[key(launched), key(parent)]]),
+    });
+    expect(ids(result)).toEqual(["mcp:launch:root"]);
+  });
 });

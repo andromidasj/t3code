@@ -67,17 +67,29 @@ function isScheduledJobsThread(thread: Pick<SidebarHierarchyThread, "title">): b
 }
 
 /**
- * Work a bot runs out of the user's sight: a delegated or subagent lane, a workflow step, an
- * agent's worktree, or a desk's scheduled-jobs thread (`Chief · scheduled jobs`).
+ * Lanes known to have a launcher: same-environment `t3_thread_launch` lanes whose first message
+ * names the thread that launched them (`LauncherEdges` from `launchedLanes.ts` qualifies). The
+ * shells carry nothing else that marks a lane launched into the project root as a lane.
  */
-function isBackgroundLane(thread: SidebarHierarchyThread): boolean {
+export type LaunchedLaneKeys = Pick<ReadonlySet<string>, "has">;
+
+/**
+ * Work a bot runs out of the user's sight: a delegated or subagent lane, a workflow step, an
+ * agent's worktree, a lane another thread launched, or a desk's scheduled-jobs thread
+ * (`Chief · scheduled jobs`).
+ */
+function isBackgroundLane(
+  thread: SidebarHierarchyThread,
+  launchedLanes?: LaunchedLaneKeys,
+): boolean {
   return (
     thread.delegatedFrom != null ||
     thread.lineage.parentThreadId != null ||
     thread.lineage.relationshipToParent === "subagent" ||
     thread.workflowRun != null ||
     thread.worktreePath != null ||
-    isScheduledJobsThread(thread)
+    isScheduledJobsThread(thread) ||
+    launchedLanes?.has(sidebarThreadKey(thread)) === true
   );
 }
 
@@ -89,11 +101,12 @@ function isBackgroundLane(thread: SidebarHierarchyThread): boolean {
 export function isBackgroundBotThread(
   thread: SidebarHierarchyThread,
   placementOverrides?: ThreadPlacementOverrides,
+  launchedLanes?: LaunchedLaneKeys,
 ): boolean {
   if (thread.group != null) return false;
   const override = placementOverrides?.[sidebarThreadKey(thread)];
   if (override !== undefined) return override === "background";
-  return isBotOpened(thread) && !isPointedAtUser(thread) && isBackgroundLane(thread);
+  return isBotOpened(thread) && !isPointedAtUser(thread) && isBackgroundLane(thread, launchedLanes);
 }
 
 /** Something waits on the user, the title points at them (👉) or the last run failed. */
@@ -104,8 +117,11 @@ function needsAttention(thread: SidebarHierarchyThread): boolean {
 }
 
 /** Where the thread lands without an override. */
-function autoThreadPlacement(thread: SidebarHierarchyThread): ThreadPlacement {
-  return isBackgroundBotThread(thread) ? "background" : "main";
+function autoThreadPlacement(
+  thread: SidebarHierarchyThread,
+  launchedLanes?: LaunchedLaneKeys,
+): ThreadPlacement {
+  return isBackgroundBotThread(thread, undefined, launchedLanes) ? "background" : "main";
 }
 
 /**
@@ -116,9 +132,10 @@ export function toggleThreadPlacementOverride(
   overrides: ThreadPlacementOverrides,
   thread: SidebarHierarchyThread,
   target: ThreadPlacement,
+  launchedLanes?: LaunchedLaneKeys,
 ): ThreadPlacementOverrides {
   const key = sidebarThreadKey(thread);
-  if (autoThreadPlacement(thread) === target) {
+  if (autoThreadPlacement(thread, launchedLanes) === target) {
     if (!(key in overrides)) return overrides;
     const { [key]: _dropped, ...rest } = overrides;
     return rest;
@@ -133,8 +150,9 @@ export function toggleThreadPlacementOverride(
 export function isHumanThread(
   thread: SidebarHierarchyThread,
   placementOverrides?: ThreadPlacementOverrides,
+  launchedLanes?: LaunchedLaneKeys,
 ): boolean {
-  return !isBackgroundBotThread(thread, placementOverrides);
+  return !isBackgroundBotThread(thread, placementOverrides, launchedLanes);
 }
 
 /**
@@ -145,11 +163,12 @@ export function isHumanThread(
 export function threadNeedsMe(
   thread: SidebarHierarchyThread,
   placementOverrides?: ThreadPlacementOverrides,
+  launchedLanes?: LaunchedLaneKeys,
 ): boolean {
   return (
     needsAttention(thread) ||
     (isBotOpened(thread) &&
-      !isBackgroundLane(thread) &&
+      !isBackgroundLane(thread, launchedLanes) &&
       !thread.title.trim().startsWith("✅") &&
       placementOverrides?.[sidebarThreadKey(thread)] !== "background")
   );

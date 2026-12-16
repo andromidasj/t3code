@@ -435,6 +435,8 @@ export interface BoardScope {
   readonly legacy: string | null;
   readonly legacyProjectKey: string;
   readonly legacyEnvironment: string | null;
+  /** This client's primary environment, whose desks keep their own slugs in the merge. */
+  readonly primary: string | null;
 }
 
 // One machine that stops answering mustn't hold up every other machine's Board.
@@ -554,6 +556,7 @@ function createBoardDataStore(
             ?.label ?? "";
         return { source, environmentId, environmentLabel: label, data };
       }),
+      scope.primary,
     ),
     source:
       lastSource !== null && seeded.some(([source]) => source === lastSource)
@@ -615,7 +618,7 @@ function createBoardDataStore(
       if (source !== null) lastSource = source;
       inflight = false;
       publish({
-        data: mergeBoards(loaded),
+        data: mergeBoards(loaded, scope.primary),
         error: errors.length > 0 ? errors.join("\n") : null,
         resolvedUrl: found.map((entry) => entry.source).join("\n") || null,
         lastFetchedAt: new Date().toISOString(),
@@ -723,6 +726,7 @@ function useBoardScope(): BoardScope {
     legacy,
     legacyProjectKey: legacy !== null && settings.boardFileProject ? settings.boardFileProject : "",
     legacyEnvironment,
+    primary,
   };
 }
 

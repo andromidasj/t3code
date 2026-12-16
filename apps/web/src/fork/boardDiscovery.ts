@@ -50,32 +50,33 @@ const labelSlug = (label: string) =>
     .replace(/^-|-$/g, "") || "machine";
 
 /**
- * Every loaded Board as one: desks in board order (the primary environment's first), each
- * tagged with the environment and source it came from. A desk slug another machine already
- * uses gets the machine's name added, so item keys stay unique; `sourceSlug` keeps the slug
- * its own board and `t3-board://` links use.
+ * Every loaded Board as one, each desk tagged with its environment and source. Desks from a
+ * non-primary environment get `<slug>@<machine>`, so item keys never depend on what else is
+ * loaded; `sourceSlug` keeps the slug their own board and `t3-board://` links use.
  */
-export function mergeBoards(boards: readonly LoadedBoard[]): BoardData | null {
+export function mergeBoards(
+  boards: readonly LoadedBoard[],
+  primary: string | null,
+): BoardData | null {
   if (boards.length === 0) return null;
+  const all = boards.flatMap((board) => board.data.desks.map((desk) => desk.slug));
+  const shared = new Set(all.filter((slug, index) => all.indexOf(slug) !== index));
   const taken = new Set<string>();
   const desks: BoardDesk[] = [];
   let built = "";
   for (const board of boards) {
     if (board.data.built > built) built = board.data.built;
+    const local = board.environmentId === primary;
     for (const desk of board.data.desks) {
-      let slug = desk.slug;
-      let name = desk.name;
-      if (taken.has(slug)) {
-        const base = `${desk.slug}@${labelSlug(board.environmentLabel)}`;
-        slug = base;
-        for (let n = 2; taken.has(slug); n += 1) slug = `${base}-${n}`;
-        name = `${desk.name} · ${board.environmentLabel}`;
-      }
+      const base = local ? desk.slug : `${desk.slug}@${labelSlug(board.environmentLabel)}`;
+      let slug = base;
+      for (let n = 2; taken.has(slug); n += 1) slug = `${base}-${n}`;
       taken.add(slug);
       desks.push({
         ...desk,
         slug,
-        name,
+        name:
+          !local && shared.has(desk.slug) ? `${desk.name} · ${board.environmentLabel}` : desk.name,
         sourceSlug: desk.slug,
         environmentId: board.environmentId,
         source: board.source,
@@ -140,14 +141,17 @@ export function orderEnvironments<
 
 /** A desk's name in the bot filter, with its machine once the desks span more than one. */
 export function deskFilterLabel(
-  desk: Pick<BoardDesk, "name" | "environmentId">,
-  desks: ReadonlyArray<Pick<BoardDesk, "environmentId">>,
+  desk: Pick<BoardDesk, "name" | "slug" | "sourceSlug" | "environmentId">,
+  desks: ReadonlyArray<Pick<BoardDesk, "slug" | "sourceSlug" | "environmentId">>,
   labels: ReadonlyMap<string, string>,
 ): string {
   const machines = new Set(desks.map((entry) => entry.environmentId ?? null));
   const label = desk.environmentId ? labels.get(desk.environmentId) : undefined;
-  if (machines.size < 2 || label === undefined || desk.name.endsWith(` · ${label}`)) {
-    return desk.name;
-  }
+  const sourceSlug = deskSourceSlug(desk);
+  // mergeBoards already named a renamed desk that shares its slug after its machine.
+  const named =
+    desk.slug !== sourceSlug &&
+    desks.some((entry) => entry !== desk && deskSourceSlug(entry) === sourceSlug);
+  if (machines.size < 2 || label === undefined || named) return desk.name;
   return `${desk.name} · ${label}`;
 }

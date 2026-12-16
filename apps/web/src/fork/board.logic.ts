@@ -894,7 +894,6 @@ export function boardForEnvironment(
         ...desk,
         items,
         benchmarks: local ? (desk.benchmarks ?? []) : [],
-        milestones: local ? (desk.milestones ?? []) : [],
         rows: local ? desk.rows : [],
         today: local ? desk.today : [],
       },

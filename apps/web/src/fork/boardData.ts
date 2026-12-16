@@ -126,7 +126,6 @@ export interface BoardProjectWaiting {
 
 export interface BoardDesk {
   readonly projects?: readonly BoardProjectPlan[];
-  readonly milestones?: readonly BoardWorkRow[];
   readonly benchmarks?: readonly ReaderScore[];
   readonly name: string;
   readonly slug: string;
@@ -311,7 +310,6 @@ function parseDesk(value: unknown): BoardDesk | null {
     projects: list(value.projects).map(parseProjectPlan).filter(present),
     slug,
     items: list(value.items).map(parseItem).filter(present),
-    milestones: list(value.milestones).map(parseRow).filter(present),
     rows: list(value.rows).map(parseRow).filter(present),
     today: list(value.today).map(parseToday).filter(present),
     errors: texts(value.errors),

@@ -236,9 +236,7 @@ describe("loading each environment's Boards", () => {
       environmentId in declared ? (declared[environmentId] ?? null) : [],
     board: async (source) => {
       const board = boards[source];
-      return board
-        ? { ok: true, data: board, resolvedUrl: source }
-        : { ok: false, error: "missing" };
+      return board ? { ok: true, data: board } : { ok: false, error: "missing" };
     },
   });
   const slugs = (results: ReadonlyMap<string, EnvironmentBoards>) =>

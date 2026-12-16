@@ -14,7 +14,6 @@ import { useEnvironmentsWithScope } from "~/state/session";
 import {
   BOARD_DISCOVERING,
   environmentBoardSource,
-  keepsLegacySource,
   legacySourceEnvironment,
   mergeBoards,
   orderEnvironments,
@@ -363,7 +362,7 @@ declare global {
   }
 }
 
-type ReadResult =
+export type ReadResult =
   | { readonly ok: true; readonly data: BoardData; readonly resolvedUrl: string }
   | { readonly ok: false; readonly error: string };
 
@@ -452,85 +451,143 @@ function withTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
   ]).finally(() => clearTimeout(timer));
 }
 
-// Each Board's last good read, so a failed read or a new scope (an environment connecting)
-// keeps showing what was there instead of blanking the Board.
+// Each Board's last good read, so a failed read keeps showing what was there.
 const lastGood = new Map<string, BoardData>();
-// What each environment declared at its last answer, so a new scope seeds only those Boards.
-const lastDeclared = new Map<string, readonly string[]>();
-let lastSource: string | null = null;
+// Each environment's latest Boards, so a new scope (an environment connecting) starts from them.
+const lastResults = new Map<string, EnvironmentBoards>();
 
 export function __resetBoardDataForTests() {
   lastGood.clear();
-  lastDeclared.clear();
-  lastSource = null;
+  lastResults.clear();
 }
 
-type Found = {
-  readonly source: string;
-  readonly environmentId: string;
-  readonly label: string;
-  readonly legacy: boolean;
-};
+/** One environment's Boards as of its latest answer. */
+export interface EnvironmentBoards {
+  readonly boards: readonly LoadedBoard[];
+  readonly statuses: readonly BoardSourceStatus[];
+  readonly errors: readonly string[];
+}
 
-/** Asks each environment what it declares, adding the old setting where it still applies. */
-async function discover(scope: BoardScope): Promise<{ found: Found[]; errors: string[] }> {
-  const { readBoardDeclaration } = await import("./readBoardFile");
-  const declared = await Promise.all(
-    scope.environments.map(async (environment) => ({
-      environment,
-      folders: await withTimeout(
-        readBoardDeclaration(environment.environmentId).catch(() => null),
-        null,
-      ),
+export interface BoardReads {
+  /** The folders an environment declares, [] for none, null when it can't be asked. */
+  readonly declaration: (environmentId: string) => Promise<readonly string[] | null>;
+  readonly board: (source: string, projectKey: string) => Promise<ReadResult>;
+}
+
+type ScopeEnvironment = BoardScope["environments"][number];
+
+/**
+ * One environment's Boards: each folder it declares, else this client's old setting when it
+ * belongs here. While the environment can't be asked, its previous Boards stay.
+ */
+async function loadEnvironment(
+  scope: BoardScope,
+  environment: ScopeEnvironment,
+  previous: EnvironmentBoards | undefined,
+  reads: BoardReads,
+): Promise<EnvironmentBoards> {
+  const { environmentId, label } = environment;
+  const folders = await reads.declaration(environmentId);
+  if (folders === null) {
+    return {
+      boards: previous?.boards ?? [],
+      statuses: previous?.statuses ?? [],
+      errors: [`${label}: ${m(msg("Couldn't ask this environment for its Board."))}`],
+    };
+  }
+  const entries =
+    folders.length > 0
+      ? folders.map((folder) => ({
+          source: environmentBoardSource(environmentId, folder),
+          legacy: false,
+        }))
+      : scope.legacy !== null && scope.legacyEnvironment === environmentId
+        ? [{ source: scope.legacy, legacy: true }]
+        : [];
+  const read = await Promise.all(
+    entries.map(async (entry) => ({
+      entry,
+      result: await reads.board(entry.source, entry.legacy ? scope.legacyProjectKey : ""),
     })),
   );
-  const found: Found[] = [];
+  const boards: LoadedBoard[] = [];
+  const statuses: BoardSourceStatus[] = [];
   const errors: string[] = [];
-  const declaring = new Set<string>();
-  for (const { environment, folders } of declared) {
-    if (folders === null) {
-      errors.push(
-        `${environment.label}: ${m(msg("Couldn't ask this environment for its Board."))}`,
-      );
-      // Unknown isn't "none": keep the old setting off a machine that may declare one.
-      declaring.add(environment.environmentId);
-      continue;
+  for (const { entry, result } of read) {
+    if (result.ok) lastGood.set(entry.source, result.data);
+    const data = result.ok ? result.data : lastGood.get(entry.source);
+    if (data !== undefined) {
+      boards.push({ source: entry.source, environmentId, environmentLabel: label, data });
     }
-    if (folders.length > 0) declaring.add(environment.environmentId);
-    lastDeclared.set(
-      environment.environmentId,
-      folders.map((folder) => environmentBoardSource(environment.environmentId, folder)),
-    );
-    for (const folder of folders) {
-      found.push({
-        source: environmentBoardSource(environment.environmentId, folder),
-        environmentId: environment.environmentId,
-        label: environment.label,
-        legacy: false,
-      });
-    }
-  }
-  const legacyEnvironment = scope.environments.find(
-    (environment) => environment.environmentId === scope.legacyEnvironment,
-  );
-  if (
-    scope.legacy !== null &&
-    legacyEnvironment !== undefined &&
-    keepsLegacySource({
-      legacy: scope.legacy,
-      legacyEnvironment: scope.legacyEnvironment,
-      readable: scope.environments.map((environment) => environment.environmentId),
-      declaring,
-    })
-  ) {
-    found.push({
-      source: scope.legacy,
-      environmentId: legacyEnvironment.environmentId,
-      label: legacyEnvironment.label,
-      legacy: true,
+    const error = result.ok ? null : result.error;
+    if (error !== null) errors.push(`${label}: ${error}`);
+    statuses.push({
+      source: entry.source,
+      environmentId,
+      environmentLabel: label,
+      legacy: entry.legacy,
+      error,
     });
   }
-  return { found, errors };
+  return { boards, statuses, errors };
+}
+
+/**
+ * Loads every environment at once into `results`, calling `onEach` as each one finishes, so a
+ * stalled machine never holds up another's Board.
+ */
+export async function loadBoards(
+  scope: BoardScope,
+  results: Map<string, EnvironmentBoards>,
+  reads: BoardReads,
+  onEach: () => void,
+): Promise<void> {
+  await Promise.all(
+    scope.environments.map(async (environment) => {
+      const { environmentId } = environment;
+      results.set(
+        environmentId,
+        await loadEnvironment(scope, environment, results.get(environmentId), reads),
+      );
+      onEach();
+    }),
+  );
+}
+
+/**
+ * The merged view of each environment's latest Boards, in scope order (primary first). Home's
+ * source is the first Board in that order, BOARD_DISCOVERING while an environment before it
+ * hasn't answered yet.
+ */
+export function boardSnapshot(
+  scope: BoardScope,
+  results: ReadonlyMap<string, EnvironmentBoards>,
+): Pick<BoardDataSnapshot, "data" | "error" | "resolvedUrl" | "boards" | "source"> {
+  const ordered = scope.environments.map((environment) => results.get(environment.environmentId));
+  const answered = ordered.filter((result) => result !== undefined);
+  const statuses = answered.flatMap((result) => result.statuses);
+  const errors = answered.flatMap((result) => result.errors);
+  let source: string | null = null;
+  for (const result of ordered) {
+    if (result === undefined) {
+      source = BOARD_DISCOVERING;
+      break;
+    }
+    if (result.boards.length > 0) {
+      source = result.boards[0]!.source;
+      break;
+    }
+  }
+  return {
+    data: mergeBoards(
+      answered.flatMap((result) => result.boards),
+      scope.primary,
+    ),
+    error: errors.length > 0 ? errors.join("\n") : null,
+    resolvedUrl: statuses.map((status) => status.source).join("\n") || null,
+    boards: statuses,
+    source,
+  };
 }
 
 /** One poller per scope, shared by the sidebar row, the Board page, Home and board cards. */
@@ -539,29 +596,15 @@ function createBoardDataStore(
   onActive: (store: BoardDataStore) => void,
   onIdle: (store: BoardDataStore) => void,
 ): BoardDataStore {
-  const seeded = scope.environments.flatMap((environment) =>
-    (lastDeclared.get(environment.environmentId) ?? []).flatMap((source) => {
-      const data = lastGood.get(source);
-      return data === undefined ? [] : [[source, data] as const];
-    }),
-  );
+  const results = new Map<string, EnvironmentBoards>();
+  for (const { environmentId } of scope.environments) {
+    const last = lastResults.get(environmentId);
+    if (last !== undefined) results.set(environmentId, last);
+  }
   let snapshot: BoardDataSnapshot = {
     ...EMPTY_SNAPSHOT,
+    ...boardSnapshot(scope, results),
     loading: true,
-    data: mergeBoards(
-      seeded.map(([source, data]) => {
-        const environmentId = parseBoardFile(source)?.environmentId ?? null;
-        const label =
-          scope.environments.find((environment) => environment.environmentId === environmentId)
-            ?.label ?? "";
-        return { source, environmentId, environmentLabel: label, data };
-      }),
-      scope.primary,
-    ),
-    source:
-      lastSource !== null && seeded.some(([source]) => source === lastSource)
-        ? lastSource
-        : BOARD_DISCOVERING,
   };
   const listeners = new Set<() => void>();
   let inflight = false;
@@ -580,52 +623,34 @@ function createBoardDataStore(
     lastStartedAt = Date.now();
     publish({ loading: true });
     void (async () => {
-      const { found, errors } = await discover(scope);
-      const projectKeyFor = (entry: Found) => (entry.legacy ? scope.legacyProjectKey : "");
-      const results = await Promise.all(
-        found.map(async (entry) => ({
-          entry,
-          result: await withTimeout(readBoard(entry.source, projectKeyFor(entry)), {
-            ok: false as const,
-            error: m(msg("The environment didn't answer in time.")),
-          }),
-        })),
-      );
-      const loaded: LoadedBoard[] = [];
-      const boards: BoardSourceStatus[] = [];
-      for (const { entry, result } of results) {
-        if (result.ok) lastGood.set(entry.source, result.data);
-        const data = result.ok ? result.data : lastGood.get(entry.source);
-        if (data !== undefined) {
-          loaded.push({
-            source: entry.source,
-            environmentId: entry.environmentId,
-            environmentLabel: entry.label,
-            data,
-          });
-        }
-        const error = result.ok ? null : result.error;
-        if (error !== null) errors.push(`${entry.label}: ${error}`);
-        boards.push({
-          source: entry.source,
-          environmentId: entry.environmentId,
-          environmentLabel: entry.label,
-          legacy: entry.legacy,
-          error,
-        });
+      try {
+        const { readBoardDeclaration } = await import("./readBoardFile");
+        await loadBoards(
+          scope,
+          results,
+          {
+            declaration: (environmentId) =>
+              withTimeout(
+                readBoardDeclaration(environmentId).catch(() => null),
+                null,
+              ),
+            board: (source, projectKey) =>
+              withTimeout(readBoard(source, projectKey), {
+                ok: false as const,
+                error: m(msg("The environment didn't answer in time.")),
+              }),
+          },
+          () => {
+            for (const [environmentId, result] of results) {
+              lastResults.set(environmentId, result);
+            }
+            publish({ ...boardSnapshot(scope, results), lastFetchedAt: new Date().toISOString() });
+          },
+        );
+      } finally {
+        inflight = false;
+        publish({ loading: false });
       }
-      const source = found[0]?.source ?? null;
-      if (source !== null) lastSource = source;
-      inflight = false;
-      publish({
-        data: mergeBoards(loaded, scope.primary),
-        error: errors.length > 0 ? errors.join("\n") : null,
-        resolvedUrl: found.map((entry) => entry.source).join("\n") || null,
-        lastFetchedAt: new Date().toISOString(),
-        loading: false,
-        boards,
-        source,
-      });
     })();
   };
 

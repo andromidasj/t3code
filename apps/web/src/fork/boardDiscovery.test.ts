@@ -1,10 +1,20 @@
-import { describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import type { BoardData, BoardDesk, BoardItem } from "./boardData";
 import {
+  __resetBoardDataForTests,
+  boardSnapshot,
+  loadBoards,
+  type BoardData,
+  type BoardDesk,
+  type BoardItem,
+  type BoardReads,
+  type BoardScope,
+  type EnvironmentBoards,
+} from "./boardData";
+import {
+  BOARD_DISCOVERING,
   deskFilterLabel,
   environmentBoardSource,
-  keepsLegacySource,
   legacySourceEnvironment,
   mergeBoards,
   orderEnvironments,
@@ -203,13 +213,104 @@ describe("legacy source fallback", () => {
     expect(legacySourceEnvironment(".board/data.json", BOTS)).toBe(BOTS);
     expect(legacySourceEnvironment(".board/data.json", null)).toBeNull();
   });
+});
 
-  it("keeps a client's saved source only while its connected machine declares nothing", () => {
-    const base = { legacy, legacyEnvironment: WORK, readable: [WORK, BOTS] };
-    expect(keepsLegacySource({ ...base, declaring: new Set([BOTS]) })).toBe(true);
-    expect(keepsLegacySource({ ...base, declaring: new Set([WORK]) })).toBe(false);
-    expect(keepsLegacySource({ ...base, readable: [BOTS], declaring: new Set() })).toBe(false);
-    expect(keepsLegacySource({ ...base, legacy: null, declaring: new Set() })).toBe(false);
+describe("loading each environment's Boards", () => {
+  const scope: BoardScope = {
+    environments: [
+      { environmentId: WORK, label: "Mac" },
+      { environmentId: BOTS, label: "bots" },
+    ],
+    legacy: environmentBoardSource(WORK, "/Users/me/old/.board"),
+    legacyProjectKey: "",
+    legacyEnvironment: WORK,
+    primary: WORK,
+  };
+  const boards: Record<string, BoardData> = {
+    [environmentBoardSource(WORK, "/Users/me/hub/.board")]: data("", desk("work", [item("a")])),
+    [environmentBoardSource(WORK, "/Users/me/old/.board")]: data("", desk("old", [item("b")])),
+    [environmentBoardSource(BOTS, "/home/me/.board")]: data("", desk("personal", [item("c")])),
+  };
+  const reading = (declared: Record<string, readonly string[] | null>): BoardReads => ({
+    declaration: async (environmentId) =>
+      environmentId in declared ? (declared[environmentId] ?? null) : [],
+    board: async (source) => {
+      const board = boards[source];
+      return board
+        ? { ok: true, data: board, resolvedUrl: source }
+        : { ok: false, error: "missing" };
+    },
+  });
+  const slugs = (results: ReadonlyMap<string, EnvironmentBoards>) =>
+    boardSnapshot(scope, results).data?.desks.map((entry) => entry.slug);
+
+  beforeEach(() => __resetBoardDataForTests());
+
+  it("publishes a machine's Board as soon as it answers, whatever another machine does", async () => {
+    let answerBots: (folders: readonly string[] | null) => void = () => {};
+    const reads: BoardReads = {
+      ...reading({ [WORK]: ["/Users/me/hub/.board"] }),
+      declaration: (environmentId) =>
+        environmentId === WORK
+          ? Promise.resolve(["/Users/me/hub/.board"])
+          : new Promise((resolve) => (answerBots = resolve)),
+    };
+    const results = new Map<string, EnvironmentBoards>();
+    const published: Array<string[] | undefined> = [];
+    const done = loadBoards(scope, results, reads, () => published.push(slugs(results)));
+    await expect.poll(() => published).toEqual([["work"]]);
+    answerBots(["/home/me/.board"]);
+    await done;
+    expect(published.at(-1)).toEqual(["work", "personal@bots"]);
+  });
+
+  it("keeps a machine's last Boards while it can't be asked, with an error line", async () => {
+    const results = new Map<string, EnvironmentBoards>();
+    const declared = { [WORK]: ["/Users/me/hub/.board"], [BOTS]: ["/home/me/.board"] };
+    await loadBoards(scope, results, reading(declared), () => {});
+    await loadBoards(scope, results, reading({ ...declared, [WORK]: null }), () => {});
+    expect(slugs(results)).toEqual(["work", "personal@bots"]);
+    expect(boardSnapshot(scope, results).error).toMatch(/^Mac: /);
+  });
+
+  it("reads this client's old setting only on its own machine, while it declares nothing", async () => {
+    const results = new Map<string, EnvironmentBoards>();
+    await loadBoards(scope, results, reading({ [BOTS]: ["/home/me/.board"] }), () => {});
+    // The primary's old Board, not the secondary's declared one, holds Home's metric history.
+    expect(boardSnapshot(scope, results)).toMatchObject({ source: scope.legacy });
+    expect(slugs(results)).toEqual(["old", "personal@bots"]);
+    const declared = { [WORK]: ["/Users/me/hub/.board"], [BOTS]: ["/home/me/.board"] };
+    await loadBoards(scope, results, reading(declared), () => {});
+    expect(slugs(results)).toEqual(["work", "personal@bots"]);
+    const elsewhere = { ...scope, legacyEnvironment: "env-gone" };
+    await loadBoards(elsewhere, results, reading({}), () => {});
+    expect(slugs(results)).toBeUndefined();
+  });
+
+  it("names no metric source while the primary hasn't answered", () => {
+    const bots: EnvironmentBoards = {
+      boards: [
+        {
+          source: "b",
+          environmentId: BOTS,
+          environmentLabel: "bots",
+          data: data("", desk("personal", [])),
+        },
+      ],
+      statuses: [],
+      errors: [],
+    };
+    expect(boardSnapshot(scope, new Map([[BOTS, bots]])).source).toBe(BOARD_DISCOVERING);
+    const none: EnvironmentBoards = { boards: [], statuses: [], errors: [] };
+    expect(
+      boardSnapshot(
+        scope,
+        new Map([
+          [WORK, none],
+          [BOTS, bots],
+        ]),
+      ).source,
+    ).toBe("b");
   });
 });
 

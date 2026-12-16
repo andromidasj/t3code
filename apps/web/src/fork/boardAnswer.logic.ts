@@ -70,15 +70,20 @@ interface RoutingProject {
   readonly archivedAt?: string | null | undefined;
 }
 
-/** A new thread in the Drommy project on the machine labelled `bots`, when this client has it. */
+/**
+ * A new thread in the Drommy project on the machine labelled `bots`, when this client has it
+ * and the item's desk was read from that machine (or from no known one).
+ */
 export function fallbackDestination(
   environments: ReadonlyArray<{ readonly environmentId: string; readonly label: string }>,
   projects: ReadonlyArray<RoutingProject>,
+  deskEnvironmentId?: string | null | undefined,
 ): BoardAnswerDestination | null {
   const environmentIds = new Set(
     environments
       .filter((environment) => sameName(environment.label, BOARD_FALLBACK_ENVIRONMENT))
-      .map((environment) => environment.environmentId),
+      .map((environment) => environment.environmentId)
+      .filter((id) => !deskEnvironmentId || id === deskEnvironmentId),
   );
   const project = projects.find(
     (candidate) =>

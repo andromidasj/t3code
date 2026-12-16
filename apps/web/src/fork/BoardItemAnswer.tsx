@@ -181,7 +181,7 @@ export function BoardItemAnswer(props: {
     itemThread: item.thread,
     deskThread: props.desk.thread,
     deskLiveThread: findDeskThreadRef(props.desk, projects, threads),
-    fallback: fallbackDestination(environments, projects),
+    fallback: fallbackDestination(environments, projects, props.desk.environmentId),
   };
   const target = resolveBoardAnswerTarget(routing);
   const defaultTarget = resolveBoardAnswerTarget({ ...routing, override: null });

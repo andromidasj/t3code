@@ -368,11 +368,7 @@ describe("machines", () => {
       ],
       WORK,
     );
-    expect(boardForEnvironment(merged, BOTS, [], undefined)?.desks.map((d) => d.slug)).toEqual([
-      "personal@bots",
-    ]);
-    expect(boardForEnvironment(merged, WORK, [], undefined)?.desks.map((d) => d.slug)).toEqual([
-      "work",
-    ]);
+    expect(boardForEnvironment(merged, BOTS)?.desks.map((d) => d.slug)).toEqual(["personal@bots"]);
+    expect(boardForEnvironment(merged, WORK)?.desks.map((d) => d.slug)).toEqual(["work"]);
   });
 });

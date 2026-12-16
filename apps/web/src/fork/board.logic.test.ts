@@ -1173,14 +1173,16 @@ describe("board links", () => {
 
 it("respects explicit item ownership when filtering a shared Board by environment", () => {
   const data = board(
-    desk("one", [item("local"), item("elsewhere", { thread: "t3-thread://v2/other/thread-a" })]),
+    desk("one", [item("local"), item("elsewhere", { thread: "t3-thread://v2/other/thread-a" })], {
+      environmentId: "host",
+    }),
   );
-  expect(
-    boardForEnvironment(data, "host", [], "host")?.desks[0]?.items.map((row) => row.id),
-  ).toEqual(["local"]);
-  expect(
-    boardForEnvironment(data, "other", [], "host")?.desks[0]?.items.map((row) => row.id),
-  ).toEqual(["elsewhere"]);
+  expect(boardForEnvironment(data, "host")?.desks[0]?.items.map((row) => row.id)).toEqual([
+    "local",
+  ]);
+  expect(boardForEnvironment(data, "other")?.desks[0]?.items.map((row) => row.id)).toEqual([
+    "elsewhere",
+  ]);
 });
 
 it("compares only complete runs on the same set and uses total readings from stored scores", () => {

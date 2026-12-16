@@ -454,6 +454,30 @@ const lastGood = new Map<string, BoardData>();
 // Each environment's latest Boards, so a new scope (an environment connecting) starts from them.
 const lastResults = new Map<string, EnvironmentBoards>();
 
+/** The latest Boards of each environment in `scope`, for a new store to start from. */
+export function seedResults(scope: BoardScope): Map<string, EnvironmentBoards> {
+  const results = new Map<string, EnvironmentBoards>();
+  for (const { environmentId } of scope.environments) {
+    const last = lastResults.get(environmentId);
+    if (last !== undefined) results.set(environmentId, last);
+  }
+  return results;
+}
+
+/**
+ * Shares the environment that just finished loading with stores created later. Only that
+ * environment is written, so a newer store's answer for another stays; a stopped store's late
+ * answer is dropped.
+ */
+export function shareResult(
+  results: ReadonlyMap<string, EnvironmentBoards>,
+  environmentId: string,
+  live: boolean,
+) {
+  const result = results.get(environmentId);
+  if (live && result !== undefined) lastResults.set(environmentId, result);
+}
+
 export function __resetBoardDataForTests() {
   lastGood.clear();
   lastResults.clear();
@@ -538,7 +562,7 @@ export async function loadBoards(
   scope: BoardScope,
   results: Map<string, EnvironmentBoards>,
   reads: BoardReads,
-  onEach: () => void,
+  onEach: (environmentId: string) => void,
 ): Promise<void> {
   await Promise.all(
     scope.environments.map(async (environment) => {
@@ -547,7 +571,7 @@ export async function loadBoards(
         environmentId,
         await loadEnvironment(scope, environment, results.get(environmentId), reads),
       );
-      onEach();
+      onEach(environmentId);
     }),
   );
 }
@@ -594,11 +618,7 @@ function createBoardDataStore(
   onActive: (store: BoardDataStore) => void,
   onIdle: (store: BoardDataStore) => void,
 ): BoardDataStore {
-  const results = new Map<string, EnvironmentBoards>();
-  for (const { environmentId } of scope.environments) {
-    const last = lastResults.get(environmentId);
-    if (last !== undefined) results.set(environmentId, last);
-  }
+  const results = seedResults(scope);
   let snapshot: BoardDataSnapshot = {
     ...EMPTY_SNAPSHOT,
     ...boardSnapshot(scope, results),
@@ -638,11 +658,14 @@ function createBoardDataStore(
                 error: m(msg("The environment didn't answer in time.")),
               }),
           },
-          () => {
-            for (const [environmentId, result] of results) {
-              lastResults.set(environmentId, result);
-            }
-            publish({ ...boardSnapshot(scope, results), lastFetchedAt: new Date().toISOString() });
+          (environmentId) => {
+            const live = listeners.size > 0;
+            shareResult(results, environmentId, live);
+            if (live)
+              publish({
+                ...boardSnapshot(scope, results),
+                lastFetchedAt: new Date().toISOString(),
+              });
           },
         );
       } finally {

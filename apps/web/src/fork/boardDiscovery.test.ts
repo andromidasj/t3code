@@ -4,6 +4,8 @@ import {
   __resetBoardDataForTests,
   boardSnapshot,
   loadBoards,
+  seedResults,
+  shareResult,
   type BoardData,
   type BoardDesk,
   type BoardItem,
@@ -289,6 +291,23 @@ describe("loading each environment's Boards", () => {
     const elsewhere = { ...scope, legacyEnvironment: "env-gone" };
     await loadBoards(elsewhere, results, reading({}), () => {});
     expect(slugs(results)).toBeUndefined();
+  });
+
+  it("shares only the machine that answered, and nothing from a stopped store", async () => {
+    const plain = { ...scope, legacy: null, legacyEnvironment: null };
+    const both = { [WORK]: ["/Users/me/hub/.board"], [BOTS]: ["/home/me/.board"] };
+    const retired = new Map<string, EnvironmentBoards>();
+    await loadBoards(plain, retired, reading(both), (id) => shareResult(retired, id, true));
+    // A newer store hears the Mac stop declaring its Board.
+    const current = seedResults(plain);
+    await loadBoards(plain, current, reading({ ...both, [WORK]: [] }), (id) =>
+      shareResult(current, id, true),
+    );
+    // The first store's bots answer lands late: once while live, then a whole load after it stopped.
+    shareResult(retired, BOTS, true);
+    expect(slugs(seedResults(plain))).toEqual(["personal@env-bots"]);
+    await loadBoards(plain, retired, reading(both), (id) => shareResult(retired, id, false));
+    expect(slugs(seedResults(plain))).toEqual(["personal@env-bots"]);
   });
 
   it("names no metric source while the primary hasn't answered", () => {

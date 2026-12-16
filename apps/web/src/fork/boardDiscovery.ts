@@ -38,7 +38,7 @@ export const environmentBoardSource = (environmentId: string, folder: string) =>
 /** A Board as one environment loaded it, before the merge. */
 export interface LoadedBoard {
   readonly source: string;
-  readonly environmentId: string | null;
+  readonly environmentId: string;
   readonly environmentLabel: string;
   readonly data: BoardData;
 }
@@ -114,21 +114,6 @@ export function resolveBoardLinkDesk(
 /** The environment a legacy per-client source reads from, or null for a URL or path. */
 export function legacySourceEnvironment(source: string, projectEnvironment: string | null) {
   return parseBoardFile(source)?.environmentId ?? projectEnvironment;
-}
-
-/**
- * Today's per-client setting, kept only so a client whose machine declares nothing yet isn't
- * left blank: used when its environment is connected and declares no Board.
- */
-export function keepsLegacySource(input: {
-  readonly legacy: string | null;
-  readonly legacyEnvironment: string | null;
-  readonly readable: readonly string[];
-  readonly declaring: ReadonlySet<string>;
-}): boolean {
-  const { legacy, legacyEnvironment } = input;
-  if (legacy === null || legacyEnvironment === null) return false;
-  return input.readable.includes(legacyEnvironment) && !input.declaring.has(legacyEnvironment);
 }
 
 /** Connected environments, the primary one first, then by label. */

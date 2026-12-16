@@ -23841,5 +23841,20 @@
   "f1f1ffc3f96ec87c": ["Show all ", ["count"], " projects"],
   "1fecefad41198f6c": "One run on this set. Bars show rates from 0 to 100%.",
   "23844f02aa788fce": "All work",
-  "3c473e8a5bc7fac7": "Earlier trend"
+  "3c473e8a5bc7fac7": "Earlier trend",
+  "b97f1cff40ea5382": "Board sources",
+  "1addbe5e6e05a9fc": [
+    "Every connected environment that declares a Board folder in ",
+    ["path"],
+    " shows its Board here; board.py writes that file on each build."
+  ],
+  "39fab47b3053f82c": "Looking for Boards…",
+  "6f62d2cc36d6e5ca": "No connected environment declares a Board.",
+  "e9b9afcfa92ea481": "saved on this device",
+  "b4be61985a01af48": "Board web page",
+  "2ebd329fa1a414d9": "Optional. The Board's web address, shown in the Board's Web view. The Board's data comes from its environment.",
+  "7969a657b2304a65": "Board web address",
+  "58deda33380e1c3b": "Use an http:// or https:// address.",
+  "d6d1a5da56244cb9": "Couldn't ask this environment for its Board.",
+  "d7d39310e8a8f7ed": "The environment didn't answer in time."
 }

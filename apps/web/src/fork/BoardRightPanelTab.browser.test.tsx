@@ -11,10 +11,12 @@ import type { Project } from "~/types";
 
 import { act, render } from "../../test/render";
 import { BoardRightPanelTab } from "./BoardRightPanelTab";
-import { DEFAULT_FORK_SETTINGS, updateForkSettings } from "./forkSettings";
+import { parseBoardPayload, useBoardData } from "./boardData";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- predates this rule; replace with a fake-driver scenario when this suite is next reworked
 vi.mock("../state/entities", { spy: true });
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Board comes from connected environments, which this harness has none of
+vi.mock("./boardData", { spy: true });
 
 const bots = EnvironmentId.make("bots");
 
@@ -97,14 +99,19 @@ async function setup(stack: DisposableStack, board: object = BOARD) {
   style.textContent = appCss;
   document.head.append(style);
   stack.defer(() => style.remove());
-  const environmentFetch = globalThis.fetch;
-  globalThis.fetch = async (input, init) =>
-    String(input instanceof Request ? input.url : input) === "https://board.test/data.json"
-      ? new Response(JSON.stringify(board), { headers: { "content-type": "application/json" } })
-      : environmentFetch(input, init);
-  stack.defer(() => void (globalThis.fetch = environmentFetch));
-  updateForkSettings({ boardUrl: "https://board.test/data.json" });
-  stack.defer(() => updateForkSettings({ boardUrl: DEFAULT_FORK_SETTINGS.boardUrl }));
+  // No environment here to declare a Board, so the merged Board is handed in as discovered.
+  const source = "t3-environment:bots/board";
+  vi.mocked(useBoardData).mockReturnValue({
+    data: parseBoardPayload(board),
+    error: null,
+    lastFetchedAt: null,
+    resolvedUrl: source,
+    loading: false,
+    boards: [],
+    source,
+    refresh: () => {},
+  });
+  stack.defer(() => vi.mocked(useBoardData).mockRestore());
   stack.defer(() => localStorage.removeItem("t3code:fork:board-tab-view"));
   vi.mocked(useProjects).mockReturnValue([eagle, finance, side]);
   vi.mocked(useVisibleThreadShells).mockReturnValue([eagleMain, pennyMain, sideThread]);

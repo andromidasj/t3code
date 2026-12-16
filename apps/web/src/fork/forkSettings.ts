@@ -27,8 +27,9 @@ export type ThreadPlacementOverrides = Readonly<Record<string, ThreadPlacement>>
 export interface ForkSettings {
   /** The Board's row at the top of the sidebar; it also gates the Board's shortcut and launch. */
   readonly boardEnabled: boolean;
-  /** Raw text as typed; read it through normalizeBoardSource or normalizeBoardUrl. */
+  /** The Board's web page for the Web view, as typed; read it through normalizeBoardUrl. */
   readonly boardUrl: string;
+  /** Legacy per-client source, read only while its environment declares no Board. */
   readonly boardFileProject: string;
   readonly boardFilePath: string;
   readonly openBoardOnLaunch: boolean;
@@ -106,24 +107,6 @@ export function normalizeBoardUrl(raw: string): string | null {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   return trimmed;
-}
-
-/**
- * The trimmed board source when the desktop bridge can read it: an http(s) or file:// URL, or an
- * absolute or ~/ path to board.py's folder, data.json or index.html. Else null.
- */
-export function normalizeBoardSource(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (trimmed === "") return null;
-  if (trimmed.startsWith("/") || trimmed === "~" || trimmed.startsWith("~/")) return trimmed;
-  let url: URL;
-  try {
-    url = new URL(trimmed);
-  } catch {
-    return null;
-  }
-  if (url.protocol === "file:") return url.pathname.length > 1 ? trimmed : null;
-  return url.protocol === "http:" || url.protocol === "https:" ? trimmed : null;
 }
 
 /**

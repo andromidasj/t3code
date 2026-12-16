@@ -157,7 +157,7 @@ interface HomeProps {
   todayCount: number;
   canSample: boolean;
   open: (view: BoardView) => void;
-  openNode: (key: string) => void;
+  openItem: (key: string) => void;
   openThread: (thread: EnvironmentThreadShell) => void;
   decisions: ReactNode;
   today: ReactNode;
@@ -201,6 +201,9 @@ function Focus(props: HomeProps & { work: boolean }) {
           ),
       )
       .map((row) => ({ desk, row, key: boardItemKey(desk.slug, row.id), ...waitingOwner(row) })),
+  );
+  const itemKeys = new Set(
+    props.desks.flatMap((desk) => desk.items.map((item) => boardItemKey(desk.slug, item.id))),
   );
   const links = work ? homeProjectLinks(threads, desks, readForkLauncherEdges(threads)) : null;
   const metrics = [
@@ -268,8 +271,8 @@ function Focus(props: HomeProps & { work: boolean }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold tracking-tight">{gt`At a glance`}</h2>
         <div className="flex items-center gap-1">
-          {pin && (
-            <Button variant="ghost" size="xs" onClick={() => props.openNode(pin)}>
+          {pin && itemKeys.has(pin) && (
+            <Button variant="ghost" size="xs" onClick={() => props.openItem(pin)}>
               <PinIcon />
               {gt`Pinned item`}
             </Button>
@@ -384,7 +387,8 @@ function Focus(props: HomeProps & { work: boolean }) {
                   <button
                     key={key + row.cells.join()}
                     type="button"
-                    onClick={() => props.openNode(key)}
+                    disabled={!itemKeys.has(key)}
+                    onClick={() => props.openItem(key)}
                     className="flex w-full min-w-0 items-center gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-accent"
                   >
                     <span className="min-w-0 flex-1">

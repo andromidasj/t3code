@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
-import { normalizeBoardSource, type ForkSettings } from "./forkSettings";
+import type { ForkSettings } from "./forkSettings";
 
 export const boardFilePrefix = "t3-environment:";
 
@@ -12,23 +12,23 @@ export function useBoardEnvironment() {
   return useLocalStorage("t3code:fork:board-environment", "", Schema.String);
 }
 
+/** The per-client Board folder builds before discovery saved; read only as a fallback. */
 export function useBoardFile() {
   return useLocalStorage("t3code:fork:board-file", "", Schema.String);
 }
 
-export function boardSourceFor(settings: ForkSettings, file = "") {
-  if (!settings.boardFileProject)
-    return parseBoardFile(file) ? file : normalizeBoardSource(settings.boardUrl);
+/**
+ * The source this client chose before environments declared their Boards: a folder on a
+ * machine, or a file in a project. Null for none, or for an address or local path, which the
+ * official app can't read anyway.
+ */
+export function legacyBoardSource(settings: ForkSettings, file = "") {
+  if (!settings.boardFileProject) return parseBoardFile(file) ? file : null;
   const path = settings.boardFilePath.trim();
   if (!path || /^(?:https?|file|t3-environment):/i.test(path)) return null;
   return /(?:^|\/)(?:data\.json|index\.html)$/.test(path)
     ? path
     : `${path.replace(/\/+$/, "")}/data.json`;
-}
-
-export function useBoardSource(settings: ForkSettings) {
-  const [file] = useBoardFile();
-  return boardSourceFor(settings, file);
 }
 
 export function parseBoardFile(source: string) {

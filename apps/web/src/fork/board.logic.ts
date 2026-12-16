@@ -150,7 +150,7 @@ export function countNeedsMe(threads: ReadonlyArray<BoardThreadInput>): number {
   return count;
 }
 
-export type BoardView = "home" | "map" | "all" | "needs-me" | "running" | "today" | "jobs" | "web";
+export type BoardView = "home" | "all" | "needs-me" | "running" | "today" | "jobs" | "web";
 
 /**
  * The board's URL state: its view and desk filter. Keys carry a `board` prefix because the router
@@ -160,15 +160,12 @@ export type BoardView = "home" | "map" | "all" | "needs-me" | "running" | "today
 export interface BoardSearch {
   readonly boardView?: BoardView | undefined;
   readonly boardFrom?: "home" | undefined;
-  readonly boardNode?: string | undefined;
-  readonly boardGoal?: string | undefined;
   readonly boardEnvironment?: string | undefined;
   readonly boardDesk?: string | undefined;
 }
 
 const BOARD_VIEWS: ReadonlySet<string> = new Set<BoardView>([
   "home",
-  "map",
   "all",
   "needs-me",
   "running",
@@ -187,14 +184,10 @@ export function boardSearchFromUrl(search: Record<string, unknown>): BoardSearch
       : undefined;
   const desk = boundedId(search.boardDesk);
   const environment = boundedId(search.boardEnvironment);
-  const goal = view === "map" ? boundedId(search.boardGoal) : undefined;
-  const node = view === "map" ? boundedId(search.boardNode) : undefined;
   return {
     ...(view === undefined || view === "all" ? {} : { boardView: view }),
     ...(view !== "home" && search.boardFrom === "home" ? { boardFrom: "home" as const } : {}),
     ...(desk === undefined ? {} : { boardDesk: desk }),
-    ...(goal === undefined ? {} : { boardGoal: goal }),
-    ...(node === undefined ? {} : { boardNode: node }),
     ...(environment === undefined ? {} : { boardEnvironment: environment }),
   };
 }
@@ -639,7 +632,7 @@ export function matchDeskProjects<P extends BoardProjectInput>(
   projects: ReadonlyArray<P>,
 ): ReadonlyArray<P> {
   const roots = deskRoots(desk);
-  const slug = desk.slug.toLowerCase();
+  const slug = (desk.sourceSlug ?? desk.slug).toLowerCase();
   const name = desk.name.toLowerCase();
   const score = (project: P) => {
     const root = trimSlash(project.workspaceRoot);
@@ -652,6 +645,8 @@ export function matchDeskProjects<P extends BoardProjectInput>(
   let matches: P[] = [];
   for (const project of projects) {
     if (project.archivedAt) continue;
+    // A desk read from a machine's own Board lives on that machine.
+    if (desk.environmentId && project.environmentId !== desk.environmentId) continue;
     const value = score(project);
     if (value === 0 || value < best) continue;
     if (value > best) {
@@ -882,6 +877,7 @@ export function boardForEnvironment(
       matchDeskProjects(desk, projects).map((project) => project.environmentId),
     );
     const owner =
+      desk.environmentId ||
       (desk.thread && parseBoardThreadHref(desk.thread)?.environmentId) ||
       sourceEnvironment ||
       (candidates.size === 1 ? [...candidates][0] : undefined);

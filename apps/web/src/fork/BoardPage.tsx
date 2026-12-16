@@ -1105,7 +1105,7 @@ function BoardSyncStatus(props: { board: BoardDataHandle; onConnect: () => void 
   const details = [
     board.error,
     board.data?.built ? gt`Built ${{ when: new Date(board.data.built).toLocaleString() }}` : null,
-    board.resolvedUrl,
+    board.boards.map((entry) => entry.source).join("\n"),
   ]
     .filter((line): line is string => line !== null && line !== "")
     .join("\n");

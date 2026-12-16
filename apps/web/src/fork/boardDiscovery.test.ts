@@ -310,30 +310,23 @@ describe("loading each environment's Boards", () => {
     expect(slugs(seedResults(plain))).toEqual(["personal@env-bots"]);
   });
 
-  it("names no metric source while the primary hasn't answered", () => {
-    const bots: EnvironmentBoards = {
-      boards: [
-        {
-          source: "b",
-          environmentId: BOTS,
-          environmentLabel: "bots",
-          data: data("", desk("personal", [])),
-        },
-      ],
-      statuses: [],
-      errors: [],
+  it("names no metric source while the primary hasn't said which Boards it has", async () => {
+    const plain = { ...scope, legacy: null, legacyEnvironment: null };
+    const macFolder = environmentBoardSource(WORK, "/Users/me/gone/.board");
+    const botsFolder = environmentBoardSource(BOTS, "/home/me/.board");
+    const source = async (declared: Record<string, readonly string[] | null>) => {
+      const results = new Map<string, EnvironmentBoards>();
+      await loadBoards(plain, results, reading(declared), () => {});
+      return boardSnapshot(plain, results).source;
     };
-    expect(boardSnapshot(scope, new Map([[BOTS, bots]])).source).toBe(BOARD_DISCOVERING);
-    const none: EnvironmentBoards = { boards: [], statuses: [], errors: [] };
-    expect(
-      boardSnapshot(
-        scope,
-        new Map([
-          [WORK, none],
-          [BOTS, bots],
-        ]),
-      ).source,
-    ).toBe("b");
+    expect(boardSnapshot(plain, new Map()).source).toBe(BOARD_DISCOVERING);
+    // The Mac's declaration can't be read yet: bots' Board doesn't take Home's history.
+    expect(await source({ [WORK]: null, [BOTS]: ["/home/me/.board"] })).toBe(BOARD_DISCOVERING);
+    // The Mac names a Board whose data can't be read: its folder still owns the history.
+    expect(await source({ [WORK]: ["/Users/me/gone/.board"], [BOTS]: ["/home/me/.board"] })).toBe(
+      macFolder,
+    );
+    expect(await source({ [WORK]: [], [BOTS]: ["/home/me/.board"] })).toBe(botsFolder);
   });
 });
 

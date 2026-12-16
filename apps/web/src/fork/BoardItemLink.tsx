@@ -23,7 +23,8 @@ import { useForkSettings } from "./forkSettings";
 
 /**
  * The merged Board's key for a link: the desk its board names, on the machine the link was
- * written on when two machines use the same desk slug.
+ * written on. A link from a machine whose desk isn't loaded gets a key no desk has, rather than
+ * the bare slug another machine's desk may hold.
  */
 function linkItemKey(
   data: BoardData | null,
@@ -31,7 +32,10 @@ function linkItemKey(
   environmentId: string | null | undefined,
 ) {
   const desk = resolveBoardLinkDesk(data, target, environmentId);
-  return desk === null ? boardLinkItemKey(target) : boardItemKey(desk.slug, target.itemId);
+  if (desk !== null) return boardItemKey(desk.slug, target.itemId);
+  return environmentId
+    ? boardItemKey(`${target.deskSlug}@${environmentId}`, target.itemId)
+    : boardLinkItemKey(target);
 }
 
 /** Opens an item in the Board tab beside the thread, or on the Board page outside a thread. */

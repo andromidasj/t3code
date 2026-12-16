@@ -146,23 +146,19 @@ describe("mergeBoards", () => {
 });
 
 describe("resolveBoardLinkDesk", () => {
-  const merged = mergeBoards(
-    [
-      {
-        source: "a",
-        environmentId: WORK,
-        environmentLabel: "Mac",
-        data: data("", desk("work", [item("cardData"), item("onlyWork")])),
-      },
-      {
-        source: "b",
-        environmentId: BOTS,
-        environmentLabel: "bots",
-        data: data("", desk("work", [item("cardData")]), desk("personal", [item("dentist")])),
-      },
-    ],
-    WORK,
-  );
+  const mac = {
+    source: "a",
+    environmentId: WORK,
+    environmentLabel: "Mac",
+    data: data("", desk("work", [item("cardData"), item("onlyWork")])),
+  };
+  const bots = {
+    source: "b",
+    environmentId: BOTS,
+    environmentLabel: "bots",
+    data: data("", desk("work", [item("cardData")]), desk("personal", [item("dentist")])),
+  };
+  const merged = mergeBoards([mac, bots], WORK);
 
   it("finds the desk on the machine the link was written on when slugs collide", () => {
     const target = { deskSlug: "work", itemId: "cardData" };
@@ -171,11 +167,22 @@ describe("resolveBoardLinkDesk", () => {
     expect(resolveBoardLinkDesk(merged, target, null)?.slug).toBe("work");
   });
 
-  it("prefers the desk that holds the item, then any desk of that name", () => {
+  it("stays on the link's machine when its item is gone there or the machine isn't loaded", () => {
     expect(resolveBoardLinkDesk(merged, { deskSlug: "work", itemId: "onlyWork" }, BOTS)?.slug).toBe(
-      "work",
+      "work@bots",
     );
-    expect(resolveBoardLinkDesk(merged, { deskSlug: "personal", itemId: "x" }, WORK)?.slug).toBe(
+    const botsOnly = mergeBoards([bots], WORK);
+    expect(
+      resolveBoardLinkDesk(botsOnly, { deskSlug: "work", itemId: "cardData" }, WORK),
+    ).toBeNull();
+  });
+
+  it("looks elsewhere only when the link's machine has no such desk and one desk holds the item", () => {
+    expect(
+      resolveBoardLinkDesk(merged, { deskSlug: "personal", itemId: "dentist" }, WORK)?.slug,
+    ).toBe("personal@bots");
+    expect(resolveBoardLinkDesk(merged, { deskSlug: "personal", itemId: "x" }, WORK)).toBeNull();
+    expect(resolveBoardLinkDesk(merged, { deskSlug: "personal", itemId: "x" }, null)?.slug).toBe(
       "personal@bots",
     );
     expect(resolveBoardLinkDesk(merged, { deskSlug: "nobody", itemId: "x" }, WORK)).toBeNull();

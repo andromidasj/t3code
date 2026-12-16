@@ -11,7 +11,6 @@ import {
   parseBoardDeclaration,
   resolveBoardLinkDesk,
 } from "./boardDiscovery";
-import { resolveBoardAnswerTarget, threadLinkDestination } from "./boardAnswer.logic";
 import { boardForEnvironment, findBoardItem } from "./board.logic";
 import { formatBoardItemLink, matchComposerBoardItems } from "./boardLinks";
 
@@ -276,42 +275,5 @@ describe("machines", () => {
     expect(boardForEnvironment(merged, WORK, [], undefined)?.desks.map((d) => d.slug)).toEqual([
       "work",
     ]);
-  });
-});
-
-describe("answer routing across machines", () => {
-  it("sends an answer to the item's own machine's thread from the merged Board", () => {
-    const thread = `t3-thread://v2/${BOTS}/mcp:launch:abc`;
-    const merged = mergeBoards(
-      [
-        {
-          source: "a",
-          environmentId: WORK,
-          environmentLabel: "Mac",
-          data: data(
-            "",
-            desk("work", [item("cardData")], { thread: `t3-thread://v2/${WORK}/main` }),
-          ),
-        },
-        {
-          source: "b",
-          environmentId: BOTS,
-          environmentLabel: "bots",
-          data: data("", desk("eagle-eye", [item("handoff", { thread })], { thread })),
-        },
-      ],
-      WORK,
-    );
-    const row = findBoardItem(merged, "eagle-eye@bots/handoff")!;
-    expect(
-      resolveBoardAnswerTarget({
-        override: null,
-        itemThread: row.item.thread,
-        deskThread: row.desk.thread,
-        deskLiveThread: null,
-        fallback: null,
-      }),
-    ).toEqual(threadLinkDestination(thread));
-    expect(threadLinkDestination(thread)).toMatchObject({ kind: "thread", environmentId: BOTS });
   });
 });

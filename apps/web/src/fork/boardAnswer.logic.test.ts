@@ -71,6 +71,12 @@ describe("resolveBoardAnswerTarget", () => {
     const elsewhere = { ...drommy, environmentId: "env-dev" };
     expect(fallbackDestination(environments, [elsewhere])).toBeNull();
   });
+
+  it("falls back to Drommy only for a desk read from that machine, or from none known", () => {
+    expect(fallbackDestination(environments, [drommy], "env-dev")).toBeNull();
+    expect(fallbackDestination(environments, [drommy], "env-bots")).toEqual(fallback);
+    expect(fallbackDestination(environments, [drommy], undefined)).toEqual(fallback);
+  });
 });
 
 describe("boardAnswerChoices", () => {

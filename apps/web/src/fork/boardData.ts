@@ -485,6 +485,8 @@ export function __resetBoardDataForTests() {
 
 /** One environment's Boards as of its latest answer. */
 export interface EnvironmentBoards {
+  /** Whether its declaration has been read, so `statuses` names every Board it has. */
+  readonly known: boolean;
   readonly boards: readonly LoadedBoard[];
   readonly statuses: readonly BoardSourceStatus[];
   readonly errors: readonly string[];
@@ -512,6 +514,7 @@ async function loadEnvironment(
   const folders = await reads.declaration(environmentId);
   if (folders === null) {
     return {
+      known: previous?.known ?? false,
       boards: previous?.boards ?? [],
       statuses: previous?.statuses ?? [],
       errors: [`${label}: ${m(msg("Couldn't ask this environment for its Board."))}`],
@@ -551,7 +554,7 @@ async function loadEnvironment(
       error,
     });
   }
-  return { boards, statuses, errors };
+  return { known: true, boards, statuses, errors };
 }
 
 /**
@@ -578,8 +581,9 @@ export async function loadBoards(
 
 /**
  * The merged view of each environment's latest Boards, in scope order (primary first). Home's
- * source is the first Board in that order, BOARD_DISCOVERING while an environment before it
- * hasn't answered yet.
+ * source is the first Board an environment declares (or reads from the old setting) in that
+ * order, whether or not its data read worked; BOARD_DISCOVERING while an environment before it
+ * hasn't said which Boards it has.
  */
 export function boardSnapshot(
   scope: BoardScope,
@@ -591,12 +595,12 @@ export function boardSnapshot(
   const errors = answered.flatMap((result) => result.errors);
   let source: string | null = null;
   for (const result of ordered) {
-    if (result === undefined) {
+    if (result === undefined || !result.known) {
       source = BOARD_DISCOVERING;
       break;
     }
-    if (result.boards.length > 0) {
-      source = result.boards[0]!.source;
+    if (result.statuses.length > 0) {
+      source = result.statuses[0]!.source;
       break;
     }
   }

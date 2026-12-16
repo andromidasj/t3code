@@ -110,7 +110,7 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
   const unlistedChildKeys = new Set(options.unlistedChildren.map(keyOf));
   const isBackground = (thread: T) =>
     unlistedChildKeys.has(keyOf(thread)) ||
-    isBackgroundBotThread(thread, options.placementOverrides);
+    isBackgroundBotThread(thread, options.placementOverrides, options.launcherEdges);
 
   const pool: T[] = [];
   const pooled = new Set<string>();

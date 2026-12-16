@@ -1,5 +1,7 @@
 import type { ContextMenuItem } from "@t3tools/contracts";
 
+import { readThreadShells } from "~/state/entities";
+
 import {
   readForkSettings,
   updateForkSettings,
@@ -9,8 +11,10 @@ import {
 import {
   isBackgroundBotThread,
   toggleThreadPlacementOverride,
+  type LaunchedLaneKeys,
   type SidebarHierarchyThread,
 } from "./sidebarHierarchy";
+import { readForkLauncherEdges } from "./useLaunchedLanes";
 
 const MENU_ID = "fork-thread-placement";
 export type ThreadPlacementMenuId = typeof MENU_ID;
@@ -24,8 +28,9 @@ export function isThreadPlacementMenuId(value: string): value is typeof MENU_ID 
 function threadPlacementTarget(
   thread: SidebarHierarchyThread,
   overrides: ThreadPlacementOverrides,
+  launchedLanes: LaunchedLaneKeys,
 ): ThreadPlacement {
-  return isBackgroundBotThread(thread, overrides) ? "main" : "background";
+  return isBackgroundBotThread(thread, overrides, launchedLanes) ? "main" : "background";
 }
 
 export interface ThreadPlacementMenuInput {
@@ -44,7 +49,11 @@ export function withThreadPlacementItem<T extends string>(
   labels: { readonly toMain: string; readonly toBackground: string },
 ): readonly ContextMenuItem<T | typeof MENU_ID>[] {
   if (!input.eligible || input.thread.group != null) return items;
-  const target = threadPlacementTarget(input.thread, readForkSettings().threadPlacementOverrides);
+  const target = threadPlacementTarget(
+    input.thread,
+    readForkSettings().threadPlacementOverrides,
+    readForkLauncherEdges(readThreadShells()),
+  );
   return [
     ...items,
     {
@@ -58,11 +67,13 @@ export function withThreadPlacementItem<T extends string>(
 /** Applies the entry: flips the thread to the other side, keeping the saved map minimal. */
 export function applyThreadPlacement(thread: SidebarHierarchyThread): void {
   const { threadPlacementOverrides } = readForkSettings();
+  const launcherEdges = readForkLauncherEdges(readThreadShells());
   updateForkSettings({
     threadPlacementOverrides: toggleThreadPlacementOverride(
       threadPlacementOverrides,
       thread,
-      threadPlacementTarget(thread, threadPlacementOverrides),
+      threadPlacementTarget(thread, threadPlacementOverrides, launcherEdges),
+      launcherEdges,
     ),
   });
 }

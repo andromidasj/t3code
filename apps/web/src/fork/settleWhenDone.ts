@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import type { ThreadPlacementOverrides } from "./forkSettings";
 import { followsSettledParent } from "./settleCascade";
 import { isThreadRunning, isWaitingOnUser } from "./sidebarHierarchy";
+import type { LauncherEdges } from "./sidebarLineage";
 
 /**
  * A background lane that was still running when its parent settled. It settles on its own once
@@ -166,6 +167,7 @@ export interface SettleWhenDoneContext {
   readonly placementOverrides: ThreadPlacementOverrides;
   readonly keptKeys: ReadonlySet<string>;
   readonly now: string;
+  readonly launcherEdges?: LauncherEdges;
 }
 
 /**

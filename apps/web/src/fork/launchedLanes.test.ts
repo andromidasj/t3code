@@ -18,12 +18,18 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   isLaunchedLane,
+  isLaunchedLaneCandidate,
   launcherLookupTargets,
   launchMessageItemId,
   resolveLauncherEdges,
   senderFromFirstItem,
 } from "./launchedLanes";
-import { sidebarThreadKey } from "./sidebarHierarchy";
+import {
+  isBackgroundBotThread,
+  sidebarThreadKey,
+  threadNeedsMe,
+  toggleThreadPlacementOverride,
+} from "./sidebarHierarchy";
 
 const AT = DateTime.makeUnsafe("2026-11-29T12:00:00.000Z");
 const env = EnvironmentId.make("bots");
@@ -257,5 +263,77 @@ describe("resolveLauncherEdges", () => {
       [key(touched), bot.id],
     ]);
     expect(resolveLauncherEdges([bot, pinned, touched], senders).size).toBe(0);
+  });
+});
+
+// A lane launched into the project root: no worktree, parent, delegation or workflow run.
+describe("a root-workspace launched lane", () => {
+  const bot = launched("bot", { createdBy: "user", creationSource: "web" });
+  const live = () => true;
+
+  it("is looked up, and once its launch message names a launcher it nests as a lane", () => {
+    const lane = launched("mcp:launch:root");
+    expect(isBackgroundBotThread(lane)).toBe(false);
+    expect(isLaunchedLaneCandidate(lane, live)).toBe(true);
+    const sender = senderFromFirstItem(lane.id, firstItem(lane.id, { senderThreadId: bot.id }));
+    const edges = resolveLauncherEdges([bot, lane], new Map([[key(lane), sender]]));
+    expect(edges).toEqual(new Map([[key(lane), key(bot)]]));
+    expect(isBackgroundBotThread(lane, {}, edges)).toBe(true);
+    // A lane, not a report the bot opened for the user.
+    expect(threadNeedsMe(lane, {}, edges)).toBe(false);
+  });
+
+  it("does not count agent messages sent to it with t3_thread_send as the user writing", () => {
+    // Those move latestUserMessageAt; the server leaves latestUserAuthoredMessageAt alone.
+    const lane = launched("mcp:launch:sent", {
+      latestUserMessageAt: DateTime.makeUnsafe("2026-11-29T13:00:00.000Z"),
+      latestUserAuthoredMessageAt: null,
+    });
+    expect(isLaunchedLane(lane)).toBe(true);
+    const edges = resolveLauncherEdges([bot, lane], new Map([[key(lane), bot.id]]));
+    expect(isBackgroundBotThread(lane, {}, edges)).toBe(true);
+  });
+
+  it("stays in the main list once the user pins it, writes in it or moves it there", () => {
+    const pinned = launched("mcp:launch:pinned", { pinnedAt: AT });
+    const touched = launched("mcp:launch:touched", { latestUserAuthoredMessageAt: AT });
+    const moved = launched("mcp:launch:moved");
+    const overrides = { [key(moved)]: "main" } as const;
+    const senders = new Map([pinned, touched, moved].map((lane) => [key(lane), bot.id]));
+    const edges = resolveLauncherEdges([bot, pinned, touched, moved], senders);
+    expect([...edges.keys()]).toEqual([key(moved)]);
+    for (const lane of [pinned, touched, moved]) {
+      expect(isLaunchedLaneCandidate(lane, live, overrides), lane.id).toBe(false);
+      expect(isBackgroundBotThread(lane, overrides, edges), lane.id).toBe(false);
+    }
+    // Moving it to the main list keeps an override, since its automatic place is now nested.
+    expect(toggleThreadPlacementOverride({}, moved, "main", edges)).toEqual(overrides);
+    expect(toggleThreadPlacementOverride(overrides, moved, "background", edges)).toEqual({});
+  });
+
+  it("keeps a 👉 title and a wait on the user in view", () => {
+    const pointed = launched("mcp:launch:pointed", { title: "👉 Pick one" });
+    const edges = resolveLauncherEdges([bot, pointed], new Map([[key(pointed), bot.id]]));
+    expect(isBackgroundBotThread(pointed, {}, edges)).toBe(false);
+    expect(threadNeedsMe(pointed, {}, edges)).toBe(true);
+    const asking = { ...launched("mcp:launch:asking"), hasPendingUserInput: true };
+    const askingEdges = resolveLauncherEdges([bot, asking], new Map([[key(asking), bot.id]]));
+    expect(threadNeedsMe(asking, {}, askingEdges)).toBe(true);
+  });
+
+  it("keeps today's place when another environment launched it", () => {
+    const lane = launched("mcp:launch:remote");
+    const sender = senderFromFirstItem(
+      lane.id,
+      firstItem(lane.id, {
+        senderThreadId: bot.id,
+        linkedSender: { environmentId: EnvironmentId.make("mac"), threadId: bot.id, title: "" },
+      }),
+    );
+    expect(sender).toBeNull();
+    const edges = resolveLauncherEdges([bot, lane], new Map([[key(lane), sender]]));
+    expect(edges.size).toBe(0);
+    expect(isBackgroundBotThread(lane, {}, edges)).toBe(false);
+    expect(threadNeedsMe(lane, {}, edges)).toBe(true);
   });
 });

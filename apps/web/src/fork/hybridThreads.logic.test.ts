@@ -778,10 +778,26 @@ describe("same-environment launched lanes", () => {
       [backlog, bot],
     ]);
 
-    it("nests under the middle thread while the list shows it", () => {
+    it("nests both under the bot: the middle thread is a lane too", () => {
       const result = hybrid(
         { pinnedThreads: [bot], activeThreads: [backlog], workingThreads: [eng] },
         { all, launcherEdges: edgesFor(all, answers) },
+      );
+      const nested = result.forkHierarchy.nestedByParentKey.get(key(bot))!;
+      expect(ids([...nested.threads, ...nested.finished]).toSorted()).toEqual(
+        [backlog.id, eng.id].toSorted(),
+      );
+      expect(ids(result.activeThreads)).toEqual([]);
+    });
+
+    it("nests under the middle thread while the list shows it", () => {
+      const result = hybrid(
+        { pinnedThreads: [bot], activeThreads: [backlog], workingThreads: [eng] },
+        {
+          all,
+          launcherEdges: edgesFor(all, answers),
+          placementOverrides: { [key(backlog)]: "main" },
+        },
       );
       expect(ids(result.forkHierarchy.nestedByParentKey.get(key(backlog))!.threads)).toEqual([
         eng.id,
@@ -843,6 +859,69 @@ describe("same-environment launched lanes", () => {
       key(loopB),
       key(loopA),
     ]);
+  });
+
+  describe("(h) a lane launched into the project root", () => {
+    // No worktree, parent, delegation or workflow: only the launch message names the bot.
+    const root = (id: string, overrides: Partial<OrchestrationV2ThreadShell> = {}) =>
+      lane(id, { projectId: ProjectId.make("hub"), worktreePath: null, ...overrides });
+    const options = (all: readonly EnvironmentThreadShell[], extra = {}) => ({
+      all,
+      launcherEdges: edgesFor(
+        all,
+        senders(all.filter((thread) => thread !== bot).map((thread) => [thread, bot])),
+      ),
+      ...extra,
+    });
+
+    it("nests under its launcher, agent messages sent to it included", () => {
+      // t3_thread_send messages move latestUserMessageAt, never latestUserAuthoredMessageAt.
+      const plain = root("mcp:launch:root", { latestUserMessageAt: AT });
+      const result = hybrid(
+        { pinnedThreads: [bot], workingThreads: [plain] },
+        options([bot, plain]),
+      );
+      expect(ids(result.forkHierarchy.nestedByParentKey.get(key(bot))!.threads)).toEqual([
+        plain.id,
+      ]);
+      expect(ids(result.workingThreads)).toEqual([]);
+    });
+
+    it("keeps its row until the lookup answers, or when nothing names a launcher", () => {
+      const plain = root("mcp:launch:root");
+      for (const launcherEdges of [new Map(), edgesFor([bot, plain], senders([]))]) {
+        const result = hybrid(
+          { pinnedThreads: [bot], workingThreads: [plain] },
+          { all: [bot, plain], launcherEdges },
+        );
+        expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
+        expect(ids(result.workingThreads)).toEqual([plain.id]);
+      }
+    });
+
+    it("keeps its row once the user pins it, writes in it, moves it or a 👉 title names them", () => {
+      const pinned = root("mcp:launch:pinned", { pinnedAt: AT });
+      const touched = root("mcp:launch:touched", { latestUserAuthoredMessageAt: AT });
+      const moved = root("mcp:launch:moved");
+      const pointed = root("mcp:launch:pointed", { title: "👉 Pick one" });
+      const all = [bot, pinned, touched, moved, pointed];
+      const result = hybrid(
+        { pinnedThreads: [bot, pinned], workingThreads: [touched, moved, pointed] },
+        options(all, { placementOverrides: { [key(moved)]: "main" } }),
+      );
+      expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
+      expect(ids(result.workingThreads)).toEqual([touched.id, moved.id, pointed.id]);
+      expect(ids(result.pinnedThreads)).toEqual([bot.id, pinned.id]);
+    });
+
+    it("keeps a lane waiting on the user nested, with the parent showing it waits", () => {
+      const asking = { ...root("mcp:launch:waiting"), hasPendingUserInput: true };
+      const result = hybrid(
+        { pinnedThreads: [bot], workingThreads: [asking] },
+        options([bot, asking]),
+      );
+      expect(result.forkHierarchy.nestedByParentKey.get(key(bot))!.status).toBe("input");
+    });
   });
 
   it("(f) leaves a launched thread the user pinned or wrote in alone", () => {

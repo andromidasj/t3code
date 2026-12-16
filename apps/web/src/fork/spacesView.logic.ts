@@ -185,8 +185,9 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   const lanesRunning = new Set<string>();
   for (const [key, thread] of lineage) {
     if (!isLiveThread(thread, input.now)) continue;
-    const needs = threadNeedsMe(thread, input.placementOverrides);
-    const unread = isHumanThread(thread, input.placementOverrides) && isUnread(thread);
+    const needs = threadNeedsMe(thread, input.placementOverrides, input.launcherEdges);
+    const unread =
+      isHumanThread(thread, input.placementOverrides, input.launcherEdges) && isUnread(thread);
     for (const spaceId of spaceIdsByThreadKey.get(key) ?? []) {
       const count = counts.get(spaceId)!;
       if (needs) count.needs += 1;
@@ -233,7 +234,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
         ? group.displayName
         : conciseThreadLabel(thread.title);
     const status: SpaceTileStatus =
-      threadNeedsMe(thread, input.placementOverrides) || lanesNeedMe.has(key)
+      threadNeedsMe(thread, input.placementOverrides, input.launcherEdges) || lanesNeedMe.has(key)
         ? "needs"
         : isThreadRunning(thread) || lanesRunning.has(key)
           ? "working"

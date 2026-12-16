@@ -23,11 +23,12 @@ import { readForkLauncherEdges } from "./useLaunchedLanes";
 function followsParent(
   thread: EnvironmentThreadShell,
   placementOverrides: ThreadPlacementOverrides,
+  launcherEdges: LauncherEdges | undefined,
 ): boolean {
   if (thread.group != null || thread.pinnedAt != null || thread.deletedAt !== null) return false;
   if (!isForkListedLineage(thread)) return false;
   if (thread.latestUserAuthoredMessageAt != null) return false;
-  if (isBackgroundBotThread(thread, placementOverrides)) return true;
+  if (isBackgroundBotThread(thread, placementOverrides, launcherEdges)) return true;
   return isDelegatedTaskThread(thread) && placementOverrides[sidebarThreadKey(thread)] !== "main";
 }
 
@@ -35,6 +36,8 @@ interface FollowsParentOptions {
   readonly placementOverrides: ThreadPlacementOverrides;
   readonly keptKeys?: ReadonlySet<string>;
   readonly now: string;
+  /** Same-environment launched lanes' launchers, which make a root-workspace lane a lane. */
+  readonly launcherEdges?: LauncherEdges;
 }
 
 /** The lane still follows its parent when the parent settles; see `followsParent`. */
@@ -45,7 +48,7 @@ export function followsSettledParent(
   return (
     !options.keptKeys?.has(sidebarThreadKey(thread)) &&
     !effectiveSnoozed(thread, { now: options.now }) &&
-    followsParent(thread, options.placementOverrides)
+    followsParent(thread, options.placementOverrides, options.launcherEdges)
   );
 }
 
@@ -57,7 +60,7 @@ export function followsSettledParent(
 export function backgroundDescendants<T extends EnvironmentThreadShell>(
   rootKey: string,
   threads: readonly T[],
-  options: FollowsParentOptions & { readonly launcherEdges?: LauncherEdges },
+  options: FollowsParentOptions,
 ): T[] {
   const index = indexLineageThreads(threads);
   const follows = (thread: T) => followsSettledParent(thread, options);

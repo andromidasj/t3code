@@ -363,7 +363,7 @@ declare global {
 }
 
 export type ReadResult =
-  | { readonly ok: true; readonly data: BoardData; readonly resolvedUrl: string }
+  | { readonly ok: true; readonly data: BoardData }
   | { readonly ok: false; readonly error: string };
 
 /** A Board read through T3: a folder on an environment, or a file in a project. */
@@ -375,7 +375,7 @@ export async function readBoard(source: string, projectKey = ""): Promise<ReadRe
     const data = parseBoardText(await readBoardFile(file ?? { projectKey, relativePath: source }));
     return data === null
       ? { ok: false, error: m(msg("The board data isn't in board.py's format.")) }
-      : { ok: true, data, resolvedUrl: source };
+      : { ok: true, data };
   } catch (cause) {
     return { ok: false, error: cause instanceof Error ? cause.message : String(cause) };
   }

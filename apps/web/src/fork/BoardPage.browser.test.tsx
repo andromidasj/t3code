@@ -1234,6 +1234,80 @@ it("opens a folded card, keeps its typed reply across navigation and stages it i
     .toMatchObject([{ threadId: DESK_THREAD.id, text: "Board budget: Use the maximum" }]);
 });
 
+it("renders bare and backticked t3-board:// URIs as clickable board links and standalone cards", async () => {
+  const card = threadWithHistory("bare-board-links", 1);
+  using _environment = installFakeEnvironment([
+    DESK_THREAD,
+    {
+      ...card,
+      items: card.items.map((item) =>
+        item.type === "assistant_message"
+          ? {
+              ...item,
+              text: [
+                "- Inline code ref: `t3-board://studio/budget`",
+                "- Bare text ref: t3-board://studio/budget.",
+                "",
+                "`t3-board://studio/budget`",
+                "",
+                "```text",
+                "t3-board://studio/budget",
+                "```",
+              ].join("\n"),
+            }
+          : item,
+      ),
+    },
+  ]);
+  const board = {
+    desks: [
+      {
+        slug: "studio",
+        name: "Studio",
+        items: [
+          {
+            id: "budget",
+            ask: "How much budget should each request hold?",
+            summary: "Reserve enough for the largest expected request.",
+            type: "decide",
+            options: ["Use the maximum*"],
+            thread: `t3-thread://v2/${ENVIRONMENT_ID}/${DESK_THREAD.id}`,
+          },
+        ],
+      },
+    ],
+  };
+  updateForkSettings({ boardEnabled: true });
+  using _board = declareBoard(() => board);
+  const { app, router } = await mountBoard();
+  await using _app = app;
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: card.id },
+    }),
+  );
+
+  // Standalone backticked URI renders as the live card.
+  await expect
+    .element(page.getByRole("button", { name: "How much budget should each request hold?" }))
+    .toBeVisible();
+  // Both inline-code and bare-text bullet references render as clickable board links with the ask.
+  await expect
+    .poll(() => document.querySelectorAll('a[href="t3-board://studio/budget"]').length)
+    .toBe(2);
+  const links = [
+    ...document.querySelectorAll<HTMLAnchorElement>('a[href="t3-board://studio/budget"]'),
+  ];
+  expect(links.map((link) => link.textContent)).toEqual([
+    "How much budget should each request hold?",
+    "How much budget should each request hold?",
+  ]);
+  // The fenced code block stays literal text, not a link.
+  const preText = document.querySelector("pre")?.textContent ?? "";
+  expect(preText).toContain("t3-board://studio/budget");
+});
+
 it("keeps the Work stage across profile and environment changes without showing reader data", async () => {
   using _environment = installFakeEnvironment([THREAD, DESK_THREAD]);
   const board = {

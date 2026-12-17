@@ -2,7 +2,14 @@ import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, LayoutGridIcon, PanelRightOpenIcon } from "lucide-react";
-import { useState, type ComponentProps } from "react";
+import {
+  Children,
+  cloneElement,
+  isValidElement,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 
 import { ContextChipShell } from "~/components/contextChipParts";
 import { Badge } from "~/components/ui/badge";
@@ -14,7 +21,13 @@ import { DeskBadge, ItemTypeBadge, NotReadyBadge, WhenBadge } from "./boardBadge
 import { BoardItemAnswer, hasBoardReplyDraft } from "./BoardItemAnswer";
 import type { BoardData } from "./boardData";
 import { resolveBoardLinkDesk } from "./boardDiscovery";
-import { boardLinkItemKey, formatBoardLinkHref, type BoardLinkTarget } from "./boardLinks";
+import {
+  boardLinkItemKey,
+  collectBareBoardLinkUris,
+  formatBoardLinkHref,
+  parseBoardLinkHref,
+  type BoardLinkTarget,
+} from "./boardLinks";
 import { BOARD_PATH } from "./boardNavigation";
 import { IconAction } from "./boardPanels";
 import { openBoardPanel } from "./boardPanelStore";
@@ -51,34 +64,89 @@ function useOpenBoardItem(threadRef: ScopedThreadRef | undefined) {
   };
 }
 
-/** A board link inside a sentence: its label, opening the item beside the thread. */
+/** A board link inside a sentence: its label (or live ask for bare URIs), opening the item. */
 export function BoardItemInlineLink(props: {
   readonly target: BoardLinkTarget;
-  readonly label: string;
+  readonly label: string | null;
   readonly threadRef: ScopedThreadRef | undefined;
   readonly environmentId: EnvironmentId | null | undefined;
 }) {
   const { boardEnabled } = useForkSettings();
   const board = useAnsweredBoardData(boardEnabled);
   const open = useOpenBoardItem(props.threadRef);
-  if (!boardEnabled || board.source === null) return <span>{props.label}</span>;
+  const key = linkItemKey(
+    board.data,
+    props.target,
+    props.environmentId ?? props.threadRef?.environmentId,
+  );
+  const trimmed = props.label?.trim() ?? "";
+  const explicitLabel = trimmed !== "" && parseBoardLinkHref(trimmed) === null ? trimmed : "";
+  const row = explicitLabel === "" ? findBoardItem(board.data, key) : null;
+  const displayLabel =
+    explicitLabel || (row === null ? props.target.itemId : plainBoardText(row.item.ask));
+  if (!boardEnabled || board.source === null) return <span>{displayLabel}</span>;
   return (
     <a
       href={formatBoardLinkHref(props.target)}
       onClick={(event) => {
         event.preventDefault();
-        open(
-          linkItemKey(
-            board.data,
-            props.target,
-            props.environmentId ?? props.threadRef?.environmentId,
-          ),
-        );
+        open(key);
       }}
     >
-      {props.label}
+      {displayLabel}
     </a>
   );
+}
+
+function splitBoardInlineText(
+  text: string,
+  threadRef: ScopedThreadRef | undefined,
+  environmentId: EnvironmentId | null | undefined,
+): ReactNode {
+  const matches = collectBareBoardLinkUris(text);
+  if (matches.length === 0) return text;
+  const nodes: ReactNode[] = [];
+  let cursor = 0;
+  for (const match of matches) {
+    if (match.start < cursor) continue;
+    if (match.start > cursor) nodes.push(text.slice(cursor, match.start));
+    nodes.push(
+      <BoardItemInlineLink
+        key={`${match.start}:${match.href}`}
+        target={match.target}
+        label={null}
+        threadRef={threadRef}
+        environmentId={environmentId}
+      />,
+    );
+    cursor = match.end;
+  }
+  if (cursor < text.length) nodes.push(text.slice(cursor));
+  return nodes;
+}
+
+/** Turns bare `t3-board://` URIs in Markdown text children into clickable board links. */
+export function renderBoardInlineMarkdownChildren(
+  children: ReactNode,
+  threadRef: ScopedThreadRef | undefined,
+  environmentId: EnvironmentId | null | undefined,
+): ReactNode {
+  return Children.map(children, (child) => {
+    if (typeof child === "string") {
+      return splitBoardInlineText(child, threadRef, environmentId);
+    }
+    if (!isValidElement<{ children?: ReactNode; node?: { tagName?: string } }>(child)) {
+      return child;
+    }
+    const markdownTagName = typeof child.type === "string" ? child.type : child.props.node?.tagName;
+    if (markdownTagName === "code" || markdownTagName === "a") return child;
+    if (!("children" in child.props)) return child;
+    return cloneElement(
+      child,
+      undefined,
+      renderBoardInlineMarkdownChildren(child.props.children, threadRef, environmentId),
+    );
+  });
 }
 
 /**

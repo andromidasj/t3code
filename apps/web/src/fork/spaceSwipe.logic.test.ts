@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   createSpaceSwipeState,
   isHorizontalSwipe,
+  resetSpaceSwipeCooldown,
   spaceShortcutIndex,
   stepSpaceSwipe,
   SWIPE_QUIET_MS,
@@ -79,6 +80,61 @@ describe("Space swipe", () => {
     const state = createSpaceSwipeState();
     stepSpaceSwipe(state, { dx: 40, now: 0, canGo: always });
     expect(stepSpaceSwipe(state, { dx: 40, now: 500, canGo: always }).kind).toBe("drag");
+  });
+
+  it("allows a second same-direction flick once momentum decays and re-accelerates", () => {
+    const state = createSpaceSwipeState();
+    expect(stepSpaceSwipe(state, { dx: 60, now: 0, canGo: always })).toEqual({
+      kind: "switch",
+      direction: 1,
+    });
+    // Decaying momentum tail stays ignored.
+    let now = 0;
+    for (const dx of [30, 20, 14, 9, 6, 4, 2, 1]) {
+      now += 16;
+      expect(stepSpaceSwipe(state, { dx, now, canGo: always }).kind).toBe("cooling");
+    }
+    // A new same-direction flick breaks out of the decaying tail without waiting for silence.
+    now += 16;
+    expect(stepSpaceSwipe(state, { dx: 25, now, canGo: always }).kind).toBe("drag");
+    now += 16;
+    expect(stepSpaceSwipe(state, { dx: 35, now, canGo: always })).toEqual({
+      kind: "switch",
+      direction: 1,
+    });
+  });
+
+  it("allows consecutive same-direction line-mode mouse wheel ticks after the bounce guard", () => {
+    const state = createSpaceSwipeState();
+    expect(stepSpaceSwipe(state, { dx: 64, now: 0, canGo: always, deltaMode: 1 })).toEqual({
+      kind: "switch",
+      direction: 1,
+    });
+    expect(
+      stepSpaceSwipe(state, {
+        dx: 64,
+        now: SWIPE_REVERSE_GUARD_MS + 10,
+        canGo: always,
+        deltaMode: 1,
+      }),
+    ).toEqual({
+      kind: "switch",
+      direction: 1,
+    });
+  });
+
+  it("breaks cooldown immediately when a new trackpad scroll gesture begins", () => {
+    const state = createSpaceSwipeState();
+    expect(stepSpaceSwipe(state, { dx: 60, now: 0, canGo: always })).toEqual({
+      kind: "switch",
+      direction: 1,
+    });
+    expect(stepSpaceSwipe(state, { dx: 40, now: 16, canGo: always }).kind).toBe("cooling");
+    resetSpaceSwipeCooldown(state);
+    expect(stepSpaceSwipe(state, { dx: 60, now: 32, canGo: always })).toEqual({
+      kind: "switch",
+      direction: 1,
+    });
   });
 });
 

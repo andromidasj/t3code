@@ -52,6 +52,41 @@ export function formatBoardItemLink(deskSlug: string, item: Pick<BoardItem, "id"
 }
 
 const BOARD_LINK = /(?<!!)\[([^[\]\n]{1,512})\]\((t3-board:\/\/[^\s)]+)\)/g;
+const BARE_BOARD_URI = /t3-board:\/\/[^\s<>()[\]"'`]+/g;
+const TRAILING_URI_PUNCTUATION = /[.,;:!?]+$/;
+
+export interface BareBoardLinkMatch {
+  readonly target: BoardLinkTarget;
+  readonly href: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+/** Bare `t3-board://<desk>/<id>` URIs in plain text, trimming trailing sentence punctuation. */
+export function collectBareBoardLinkUris(text: string): BareBoardLinkMatch[] {
+  if (!text.includes(BOARD_LINK_PREFIX)) return [];
+  const matches: BareBoardLinkMatch[] = [];
+  for (const match of text.matchAll(BARE_BOARD_URI)) {
+    const raw = match[0];
+    const href = raw.replace(TRAILING_URI_PUNCTUATION, "");
+    const target = parseBoardLinkHref(href);
+    if (target === null) continue;
+    matches.push({ target, href, start: match.index, end: match.index + href.length });
+  }
+  return matches;
+}
+
+/** True when a HAST block holds a bare `t3-board://` URI outside links and code spans. */
+export function hastTextHasBoardLink(node: HastElement): boolean {
+  return node.children.some((child) =>
+    child.type === "text"
+      ? collectBareBoardLinkUris(child.value).length > 0
+      : child.type === "element" &&
+        child.tagName !== "code" &&
+        child.tagName !== "a" &&
+        hastTextHasBoardLink(child),
+  );
+}
 
 /** A board link in composer text, shaped like the composer's file mention tokens. */
 export interface BoardLinkToken {
@@ -106,7 +141,10 @@ export function parseBoardLinkSource(
   return target === null ? null : { ...target, label: match?.[1]?.trim() || target.itemId };
 }
 
-/** The board link a paragraph holds and nothing else, which renders as the item's card. */
+/**
+ * The board link a paragraph holds and nothing else, which renders as the item's card:
+ * `[ask](t3-board://<desk>/<id>)`, inline code `` `t3-board://<desk>/<id>` ``, or a bare URI.
+ */
 export function standaloneBoardLink(
   node: HastElement | undefined,
 ): (BoardLinkTarget & { readonly label: string; readonly href: string }) | null {
@@ -115,11 +153,26 @@ export function standaloneBoardLink(
     (child) => !(child.type === "text" && child.value.trim() === ""),
   );
   const only = content.length === 1 ? content[0] : undefined;
-  if (only?.type !== "element" || only.tagName !== "a") return null;
-  const href = only.properties?.href;
-  const target = typeof href === "string" ? parseBoardLinkHref(href) : null;
-  if (target === null || typeof href !== "string") return null;
-  return { ...target, href, label: hastPlainTextDeep(only) || target.itemId };
+  if (only === undefined) return null;
+  if (only.type === "element" && only.tagName === "a") {
+    const href = only.properties?.href;
+    const target = typeof href === "string" ? parseBoardLinkHref(href) : null;
+    if (target === null || typeof href !== "string") return null;
+    const written = hastPlainTextDeep(only).trim();
+    const label = written && parseBoardLinkHref(written) === null ? written : target.itemId;
+    return { ...target, href, label };
+  }
+  const raw =
+    only.type === "text"
+      ? only.value.trim()
+      : only.type === "element" &&
+          only.tagName === "code" &&
+          only.properties?.dataInlineCode != null
+        ? hastPlainTextDeep(only).trim()
+        : null;
+  if (raw === null) return null;
+  const target = parseBoardLinkHref(raw);
+  return target === null ? null : { ...target, href: raw, label: target.itemId };
 }
 
 /** An open item in the composer's `$` menu. */

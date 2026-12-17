@@ -99,8 +99,12 @@ import { Link } from "@tanstack/react-router";
 import { AssistantCitationEmbed } from "./chat/AssistantCitationChip";
 import { MarkdownThreadLink } from "./chat/MarkdownThreadLink";
 import { configuredHostedAppUrl } from "../hostedPairing";
-import { BoardItemCard, BoardItemInlineLink } from "~/fork/BoardItemLink";
-import { parseBoardLinkHref, standaloneBoardLink } from "~/fork/boardLinks";
+import {
+  BoardItemCard,
+  BoardItemInlineLink,
+  renderBoardInlineMarkdownChildren,
+} from "~/fork/BoardItemLink";
+import { hastTextHasBoardLink, parseBoardLinkHref, standaloneBoardLink } from "~/fork/boardLinks";
 import { artifactTemplateFromHastProperties } from "@t3tools/shared/codexArtifactTemplates";
 import {
   decodeMarkdownLinkEscapes,
@@ -1484,14 +1488,27 @@ function MarkdownCode({
 }: ComponentProps<"code"> & { node?: HastElement | undefined }) {
   const {
     cwd,
+    environmentId,
     homeDirectory,
     imageBaseDir,
     inlineCodeFileLinkMetaByText,
     fileLinkChip,
+    threadRef,
     windowsDrivePaths,
   } = use(ChatMarkdownRendererContext);
   if (node?.properties?.dataInlineCode != null) {
     const codeText = nodeToPlainText(children);
+    const boardLink = parseBoardLinkHref(codeText.trim());
+    if (boardLink) {
+      return (
+        <BoardItemInlineLink
+          target={boardLink}
+          label={null}
+          threadRef={threadRef}
+          environmentId={environmentId}
+        />
+      );
+    }
     const fileLinkMeta =
       inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
       resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd, homeDirectory);
@@ -1549,7 +1566,12 @@ const CHAT_MARKDOWN_COMPONENTS = {
     }
     return (
       <p {...props}>
-        {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId)}
+        {renderSkillInlineMarkdownChildren(
+          renderBoardInlineMarkdownChildren(children, threadRef, environmentId),
+          skills,
+          threadRef,
+          environmentId,
+        )}
       </p>
     );
   },
@@ -1593,7 +1615,12 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
     return (
       <li {...props}>
-        {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId)}
+        {renderSkillInlineMarkdownChildren(
+          renderBoardInlineMarkdownChildren(children, threadRef, environmentId),
+          skills,
+          threadRef,
+          environmentId,
+        )}
       </li>
     );
   },
@@ -2512,6 +2539,7 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
           if (node.properties.dataInlineCode == null) return false;
           const codeText = hastPlainTextDeep(node);
           return (
+            parseBoardLinkHref(codeText.trim()) !== null ||
             (inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
               resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd, homeDirectory)) !=
             null
@@ -2519,10 +2547,12 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
         }
         case "p":
           return (
-            (boardItemCards && standaloneBoardLink(node) !== null) || hastTextHasChip(node, skills)
+            (boardItemCards && standaloneBoardLink(node) !== null) ||
+            hastTextHasChip(node, skills) ||
+            hastTextHasBoardLink(node)
           );
         case "li":
-          return hastTextHasChip(node, skills);
+          return hastTextHasChip(node, skills) || hastTextHasBoardLink(node);
         default:
           return false;
       }

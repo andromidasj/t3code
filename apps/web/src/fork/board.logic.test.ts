@@ -44,11 +44,13 @@ import {
   type BoardItem,
 } from "./boardData";
 import {
+  collectBareBoardLinkUris,
   collectBoardLinkTokens,
   formatBoardItemLink,
   matchComposerBoardItems,
   parseBoardLinkHref,
   parseBoardLinkSource,
+  standaloneBoardLink,
 } from "./boardLinks";
 import {
   DEFAULT_FORK_SETTINGS,
@@ -1154,6 +1156,74 @@ describe("board links", () => {
     });
     expect(parseBoardLinkHref("t3-board://chief")).toBeNull();
     expect(parseBoardLinkHref("t3-board://chief/a/b")).toBeNull();
+  });
+
+  it("finds bare board URIs in text without trailing punctuation and recognizes standalone inline-code/bare links", () => {
+    const text =
+      "See t3-board://work/webAnnounce. Also (t3-board://work/webAdoptAnik), and t3-board://bad.";
+    expect(collectBareBoardLinkUris(text)).toEqual([
+      {
+        target: { deskSlug: "work", itemId: "webAnnounce" },
+        href: "t3-board://work/webAnnounce",
+        start: 4,
+        end: 31,
+      },
+      {
+        target: { deskSlug: "work", itemId: "webAdoptAnik" },
+        href: "t3-board://work/webAdoptAnik",
+        start: 39,
+        end: 67,
+      },
+    ]);
+    expect(
+      standaloneBoardLink({
+        type: "element",
+        tagName: "p",
+        properties: {},
+        children: [{ type: "text", value: "  t3-board://work/webAnnounce  " }],
+      }),
+    ).toEqual({
+      deskSlug: "work",
+      itemId: "webAnnounce",
+      href: "t3-board://work/webAnnounce",
+      label: "webAnnounce",
+    });
+    expect(
+      standaloneBoardLink({
+        type: "element",
+        tagName: "p",
+        properties: {},
+        children: [
+          {
+            type: "element",
+            tagName: "code",
+            properties: { dataInlineCode: "" },
+            children: [{ type: "text", value: "t3-board://work/webAnnounce" }],
+          },
+        ],
+      }),
+    ).toEqual({
+      deskSlug: "work",
+      itemId: "webAnnounce",
+      href: "t3-board://work/webAnnounce",
+      label: "webAnnounce",
+    });
+    // Non-inline code (e.g. a code block) is never turned into a card.
+    expect(
+      standaloneBoardLink({
+        type: "element",
+        tagName: "p",
+        properties: {},
+        children: [
+          {
+            type: "element",
+            tagName: "code",
+            properties: {},
+            children: [{ type: "text", value: "t3-board://work/webAnnounce" }],
+          },
+        ],
+      }),
+    ).toBeNull();
   });
 
   it("lists a desk's open items for `$`, best match first, leaving out items in progress", () => {

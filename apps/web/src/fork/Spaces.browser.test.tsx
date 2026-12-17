@@ -290,12 +290,28 @@ describe("Spaces sidebar", () => {
       );
     }
     await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
+    // Continuing in the same direction after momentum decays switches one more Space over to Home.
+    const rowInEyeAgain = row(eagleMain)!;
+    for (const dx of [-12, -6, -2]) {
+      now += 16;
+      rowInEyeAgain.dispatchEvent(
+        new WheelEvent("wheel", { deltaX: dx, deltaY: 0, bubbles: true, cancelable: true }),
+      );
+    }
+    now += 60;
+    for (let index = 0; index < 3; index += 1) {
+      now += 16;
+      rowInEyeAgain.dispatchEvent(
+        new WheelEvent("wheel", { deltaX: -25, deltaY: 0, bubbles: true, cancelable: true }),
+      );
+    }
+    await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
     // A vertical scroll does not switch.
-    row(eagleMain)!.dispatchEvent(new WheelEvent("wheel", { deltaY: 80, bubbles: true }));
-    expect(shownSpace()).toContain("Eagle Eye");
+    row(chiefBrief)!.dispatchEvent(new WheelEvent("wheel", { deltaY: 80, bubbles: true }));
+    expect(shownSpace()).toContain("Home");
 
     expect(navigate).not.toHaveBeenCalled();
-    expect(readForkSettings().activeSpaceId).toBe("eye");
+    expect(readForkSettings().activeSpaceId).toBe("home");
     expect(reveal.pendingKey).toBeNull();
   });
 
@@ -341,10 +357,18 @@ describe("Spaces sidebar", () => {
       expect(lastThreads()).toEqual({ home: threadKey(chiefBrief), eye: threadKey(eagleMain) }),
     );
 
-    // The router is mocked, so the route the switch opens is set up front.
-    openRoute(chiefBrief);
+    // Switching back stays on Home even before the async route navigation commits.
     await userEvent.click(strip("home"));
     await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
+    expect(readForkSettings().activeSpaceId).toBe("home");
+    openRoute(chiefBrief);
+    await screen.rerender(
+      <div style={{ width: 268, height: 820, display: "flex" }}>
+        <SidebarProvider style={{ height: 820, minHeight: 820 }}>
+          <Sidebar routeReveal={reveal} />
+        </SidebarProvider>
+      </div>,
+    );
     expect(navigate).toHaveBeenLastCalledWith(
       expect.objectContaining({
         to: "/$environmentId/$threadId",

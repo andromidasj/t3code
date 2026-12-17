@@ -5,6 +5,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import {
   createSpaceSwipeState,
   isHorizontalSwipe,
+  resetSpaceSwipeCooldown,
   scrollsHorizontally,
   stepSpaceSwipe,
   wheelPixels,
@@ -60,6 +61,11 @@ export function useSpaceSwipe(
     let releaseTimer: ReturnType<typeof setTimeout> | undefined;
     let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
     let dragging = false;
+    const resetCooldown = () => resetSpaceSwipeCooldown(state);
+    // Chromium fires these on each new trackpad/Magic Mouse gesture, so lifting fingers and
+    // swiping again in the same direction immediately ends the previous gesture's momentum block.
+    const unsubscribeScrollBegin = window.desktopBridge?.onTrackpadScrollBegin(resetCooldown);
+    const unsubscribeScrollEnd = window.desktopBridge?.onTrackpadScrollEnd(resetCooldown);
     const onWheel = (event: WheelEvent) => {
       const { dx, dy } = wheelPixels(event);
       if (!isHorizontalSwipe(dx, dy)) return;
@@ -72,7 +78,12 @@ export function useSpaceSwipe(
         return;
       }
       event.preventDefault();
-      const step = stepSpaceSwipe(state, { dx, now: performance.now(), canGo });
+      const step = stepSpaceSwipe(state, {
+        dx,
+        now: performance.now(),
+        canGo,
+        deltaMode: event.deltaMode,
+      });
       clearTimeout(releaseTimer);
       clearTimeout(cleanupTimer);
       if (step.kind === "cooling") return;
@@ -98,6 +109,8 @@ export function useSpaceSwipe(
     return () => {
       clearTimeout(releaseTimer);
       clearTimeout(cleanupTimer);
+      unsubscribeScrollBegin?.();
+      unsubscribeScrollEnd?.();
       frame.removeEventListener("wheel", onWheel);
       clearSlideStyles(frame);
     };

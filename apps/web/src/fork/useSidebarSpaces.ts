@@ -75,6 +75,8 @@ export function isSpaceGridMenuId(value: string): value is typeof GRID_MENU_ID {
 // The route each sidebar last followed. Keyed by the reveal AppSidebarLayout owns, so a Settings
 // remount does not read as a new route and pull the sidebar back to the open thread's Space.
 const followedRouteKeys = new WeakMap<SidebarRouteReveal, string>();
+// Target of an in-flight Space switch navigation, so the old route doesn't snap back before commit.
+const pendingRouteKeys = new WeakMap<SidebarRouteReveal, string>();
 
 export interface ForkSidebarSpaces {
   readonly enabled: boolean;
@@ -186,7 +188,9 @@ export function useSidebarSpaces(input: {
         threads,
         routeThreadKey,
         routeChanged:
-          routeThreadKey !== null && followedRouteKeys.get(routeReveal) !== routeThreadKey,
+          routeThreadKey !== null &&
+          followedRouteKeys.get(routeReveal) !== routeThreadKey &&
+          pendingRouteKeys.get(routeReveal) !== routeThreadKey,
         routeDraftProject: input.routeDraftProject,
         ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
         now: `${nowMinute}:00.000Z`,
@@ -205,6 +209,14 @@ export function useSidebarSpaces(input: {
     if (routeInGrid) completeSidebarRouteReveal(routeReveal);
     // A thread whose project has not loaded yet is followed once it has.
     if (!routeOwnerKnown) return;
+    if (pendingRouteKeys.get(routeReveal) === routeThreadKey) {
+      pendingRouteKeys.delete(routeReveal);
+      followedRouteKeys.set(routeReveal, routeThreadKey);
+      return;
+    }
+    if (followedRouteKeys.get(routeReveal) !== routeThreadKey) {
+      pendingRouteKeys.delete(routeReveal);
+    }
     followedRouteKeys.set(routeReveal, routeThreadKey);
     if (routeSpaceId !== null) {
       const next = setActiveSpace(readSpacesState(), routeSpaceId);
@@ -280,10 +292,11 @@ export function useSidebarSpaces(input: {
     });
     const returnRef = returnKey === null ? null : parseScopedThreadKey(returnKey);
     // The open chat stays unless the Space has a thread to return to, and the sidebar must not
-    // snap back to the Space of the chat it leaves.
+    // snap back to the Space of the chat it leaves before the async navigation commits.
     completeSidebarRouteReveal(routeReveal);
-    const followedKey = returnRef === null ? routeThreadKey : returnKey;
-    if (followedKey !== null) followedRouteKeys.set(routeReveal, followedKey);
+    if (routeThreadKey !== null) followedRouteKeys.set(routeReveal, routeThreadKey);
+    if (returnRef !== null && returnKey !== null) pendingRouteKeys.set(routeReveal, returnKey);
+    else pendingRouteKeys.delete(routeReveal);
     clearSelection();
     pendingSlideRef.current = { targetId: id, direction: to > from ? 1 : -1 };
     save(setActiveSpace(state, id));
@@ -302,7 +315,8 @@ export function useSidebarSpaces(input: {
     if (to < 0) return;
     const key = scopedThreadKey(resolveListedAncestorThreadRef(ref, threads));
     completeSidebarRouteReveal(routeReveal);
-    followedRouteKeys.set(routeReveal, key);
+    if (routeThreadKey !== null) followedRouteKeys.set(routeReveal, routeThreadKey);
+    pendingRouteKeys.set(routeReveal, key);
     clearSelection();
     if (id !== shownSpace.id) {
       pendingSlideRef.current = { targetId: id, direction: to > from ? 1 : -1 };

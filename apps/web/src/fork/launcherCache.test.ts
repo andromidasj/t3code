@@ -109,4 +109,36 @@ describe("createLauncherCache", () => {
     await reader.settle("flaky", "bot");
     expect(cache.snapshot().get(keyOf("flaky"))).toBe("bot");
   });
+
+  it("clears failures for a reconnected environment and notifies onAnswer", async () => {
+    let now = 0;
+    const otherEnv = EnvironmentId.make("other");
+    const recorded: Array<[string, ThreadId | null]> = [];
+    const cache = createLauncherCache({
+      concurrency: 2,
+      retryAfterMs: 60_000,
+      now: () => now,
+      initialSenders: new Map([[keyOf("seeded"), ThreadId.make("bot")]]),
+      onAnswer: (laneKey, sender) => recorded.push([laneKey, sender]),
+    });
+    expect(cache.snapshot().get(keyOf("seeded"))).toBe("bot");
+
+    const reader = controlledReader();
+    cache.request(
+      [ref("flaky"), { environmentId: otherEnv, threadId: ThreadId.make("other-flaky") }],
+      reader.read,
+    );
+    await reader.settle("flaky", new Error("offline"));
+    await reader.settle("other-flaky", new Error("offline"));
+
+    now = 100;
+    cache.clearFailuresForEnvironment(env);
+    cache.request(
+      [ref("flaky"), { environmentId: otherEnv, threadId: ThreadId.make("other-flaky") }],
+      reader.read,
+    );
+    expect(reader.calls).toEqual(["flaky", "other-flaky", "flaky"]);
+    await reader.settle("flaky", "bot");
+    expect(recorded).toEqual([[keyOf("flaky"), ThreadId.make("bot")]]);
+  });
 });

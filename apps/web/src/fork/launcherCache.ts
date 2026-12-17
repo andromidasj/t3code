@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
 import type { LaunchedLaneRef, LauncherSenders } from "./launchedLanes";
 import { sidebarThreadKey } from "./sidebarHierarchy";
@@ -15,6 +15,8 @@ export interface LauncherCache {
    * time. A lane whose read failed waits `retryAfterMs` before another try.
    */
   readonly request: (refs: readonly LaunchedLaneRef[], read: LauncherReader) => void;
+  /** Drops failure cooldowns for `environmentId` so a reconnect retries right away. */
+  readonly clearFailuresForEnvironment: (environmentId: EnvironmentId) => void;
 }
 
 /**
@@ -25,9 +27,11 @@ export function createLauncherCache(options: {
   readonly concurrency: number;
   readonly retryAfterMs: number;
   readonly now?: () => number;
+  readonly initialSenders?: LauncherSenders;
+  readonly onAnswer?: (key: string, sender: ThreadId | null) => void;
 }): LauncherCache {
   const now = options.now ?? Date.now;
-  let senders: ReadonlyMap<string, ThreadId | null> = new Map();
+  let senders: ReadonlyMap<string, ThreadId | null> = new Map(options.initialSenders);
   const queued: Array<{ key: string; ref: LaunchedLaneRef; read: LauncherReader }> = [];
   const pending = new Set<string>();
   const failedAt = new Map<string, number>();
@@ -36,6 +40,7 @@ export function createLauncherCache(options: {
 
   const settle = (key: string, sender: ThreadId | null) => {
     senders = new Map(senders).set(key, sender);
+    options.onAnswer?.(key, sender);
     for (const listener of listeners) listener();
   };
   const pump = () => {
@@ -76,6 +81,12 @@ export function createLauncherCache(options: {
         queued.push({ key, ref, read });
       }
       pump();
+    },
+    clearFailuresForEnvironment: (environmentId) => {
+      const prefix = `${environmentId}:`;
+      for (const key of failedAt.keys()) {
+        if (key.startsWith(prefix)) failedAt.delete(key);
+      }
     },
   };
 }

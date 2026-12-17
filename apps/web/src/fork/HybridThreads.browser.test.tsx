@@ -29,6 +29,7 @@ import {
   useQuietThreadShells,
   useServerConfigs,
 } from "~/state/entities";
+import { useConnectedEnvironmentIds } from "~/state/environments";
 import { makeThreadFixture } from "~/test-fixtures";
 import type { Project } from "~/types";
 
@@ -38,10 +39,11 @@ import { launchMessageItemId } from "./launchedLanes";
 import { readFirstTurnItem } from "./launcherLookup";
 import { RunningThreadsIndicator } from "./RunningThreadsIndicator";
 import type { SidebarSpace } from "./spaces.logic";
-import { resetLauncherCache } from "./useLaunchedLanes";
+import { reloadLauncherCache, resetLauncherCache } from "./useLaunchedLanes";
 import { resetNestedThreadsState } from "./useNestedThreads";
 
 vi.mock("../state/entities", { spy: true });
+vi.mock("../state/environments", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
 vi.mock("../localApi", { spy: true });
@@ -127,6 +129,7 @@ const collapseParents = (...parents: Array<{ readonly id: ThreadId }>) =>
 function createWorld(initial: readonly EnvironmentThreadShell[]) {
   let threads = initial;
   let route: ThreadId | null = null;
+  let connected: readonly EnvironmentId[] = [env];
   const listeners = new Set<() => void>();
   const subscribe = (listener: () => void) => {
     listeners.add(listener);
@@ -138,6 +141,9 @@ function createWorld(initial: readonly EnvironmentThreadShell[]) {
   vi.mocked(useQuietThreadShells).mockImplementation(() =>
     useSyncExternalStore(subscribe, () => threads),
   );
+  vi.mocked(useConnectedEnvironmentIds).mockImplementation(() =>
+    useSyncExternalStore(subscribe, () => connected),
+  );
   vi.mocked(useThreadRouteTarget).mockImplementation(() => {
     const id = useSyncExternalStore(subscribe, () => route);
     return id === null ? null : { kind: "server", threadRef: scopeThreadRef(env, id) };
@@ -145,6 +151,10 @@ function createWorld(initial: readonly EnvironmentThreadShell[]) {
   return {
     setThreads: (next: readonly EnvironmentThreadShell[]) => {
       threads = next;
+      notify();
+    },
+    setConnected: (next: readonly EnvironmentId[]) => {
+      connected = next;
       notify();
     },
     open: (id: ThreadId | null) => {
@@ -195,6 +205,7 @@ function setup(
   } as unknown as LocalApi);
   stack.defer(() => vi.mocked(readLocalApi).mockRestore());
   stack.defer(() => vi.mocked(useQuietThreadShells).mockReset());
+  stack.defer(() => vi.mocked(useConnectedEnvironmentIds).mockReset());
   stack.defer(() => vi.mocked(useThreadRouteTarget).mockReset());
   return createWorld(threads);
 }
@@ -740,6 +751,34 @@ describe("Real bot lanes", () => {
       const pill = pillOf(parent)!;
       expect(pill.textContent).toBe("1");
       expect(pill.dataset.status).toBe("working");
+      await vi.waitFor(() => expect(nestedTitles()).toEqual([key(lane)]));
+      expect(vi.mocked(readFirstTurnItem)).toHaveBeenCalledTimes(1);
+    });
+
+    it("waits for an environment to connect before reading, and restores known launchers across reloads", async () => {
+      using stack = new DisposableStack();
+      const parent = parentShell("Pinned bot");
+      const lane = launchedLane("ENG-4");
+      const world = setup(stack, [parent, lane]);
+      world.setConnected([]);
+      mockFirstItems(stack, parent.id);
+      await using screen = await renderSidebar();
+
+      await expect.element(page.getByRole("button", { name: "Working 1" })).toBeInTheDocument();
+      expect(pillOf(parent)).toBeNull();
+      expect(vi.mocked(readFirstTurnItem)).not.toHaveBeenCalled();
+
+      world.setConnected([env]);
+      await vi.waitFor(() => expect(nestedTitles()).toEqual([key(lane)]));
+      expect(vi.mocked(readFirstTurnItem)).toHaveBeenCalledTimes(1);
+
+      // Simulating a Force Reload while the remote environment has not reconnected yet keeps the
+      // lane nested immediately from persisted launcher edges with no extra RPC.
+      await screen.unmount();
+      world.setConnected([]);
+      reloadLauncherCache();
+      await using _reloaded = await renderSidebar();
+
       await vi.waitFor(() => expect(nestedTitles()).toEqual([key(lane)]));
       expect(vi.mocked(readFirstTurnItem)).toHaveBeenCalledTimes(1);
     });

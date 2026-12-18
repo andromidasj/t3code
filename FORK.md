@@ -277,29 +277,40 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
    - Inbox: under the Space's header, `Inbox (n) | Threads` switches the sidebar between the
      Space's Inbox and its usual thread list (`⌘⇧\`, `Ctrl+Shift+\` off macOS); each Space keeps its own
      choice on this Mac, Threads until switched, and search always lists threads. n counts Needs
-     you. The Inbox reads the Space's Board items, as the Board does: **Needs you** (open, now or
-     anytime, or past their start), **Replies** (threads you started or wrote in whose finished
-     reply you haven't opened), **In flight** (`status: working`, or answered from this Mac) and a
-     folded **Later** (`when: later`, a future start, or a "not ready" banner). A reply opens its
-     thread as usual. An item opens over the thread its answers go to (the Board's rule, with
-     this Mac's Change pick) with the conversation folded away: the ask, its domain, type and
-     age, "from <thread> ↗" (which opens the thread in Threads), then the item's card with its
-     summary, details, folded History/Background/For sections and its answers, the recommended
-     one filled, each with ⌘1–⌘9. **Show full conversation** or ⌘G unfolds the thread's real
-     history above the card, in place; ⌘G folds it again. While the card's answers are scrolled
-     away, a **Latest ask** bar with them sits above the composer. The composer is the thread's
-     own, on a draft of the item's own, and sends `Board <id>: <text>` the way the buttons do,
-     queued behind a running turn, attachments included; the thread keeps its model (the
-     `↳ thread · model` line names it).
-     An answered item moves to In flight and the next Needs you item opens; one the bot is
+     you. The Inbox reads the Space's Board items ("asks"), as the Board does. Switching to it
+     with no ask open, or opening the app on it, shows the main panel's Inbox list (`/inbox`):
+     tabs **Needs you** (open, now or anytime, or past their start), **In progress**
+     (`status: working`, or answered from this Mac), **Closed** (nothing yet), and quieter
+     **Snoozed** (a start still ahead) and **Parked** (`when: later`, or a "not ready" banner),
+     each with its count. Needs you lists `urgent` first, then now before anytime, then what
+     unblocks the most, then the oldest; that order also drives stepping and auto-advance. It
+     also lists **Replies** (threads you started or wrote in whose finished reply you haven't
+     opened) under its asks; a reply opens its thread as usual. Domain chips ("All" and one per
+     domain, with the tab's counts) and a label menu filter every list and count, kept per Space
+     on this Mac. A row shows a dot until you open the ask (again once it changes), a pen while
+     it has an unsent answer, its source thread, the ask and its summary, its labels, priority
+     bars (4: urgent or past its start, 3: now, 2: unblocks others) and age; its ⋯ menu opens
+     the source thread. The sidebar lists the tabs with counts, and, while an ask is open, the
+     tab's asks to jump between.
+     An ask opens over the thread its answers go to (the Board's rule, with this Mac's Change
+     pick) with the conversation folded away: the ask, its domain, type and age, "from
+     <thread> ↗" (which opens the thread in Threads), then its card with its summary, details,
+     folded History/Background/For sections and its answers, the recommended one filled, each
+     with ⌘1–⌘9. **Show full conversation** or ⌘G unfolds the thread's real history above the
+     card, in place; ⌘G folds it again. While the card's answers are scrolled away, a **Latest
+     ask** bar with them sits above the composer. The composer is the thread's own, on a draft of
+     the ask's own, and sends `Board <id>: <text>` the way the buttons do, queued behind a running
+     turn, attachments included; the thread keeps its model (the `↳ thread · model` line names
+     it). An answered ask moves to In progress and the next one in its tab opens; one the bot is
      working on, or whose answers now go elsewhere, takes no answer there. Keys: ↑/↓ and Enter
-     in the list, ⌘1–⌘9 answer (even from the composer, ahead of the thread jumps), ⌘G, ⌘⇧[ and
-     ⌘⇧] step through the Inbox (instead of thread.previous/next while it's shown), and Escape
-     goes back to the list (instead of stopping the thread). Settings → Keybindings → Inbox
+     in the lists, ⌘1–⌘9 answer (even from the composer, ahead of the thread jumps) and plain
+     1–9 too while focus is outside a text field, ⌘G, ⌘⇧[ and ⌘⇧] step through the tab (instead
+     of thread.previous/next while the Inbox is shown), and Escape goes back to the list with
+     the ask's row focused (instead of stopping the thread). Settings → Keybindings → Inbox
      changes or clears each of these keys on this Mac (one key for all nine answers: the
      modifiers recorded with any digit), and names any app, Board, Space or panel-size shortcut
-     one shares; the hints show the current keys. An item whose answers would start a
-     new thread, or have nowhere to go, opens on the Board.
+     one shares; the hints show the current keys. An ask whose answers would start a new
+     thread, or have nowhere to go, opens on the Board.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a
      trailing `[t3-delivery: <mode>]` line on its prompt, which the agent reads and the app hides.
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;
@@ -384,4 +395,4 @@ binding yields to the Board, which still closes the open item on Escape.
 | Board answer buttons and reply, sent to the item's thread   | none (fork-only)           | the Board patch is dropped              |
 | Keys that size the right panel to 2/3, 1/2 or 1/3           | none (fork-only)           | upstream ships panel size shortcuts     |
 | Board answer routing menu and In progress fold              | none (fork-only)           | the Board patch is dropped              |
-| Inbox sidebar view per Space, item view over its thread     | none (fork-only)           | the Board patch is dropped              |
+| Inbox per Space: main-panel list, ask view over its thread  | none (fork-only)           | the Board patch is dropped              |

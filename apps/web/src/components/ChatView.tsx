@@ -4359,7 +4359,7 @@ export default function ChatView(props: ChatViewProps) {
                       <>
                         {timelineFooter}
                         <InboxItemCard
-                          itemKey={forkInbox.itemKey}
+                          inbox={forkInbox}
                           threadRef={routeThreadRef}
                           routeKind={routeKind}
                           composerRef={composerRef}
@@ -4431,7 +4431,7 @@ export default function ChatView(props: ChatViewProps) {
 
               {forkInbox !== null && !forkInbox.expanded ? (
                 <InboxItemPane
-                  itemKey={forkInbox.itemKey}
+                  inbox={forkInbox}
                   threadRef={routeThreadRef}
                   routeKind={routeKind}
                   composerRef={composerRef}
@@ -4501,10 +4501,9 @@ export default function ChatView(props: ChatViewProps) {
                   >
                     {forkInbox === null ? null : (
                       <InboxItemComposerBar
-                        itemKey={forkInbox.itemKey}
+                        inbox={forkInbox}
                         threadRef={routeThreadRef}
                         routeKind={routeKind}
-                        sendRef={forkInbox.sendRef}
                         composerRef={composerRef}
                       />
                     )}

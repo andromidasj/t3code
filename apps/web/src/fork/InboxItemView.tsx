@@ -19,7 +19,7 @@ import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { cn, isMacPlatform } from "~/lib/utils";
-import { readProjects, readThreadShells, useThreadShell } from "~/state/entities";
+import { useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -28,20 +28,17 @@ import {
   findBoardItem,
   plainBoardText,
   rewriteBoardThreadLinks,
+  type BoardItemRow,
 } from "./board.logic";
-import {
-  boardDestinationKey,
-  boardItemRouting,
-  resolveBoardAnswerTarget,
-} from "./boardAnswer.logic";
-import { BoardItemAnswer } from "./BoardItemAnswer";
+import { BoardItemAnswer, boardAnswerSending } from "./BoardItemAnswer";
 import { boardOverlayOpen } from "./boardPanel.logic";
 import { boardItemTypeLabel } from "./boardRows";
-import type { ForkBoardAnswer, ForkBoardAnswerRef } from "./inboxAnswer";
+import { useForkInboxActive } from "./InboxSidebar";
+import type { ForkBoardAnswer } from "./inboxAnswer";
 import {
   boardAnswerFingerprint,
   findBoardSentAnswer,
-  readBoardAnswerRoute,
+  readBoardSentAnswers,
   rememberBoardSentAnswer,
   useAnsweredBoardData,
   useBoardSentAnswers,
@@ -54,7 +51,13 @@ import {
   useRouteInboxItem,
   useSidebarView,
 } from "./inboxView";
-import { useInboxAdvance, useInboxModel, useOpenInboxItem } from "./useInbox";
+import {
+  inboxTargetMatchesRoute,
+  resolveInboxItemTarget,
+  useInboxAdvance,
+  useInboxModel,
+  useOpenInboxItem,
+} from "./useInbox";
 
 /** The composer's handle, as far as the Inbox uses it. */
 interface InboxComposerHandle {
@@ -68,8 +71,9 @@ type InboxComposerRef = RefObject<InboxComposerHandle | null>;
 
 /**
  * The Inbox item ChatView shows over its thread: from the route's `inboxItem`, on the app's own
- * chat only (not a side panel or pop-out). Its composer writes a draft of its own per item, so
- * several items answered in one desk thread never share text, nor touch the thread's own draft.
+ * chat only (not a side panel or pop-out), while the active Space's sidebar shows its Inbox. Its
+ * composer writes a draft of its own per item, so several items answered in one desk thread
+ * never share text, nor touch the thread's own draft.
  */
 export function useForkInboxRoute(input: {
   readonly enabled: boolean;
@@ -77,9 +81,11 @@ export function useForkInboxRoute(input: {
   readonly routeThreadRef: ScopedThreadRef;
 }) {
   const itemKey = useRouteInboxItem();
+  const inboxShown = useForkInboxActive(useActiveSpaceViewKey());
   const expandedKey = useInboxUiStore((state) => state.expandedKey);
   const sendRef = useRef<ForkBoardAnswer | null>(null);
-  if (!input.enabled || itemKey === null) return null;
+  const advanceRef = useRef<((answeredKey: string) => void) | null>(null);
+  if (!input.enabled || !inboxShown || itemKey === null) return null;
   return {
     itemKey,
     /** A new thread's draft has no history to show. */
@@ -89,7 +95,26 @@ export function useForkInboxRoute(input: {
         ? (queuedRunEditDraftId(input.routeThreadRef, `inbox:${itemKey}`) as DraftId)
         : null,
     sendRef,
+    /** Opens the next item once one is answered; the composer bar keeps it current. */
+    advanceRef,
   };
+}
+
+type ForkInboxRoute = NonNullable<ReturnType<typeof useForkInboxRoute>>;
+
+/** Why the item can't take an answer here now, or null. */
+type InboxAnswerBlock = "answered" | "working" | "sending" | "moved";
+
+function inboxAnswerBlock(
+  row: BoardItemRow,
+  route: { readonly routeKind: "server" | "draft"; readonly threadRef: ScopedThreadRef },
+  environments: Parameters<typeof resolveInboxItemTarget>[1],
+): InboxAnswerBlock | null {
+  if (findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item) !== null) return "answered";
+  if (row.item.status === "working") return "working";
+  if (boardAnswerSending(row.key)) return "sending";
+  if (!inboxTargetMatchesRoute(resolveInboxItemTarget(row, environments), route)) return "moved";
+  return null;
 }
 
 /** The open item for one of the item view's parts; null while the board loads or once it closed. */
@@ -172,17 +197,15 @@ function InboxItemHeader(props: {
  * answers (⌘1–⌘9) and where they go. A new thread's draft has no conversation to unfold.
  */
 export function InboxItemCard(props: {
-  readonly itemKey: string;
+  readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
   readonly routeKind: "server" | "draft";
   readonly composerRef: InboxComposerRef;
 }) {
   const gt = useGT();
-  const { row, loaded } = useInboxItem(props.itemKey);
-  const expanded = useInboxUiStore((state) => state.expandedKey === props.itemKey);
-  const model = useInboxModel(true);
-  const advance = useInboxAdvance(model);
-  const openItem = useOpenInboxItem();
+  const { itemKey } = props.inbox;
+  const { row, loaded } = useInboxItem(itemKey);
+  const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
   // Whether the answer buttons are on screen, for the Latest ask bar above the composer.
   const observeAnswers = useStableCallback((node: HTMLDivElement | null) => {
     if (node === null) return;
@@ -203,7 +226,7 @@ export function InboxItemCard(props: {
       </div>
     );
   }
-  const { item, desk } = row;
+  const { item } = row;
   const environmentId = props.threadRef.environmentId;
   const mediaThreadRef = props.routeKind === "server" ? props.threadRef : undefined;
   const markdown = (text: string, inline = false) => (
@@ -225,7 +248,7 @@ export function InboxItemCard(props: {
       className="chat-content-lane flex flex-col gap-3 py-4"
     >
       <InboxItemHeader
-        itemKey={props.itemKey}
+        itemKey={itemKey}
         threadRef={props.routeKind === "server" ? props.threadRef : null}
       />
       {props.routeKind === "server" ? (
@@ -235,7 +258,7 @@ export function InboxItemCard(props: {
             variant="ghost-muted"
             aria-expanded={expanded}
             aria-keyshortcuts={isMac ? "Meta+E" : "Control+E"}
-            onClick={() => toggleInboxConversation(props.itemKey)}
+            onClick={() => toggleInboxConversation(itemKey)}
           >
             <MessagesSquareIcon />
             {expanded ? gt`Hide conversation` : gt`Show full conversation`}
@@ -260,22 +283,68 @@ export function InboxItemCard(props: {
           </details>
         ))}
         <div ref={observeAnswers}>
-          <BoardItemAnswer
-            key={row.key}
-            itemKey={row.key}
-            item={item}
-            desk={desk}
-            markdownEnvironmentId={environmentId}
-            panelThreadRef={props.routeKind === "server" ? props.threadRef : null}
-            optionsOnly
-            numbered
-            onAddToDraft={(answer) => addAnswerToComposer(props.composerRef, answer)}
-            onSent={() => advance(row.key)}
-            onPickDestination={() => void openItem(row, { replace: true })}
+          <InboxAnswerButtons
+            variant="card"
+            row={row}
+            inbox={props.inbox}
+            threadRef={props.threadRef}
+            routeKind={props.routeKind}
+            composerRef={props.composerRef}
           />
         </div>
       </div>
     </article>
+  );
+}
+
+/**
+ * The item's answer buttons, for the card (numbered, with where answers go) and the Latest ask
+ * bar. An item the bot is working on, or whose answers now go elsewhere, takes none here.
+ */
+function InboxAnswerButtons(props: {
+  readonly variant: "card" | "bar";
+  readonly row: BoardItemRow;
+  readonly inbox: ForkInboxRoute;
+  readonly threadRef: ScopedThreadRef;
+  readonly routeKind: "server" | "draft";
+  readonly composerRef: InboxComposerRef;
+}) {
+  const gt = useGT();
+  const { environments } = useEnvironments();
+  const openItem = useOpenInboxItem();
+  const { row } = props;
+  const block = inboxAnswerBlock(row, props, environments);
+  if (block === "working") {
+    return (
+      <p className="text-muted-foreground text-xs">{gt`The bot is working on your answer.`}</p>
+    );
+  }
+  if (block === "moved") {
+    return (
+      <p className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+        {gt`This item's answers go elsewhere now.`}
+        <Button size="xs" variant="outline" onClick={() => void openItem(row, { replace: true })}>
+          {gt`Open it there`}
+        </Button>
+      </p>
+    );
+  }
+  const card = props.variant === "card";
+  return (
+    <BoardItemAnswer
+      key={row.key}
+      itemKey={row.key}
+      item={row.item}
+      desk={row.desk}
+      markdownEnvironmentId={props.threadRef.environmentId}
+      panelThreadRef={props.routeKind === "server" ? props.threadRef : null}
+      optionsOnly={card}
+      numbered={card}
+      buttonsOnly={!card}
+      onAddToDraft={(answer) => addAnswerToComposer(props.composerRef, answer)}
+      onSent={() => props.inbox.advanceRef.current?.(row.key)}
+      {...(card ? { onPickDestination: () => void openItem(row, { replace: true }) } : {})}
+    />
   );
 }
 
@@ -289,7 +358,7 @@ function addAnswerToComposer(composerRef: InboxComposerRef, answer: string): boo
 
 /** The collapsed item view: the card alone where the conversation would be. */
 export function InboxItemPane(props: {
-  readonly itemKey: string;
+  readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
   readonly routeKind: "server" | "draft";
   readonly composerRef: InboxComposerRef;
@@ -302,7 +371,7 @@ export function InboxItemPane(props: {
       style={{ paddingBottom: props.bottomInset + 16 }}
     >
       <InboxItemCard
-        itemKey={props.itemKey}
+        inbox={props.inbox}
         threadRef={props.threadRef}
         routeKind={props.routeKind}
         composerRef={props.composerRef}
@@ -316,49 +385,42 @@ export function InboxItemPane(props: {
  * item view's keys (⌘1–⌘9, ⌘E, Escape) and hands the composer the item to answer.
  */
 export function InboxItemComposerBar(props: {
-  readonly itemKey: string;
+  readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
   readonly routeKind: "server" | "draft";
-  readonly sendRef: ForkBoardAnswerRef;
   readonly composerRef: InboxComposerRef;
 }) {
   const gt = useGT();
-  const { row, sent } = useInboxItem(props.itemKey);
+  const { itemKey } = props.inbox;
+  const { row, sent } = useInboxItem(itemKey);
   const cardVisible = useCardVisibility((state) => state.visible);
-  const model = useInboxModel(true);
-  const advance = useInboxAdvance(model);
-  const openItem = useOpenInboxItem();
+  const advance = useInboxAdvance(useInboxModel(true));
   const thread = useThreadShell(props.routeKind === "server" ? props.threadRef : null);
   const { environments } = useEnvironments();
 
-  const blockedReason = (): string | null => {
-    if (row === null) return gt`This item is no longer on the board.`;
-    if (sent !== null) return gt`This item is already answered.`;
-    if (props.routeKind === "server") {
-      const target = resolveBoardAnswerTarget(
-        boardItemRouting(row, readBoardAnswerRoute(row.key, row.item.thread), {
-          environments,
-          projects: readProjects(),
-          threads: readThreadShells(),
-        }),
-      );
-      const here = { kind: "thread" as const, ...props.threadRef };
-      if (
-        (target.kind !== "thread" && target.kind !== "new") ||
-        boardDestinationKey(target) !== boardDestinationKey(here)
-      ) {
+  const route = { routeKind: props.routeKind, threadRef: props.threadRef };
+  const blockedReason = (answered: BoardItemRow) => (): string | null => {
+    switch (inboxAnswerBlock(answered, route, environments)) {
+      case "answered":
+        return gt`This item is already answered.`;
+      case "working":
+        return gt`The bot is working on your answer.`;
+      case "sending":
+        return gt`This answer is still sending.`;
+      case "moved":
         return gt`This item's answers go to another thread now. Open it again from the Inbox.`;
-      }
+      case null:
+        return null;
     }
-    return null;
   };
   const publish = useStableCallback((): ForkBoardAnswer | null =>
     row === null
       ? null
       : {
+          itemKey: row.key,
           itemId: row.item.id,
           title: plainBoardText(row.item.ask),
-          blockedReason,
+          blockedReason: blockedReason(row),
           onSent: (answer) => {
             rememberBoardSentAnswer(row.key, {
               answer: answer.answer.trim() === "" ? gt`(see attached)` : answer.answer.trim(),
@@ -371,12 +433,14 @@ export function InboxItemComposerBar(props: {
           },
         },
   );
-  const { sendRef } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the composer's send, which runs outside React, the item it answers
+  const { sendRef, advanceRef } = props.inbox;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the composer's send and the card's buttons, which run outside React, the item they answer and what opens next
   useLayoutEffect(() => {
     sendRef.current = publish();
+    advanceRef.current = advance;
     return () => {
       sendRef.current = null;
+      advanceRef.current = null;
     };
   });
 
@@ -388,20 +452,19 @@ export function InboxItemComposerBar(props: {
       const digit = /^Digit([1-9])$/.exec(event.code)?.[1];
       if (digit !== undefined) {
         if (boardOverlayOpen(document)) return;
+        if (document.activeElement?.closest("[data-composer-stash-drawer]")) return;
         // Ahead of the sidebar's ⌘1–9 thread jumps, even from the composer.
         event.preventDefault();
         event.stopPropagation();
         if (event.repeat) return;
-        const button =
-          document.querySelector<HTMLElement>(
-            `[data-fork-inbox-card] [data-board-option="${digit}"]`,
-          ) ?? document.querySelector<HTMLElement>(`[data-board-option="${digit}"]`);
-        button?.click();
+        document
+          .querySelector<HTMLElement>(`[data-fork-inbox-card] [data-board-option="${digit}"]`)
+          ?.click();
         return;
       }
       if (event.code === "KeyE" && props.routeKind === "server") {
         event.preventDefault();
-        if (!event.repeat) toggleInboxConversation(props.itemKey);
+        if (!event.repeat) toggleInboxConversation(itemKey);
       }
     }
   });
@@ -413,8 +476,10 @@ export function InboxItemComposerBar(props: {
     if (event.defaultPrevented && !fromEditor) return;
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     if (boardOverlayOpen(document)) return;
-    // Before upstream's Escape → thread.stop, which would stop the bot this item waits on.
-    if (focusInboxList()) event.preventDefault();
+    // Before upstream's Escape → thread.stop, which would stop the bot this item waits on, even
+    // while sidebar search hides the list.
+    event.preventDefault();
+    focusInboxList();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the item view's document keys: ⌘1–9 and ⌘E in the capture phase, Escape after the focused widget had its turn
   useEffect(() => {
@@ -456,17 +521,13 @@ export function InboxItemComposerBar(props: {
             </T>{" "}
             <span className="text-foreground">{plainBoardText(row.item.ask)}</span>
           </span>
-          <BoardItemAnswer
-            key={row.key}
-            itemKey={row.key}
-            item={row.item}
-            desk={row.desk}
-            markdownEnvironmentId={props.threadRef.environmentId}
-            panelThreadRef={props.routeKind === "server" ? props.threadRef : null}
-            buttonsOnly
-            onAddToDraft={(answer) => addAnswerToComposer(props.composerRef, answer)}
-            onSent={() => advance(row.key)}
-            onPickDestination={() => void openItem(row, { replace: true })}
+          <InboxAnswerButtons
+            variant="bar"
+            row={row}
+            inbox={props.inbox}
+            threadRef={props.threadRef}
+            routeKind={props.routeKind}
+            composerRef={props.composerRef}
           />
         </div>
       ) : null}

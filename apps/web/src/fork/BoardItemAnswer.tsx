@@ -96,6 +96,19 @@ const BOARD_KEYS_REGION = "[data-board-keys]";
 
 // Read synchronously, so a double click or a held Enter can't start a second send.
 const sendingItems = new Set<string>();
+
+/** Takes an item's one in-flight answer, for the Inbox's composer; false while one is going out. */
+export function reserveBoardAnswer(itemKey: string): boolean {
+  if (sendingItems.has(itemKey)) return false;
+  sendingItems.add(itemKey);
+  return true;
+}
+
+export function releaseBoardAnswer(itemKey: string): void {
+  sendingItems.delete(itemKey);
+}
+
+export const boardAnswerSending = (itemKey: string): boolean => sendingItems.has(itemKey);
 const REPLY_DRAFT_KEY = "t3code:fork:board-reply:";
 const ReplyDraft = Schema.NullOr(Schema.String);
 

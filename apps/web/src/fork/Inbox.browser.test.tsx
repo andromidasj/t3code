@@ -2,6 +2,7 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import {
   ProjectId,
   WS_METHODS,
+  type OrchestrationV2Command,
   type ProjectReadFileInput,
   type ProjectWriteFileInput,
 } from "@t3tools/contracts";
@@ -21,6 +22,7 @@ import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
+  PROJECT_ID,
   answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
@@ -107,7 +109,14 @@ const BOARD = {
           when: "now",
           banner: "Waiting on finance",
         },
-        { id: "deploy", type: "decide", ask: "Deploy the fix?", when: "now", status: "working" },
+        {
+          id: "deploy",
+          type: "decide",
+          ask: "Deploy the fix?",
+          when: "now",
+          status: "working",
+          options: ["Ship", "Wait"],
+        },
       ],
       rows: [],
       today: [],
@@ -191,12 +200,18 @@ const SPACES = [
   },
 ];
 
-async function mountInbox(options: { readonly view?: "inbox" | "threads" } = {}) {
+async function mountInbox(
+  options: {
+    readonly view?: "inbox" | "threads";
+    readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
+  } = {},
+) {
   const stack = new AsyncDisposableStack();
   stack.use(
     installFakeEnvironment([DESK_THREAD, OTHER_THREAD, REPLY_THREAD], {
       acceptCommands: true,
       extraProjects: [{ id: OTHER_PROJECT, title: "Other" }],
+      ...(options.holdCommand ? { holdCommand: options.holdCommand } : {}),
     }),
   );
   stack.use(declareBoard(() => BOARD));
@@ -207,6 +222,8 @@ async function mountInbox(options: { readonly view?: "inbox" | "threads" } = {})
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   localStorage.removeItem("t3code:fork:board-sent-answers");
+  localStorage.removeItem("t3code:fork:board-answer-routes");
+  localStorage.removeItem("t3code:fork:inbox-drafts");
   localStorage.setItem(
     "t3code:fork:sidebar-view",
     JSON.stringify(options.view === "inbox" ? { studio: "inbox" } : {}),
@@ -214,6 +231,8 @@ async function mountInbox(options: { readonly view?: "inbox" | "threads" } = {})
   stack.defer(() => {
     localStorage.removeItem("t3code:fork:sidebar-view");
     localStorage.removeItem("t3code:fork:board-sent-answers");
+    localStorage.removeItem("t3code:fork:board-answer-routes");
+    localStorage.removeItem("t3code:fork:inbox-drafts");
   });
   useInboxUiStore.setState({ expandedKey: null, laterOpen: false });
   updateForkSettings({
@@ -473,4 +492,170 @@ it("answers with ⌘1 from the composer, steps with ⌘⇧] and ↑/↓, and Esc
   await userEvent.keyboard("{ControlOrMeta>}\\{/ControlOrMeta}");
   await vi.waitFor(() => expect(inboxList().query()).toBeNull());
   await vi.waitFor(() => expect(router.state.location.search).not.toHaveProperty("inboxItem"));
+});
+
+const itemEditor = () => page.getByRole("textbox", { name: /^Message/ });
+const sentBoardAnswers = () =>
+  messageDispatches().filter((command) => "text" in command && command.text.startsWith("Board "));
+
+it("locks an item the bot is working on: no answer buttons, no composer send, no ⌘1", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await inboxList()
+    .getByRole("button", { name: /Deploy the fix\?/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/deploy" }),
+  );
+  const card = page.getByRole("article", { name: "Board item" });
+  await expect.element(card.getByText("The bot is working on your answer.")).toBeVisible();
+  expect(card.getByRole("button", { name: /^Ship/ }).query()).toBeNull();
+
+  // The composer says why instead of sending.
+  await userEvent.click(itemEditor());
+  await insertText("again");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("The bot is working on your answer.").nth(1)).toBeVisible();
+  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+  expect(messageDispatches()).toEqual([]);
+});
+
+it("refuses a new-thread answer once the item's answers go to a thread", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  localStorage.setItem(
+    "t3code:fork:board-answer-routes",
+    JSON.stringify({
+      "studio/copy": {
+        destination: {
+          kind: "new",
+          environmentId: ENVIRONMENT_ID,
+          projectId: PROJECT_ID,
+          projectTitle: "render",
+        },
+        forThread: null,
+      },
+    }),
+  );
+  await inboxList()
+    .getByRole("button", { name: /Send the launch note\?/ })
+    .click();
+  await vi.waitFor(() => {
+    expect(router.state.location.pathname).toMatch(/^\/draft\//);
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" });
+  });
+  // The pick goes away (another window, or the bot moves the item): answers go to the desk now.
+  localStorage.removeItem("t3code:fork:board-answer-routes");
+  await userEvent.click(itemEditor());
+  await insertText("Ship it");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(page.getByText(/answers go (to another thread|elsewhere) now/).first())
+    .toBeVisible();
+  expect(JSON.stringify(dispatchedCommands())).not.toContain("Board copy");
+});
+
+it("drops the item view once the Inbox is left by a Space switch or Back", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  const pane = () => document.querySelector("[data-fork-inbox-pane]");
+  useComposerDraftStore
+    .getState()
+    .setPrompt({ environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id }, "");
+  await inboxList()
+    .getByRole("button", { name: /Send the launch note\?/ })
+    .click();
+  await vi.waitFor(() => expect(pane()).not.toBeNull());
+
+  // A Space with no thread to return to keeps the route, and shows its Threads view.
+  localStorage.removeItem("t3code:fork:space-last-threads");
+  await page.getByRole("tab", { name: /^Elsewhere/ }).click();
+  await vi.waitFor(() => expect(pane()).toBeNull());
+  expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" });
+  await userEvent.click(itemEditor());
+  await insertText("hello thread");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(messageDispatches()).toMatchObject([{ threadId: DESK_THREAD.id, text: "hello thread" }]),
+  );
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
+  expect(sentBoardAnswers()).toEqual([]);
+
+  // Back to a route that still names the item, after ⌘\ left Studio's Inbox.
+  await page.getByRole("tab", { name: /^Studio/ }).click();
+  await inboxList()
+    .getByRole("button", { name: /Send the launch note\?/ })
+    .click();
+  await inboxList()
+    .getByRole("button", { name: /How much budget/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  await userEvent.keyboard("{ControlOrMeta>}\\{/ControlOrMeta}");
+  await vi.waitFor(() => expect(inboxList().query()).toBeNull());
+  await act(() => router.history.back());
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  expect(pane()).toBeNull();
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
+  expect(sentBoardAnswers()).toEqual([]);
+});
+
+it("claims Escape in the item view even while sidebar search hides the list", async () => {
+  await using _env = await mountInbox({ view: "inbox" });
+  await inboxList()
+    .getByRole("button", { name: /How much budget/ })
+    .click();
+  const card = page.getByRole("article", { name: "Board item" });
+  const toggle = card.getByRole("button", { name: /Show full conversation/ });
+  await expect.element(toggle).toBeVisible();
+  await userEvent.click(page.getByRole("combobox", { name: "Search threads" }));
+  await insertText("zzz");
+  await vi.waitFor(() => expect(inboxList().query()).toBeNull());
+  let prevented: boolean | null = null;
+  const listen = (event: KeyboardEvent) => {
+    if (event.key === "Escape") prevented = event.defaultPrevented;
+  };
+  window.addEventListener("keydown", listen);
+  try {
+    toggle.element().focus();
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(prevented).toBe(true));
+  } finally {
+    window.removeEventListener("keydown", listen);
+  }
+  expect(dispatchedCommands().map((command) => command.type)).not.toContain("run.interrupt");
+});
+
+it("sends one answer per item while the first is still going out", async () => {
+  await using env = await mountInbox({
+    view: "inbox",
+    holdCommand: (command) => command.type === "message.dispatch",
+  });
+  const { router } = env;
+  await inboxList()
+    .getByRole("button", { name: /How much budget/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  await userEvent.click(itemEditor());
+  await insertText("Typed answer");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+
+  // The button, ⌘1, and a second Enter all wait on the first answer.
+  await page
+    .getByRole("article", { name: "Board item" })
+    .getByRole("button", { name: /^Use the maximum/ })
+    .click();
+  await userEvent.click(itemEditor());
+  await insertText("Second try");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("This answer is still sending.").first()).toBeVisible();
+  expect(messageDispatches()).toHaveLength(1);
 });

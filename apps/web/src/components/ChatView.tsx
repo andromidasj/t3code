@@ -691,7 +691,9 @@ export default function ChatView(props: ChatViewProps) {
     routeThreadRef,
     currentRouteThreadKeyRef,
     threadDraftTarget: baseComposerDraftTarget,
-    activeThreadId: serverThread !== null || draftThread !== null ? threadId : null,
+    // Fork: an Inbox item's composer always writes its own draft, never a queued message.
+    activeThreadId:
+      forkInbox === null && (serverThread !== null || draftThread !== null) ? threadId : null,
     serverProjection,
     promptRef,
     composerRef,

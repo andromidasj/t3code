@@ -192,12 +192,16 @@ export function inboxShortcutLabel(
 ): string | null {
   const shortcut = inboxShortcut(shortcuts, id);
   if (shortcut === null) return null;
+  const label = shortcutGlyphLabel(shortcut, platform);
+  return isAnswerId(id) ? `${label}–9` : label;
+}
+
+/** T3's shortcut label with arrows as glyphs, as the Board's own key hints show them. */
+export function shortcutGlyphLabel(shortcut: KeybindingShortcut, platform: string): string {
   const arrow = ARROW_GLYPHS[shortcut.key];
-  // Arrows read as glyphs, as the Board's own key hints show them.
-  const label = formatShortcutLabel(shortcut, platform).replace(/(Up|Down|Left|Right)$/, (name) =>
+  return formatShortcutLabel(shortcut, platform).replace(/(Up|Down|Left|Right)$/, (name) =>
     arrow === undefined ? name : arrow,
   );
-  return isAnswerId(id) ? `${label}–9` : label;
 }
 
 /** The label for one answer's key, ⌘3 for the third. */

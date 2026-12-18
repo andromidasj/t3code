@@ -5,7 +5,8 @@ import { useState } from "react";
 import { keybindingFromKeyboardEvent } from "~/components/settings/KeybindingsSettings.logic";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
-import { formatShortcutLabel } from "~/keybindings";
+
+import { shortcutGlyphLabel } from "./inboxShortcuts.logic";
 
 const MODIFIER_KEYS = new Set(["Shift", "Meta", "Control", "Alt", "AltGraph", "OS"]);
 
@@ -55,7 +56,7 @@ export function ShortcutRecorder(props: {
       ) : shortcut === null ? (
         <span className="text-muted-foreground">{gt`Not set`}</span>
       ) : (
-        <Kbd>{formatShortcutLabel(shortcut)}</Kbd>
+        <Kbd>{shortcutGlyphLabel(shortcut, navigator.platform)}</Kbd>
       )}
     </Button>
   );

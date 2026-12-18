@@ -165,7 +165,9 @@ export function BoardItemAnswer(props: {
       ? EnvironmentId.make(target.environmentId)
       : null;
   const connected = targetEnvironmentId !== null && connectedIds.includes(targetEnvironmentId);
-  const locked = sent !== null || pending !== null || !connected;
+  // A bot working on the item already has an answer; a second would race it.
+  const working = item.status === "working";
+  const locked = sent !== null || pending !== null || !connected || working;
   const linkEnvironmentId = props.markdownEnvironmentId ?? targetEnvironmentId;
 
   const send = async (answer: string) => {
@@ -267,6 +269,9 @@ export function BoardItemAnswer(props: {
           <span>{gt`Sending "${{ answer: pending }}"…`}</span>
         </>
       );
+    }
+    if (working) {
+      return <span>{gt`The bot is working on your answer.`}</span>;
     }
     if (pasting) {
       return (
@@ -540,7 +545,7 @@ export function BoardItemAnswer(props: {
             value={reply}
             placeholder={gt`Reply…`}
             aria-label={gt`Reply`}
-            disabled={sent !== null || !connected}
+            disabled={sent !== null || !connected || working}
             readOnly={pending !== null}
             onChange={(event) => setReply(event.currentTarget.value)}
             onKeyDown={onReplyKeyDown}

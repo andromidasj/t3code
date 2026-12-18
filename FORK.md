@@ -46,6 +46,12 @@ Then it installs the matching release as soon as one exists, so same-version rev
 reload a window in use. The Drommy fork sync builds `frontend-X.Y.Z-1` within hours of each
 upstream stable. Log: `~/Library/Logs/t3-frontend-update.log`.
 
+To try a branch before it has a release, run `fork/publish-frontend <name>` on the Mac. It builds
+this checkout and swaps the build into `~/.local/share/t3-frontends/<name>` in one rename
+(`--root` or `T3_FRONTENDS_DIR` moves it). Choose that folder once with **View → Use Custom
+Frontend…**; later publishes reload it in place. Reselect `Current` to go back. The launch agent
+keeps updating `Current` meanwhile.
+
 4. In **Settings → Labs → Customizations → Board data source**, choose a project and enter
    a folder or `data.json` on its machine. Project-relative paths work too. Alternatively, select
    **Environment folder**, choose the machine, enter the absolute folder and click **Connect**.

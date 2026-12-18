@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { BoardData, BoardItem } from "./boardData";
 import {
   boardAnswerFingerprint,
+  boardSentAsk,
   findBoardSentAnswer,
   recordBoardSentAnswer,
   withAnswersFromHere,
@@ -77,6 +78,14 @@ describe("answers sent from this Mac", () => {
     const asksAgain = item({ checked: "2026-12-11T09:30:00-06:00" });
     expect(statusOf(withAnswersFromHere(board(asksAgain), sent(answered), NOW))).toBeNull();
     expect(findBoardSentAnswer(sent(answered), "chief/a", asksAgain)).toBeNull();
+  });
+
+  it("keeps an answer standing when the ask's start passes before the bot picks it up", () => {
+    const before = item({ when: "anytime", startsAt: "2026-12-11T10:00:00-06:00" });
+    const receipt = sent(before, boardSentAsk(before));
+    expect(findBoardSentAnswer(receipt, "chief/a", { ...before, when: "now" })?.answer).toBe(
+      "Done",
+    );
   });
 
   it("lets go of an answer the bot rewrote the item over, or never picked up", () => {

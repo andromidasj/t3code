@@ -1,0 +1,85 @@
+import type { AnyRouter } from "@tanstack/react-router";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+
+import { isCommandPaletteOpen } from "~/commandPaletteBus";
+import { isAppModalPage } from "~/components/sidebar/mainAppLocation";
+import { isEditableFocused } from "~/lib/editableFocus";
+import { isTerminalFocused } from "~/lib/terminalFocus";
+import { isWorkspaceElementVisible } from "~/lib/workspaceFocus";
+import { isModelPickerOpen } from "~/modelPickerVisibility";
+import { blockConfirmationShortcut, isInsideKeybindingCapture } from "~/shortcuts/dispatcher";
+
+import { boardOverlayOpen } from "./boardPanel.logic";
+import {
+  inboxKeyAllowed,
+  inboxShortcut,
+  matchesInboxShortcut,
+  type InboxShortcutId,
+  type InboxShortcuts,
+} from "./inboxShortcuts.logic";
+import { moveInboxFocus } from "./inboxView";
+
+/** Where an Inbox key handler lives, for the gate (see inboxKeyAllowed). */
+export interface InboxKeyScope {
+  readonly router: Pick<AnyRouter, "state">;
+  /** An element of the handler's surface: its keys act only while it shows. */
+  readonly surface?: HTMLElement | null;
+  /** The thread shows a provider question that takes bare digits. */
+  readonly pendingQuestion?: boolean;
+}
+
+/** inboxKeyAllowed, read from the document at the moment `event` goes down. */
+export function inboxKeyActs(
+  event: KeyboardEvent,
+  id: InboxShortcutId,
+  shortcuts: InboxShortcuts,
+  scope: InboxKeyScope,
+): boolean {
+  const shortcut = inboxShortcut(shortcuts, id);
+  if (shortcut === null) return false;
+  const { surface } = scope;
+  const surfaceActive =
+    !scope.router.state.matches.some((match) => isAppModalPage(match.pathname)) &&
+    (surface === undefined || (surface !== null && isWorkspaceElementVisible(surface)));
+  return inboxKeyAllowed(id, shortcut, {
+    surfaceActive,
+    // The stash drawer keeps focus in the editor, so its being open is what counts.
+    // blockConfirmationShortcut runs last: inside a confirmation it also claims the key.
+    inputOwned:
+      boardOverlayOpen(document) ||
+      isCommandPaletteOpen() ||
+      isModelPickerOpen() ||
+      document.querySelector("[data-composer-stash-drawer]") !== null ||
+      isInsideKeybindingCapture(event.target) ||
+      blockConfirmationShortcut(event),
+    terminalFocused: isTerminalFocused(),
+    textFieldFocused: isEditableFocused(event.target),
+    pendingQuestion: scope.pendingQuestion === true,
+  });
+}
+
+/** The Inbox's list keys on a container of `[data-inbox-row]` rows: move up and down, open. */
+export function onInboxListKeyDown(
+  event: ReactKeyboardEvent<HTMLElement>,
+  shortcuts: InboxShortcuts,
+  scope: InboxKeyScope,
+): void {
+  const native = event.nativeEvent;
+  const platform = navigator.platform;
+  const id: InboxShortcutId | null = matchesInboxShortcut(native, shortcuts, "listDown", platform)
+    ? "listDown"
+    : matchesInboxShortcut(native, shortcuts, "listUp", platform)
+      ? "listUp"
+      : matchesInboxShortcut(native, shortcuts, "listOpen", platform)
+        ? "listOpen"
+        : null;
+  if (id === null || !inboxKeyActs(native, id, shortcuts, scope)) return;
+  if (id !== "listOpen") {
+    if (moveInboxFocus(event.currentTarget, id === "listDown" ? 1 : -1)) event.preventDefault();
+    return;
+  }
+  const row = event.target instanceof HTMLElement ? event.target.closest("[data-inbox-row]") : null;
+  if (!(row instanceof HTMLElement)) return;
+  event.preventDefault();
+  row.click();
+}

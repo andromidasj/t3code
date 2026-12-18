@@ -70,7 +70,11 @@ import {
   useBoardSentAnswers,
 } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
-import { inboxAnswerLabel, inboxAriaKeyShortcut, inboxShortcut } from "./inboxShortcuts.logic";
+import {
+  inboxAnswerLabel,
+  inboxAriaKeyShortcut,
+  inboxTakesBareDigits,
+} from "./inboxShortcuts.logic";
 import { inboxComposerItem } from "./inboxView";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
@@ -458,16 +462,8 @@ export function BoardItemAnswer(props: {
     );
   };
   const collapsed = props.collapseWhenSent === true && (sent !== null || pending !== null);
-  const quickAnswer = inboxShortcut(inboxShortcuts, "quickAnswer");
   const bareDigitAnswers =
-    props.numbered === true &&
-    !locked &&
-    quickAnswer !== null &&
-    !quickAnswer.metaKey &&
-    !quickAnswer.ctrlKey &&
-    !quickAnswer.altKey &&
-    !quickAnswer.shiftKey &&
-    !quickAnswer.modKey;
+    props.numbered === true && !locked && inboxTakesBareDigits(inboxShortcuts);
 
   return (
     <section aria-label={gt`Answer`} className="flex flex-col gap-2">

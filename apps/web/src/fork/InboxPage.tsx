@@ -7,6 +7,7 @@ import { useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { draftPenClassName } from "~/components/sidebar/SidebarThreadRow";
 import { Badge } from "~/components/ui/badge";
+import { Spinner } from "~/components/ui/spinner";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { SidebarInset } from "~/components/ui/sidebar";
@@ -29,6 +30,7 @@ import {
   type BoardItemRow,
 } from "./board.logic";
 import { useHasBoardReplyDraft } from "./BoardItemAnswer";
+import { workCell, waitingOwner } from "./boardMap";
 import { BoardTagMenus } from "./boardRows";
 import { useBoardAnswerRoute } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
@@ -37,12 +39,13 @@ import {
   inboxFacets,
   inboxPriority,
   inboxTabCount,
-  inboxTabItems,
   INBOX_TABS,
   type InboxItemEntry,
   type InboxModel,
   type InboxReplyEntry,
   type InboxTab,
+  type InboxThreadEntry,
+  type InboxWorkEntry,
 } from "./inbox.logic";
 import { InboxMoveMenuItems, type InboxMovePlace } from "./InboxMoveMenu";
 import { inboxWakeLabel, type InboxMove } from "./inboxMoves.logic";
@@ -80,10 +83,8 @@ export function InboxPage() {
   if (!boardEnabled) return <Navigate to="/" replace />;
 
   const facets = inboxFacets(all, tab, filter);
-  const allDomainsCount = inboxTabItems(
-    filterInbox(all, { domains: [], labels: filter.labels }),
-    tab,
-  ).length;
+  const allDomainsCount =
+    inboxTabCount(filterInbox(all, { domains: [], labels: filter.labels }), tab) ?? 0;
   const filtered = isBoardTagFilterActive(filter);
   const pickTab = (next: InboxTab) =>
     void navigate({
@@ -222,38 +223,99 @@ function InboxMainList(props: {
   const { inboxShortcuts } = useForkSettings();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);
   const moveAsk = useMoveInboxAsk(model);
-  const asks = inboxTabItems(model, tab);
   const replies = tab === "needs" ? model.replies : [];
+  const { inflight } = model;
   const groups: ReadonlyArray<{
+    readonly id: string;
     readonly place: InboxMovePlace;
     /** Null for the tab's own asks, listed first. */
     readonly label: string | null;
-    readonly entries: ReadonlyArray<InboxItemEntry>;
+    readonly entries: ReadonlyArray<InboxItemEntry | InboxThreadEntry | InboxWorkEntry>;
+    readonly stuck?: boolean;
   }> =
     tab === "closed"
       ? []
-      : tab === "parked"
+      : tab === "inflight"
         ? [
-            { place: "parked", label: null, entries: model.parked },
             {
-              place: "notReady",
-              label: gt({ context: "inbox group of asks whose bot isn't ready" })`Not ready`,
-              entries: model.notReady,
+              id: "stuck",
+              place: "inflight",
+              label: gt({ context: "inbox group of work nothing has moved in a while" })`Stuck`,
+              entries: inflight.stuck,
+              stuck: true,
+            },
+            {
+              id: "acting",
+              place: "inflight",
+              label: gt({
+                context: "inbox group of asks the user answered that a bot now works on",
+              })`Answered · bot acting`,
+              entries: inflight.acting,
+            },
+            {
+              id: "running",
+              place: "inflight",
+              label: gt({ context: "inbox group of threads running or waiting" })`Running work`,
+              entries: inflight.running,
+            },
+            {
+              id: "others",
+              place: "inflight",
+              label: gt({
+                context: "inbox group of the Board's work rows, waiting on other people",
+              })`Waiting on others`,
+              entries: inflight.others,
             },
           ]
-        : [{ place: tab, label: null, entries: model[tab] }];
-  const askRow = (entry: InboxItemEntry, place: InboxMovePlace) => (
-    <InboxAskRow
-      key={entry.key}
-      entry={entry}
-      now={now}
-      place={place}
-      unread={isInboxAskUnread(opened, entry.key, entry.row.item)}
-      environments={environments}
-      onOpen={() => void openItem(entry.row, { tab })}
-      onMove={(move) => void moveAsk(entry.row, move)}
-    />
-  );
+        : tab === "parked"
+          ? [
+              { id: "parked", place: "parked", label: null, entries: model.parked },
+              {
+                id: "notReady",
+                place: "notReady",
+                label: gt({ context: "inbox group of asks whose bot isn't ready" })`Not ready`,
+                entries: model.notReady,
+              },
+            ]
+          : [{ id: tab, place: tab, label: null, entries: model[tab] }];
+  const row = (
+    entry: InboxItemEntry | InboxThreadEntry | InboxWorkEntry,
+    place: InboxMovePlace,
+    stuck: boolean,
+  ) => {
+    switch (entry.kind) {
+      case "item":
+        return (
+          <InboxAskRow
+            key={entry.key}
+            entry={entry}
+            now={now}
+            place={place}
+            stuck={stuck}
+            unread={isInboxAskUnread(opened, entry.key, entry.row.item)}
+            environments={environments}
+            onOpen={() => void openItem(entry.row, { tab })}
+            onMove={(move) => void moveAsk(entry.row, move)}
+          />
+        );
+      case "thread":
+        return (
+          <InboxThreadRow
+            key={entry.key}
+            entry={entry}
+            stuck={stuck}
+            onOpen={() =>
+              void openThread({
+                environmentId: entry.thread.environmentId,
+                threadId: entry.thread.id,
+              })
+            }
+          />
+        );
+      case "work":
+        return <InboxWorkRow key={entry.key} entry={entry} onOpenThread={openThread} />;
+    }
+  };
 
   // Back from an ask with Escape: its row takes focus, else the first.
   const focusReturn = useStableCallback((node: HTMLDivElement | null) => {
@@ -286,7 +348,7 @@ function InboxMainList(props: {
     row.click();
   };
 
-  const empty = asks.length + replies.length === 0;
+  const empty = groups.every((group) => group.entries.length === 0) && replies.length === 0;
   return (
     <div
       ref={focusReturn}
@@ -301,12 +363,12 @@ function InboxMainList(props: {
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 py-2">
           {groups.map((group) =>
             group.entries.length === 0 ? null : group.label === null ? (
-              <div key={group.place} role="list" aria-label={gt`Asks`} className="flex flex-col">
-                {group.entries.map((entry) => askRow(entry, group.place))}
+              <div key={group.id} role="list" aria-label={gt`Asks`} className="flex flex-col">
+                {group.entries.map((entry) => row(entry, group.place, false))}
               </div>
             ) : (
-              <InboxGroup key={group.place} label={group.label}>
-                {group.entries.map((entry) => askRow(entry, group.place))}
+              <InboxGroup key={group.id} label={group.label}>
+                {group.entries.map((entry) => row(entry, group.place, group.stuck === true))}
               </InboxGroup>
             ),
           )}
@@ -408,6 +470,7 @@ function InboxAskRow(props: {
   entry: InboxItemEntry;
   now: number;
   place: InboxMovePlace;
+  stuck: boolean;
   unread: boolean;
   environments: Parameters<typeof resolveInboxItemTarget>[1];
   onOpen: () => void;
@@ -460,6 +523,7 @@ function InboxAskRow(props: {
         className="flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <span className="flex w-3 shrink-0 flex-col items-center gap-1.5 pt-1.5">
+          {props.stuck ? <StuckMark /> : null}
           {props.unread ? (
             <span
               data-inbox-unread
@@ -518,6 +582,115 @@ function InboxAskRow(props: {
           </MenuPopup>
         </Menu>
       </span>
+    </div>
+  );
+}
+
+function StuckMark() {
+  const gt = useGT();
+  return (
+    <span
+      role="img"
+      aria-label={gt({ context: "an inbox row nothing has moved in a while" })`Stuck`}
+      className="size-2 rounded-full bg-destructive"
+    />
+  );
+}
+
+const ROW_BUTTON_CLASS =
+  "flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+
+/** A top-level thread at work: running or waiting, its working lanes, and its last activity. */
+function InboxThreadRow(props: { entry: InboxThreadEntry; stuck: boolean; onOpen: () => void }) {
+  const gt = useGT();
+  const { entry } = props;
+  const title = entry.thread.title.trim() === "" ? gt`Untitled thread` : entry.thread.title;
+  return (
+    <div
+      role="listitem"
+      className="flex [contain-intrinsic-size:auto_3rem] [content-visibility:auto]"
+    >
+      <button
+        type="button"
+        data-inbox-row
+        data-inbox-key={entry.key}
+        onClick={props.onOpen}
+        className={ROW_BUTTON_CLASS}
+      >
+        <span className="flex w-3 shrink-0 justify-center pt-1.5">
+          {props.stuck ? <StuckMark /> : null}
+        </span>
+        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
+          <span className="font-medium">{title}</span>
+          {entry.lanes === 0 ? null : (
+            <span className="text-muted-foreground">
+              {" "}
+              {gt({
+                context: "background lanes nested under a thread",
+              })`+${{ count: entry.lanes }} lanes`}
+            </span>
+          )}
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs">
+          {entry.waiting ? (
+            gt({ context: "thread status" })`Waiting`
+          ) : (
+            <>
+              <Spinner size="xs" tone="muted" />
+              {gt({ context: "thread status" })`Running`}
+            </>
+          )}
+          <span className="w-10 text-right tabular-nums">
+            {entry.at === null ? null : <Age at={entry.at} />}
+          </span>
+        </span>
+      </button>
+    </div>
+  );
+}
+
+/** A row of the Board's work table: what it is, who and what it waits on, and its domain. */
+function InboxWorkRow(props: {
+  entry: InboxWorkEntry;
+  onOpenThread: (ref: { readonly environmentId: string; readonly threadId: string }) => void;
+}) {
+  const gt = useGT();
+  const { desk, row } = props.entry;
+  const domain = boardItemDomain(desk, { domain: row.domain ?? null });
+  const title = workCell(row, "what", "what for", "title") || row.id;
+  const owner = waitingOwner(row).others;
+  const thread = row.url === null ? null : parseBoardThreadHref(row.url);
+  const detail = [
+    owner,
+    row.blockedBy.length === 0 ? null : gt`blocked by ${{ blockers: row.blockedBy.join(", ") }}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <div
+      role="listitem"
+      className="flex [contain-intrinsic-size:auto_3rem] [content-visibility:auto]"
+    >
+      <button
+        type="button"
+        data-inbox-row
+        data-inbox-key={props.entry.key}
+        onClick={() => {
+          if (thread !== null) props.onOpenThread(thread);
+          else if (row.url !== null) window.open(row.url, "_blank", "noopener,noreferrer");
+        }}
+        className={ROW_BUTTON_CLASS}
+      >
+        <span className="w-3 shrink-0" />
+        <span className="hidden w-44 shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
+          <SourceDot color={domain?.color ?? null} />
+          <span className="truncate">{domain?.label ?? desk.name}</span>
+        </span>
+        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
+          <span className="font-medium">{title}</span>
+          {detail === "" ? null : <span className="text-muted-foreground"> {detail}</span>}
+        </span>
+      </button>
     </div>
   );
 }

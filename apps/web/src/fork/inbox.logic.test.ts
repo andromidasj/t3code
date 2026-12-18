@@ -6,6 +6,8 @@ import {
   EMPTY_INBOX,
   inboxFacets,
   inboxPriority,
+  isStuckAsk,
+  isStuckWork,
   type InboxItemEntry,
 } from "./inbox.logic";
 
@@ -94,7 +96,7 @@ describe("inboxFacets", () => {
   const model = {
     ...EMPTY_INBOX,
     needs: [entry("a", "ops", ["urgent"]), entry("b", "money", []), entry("c", "ops", [])],
-    inflight: [entry("d", "money", ["urgent"])],
+    inflight: { ...EMPTY_INBOX.inflight, acting: [entry("d", "money", ["urgent"])] },
   };
 
   it("counts the tab's asks per domain and label, each under the other's picks", () => {
@@ -118,5 +120,21 @@ describe("inboxFacets", () => {
       { domain: desk.domains[0], count: 0 },
       { domain: desk.domains[1], count: 1 },
     ]);
+  });
+});
+
+describe("isStuckAsk and isStuckWork", () => {
+  const hoursAgo = (hours: number) => new Date(NOW - hours * 60 * 60 * 1000).toISOString();
+
+  it("calls a working ask stuck once nothing touched it for 3 hours", () => {
+    expect(isStuckAsk({ at: hoursAgo(2.9) }, NOW)).toBe(false);
+    expect(isStuckAsk({ at: hoursAgo(3) }, NOW)).toBe(true);
+    // An ask the bot never checked has nothing to measure from.
+    expect(isStuckAsk({ at: null }, NOW)).toBe(false);
+  });
+
+  it("calls running or waiting work stuck after 2 days without activity", () => {
+    expect(isStuckWork({ at: hoursAgo(47) }, NOW)).toBe(false);
+    expect(isStuckWork({ at: hoursAgo(48) }, NOW)).toBe(true);
   });
 });

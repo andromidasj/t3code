@@ -382,7 +382,7 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   await tab(/^Snoozed/).click();
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/renewal"]));
   await tab(/^Closed/).click();
-  await expect.element(page.getByText("Nothing closed yet.")).toBeVisible();
+  await expect.element(page.getByText("Nothing closed in the last 7 days.")).toBeVisible();
   expect(router.state.location.search).toMatchObject({ inboxTab: "closed" });
   // The key hints sit under the sidebar's sections.
   await expect.element(page.getByText(/Esc\s*list/)).toBeVisible();

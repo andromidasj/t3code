@@ -423,8 +423,8 @@ function InboxEmpty(props: { tab: InboxTab; filtered: boolean }) {
     ? gt`No asks here match this filter.`
     : {
         needs: gt`Nothing needs you here.`,
-        inflight: gt`No asks in progress.`,
-        closed: gt`Nothing closed yet.`,
+        inflight: gt`Nothing in progress here.`,
+        closed: gt`Nothing closed in the last 7 days.`,
         snoozed: gt`No snoozed asks.`,
         parked: gt`No parked asks.`,
       }[props.tab];

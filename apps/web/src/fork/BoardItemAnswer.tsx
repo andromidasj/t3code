@@ -93,7 +93,7 @@ import {
   useBoardSentAnswers,
 } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
-import { inboxAnswerLabel, inboxAriaKeyShortcut } from "./inboxShortcuts.logic";
+import { inboxAnswerLabel, inboxAriaKeyShortcut, inboxShortcut } from "./inboxShortcuts.logic";
 import { inboxComposerItem } from "./inboxView";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
@@ -564,6 +564,16 @@ export function BoardItemAnswer(props: {
     );
   };
   const collapsed = props.collapseWhenSent === true && (sent !== null || pending !== null);
+  const quickAnswer = inboxShortcut(inboxShortcuts, "quickAnswer");
+  const bareDigitAnswers =
+    props.numbered === true &&
+    !locked &&
+    quickAnswer !== null &&
+    !quickAnswer.metaKey &&
+    !quickAnswer.ctrlKey &&
+    !quickAnswer.altKey &&
+    !quickAnswer.shiftKey &&
+    !quickAnswer.modKey;
 
   return (
     <section aria-label={gt`Answer`} className="flex flex-col gap-2">
@@ -582,7 +592,15 @@ export function BoardItemAnswer(props: {
         </div>
       ) : null}
       {answers.length === 0 || collapsed ? null : (
-        <div role="group" aria-label={gt`Answers`} className="flex flex-wrap gap-1.5">
+        <div
+          role="group"
+          aria-label={gt`Answers`}
+          // The chat's type-to-focus leaves these digits to the answers, as for a pending question.
+          data-pending-user-input-options={
+            bareDigitAnswers ? Math.min(answers.length, 9) : undefined
+          }
+          className="flex flex-wrap gap-1.5"
+        >
           {answers.map((option, index) => {
             const variant = option.recommended ? "default" : "outline";
             const shortcut = props.numbered && index < 9 ? index + 1 : null;

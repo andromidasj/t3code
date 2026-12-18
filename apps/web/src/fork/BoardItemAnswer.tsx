@@ -92,6 +92,8 @@ import {
   useBoardAnswerRoute,
   useBoardSentAnswers,
 } from "./boardSentAnswers";
+import { useForkSettings } from "./forkSettings";
+import { inboxAnswerLabel, inboxAriaKeyShortcut } from "./inboxShortcuts.logic";
 import { inboxComposerItem } from "./inboxView";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
@@ -167,7 +169,7 @@ export function BoardItemAnswer(props: {
   optionsOnly?: boolean;
   /** Just the answer buttons, for the Inbox's Latest ask bar. */
   buttonsOnly?: boolean;
-  /** Labels each button with its ⌘1–⌘9 key, as the Inbox's item view binds them. */
+  /** Labels the first nine buttons with their answer key, as the Inbox's item view binds them. */
   numbered?: boolean;
   /** Takes "Add to my message" instead of the open chat's draft, such as the Inbox's composer. */
   onAddToDraft?: (answer: string) => boolean;
@@ -195,6 +197,7 @@ export function BoardItemAnswer(props: {
   const modifiers = useShortcutModifierState();
   const isMac = isMacPlatform(navigator.platform);
   const modifierHeld = isMac ? modifiers.metaKey : modifiers.ctrlKey;
+  const { inboxShortcuts } = useForkSettings();
 
   const answers = boardItemAnswers(item);
   const sent = findBoardSentAnswer(sentAnswers, itemKey, item);
@@ -578,6 +581,10 @@ export function BoardItemAnswer(props: {
           {answers.map((option, index) => {
             const variant = option.recommended ? "default" : "outline";
             const shortcut = props.numbered && index < 9 ? index + 1 : null;
+            const keyLabel =
+              shortcut === null
+                ? null
+                : inboxAnswerLabel(inboxShortcuts, shortcut, navigator.platform);
             const button = (
               <Button
                 key={option.label}
@@ -586,7 +593,9 @@ export function BoardItemAnswer(props: {
                 variant={variant}
                 data-board-option={shortcut ?? undefined}
                 aria-keyshortcuts={
-                  shortcut === null ? undefined : `${isMac ? "Meta" : "Control"}+${shortcut}`
+                  shortcut === null
+                    ? undefined
+                    : inboxAriaKeyShortcut(inboxShortcuts, "answer", navigator.platform, shortcut)
                 }
                 // Not `disabled`: focus stays on the button that sent, so the Board's keys still work.
                 aria-disabled={locked || undefined}
@@ -602,9 +611,9 @@ export function BoardItemAnswer(props: {
                 {sent?.answer === option.label ? <CheckIcon /> : null}
                 {option.label}
                 {option.recommended ? <span className="sr-only">{gt`(recommended)`}</span> : null}
-                {shortcut === null ? null : (
+                {keyLabel === null ? null : (
                   <Kbd aria-hidden className="ms-0.5">
-                    {isMac ? `⌘${shortcut}` : `Ctrl+${shortcut}`}
+                    {keyLabel}
                   </Kbd>
                 )}
               </Button>

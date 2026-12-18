@@ -5,6 +5,11 @@ import {
   normalizePanelSizeShortcuts,
   type PanelSizeShortcuts,
 } from "./panelSizeShortcuts.logic";
+import {
+  DEFAULT_INBOX_SHORTCUTS,
+  normalizeInboxShortcuts,
+  type InboxShortcuts,
+} from "./inboxShortcuts.logic";
 import { addNewSpace, normalizeSidebarSpaces, type SidebarSpace } from "./spaces.logic";
 
 /**
@@ -60,6 +65,8 @@ export interface ForkSettings {
   readonly openInSidePanelOnClick: boolean;
   /** Keys that size the right panel to 2/3, 1/2 or 1/3 of its row. */
   readonly panelSizeShortcuts: PanelSizeShortcuts;
+  /** The Inbox's keys (Settings, Keybindings, Inbox). */
+  readonly inboxShortcuts: InboxShortcuts;
 }
 
 export const FORK_SETTINGS_STORAGE_KEY = "t3code:fork:settings:v1";
@@ -83,6 +90,7 @@ export const DEFAULT_FORK_SETTINGS: ForkSettings = {
   disableHistorySwipeNavigation: true,
   openInSidePanelOnClick: true,
   panelSizeShortcuts: DEFAULT_PANEL_SIZE_SHORTCUTS,
+  inboxShortcuts: DEFAULT_INBOX_SHORTCUTS,
 };
 
 type ForkSettingsStorage = Pick<Storage, "getItem" | "setItem">;
@@ -208,6 +216,7 @@ function parseForkSettings(raw: string | null): ForkSettings {
         ? record.openInSidePanelOnClick
         : DEFAULT_FORK_SETTINGS.openInSidePanelOnClick,
     panelSizeShortcuts: normalizePanelSizeShortcuts(record.panelSizeShortcuts),
+    inboxShortcuts: normalizeInboxShortcuts(record.inboxShortcuts),
   };
 }
 

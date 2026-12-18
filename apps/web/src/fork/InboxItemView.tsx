@@ -18,7 +18,7 @@ import { queuedRunEditDraftId, type DraftId } from "~/composerDraftStore";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
-import { isMacPlatform } from "~/lib/utils";
+import { isModelPickerOpen } from "~/modelPickerVisibility";
 import { useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { useNavigate } from "@tanstack/react-router";
@@ -33,7 +33,14 @@ import {
 import { BoardItemAnswer, boardAnswerSending } from "./BoardItemAnswer";
 import { boardOverlayOpen } from "./boardPanel.logic";
 import { boardItemTypeLabel } from "./boardRows";
+import { useForkSettings } from "./forkSettings";
 import { useScopedInboxItem } from "./InboxItemScope";
+import {
+  inboxAnswerFromEvent,
+  inboxAriaKeyShortcut,
+  inboxShortcutLabel,
+  matchesInboxShortcut,
+} from "./inboxShortcuts.logic";
 import type { ForkBoardAnswer } from "./inboxAnswer";
 import {
   boardAnswerFingerprint,
@@ -191,7 +198,7 @@ function InboxItemHeader(props: { readonly itemKey: string; readonly threadRef: 
 
 /**
  * The item as the thread's last entry: its summary, details and folded sections, then its
- * answers (⌘1–⌘9) and where they go.
+ * numbered answers and where they go.
  */
 export function InboxItemCard(props: {
   readonly inbox: ForkInboxRoute;
@@ -202,6 +209,7 @@ export function InboxItemCard(props: {
   const { itemKey } = props.inbox;
   const { row, loaded } = useInboxItem(itemKey);
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
+  const { inboxShortcuts } = useForkSettings();
   // Whether the answer buttons are on screen, for the Latest ask bar above the composer.
   const observeAnswers = useStableCallback((node: HTMLDivElement | null) => {
     if (node === null) return;
@@ -235,7 +243,7 @@ export function InboxItemCard(props: {
   );
   const details = item.details ?? item.body;
   const folds = item.details === null ? [] : item.folds;
-  const isMac = isMacPlatform(navigator.platform);
+  const toggleLabel = inboxShortcutLabel(inboxShortcuts, "conversation", navigator.platform);
   return (
     <article
       data-fork-inbox-card
@@ -248,12 +256,16 @@ export function InboxItemCard(props: {
           size="xs"
           variant="ghost-muted"
           aria-expanded={expanded}
-          aria-keyshortcuts={isMac ? "Meta+E" : "Control+E"}
+          aria-keyshortcuts={inboxAriaKeyShortcut(
+            inboxShortcuts,
+            "conversation",
+            navigator.platform,
+          )}
           onClick={() => toggleInboxConversation(itemKey)}
         >
           <MessagesSquareIcon />
           {expanded ? gt`Hide conversation` : gt`Show full conversation`}
-          <Kbd className="ms-0.5">{isMac ? "⌘E" : "Ctrl+E"}</Kbd>
+          {toggleLabel === null ? null : <Kbd className="ms-0.5">{toggleLabel}</Kbd>}
         </Button>
       </div>
       <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5">
@@ -370,7 +382,8 @@ export function InboxItemPane(props: {
 
 /**
  * Above the composer: the Latest ask bar while the card's answers are scrolled away. Owns the
- * item view's keys (⌘1–⌘9, ⌘E, Escape) and hands the composer the item to answer.
+ * item view's keys (answers, conversation, back to the list) and hands the composer the item to
+ * answer.
  */
 export function InboxItemComposerBar(props: {
   readonly inbox: ForkInboxRoute;
@@ -384,6 +397,7 @@ export function InboxItemComposerBar(props: {
   const advance = useInboxAdvance(useInboxModel(true));
   const thread = useThreadShell(props.threadRef);
   const { environments } = useEnvironments();
+  const { inboxShortcuts } = useForkSettings();
 
   // Reads the Board at send time: a detached send can run after a refresh closed the item.
   const blockedReason = (answeredKey: string) => (): string | null => {
@@ -435,44 +449,48 @@ export function InboxItemComposerBar(props: {
 
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return;
-    const isMac = isMacPlatform(navigator.platform);
-    const primary = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-    if (primary && !event.altKey && !event.shiftKey) {
-      const digit = /^Digit([1-9])$/.exec(event.code)?.[1];
-      if (digit !== undefined) {
-        // The stash drawer keeps focus in the editor, so its being open is what counts.
-        if (boardOverlayOpen(document) || document.querySelector("[data-composer-stash-drawer]")) {
-          return;
-        }
-        // Ahead of the sidebar's ⌘1–9 thread jumps, even from the composer.
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.repeat) return;
-        document
-          .querySelector<HTMLElement>(`[data-fork-inbox-card] [data-board-option="${digit}"]`)
-          ?.click();
+    const platform = navigator.platform;
+    const digit = inboxAnswerFromEvent(event, inboxShortcuts, platform);
+    if (digit !== null) {
+      // The stash drawer keeps focus in the editor, so its being open is what counts.
+      if (
+        boardOverlayOpen(document) ||
+        isModelPickerOpen() ||
+        document.querySelector("[data-composer-stash-drawer]")
+      ) {
         return;
       }
-      if (event.code === "KeyE") {
-        event.preventDefault();
-        if (!event.repeat) toggleInboxConversation(itemKey);
-      }
+      // Ahead of the sidebar's thread jumps, even from the composer.
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      document
+        .querySelector<HTMLElement>(`[data-fork-inbox-card] [data-board-option="${digit}"]`)
+        ?.click();
+      return;
+    }
+    if (matchesInboxShortcut(event, inboxShortcuts, "conversation", platform)) {
+      event.preventDefault();
+      if (!event.repeat) toggleInboxConversation(itemKey);
     }
   });
   const onEscape = useStableCallback((event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.isComposing) return;
+    if (event.isComposing) return;
+    if (!matchesInboxShortcut(event, inboxShortcuts, "back", navigator.platform)) return;
     // ProseMirror prevents every Escape's default; the composer's own uses (closing a menu,
     // cancelling a held send) also stop it, so one that reaches here is free.
-    const fromEditor = event.target instanceof Element && event.target.closest(".ProseMirror");
-    if (event.defaultPrevented && !fromEditor) return;
-    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const editorEscape =
+      event.key === "Escape" &&
+      event.target instanceof Element &&
+      event.target.closest(".ProseMirror") !== null;
+    if (event.defaultPrevented && !editorEscape) return;
     if (boardOverlayOpen(document)) return;
     // Before upstream's Escape → thread.stop, which would stop the bot this item waits on, even
     // while sidebar search hides the list.
     event.preventDefault();
     focusInboxList();
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the item view's document keys: ⌘1–9 and ⌘E in the capture phase, Escape after the focused widget had its turn
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the item view's document keys: answers and the conversation toggle in the capture phase, back to the list after the focused widget had its turn
   useEffect(() => {
     document.addEventListener("keydown", onKeyDown, true);
     document.addEventListener("keydown", onEscape);

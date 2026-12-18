@@ -1169,6 +1169,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("keyboard shortcuts hotkeys commands bindings json")],
   },
   ...KEYBINDING_SEARCH_ITEMS,
+  // Fork: the Inbox's keys, kept in fork settings beside the app's keybindings.
+  {
+    id: "keybinding-fork-inbox",
+    title: msg("Inbox"),
+    to: "/settings/keybindings",
+    searchTerms: [msg("inbox keys shortcuts answer conversation previous next item threads")],
+  },
   {
     id: "snap-shot-enabled",
     title: msg("SnapShots"),

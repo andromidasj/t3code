@@ -6,7 +6,7 @@ import { formatShortcutLabel } from "~/keybindings";
  * Toggles the Board. Not a server keybinding command: adding one would change the contracts
  * package, which the fork leaves alone. mod+shift+b already toggles the thread panel upstream.
  */
-const BOARD_SHORTCUT: KeybindingShortcut = {
+export const BOARD_SHORTCUT: KeybindingShortcut = {
   key: "b",
   metaKey: false,
   ctrlKey: false,
@@ -28,8 +28,10 @@ export function isBoardShortcut(
   return isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 
+export const HOME_SHORTCUT: KeybindingShortcut = { ...BOARD_SHORTCUT, key: "h" };
+
 export function homeShortcutLabel(platform?: string) {
-  return formatShortcutLabel({ ...BOARD_SHORTCUT, key: "h" }, platform);
+  return formatShortcutLabel(HOME_SHORTCUT, platform);
 }
 
 export function isHomeShortcut(event: KeyboardEvent, isMac: boolean) {

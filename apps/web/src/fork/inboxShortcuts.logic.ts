@@ -29,6 +29,9 @@ type InboxAnswerId = "answer" | "quickAnswer";
 const isAnswerId = (id: InboxShortcutId): id is InboxAnswerId =>
   id === "answer" || id === "quickAnswer";
 
+const hasNonShiftModifier = (shortcut: KeybindingShortcut) =>
+  shortcut.metaKey || shortcut.ctrlKey || shortcut.altKey || shortcut.modKey;
+
 /**
  * T3 shortcut strings by Inbox action; an empty string leaves it unbound. `answer` and
  * `quickAnswer` are each one shortcut for all nine answers; `quickAnswer` acts only while focus
@@ -71,22 +74,26 @@ export function normalizeInboxShortcuts(raw: unknown): InboxShortcuts {
   return Object.fromEntries(INBOX_SHORTCUT_IDS.map((id) => [id, pick(id)])) as InboxShortcuts;
 }
 
-/** The shortcut for an action; for an answer key, the one for its first digit. Null when unbound. */
+/** The shortcut for an action; for an answer key, the one for `digit`. Null when unbound. */
 export function inboxShortcut(
   shortcuts: InboxShortcuts,
   id: InboxShortcutId,
+  digit = 1,
 ): KeybindingShortcut | null {
   const shortcut = parseKeybindingShortcut(shortcuts[id]);
   if (shortcut === null || !isAnswerId(id)) return shortcut;
-  return { ...shortcut, key: "1" };
+  return { ...shortcut, key: String(digit) };
 }
+
+const DIGITS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 /** Every chord an action answers to: nine for an answer key, else one, none while unbound. */
 function inboxChords(shortcuts: InboxShortcuts, id: InboxShortcutId): KeybindingShortcut[] {
-  const shortcut = inboxShortcut(shortcuts, id);
-  if (shortcut === null) return [];
-  if (!isAnswerId(id)) return [shortcut];
-  return ["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((key) => ({ ...shortcut, key }));
+  if (!isAnswerId(id)) {
+    const shortcut = inboxShortcut(shortcuts, id);
+    return shortcut === null ? [] : [shortcut];
+  }
+  return DIGITS.flatMap((digit) => inboxShortcut(shortcuts, id, digit) ?? []);
 }
 
 export function matchesInboxShortcut(
@@ -99,19 +106,25 @@ export function matchesInboxShortcut(
   return shortcut !== null && matchesKeybindingShortcut(event, shortcut, platform);
 }
 
-/** The answer (1–9) a key press picks, or null. Numpad digits count as the digit. */
+/**
+ * The answer (1–9) a key press picks, or null. Numpad digits count as the digit, but only while
+ * they type one: with Num Lock off the same keys are End, Down and the like.
+ */
 export function inboxAnswerFromEvent(
   event: ShortcutEventLike,
   shortcuts: InboxShortcuts,
   platform: string,
   id: InboxAnswerId = "answer",
 ): number | null {
-  const shortcut = inboxShortcut(shortcuts, id);
   const code = event.code ?? "";
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(code)?.[1];
-  if (shortcut === null || digit === undefined) return null;
+  if (digit === undefined) return null;
+  const numpad = code.startsWith("Numpad");
+  if (numpad && event.key !== digit) return null;
+  const shortcut = inboxShortcut(shortcuts, id, Number(digit));
+  if (shortcut === null) return null;
   // Copied field by field: a DOM KeyboardEvent keeps these on its prototype, which a spread drops.
-  const keyEvent: ShortcutEventLike = code.startsWith("Numpad")
+  const keyEvent: ShortcutEventLike = numpad
     ? {
         key: digit,
         code,
@@ -121,9 +134,47 @@ export function inboxAnswerFromEvent(
         altKey: event.altKey,
       }
     : event;
-  return matchesKeybindingShortcut(keyEvent, { ...shortcut, key: digit }, platform)
-    ? Number(digit)
-    : null;
+  return matchesKeybindingShortcut(keyEvent, shortcut, platform) ? Number(digit) : null;
+}
+
+/** Whether an answer key is a plain digit, which typing would otherwise send to the composer. */
+export function inboxTakesBareDigits(shortcuts: InboxShortcuts): boolean {
+  return (["answer", "quickAnswer"] as const).some((id) => {
+    const shortcut = inboxShortcut(shortcuts, id);
+    return shortcut !== null && !hasNonShiftModifier(shortcut) && !shortcut.shiftKey;
+  });
+}
+
+/** What the Inbox key gate reads about the moment an action's key goes down. */
+export interface InboxKeyContext {
+  /** The Inbox surface the handler belongs to is the shown one, with no Settings over it. */
+  readonly surfaceActive: boolean;
+  /** A dialog, menu, popover, the command palette, model picker, stash drawer, a keybinding
+   * recorder or a confirmation has the keyboard. */
+  readonly inputOwned: boolean;
+  readonly terminalFocused: boolean;
+  readonly textFieldFocused: boolean;
+  /** The thread shows a provider question, which takes bare digits for its own options. */
+  readonly pendingQuestion: boolean;
+}
+
+/**
+ * Whether an Inbox action may act on a key press its shortcut matched. Every Inbox key handler
+ * asks before acting. Inside a text field only a shortcut with a modifier other than Shift acts,
+ * so typing never answers or navigates; Escape back to the list keeps the composer's own rule.
+ */
+export function inboxKeyAllowed(
+  id: InboxShortcutId,
+  shortcut: KeybindingShortcut,
+  context: InboxKeyContext,
+): boolean {
+  if (!context.surfaceActive || context.inputOwned || context.terminalFocused) return false;
+  const bare = !hasNonShiftModifier(shortcut);
+  if (context.textFieldFocused) {
+    if (id === "quickAnswer") return false;
+    if (bare && !(id === "back" && shortcut.key === "escape")) return false;
+  }
+  return !(isAnswerId(id) && bare && context.pendingQuestion);
 }
 
 /** How hints show an action's key, as T3 shows its own; an answer key reads ⌘1–9. Null when unbound. */
@@ -140,10 +191,8 @@ export function inboxShortcutLabel(
 
 /** The label for one answer's key, ⌘3 for the third. */
 export function inboxAnswerLabel(shortcuts: InboxShortcuts, digit: number, platform: string) {
-  const shortcut = inboxShortcut(shortcuts, "answer");
-  return shortcut === null
-    ? null
-    : formatShortcutLabel({ ...shortcut, key: String(digit) }, platform);
+  const shortcut = inboxShortcut(shortcuts, "answer", digit);
+  return shortcut === null ? null : formatShortcutLabel(shortcut, platform);
 }
 
 const ARIA_KEY_NAMES: Readonly<Record<string, string>> = {
@@ -178,12 +227,8 @@ export function inboxAriaKeyShortcut(
   platform: string,
   digit?: number,
 ): string | undefined {
-  const shortcut = inboxShortcut(shortcuts, id);
-  if (shortcut === null) return undefined;
-  return ariaKeyShortcut(
-    digit === undefined ? shortcut : { ...shortcut, key: String(digit) },
-    platform,
-  );
+  const shortcut = inboxShortcut(shortcuts, id, digit);
+  return shortcut === null ? undefined : ariaKeyShortcut(shortcut, platform);
 }
 
 /** Commands bound where the action yields: the answer keys leave an open model picker its own. */
@@ -214,12 +259,23 @@ const TAKES_OVER: Readonly<Record<InboxShortcutId, (command: string) => boolean>
   listOpen: () => false,
 };
 
-/** A T3 keybinding as the Keybindings page lists it; `when: "false"` is an unassigned one. */
+/**
+ * A T3 keybinding as the Keybindings page lists it: `labels` are the chords it takes in effect
+ * (its previews: shadowing and both send modes applied); `when: "false"` is an unassigned one.
+ */
 export interface AppKeybinding {
   readonly command: KeybindingCommand;
-  readonly shortcut: KeybindingShortcut;
+  readonly labels: ReadonlyArray<string>;
   readonly when: string;
 }
+
+/** A binding that acts only while a terminal has focus, where the Inbox's keys yield. */
+const terminalOnly = (when: string) =>
+  !when.includes("||") &&
+  when
+    .split("&&")
+    .map((term) => term.trim())
+    .includes("terminalFocus");
 
 /** A fork shortcut outside T3's keybindings, by its label. */
 export interface ForkShortcut {
@@ -250,8 +306,10 @@ export function inboxShortcutConflicts(input: {
   const { id, platform } = input;
   const keysOf = (chords: ReadonlyArray<KeybindingShortcut>) =>
     new Set(chords.map((chord) => shortcutConflictKey(chord, platform)));
-  const own = keysOf(inboxChords(input.shortcuts, id));
+  const chords = inboxChords(input.shortcuts, id);
+  const own = keysOf(chords);
   if (own.size === 0) return { clashes: [], takesOver: [] };
+  const ownLabels = new Set(chords.map((chord) => formatShortcutLabel(chord, platform)));
   const shares = (chords: ReadonlyArray<KeybindingShortcut>) =>
     [...keysOf(chords)].some((key) => own.has(key));
 
@@ -260,8 +318,9 @@ export function inboxShortcutConflicts(input: {
   // Numbered families (thread.jump.1–9) by their prefix, with the digits that overlap.
   const families = new Map<string, { taken: boolean; digits: string[] }>();
   for (const binding of input.appKeybindings) {
-    if (binding.when === "false" || YIELDS_TO[id](binding.command)) continue;
-    if (!shares([binding.shortcut])) continue;
+    if (binding.when === "false" || terminalOnly(binding.when)) continue;
+    if (YIELDS_TO[id](binding.command)) continue;
+    if (!binding.labels.some((label) => ownLabels.has(label))) continue;
     const taken = TAKES_OVER[id](binding.command);
     const numbered = /^(.+\.jump)\.([1-9])$/.exec(binding.command);
     if (numbered !== null) {

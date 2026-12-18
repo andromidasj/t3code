@@ -1,6 +1,9 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
+  NodeId,
   ProjectId,
+  RuntimeRequestId,
+  TurnItemId,
   WS_METHODS,
   type OrchestrationV2Command,
   type ProjectReadFileInput,
@@ -8,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
@@ -971,6 +975,176 @@ it("opens a pull request link from the card in the right panel and stays on the 
   );
   expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
   expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+});
+
+it("keeps the Inbox's step keys out of Settings and a focused terminal", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  const stepKey = "{ControlOrMeta>}{Shift>}]{/Shift}{/ControlOrMeta}";
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  // A terminal has focus: its own keys come first.
+  const terminal = document.createElement("div");
+  terminal.dataset.terminalOwner = "drawer";
+  terminal.tabIndex = 0;
+  document.body.append(terminal);
+  try {
+    terminal.focus();
+    await userEvent.keyboard(stepKey);
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+  } finally {
+    terminal.remove();
+  }
+
+  await act(() => router.navigate({ to: "/settings/keybindings" }));
+  await expect
+    .element(page.getByRole("button", { name: /Key for Inbox: Answer 1–9/ }).first())
+    .toBeVisible();
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard(stepKey);
+  expect(router.state.location.pathname).toBe("/settings/keybindings");
+  await userEvent.keyboard(switchViewKey);
+  expect(router.state.location.pathname).toBe("/settings/keybindings");
+  expect(sentBoardAnswers()).toEqual([]);
+});
+
+it("types a remapped bare-digit answer key in the composer instead of answering", async () => {
+  await using env = await mountInbox({
+    view: "inbox",
+    inboxShortcuts: { answer: "1", quickAnswer: "" },
+  });
+  const { router } = env;
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("1");
+  await expect.element(itemEditor()).toHaveTextContent("1");
+  expect(sentBoardAnswers()).toEqual([]);
+  // Outside the text field the same key answers.
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("2");
+  await vi.waitFor(() => expect(sentBoardAnswers()).toMatchObject([{ text: "Board copy: Hold" }]));
+});
+
+const ASKING_THREAD: FakeThread = (() => {
+  const thread = threadWithHistory("asking", 1);
+  const at = DateTime.makeUnsafe("2026-03-17T19:13:00.000Z");
+  const requestId = RuntimeRequestId.make("asking-question");
+  const nodeId = NodeId.make("asking-node");
+  return {
+    ...thread,
+    items: [
+      ...thread.items,
+      {
+        id: TurnItemId.make("asking-question-item"),
+        threadId: thread.id,
+        runId: null,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        status: "completed",
+        title: null,
+        startedAt: at,
+        completedAt: at,
+        updatedAt: at,
+        type: "user_input_request",
+        requestId,
+        responseMode: "message",
+        questions: [
+          {
+            id: "next",
+            header: "Next",
+            question: "Which region first?",
+            required: true,
+            allowCustomAnswer: false,
+            options: [
+              { label: "East", value: "east", description: "" },
+              { label: "West", value: "west", description: "" },
+            ],
+          },
+        ],
+      },
+    ],
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input",
+        status: "pending",
+        responseCapability: { type: "message" },
+        createdAt: at,
+        resolvedAt: null,
+      },
+    ],
+  };
+})();
+
+it("leaves a bare digit to the thread's own pending question", async () => {
+  const askingLink = `t3-thread://v2/${ENVIRONMENT_ID}/${ASKING_THREAD.id}`;
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [ASKING_THREAD],
+    board: { ...BOARD, desks: [{ ...BOARD.desks[0]!, thread: askingLink }] },
+  });
+  const { router } = env;
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect.element(page.getByText("Which region first?")).toBeVisible();
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("2");
+  await expect
+    .element(page.getByRole("button", { name: /West/ }).first())
+    .toHaveAttribute("aria-pressed", "true");
+  expect(sentBoardAnswers()).toEqual([]);
+  // ⌘1–9 still answer the ask.
+  await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
+  await vi.waitFor(() => expect(sentBoardAnswers()).toMatchObject([{ text: "Board copy: Hold" }]));
+});
+
+it("sends no answer from a card the maximized right panel hides", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("link", { name: "the fix" }).click();
+  const deskRef = { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id };
+  await act(() => useRightPanelStore.getState().setMaximized(deskRef, true));
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-chat-column-maximized-away="true"]')).not.toBeNull(),
+  );
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("1");
+  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+  expect(sentBoardAnswers()).toEqual([]);
+});
+
+it("opens the focused compact row with a remapped Open key", async () => {
+  await using env = await mountInbox({ view: "inbox", inboxShortcuts: { listOpen: "o" } });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  const copy = compactList().getByRole("button", { name: /Send the launch note\?/ });
+  (copy.element() as HTMLElement).focus();
+  await userEvent.keyboard("o");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
 });
 
 /** Picks `path` (a submenu's label, then its item) from an ask's ⋯ menu in the main list. */

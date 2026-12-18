@@ -82,7 +82,7 @@ export function ForkInboxShortcutsSection(props: {
   ];
   const appKeybindings = props.keybindingRows.map((row) => ({
     command: row.command,
-    shortcut: row.binding.shortcut,
+    labels: row.previewLabels,
     when: row.when,
   }));
   const query = props.query.trim().toLowerCase();

@@ -1,9 +1,9 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import { Navigate, useNavigate } from "@tanstack/react-router";
+import { Navigate, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { EllipsisIcon, InboxIcon, SquarePenIcon, XIcon } from "lucide-react";
-import { useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useState } from "react";
 
 import { draftPenClassName } from "~/components/sidebar/SidebarThreadRow";
 import { Badge } from "~/components/ui/badge";
@@ -51,11 +51,12 @@ import {
 import { InboxMoveMenuItems, type InboxMovePlace } from "./InboxMoveMenu";
 import { inboxWakeLabel } from "./inboxMoves.logic";
 import { Age, useInboxTabLabels } from "./InboxSidebar";
-import { matchesInboxShortcut } from "./inboxShortcuts.logic";
+import { onInboxListKeyDown } from "./inboxKeys";
 import {
+  focusInboxRow,
   INBOX_PATH,
+  inboxRows,
   isInboxAskUnread,
-  moveInboxFocus,
   useActiveSpaceViewKey,
   useInboxOpened,
   useInboxUiStore,
@@ -228,6 +229,7 @@ function InboxMainList(props: {
   const opened = useInboxOpened();
   const { environments } = useEnvironments();
   const { inboxShortcuts } = useForkSettings();
+  const router = useRouter();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);
   const moveAsk = useMoveInboxAsk(model);
   const replies = tab === "needs" ? model.replies : [];
@@ -330,30 +332,9 @@ function InboxMainList(props: {
     const { focusKey } = useInboxUiStore.getState();
     if (focusKey === null) return;
     useInboxUiStore.setState({ focusKey: null });
-    const rows = [...node.querySelectorAll<HTMLElement>("[data-inbox-row]")];
-    const row = rows.find((candidate) => candidate.dataset.inboxKey === focusKey) ?? rows[0];
-    row?.focus();
-    row?.scrollIntoView({ block: "nearest" });
+    const rows = inboxRows(node);
+    focusInboxRow(rows.find((candidate) => candidate.dataset.inboxKey === focusKey) ?? rows[0]);
   });
-
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const platform = navigator.platform;
-    const step = matchesInboxShortcut(event, inboxShortcuts, "listDown", platform)
-      ? 1
-      : matchesInboxShortcut(event, inboxShortcuts, "listUp", platform)
-        ? -1
-        : null;
-    if (step !== null) {
-      if (moveInboxFocus(event.currentTarget, step)) event.preventDefault();
-      return;
-    }
-    if (!matchesInboxShortcut(event, inboxShortcuts, "listOpen", platform)) return;
-    const row =
-      event.target instanceof HTMLElement ? event.target.closest("[data-inbox-row]") : null;
-    if (!(row instanceof HTMLElement)) return;
-    event.preventDefault();
-    row.click();
-  };
 
   const empty = groups.every((group) => group.entries.length === 0) && replies.length === 0;
   return (
@@ -361,7 +342,7 @@ function InboxMainList(props: {
       ref={focusReturn}
       role="tabpanel"
       aria-label={props.label}
-      onKeyDown={onKeyDown}
+      onKeyDown={(event) => onInboxListKeyDown(event, inboxShortcuts, { router })}
       className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
     >
       {empty ? (

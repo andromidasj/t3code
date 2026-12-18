@@ -1,10 +1,9 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { InboxIcon } from "lucide-react";
-import { useEffect, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect } from "react";
 
-import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -17,8 +16,6 @@ import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { cn } from "~/lib/utils";
-import { isModelPickerOpen } from "~/modelPickerVisibility";
-import { blockConfirmationShortcut, isInsideKeybindingCapture } from "~/shortcuts/dispatcher";
 
 import { boardItemDomain, plainBoardText } from "./board.logic";
 import { boardItemTypeLabel } from "./boardRows";
@@ -37,13 +34,8 @@ import {
   matchesInboxShortcut,
   type InboxShortcutId,
 } from "./inboxShortcuts.logic";
-import {
-  INBOX_PATH,
-  moveInboxFocus,
-  useRouteInboxItem,
-  useRouteInboxTab,
-  useSidebarView,
-} from "./inboxView";
+import { inboxKeyActs, onInboxListKeyDown } from "./inboxKeys";
+import { INBOX_PATH, useRouteInboxItem, useRouteInboxTab, useSidebarView } from "./inboxView";
 import { useInboxModel, useOpenInboxItem, useOpenInboxThread } from "./useInbox";
 
 export function useInboxTabLabels(): Readonly<Record<InboxTab, string>> {
@@ -82,6 +74,7 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
   const routeItem = useRouteInboxItem();
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
   const navigate = useNavigate();
+  const router = useRouter();
   const choose = useStableCallback((next: "inbox" | "threads") => {
     if (next === view) return;
     setView(next);
@@ -103,6 +96,7 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
     if (!matchesInboxShortcut(event, inboxShortcuts, "switchView", navigator.platform)) return;
+    if (!inboxKeyActs(event, "switchView", inboxShortcuts, { router })) return;
     event.preventDefault();
     choose(view === "inbox" ? "threads" : "inbox");
   });
@@ -157,6 +151,7 @@ export function InboxSidebarNav() {
   const openItem = useOpenInboxItem();
   const openThread = useOpenInboxThread();
   const navigate = useNavigate();
+  const router = useRouter();
   const labels = useInboxTabLabels();
   const { isMobile, setOpenMobile } = useSidebar();
   const { inboxShortcuts } = useForkSettings();
@@ -179,22 +174,18 @@ export function InboxSidebarNav() {
   };
 
   const onStepKey = useStableCallback((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.repeat) return;
     const platform = navigator.platform;
-    const step = matchesInboxShortcut(event, inboxShortcuts, "next", platform)
-      ? 1
+    const id = matchesInboxShortcut(event, inboxShortcuts, "next", platform)
+      ? "next"
       : matchesInboxShortcut(event, inboxShortcuts, "previous", platform)
-        ? -1
+        ? "previous"
         : null;
-    if (step === null) return;
-    // The same owners the sidebar's thread.previous/next yield to.
-    if (event.defaultPrevented || event.repeat || isCommandPaletteOpen() || isModelPickerOpen()) {
-      return;
-    }
-    if (isInsideKeybindingCapture(event.target) || blockConfirmationShortcut(event)) return;
+    if (id === null || !inboxKeyActs(event, id, inboxShortcuts, { router })) return;
     // Captured ahead of thread.previous/next, which keep these keys outside the Inbox.
     event.preventDefault();
     event.stopPropagation();
-    const nextKey = stepInbox(sequence, currentKey, step);
+    const nextKey = stepInbox(sequence, currentKey, id === "next" ? 1 : -1);
     const entry = sequence.find((candidate) => candidate.key === nextKey);
     if (entry !== undefined) open(entry);
   });
@@ -203,16 +194,6 @@ export function InboxSidebarNav() {
     window.addEventListener("keydown", onStepKey, { capture: true });
     return () => window.removeEventListener("keydown", onStepKey, { capture: true });
   }, [onStepKey]);
-
-  const onListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const platform = navigator.platform;
-    const step = matchesInboxShortcut(event, inboxShortcuts, "listDown", platform)
-      ? 1
-      : matchesInboxShortcut(event, inboxShortcuts, "listUp", platform)
-        ? -1
-        : null;
-    if (step !== null && moveInboxFocus(event.currentTarget, step)) event.preventDefault();
-  };
 
   const keyLabel = (id: InboxShortcutId) =>
     inboxShortcutLabel(inboxShortcuts, id, navigator.platform);
@@ -250,7 +231,7 @@ export function InboxSidebarNav() {
         <div
           role="list"
           aria-label={labels[tab]}
-          onKeyDown={onListKeyDown}
+          onKeyDown={(event) => onInboxListKeyDown(event, inboxShortcuts, { router })}
           className="flex min-h-0 flex-col gap-0.5 overflow-y-auto border-sidebar-border border-t py-1.5"
         >
           {sequence.map((entry) => (

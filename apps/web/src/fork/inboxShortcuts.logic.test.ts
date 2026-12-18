@@ -2,11 +2,16 @@ import type { KeybindingCommand } from "@t3tools/contracts";
 import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { describe, expect, it } from "vite-plus/test";
 
+import { formatShortcutLabel } from "~/keybindings";
+
 import {
   DEFAULT_INBOX_SHORTCUTS,
   inboxAnswerFromEvent,
+  inboxKeyAllowed,
+  inboxShortcut,
   inboxShortcutConflicts,
   normalizeInboxShortcuts,
+  type InboxKeyContext,
   type InboxShortcutId,
   type InboxShortcuts,
 } from "./inboxShortcuts.logic";
@@ -15,7 +20,7 @@ const MAC = "MacIntel";
 
 const binding = (key: string, command: string, when = "") => ({
   command: command as KeybindingCommand,
-  shortcut: parseKeybindingShortcut(key)!,
+  labels: [formatShortcutLabel(parseKeybindingShortcut(key)!, MAC)],
   when,
 });
 
@@ -28,6 +33,7 @@ const conflicts = (id: InboxShortcutId, shortcuts: InboxShortcuts = DEFAULT_INBO
       binding("mod+1", "modelPicker.jump.1", "modelPickerOpen"),
       binding("mod+alt+2", "rightPanel.jump.2"),
       binding("mod+shift+[", "thread.previous"),
+      binding("mod+shift+]", "terminal.next", "terminalFocus"),
       binding("escape", "thread.stop"),
       binding("mod+g", "thread.settle", "false"),
       binding("mod+shift+y", "thread.pin"),
@@ -43,6 +49,8 @@ describe("inboxShortcutConflicts", () => {
     // The thread jumps it overlaps read as one; it yields to an open model picker.
     expect(conflicts("answer")).toEqual({ clashes: [], takesOver: ["thread.jump.1–3"] });
     expect(conflicts("previous")).toEqual({ clashes: [], takesOver: ["thread.previous"] });
+    // The Inbox yields its keys to a focused terminal, so a terminal-only binding is no clash.
+    expect(conflicts("next")).toEqual({ clashes: [], takesOver: [] });
     expect(conflicts("back")).toEqual({ clashes: [], takesOver: ["thread.stop"] });
     // An unassigned binding is no clash.
     expect(conflicts("conversation")).toEqual({ clashes: [], takesOver: [] });
@@ -59,6 +67,63 @@ describe("inboxShortcutConflicts", () => {
     expect(conflicts("answer", remapped).clashes).toEqual(["rightPanel.jump.2"]);
     expect(conflicts("conversation", remapped).clashes).toEqual(["thread.pin", "inbox.next"]);
     expect(conflicts("switchView", remapped).clashes).toEqual(["Toggle the Board"]);
+  });
+
+  it("compares against the chords bindings take in effect, not their stored keys", () => {
+    // With ⌘Enter to send, Send and Next Thread takes ⇧⌘Enter, as the Keybindings page previews.
+    const result = inboxShortcutConflicts({
+      id: "next",
+      shortcuts: { ...DEFAULT_INBOX_SHORTCUTS, next: "mod+shift+enter" },
+      appKeybindings: [
+        {
+          command: "composer.sendAndNextThread" as KeybindingCommand,
+          labels: [formatShortcutLabel(parseKeybindingShortcut("mod+shift+enter")!, MAC)],
+          when: "",
+        },
+      ],
+      forkShortcuts: [],
+      platform: MAC,
+      commandLabel: (command) => command,
+      inboxLabel: (other) => other,
+    });
+    expect(result.clashes).toEqual(["composer.sendAndNextThread"]);
+  });
+});
+
+describe("inboxKeyAllowed", () => {
+  const free: InboxKeyContext = {
+    surfaceActive: true,
+    inputOwned: false,
+    terminalFocused: false,
+    textFieldFocused: false,
+    pendingQuestion: false,
+  };
+  const allowed = (id: InboxShortcutId, key: string, context: Partial<InboxKeyContext> = {}) =>
+    inboxKeyAllowed(id, parseKeybindingShortcut(key)!, { ...free, ...context });
+
+  it("acts only on the shown Inbox, with nothing else owning the keyboard", () => {
+    expect(allowed("next", "mod+shift+]")).toBe(true);
+    expect(allowed("next", "mod+shift+]", { surfaceActive: false })).toBe(false);
+    expect(allowed("next", "mod+shift+]", { inputOwned: true })).toBe(false);
+    expect(allowed("next", "mod+shift+]", { terminalFocused: true })).toBe(false);
+  });
+
+  it("takes only shortcuts with a non-Shift modifier inside a text field, and Escape back", () => {
+    const typing = { textFieldFocused: true };
+    expect(allowed("answer", "mod+1", typing)).toBe(true);
+    expect(allowed("answer", "1", typing)).toBe(false);
+    expect(allowed("answer", "shift+1", typing)).toBe(false);
+    expect(allowed("next", "j", typing)).toBe(false);
+    expect(allowed("quickAnswer", "1", typing)).toBe(false);
+    expect(allowed("back", "escape", typing)).toBe(true);
+    expect(allowed("back", "b", typing)).toBe(false);
+  });
+
+  it("leaves bare digits to a provider question the thread shows", () => {
+    const asking = { pendingQuestion: true };
+    expect(allowed("quickAnswer", "1", asking)).toBe(false);
+    expect(allowed("answer", "1", asking)).toBe(false);
+    expect(allowed("answer", "mod+1", asking)).toBe(true);
   });
 });
 
@@ -81,5 +146,26 @@ describe("inboxShortcuts", () => {
     expect(press("Numpad2", "2")).toBe(2);
     expect(press("Digit7", "7", false)).toBeNull();
     expect(press("Digit0", ")")).toBeNull();
+  });
+
+  it("reads a keypad key as a digit only while it types one", () => {
+    const press = (code: string, key: string) =>
+      inboxAnswerFromEvent(
+        { code, key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false },
+        DEFAULT_INBOX_SHORTCUTS,
+        MAC,
+        "quickAnswer",
+      );
+    expect(press("Numpad2", "2")).toBe(2);
+    // Num Lock off: the same keys navigate.
+    expect(press("Numpad1", "End")).toBeNull();
+    expect(press("Numpad2", "ArrowDown")).toBeNull();
+  });
+
+  it("builds every answer chord from the action's one shortcut", () => {
+    expect(inboxShortcut(DEFAULT_INBOX_SHORTCUTS, "answer", 7)).toMatchObject({
+      key: "7",
+      modKey: true,
+    });
   });
 });

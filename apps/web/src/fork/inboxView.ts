@@ -163,18 +163,29 @@ export function rememberInboxOpened(
   );
 }
 
+/** The container's Inbox rows that take focus; a row with nothing to open is skipped. */
+export function inboxRows(container: ParentNode): HTMLElement[] {
+  return [...container.querySelectorAll<HTMLElement>("[data-inbox-row]")].filter(
+    (row) => !(row instanceof HTMLButtonElement && row.disabled),
+  );
+}
+
+export function focusInboxRow(row: HTMLElement | undefined): void {
+  row?.focus();
+  row?.scrollIntoView({ block: "nearest" });
+}
+
 /** Moves focus one Inbox row down or up the container's rows; false when it has none. */
 export function moveInboxFocus(container: HTMLElement, step: 1 | -1): boolean {
-  const rows = [...container.querySelectorAll<HTMLElement>("[data-inbox-row]")];
+  const rows = inboxRows(container);
   if (rows.length === 0) return false;
   const index = rows.findIndex((row) => row === document.activeElement);
-  const next =
+  focusInboxRow(
     index < 0
       ? step === 1
         ? rows[0]
         : rows.at(-1)
-      : rows[Math.min(rows.length - 1, Math.max(0, index + step))];
-  next?.focus();
-  next?.scrollIntoView({ block: "nearest" });
+      : rows[Math.min(rows.length - 1, Math.max(0, index + step))],
+  );
   return true;
 }

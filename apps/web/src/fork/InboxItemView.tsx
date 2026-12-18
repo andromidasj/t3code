@@ -25,11 +25,9 @@ import { queuedRunEditDraftId, type DraftId } from "~/composerDraftStore";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
-import { isEditableFocused } from "~/lib/editableFocus";
-import { isModelPickerOpen } from "~/modelPickerVisibility";
 import { useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 
 import {
   boardItemDomain,
@@ -39,11 +37,11 @@ import {
   type BoardItemRow,
 } from "./board.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
-import { boardOverlayOpen } from "./boardPanel.logic";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
 import { inboxAskTab } from "./inbox.logic";
 import { useScopedInboxItem } from "./InboxItemScope";
+import { inboxKeyActs } from "./inboxKeys";
 import { InboxMoveMenuItems } from "./InboxMoveMenu";
 import {
   inboxAnswerFromEvent,
@@ -420,6 +418,8 @@ export function InboxItemComposerBar(props: {
   readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
   readonly composerRef: InboxComposerRef;
+  /** The thread shows a provider question, whose options take the bare digits. */
+  readonly pendingQuestion: boolean;
 }) {
   const gt = useGT();
   const { itemKey } = props.inbox;
@@ -430,6 +430,7 @@ export function InboxItemComposerBar(props: {
   const { environments } = useEnvironments();
   const { inboxShortcuts } = useForkSettings();
   const backToList = useBackToInboxList();
+  const router = useRouter();
 
   // Reads the Board at send time: a detached send can run after a refresh closed the item.
   const blockedReason = (answeredKey: string) => (): string | null => {
@@ -480,23 +481,22 @@ export function InboxItemComposerBar(props: {
     };
   });
 
+  const barRef = useRef<HTMLDivElement>(null);
+  const keyScope = () => ({
+    router,
+    surface: barRef.current,
+    pendingQuestion: props.pendingQuestion,
+  });
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return;
     const platform = navigator.platform;
-    const digit =
-      inboxAnswerFromEvent(event, inboxShortcuts, platform) ??
-      (isEditableFocused(event.target)
-        ? null
-        : inboxAnswerFromEvent(event, inboxShortcuts, platform, "quickAnswer"));
+    const scope = keyScope();
+    const answerBy = (id: "answer" | "quickAnswer") => {
+      const digit = inboxAnswerFromEvent(event, inboxShortcuts, platform, id);
+      return digit !== null && inboxKeyActs(event, id, inboxShortcuts, scope) ? digit : null;
+    };
+    const digit = answerBy("answer") ?? answerBy("quickAnswer");
     if (digit !== null) {
-      // The stash drawer keeps focus in the editor, so its being open is what counts.
-      if (
-        boardOverlayOpen(document) ||
-        isModelPickerOpen() ||
-        document.querySelector("[data-composer-stash-drawer]")
-      ) {
-        return;
-      }
       // Ahead of the sidebar's thread jumps, even from the composer.
       event.preventDefault();
       event.stopPropagation();
@@ -506,7 +506,10 @@ export function InboxItemComposerBar(props: {
         ?.click();
       return;
     }
-    if (matchesInboxShortcut(event, inboxShortcuts, "conversation", platform)) {
+    if (
+      matchesInboxShortcut(event, inboxShortcuts, "conversation", platform) &&
+      inboxKeyActs(event, "conversation", inboxShortcuts, scope)
+    ) {
       event.preventDefault();
       if (!event.repeat) toggleInboxConversation(itemKey);
     }
@@ -521,7 +524,7 @@ export function InboxItemComposerBar(props: {
       event.target instanceof Element &&
       event.target.closest(".ProseMirror") !== null;
     if (event.defaultPrevented && !editorEscape) return;
-    if (boardOverlayOpen(document)) return;
+    if (!inboxKeyActs(event, "back", inboxShortcuts, keyScope())) return;
     // Before upstream's Escape → thread.stop, which would stop the bot this item waits on.
     event.preventDefault();
     backToList();
@@ -550,7 +553,7 @@ export function InboxItemComposerBar(props: {
     };
   });
   return (
-    <div data-fork-inbox-composer-bar className="relative flex flex-col gap-1 pb-1.5">
+    <div ref={barRef} data-fork-inbox-composer-bar className="relative flex flex-col gap-1 pb-1.5">
       {/* Floats above the composer: growing it would re-follow the timeline to its end and
           bring the card, and so this bar's reason to show, straight back. */}
       {showBar ? (

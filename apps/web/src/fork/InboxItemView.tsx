@@ -31,7 +31,8 @@ import {
   rewriteBoardThreadLinks,
   type BoardItemRow,
 } from "./board.logic";
-import { BoardItemAnswer, boardAnswerSending } from "./BoardItemAnswer";
+import { BoardItemAnswer } from "./BoardItemAnswer";
+import { boardAnswerSending } from "./boardAnswerSend";
 import { boardOverlayOpen } from "./boardPanel.logic";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";

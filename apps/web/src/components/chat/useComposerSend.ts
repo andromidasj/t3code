@@ -126,7 +126,7 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
-import { releaseBoardAnswer, reserveBoardAnswer } from "~/fork/BoardItemAnswer";
+import { releaseBoardAnswer, reserveBoardAnswer } from "~/fork/boardAnswerSend";
 import {
   forkBoardAnswerText,
   readyForkBoardAnswer,

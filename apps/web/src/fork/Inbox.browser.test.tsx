@@ -228,6 +228,7 @@ async function mountInbox(
     readonly board?: unknown;
     /** This device's answers sent from the Board, by ask key. */
     readonly sentAnswers?: Readonly<Record<string, unknown>>;
+    readonly threadFind?: boolean;
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -236,6 +237,7 @@ async function mountInbox(
       acceptCommands: true,
       extraProjects: [{ id: OTHER_PROJECT, title: "Other" }],
       ...(options.holdCommand ? { holdCommand: options.holdCommand } : {}),
+      ...(options.threadFind ? { threadFind: true } : {}),
     }),
   );
   stack.use(declareBoard(() => options.board ?? BOARD));
@@ -626,6 +628,22 @@ it("unfolds the thread's conversation above the card with ⌘G and folds it agai
   await vi.waitFor(() => expect(pane()).not.toBeNull());
 });
 
+it("closes Find in thread on Escape and stays on the ask", async () => {
+  await using env = await mountInbox({ view: "inbox", threadFind: true });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("button", { name: /Show full conversation/ }).click();
+  await userEvent.keyboard("{ControlOrMeta>}f{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(document.activeElement?.closest("[data-thread-find-bar]")).not.toBeNull(),
+  );
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(document.querySelector("[data-thread-find-bar]")).toBeNull());
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
+  expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+});
+
 it("answers with ⌘1 from the composer, steps with ⌘⇧] and ↑/↓, and Escape returns to the list", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
@@ -987,6 +1005,21 @@ it("opens a pull request link from the card in the right panel and stays on the 
   expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
 });
 
+it("sends no answer from a digit pressed while the web context menu is open", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("link", { name: "the fix" }).click({ button: "right" });
+  await expect.element(page.getByRole("menuitem", { name: "Copy Link" })).toBeVisible();
+  await userEvent.keyboard("2");
+  await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
+  expect(sentBoardAnswers()).toEqual([]);
+});
+
 it("keeps the Inbox's step keys out of Settings and a focused terminal", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
@@ -1120,6 +1153,42 @@ it("leaves a bare digit to the thread's own pending question", async () => {
   // ⌘1–9 still answer the ask.
   await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
   await vi.waitFor(() => expect(sentBoardAnswers()).toMatchObject([{ text: "Board copy: Hold" }]));
+});
+
+it("leaves a remapped Option+digit answer key to the provider question's answer box", async () => {
+  const thread: FakeThread = {
+    ...ASKING_THREAD,
+    items: ASKING_THREAD.items.map((item) =>
+      item.type === "user_input_request"
+        ? {
+            ...item,
+            questions: item.questions.map((question) => ({
+              ...question,
+              allowCustomAnswer: true,
+            })),
+          }
+        : item,
+    ),
+  };
+  const askingLink = `t3-thread://v2/${ENVIRONMENT_ID}/${thread.id}`;
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [thread],
+    board: { ...BOARD, desks: [{ ...BOARD.desks[0]!, thread: askingLink }] },
+    inboxShortcuts: { answer: "alt+2" },
+  });
+  const { router } = env;
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect.element(page.getByText("Which region first?")).toBeVisible();
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{Alt>}2{/Alt}");
+  await expect
+    .element(page.getByRole("button", { name: /West/ }).first())
+    .toHaveAttribute("aria-pressed", "true");
+  expect(sentBoardAnswers()).toEqual([]);
 });
 
 it("sends no answer from a card the maximized right panel hides", async () => {

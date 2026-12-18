@@ -181,26 +181,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     if (!activeQuestion || shortcutOptionCount === 0) return;
     const handler = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented) return;
-      const target = event.target;
-      if (isInSideChatPane(target)) return;
-      // Focus starts in the answer box, where a bare digit types, so a modifier selects there.
-      let digit: number;
-      if (isComposerEditorElement(target)) {
-        digit = answerBoxShortcutDigit(event);
-      } else {
-        if (event.metaKey || event.ctrlKey || event.altKey) return;
-        if (isEditableFocused(target)) return;
-        if (
-          target instanceof HTMLElement &&
-          target.closest(
-            '[role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]',
-          )
-        ) {
-          return;
-        }
-        digit = Number.parseInt(event.key, 10);
-      }
-      if (Number.isNaN(digit) || digit < 1 || digit > 9) return;
+      const digit = pendingQuestionShortcutDigit(event);
+      if (digit === null) return;
       const optionIndex = digit - 1;
       if (optionIndex >= activeQuestion.options.length) return;
       const option = activeQuestion.options[optionIndex];
@@ -406,7 +388,7 @@ function OptionRadio({ checked }: { checked: boolean }) {
   );
 }
 
-function isComposerEditorElement(target: EventTarget | null): boolean {
+export function isComposerEditorElement(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&
     !isInSideChatPane(target) &&
@@ -421,6 +403,30 @@ function subscribeToDocumentFocus(doc: Document, onChange: () => void) {
     doc.removeEventListener("focusin", onChange);
     doc.removeEventListener("focusout", onChange);
   };
+}
+
+/** The option (1–9) a key press picks in a pending question, or null. */
+export function pendingQuestionShortcutDigit(event: globalThis.KeyboardEvent): number | null {
+  const target = event.target;
+  if (isInSideChatPane(target)) return null;
+  // Focus starts in the answer box, where a bare digit types, so a modifier selects there.
+  let digit: number;
+  if (isComposerEditorElement(target)) {
+    digit = answerBoxShortcutDigit(event);
+  } else {
+    if (event.metaKey || event.ctrlKey || event.altKey) return null;
+    if (isEditableFocused(target)) return null;
+    if (
+      target instanceof HTMLElement &&
+      target.closest(
+        '[role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]',
+      )
+    ) {
+      return null;
+    }
+    digit = Number.parseInt(event.key, 10);
+  }
+  return Number.isNaN(digit) || digit < 1 || digit > 9 ? null : digit;
 }
 
 // Option+digit, plus Control+digit on macOS; the digit comes from event.code. Numpad is excluded

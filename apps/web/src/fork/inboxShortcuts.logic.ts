@@ -149,19 +149,21 @@ export function inboxTakesBareDigits(shortcuts: InboxShortcuts): boolean {
 export interface InboxKeyContext {
   /** The Inbox surface the handler belongs to is the shown one, with no Settings over it. */
   readonly surfaceActive: boolean;
-  /** A dialog, menu, popover, the command palette, model picker, stash drawer, a keybinding
-   * recorder or a confirmation has the keyboard. */
+  /** A dialog, menu, popover, context menu, the command palette, model picker, stash drawer, a
+   * keybinding recorder or a confirmation has the keyboard. */
   readonly inputOwned: boolean;
   readonly terminalFocused: boolean;
-  readonly textFieldFocused: boolean;
-  /** The thread shows a provider question, which takes bare digits for its own options. */
-  readonly pendingQuestion: boolean;
+  /** Where focus is: the thread's composer editor, another text field, menu or listbox, or none. */
+  readonly focus: "composer" | "field" | null;
+  /** The thread's pending provider question takes this key for one of its options. */
+  readonly questionKey: boolean;
 }
 
 /**
  * Whether an Inbox action may act on a key press its shortcut matched. Every Inbox key handler
- * asks before acting. Inside a text field only a shortcut with a modifier other than Shift acts,
- * so typing never answers or navigates; Escape back to the list keeps the composer's own rule.
+ * asks before acting. Typing never answers or navigates: in the composer only a shortcut with a
+ * modifier other than Shift acts, plus Escape back to the list; in any other field, menu or
+ * listbox only such a shortcut acts, and Escape stays with the field.
  */
 export function inboxKeyAllowed(
   id: InboxShortcutId,
@@ -169,12 +171,12 @@ export function inboxKeyAllowed(
   context: InboxKeyContext,
 ): boolean {
   if (!context.surfaceActive || context.inputOwned || context.terminalFocused) return false;
-  const bare = !hasNonShiftModifier(shortcut);
-  if (context.textFieldFocused) {
-    if (id === "quickAnswer") return false;
-    if (bare && !(id === "back" && shortcut.key === "escape")) return false;
-  }
-  return !(isAnswerId(id) && bare && context.pendingQuestion);
+  if (context.questionKey) return false;
+  if (context.focus === null) return true;
+  if (id === "quickAnswer") return false;
+  const escape = shortcut.key === "escape";
+  if (hasNonShiftModifier(shortcut)) return !(escape && context.focus === "field");
+  return context.focus === "composer" && id === "back" && escape;
 }
 
 const ARROW_GLYPHS: Readonly<Record<string, string>> = {

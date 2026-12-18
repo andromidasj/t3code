@@ -336,8 +336,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      1–9 too while focus is outside a text field, ⌘G, ⌘⇧[ and ⌘⇧] step through the tab (instead
      of thread.previous/next while the Inbox is shown), and Escape goes back to the list with
      the ask's row focused (instead of stopping the thread). These keys act only on the shown
-     Inbox: they yield to Settings, dialogs and menus, a focused terminal, and (plain digits) a
-     thread's own pending question, and inside a text field only keys with ⌘, ⌃ or ⌥ act.
+     Inbox: they yield to Settings, dialogs, menus (the web context menu too), a focused
+     terminal, and any key a thread's pending question takes for its options; in the composer
+     only keys with ⌘, ⌃ or ⌥ act, plus Escape back, and in any other field, menu or list (Find
+     in thread, say) only those modifier keys act and Escape stays with the field.
      Settings → Keybindings → Inbox
      changes or clears each of these keys on this Mac (one key for all nine answers: the
      modifiers recorded with any digit), and names any app, Board, Space or panel-size shortcut

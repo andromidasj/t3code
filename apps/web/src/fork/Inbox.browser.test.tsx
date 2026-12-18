@@ -65,6 +65,7 @@ const DESK_THREAD = threadWithHistory("desk", 1);
 const OTHER_THREAD = threadWithHistory("other", 1);
 // Finished after its last visit, so its reply is unseen.
 const REPLY_THREAD = { ...threadWithHistory("reply", 1), unseenReply: true as const };
+const REPLY_KEY = `${ENVIRONMENT_ID}:${REPLY_THREAD.id}`;
 const DESK_LINK = `t3-thread://v2/${ENVIRONMENT_ID}/${DESK_THREAD.id}`;
 const OTHER_PROJECT = ProjectId.make("project-other");
 
@@ -275,6 +276,8 @@ async function mountInbox(
 
 /** The main panel's list of the shown tab. */
 const mainList = () => page.getByRole("tabpanel");
+/** The shown tab's asks, without the Replies that Needs you lists under them. */
+const mainAsks = () => mainList().getByRole("list", { name: "Asks" });
 /** The sidebar's rows of the open ask's tab. */
 const compactList = () => page.getByRole("list", { name: "Needs you", exact: true });
 const sections = () => page.getByRole("navigation", { name: "Inbox sections" });
@@ -282,7 +285,9 @@ const rowKeys = (scope: ReturnType<typeof page.getByRole>) =>
   [...(scope.query()?.querySelectorAll<HTMLElement>("[data-inbox-row]") ?? [])].map(
     (row) => row.dataset.inboxKey,
   );
-const mainRow = (name: RegExp) => mainList().getByRole("button", { name });
+// The row's own button; the second is its ⋯ menu, named after the ask too.
+const mainRow = (name: RegExp) =>
+  mainList().getByRole("listitem").filter({ hasText: name }).getByRole("button").first();
 const tab = (name: RegExp) => page.getByRole("tab", { name });
 const messageDispatches = () =>
   dispatchedCommands().filter((command) => command.type === "message.dispatch");
@@ -302,7 +307,7 @@ it("switches each Space between Inbox and Threads and keeps the choice per Space
   await page.getByRole("button", { name: /^Inbox, 2 need you/ }).click();
   await expect.element(sections()).toBeVisible();
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
-  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/budget", "studio/copy"]));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
 
   // Another Space starts on Threads and has nothing of Studio's in its Inbox.
   await act(() => updateForkSettings({ activeSpaceId: "elsewhere" }));
@@ -328,9 +333,9 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   const { router } = env;
   // The Space's home is the list, not a new chat.
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
-  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/budget", "studio/copy"]));
-  await expect.element(mainRow(/How much budget/)).toHaveTextContent(`Thread ${DESK_THREAD.id}`);
-  await expect.element(mainRow(/How much budget/)).toHaveTextContent("Reserve enough");
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  await expect.element(mainRow(/How much budget/)).toMatchTextContent(`Thread ${DESK_THREAD.id}`);
+  await expect.element(mainRow(/How much budget/)).toMatchTextContent("Reserve enough");
   await expect
     .element(mainRow(/How much budget/).getByRole("img", { name: "Priority 3 of 4" }))
     .toBeVisible();
@@ -345,21 +350,21 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
     [/^Snoozed/, "(1)"],
     [/^Parked/, "(2)"],
   ] as const) {
-    await expect.element(tab(name)).toHaveTextContent(count);
+    await expect.element(tab(name)).toMatchTextContent(count);
   }
   await expect.element(tab(/^Closed/)).toBeVisible();
   expect(tab(/^Closed/).element().textContent).toBe("Closed");
-  await expect.element(sections().getByRole("button", { name: /^Parked/ })).toHaveTextContent("2");
+  await expect.element(sections().getByRole("button", { name: /^Parked/ })).toMatchTextContent("2");
 
   await tab(/^In progress/).click();
-  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/deploy"]));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/deploy"]));
   await sections()
     .getByRole("button", { name: /^Parked/ })
     .click();
-  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/invoice", "studio/offsite"]));
-  await expect.element(mainRow(/Pay the invoice/)).toHaveTextContent("Waiting on finance");
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/invoice", "studio/offsite"]));
+  await expect.element(mainRow(/Pay the invoice/)).toMatchTextContent("Waiting on finance");
   await tab(/^Snoozed/).click();
-  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/renewal"]));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/renewal"]));
   await tab(/^Closed/).click();
   await expect.element(page.getByText("Nothing closed yet.")).toBeVisible();
   expect(router.state.location.search).toMatchObject({ inboxTab: "closed" });
@@ -371,30 +376,30 @@ it("filters by a domain chip, with per-tab counts everywhere, remembered per Spa
   await using _env = await mountInbox({ view: "inbox" });
   const chips = page.getByRole("group", { name: "Filter by domain" });
   const chip = (name: RegExp) => chips.getByRole("button", { name });
-  await vi.waitFor(() => expect(rowKeys(mainList())).toHaveLength(2));
-  await expect.element(chip(/^All/)).toHaveTextContent("2");
-  await expect.element(chip(/^Ops/)).toHaveTextContent("1");
-  await expect.element(chip(/^Money/)).toHaveTextContent("1");
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(2));
+  await expect.element(chip(/^All/)).toMatchTextContent("2");
+  await expect.element(chip(/^Ops/)).toMatchTextContent("1");
+  await expect.element(chip(/^Money/)).toMatchTextContent("1");
   await expect.element(chip(/^All/)).toHaveAttribute("aria-pressed", "true");
   expect(page.getByRole("button", { name: "Clear filter" }).query()).toBeNull();
 
   await chip(/^Ops/).click();
   await expect.element(chip(/^Ops/)).toHaveAttribute("aria-pressed", "true");
   await expect.element(chip(/^All/)).toHaveAttribute("aria-pressed", "false");
-  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/budget"]));
-  await expect.element(tab(/^Needs you/)).toHaveTextContent("(1)");
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget"]));
+  await expect.element(tab(/^Needs you/)).toMatchTextContent("(1)");
   await expect.element(page.getByRole("button", { name: /^Inbox, 1 need you/ })).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Clear filter" })).toBeVisible();
   // Another tab counts its own asks under the same pick.
   await tab(/^In progress/).click();
-  await expect.element(chip(/^Ops/)).toHaveTextContent("1");
-  await expect.element(chip(/^Money/)).toHaveTextContent("0");
-  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/deploy"]));
+  await expect.element(chip(/^Ops/)).toMatchTextContent("1");
+  await expect.element(chip(/^Money/)).toMatchTextContent("0");
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/deploy"]));
   await tab(/^Parked/).click();
   await expect.element(page.getByText("No asks here match this filter.")).toBeVisible();
 
   await page.getByRole("button", { name: "Clear filter" }).click();
-  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/invoice", "studio/offsite"]));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/invoice", "studio/offsite"]));
   await chip(/^Money/).click();
   expect(JSON.parse(localStorage.getItem("t3code:fork:inbox-filter") ?? "{}")).toEqual({
     studio: { domains: ["money"], labels: [] },
@@ -444,22 +449,24 @@ it("marks an ask read once opened, and shows its unsent answer until it is sent"
     expect(messageDispatches()).toMatchObject([{ text: "Board budget: Half an answer" }]),
   );
   await act(() => router.navigate({ to: "/inbox" }));
-  await expect.element(tab(/^Needs you/)).toHaveTextContent("(1)");
+  await expect.element(tab(/^Needs you/)).toMatchTextContent("(1)");
   await tab(/^In progress/).click();
-  await vi.waitFor(() => expect(rowKeys(mainList())).toContain("studio/budget"));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toContain("studio/budget"));
   expect(budget().getByRole("img", { name: "Unsent draft" }).query()).toBeNull();
 });
 
 it("lists the open ask's tab in the sidebar to jump between asks", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
-  await vi.waitFor(() => expect(rowKeys(mainList())).toHaveLength(2));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(2));
   expect(compactList().query()).toBeNull();
   await mainRow(/How much budget/).click();
-  await vi.waitFor(() => expect(rowKeys(compactList())).toEqual(["studio/budget", "studio/copy"]));
+  await vi.waitFor(() =>
+    expect(rowKeys(compactList())).toEqual(["studio/budget", "studio/copy", REPLY_KEY]),
+  );
   const budget = compactList().getByRole("button", { name: /How much budget/ });
   await expect.element(budget).toHaveAttribute("aria-current", "page");
-  await expect.element(budget).toHaveTextContent("Ops · Decide");
+  await expect.element(budget).toMatchTextContent("Ops · Decide");
   await expect
     .element(sections().getByRole("button", { name: /^Needs you/ }))
     .toHaveAttribute("data-active", "true");
@@ -504,10 +511,10 @@ it("answers by button into the item's thread, moves it to In flight and opens th
       { threadId: DESK_THREAD.id, text: "Board budget: Use the maximum" },
     ]),
   );
-  await vi.waitFor(() => expect(rowKeys(compactList())).toEqual(["studio/copy"]));
+  await vi.waitFor(() => expect(rowKeys(compactList())).toEqual(["studio/copy", REPLY_KEY]));
   await expect
     .element(sections().getByRole("button", { name: /^In progress/ }))
-    .toHaveTextContent("2");
+    .toMatchTextContent("2");
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
@@ -529,7 +536,7 @@ it("answers with typed text and an image from the thread's composer, in a draft 
     exact: true,
   });
   await expect.element(editor).toBeVisible();
-  await expect.element(editor).not.toHaveTextContent("my own note");
+  await expect.element(editor).not.toMatchTextContent("my own note");
 
   await userEvent.click(editor);
   const clipboardData = new DataTransfer();
@@ -552,7 +559,7 @@ it("answers with typed text and an image from the thread's composer, in a draft 
       },
     ]),
   );
-  await vi.waitFor(() => expect(rowKeys(compactList())).toEqual(["studio/budget"]));
+  await vi.waitFor(() => expect(rowKeys(compactList())).toEqual(["studio/budget", REPLY_KEY]));
   expect(readComposerDraftPrompt(deskRef)).toBe("my own note");
   // An answered item takes no second answer.
   await vi.waitFor(() =>

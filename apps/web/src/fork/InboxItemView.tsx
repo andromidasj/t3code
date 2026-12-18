@@ -18,7 +18,7 @@ import { queuedRunEditDraftId, type DraftId } from "~/composerDraftStore";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
-import { cn, isMacPlatform } from "~/lib/utils";
+import { isMacPlatform } from "~/lib/utils";
 import { useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { useNavigate } from "@tanstack/react-router";
@@ -52,7 +52,7 @@ import {
   useSidebarView,
 } from "./inboxView";
 import {
-  inboxTargetMatchesRoute,
+  inboxTargetIsThread,
   resolveInboxItemTarget,
   useInboxAdvance,
   useInboxModel,
@@ -70,8 +70,8 @@ interface InboxComposerHandle {
 type InboxComposerRef = RefObject<InboxComposerHandle | null>;
 
 /**
- * The Inbox item ChatView shows over its thread: from the route's `inboxItem`, on the app's own
- * chat only (not a side panel or pop-out), while the active Space's sidebar shows its Inbox. Its
+ * The Inbox item ChatView shows over its thread: from a thread route's `inboxItem`, on the app's
+ * own chat only (not a side panel or pop-out), while the active Space's sidebar shows its Inbox. Its
  * composer writes a draft of its own per item, so several items answered in one desk thread
  * never share text, nor touch the thread's own draft.
  */
@@ -85,15 +85,13 @@ export function useForkInboxRoute(input: {
   const expandedKey = useInboxUiStore((state) => state.expandedKey);
   const sendRef = useRef<ForkBoardAnswer | null>(null);
   const advanceRef = useRef<((answeredKey: string) => void) | null>(null);
-  if (!input.enabled || !inboxShown || itemKey === null) return null;
+  if (!input.enabled || input.routeKind !== "server" || !inboxShown || itemKey === null) {
+    return null;
+  }
   return {
     itemKey,
-    /** A new thread's draft has no history to show. */
-    expanded: input.routeKind === "server" && expandedKey === itemKey,
-    draftTarget:
-      input.routeKind === "server"
-        ? (queuedRunEditDraftId(input.routeThreadRef, `inbox:${itemKey}`) as DraftId)
-        : null,
+    expanded: expandedKey === itemKey,
+    draftTarget: queuedRunEditDraftId(input.routeThreadRef, `inbox:${itemKey}`) as DraftId,
     sendRef,
     /** Opens the next item once one is answered; the composer bar keeps it current. */
     advanceRef,
@@ -107,13 +105,13 @@ type InboxAnswerBlock = "answered" | "working" | "sending" | "moved";
 
 function inboxAnswerBlock(
   row: BoardItemRow,
-  route: { readonly routeKind: "server" | "draft"; readonly threadRef: ScopedThreadRef },
+  threadRef: ScopedThreadRef,
   environments: Parameters<typeof resolveInboxItemTarget>[1],
 ): InboxAnswerBlock | null {
   if (findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item) !== null) return "answered";
   if (row.item.status === "working") return "working";
   if (boardAnswerSending(row.key)) return "sending";
-  if (!inboxTargetMatchesRoute(resolveInboxItemTarget(row, environments), route)) return "moved";
+  if (!inboxTargetIsThread(resolveInboxItemTarget(row, environments), threadRef)) return "moved";
   return null;
 }
 
@@ -148,10 +146,7 @@ function Age(props: { at: string | null }) {
 }
 
 /** The item's ask, its domain, type and age, and the thread it came from. */
-function InboxItemHeader(props: {
-  readonly itemKey: string;
-  readonly threadRef: ScopedThreadRef | null;
-}) {
+function InboxItemHeader(props: { readonly itemKey: string; readonly threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const { row } = useInboxItem(props.itemKey);
   const thread = useThreadShell(props.threadRef);
@@ -172,13 +167,13 @@ function InboxItemHeader(props: {
             <span>{part.node}</span>
           </Fragment>
         ))}
-        {thread !== null && props.threadRef !== null ? (
+        {thread !== null ? (
           <>
             <span aria-hidden>·</span>
             <button
               type="button"
               className="inline-flex min-w-0 cursor-pointer items-center gap-0.5 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-              onClick={() => openInThreads(props.threadRef!)}
+              onClick={() => openInThreads(props.threadRef)}
             >
               <span className="truncate">
                 <T context="inbox item header, followed by a thread title">from</T> {thread.title}
@@ -194,12 +189,11 @@ function InboxItemHeader(props: {
 
 /**
  * The item as the thread's last entry: its summary, details and folded sections, then its
- * answers (⌘1–⌘9) and where they go. A new thread's draft has no conversation to unfold.
+ * answers (⌘1–⌘9) and where they go.
  */
 export function InboxItemCard(props: {
   readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
-  readonly routeKind: "server" | "draft";
   readonly composerRef: InboxComposerRef;
 }) {
   const gt = useGT();
@@ -228,14 +222,13 @@ export function InboxItemCard(props: {
   }
   const { item } = row;
   const environmentId = props.threadRef.environmentId;
-  const mediaThreadRef = props.routeKind === "server" ? props.threadRef : undefined;
   const markdown = (text: string, inline = false) => (
     <ChatMarkdown
       inline={inline}
       text={rewriteBoardThreadLinks(text)}
       cwd={undefined}
       environmentId={environmentId}
-      mediaThreadRef={mediaThreadRef}
+      mediaThreadRef={props.threadRef}
     />
   );
   const details = item.details ?? item.body;
@@ -247,25 +240,20 @@ export function InboxItemCard(props: {
       aria-label={gt`Board item`}
       className="chat-content-lane flex flex-col gap-3 py-4"
     >
-      <InboxItemHeader
-        itemKey={itemKey}
-        threadRef={props.routeKind === "server" ? props.threadRef : null}
-      />
-      {props.routeKind === "server" ? (
-        <div className="flex">
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            aria-expanded={expanded}
-            aria-keyshortcuts={isMac ? "Meta+E" : "Control+E"}
-            onClick={() => toggleInboxConversation(itemKey)}
-          >
-            <MessagesSquareIcon />
-            {expanded ? gt`Hide conversation` : gt`Show full conversation`}
-            <Kbd className="ms-0.5">{isMac ? "⌘E" : "Ctrl+E"}</Kbd>
-          </Button>
-        </div>
-      ) : null}
+      <InboxItemHeader itemKey={itemKey} threadRef={props.threadRef} />
+      <div className="flex">
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          aria-expanded={expanded}
+          aria-keyshortcuts={isMac ? "Meta+E" : "Control+E"}
+          onClick={() => toggleInboxConversation(itemKey)}
+        >
+          <MessagesSquareIcon />
+          {expanded ? gt`Hide conversation` : gt`Show full conversation`}
+          <Kbd className="ms-0.5">{isMac ? "⌘E" : "Ctrl+E"}</Kbd>
+        </Button>
+      </div>
       <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5">
         {item.summary === "" ? null : (
           <div className="text-sm leading-relaxed">{markdown(item.summary, true)}</div>
@@ -288,7 +276,6 @@ export function InboxItemCard(props: {
             row={row}
             inbox={props.inbox}
             threadRef={props.threadRef}
-            routeKind={props.routeKind}
             composerRef={props.composerRef}
           />
         </div>
@@ -306,14 +293,13 @@ function InboxAnswerButtons(props: {
   readonly row: BoardItemRow;
   readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
-  readonly routeKind: "server" | "draft";
   readonly composerRef: InboxComposerRef;
 }) {
   const gt = useGT();
   const { environments } = useEnvironments();
   const openItem = useOpenInboxItem();
   const { row } = props;
-  const block = inboxAnswerBlock(row, props, environments);
+  const block = inboxAnswerBlock(row, props.threadRef, environments);
   if (block === "working") {
     return (
       <p className="text-muted-foreground text-xs">{gt`The bot is working on your answer.`}</p>
@@ -337,7 +323,7 @@ function InboxAnswerButtons(props: {
       item={row.item}
       desk={row.desk}
       markdownEnvironmentId={props.threadRef.environmentId}
-      panelThreadRef={props.routeKind === "server" ? props.threadRef : null}
+      panelThreadRef={props.threadRef}
       optionsOnly={card}
       numbered={card}
       buttonsOnly={!card}
@@ -360,7 +346,6 @@ function addAnswerToComposer(composerRef: InboxComposerRef, answer: string): boo
 export function InboxItemPane(props: {
   readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
-  readonly routeKind: "server" | "draft";
   readonly composerRef: InboxComposerRef;
   readonly bottomInset: number;
 }) {
@@ -373,7 +358,6 @@ export function InboxItemPane(props: {
       <InboxItemCard
         inbox={props.inbox}
         threadRef={props.threadRef}
-        routeKind={props.routeKind}
         composerRef={props.composerRef}
       />
     </div>
@@ -387,7 +371,6 @@ export function InboxItemPane(props: {
 export function InboxItemComposerBar(props: {
   readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
-  readonly routeKind: "server" | "draft";
   readonly composerRef: InboxComposerRef;
 }) {
   const gt = useGT();
@@ -395,12 +378,11 @@ export function InboxItemComposerBar(props: {
   const { row, sent } = useInboxItem(itemKey);
   const cardVisible = useCardVisibility((state) => state.visible);
   const advance = useInboxAdvance(useInboxModel(true));
-  const thread = useThreadShell(props.routeKind === "server" ? props.threadRef : null);
+  const thread = useThreadShell(props.threadRef);
   const { environments } = useEnvironments();
 
-  const route = { routeKind: props.routeKind, threadRef: props.threadRef };
   const blockedReason = (answered: BoardItemRow) => (): string | null => {
-    switch (inboxAnswerBlock(answered, route, environments)) {
+    switch (inboxAnswerBlock(answered, props.threadRef, environments)) {
       case "answered":
         return gt`This item is already answered.`;
       case "working":
@@ -419,7 +401,6 @@ export function InboxItemComposerBar(props: {
       : {
           itemKey: row.key,
           itemId: row.item.id,
-          title: plainBoardText(row.item.ask),
           blockedReason: blockedReason(row),
           onSent: (answer) => {
             rememberBoardSentAnswer(row.key, {
@@ -462,7 +443,7 @@ export function InboxItemComposerBar(props: {
           ?.click();
         return;
       }
-      if (event.code === "KeyE" && props.routeKind === "server") {
+      if (event.code === "KeyE") {
         event.preventDefault();
         if (!event.repeat) toggleInboxConversation(itemKey);
       }
@@ -526,42 +507,21 @@ export function InboxItemComposerBar(props: {
             row={row}
             inbox={props.inbox}
             threadRef={props.threadRef}
-            routeKind={props.routeKind}
             composerRef={props.composerRef}
           />
         </div>
       ) : null}
-      <RouteChip
-        routeKind={props.routeKind}
-        threadTitle={thread?.title ?? null}
-        model={thread?.modelSelection.model ?? null}
-      />
+      {thread === null ? null : (
+        <span className={ROUTE_CHIP_CLASS}>
+          <span className="truncate">↳ {thread.title}</span>
+          <span className="shrink-0">· {thread.modelSelection.model}</span>
+        </span>
+      )}
     </div>
   );
 }
 
-/**
- * Where the composer's answer goes: an existing thread keeps its own model, so the chip only
- * names it; a new thread's draft shows the normal model picker in the composer instead.
- */
-// Its own background: the timeline scrolls under the composer overlay, around the input surface.
+// Where the composer's answer goes: the thread keeps its own model, so this only names it. Its
+// own background, as the timeline scrolls under the composer overlay around the input surface.
 const ROUTE_CHIP_CLASS =
-  "max-w-full self-start rounded-md bg-background px-1.5 py-0.5 text-muted-foreground text-xs";
-
-function RouteChip(props: {
-  readonly routeKind: "server" | "draft";
-  readonly threadTitle: string | null;
-  readonly model: string | null;
-}) {
-  const gt = useGT();
-  if (props.routeKind === "server" && props.threadTitle === null) return null;
-  if (props.routeKind !== "server") {
-    return <span className={ROUTE_CHIP_CLASS}>{gt`↳ A new thread; pick its model below`}</span>;
-  }
-  return (
-    <span className={cn(ROUTE_CHIP_CLASS, "flex min-w-0 items-center gap-1")}>
-      <span className="truncate">↳ {props.threadTitle}</span>
-      {props.model === null ? null : <span className="shrink-0">· {props.model}</span>}
-    </span>
-  );
-}
+  "flex min-w-0 max-w-full items-center gap-1 self-start rounded-md bg-background px-1.5 py-0.5 text-muted-foreground text-xs";

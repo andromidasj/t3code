@@ -289,14 +289,14 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      history above the card, in place; ⌘E folds it again. While the card's answers are scrolled
      away, a **Latest ask** bar with them sits above the composer. The composer is the thread's
      own, on a draft of the item's own, and sends `Board <id>: <text>` the way the buttons do,
-     queued behind a running turn, attachments included; an existing thread keeps its model (the
-     `↳ thread · model` line names it), and a new thread's draft shows the usual model picker.
+     queued behind a running turn, attachments included; the thread keeps its model (the
+     `↳ thread · model` line names it).
      An answered item moves to In flight and the next Needs you item opens; one the bot is
      working on, or whose answers now go elsewhere, takes no answer there. Keys: ↑/↓ and Enter
      in the list, ⌘1–⌘9 answer (even from the composer, ahead of the thread jumps), ⌘E, ⌘⇧[ and
      ⌘⇧] step through the Inbox (instead of thread.previous/next while it's shown), and Escape
-     goes back to the list (instead of stopping the thread). An item whose answers have nowhere
-     to go opens on the Board.
+     goes back to the list (instead of stopping the thread). An item whose answers would start a
+     new thread, or have nowhere to go, opens on the Board.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a
      trailing `[t3-delivery: <mode>]` line on its prompt, which the agent reads and the app hides.
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;

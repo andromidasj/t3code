@@ -223,7 +223,6 @@ async function mountInbox(
   });
   localStorage.removeItem("t3code:fork:board-sent-answers");
   localStorage.removeItem("t3code:fork:board-answer-routes");
-  localStorage.removeItem("t3code:fork:inbox-drafts");
   localStorage.setItem(
     "t3code:fork:sidebar-view",
     JSON.stringify(options.view === "inbox" ? { studio: "inbox" } : {}),
@@ -232,7 +231,6 @@ async function mountInbox(
     localStorage.removeItem("t3code:fork:sidebar-view");
     localStorage.removeItem("t3code:fork:board-sent-answers");
     localStorage.removeItem("t3code:fork:board-answer-routes");
-    localStorage.removeItem("t3code:fork:inbox-drafts");
   });
   useInboxUiStore.setState({ expandedKey: null, laterOpen: false });
   updateForkSettings({
@@ -520,7 +518,7 @@ it("locks an item the bot is working on: no answer buttons, no composer send, no
   expect(messageDispatches()).toEqual([]);
 });
 
-it("refuses a new-thread answer once the item's answers go to a thread", async () => {
+it("opens an item whose answers start a new thread on the Board, not over a draft", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
   localStorage.setItem(
@@ -540,19 +538,10 @@ it("refuses a new-thread answer once the item's answers go to a thread", async (
   await inboxList()
     .getByRole("button", { name: /Send the launch note\?/ })
     .click();
-  await vi.waitFor(() => {
-    expect(router.state.location.pathname).toMatch(/^\/draft\//);
-    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" });
-  });
-  // The pick goes away (another window, or the bot moves the item): answers go to the desk now.
-  localStorage.removeItem("t3code:fork:board-answer-routes");
-  await userEvent.click(itemEditor());
-  await insertText("Ship it");
-  await userEvent.keyboard("{Enter}");
-  await expect
-    .element(page.getByText(/answers go (to another thread|elsewhere) now/).first())
-    .toBeVisible();
-  expect(JSON.stringify(dispatchedCommands())).not.toContain("Board copy");
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/board"));
+  await expect.element(page.getByText("The draft is ready.").first()).toBeVisible();
+  expect(router.state.location.search).not.toHaveProperty("inboxItem");
+  expect(document.querySelector("[data-fork-inbox-card]")).toBeNull();
 });
 
 it("drops the item view once the Inbox is left by a Space switch or Back", async () => {

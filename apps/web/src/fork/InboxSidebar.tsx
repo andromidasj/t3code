@@ -1,6 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { useMatch, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ChevronRightIcon, InboxIcon } from "lucide-react";
 import { useEffect, type KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -49,17 +49,11 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
   const [view, setView] = useSidebarView(props.spaceId);
   const model = useInboxModel(boardEnabled);
   const routeItem = useRouteInboxItem();
-  const onDraft = useMatch({ from: "/_chat/draft/$draftId", shouldThrow: false }) !== undefined;
   const navigate = useNavigate();
   const choose = useStableCallback((next: "inbox" | "threads") => {
     if (next === view) return;
     setView(next);
     if (next !== "threads" || routeItem === null) return;
-    // An item's new-thread draft is its own; Threads never shows it as an ordinary draft.
-    if (onDraft) {
-      void navigate({ to: "/", replace: true });
-      return;
-    }
     void navigate({
       to: ".",
       search: (previous) => ({ ...previous, inboxItem: undefined }),

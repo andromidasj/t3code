@@ -676,7 +676,7 @@ export default function ChatView(props: ChatViewProps) {
   const environmentById = new Map(
     environments.map((environment) => [environment.environmentId, environment]),
   );
-  // Fork: an Inbox item shown over this thread or draft.
+  // Fork: an Inbox item shown over this thread.
   const forkInbox = useForkInboxRoute({
     enabled: !embedded && !poppedOut,
     routeKind,
@@ -2046,15 +2046,14 @@ export default function ChatView(props: ChatViewProps) {
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =
     activeThreadKey !== null && dockedDraftHeroThreadKey === activeThreadKey;
-  const isDraftHeroState =
-    resolveDraftHeroState({
-      isLocalDraftThread,
-      hasTimelineEntries: draftTimelineEntries.length > 0,
-      isWorking,
-      draftHeroDockRequested,
-      backgroundSubmissionPending,
-      hasWorktreeSetupCard: worktreeSetup !== null,
-    }) && forkInbox === null;
+  const isDraftHeroState = resolveDraftHeroState({
+    isLocalDraftThread,
+    hasTimelineEntries: draftTimelineEntries.length > 0,
+    isWorking,
+    draftHeroDockRequested,
+    backgroundSubmissionPending,
+    hasWorktreeSetupCard: worktreeSetup !== null,
+  });
   const {
     transitionGroupRef: draftHeroTransitionGroupRef,
     composerAnchorRef: draftHeroComposerAnchorRef,
@@ -4361,7 +4360,6 @@ export default function ChatView(props: ChatViewProps) {
                         <InboxItemCard
                           inbox={forkInbox}
                           threadRef={routeThreadRef}
-                          routeKind={routeKind}
                           composerRef={composerRef}
                         />
                       </>
@@ -4433,7 +4431,6 @@ export default function ChatView(props: ChatViewProps) {
                 <InboxItemPane
                   inbox={forkInbox}
                   threadRef={routeThreadRef}
-                  routeKind={routeKind}
                   composerRef={composerRef}
                   bottomInset={composerReservedHeight}
                 />
@@ -4468,7 +4465,7 @@ export default function ChatView(props: ChatViewProps) {
               <div ref={draftHeroTransitionGroupRef} className="chat-composer-lane w-full">
                 <div
                   data-chat-composer-stack="true"
-                  data-fork-inbox-route={forkInbox && routeKind === "server" ? "" : undefined}
+                  data-fork-inbox-route={forkInbox ? "" : undefined}
                   className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)"
                 >
                   {isDraftHeroState ? (
@@ -4503,7 +4500,6 @@ export default function ChatView(props: ChatViewProps) {
                       <InboxItemComposerBar
                         inbox={forkInbox}
                         threadRef={routeThreadRef}
-                        routeKind={routeKind}
                         composerRef={composerRef}
                       />
                     )}

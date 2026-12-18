@@ -30,6 +30,7 @@ import {
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { act, render } from "../../test/render";
 import { __resetBoardDataForTests } from "./boardData";
@@ -218,17 +219,20 @@ async function mountInbox(
     readonly inboxShortcuts?: Partial<InboxShortcuts>;
     /** Keeps what an earlier mount stored on this device (the Inbox's picks, what was read). */
     readonly keepDevice?: boolean;
+    /** More threads beside the desk's, the other project's and the unseen reply. */
+    readonly threads?: ReadonlyArray<FakeThread>;
+    readonly board?: unknown;
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
   stack.use(
-    installFakeEnvironment([DESK_THREAD, OTHER_THREAD, REPLY_THREAD], {
+    installFakeEnvironment([DESK_THREAD, OTHER_THREAD, REPLY_THREAD, ...(options.threads ?? [])], {
       acceptCommands: true,
       extraProjects: [{ id: OTHER_PROJECT, title: "Other" }],
       ...(options.holdCommand ? { holdCommand: options.holdCommand } : {}),
     }),
   );
-  stack.use(declareBoard(() => BOARD));
+  stack.use(declareBoard(() => options.board ?? BOARD));
   stack.use(acceptAttachmentUploads());
   __resetBoardDataForTests();
   __setClientSettingsForTests({
@@ -282,6 +286,8 @@ const mainList = () => page.getByRole("tabpanel");
 const mainAsks = () => mainList().getByRole("list", { name: "Asks" });
 /** Parked's asks whose bot isn't ready. */
 const notReady = () => mainList().getByRole("list", { name: "Not ready" });
+/** In progress's asks a bot acts on after an answer. */
+const acting = () => mainList().getByRole("list", { name: "Answered · bot acting" });
 /** The sidebar's rows of the open ask's tab. */
 const compactList = () => page.getByRole("list", { name: "Needs you", exact: true });
 const sections = () => page.getByRole("navigation", { name: "Inbox sections" });
@@ -361,7 +367,7 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   await expect.element(sections().getByRole("button", { name: /^Parked/ })).toMatchTextContent("2");
 
   await tab(/^In progress/).click();
-  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/deploy"]));
+  await vi.waitFor(() => expect(rowKeys(acting())).toEqual(["studio/deploy"]));
   await sections()
     .getByRole("button", { name: /^Parked/ })
     .click();
@@ -400,7 +406,7 @@ it("filters by a domain chip, with per-tab counts everywhere, remembered per Spa
   await tab(/^In progress/).click();
   await expect.element(chip(/^Ops/)).toMatchTextContent("1");
   await expect.element(chip(/^Money/)).toMatchTextContent("0");
-  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/deploy"]));
+  await vi.waitFor(() => expect(rowKeys(acting())).toEqual(["studio/deploy"]));
   await tab(/^Parked/).click();
   await expect.element(page.getByText("No asks here match this filter.")).toBeVisible();
 
@@ -457,7 +463,7 @@ it("marks an ask read once opened, and shows its unsent answer until it is sent"
   await act(() => router.navigate({ to: "/inbox" }));
   await expect.element(tab(/^Needs you/)).toMatchTextContent("(1)");
   await tab(/^In progress/).click();
-  await vi.waitFor(() => expect(rowKeys(mainAsks())).toContain("studio/budget"));
+  await vi.waitFor(() => expect(rowKeys(acting())).toContain("studio/budget"));
   expect(budget().getByRole("img", { name: "Unsent draft" }).query()).toBeNull();
 });
 
@@ -1060,4 +1066,121 @@ it("puts a parked ask back and says why when its Park doesn't go out", async () 
   await expect.element(page.getByText("Couldn't send the answer.")).toBeVisible();
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
   await expect.element(tab(/^Parked/)).toMatchTextContent("(2)");
+});
+
+// Activity in the future never ages, so these rows stay fresh whenever the suite runs.
+const BUILD_THREAD: FakeThread = {
+  ...threadWithHistory("build", 1),
+  working: "running",
+  activeAt: "2099-01-01T10:00:00.000Z",
+};
+const REVIEW_THREAD: FakeThread = {
+  ...threadWithHistory("review", 1),
+  working: "waiting",
+  activeAt: "2099-01-01T09:00:00.000Z",
+};
+const BUILD_LANES: ReadonlyArray<FakeThread> = [
+  {
+    ...threadWithHistory("lane-tests", 1),
+    title: "Run the tests",
+    delegatedTaskOf: BUILD_THREAD.id,
+    working: "running",
+    activeAt: "2099-01-01T11:00:00.000Z",
+  },
+  {
+    ...threadWithHistory("lane-docs", 1),
+    title: "Check the docs",
+    delegatedTaskOf: BUILD_THREAD.id,
+    working: "waiting",
+    activeAt: "2099-01-01T08:00:00.000Z",
+  },
+];
+// Running since the fixtures' shared time in March 2026, long idle.
+const STALE_THREAD: FakeThread = { ...threadWithHistory("stale", 1), working: "running" };
+const threadKey = (thread: FakeThread) => `${ENVIRONMENT_ID}:${thread.id}`;
+
+const BOARD_AT_WORK = {
+  ...BOARD,
+  desks: [
+    {
+      ...BOARD.desks[0]!,
+      items: [
+        ...BOARD.desks[0]!.items,
+        {
+          id: "migrate",
+          type: "do",
+          ask: "Migrate the database",
+          when: "now",
+          status: "working",
+          domain: "ops",
+          checked: "2026-12-01T09:00:00-06:00",
+        },
+      ],
+      rows: [
+        {
+          id: "W1",
+          section: "Work",
+          cols: ["What", "Who"],
+          cells: ["Ship the render fix", "Dana"],
+          blocked_by: ["W0"],
+          domain: "ops",
+        },
+      ],
+    },
+  ],
+};
+
+it("lists what is in progress by group: stuck first, answered asks, running work with its lanes, and work waiting on others", async () => {
+  await using env = await mountInbox({
+    view: "inbox",
+    board: BOARD_AT_WORK,
+    threads: [BUILD_THREAD, REVIEW_THREAD, ...BUILD_LANES, STALE_THREAD],
+  });
+  const { router } = env;
+  await tab(/^In progress/).click();
+  const group = (name: string) => mainList().getByRole("list", { name, exact: true });
+  await vi.waitFor(() =>
+    expect(
+      [...(mainList().query()?.querySelectorAll("section") ?? [])].map((section) =>
+        section.getAttribute("aria-label"),
+      ),
+    ).toEqual(["Stuck", "Answered · bot acting", "Running work", "Waiting on others"]),
+  );
+  // A working ask unchecked for 3 hours and a thread idle for 2 days, newest first.
+  expect(rowKeys(group("Stuck"))).toEqual(["studio/migrate", threadKey(STALE_THREAD)]);
+  await expect.element(group("Stuck").getByRole("img", { name: "Stuck" }).first()).toBeVisible();
+  expect(rowKeys(acting())).toEqual(["studio/deploy"]);
+  // One row per top-level thread, its lanes counted under it, newest activity first.
+  expect(rowKeys(group("Running work"))).toEqual([
+    threadKey(BUILD_THREAD),
+    threadKey(REVIEW_THREAD),
+  ]);
+  const build = group("Running work").getByRole("button", { name: /Thread build/ });
+  await expect.element(build).toMatchTextContent("+2 lanes");
+  await expect.element(build).toMatchTextContent("Running");
+  await expect
+    .element(group("Running work").getByRole("button", { name: /Thread review/ }))
+    .toMatchTextContent("Waiting");
+  await expect
+    .element(group("Waiting on others").getByRole("button", { name: /Ship the render fix/ }))
+    .toMatchTextContent("Dana · blocked by W0");
+  await expect.element(tab(/^In progress/)).toMatchTextContent("(6)");
+
+  // The Ops chip keeps Ops asks and work rows, and every thread.
+  await page
+    .getByRole("group", { name: "Filter by domain" })
+    .getByRole("button", { name: /^Ops/ })
+    .click();
+  await expect.element(tab(/^In progress/)).toMatchTextContent("(6)");
+  await page
+    .getByRole("group", { name: "Filter by domain" })
+    .getByRole("button", { name: /^Money/ })
+    .click();
+  await expect.element(tab(/^In progress/)).toMatchTextContent("(3)");
+  await page.getByRole("button", { name: "Clear filter" }).click();
+
+  await build.click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${BUILD_THREAD.id}`),
+  );
 });

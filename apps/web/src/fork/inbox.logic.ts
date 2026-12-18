@@ -1,3 +1,4 @@
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 
@@ -11,7 +12,7 @@ import {
   type BoardItemRow,
   type BoardTagFilter,
 } from "./board.logic";
-import type { BoardData, BoardDomain, BoardItem } from "./boardData";
+import type { BoardData, BoardDesk, BoardDomain, BoardItem, BoardWorkRow } from "./boardData";
 import {
   findBoardSentAnswer,
   type BoardSentAnswer,
@@ -21,12 +22,13 @@ import type { ThreadPlacementOverrides } from "./forkSettings";
 import { standingInboxMove, type InboxMoveRecords } from "./inboxMoves.logic";
 import { isLiveThread } from "./liveThreads.logic";
 import {
+  isBackgroundBotThread,
   isHumanThread,
   isThreadRunning,
   isWaitingOnUser,
   sidebarThreadKey,
-  type LaunchedLaneKeys,
 } from "./sidebarHierarchy";
+import { indexLineageThreads, lineageAncestorKeys, type LauncherEdges } from "./sidebarLineage";
 
 /** The Inbox's tabs, in header order. Closed lists nothing yet. */
 export const INBOX_TABS = ["needs", "inflight", "closed", "snoozed", "parked"] as const;
@@ -56,11 +58,47 @@ export interface InboxReplyEntry {
 
 export type InboxEntry = InboxItemEntry | InboxReplyEntry;
 
+/** One of the Space's top-level threads at work, its background lanes nested under it. */
+export interface InboxThreadEntry {
+  readonly kind: "thread";
+  readonly key: string;
+  readonly thread: EnvironmentThreadShell;
+  /** Its lanes running or waiting; the thread itself may be idle while they work. */
+  readonly lanes: number;
+  /** Waiting on the user, another thread or a queue, rather than generating. */
+  readonly waiting: boolean;
+  /** The latest activity of the thread or its working lanes. */
+  readonly at: string | null;
+}
+
+/** A row of the Board's work table: work under way outside the Inbox's asks. */
+export interface InboxWorkEntry {
+  readonly kind: "work";
+  readonly key: string;
+  readonly desk: BoardDesk;
+  readonly row: BoardWorkRow;
+}
+
+export type InboxProgressEntry = InboxItemEntry | InboxThreadEntry;
+
+/** What the In progress tab lists, in its order. Each group is newest activity first. */
+export interface InboxInflight {
+  /** Working asks the bot hasn't looked at for 3 hours, and work idle for 2 days. */
+  readonly stuck: ReadonlyArray<InboxProgressEntry>;
+  /** Answered from this Mac, or `status: working`. */
+  readonly acting: ReadonlyArray<InboxItemEntry>;
+  readonly running: ReadonlyArray<InboxThreadEntry>;
+  /** The Board's work rows, in its order. */
+  readonly others: ReadonlyArray<InboxWorkEntry>;
+}
+
+const NO_INFLIGHT: InboxInflight = { stuck: [], acting: [], running: [], others: [] };
+
 export interface InboxModel {
   /** In compareInboxUrgency's order. */
   readonly needs: ReadonlyArray<InboxItemEntry>;
   readonly replies: ReadonlyArray<InboxReplyEntry>;
-  readonly inflight: ReadonlyArray<InboxItemEntry>;
+  readonly inflight: InboxInflight;
   /** Snoozed from this Mac, or a start still ahead; soonest first. */
   readonly snoozed: ReadonlyArray<InboxItemEntry>;
   /** Parked from this Mac, or `when: later`. */
@@ -72,7 +110,7 @@ export interface InboxModel {
 export const EMPTY_INBOX: InboxModel = {
   needs: [],
   replies: [],
-  inflight: [],
+  inflight: NO_INFLIGHT,
   snoozed: [],
   parked: [],
   notReady: [],
@@ -91,7 +129,7 @@ export interface InboxThreadRules {
   readonly now: string;
   readonly localLastVisitedAt: Readonly<Record<string, string>>;
   readonly placementOverrides?: ThreadPlacementOverrides;
-  readonly launchedLanes?: LaunchedLaneKeys;
+  readonly launchedLanes?: LauncherEdges;
 }
 
 /**
@@ -113,6 +151,76 @@ function isUnseenReply(thread: EnvironmentThreadShell, rules: InboxThreadRules):
       thread.lastVisitedAt,
       rules.localLastVisitedAt[sidebarThreadKey(thread)],
     ),
+  });
+}
+
+const ASK_STUCK_MS = 3 * 60 * 60 * 1000;
+const WORK_STUCK_MS = 2 * 24 * 60 * 60 * 1000;
+
+/** A working ask nothing has touched for 3 hours: no check by the bot, no answer from here. */
+export const isStuckAsk = (entry: Pick<InboxItemEntry, "at">, now: number) =>
+  entry.at !== null && now - time(entry.at) >= ASK_STUCK_MS;
+
+/** Work running or waiting with no activity for 2 days. */
+export const isStuckWork = (entry: Pick<InboxThreadEntry, "at">, now: number) =>
+  entry.at !== null && now - time(entry.at) >= WORK_STUCK_MS;
+
+/** Running or waiting, the way Home reads it, else null. */
+function threadWork(thread: EnvironmentThreadShell): "running" | "waiting" | null {
+  const run = thread.latestRun;
+  if (isWaitingOnUser(thread)) return "waiting";
+  if (!threadRuntimeIsActive(thread.runtime) && !isThreadRunning(thread)) return null;
+  return thread.blockedOnThreadWait ||
+    thread.runtime?.status === "waiting" ||
+    run?.status === "waiting" ||
+    run?.status === "queued" ||
+    run?.status === "completed"
+    ? "waiting"
+    : "running";
+}
+
+/** When the thread last moved: an update, its run asking, starting or ending, or a question. */
+function threadActivityAt(thread: EnvironmentThreadShell): string | null {
+  const run = thread.latestRun;
+  return [
+    thread.updatedAt,
+    run?.requestedAt,
+    run?.startedAt,
+    run?.completedAt,
+    thread.pendingUserInputAt,
+  ].reduce<string | null>((newest, value) => latest(newest, value ?? null), null);
+}
+
+/**
+ * The Space's threads at work, one row per top-level thread: a bot's lane counts under the
+ * nearest thread above it that isn't a lane itself, the way the sidebar nests them.
+ */
+function inboxRunningWork(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  rules: InboxThreadRules,
+): InboxThreadEntry[] {
+  const index = indexLineageThreads(threads);
+  const isLane = (thread: EnvironmentThreadShell) =>
+    isBackgroundBotThread(thread, rules.placementOverrides, rules.launchedLanes);
+  const groups = new Map<string, { at: string | null; waiting: boolean; lanes: number }>();
+  for (const thread of threads) {
+    if (thread.deletedAt !== null || !isLiveThread(thread, rules.now)) continue;
+    const work = threadWork(thread);
+    if (work === null) continue;
+    const key = sidebarThreadKey(thread);
+    const ancestors = isLane(thread) ? lineageAncestorKeys(thread, index, rules.launchedLanes) : [];
+    const top =
+      ancestors.find((candidate) => !isLane(index.get(candidate)!)) ?? ancestors.at(-1) ?? key;
+    const group = groups.get(top) ?? { at: null, waiting: true, lanes: 0 };
+    groups.set(top, {
+      at: latest(group.at, threadActivityAt(thread)),
+      waiting: group.waiting && work === "waiting",
+      lanes: group.lanes + Number(top !== key),
+    });
+  }
+  return [...groups].flatMap(([key, group]) => {
+    const thread = index.get(key);
+    return thread === undefined ? [] : [{ kind: "thread" as const, key, thread, ...group }];
   });
 }
 
@@ -186,7 +294,7 @@ export function buildInbox(input: {
   const startsLater = (row: BoardItemRow) =>
     row.item.startsAt !== null && time(row.item.startsAt) > now;
   const needs: InboxItemEntry[] = [];
-  const inflight: InboxItemEntry[] = [];
+  const acting: InboxItemEntry[] = [];
   const snoozed: InboxItemEntry[] = [];
   const parked: InboxItemEntry[] = [];
   const notReady: InboxItemEntry[] = [];
@@ -195,7 +303,7 @@ export function buildInbox(input: {
     if (move?.kind === "snooze") snoozed.push(entry(row, move.until));
     else if (move?.kind === "park") parked.push(entry(row));
     else if (move?.kind === "unpark") needs.push(entry(row));
-    else if (row.item.status === "working") inflight.push(entry(row));
+    else if (row.item.status === "working") acting.push(entry(row));
     else if (row.item.when === "later") parked.push(entry(row));
     else if (row.item.banner !== null) notReady.push(entry(row));
     else if (startsLater(row)) snoozed.push(entry(row, row.item.startsAt));
@@ -210,22 +318,64 @@ export function buildInbox(input: {
       at: thread.latestRun?.completedAt ?? null,
     }))
     .toSorted((a, b) => time(b.at) - time(a.at));
+  const newestFirst = <T extends { readonly at: string | null }>(entries: ReadonlyArray<T>) =>
+    entries.toSorted((a, b) => time(b.at) - time(a.at));
+  const running = inboxRunningWork(input.threads, input.rules);
+  const others = (input.data?.desks ?? []).flatMap((desk) =>
+    desk.rows.map((row): InboxWorkEntry => ({
+      kind: "work",
+      key: `${desk.slug}#${row.id}`,
+      desk,
+      row,
+    })),
+  );
   return {
     needs: needs.toSorted((a, b) => compareInboxUrgency(a.row.item, b.row.item, now)),
     replies,
-    inflight,
+    inflight: {
+      stuck: newestFirst([
+        ...acting.filter((entry) => isStuckAsk(entry, now)),
+        ...running.filter((entry) => isStuckWork(entry, now)),
+      ]),
+      acting: newestFirst(acting.filter((entry) => !isStuckAsk(entry, now))),
+      running: newestFirst(running.filter((entry) => !isStuckWork(entry, now))),
+      others,
+    },
     snoozed: snoozed.toSorted((a, b) => time(a.wakeAt) - time(b.wakeAt)),
     parked,
     notReady,
   };
 }
 
-const ITEM_LISTS = ["needs", "inflight", "snoozed", "parked", "notReady"] as const;
+const isItem = (entry: { readonly kind: string }): entry is InboxItemEntry => entry.kind === "item";
 
-/** A tab's asks, top to bottom; Parked ends with the ones that aren't ready. Closed has none yet. */
+/** A tab's asks, top to bottom; Parked ends with the ones that aren't ready. Closed has none. */
 export function inboxTabItems(model: InboxModel, tab: InboxTab): ReadonlyArray<InboxItemEntry> {
-  if (tab === "closed") return [];
-  return tab === "parked" ? [...model.parked, ...model.notReady] : model[tab];
+  switch (tab) {
+    case "closed":
+      return [];
+    case "inflight":
+      return [...model.inflight.stuck.filter(isItem), ...model.inflight.acting];
+    case "parked":
+      return [...model.parked, ...model.notReady];
+    default:
+      return model[tab];
+  }
+}
+
+/** A row the domain and label picks apply to. */
+type InboxTaggedEntry = InboxItemEntry | InboxWorkEntry;
+
+const entryTags = (entry: InboxTaggedEntry): Pick<BoardItem, "domain" | "labels"> =>
+  entry.kind === "item"
+    ? entry.row.item
+    : { domain: entry.row.domain ?? null, labels: entry.row.labels ?? [] };
+
+/** The rows of a tab the picks apply to: every row but threads. */
+function inboxTabTagged(model: InboxModel, tab: InboxTab): ReadonlyArray<InboxTaggedEntry> {
+  return tab === "inflight"
+    ? [...inboxTabItems(model, tab), ...model.inflight.others]
+    : inboxTabItems(model, tab);
 }
 
 /** The tab an ask sits in now, or null when the Inbox doesn't list it. */
@@ -235,9 +385,16 @@ export function inboxAskTab(model: InboxModel, key: string): InboxTab | null {
   );
 }
 
-/** How many asks a tab lists, or null for a tab that shows no count. */
+/** How many rows a tab lists (Needs you: its asks), or null for a tab that shows no count. */
 export function inboxTabCount(model: InboxModel, tab: InboxTab): number | null {
-  return tab === "closed" ? null : inboxTabItems(model, tab).length;
+  if (tab === "closed") return null;
+  const { inflight } = model;
+  return tab === "inflight"
+    ? inflight.stuck.length +
+        inflight.acting.length +
+        inflight.running.length +
+        inflight.others.length
+    : inboxTabItems(model, tab).length;
 }
 
 /** The rows a tab lists, top to bottom: Needs you lists its replies after its asks. */
@@ -245,15 +402,20 @@ export function inboxSequence(model: InboxModel, tab: InboxTab): ReadonlyArray<I
   return tab === "needs" ? [...model.needs, ...model.replies] : inboxTabItems(model, tab);
 }
 
-/** The model with only the asks the filter keeps; replies have no domain or labels and stay. */
+/** The model with only the rows the filter keeps; threads have no domain or labels and stay. */
 export function filterInbox(model: InboxModel, filter: BoardTagFilter): InboxModel {
   if (!isBoardTagFilterActive(filter)) return model;
-  const keep = (entries: ReadonlyArray<InboxItemEntry>) =>
-    entries.filter((entry) => boardItemMatchesTags(entry.row.item, filter));
+  const passes = (entry: InboxTaggedEntry) => boardItemMatchesTags(entryTags(entry), filter);
+  const keep = <T extends InboxTaggedEntry>(entries: ReadonlyArray<T>) => entries.filter(passes);
   return {
     needs: keep(model.needs),
     replies: model.replies,
-    inflight: keep(model.inflight),
+    inflight: {
+      stuck: model.inflight.stuck.filter((entry) => entry.kind === "thread" || passes(entry)),
+      acting: keep(model.inflight.acting),
+      running: model.inflight.running,
+      others: keep(model.inflight.others),
+    },
     snoozed: keep(model.snoozed),
     parked: keep(model.parked),
     notReady: keep(model.notReady),
@@ -271,21 +433,20 @@ export interface InboxFacets {
 export function inboxFacets(model: InboxModel, tab: InboxTab, filter: BoardTagFilter): InboxFacets {
   const domains = new Map<string, { domain: BoardDomain; count: number }>();
   const labels = new Map<string, number>();
-  const inTab = new Set(inboxTabItems(model, tab));
-  for (const id of ITEM_LISTS) {
-    for (const entry of model[id]) {
-      const { item, desk } = entry.row;
-      const counted = inTab.has(entry);
-      const domain = boardItemDomain(desk, item);
-      if (domain !== null) {
-        const facet = domains.get(domain.slug) ?? { domain, count: 0 };
-        const passes = boardItemMatchesTags(item, { domains: [], labels: filter.labels });
-        domains.set(domain.slug, { domain, count: facet.count + Number(counted && passes) });
-      }
-      const passes = boardItemMatchesTags(item, { domains: filter.domains, labels: [] });
-      for (const label of new Set(item.labels)) {
-        labels.set(label, (labels.get(label) ?? 0) + Number(counted && passes));
-      }
+  const inTab = new Set(inboxTabTagged(model, tab));
+  const every = new Set(INBOX_TABS.flatMap((id) => inboxTabTagged(model, id)));
+  for (const entry of every) {
+    const tags = entryTags(entry);
+    const counted = inTab.has(entry);
+    const domain = boardItemDomain(entry.kind === "item" ? entry.row.desk : entry.desk, tags);
+    if (domain !== null) {
+      const facet = domains.get(domain.slug) ?? { domain, count: 0 };
+      const passes = boardItemMatchesTags(tags, { domains: [], labels: filter.labels });
+      domains.set(domain.slug, { domain, count: facet.count + Number(counted && passes) });
+    }
+    const passes = boardItemMatchesTags(tags, { domains: filter.domains, labels: [] });
+    for (const label of new Set(tags.labels)) {
+      labels.set(label, (labels.get(label) ?? 0) + Number(counted && passes));
     }
   }
   return {

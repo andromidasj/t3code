@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { parseBoardPayload, type BoardDesk, type BoardItem } from "./boardData";
-import { boardAnswerFingerprint, withAnswersFromHere } from "./boardSentAnswers";
+import {
+  boardAnswerFingerprint,
+  boardSentAsk,
+  withAnswersFromHere,
+  type BoardSentAnswers,
+} from "./boardSentAnswers";
 import {
   buildInbox,
   compareInboxUrgency,
@@ -204,5 +209,40 @@ describe("buildInbox", () => {
   it("keeps an answer that still locks the ask in progress past two hours, then calls it stuck", () => {
     expect(tabAt("2026-12-18T17:30:00.000Z", {}, answered)).toEqual({ tab: "inflight", stuck: 0 });
     expect(tabAt("2026-12-18T18:05:00.000Z", {}, answered)).toEqual({ tab: "inflight", stuck: 1 });
+  });
+
+  it("lets go of an answer once the desk applies it, even with a check stamped in the answer's minute", () => {
+    // Snoozed at 9:02:12 CT; the desk sets tomorrow's start and writes its check as 9:02.
+    const errand = { ...copy, type: "do", when: "anytime", options: [] };
+    const applied = {
+      ...errand,
+      startsAt: "2026-12-19T09:00:00-06:00",
+      checked: "2026-12-18T09:02:00-06:00",
+    };
+    const tabOn = (item: BoardItem, sent: BoardSentAnswers) => {
+      const now = "2026-12-18T15:05:00.000Z";
+      const board = { ...data, desks: [{ ...data.desks[0]!, items: [item] }] };
+      return inboxAskTab(
+        buildInbox({
+          data: withAnswersFromHere(board, sent, Date.parse(now)),
+          sent,
+          moves: {},
+          threads: [],
+          rules: { now, localLastVisitedAt: {} },
+        }),
+        "studio/copy",
+      );
+    };
+    const snooze = {
+      ...answered["studio/copy"],
+      answer: "Snooze",
+      sentAt: "2026-12-18T15:02:12.000Z",
+      fingerprint: boardAnswerFingerprint(errand),
+    };
+    const fromThisBuild = { "studio/copy": { ...snooze, ...boardSentAsk(errand) } };
+    expect(tabOn(errand, fromThisBuild)).toBe("inflight");
+    expect(tabOn(applied, fromThisBuild)).toBe("snoozed");
+    // An older build's receipt keeps its own rule: it holds until a check after the answer.
+    expect(tabOn(applied, { "studio/copy": snooze })).toBe("inflight");
   });
 });

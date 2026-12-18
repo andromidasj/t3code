@@ -215,6 +215,50 @@ export function opensFullThread(event: {
 /** A Board item's key in the URL and in lists: `<desk slug>/<item id>`. */
 export const boardItemKey = (deskSlug: string, itemId: string) => `${deskSlug}/${itemId}`;
 
+export type RevisedBoardItem = Pick<
+  BoardItem,
+  | "ask"
+  | "summary"
+  | "details"
+  | "body"
+  | "type"
+  | "labels"
+  | "domain"
+  | "options"
+  | "when"
+  | "startsAt"
+  | "unblocks"
+  | "reach"
+  | "banner"
+  | "status"
+  | "thread"
+>;
+
+const instant = (iso: string | null) => (iso === null ? null : Date.parse(iso));
+
+/**
+ * The Board's revision of an ask: everything it shows of the ask and everything that ranks,
+ * places or routes it. An answer or a move made on one revision no longer stands on another.
+ */
+export const boardAskRevision = (item: RevisedBoardItem) =>
+  JSON.stringify([
+    item.ask,
+    item.summary,
+    item.details,
+    item.body,
+    item.type,
+    item.labels,
+    item.domain,
+    item.options.map((option) => [option.label, option.recommended]),
+    item.when,
+    instant(item.startsAt),
+    item.unblocks,
+    item.reach,
+    item.banner,
+    item.status,
+    item.thread,
+  ]);
+
 export function parseBoardItemKey(key: string): { deskSlug: string; itemId: string } | null {
   const slash = key.indexOf("/");
   if (slash <= 0 || slash === key.length - 1) return null;

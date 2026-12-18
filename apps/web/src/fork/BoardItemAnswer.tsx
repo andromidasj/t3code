@@ -62,7 +62,6 @@ import {
 import { useSendBoardAnswer } from "./boardAnswerSend";
 import type { BoardDesk, BoardItem, BoardItemOption } from "./boardData";
 import {
-  boardAnswerFingerprint,
   boardSentAsk,
   findBoardSentAnswer,
   recordBoardSentAnswer,
@@ -207,7 +206,6 @@ export function BoardItemAnswer(props: {
       recordBoardSentAnswer(current, itemKey, {
         answer: text,
         ...boardSentAsk(item),
-        fingerprint: boardAnswerFingerprint(item),
         sentAt: result.sentAt,
         environmentId: result.environmentId,
         threadId: result.threadId,

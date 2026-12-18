@@ -513,6 +513,11 @@ export function inboxAskTab(model: InboxModel, key: string): InboxAskTab | null 
   );
 }
 
+/** Where an ask sits: its tab, or Parked's Not ready group; null when the Inbox doesn't list it. */
+export function inboxAskPlace(model: InboxModel, key: string): InboxAskTab | "notReady" | null {
+  return model.notReady.some((entry) => entry.key === key) ? "notReady" : inboxAskTab(model, key);
+}
+
 /** How many rows a tab lists; Needs you counts its asks, not its replies. */
 export function inboxTabCount(model: InboxModel, tab: InboxTab): number {
   const { inflight } = model;

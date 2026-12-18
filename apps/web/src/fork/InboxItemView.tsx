@@ -39,7 +39,7 @@ import {
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
-import { inboxAskTab } from "./inbox.logic";
+import { inboxAskPlace } from "./inbox.logic";
 import { useScopedInboxItem } from "./InboxItemScope";
 import { inboxKeyActs } from "./inboxKeys";
 import { InboxMoveMenuItems } from "./InboxMoveMenu";
@@ -51,7 +51,6 @@ import {
 } from "./inboxShortcuts.logic";
 import type { ForkBoardAnswer } from "./inboxAnswer";
 import {
-  boardAnswerFingerprint,
   boardSentAsk,
   findBoardSentAnswer,
   readAnsweredBoardData,
@@ -285,13 +284,9 @@ function InboxCardMoves(props: {
   const moveAsk = useMoveInboxAsk(model, props.threadRef);
   const { environments } = useEnvironments();
   const [override] = useBoardAnswerRoute(props.row.key, props.row.item.thread);
-  const tab = inboxAskTab(model, props.row.key);
-  if (tab === null || tab === "inflight") return null;
+  const place = inboxAskPlace(model, props.row.key);
+  if (place === null || place === "inflight") return null;
   if (inboxAnswerBlock(props.row, props.threadRef, environments, override) !== null) return null;
-  const place =
-    tab === "parked" && model.notReady.some((entry) => entry.key === props.row.key)
-      ? "notReady"
-      : tab;
   return (
     <Menu>
       <MenuTrigger render={<Button size="xs" variant="ghost-muted" />}>
@@ -443,7 +438,6 @@ export function InboxItemComposerBar(props: {
             rememberBoardSentAnswer(row.key, {
               answer: answer.answer.trim() === "" ? gt`(see attached)` : answer.answer.trim(),
               ...boardSentAsk(row.item),
-              fingerprint: boardAnswerFingerprint(row.item),
               sentAt: answer.sentAt,
               environmentId: answer.environmentId,
               threadId: answer.threadId,

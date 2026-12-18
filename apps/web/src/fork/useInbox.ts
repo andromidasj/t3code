@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { toastManager } from "~/components/ui/toast";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readProjects, useProjects, useQuietThreadShells } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
@@ -32,10 +33,11 @@ import {
   useAnsweredBoardData,
   useBoardSentAnswers,
 } from "./boardSentAnswers";
-import { readForkSettings, useForkSettings } from "./forkSettings";
+import { useForkSettings } from "./forkSettings";
 import {
   buildInbox,
   EMPTY_INBOX,
+  inboxAskPlace,
   inboxAskTab,
   filterInbox,
   inboxFacets,
@@ -61,6 +63,7 @@ import {
 import {
   INBOX_PATH,
   inboxTabSearch,
+  readActiveSidebarView,
   rememberInboxOpened,
   useActiveSpaceViewKey,
   useInboxFilter,
@@ -286,10 +289,10 @@ export type InboxMoveChoice =
   | { readonly kind: "snooze"; readonly time: InboxSnoozeChoice };
 
 /**
- * Snoozes, parks or unparks an ask from a list row, or from the card over `threadRef`: an answer
- * like any other, so it passes inboxAnswerBlock when offered and again when sent, against the
- * latest Board. A pick that outlives its ask (the user stepped away, the ask changed, closed or
- * its answers moved) sends nothing. The ask moves at once; the move is kept once it is sent.
+ * Snoozes, parks or unparks an ask from a list row or the card over `threadRef`: an answer that
+ * passes inboxAnswerBlock when offered and when sent. A pick that outlives where it was made (page,
+ * tab, Space, sidebar view, the ask's revision or list, its destination) sends nothing. The ask
+ * moves at once; the move is kept once it is sent.
  */
 export function useMoveInboxAsk(model: InboxModel, threadRef: ScopedThreadRef | null = null) {
   const gt = useGT();
@@ -297,16 +300,26 @@ export function useMoveInboxAsk(model: InboxModel, threadRef: ScopedThreadRef | 
   const { environments } = useEnvironments();
   const sendAnswer = useSendBoardAnswer();
   const advance = useInboxAdvance(model);
-  const origin = () => {
+  // The model as last rendered, for where the ask sits once a picked time comes back.
+  const currentModel = useStableCallback(() => model);
+  const origin = (key: string) => {
     const { pathname, search } = router.state.location;
-    return JSON.stringify([pathname, search.inboxItem, readForkSettings().activeSpaceId]);
+    const sidebar = readActiveSidebarView();
+    return JSON.stringify([
+      pathname,
+      search.inboxItem,
+      search.inboxTab,
+      sidebar.spaceId,
+      sidebar.view,
+      inboxAskPlace(currentModel(), key),
+    ]);
   };
   const destination = (row: BoardItemRow) => {
     const target = resolveInboxItemTarget(row, environments);
     return target.kind === "thread" || target.kind === "new" ? boardDestinationKey(target) : null;
   };
   return async (row: BoardItemRow, choice: InboxMoveChoice): Promise<void> => {
-    const from = origin();
+    const from = origin(row.key);
     const fingerprint = inboxMoveFingerprint(row.item);
     const routedTo = destination(row);
     const move: InboxMove | null =
@@ -325,7 +338,7 @@ export function useMoveInboxAsk(model: InboxModel, threadRef: ScopedThreadRef | 
       target === null ||
       (target.kind !== "thread" && target.kind !== "new") ||
       block !== null ||
-      origin() !== from ||
+      origin(latest.key) !== from ||
       inboxMoveFingerprint(latest.item) !== fingerprint ||
       destination(latest) !== routedTo
     ) {

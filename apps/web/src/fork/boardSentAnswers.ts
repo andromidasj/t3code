@@ -6,7 +6,7 @@ import {
   writeLocalStorageValue,
 } from "~/hooks/useLocalStorage";
 
-import { boardItemKey } from "./board.logic";
+import { boardAskRevision, boardItemKey, type RevisedBoardItem } from "./board.logic";
 import type { BoardAnswerDestination } from "./boardAnswer.logic";
 import { readLatestBoardSnapshot, useBoardData, type BoardData, type BoardItem } from "./boardData";
 
@@ -16,8 +16,10 @@ export interface BoardSentAnswer {
   readonly ask?: string | undefined;
   readonly domain?: string | null | undefined;
   readonly labels?: ReadonlyArray<string> | undefined;
-  /** The item as it read when answered; a bot that rewrites it asks again. */
+  /** The ask as it read when answered, in an older build's narrower form (boardAnswerFingerprint). */
   readonly fingerprint: string;
+  /** The ask's revision when answered (boardAskRevision); a bot that revises it asks again. */
+  readonly revision?: string | undefined;
   readonly sentAt: string;
   readonly environmentId: string;
   readonly threadId: string;
@@ -34,6 +36,7 @@ const SentAnswersSchema = Schema.Record(
     domain: Schema.optional(Schema.NullOr(Schema.String)),
     labels: Schema.optional(Schema.Array(Schema.String)),
     fingerprint: Schema.String,
+    revision: Schema.optional(Schema.String),
     sentAt: Schema.String,
     environmentId: Schema.String,
     threadId: Schema.String,
@@ -51,17 +54,30 @@ export function readBoardSentAnswers(): BoardSentAnswers {
   return readLocalStorageValue(SENT_ANSWERS_KEY, NO_SENT_ANSWERS, SentAnswersSchema);
 }
 
-type AnsweredItem = Pick<BoardItem, "ask" | "summary" | "options" | "checked" | "status">;
+type AnsweredItem = RevisedBoardItem & Pick<BoardItem, "checked">;
 
-/** What a sent answer keeps of its ask, so Closed can still list it after it leaves the Board. */
-export const boardSentAsk = (item: Pick<BoardItem, "ask" | "domain" | "labels">) => ({
+/** What a sent answer keeps of its ask: how it read, and enough for Closed to list it later. */
+export const boardSentAsk = (item: RevisedBoardItem) => ({
   ask: item.ask,
   domain: item.domain,
   labels: item.labels,
+  fingerprint: boardAnswerFingerprint(item),
+  revision: boardAskRevision(item),
 });
 
+/** The ask's words and choices, as older builds recorded an answer's ask and read marks still do. */
 export const boardAnswerFingerprint = (item: Pick<BoardItem, "ask" | "summary" | "options">) =>
   JSON.stringify([item.ask, item.summary, item.options.map((option) => option.label)]);
+
+/**
+ * The ask still reads as it did when answered. A bot working on the answer (or this Mac standing
+ * in for it, withAnswersFromHere) is what the answer asked for, so `working` isn't a revision.
+ */
+const readsAsAnswered = (item: AnsweredItem, entry: BoardSentAnswer) =>
+  entry.revision === undefined
+    ? entry.fingerprint === boardAnswerFingerprint(item)
+    : entry.revision ===
+      boardAskRevision(item.status === "working" ? { ...item, status: null } : item);
 
 const time = (value: string | null) => (value === null ? Number.NaN : Date.parse(value));
 
@@ -79,7 +95,7 @@ export function findBoardSentAnswer(
   item: AnsweredItem,
 ): BoardSentAnswer | null {
   const entry = sent[key];
-  if (entry === undefined || entry.fingerprint !== boardAnswerFingerprint(item)) return null;
+  if (entry === undefined || !readsAsAnswered(item, entry)) return null;
   return checkedSince(item, entry) && item.status !== "working" ? null : entry;
 }
 

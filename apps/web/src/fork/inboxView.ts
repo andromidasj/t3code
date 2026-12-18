@@ -2,12 +2,16 @@ import { useLocation } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 
-import { useLocalStorage, writeLocalStorageValue } from "~/hooks/useLocalStorage";
+import {
+  readLocalStorageValue,
+  useLocalStorage,
+  writeLocalStorageValue,
+} from "~/hooks/useLocalStorage";
 
 import { NO_TAG_FILTER, type BoardTagFilter } from "./board.logic";
 import { boardAnswerFingerprint } from "./boardSentAnswers";
 import type { BoardItem } from "./boardData";
-import { useForkSettings } from "./forkSettings";
+import { readForkSettings, useForkSettings, type ForkSettings } from "./forkSettings";
 import { isInboxTab, type InboxTab } from "./inbox.logic";
 import { resolveSpaces } from "./spaces.logic";
 
@@ -67,15 +71,26 @@ export function useSidebarView(spaceId: string | null) {
   return [view, setView] as const;
 }
 
+const activeSpaceViewKey = (settings: ForkSettings): string | null =>
+  settings.spacesEnabled
+    ? resolveSpaces({
+        spaces: settings.spaces,
+        defaultSpaceId: settings.defaultSpaceId,
+        activeSpaceId: settings.activeSpaceId,
+      }).activeSpace.id
+    : null;
+
 /** The active Space's id, the key its sidebar view is kept under; null while Spaces are off. */
-export function useActiveSpaceViewKey(): string | null {
-  const settings = useForkSettings();
-  if (!settings.spacesEnabled) return null;
-  return resolveSpaces({
-    spaces: settings.spaces,
-    defaultSpaceId: settings.defaultSpaceId,
-    activeSpaceId: settings.activeSpaceId,
-  }).activeSpace.id;
+export const useActiveSpaceViewKey = (): string | null => activeSpaceViewKey(useForkSettings());
+
+/** The active Space and its sidebar view as stored now, for a check outside React. */
+export function readActiveSidebarView(): {
+  readonly spaceId: string | null;
+  readonly view: SidebarView;
+} {
+  const spaceId = activeSpaceViewKey(readForkSettings());
+  const views = readLocalStorageValue(VIEW_KEY, NO_VIEWS, ViewsSchema);
+  return { spaceId, view: views[sidebarViewKey(spaceId)] ?? "threads" };
 }
 
 // ChatView's composer stack names the Inbox item its composer answers.

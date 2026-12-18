@@ -41,6 +41,7 @@ import {
   readBoardSentAnswers,
   rememberBoardSentAnswer,
   useAnsweredBoardData,
+  useBoardAnswerRoute,
   useBoardSentAnswers,
 } from "./boardSentAnswers";
 import {
@@ -104,11 +105,14 @@ function inboxAnswerBlock(
   row: BoardItemRow,
   threadRef: ScopedThreadRef,
   environments: Parameters<typeof resolveInboxItemTarget>[1],
+  override?: Parameters<typeof resolveInboxItemTarget>[2],
 ): InboxAnswerBlock | null {
   if (findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item) !== null) return "answered";
   if (row.item.status === "working") return "working";
   if (boardAnswerSending(row.key)) return "sending";
-  if (!inboxTargetIsThread(resolveInboxItemTarget(row, environments), threadRef)) return "moved";
+  if (!inboxTargetIsThread(resolveInboxItemTarget(row, environments, override), threadRef)) {
+    return "moved";
+  }
   return null;
 }
 
@@ -296,7 +300,9 @@ function InboxAnswerButtons(props: {
   const { environments } = useEnvironments();
   const openItem = useOpenInboxItem();
   const { row } = props;
-  const block = inboxAnswerBlock(row, props.threadRef, environments);
+  // The destination the buttons send to, so a change from another window flips this at once.
+  const [override] = useBoardAnswerRoute(row.key, row.item.thread);
+  const block = inboxAnswerBlock(row, props.threadRef, environments, override);
   if (block === "working") {
     return (
       <p className="text-muted-foreground text-xs">{gt`The bot is working on your answer.`}</p>

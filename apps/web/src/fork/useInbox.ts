@@ -14,6 +14,7 @@ import {
   boardDestinationKey,
   boardItemRouting,
   resolveBoardAnswerTarget,
+  type BoardAnswerDestination,
   type BoardAnswerTarget,
 } from "./boardAnswer.logic";
 import { BOARD_PATH } from "./boardNavigation";
@@ -78,9 +79,10 @@ export function useInboxItemInSpace(itemKey: string | null): boolean {
 export function resolveInboxItemTarget(
   row: BoardItemRow,
   environments: ReadonlyArray<{ readonly environmentId: string; readonly label: string }>,
+  override: BoardAnswerDestination | null = readBoardAnswerRoute(row.key, row.item.thread),
 ): BoardAnswerTarget {
   return resolveBoardAnswerTarget(
-    boardItemRouting(row, readBoardAnswerRoute(row.key, row.item.thread), {
+    boardItemRouting(row, override, {
       environments,
       projects: readProjects(),
       threads: appAtomRegistry.get(environmentThreadShells.visibleThreadShellsAtom),

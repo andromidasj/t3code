@@ -291,7 +291,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      own, on a draft of the item's own, and sends `Board <id>: <text>` the way the buttons do,
      queued behind a running turn, attachments included; an existing thread keeps its model (the
      `↳ thread · model` line names it), and a new thread's draft shows the usual model picker.
-     An answered item moves to In flight and the next Needs you item opens. Keys: ↑/↓ and Enter
+     An answered item moves to In flight and the next Needs you item opens; one the bot is
+     working on, or whose answers now go elsewhere, takes no answer there. Keys: ↑/↓ and Enter
      in the list, ⌘1–⌘9 answer (even from the composer, ahead of the thread jumps), ⌘E, ⌘⇧[ and
      ⌘⇧] step through the Inbox (instead of thread.previous/next while it's shown), and Escape
      goes back to the list (instead of stopping the thread). An item whose answers have nowhere

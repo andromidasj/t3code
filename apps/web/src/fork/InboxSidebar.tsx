@@ -14,6 +14,7 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { useThreadShell } from "~/state/entities";
 
 import { boardItemDomain, parseBoardThreadHref, plainBoardText } from "./board.logic";
+import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
 import { inboxSequence, stepInbox, type InboxEntry, type InboxItemEntry } from "./inbox.logic";
 import {
@@ -295,14 +296,7 @@ function InboxItemRow(props: {
   const gt = useGT();
   const { item, desk } = props.entry.row;
   const domain = boardItemDomain(desk, item);
-  const typeLabel =
-    item.type === "send"
-      ? gt({ context: "board item type" })`Send`
-      : item.type === "decide"
-        ? gt({ context: "board item type" })`Decide`
-        : item.type === "do"
-          ? gt({ context: "board item type" })`Do`
-          : item.type;
+  const typeLabel = boardItemTypeLabel(item.type, gt);
   const sent = props.entry.sent;
   const answeredIn = !props.inFlight
     ? null

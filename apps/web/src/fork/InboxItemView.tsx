@@ -36,6 +36,7 @@ import {
 } from "./boardAnswer.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { boardOverlayOpen } from "./boardPanel.logic";
+import { boardItemTypeLabel } from "./boardRows";
 import type { ForkBoardAnswer, ForkBoardAnswerRef } from "./inboxAnswer";
 import {
   boardAnswerFingerprint,
@@ -116,17 +117,6 @@ function useOpenInThreads() {
   };
 }
 
-function ItemTypeText(props: { type: string }) {
-  const gt = useGT();
-  return props.type === "send"
-    ? gt({ context: "board item type" })`Send`
-    : props.type === "decide"
-      ? gt({ context: "board item type" })`Decide`
-      : props.type === "do"
-        ? gt({ context: "board item type" })`Do`
-        : props.type;
-}
-
 function Age(props: { at: string | null }) {
   const relative = useRelativeTimeState(props.at);
   return relative.status === "relative" ? <span>{relative.label}</span> : null;
@@ -137,6 +127,7 @@ function InboxItemHeader(props: {
   readonly itemKey: string;
   readonly threadRef: ScopedThreadRef | null;
 }) {
+  const gt = useGT();
   const { row } = useInboxItem(props.itemKey);
   const thread = useThreadShell(props.threadRef);
   const openInThreads = useOpenInThreads();
@@ -144,35 +135,33 @@ function InboxItemHeader(props: {
   const domain = boardItemDomain(row.desk, row.item);
   const meta: Array<{ readonly key: string; readonly node: ReactNode }> = [];
   if (domain !== null) meta.push({ key: "domain", node: domain.label });
-  meta.push({ key: "type", node: <ItemTypeText type={row.item.type} /> });
+  meta.push({ key: "type", node: boardItemTypeLabel(row.item.type, gt) });
   if (row.item.checked !== null) meta.push({ key: "age", node: <Age at={row.item.checked} /> });
   return (
     <header data-fork-inbox-header className="flex min-w-0 flex-col gap-1">
-      <div className="flex min-w-0 flex-col gap-1">
-        <h2 className="font-semibold text-base leading-snug">{plainBoardText(row.item.ask)}</h2>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs">
-          {meta.map((part, index) => (
-            <Fragment key={part.key}>
-              {index === 0 ? null : <span aria-hidden>·</span>}
-              <span>{part.node}</span>
-            </Fragment>
-          ))}
-          {thread !== null && props.threadRef !== null ? (
-            <>
-              <span aria-hidden>·</span>
-              <button
-                type="button"
-                className="inline-flex min-w-0 cursor-pointer items-center gap-0.5 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                onClick={() => openInThreads(props.threadRef!)}
-              >
-                <span className="truncate">
-                  <T context="inbox item header, followed by a thread title">from</T> {thread.title}
-                </span>
-                <ArrowUpRightIcon aria-hidden className="size-3 shrink-0" />
-              </button>
-            </>
-          ) : null}
-        </div>
+      <h2 className="font-semibold text-base leading-snug">{plainBoardText(row.item.ask)}</h2>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs">
+        {meta.map((part, index) => (
+          <Fragment key={part.key}>
+            {index === 0 ? null : <span aria-hidden>·</span>}
+            <span>{part.node}</span>
+          </Fragment>
+        ))}
+        {thread !== null && props.threadRef !== null ? (
+          <>
+            <span aria-hidden>·</span>
+            <button
+              type="button"
+              className="inline-flex min-w-0 cursor-pointer items-center gap-0.5 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              onClick={() => openInThreads(props.threadRef!)}
+            >
+              <span className="truncate">
+                <T context="inbox item header, followed by a thread title">from</T> {thread.title}
+              </span>
+              <ArrowUpRightIcon aria-hidden className="size-3 shrink-0" />
+            </button>
+          </>
+        ) : null}
       </div>
     </header>
   );
@@ -509,7 +498,7 @@ function RouteChip(props: {
     return <span className={ROUTE_CHIP_CLASS}>{gt`↳ A new thread; pick its model below`}</span>;
   }
   return (
-    <span data-fork-inbox-route className={cn(ROUTE_CHIP_CLASS, "flex min-w-0 items-center gap-1")}>
+    <span className={cn(ROUTE_CHIP_CLASS, "flex min-w-0 items-center gap-1")}>
       <span className="truncate">↳ {props.threadTitle}</span>
       {props.model === null ? null : <span className="shrink-0">· {props.model}</span>}
     </span>

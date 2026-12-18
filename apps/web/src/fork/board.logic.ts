@@ -250,7 +250,8 @@ export const boardAskRevision = (item: RevisedBoardItem) =>
     item.labels,
     item.domain,
     item.options.map((option) => [option.label, option.recommended]),
-    item.when,
+    // With a start, the parser derives `when` from the clock, so it flips without the ask changing.
+    item.startsAt === null ? item.when : null,
     instant(item.startsAt),
     item.unblocks,
     item.reach,

@@ -3,13 +3,10 @@ import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contract
 import { useNavigate, useRouter } from "@tanstack/react-router";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
-import {
-  readProjects,
-  readThreadShells,
-  useProjects,
-  useQuietThreadShells,
-} from "~/state/entities";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { readProjects, useProjects, useQuietThreadShells } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
+import { environmentThreadShells } from "~/state/threads";
 import { useUiStateStore } from "~/uiStateStore";
 
 import { boardForSpace, findBoardItem, type BoardItemRow } from "./board.logic";
@@ -74,7 +71,10 @@ export function useInboxItemInSpace(itemKey: string | null): boolean {
   return data === null || findBoardItem(data, itemKey) !== null;
 }
 
-/** Where an item's answers go now, by the Board's own routing (see resolveBoardAnswerTarget). */
+/**
+ * Where an item's answers go now, by the Board's own routing (see resolveBoardAnswerTarget) over
+ * the threads it can see, as BoardItemAnswer reads them (useVisibleThreadShells).
+ */
 export function resolveInboxItemTarget(
   row: BoardItemRow,
   environments: ReadonlyArray<{ readonly environmentId: string; readonly label: string }>,
@@ -83,7 +83,7 @@ export function resolveInboxItemTarget(
     boardItemRouting(row, readBoardAnswerRoute(row.key, row.item.thread), {
       environments,
       projects: readProjects(),
-      threads: readThreadShells(),
+      threads: appAtomRegistry.get(environmentThreadShells.visibleThreadShellsAtom),
     }),
   );
 }

@@ -5,12 +5,15 @@ import { T, useGT } from "gt-react";
 import { ChevronRightIcon, InboxIcon } from "lucide-react";
 import { useEffect, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
+import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { useSidebar } from "~/components/ui/sidebar";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { cn, isMacPlatform } from "~/lib/utils";
+import { isModelPickerOpen } from "~/modelPickerVisibility";
+import { blockConfirmationShortcut, isInsideKeybindingCapture } from "~/shortcuts/dispatcher";
 import { useThreadShell } from "~/state/entities";
 
 import { boardItemDomain, parseBoardThreadHref, plainBoardText } from "./board.logic";
@@ -126,13 +129,17 @@ export function InboxList() {
   };
 
   const onStepKey = useStableCallback((event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.altKey || !event.shiftKey || !primaryHeld(event)) return;
+    if (event.altKey || !event.shiftKey || !primaryHeld(event)) return;
+    // The same owners the sidebar's thread.previous/next yield to.
+    if (event.defaultPrevented || event.repeat || isCommandPaletteOpen() || isModelPickerOpen()) {
+      return;
+    }
+    if (isInsideKeybindingCapture(event.target)) return;
     const step = event.code === "BracketRight" ? 1 : event.code === "BracketLeft" ? -1 : null;
-    if (step === null) return;
+    if (step === null || blockConfirmationShortcut(event)) return;
     // Captured ahead of thread.previous/next, which keep these keys outside the Inbox.
     event.preventDefault();
     event.stopPropagation();
-    if (event.repeat) return;
     const nextKey = stepInbox(sequence, currentKey, step);
     const entry = sequence.find((candidate) => candidate.key === nextKey);
     if (entry !== undefined) open(entry);

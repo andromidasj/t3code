@@ -31,3 +31,8 @@
       0 0 / 20px 20px,
     var(--background);
 }
+
+/* An Inbox answer to an existing thread keeps the thread's model; the route chip names it. */
+[data-fork-inbox-route] [data-chat-provider-model-picker] {
+  display: none;
+}

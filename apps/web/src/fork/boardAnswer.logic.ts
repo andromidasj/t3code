@@ -1,7 +1,13 @@
 import { isListedThreadLineage } from "@t3tools/contracts";
 
-import { parseBoardThreadHref, type BoardThreadInput, type BoardThreadRef } from "./board.logic";
-import type { BoardItem, BoardItemOption } from "./boardData";
+import {
+  findDeskThreadRef,
+  parseBoardThreadHref,
+  type BoardProjectInput,
+  type BoardThreadInput,
+  type BoardThreadRef,
+} from "./board.logic";
+import type { BoardDesk, BoardItem, BoardItemOption } from "./boardData";
 
 /** What a `do` item with no options of its own offers (bot-desk BOARD.md). */
 const DO_ITEM_OPTIONS: ReadonlyArray<BoardItemOption> = ["Done", "Snooze", "Can't"].map(
@@ -112,6 +118,28 @@ export interface BoardAnswerRouting {
   readonly deskLiveThread: BoardThreadRef | null;
   /** Drommy on bots, the last resort. */
   readonly fallback: BoardAnswerDestination | null;
+}
+
+/** The places an item's answers can go, as this client sees its projects and threads. */
+export function boardItemRouting(
+  row: { readonly item: Pick<BoardItem, "thread">; readonly desk: BoardDesk },
+  override: BoardAnswerDestination | null,
+  context: {
+    readonly environments: ReadonlyArray<{
+      readonly environmentId: string;
+      readonly label: string;
+    }>;
+    readonly projects: ReadonlyArray<BoardProjectInput>;
+    readonly threads: ReadonlyArray<BoardThreadInput>;
+  },
+): BoardAnswerRouting {
+  return {
+    override,
+    itemThread: row.item.thread,
+    deskThread: row.desk.thread,
+    deskLiveThread: findDeskThreadRef(row.desk, context.projects, context.threads),
+    fallback: fallbackDestination(context.environments, context.projects, row.desk.environmentId),
+  };
 }
 
 /**

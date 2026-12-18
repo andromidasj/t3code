@@ -48,12 +48,12 @@ export function boardItemStep(
 }
 
 export type BoardKey =
-  | { readonly type: "move"; readonly step: 1 | -1; readonly arrow: boolean }
+  | { readonly type: "move"; readonly step: 1 | -1 }
   | { readonly type: "close" }
   | { readonly type: "open-full" };
 
 /**
- * The Board's own keys: j/k and the arrows move, Escape closes, ⌘Enter (Ctrl+Enter) opens full
+ * The Board's own keys: the arrows move, Escape closes, ⌘Enter (Ctrl+Enter) opens full
  * screen. Null for anything else, with another modifier, while composing or in a field. Plain
  * Enter stays with the focused row's button.
  */
@@ -61,17 +61,10 @@ export function boardKeyFromEvent(event: BoardKeyEvent, target: BoardKeyTarget):
   if (!isFreeBoardKey(event, target)) return null;
   if (event.metaKey || event.ctrlKey) return event.key === "Enter" ? { type: "open-full" } : null;
   switch (event.key) {
-    // Caps Lock sends capitals without Shift.
-    case "j":
-    case "J":
-      return { type: "move", step: 1, arrow: false };
-    case "k":
-    case "K":
-      return { type: "move", step: -1, arrow: false };
     case "ArrowDown":
-      return { type: "move", step: 1, arrow: true };
+      return { type: "move", step: 1 };
     case "ArrowUp":
-      return { type: "move", step: -1, arrow: true };
+      return { type: "move", step: -1 };
     case "Escape":
       return { type: "close" };
     default:

@@ -253,20 +253,16 @@ export function BoardRightPanelTab(props: {
     } else if (key.type === "close") {
       backToList();
     } else {
-      // The arrows scroll the details.
-      if (key.arrow) return;
-      const nextKey = key.step === 1 ? itemStep?.nextKey : itemStep?.previousKey;
-      if (nextKey != null) showItem(nextKey);
+      // The arrows scroll the details; the stepper's buttons move between items.
+      return;
     }
     event.preventDefault();
     event.stopPropagation();
   };
 
-  // Claims j/k for the tab, so the chat's type-to-focus leaves them alone.
   const containerProps = {
     ref: containerRef,
     tabIndex: -1,
-    "aria-keyshortcuts": "J K",
     "data-testid": "board-right-panel-tab",
     "data-board-keys": true,
     onKeyDown,

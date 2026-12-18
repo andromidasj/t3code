@@ -75,7 +75,7 @@ export function BoardItemDetailPanel(props: {
   const itemId = row?.item.id ?? props.itemKey;
 
   return (
-    // Focusable so a click on the details' text keeps focus in a Board region and J/K keep working.
+    // Focusable so a click on the details' text keeps focus in a Board region and its keys keep working.
     <div data-board-keys tabIndex={-1} className="flex h-full min-h-0 flex-col outline-none">
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-4 py-1.5">
         {props.leading}
@@ -161,13 +161,13 @@ function BoardItemStepper(props: { step: BoardItemStep; onSelectItem: (key: stri
       aria-label={gt`Item navigation`}
       className="flex shrink-0 items-center gap-0.5"
     >
-      {button(step.previousKey, gt`Previous item`, "K", <ChevronUpIcon />)}
+      {button(step.previousKey, gt`Previous item`, "↑", <ChevronUpIcon />)}
       <span className="px-0.5 text-muted-foreground text-xs tabular-nums">
         {gt({
           context: "a board item's place in the list, like 3 of 12",
         })`${{ position: step.position }} of ${{ total: step.total }}`}
       </span>
-      {button(step.nextKey, gt`Next item`, "J", <ChevronDownIcon />)}
+      {button(step.nextKey, gt`Next item`, "↓", <ChevronDownIcon />)}
     </div>
   );
 }

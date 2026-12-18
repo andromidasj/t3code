@@ -32,6 +32,7 @@ import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { Button } from "~/components/ui/button";
 import { Group, GroupSeparator } from "~/components/ui/group";
 import { Input } from "~/components/ui/input";
+import { Kbd } from "~/components/ui/kbd";
 import {
   Menu,
   MenuGroupLabel,
@@ -70,19 +71,18 @@ import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE } from "~/types";
 
-import { findDeskThreadRef, matchDeskProjects, plainBoardText } from "./board.logic";
+import { matchDeskProjects, plainBoardText } from "./board.logic";
 import {
   BOARD_FALLBACK_ENVIRONMENT,
   boardAnswerChoices,
   boardAnswerMessage,
   boardDestinationKey,
   boardItemAnswers,
-  fallbackDestination,
+  boardItemRouting,
   resolveBoardAnswerTarget,
   threadLinkDestination,
   type BoardAnswerChoice,
   type BoardAnswerDestination,
-  type BoardAnswerRouting,
 } from "./boardAnswer.logic";
 import type { BoardDesk, BoardItem, BoardItemOption } from "./boardData";
 import {
@@ -151,6 +151,14 @@ export function BoardItemAnswer(props: {
   /** Hides the buttons and reply field once an answer is on its way, leaving the status line. */
   collapseWhenSent?: boolean;
   optionsOnly?: boolean;
+  /** Just the answer buttons, for the Inbox's Latest ask bar. */
+  buttonsOnly?: boolean;
+  /** Labels each button with its ⌘1–⌘9 key, as the Inbox's item view binds them. */
+  numbered?: boolean;
+  /** Takes "Add to my message" instead of the open chat's draft, such as the Inbox's composer. */
+  onAddToDraft?: (answer: string) => boolean;
+  /** Runs after this Mac picks where the item's answers go. */
+  onPickDestination?: (destination: BoardAnswerDestination | null) => void;
 }) {
   const gt = useGT();
   const { item, itemKey } = props;
@@ -176,13 +184,11 @@ export function BoardItemAnswer(props: {
 
   const answers = boardItemAnswers(item);
   const sent = findBoardSentAnswer(sentAnswers, itemKey, item);
-  const routing: BoardAnswerRouting = {
-    override,
-    itemThread: item.thread,
-    deskThread: props.desk.thread,
-    deskLiveThread: findDeskThreadRef(props.desk, projects, threads),
-    fallback: fallbackDestination(environments, projects, props.desk.environmentId),
-  };
+  const routing = boardItemRouting({ item, desk: props.desk }, override, {
+    environments,
+    projects,
+    threads,
+  });
   const target = resolveBoardAnswerTarget(routing);
   const defaultTarget = resolveBoardAnswerTarget({ ...routing, override: null });
   // Read when the menu opens, so recent threads don't reshuffle under the pointer.
@@ -195,6 +201,7 @@ export function BoardItemAnswer(props: {
       boardDestinationKey(destination) === boardDestinationKey(defaultTarget);
     setOverride(same ? null : destination);
     setError(null);
+    props.onPickDestination?.(destination);
   };
   const targetEnvironmentId =
     target.kind === "thread" || target.kind === "new"
@@ -431,11 +438,14 @@ export function BoardItemAnswer(props: {
     }
   })();
 
-  const { onOpenDraft, panelThreadRef } = props;
-  const canDraft = onOpenDraft
-    ? target.kind === "thread" && connected
-    : composerRef !== null && panelThreadRef !== null;
+  const { onOpenDraft, panelThreadRef, onAddToDraft } = props;
+  const canDraft = onAddToDraft
+    ? true
+    : onOpenDraft
+      ? target.kind === "thread" && connected
+      : composerRef !== null && panelThreadRef !== null;
   const addToMessage = (answer: string) => {
+    if (onAddToDraft) return onAddToDraft(answer);
     const message = boardAnswerMessage(item.id, answer);
     const suffix = (prompt: string) =>
       prompt !== "" && !prompt.endsWith("\n") ? `\n${message}` : message;
@@ -526,7 +536,11 @@ export function BoardItemAnswer(props: {
 
   return (
     <section aria-label={gt`Answer`} className="flex flex-col gap-2">
-      {!props.optionsOnly && connected && target.kind === "thread" && !collapsed ? (
+      {!props.optionsOnly &&
+      !props.buttonsOnly &&
+      connected &&
+      target.kind === "thread" &&
+      !collapsed ? (
         <div className="flex flex-wrap items-center gap-1">
           <BoardExplain
             key={JSON.stringify([itemKey, target.environmentId, target.threadId])}
@@ -538,14 +552,19 @@ export function BoardItemAnswer(props: {
       ) : null}
       {answers.length === 0 || collapsed ? null : (
         <div role="group" aria-label={gt`Answers`} className="flex flex-wrap gap-1.5">
-          {answers.map((option) => {
+          {answers.map((option, index) => {
             const variant = option.recommended ? "default" : "outline";
+            const shortcut = props.numbered && index < 9 ? index + 1 : null;
             const button = (
               <Button
                 key={option.label}
                 size="sm-multiline"
                 className="min-w-0 shrink wrap-anywhere"
                 variant={variant}
+                data-board-option={shortcut ?? undefined}
+                aria-keyshortcuts={
+                  shortcut === null ? undefined : `${isMac ? "Meta" : "Control"}+${shortcut}`
+                }
                 // Not `disabled`: focus stays on the button that sent, so the Board's keys still work.
                 aria-disabled={locked || undefined}
                 aria-pressed={sent === null ? undefined : sent.answer === option.label}
@@ -560,13 +579,18 @@ export function BoardItemAnswer(props: {
                 {sent?.answer === option.label ? <CheckIcon /> : null}
                 {option.label}
                 {option.recommended ? <span className="sr-only">{gt`(recommended)`}</span> : null}
+                {shortcut === null ? null : (
+                  <Kbd aria-hidden className="ms-0.5">
+                    {isMac ? `⌘${shortcut}` : `Ctrl+${shortcut}`}
+                  </Kbd>
+                )}
               </Button>
             );
             return withDraftMenu(button, option);
           })}
         </div>
       )}
-      {collapsed || props.optionsOnly ? null : (
+      {collapsed || props.optionsOnly || props.buttonsOnly ? null : (
         <form ref={formRef} className="flex gap-1.5" onSubmit={onSubmit}>
           <Input
             size="sm"
@@ -597,9 +621,11 @@ export function BoardItemAnswer(props: {
           )}
         </form>
       )}
-      <p className="flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground text-xs">
-        {status}
-      </p>
+      {props.buttonsOnly ? null : (
+        <p className="flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground text-xs">
+          {status}
+        </p>
+      )}
     </section>
   );
 }

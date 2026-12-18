@@ -254,14 +254,15 @@ describe("Board tab beside a thread", () => {
     expect(new Set(timeRights()).size).toBe(1);
     expect(Math.round(openInPenny.element().getBoundingClientRect().right)).toBe(timeRights()[0]);
 
-    // From the list: j moves focus, Enter opens, j/k step without wrapping, Escape goes back.
+    // From the list: the arrows move focus, Enter opens, the stepper moves without wrapping and
+    // Escape goes back. With an item open the arrows scroll its details.
     const focusedRow = () => document.activeElement?.getAttribute("data-board-row");
     await page.getByRole("button", { name: /^View:/ }).click();
     await page.getByRole("menuitemradio", { name: /^Needs me/ }).click();
     await userEvent.click(page.getByTestId("board-right-panel-tab").element(), {
       position: { x: 200, y: 700 },
     });
-    await userEvent.keyboard("jj");
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
     expect(focusedRow()).toBe("eagle-eye/reviewPr");
     await userEvent.keyboard("{Enter}");
     await expect.element(page.getByText("Details for reviewPr.")).toBeVisible();
@@ -271,10 +272,13 @@ describe("Board tab beside a thread", () => {
     await expect
       .element(page.getByRole("button", { name: "Previous item" }))
       .toHaveAttribute("aria-disabled", "true");
-    await userEvent.keyboard("jj");
+    await userEvent.keyboard("{ArrowDown}");
+    expect(boardSurface(ref)).toMatchObject({ itemKey: "eagle-eye/reviewPr" });
+    await page.getByRole("button", { name: "Next item" }).click();
+    await page.getByRole("button", { name: "Next item" }).click();
     await expect.element(page.getByText("Details for closeMonth.")).toBeVisible();
     expect(position()).toMatch(/3\s*of\s*3/);
-    await userEvent.keyboard("j");
+    (page.getByRole("button", { name: "Next item" }).element() as HTMLElement).click();
     expect(boardSurface(ref)).toMatchObject({ itemKey: "finance/closeMonth" });
     await page.getByRole("button", { name: "Previous item" }).click();
     await expect.element(page.getByText("Details for shipFix.")).toBeVisible();
@@ -395,14 +399,14 @@ describe("Board tab beside a thread", () => {
     const closePreview = page.getByRole("button", { name: "Close image preview" });
     await expect.element(closePreview).toBeVisible();
     closePreview.element().focus();
-    await userEvent.keyboard("j");
+    await userEvent.keyboard("{ArrowDown}");
     expect(boardSurface(ref)).toMatchObject({ itemKey: "eagle-eye/reviewPr" });
     closePreview.element().focus();
     await userEvent.keyboard("{Escape}");
     expect(boardSurface(ref)).toMatchObject({ itemKey: "eagle-eye/reviewPr" });
   });
 
-  it("unfolds the fold and focuses its row on Escape from a folded item so J continues from there", async () => {
+  it("unfolds the fold and focuses its row on Escape from a folded item so ↓ continues from there", async () => {
     using stack = new DisposableStack();
     await setup(stack, {
       ...BOARD,
@@ -424,15 +428,15 @@ describe("Board tab beside a thread", () => {
     await page.getByRole("button", { name: /Review the PR\?/ }).click();
     await expect.element(page.getByText("Details for reviewPr.")).toBeVisible();
     // Step into the collapsed Not ready fold, then Escape back to the list.
-    await userEvent.keyboard("j");
+    await page.getByRole("button", { name: "Next item" }).click();
     await expect.element(page.getByText("Details for blockedOne.")).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect
       .element(page.getByRole("button", { name: /^Not ready/ }))
       .toHaveAttribute("aria-expanded", "true");
     expect(document.activeElement?.getAttribute("data-board-row")).toBe("eagle-eye/blockedOne");
-    // J continues to the next row instead of resetting to the top of the list.
-    await userEvent.keyboard("j");
+    // ↓ continues to the next row instead of resetting to the top of the list.
+    await userEvent.keyboard("{ArrowDown}");
     expect(document.activeElement?.getAttribute("data-board-row")).toBe("eagle-eye/blockedTwo");
   });
 });

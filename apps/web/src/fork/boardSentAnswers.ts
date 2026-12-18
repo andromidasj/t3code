@@ -1,6 +1,10 @@
 import * as Schema from "effect/Schema";
 
-import { useLocalStorage } from "~/hooks/useLocalStorage";
+import {
+  readLocalStorageValue,
+  useLocalStorage,
+  writeLocalStorageValue,
+} from "~/hooks/useLocalStorage";
 
 import { boardItemKey } from "./board.logic";
 import type { BoardAnswerDestination } from "./boardAnswer.logic";
@@ -58,6 +62,16 @@ export function findBoardSentAnswer(
   const entry = sent[key];
   if (entry === undefined || entry.fingerprint !== boardAnswerFingerprint(item)) return null;
   return checkedSince(item, entry) && item.status !== "working" ? null : entry;
+}
+
+/** Records an answer that went out from this Mac, outside a component (the Inbox's composer). */
+export function rememberBoardSentAnswer(key: string, entry: BoardSentAnswer): void {
+  writeLocalStorageValue(
+    SENT_ANSWERS_KEY,
+    (current) => recordBoardSentAnswer(current, key, entry),
+    NO_SENT_ANSWERS,
+    SentAnswersSchema,
+  );
 }
 
 const KEPT_SENT_ANSWERS = 100;
@@ -141,6 +155,27 @@ const AnswerRoutesSchema = Schema.Record(
 );
 const NO_ANSWER_ROUTES: Readonly<Record<string, BoardAnswerRoute>> = {};
 
+const routeFor = (
+  routes: Readonly<Record<string, BoardAnswerRoute>>,
+  key: string,
+  itemThread: string | null,
+) => {
+  const route = routes[key];
+  return route !== undefined && route.forThread === itemThread ? route.destination : null;
+};
+
+/** This Mac's pick for one item's answers, read once, such as when the Inbox opens the item. */
+export function readBoardAnswerRoute(
+  key: string,
+  itemThread: string | null,
+): BoardAnswerDestination | null {
+  return routeFor(
+    readLocalStorageValue(ANSWER_ROUTES_KEY, NO_ANSWER_ROUTES, AnswerRoutesSchema),
+    key,
+    itemThread,
+  );
+}
+
 /** Where this Mac sends one item's answers instead of the item's own thread. */
 export function useBoardAnswerRoute(key: string, itemThread: string | null) {
   const [routes, setRoutes] = useLocalStorage(
@@ -148,8 +183,7 @@ export function useBoardAnswerRoute(key: string, itemThread: string | null) {
     NO_ANSWER_ROUTES,
     AnswerRoutesSchema,
   );
-  const route = routes[key];
-  const override = route !== undefined && route.forThread === itemThread ? route.destination : null;
+  const override = routeFor(routes, key, itemThread);
   const setOverride = (destination: BoardAnswerDestination | null) =>
     setRoutes((current) => {
       const next = { ...current };

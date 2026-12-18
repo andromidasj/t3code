@@ -122,6 +122,11 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
+import {
+  forkBoardAnswerText,
+  readForkBoardAnswer,
+  type ForkBoardAnswerRef,
+} from "~/fork/inboxAnswer";
 import type { SideChatMessage } from "./useSideChat";
 import { type ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import {
@@ -321,6 +326,8 @@ interface ComposerSendInput {
   }) => Promise<AtomCommandResult<void, unknown>>;
   /** Links a checked-out pull request to its thread; best effort, failures only logged. */
   readonly linkCheckoutPullRequest: (threadRef: ScopedThreadRef, url: string) => void;
+  /** Fork: set while the composer answers an Inbox item. */
+  readonly forkBoardAnswer?: ForkBoardAnswerRef | null;
 }
 
 /**
@@ -405,6 +412,7 @@ export function useComposerSend(input: ComposerSendInput) {
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
+    forkBoardAnswer: forkBoardAnswerRef = null,
   } = input;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const handleNewThread = useNewThreadHandler();
@@ -464,6 +472,10 @@ export function useComposerSend(input: ComposerSendInput) {
     },
   ) => {
     e?.preventDefault();
+    // Fork: an Inbox item's composer sends one queued `Board <id>:` answer, or nothing.
+    const forkBoardAnswer =
+      forkBoardAnswerRef === null ? null : readForkBoardAnswer(forkBoardAnswerRef);
+    if (forkBoardAnswerRef !== null && forkBoardAnswer === null) return;
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
@@ -1091,7 +1103,7 @@ export function useComposerSend(input: ComposerSendInput) {
       resumeCompactionTokens,
       keepFullHistory,
       phase,
-      dispatchMode,
+      dispatchMode: forkBoardAnswer ? "queue" : dispatchMode,
       freshContext: freshArm !== undefined,
     });
     if (missingWorktreeBaseBranch) {
@@ -1172,7 +1184,9 @@ export function useComposerSend(input: ComposerSendInput) {
       model: ctxSelectedModel,
       models: ctxSelectedProviderModels,
       effort: ctxSelectedPromptEffort,
-      text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+      text: forkBoardAnswer
+        ? forkBoardAnswerText(forkBoardAnswer, messageTextForSend)
+        : messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
     });
     if (
       isCurrentRouteThread() &&
@@ -1540,7 +1554,7 @@ export function useComposerSend(input: ComposerSendInput) {
       composerRef.current?.resetCursorState();
     }
 
-    const title = deriveComposerSendTitle(sendSnapshot);
+    const title = forkBoardAnswer?.title ?? deriveComposerSendTitle(sendSnapshot);
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
       ctxSelectedModel || activeProjectDefaultModelSelection?.model || DEFAULT_MODEL,
@@ -1578,7 +1592,7 @@ export function useComposerSend(input: ComposerSendInput) {
 
     // Snapshot the next thread now; starting a turn can move this thread in the list.
     const advanceToNextThread =
-      submissionIntent === "next" && !isLocalDraftThread
+      submissionIntent === "next" && !isLocalDraftThread && !forkBoardAnswer
         ? (planAdvanceToNextThread(scopeThreadRef(environmentId, threadIdForSend)) ??
           handleNewThreadInActiveProject)
         : null;
@@ -1671,7 +1685,11 @@ export function useComposerSend(input: ComposerSendInput) {
               ),
             }),
           },
-          modelSelection: ctxSelectedModelSelection,
+          // Fork: an existing thread keeps its own model for an Inbox answer.
+          ...(forkBoardAnswer && isServerThread
+            ? {}
+            : { modelSelection: ctxSelectedModelSelection }),
+          ...(forkBoardAnswer ? { resendUntilAnswered: true } : {}),
           titleSeed: title,
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
@@ -1709,6 +1727,12 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        forkBoardAnswer?.onSent({
+          environmentId,
+          threadId: threadIdForSend,
+          answer: messageTextForSend,
+          sentAt: messageCreatedAt,
+        });
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,

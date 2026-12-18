@@ -756,26 +756,31 @@ it("steps through the list and open items from the keyboard, in the view's order
   const position = () =>
     document.querySelector('[role="group"][aria-label="Item navigation"]')?.textContent;
 
-  // Nothing open: j/k and the arrows move focus down the list, which Enter opens.
+  // Nothing open: the arrows move focus down the list, which Enter opens. j/k are plain keys.
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   await userEvent.keyboard("j");
+  expect(focusedRow()).toBeNull();
+  await userEvent.keyboard("{ArrowDown}");
   expect(focusedRow()).toBe("render/first");
-  await userEvent.keyboard("jk{ArrowDown}");
+  await userEvent.keyboard("{ArrowDown}{ArrowUp}{ArrowDown}");
   expect(focusedRow()).toBe("render/second");
   expect(openKey()).toBeNull();
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(openKey()).toBe("render/second"));
   await vi.waitFor(() => expect(position()).toMatch(/2\s*of\s*5/));
 
-  // Open: j/k step through Needs me as listed (Do now, Anytime, then Not ready), focus following.
-  await userEvent.keyboard("j");
+  // Open: the arrows step through Needs me as listed (Do now, Anytime, then Not ready), focus
+  // following.
+  await userEvent.keyboard("{ArrowDown}");
   await vi.waitFor(() => expect(openKey()).toBe("chief/third"));
   expect(focusedRow()).toBe("chief/third");
   await page.getByRole("button", { name: "Next item" }).click();
   await vi.waitFor(() => expect(openKey()).toBe("chief/fourth"));
-  // A click on the details' text, to read or select it, keeps the keys working.
+  // From the details' text, to read or select it, the arrows scroll instead.
   await page.getByText("Body of fourth.").click();
-  await userEvent.keyboard("j");
+  await userEvent.keyboard("{ArrowDown}");
+  expect(openKey()).toBe("chief/fourth");
+  await page.getByRole("button", { name: "Next item" }).click();
   await vi.waitFor(() => expect(openKey()).toBe("chief/fifth"));
   await expect.element(page.getByText("Body of fifth.")).toBeVisible();
   expect(position()).toMatch(/5\s*of\s*5/);
@@ -783,7 +788,7 @@ it("steps through the list and open items from the keyboard, in the view's order
   await expect
     .element(page.getByRole("button", { name: "Next item" }))
     .toHaveAttribute("aria-disabled", "true");
-  await userEvent.keyboard("j");
+  (page.getByRole("button", { name: "Next item" }).element() as HTMLElement).click();
   expect(openKey()).toBe("chief/fifth");
 
   // Keys typed into a field stay there.
@@ -806,7 +811,7 @@ it("steps through the list and open items from the keyboard, in the view's order
       </Dialog>,
     );
     await page.getByRole("button", { name: "Choose an icon" }).click();
-    await userEvent.keyboard("k");
+    await userEvent.keyboard("{ArrowUp}");
     expect(openKey()).toBe("chief/fifth");
   }
 
@@ -816,7 +821,7 @@ it("steps through the list and open items from the keyboard, in the view's order
   document.addEventListener("keydown", watch);
   using _watch = { [Symbol.dispose]: () => document.removeEventListener("keydown", watch) };
   page.getByRole("button", { name: "Close panel" }).element().focus();
-  await userEvent.keyboard("k");
+  await userEvent.keyboard("{ArrowUp}");
   expect(prevented).toEqual([false]);
   expect(openKey()).toBe("chief/fifth");
 
@@ -829,7 +834,7 @@ it("steps through the list and open items from the keyboard, in the view's order
   await vi.waitFor(() => expect(router.state.location.search.boardView).toBe("today"));
   await expect.element(page.getByRole("button", { name: "Previous item" })).not.toBeInTheDocument();
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  await userEvent.keyboard("k");
+  await userEvent.keyboard("{ArrowUp}");
   expect(openKey()).toBe("chief/fifth");
   await pickView(/^All/);
   await expect.element(page.getByRole("button", { name: "Previous item" })).toBeVisible();
@@ -846,7 +851,7 @@ it("steps through the list and open items from the keyboard, in the view's order
     .element(page.getByRole("button", { name: "Open in Render scenarios" }).first())
     .toBeInTheDocument();
   // A key the user bound wins over a row: here ⌘Enter toggles the open panel.
-  await userEvent.keyboard("kk");
+  await userEvent.keyboard("{ArrowUp}{ArrowUp}");
   expect(focusedRow()).toBe("render/second");
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(openKey()).toBe("render/second"));
@@ -855,7 +860,7 @@ it("steps through the list and open items from the keyboard, in the view's order
   expect(router.state.location.pathname).toBe("/board");
 
   // ⌘Enter on a row opens its desk's thread full screen, like ⌘-click.
-  await userEvent.keyboard("k");
+  await userEvent.keyboard("{ArrowUp}");
   expect(focusedRow()).toBe("render/first");
   await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
   await vi.waitFor(() =>
@@ -933,7 +938,7 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
   const first = page.getByRole("button", { name: /Ask first/ });
   await expect.element(first).toBeVisible();
   first.element().focus();
-  await userEvent.keyboard("j");
+  await userEvent.keyboard("{ArrowDown}");
   expect(document.activeElement?.getAttribute("data-board-row")).toBe("chief/second");
 });
 

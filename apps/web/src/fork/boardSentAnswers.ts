@@ -12,6 +12,10 @@ import { readLatestBoardSnapshot, useBoardData, type BoardData, type BoardItem }
 
 export interface BoardSentAnswer {
   readonly answer: string;
+  /** The ask, its domain and labels, so Closed can list it once it leaves the Board. */
+  readonly ask?: string | undefined;
+  readonly domain?: string | null | undefined;
+  readonly labels?: ReadonlyArray<string> | undefined;
   /** The item as it read when answered; a bot that rewrites it asks again. */
   readonly fingerprint: string;
   readonly sentAt: string;
@@ -26,6 +30,9 @@ const SentAnswersSchema = Schema.Record(
   Schema.String,
   Schema.Struct({
     answer: Schema.String,
+    ask: Schema.optional(Schema.String),
+    domain: Schema.optional(Schema.NullOr(Schema.String)),
+    labels: Schema.optional(Schema.Array(Schema.String)),
     fingerprint: Schema.String,
     sentAt: Schema.String,
     environmentId: Schema.String,
@@ -45,6 +52,13 @@ export function readBoardSentAnswers(): BoardSentAnswers {
 }
 
 type AnsweredItem = Pick<BoardItem, "ask" | "summary" | "options" | "checked" | "status">;
+
+/** What a sent answer keeps of its ask, so Closed can still list it after it leaves the Board. */
+export const boardSentAsk = (item: Pick<BoardItem, "ask" | "domain" | "labels">) => ({
+  ask: item.ask,
+  domain: item.domain,
+  labels: item.labels,
+});
 
 export const boardAnswerFingerprint = (item: Pick<BoardItem, "ask" | "summary" | "options">) =>
   JSON.stringify([item.ask, item.summary, item.options.map((option) => option.label)]);

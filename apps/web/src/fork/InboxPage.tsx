@@ -40,6 +40,7 @@ import {
   inboxPriority,
   inboxTabCount,
   INBOX_TABS,
+  type InboxClosedEntry,
   type InboxItemEntry,
   type InboxModel,
   type InboxReplyEntry,
@@ -69,6 +70,8 @@ import {
   useOpenInboxThread,
 } from "./useInbox";
 
+type InboxListEntry = InboxItemEntry | InboxThreadEntry | InboxWorkEntry | InboxClosedEntry;
+
 /** The tabs after the divider, shown quieter. */
 const QUIET_TABS: ReadonlySet<InboxTab> = new Set(["snoozed", "parked"]);
 
@@ -83,8 +86,10 @@ export function InboxPage() {
   if (!boardEnabled) return <Navigate to="/" replace />;
 
   const facets = inboxFacets(all, tab, filter);
-  const allDomainsCount =
-    inboxTabCount(filterInbox(all, { domains: [], labels: filter.labels }), tab) ?? 0;
+  const allDomainsCount = inboxTabCount(
+    filterInbox(all, { domains: [], labels: filter.labels }),
+    tab,
+  );
   const filtered = isBoardTagFilterActive(filter);
   const pickTab = (next: InboxTab) =>
     void navigate({
@@ -130,7 +135,7 @@ export function InboxPage() {
                     )}
                   >
                     {labels[id]}
-                    {count === null ? null : <span className="tabular-nums">({count})</span>}
+                    <span className="tabular-nums">({count})</span>
                   </button>
                 </span>
               );
@@ -227,14 +232,15 @@ function InboxMainList(props: {
   const { inflight } = model;
   const groups: ReadonlyArray<{
     readonly id: string;
-    readonly place: InboxMovePlace;
-    /** Null for the tab's own asks, listed first. */
+    /** How its asks can move; null for rows that no longer move. */
+    readonly place: InboxMovePlace | null;
+    /** Null for the tab's own rows, listed first. */
     readonly label: string | null;
-    readonly entries: ReadonlyArray<InboxItemEntry | InboxThreadEntry | InboxWorkEntry>;
+    readonly entries: ReadonlyArray<InboxListEntry>;
     readonly stuck?: boolean;
   }> =
     tab === "closed"
-      ? []
+      ? [{ id: "closed", place: null, label: null, entries: model.closed }]
       : tab === "inflight"
         ? [
             {
@@ -278,11 +284,7 @@ function InboxMainList(props: {
               },
             ]
           : [{ id: tab, place: tab, label: null, entries: model[tab] }];
-  const row = (
-    entry: InboxItemEntry | InboxThreadEntry | InboxWorkEntry,
-    place: InboxMovePlace,
-    stuck: boolean,
-  ) => {
+  const row = (entry: InboxListEntry, place: InboxMovePlace | null, stuck: boolean) => {
     switch (entry.kind) {
       case "item":
         return (
@@ -314,6 +316,9 @@ function InboxMainList(props: {
         );
       case "work":
         return <InboxWorkRow key={entry.key} entry={entry} onOpenThread={openThread} />;
+      case "closed":
+      case "settled":
+        return <InboxClosedRow key={entry.key} entry={entry} onOpenThread={openThread} />;
     }
   };
 
@@ -469,7 +474,7 @@ function InboxDraftMark() {
 function InboxAskRow(props: {
   entry: InboxItemEntry;
   now: number;
-  place: InboxMovePlace;
+  place: InboxMovePlace | null;
   stuck: boolean;
   unread: boolean;
   environments: Parameters<typeof resolveInboxItemTarget>[1];
@@ -572,10 +577,12 @@ function InboxAskRow(props: {
             <EllipsisIcon />
           </MenuTrigger>
           <MenuPopup align="end">
-            <InboxMoveMenuItems place={props.place} onMove={props.onMove} />
+            {props.place === null ? null : (
+              <InboxMoveMenuItems place={props.place} onMove={props.onMove} />
+            )}
             {openOwner === null ? null : (
               <>
-                <MenuSeparator />
+                {props.place === null ? null : <MenuSeparator />}
                 <MenuItem onClick={openOwner}>{gt`Open thread`}</MenuItem>
               </>
             )}
@@ -689,6 +696,65 @@ function InboxWorkRow(props: {
         <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
           <span className="font-medium">{title}</span>
           {detail === "" ? null : <span className="text-muted-foreground"> {detail}</span>}
+        </span>
+      </button>
+    </div>
+  );
+}
+
+/** What finished: an ask its desk closed or that left after an answer, or a settled thread. */
+function InboxClosedRow(props: {
+  entry: InboxClosedEntry;
+  onOpenThread: (ref: { readonly environmentId: string; readonly threadId: string }) => void;
+}) {
+  const gt = useGT();
+  const { entry } = props;
+  const thread =
+    entry.kind === "settled"
+      ? { environmentId: entry.thread.environmentId, threadId: entry.thread.id }
+      : entry.thread;
+  const domain =
+    entry.kind === "closed" ? boardItemDomain(entry.desk, { domain: entry.domain }) : null;
+  const source =
+    entry.kind === "closed" ? entry.desk.name : gt({ context: "a settled thread" })`Settled`;
+  const title =
+    entry.kind === "closed"
+      ? plainBoardText(entry.ask)
+      : entry.thread.title.trim() === ""
+        ? gt`Untitled thread`
+        : entry.thread.title;
+  const detail =
+    entry.kind === "settled"
+      ? ""
+      : entry.answer !== null
+        ? gt`You answered: ${{ answer: entry.answer }}`
+        : plainBoardText(entry.summary);
+  return (
+    <div
+      role="listitem"
+      className="flex [contain-intrinsic-size:auto_3rem] [content-visibility:auto]"
+    >
+      <button
+        type="button"
+        data-inbox-row
+        data-inbox-key={entry.key}
+        disabled={thread === null}
+        onClick={() => {
+          if (thread !== null) props.onOpenThread(thread);
+        }}
+        className={ROW_BUTTON_CLASS}
+      >
+        <span className="w-3 shrink-0" />
+        <span className="hidden w-44 shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
+          <SourceDot color={domain?.color ?? null} />
+          <span className="truncate">{source}</span>
+        </span>
+        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
+          <span className="font-medium">{title}</span>
+          {detail === "" ? null : <span className="text-muted-foreground"> {detail}</span>}
+        </span>
+        <span className="w-10 shrink-0 pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
+          <Age at={entry.at} />
         </span>
       </button>
     </div>

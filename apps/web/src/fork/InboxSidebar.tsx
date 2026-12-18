@@ -235,7 +235,7 @@ export function InboxSidebarNav() {
                   onClick={() => openTab(id)}
                 >
                   <span className="min-w-0 flex-1 truncate">{labels[id]}</span>
-                  {count === null || count === 0 ? null : (
+                  {count === 0 ? null : (
                     <span className="text-sidebar-muted-foreground text-xs tabular-nums">
                       {count > 99 ? "99+" : count}
                     </span>

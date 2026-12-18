@@ -43,6 +43,7 @@ const board = (entry: BoardItem): BoardData => ({
       name: "Chief",
       slug: "chief",
       items: [entry],
+      done: [],
       rows: [],
       today: [],
       errors: [],

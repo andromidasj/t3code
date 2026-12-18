@@ -1,20 +1,6 @@
 import { BoardExplain } from "./BoardExplain";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type ModelSelection,
-  type RuntimeMode,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import { EnvironmentId, ProjectId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { CheckIcon, ChevronDownIcon, PlusIcon, SendHorizontalIcon } from "lucide-react";
@@ -48,30 +34,19 @@ import { toastManager } from "~/components/ui/toast";
 import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { useComposerHandleContext } from "~/composerHandleContext";
 import { readLocalStorageValue, useLocalStorage } from "~/hooks/useLocalStorage";
-import { m } from "~/i18n/messages";
-import { isMacPlatform, newMessageId, newThreadId } from "~/lib/utils";
-import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
+import { isMacPlatform } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useShortcutModifierState } from "~/shortcutModifierState";
 import {
-  readProject,
   readThreadShell,
   useProject,
   useProjects,
   useThreadShell,
   useVisibleThreadShells,
 } from "~/state/entities";
-import {
-  readEnvironment,
-  readEnvironmentProviders,
-  useConnectedEnvironmentIds,
-  useEnvironments,
-} from "~/state/environments";
-import { threadEnvironment } from "~/state/threads";
-import { useOrchestrationCommand } from "~/state/use-orchestration-command";
-import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE } from "~/types";
+import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 
-import { matchDeskProjects, plainBoardText } from "./board.logic";
+import { matchDeskProjects } from "./board.logic";
 import {
   BOARD_FALLBACK_ENVIRONMENT,
   boardAnswerChoices,
@@ -84,6 +59,7 @@ import {
   type BoardAnswerChoice,
   type BoardAnswerDestination,
 } from "./boardAnswer.logic";
+import { useSendBoardAnswer } from "./boardAnswerSend";
 import type { BoardDesk, BoardItem, BoardItemOption } from "./boardData";
 import {
   boardAnswerFingerprint,
@@ -98,21 +74,6 @@ import { inboxComposerItem } from "./inboxView";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
 
-// Read synchronously, so a double click or a held Enter can't start a second send.
-const sendingItems = new Set<string>();
-
-/** Takes an item's one in-flight answer, for the Inbox's composer; false while one is going out. */
-export function reserveBoardAnswer(itemKey: string): boolean {
-  if (sendingItems.has(itemKey)) return false;
-  sendingItems.add(itemKey);
-  return true;
-}
-
-export function releaseBoardAnswer(itemKey: string): void {
-  sendingItems.delete(itemKey);
-}
-
-export const boardAnswerSending = (itemKey: string): boolean => sendingItems.has(itemKey);
 const REPLY_DRAFT_KEY = "t3code:fork:board-reply:";
 const ReplyDraft = Schema.NullOr(Schema.String);
 
@@ -124,33 +85,6 @@ export function hasBoardReplyDraft(itemKey: string): boolean {
 /** hasBoardReplyDraft, kept current. */
 export function useHasBoardReplyDraft(itemKey: string): boolean {
   return useLocalStorage(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft)[0] !== null;
-}
-
-/** The model and permissions a new thread in the project starts with, as the New thread button picks them. */
-function newThreadDefaults(
-  environmentId: EnvironmentId,
-  projectId: ProjectId,
-): { modelSelection: ModelSelection; runtimeMode: RuntimeMode } | null {
-  const settings = readEnvironment(environmentId)?.serverConfig?.settings;
-  const project = readProject(scopeProjectRef(environmentId, projectId));
-  if (!settings) return null;
-  const providers = readEnvironmentProviders(environmentId) ?? [];
-  const resolved = resolveProjectSettings(settings, projectId, project ?? undefined).settings;
-  const defaultSelection =
-    resolved.defaultModelSelection ??
-    resolveProjectDefaultProviderModelSelection(providers, settings, projectId);
-  const resolution = resolveNewThreadModelSelection({
-    defaultSelection,
-    fallbackSelection: settings.fallbackModelSelection ?? null,
-    providers,
-    settings,
-    projectId,
-    now: Date.now(),
-  });
-  const modelSelection = resolution.fallback ? resolution.selection : defaultSelection;
-  return modelSelection
-    ? { modelSelection, runtimeMode: resolved.defaultRuntimeMode ?? DEFAULT_RUNTIME_MODE }
-    : null;
 }
 
 /**
@@ -198,7 +132,7 @@ export function BoardItemAnswer(props: {
   const formRef = useRef<HTMLFormElement>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const sendAnswer = useSendBoardAnswer();
   const modifiers = useShortcutModifierState();
   const isMac = isMacPlatform(navigator.platform);
   const modifierHeld = isMac ? modifiers.metaKey : modifiers.ctrlKey;
@@ -235,74 +169,27 @@ export function BoardItemAnswer(props: {
 
   const send = async (answer: string) => {
     const text = answer.trim();
-    if (text === "" || locked || sendingItems.has(itemKey)) return;
-    if (target.kind !== "thread" && target.kind !== "new") return;
-    const environmentId = EnvironmentId.make(target.environmentId);
-    const createdAt = new Date().toISOString();
-    const message = {
-      messageId: newMessageId(),
-      role: "user" as const,
-      text: boardAnswerMessage(item.id, text),
-      attachments: [],
-    };
-    let threadId: ThreadId;
-    let input: Parameters<typeof startTurn>[0]["input"];
-    if (target.kind === "thread") {
-      threadId = ThreadId.make(target.threadId);
-      const shell = readThreadShell(scopeThreadRef(environmentId, threadId));
-      // The server keeps the thread's own model; these only matter to a thread it must restart.
-      // A busy thread takes the answer after its current turn instead of being steered.
-      input = {
-        threadId,
-        message,
-        runtimeMode: shell?.runtimeMode ?? DEFAULT_RUNTIME_MODE,
-        interactionMode: shell?.interactionMode ?? DEFAULT_INTERACTION_MODE,
-        createdAt,
-        dispatchMode: "queue",
-        resendUntilAnswered: true,
-      };
-    } else {
-      const projectId = ProjectId.make(target.projectId);
-      const defaults = newThreadDefaults(environmentId, projectId);
-      if (defaults === null) {
-        setError(gt`${{ project: target.projectTitle }} has no model to start a thread with.`);
-        return;
-      }
-      threadId = newThreadId();
-      input = {
-        threadId,
-        message,
-        modelSelection: defaults.modelSelection,
-        runtimeMode: defaults.runtimeMode,
-        interactionMode: DEFAULT_INTERACTION_MODE,
-        bootstrap: {
-          createThread: {
-            projectId,
-            title: plainBoardText(item.ask),
-            ...defaults,
-            interactionMode: DEFAULT_INTERACTION_MODE,
-            branch: null,
-            worktreePath: null,
-            createdAt,
-          },
-        },
-        createdAt,
-        resendUntilAnswered: true,
-      };
-    }
-    sendingItems.add(itemKey);
-    setPending(text);
-    setError(null);
-    const result = await startTurn({ environmentId, input }).finally(() => {
-      sendingItems.delete(itemKey);
-      setPending(null);
+    if (text === "" || locked) return;
+    const result = await sendAnswer({
+      itemKey,
+      item,
+      target,
+      text,
+      onStart: () => {
+        setPending(text);
+        setError(null);
+      },
     });
-    if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) {
-        const cause = squashAtomCommandFailure(result);
-        setError(thrownErrorMessage(cause, m) ?? gt`Couldn't send the answer.`);
-      }
-      return;
+    setPending(null);
+    switch (result.kind) {
+      case "skipped":
+        return;
+      case "no-model":
+        setError(gt`${{ project: result.projectTitle }} has no model to start a thread with.`);
+        return;
+      case "failed":
+        if (!result.interrupted) setError(result.message ?? gt`Couldn't send the answer.`);
+        return;
     }
     setReply("");
     const field = formRef.current;
@@ -313,9 +200,9 @@ export function BoardItemAnswer(props: {
       recordBoardSentAnswer(current, itemKey, {
         answer: text,
         fingerprint: boardAnswerFingerprint(item),
-        sentAt: createdAt,
-        environmentId,
-        threadId,
+        sentAt: result.sentAt,
+        environmentId: result.environmentId,
+        threadId: result.threadId,
       }),
     );
     props.onSent?.();

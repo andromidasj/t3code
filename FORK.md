@@ -262,7 +262,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      takes one answer and then sits under In progress, out of every count, until the bot checks it again: a bot that
      sets `status: working` keeps it there, one that clears it hands it back. Answers kept on
      this Mac stop counting after 2 hours with no check. Tab and Enter work the buttons; Enter
-     sends the reply, Escape leaves it for J/K. **Add to my message** beside an answer or Send
+     sends the reply, Escape leaves it for the arrows. **Add to my message** beside an answer or Send
      appends to the current chat draft without sending. From the standalone Board it opens the
      draft in the existing answer thread instead. Holding ⌘ (Ctrl off macOS) turns Send into
      **Add**: ⌘-click or ⌘Enter in the reply adds it, and ⌘-click on an answer adds that answer.
@@ -270,10 +270,32 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      item opens a separate Side chat draft; it never submits an answer.
      An open item shows "3 of 12" with previous/next buttons, in the list's order and filter,
      in views that list items (Needs me, All); they stop at either end. Keys, on the Board
-     page and in the tab while focus is on the Board (never in a field): J/K or ↓/↑ move down
+     page and in the tab while focus is on the Board (never in a field): ↓/↑ move down
      the list, Enter opens, ⌘Enter opens the thread (an item's bot thread) full screen, Esc
-     closes the item. While an item is open, J/K go to the next/previous item. The keyboard
-     icon in the header lists them.
+     closes the item. While an item is open on the Board page, ↓/↑ from the list go to the
+     next/previous item; in the details they scroll. The keyboard icon in the header lists them.
+   - Inbox: under the Space's header, `Inbox (n) | Threads` switches the sidebar between the
+     Space's Inbox and its usual thread list (`⌘\`, `Ctrl+\` off macOS); each Space keeps its own
+     choice on this Mac, Threads until switched, and search always lists threads. n counts Needs
+     you. The Inbox reads the Space's Board items, as the Board does: **Needs you** (open, now or
+     anytime, or past their start), **Replies** (threads you started or wrote in whose finished
+     reply you haven't opened), **In flight** (`status: working`, or answered from this Mac) and a
+     folded **Later** (`when: later`, a future start, or a "not ready" banner). A reply opens its
+     thread as usual. An item opens over the thread its answers go to (the Board's rule, with
+     this Mac's Change pick) with the conversation folded away: the ask, its domain, type and
+     age, "from <thread> ↗" (which opens the thread in Threads), then the item's card with its
+     summary, details, folded History/Background/For sections and its answers, the recommended
+     one filled, each with ⌘1–⌘9. **Show full conversation** or ⌘E unfolds the thread's real
+     history above the card, in place; ⌘E folds it again. While the card's answers are scrolled
+     away, a **Latest ask** bar with them sits above the composer. The composer is the thread's
+     own, on a draft of the item's own, and sends `Board <id>: <text>` the way the buttons do,
+     queued behind a running turn, attachments included; an existing thread keeps its model (the
+     `↳ thread · model` line names it), and a new thread's draft shows the usual model picker.
+     An answered item moves to In flight and the next Needs you item opens. Keys: ↑/↓ and Enter
+     in the list, ⌘1–⌘9 answer (even from the composer, ahead of the thread jumps), ⌘E, ⌘⇧[ and
+     ⌘⇧] step through the Inbox (instead of thread.previous/next while it's shown), and Escape
+     goes back to the list (instead of stopping the thread). An item whose answers have nowhere
+     to go opens on the Board.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a
      trailing `[t3-delivery: <mode>]` line on its prompt, which the agent reads and the app hides.
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;
@@ -358,3 +380,4 @@ before showing its settings, the fork's included.
 | Board answer buttons and reply, sent to the item's thread   | none (fork-only)           | the Board patch is dropped              |
 | Keys that size the right panel to 2/3, 1/2 or 1/3           | none (fork-only)           | upstream ships panel size shortcuts     |
 | Board answer routing menu and In progress fold              | none (fork-only)           | the Board patch is dropped              |
+| Inbox sidebar view per Space, item view over its thread     | none (fork-only)           | the Board patch is dropped              |

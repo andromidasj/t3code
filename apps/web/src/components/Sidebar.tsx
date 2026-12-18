@@ -272,6 +272,7 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarPagesNav } from "~/fork/SidebarPagesNav";
+import { InboxList, InboxViewSwitch, useForkInboxActive } from "~/fork/InboxSidebar";
 import { SidebarFilterBar } from "~/fork/SidebarFilterBar";
 import { useForkSidebarNesting } from "~/fork/useForkSidebarNesting";
 import { adjacentRowKey, resolveListedRouteKey } from "~/fork/hybridThreads.logic";
@@ -1318,6 +1319,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
+  // Fork: the shown Space lists its Inbox instead of its threads; search still lists threads.
+  const forkInboxSpaceId = forkSpaces.view?.shownSpace.id ?? null;
+  const forkInboxActive = useForkInboxActive(forkInboxSpaceId) && showThreadList;
   const allThreads = useQuietThreadShells(isSearchingThreads);
   const threads =
     excludedEnvironmentIds.size === 0
@@ -3754,6 +3758,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (isInsideKeybindingCapture(event.target)) return;
+      // Fork: the Inbox steps through its own rows on these keys.
+      if (capture && forkInboxActive) return;
       const command = resolveShortcutCommand(event, keybindings, {
         platform: navigator.platform,
         matchCommand: (candidate) =>
@@ -3812,6 +3818,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     draftIdByRowKey,
     forkGridTiles,
     forkHierarchy,
+    forkInboxActive,
     keybindings,
     navigateToDraft,
     navigateToThread,
@@ -3977,27 +3984,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onClearSearch={clearThreadSearch}
             />
             <SpaceHeader spaces={forkSpaces} showEnvironments={showProjectEnvironments} />
-            <SidebarPagesNav />
-            <SpaceGrid
-              spaces={forkSpaces}
-              providerEntriesByEnvironment={providerEntriesByEnvironment}
-              environmentLabelById={environmentLabelById}
-              showEnvironments={showProjectEnvironments}
-              jumpLabelByKey={showJumpHints ? jumpLabelByKey : null}
-              onOpenThread={navigateToThread}
-              onNewThread={startThreadInProjectFolder}
-              nesting={forkNesting.grid}
-            />
-            <SidebarFilterBar
-              hidden={isSearchingThreads}
-              projectScopeKeys={projectScopeKeys}
-              onProjectScopeChange={setProjectScopeKeys}
-            />
-            {forkNesting.strip}
+            <InboxViewSwitch spaceId={forkInboxSpaceId} />
+            <div className={forkInboxActive ? "hidden" : "contents"}>
+              <SidebarPagesNav />
+              <SpaceGrid
+                spaces={forkSpaces}
+                providerEntriesByEnvironment={providerEntriesByEnvironment}
+                environmentLabelById={environmentLabelById}
+                showEnvironments={showProjectEnvironments}
+                jumpLabelByKey={showJumpHints ? jumpLabelByKey : null}
+                onOpenThread={navigateToThread}
+                onNewThread={startThreadInProjectFolder}
+                nesting={forkNesting.grid}
+              />
+              <SidebarFilterBar
+                hidden={isSearchingThreads}
+                projectScopeKeys={projectScopeKeys}
+                onProjectScopeChange={setProjectScopeKeys}
+              />
+              {forkNesting.strip}
+            </div>
           </SidebarGroup>
         }
       >
-        <SidebarGroup className="flex-1" role="presentation" data-fork-space-slide>
+        {forkInboxActive ? <InboxList /> : null}
+        <SidebarGroup
+          className={cn("flex-1", forkInboxActive && "hidden")}
+          role="presentation"
+          data-fork-space-slide
+        >
           {showRecentSearches ? (
             <>
               <ul

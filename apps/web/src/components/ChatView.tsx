@@ -60,6 +60,12 @@ import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnviron
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
 import { useAddBoardSurface } from "~/fork/boardNavigation";
+import {
+  InboxItemCard,
+  InboxItemComposerBar,
+  InboxItemPane,
+  useForkInboxRoute,
+} from "~/fork/InboxItemView";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
 import {
   filterNonRolledBackSubagentShells,
@@ -670,8 +676,14 @@ export default function ChatView(props: ChatViewProps) {
   const environmentById = new Map(
     environments.map((environment) => [environment.environmentId, environment]),
   );
+  // Fork: an Inbox item shown over this thread or draft.
+  const forkInbox = useForkInboxRoute({
+    enabled: !embedded && !poppedOut,
+    routeKind,
+    routeThreadRef,
+  });
   const baseComposerDraftTarget: ScopedThreadRef | DraftId =
-    routeKind === "server" ? routeThreadRef : props.draftId;
+    forkInbox?.draftTarget ?? (routeKind === "server" ? routeThreadRef : props.draftId);
   const draftThread = useComposerDraftStore((store) =>
     routeKind === "server"
       ? store.getDraftSessionByRef(routeThreadRef)
@@ -2032,14 +2044,15 @@ export default function ChatView(props: ChatViewProps) {
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =
     activeThreadKey !== null && dockedDraftHeroThreadKey === activeThreadKey;
-  const isDraftHeroState = resolveDraftHeroState({
-    isLocalDraftThread,
-    hasTimelineEntries: draftTimelineEntries.length > 0,
-    isWorking,
-    draftHeroDockRequested,
-    backgroundSubmissionPending,
-    hasWorktreeSetupCard: worktreeSetup !== null,
-  });
+  const isDraftHeroState =
+    resolveDraftHeroState({
+      isLocalDraftThread,
+      hasTimelineEntries: draftTimelineEntries.length > 0,
+      isWorking,
+      draftHeroDockRequested,
+      backgroundSubmissionPending,
+      hasWorktreeSetupCard: worktreeSetup !== null,
+    }) && forkInbox === null;
   const {
     transitionGroupRef: draftHeroTransitionGroupRef,
     composerAnchorRef: draftHeroComposerAnchorRef,
@@ -3722,6 +3735,7 @@ export default function ChatView(props: ChatViewProps) {
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
+    forkBoardAnswer: forkInbox?.sendRef ?? null,
   });
 
   const onWorktreeSetupWorkLocally = () => {
@@ -4338,7 +4352,21 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
                   isPreparingWorktree={isPreparingWorktree}
-                  footer={timelineFooter}
+                  footer={
+                    forkInbox?.expanded ? (
+                      <>
+                        {timelineFooter}
+                        <InboxItemCard
+                          itemKey={forkInbox.itemKey}
+                          threadRef={routeThreadRef}
+                          routeKind={routeKind}
+                          composerRef={composerRef}
+                        />
+                      </>
+                    ) : (
+                      timelineFooter
+                    )
+                  }
                   footerStatus={
                     shownThreadSyncPhase === null ? null : (
                       <ThreadSyncStatus phase={shownThreadSyncPhase} />
@@ -4399,6 +4427,15 @@ export default function ChatView(props: ChatViewProps) {
                 />
               </WorkspaceMutationIdContext>
 
+              {forkInbox !== null && !forkInbox.expanded ? (
+                <InboxItemPane
+                  itemKey={forkInbox.itemKey}
+                  threadRef={routeThreadRef}
+                  routeKind={routeKind}
+                  composerRef={composerRef}
+                  bottomInset={composerReservedHeight}
+                />
+              ) : null}
               {showScrollToBottom && !isThreadFindActive && (
                 <ScrollToEndButton
                   bottom={scrollToEndClearance + 4}
@@ -4429,6 +4466,7 @@ export default function ChatView(props: ChatViewProps) {
               <div ref={draftHeroTransitionGroupRef} className="chat-composer-lane w-full">
                 <div
                   data-chat-composer-stack="true"
+                  data-fork-inbox-route={forkInbox && routeKind === "server" ? "" : undefined}
                   className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)"
                 >
                   {isDraftHeroState ? (
@@ -4459,6 +4497,15 @@ export default function ChatView(props: ChatViewProps) {
                         : undefined
                     }
                   >
+                    {forkInbox === null ? null : (
+                      <InboxItemComposerBar
+                        itemKey={forkInbox.itemKey}
+                        threadRef={routeThreadRef}
+                        routeKind={routeKind}
+                        sendRef={forkInbox.sendRef}
+                        composerRef={composerRef}
+                      />
+                    )}
                     <ChildThreadApprovals threadRef={activeThreadRef} />
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>

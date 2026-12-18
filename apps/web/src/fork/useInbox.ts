@@ -1,0 +1,126 @@
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+
+import { createNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useNowMinute } from "~/hooks/useNowMinute";
+import {
+  readProjects,
+  readThreadShells,
+  useProjects,
+  useQuietThreadShells,
+} from "~/state/entities";
+import { useEnvironments } from "~/state/environments";
+import { useUiStateStore } from "~/uiStateStore";
+
+import { boardForSpace, type BoardItemRow } from "./board.logic";
+import { boardItemRouting, resolveBoardAnswerTarget } from "./boardAnswer.logic";
+import { BOARD_PATH } from "./boardNavigation";
+import { openBoardPanel } from "./boardPanelStore";
+import {
+  readBoardAnswerRoute,
+  useAnsweredBoardData,
+  useBoardSentAnswers,
+} from "./boardSentAnswers";
+import { useForkSettings } from "./forkSettings";
+import { buildInbox, EMPTY_INBOX, nextNeedsYouKey, type InboxModel } from "./inbox.logic";
+import { filterSpaceThreads } from "./spacesView.logic";
+import { readForkLauncherEdges } from "./useLaunchedLanes";
+import { useSpaceScope } from "./useSpaceScope";
+
+/**
+ * The shown Space's Inbox, narrowed the way the Board and Home are (useSpaceScope). Inactive, it
+ * reads nothing and stays empty.
+ */
+export function useInboxModel(active: boolean): InboxModel {
+  const board = useAnsweredBoardData(active);
+  const threads = useQuietThreadShells();
+  const projects = useProjects();
+  const space = useSpaceScope(threads);
+  const [sent] = useBoardSentAnswers();
+  const localLastVisitedAt = useUiStateStore((store) => store.threadLastVisitedAtById);
+  const { threadPlacementOverrides } = useForkSettings();
+  const nowMinute = useNowMinute();
+  if (!active) return EMPTY_INBOX;
+  return buildInbox({
+    data: boardForSpace(board.data, projects, space),
+    sent,
+    threads: filterSpaceThreads(space, threads),
+    rules: {
+      now: `${nowMinute}:00.000Z`,
+      localLastVisitedAt,
+      placementOverrides: threadPlacementOverrides,
+      launchedLanes: readForkLauncherEdges(threads),
+    },
+  });
+}
+
+/**
+ * Opens a Board item as the Inbox shows it: over the thread its answers go to (the item's, else
+ * its desk's), or over a new thread's draft in the project they would start in. An item with
+ * nowhere to send answers opens on the Board, where its details say why.
+ */
+export function useOpenInboxItem() {
+  const navigate = useNavigate();
+  const router = useRouter();
+  const { environments } = useEnvironments();
+  return async (row: BoardItemRow, options: { readonly replace?: boolean } = {}) => {
+    const override = readBoardAnswerRoute(row.key, row.item.thread);
+    const target = resolveBoardAnswerTarget(
+      boardItemRouting(row, override, {
+        environments,
+        projects: readProjects(),
+        threads: readThreadShells(),
+      }),
+    );
+    const search = { inboxItem: row.key };
+    if (target.kind === "thread") {
+      await navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: target.environmentId, threadId: target.threadId },
+        search,
+        replace: options.replace ?? false,
+      });
+      return;
+    }
+    if (target.kind === "new") {
+      const draft = await createNewThreadHandler(router)(
+        scopeProjectRef(EnvironmentId.make(target.environmentId), ProjectId.make(target.projectId)),
+        { replace: options.replace ?? false },
+      );
+      if (draft === null) return;
+      await navigate({
+        to: "/draft/$draftId",
+        params: { draftId: draft.draftId },
+        search,
+        replace: true,
+      });
+      return;
+    }
+    openBoardPanel({ kind: "item", key: row.key });
+    await navigate({ to: BOARD_PATH });
+  };
+}
+
+/** Opens a thread from the Inbox the normal way, with no item over it. */
+export function useOpenInboxThread() {
+  const navigate = useNavigate();
+  return (ref: { readonly environmentId: string; readonly threadId: string }) =>
+    navigate({
+      to: "/$environmentId/$threadId",
+      params: scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId)),
+    });
+}
+
+/**
+ * Opens the Needs you item after `answeredKey` once it is answered, reading the list as it stood
+ * before the answer moved it. Stays on the answered item when it was the last one.
+ */
+export function useInboxAdvance(model: InboxModel) {
+  const openItem = useOpenInboxItem();
+  return (answeredKey: string) => {
+    const nextKey = nextNeedsYouKey(model.needs, answeredKey);
+    const next = model.needs.find((entry) => entry.key === nextKey && entry.key !== answeredKey);
+    if (next !== undefined) void openItem(next.row);
+  };
+}

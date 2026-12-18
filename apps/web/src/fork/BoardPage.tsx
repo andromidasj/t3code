@@ -354,8 +354,8 @@ export function BoardPage() {
     findBoardRow(list, key)?.focus();
   };
 
-  // j/k and the arrows: with an item open they step to the next or previous item; otherwise they
-  // move focus down the list for Enter to open. Arrows only from the list, so the details scroll.
+  // The arrows, from the list only so the details scroll: with an item open they step to the next
+  // or previous item; otherwise they move focus down the list for Enter to open.
   const onBoardKey = (event: KeyboardEvent) => {
     const list = listRef.current;
     const target = event.target instanceof Element ? event.target : null;
@@ -368,16 +368,14 @@ export function BoardPage() {
       if (clickBoardRowFull(event)) event.preventDefault();
       return;
     }
-    const fromList = region === list;
-    if (key.arrow && !fromList) return;
+    if (region !== list) return;
     event.preventDefault();
     if (panelOpen && itemStep !== null) {
       const nextKey = key.step === 1 ? itemStep.nextKey : itemStep.previousKey;
       if (nextKey === null) return;
       flushSync(() => openItem(nextKey));
       const row = findBoardRow(list, nextKey);
-      if (fromList) row?.focus();
-      else row?.scrollIntoView({ block: "nearest" });
+      row?.focus();
       return;
     }
     moveBoardRowFocus(list, key.step);

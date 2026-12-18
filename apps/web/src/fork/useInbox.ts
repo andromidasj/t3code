@@ -23,7 +23,7 @@ import {
   useBoardSentAnswers,
 } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
-import { buildInbox, EMPTY_INBOX, nextNeedsYouKey, type InboxModel } from "./inbox.logic";
+import { buildInbox, EMPTY_INBOX, nextNeedsYou, type InboxModel } from "./inbox.logic";
 import { filterSpaceThreads } from "./spacesView.logic";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 import { useSpaceScope } from "./useSpaceScope";
@@ -114,13 +114,15 @@ export function useOpenInboxThread() {
 
 /**
  * Opens the Needs you item after `answeredKey` once it is answered, reading the list as it stood
- * before the answer moved it. Stays on the answered item when it was the last one.
+ * before the answer moved it. Stays put when it was the last one, or when the user has already
+ * moved on from the answered item.
  */
 export function useInboxAdvance(model: InboxModel) {
   const openItem = useOpenInboxItem();
+  const router = useRouter();
   return (answeredKey: string) => {
-    const nextKey = nextNeedsYouKey(model.needs, answeredKey);
-    const next = model.needs.find((entry) => entry.key === nextKey && entry.key !== answeredKey);
-    if (next !== undefined) void openItem(next.row);
+    if (router.state.location.search.inboxItem !== answeredKey) return;
+    const next = nextNeedsYou(model.needs, answeredKey);
+    if (next !== null) void openItem(next.row);
   };
 }

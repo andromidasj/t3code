@@ -141,13 +141,13 @@ export function inboxSequence(model: InboxModel, laterOpen: boolean): ReadonlyAr
  * The Needs you item to open once `answeredKey` is answered: the one after it, else the one
  * before it, else none. `needs` is the list as it read before the answer moved the item.
  */
-export function nextNeedsYouKey(
-  needs: ReadonlyArray<Pick<InboxItemEntry, "key">>,
+export function nextNeedsYou<T extends Pick<InboxItemEntry, "key">>(
+  needs: ReadonlyArray<T>,
   answeredKey: string,
-): string | null {
+): T | null {
   const index = needs.findIndex((entry) => entry.key === answeredKey);
-  if (index < 0) return needs[0]?.key ?? null;
-  return needs[index + 1]?.key ?? needs[index - 1]?.key ?? null;
+  if (index < 0) return needs[0] ?? null;
+  return needs[index + 1] ?? needs[index - 1] ?? null;
 }
 
 /** One step through the Inbox from `currentKey`; the first or last row when nothing is open. */

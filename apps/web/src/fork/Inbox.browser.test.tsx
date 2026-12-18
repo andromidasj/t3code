@@ -19,6 +19,7 @@ import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
@@ -647,4 +648,37 @@ it("sends one answer per item while the first is still going out", async () => {
   await userEvent.keyboard("{Enter}");
   await expect.element(page.getByText("This answer is still sending.").first()).toBeVisible();
   expect(messageDispatches()).toHaveLength(1);
+});
+
+it("adds a Board panel answer to the item composer only for the item it answers", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await inboxList()
+    .getByRole("button", { name: /How much budget/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  const deskRef = { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id };
+  const panel = page.getByTestId("board-right-panel-tab");
+  // Another item, answered in the same desk thread beside the open one.
+  await act(() =>
+    useRightPanelStore.getState().openBoard(deskRef, { itemKey: "studio/copy", scope: "all" }),
+  );
+  await panel
+    .getByRole("button", { name: /^Send it/ })
+    .first()
+    .click({ modifiers: ["ControlOrMeta"] });
+  await expect.element(page.getByText("Open this item to answer it.")).toBeVisible();
+  expect(itemEditor().element().textContent).toBe("");
+
+  await act(() =>
+    useRightPanelStore.getState().openBoard(deskRef, { itemKey: "studio/budget", scope: "all" }),
+  );
+  await panel
+    .getByRole("button", { name: /^Add a safety margin/ })
+    .first()
+    .click({ modifiers: ["ControlOrMeta"] });
+  await vi.waitFor(() => expect(itemEditor().element().textContent).toBe("Add a safety margin"));
+  expect(messageDispatches()).toEqual([]);
 });

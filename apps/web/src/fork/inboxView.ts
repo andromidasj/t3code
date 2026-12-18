@@ -52,6 +52,18 @@ export function useActiveSpaceViewKey(): string | null {
   }).activeSpace.id;
 }
 
+// ChatView's composer stack names the Inbox item its composer answers.
+const INBOX_COMPOSER_ATTRIBUTE = "data-fork-inbox-route";
+
+/** The Inbox item the app's chat composer answers now, or null when it writes a plain message. */
+export function inboxComposerItem(): string | null {
+  return (
+    document
+      .querySelector(`[${INBOX_COMPOSER_ATTRIBUTE}]`)
+      ?.getAttribute(INBOX_COMPOSER_ATTRIBUTE) ?? null
+  );
+}
+
 /** The route's Inbox item key, or null when no item is shown over the thread. */
 export function useRouteInboxItem(): string | null {
   return useLocation({ select: (location) => location.search.inboxItem ?? null });

@@ -238,7 +238,7 @@ export function InboxItemCard(props: {
       text={rewriteBoardThreadLinks(text)}
       cwd={undefined}
       environmentId={environmentId}
-      mediaThreadRef={props.threadRef}
+      threadRef={props.threadRef}
     />
   );
   const details = item.details ?? item.body;

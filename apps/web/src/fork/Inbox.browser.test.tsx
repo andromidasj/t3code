@@ -19,7 +19,7 @@ import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
-import { useRightPanelStore } from "~/rightPanelStore";
+import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
@@ -82,7 +82,8 @@ const BOARD = {
           ask: "How much budget should each request hold?",
           when: "now",
           summary: "Reserve enough for the largest expected request.",
-          details: "Requests above the limit fail.",
+          details:
+            "Requests above the limit fail. See [the fix](https://github.com/acme/render/pull/12).",
           folds: [{ title: "History", text: "Raised twice last month." }],
           options: ["Use the maximum*", "Add a safety margin"],
           domain: "ops",
@@ -341,7 +342,7 @@ it("answers by button into the item's thread, moves it to In flight and opens th
   await expect
     .element(card.getByText("Reserve enough for the largest expected request."))
     .toBeVisible();
-  await expect.element(card.getByText("Requests above the limit fail.")).toBeVisible();
+  await expect.element(card.getByText(/^Requests above the limit fail\./)).toBeVisible();
   // History stays folded; the recommended answer is the filled one, each with its key.
   expect(card.getByText("Raised twice last month.").query()).not.toBeVisible();
   const recommended = card.getByRole("button", { name: /^Use the maximum/ });
@@ -773,4 +774,22 @@ it("follows remapped Inbox keys, in its hints too, and leaves the old ones alone
       { threadId: DESK_THREAD.id, text: "Board budget: Add a safety margin" },
     ]),
   );
+});
+
+it("opens a pull request link from the card in the right panel and stays on the item", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await inboxList()
+    .getByRole("button", { name: /How much budget/ })
+    .click();
+  const card = page.getByRole("article", { name: "Board item" });
+  await card.getByRole("link", { name: "the fix" }).click();
+  const deskRef = { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id };
+  await vi.waitFor(() =>
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, deskRef).surfaces,
+    ).toContainEqual(expect.objectContaining({ kind: "pull-request", number: 12 })),
+  );
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
+  expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
 });

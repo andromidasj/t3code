@@ -2,6 +2,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import { useEffect } from "react";
 
 import { toastManager } from "~/components/ui/toast";
 
@@ -20,15 +21,18 @@ import {
   type BoardAnswerDestination,
   type BoardAnswerTarget,
 } from "./boardAnswer.logic";
-import { useSendBoardAnswer } from "./boardAnswerSend";
+import { boardAnswerSending, useSendBoardAnswer } from "./boardAnswerSend";
 import { BOARD_PATH } from "./boardNavigation";
 import { openBoardPanel } from "./boardPanelStore";
 import {
+  findBoardSentAnswer,
+  readAnsweredBoardData,
   readBoardAnswerRoute,
+  readBoardSentAnswers,
   useAnsweredBoardData,
   useBoardSentAnswers,
 } from "./boardSentAnswers";
-import { useForkSettings } from "./forkSettings";
+import { readForkSettings, useForkSettings } from "./forkSettings";
 import {
   buildInbox,
   EMPTY_INBOX,
@@ -41,8 +45,19 @@ import {
   type InboxModel,
   type InboxTab,
 } from "./inbox.logic";
-import { readInboxMove, useInboxMoveRecords, writeInboxMove } from "./inboxMoves";
-import { inboxMoveAnswer, inboxMoveFingerprint, type InboxMove } from "./inboxMoves.logic";
+import {
+  forgetInboxMoves,
+  holdInboxMove,
+  resolveInboxSnooze,
+  useInboxMoveRecords,
+  type InboxSnoozeChoice,
+} from "./inboxMoves";
+import {
+  inboxMoveAnswer,
+  inboxMoveFingerprint,
+  retiredInboxMoves,
+  type InboxMove,
+} from "./inboxMoves.logic";
 import {
   INBOX_PATH,
   rememberInboxOpened,
@@ -68,15 +83,21 @@ export function useUnfilteredInboxModel(active: boolean): InboxModel {
   const moves = useInboxMoveRecords();
   const localLastVisitedAt = useUiStateStore((store) => store.threadLastVisitedAtById);
   const { threadPlacementOverrides } = useForkSettings();
-  const nowMinute = useNowMinute();
+  const now = `${useNowMinute()}:00.000Z`;
+  const data = active ? boardForSpace(board.data, projects, space) : null;
+  const retired = retiredInboxMoves(moves.stored, data, sent, Date.parse(now)).join("\n");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deletes this device's stored moves that no longer stand, so a later Board state can never revive one
+  useEffect(() => {
+    if (retired !== "") forgetInboxMoves(retired.split("\n"));
+  }, [retired]);
   if (!active) return EMPTY_INBOX;
   return buildInbox({
-    data: boardForSpace(board.data, projects, space),
+    data,
     sent,
-    moves,
+    moves: moves.shown,
     threads: filterSpaceThreads(space, threads),
     rules: {
-      now: `${nowMinute}:00.000Z`,
+      now,
       localLastVisitedAt,
       placementOverrides: threadPlacementOverrides,
       launchedLanes: readForkLauncherEdges(threads),
@@ -140,6 +161,31 @@ export function inboxTargetIsThread(
     target.kind === "thread" &&
     boardDestinationKey(target) === boardDestinationKey({ kind: "thread", ...threadRef })
   );
+}
+
+/** Why an ask can't take an answer (or a move) now, or null. */
+export type InboxAnswerBlock = "answered" | "working" | "sending" | "moved";
+
+/**
+ * The checks every Inbox answer passes, from the open ask's card (`threadRef`, the thread it
+ * shows) or from a list row (null): no answer from here still stands, the bot isn't working on
+ * one, none is going out, and its answers go to that thread (from a list, anywhere they can go).
+ */
+export function inboxAnswerBlock(
+  row: BoardItemRow,
+  threadRef: ScopedThreadRef | null,
+  environments: Parameters<typeof resolveInboxItemTarget>[1],
+  override?: Parameters<typeof resolveInboxItemTarget>[2],
+): InboxAnswerBlock | null {
+  if (findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item) !== null) return "answered";
+  if (row.item.status === "working") return "working";
+  if (boardAnswerSending(row.key)) return "sending";
+  const target = resolveInboxItemTarget(row, environments, override);
+  const reachable =
+    threadRef === null
+      ? target.kind === "thread" || target.kind === "new"
+      : inboxTargetIsThread(target, threadRef);
+  return reachable ? null : "moved";
 }
 
 /**
@@ -222,37 +268,84 @@ const MOVE_TAB: Readonly<Record<InboxMove["kind"], InboxTab>> = {
   unpark: "needs",
 };
 
+/** A move as its menu names it; a snooze's time is read when picked. */
+export type InboxMoveChoice =
+  | { readonly kind: "park" }
+  | { readonly kind: "unpark" }
+  | { readonly kind: "snooze"; readonly time: InboxSnoozeChoice };
+
 /**
- * Snoozes, parks or unparks an ask: moves it in the Inbox at once, then sends its Board answer
- * once, as the answer buttons do. An open ask that leaves its tab opens the next one, as an
- * answer does. A failed send puts the ask back and says why.
+ * Snoozes, parks or unparks an ask from a list row, or from the card over `threadRef`: an answer
+ * like any other, so it passes inboxAnswerBlock when offered and again when sent, against the
+ * latest Board. A pick that outlives its ask (the user stepped away, the ask changed, closed or
+ * its answers moved) sends nothing. The ask moves at once; the move is kept once it is sent.
  */
-export function useMoveInboxAsk(model: InboxModel) {
+export function useMoveInboxAsk(model: InboxModel, threadRef: ScopedThreadRef | null = null) {
   const gt = useGT();
+  const router = useRouter();
   const { environments } = useEnvironments();
   const sendAnswer = useSendBoardAnswer();
   const advance = useInboxAdvance(model);
-  return async (row: BoardItemRow, move: InboxMove): Promise<void> => {
+  const origin = () => {
+    const { pathname, search } = router.state.location;
+    return JSON.stringify([pathname, search.inboxItem, readForkSettings().activeSpaceId]);
+  };
+  const destination = (row: BoardItemRow) => {
     const target = resolveInboxItemTarget(row, environments);
-    if (target.kind !== "thread" && target.kind !== "new") {
-      toastManager.add({ type: "error", title: gt`This ask's answers have nowhere to go yet.` });
+    return target.kind === "thread" || target.kind === "new" ? boardDestinationKey(target) : null;
+  };
+  return async (row: BoardItemRow, choice: InboxMoveChoice): Promise<void> => {
+    const from = origin();
+    const fingerprint = inboxMoveFingerprint(row.item);
+    const routedTo = destination(row);
+    const move: InboxMove | null =
+      choice.kind === "snooze"
+        ? await resolveInboxSnooze(
+            choice.time,
+            gt`Choose when this ask comes back to your Inbox.`,
+          ).then((until) => (until === null ? null : { kind: "snooze", until }))
+        : choice;
+    if (move === null) return;
+    const latest = findBoardItem(readAnsweredBoardData(), row.key);
+    const target = latest === null ? null : resolveInboxItemTarget(latest, environments);
+    const block = latest === null ? null : inboxAnswerBlock(latest, threadRef, environments);
+    if (
+      latest === null ||
+      target === null ||
+      (target.kind !== "thread" && target.kind !== "new") ||
+      block !== null ||
+      origin() !== from ||
+      inboxMoveFingerprint(latest.item) !== fingerprint ||
+      destination(latest) !== routedTo
+    ) {
+      toastManager.add({
+        type: "info",
+        title: gt`Nothing was sent.`,
+        description:
+          block === "answered"
+            ? gt`This ask is already answered.`
+            : block === "working"
+              ? gt`The bot is working on your answer.`
+              : block === "sending"
+                ? gt`Another answer for this ask is still sending.`
+                : gt`This ask changed, or you left it, before the move went out.`,
+      });
       return;
     }
-    const previous = readInboxMove(row.key);
-    writeInboxMove(row.key, {
+    const settle = holdInboxMove(latest.key, {
       ...move,
-      fingerprint: inboxMoveFingerprint(row.item),
+      fingerprint,
       at: new Date().toISOString(),
     });
-    if (inboxAskTab(model, row.key) !== MOVE_TAB[move.kind]) advance(row.key);
+    if (inboxAskTab(model, latest.key) !== MOVE_TAB[move.kind]) advance(latest.key);
     const result = await sendAnswer({
-      itemKey: row.key,
-      item: row.item,
+      itemKey: latest.key,
+      item: latest.item,
       target,
       text: inboxMoveAnswer(move),
     });
+    settle(result.kind === "sent");
     if (result.kind === "sent") return;
-    writeInboxMove(row.key, previous);
     if (result.kind === "failed" && result.interrupted) return;
     toastManager.add({
       type: "error",

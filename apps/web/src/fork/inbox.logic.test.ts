@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { BoardDesk, BoardItem } from "./boardData";
+import { parseBoardPayload, type BoardDesk, type BoardItem } from "./boardData";
+import { boardAnswerFingerprint, withAnswersFromHere } from "./boardSentAnswers";
 import {
+  buildInbox,
   compareInboxUrgency,
   EMPTY_INBOX,
   inboxFacets,
   inboxPriority,
   isStuckAsk,
+  inboxAskTab,
   isStuckWork,
   type InboxItemEntry,
 } from "./inbox.logic";
+import { inboxMoveFingerprint, type InboxMoveRecords } from "./inboxMoves.logic";
 
 const NOW = Date.parse("2026-12-18T20:00:00Z");
 
@@ -136,5 +140,69 @@ describe("isStuckAsk and isStuckWork", () => {
   it("calls running or waiting work stuck after 2 days without activity", () => {
     expect(isStuckWork({ at: hoursAgo(47) }, NOW)).toBe(false);
     expect(isStuckWork({ at: hoursAgo(48) }, NOW)).toBe(true);
+  });
+});
+
+describe("buildInbox", () => {
+  const data = parseBoardPayload({
+    built: "2026-12-18T09:00:00-06:00",
+    desks: [
+      {
+        name: "Studio",
+        slug: "studio",
+        items: [
+          {
+            id: "copy",
+            type: "send",
+            ask: "Send the launch note?",
+            when: "later",
+            summary: "Ready",
+            options: ["Send it", "Hold"],
+            checked: "2026-12-18T09:00:00-06:00",
+          },
+        ],
+      },
+    ],
+  })!;
+  const copy = data.desks[0]!.items[0]!;
+  const answered = {
+    "studio/copy": {
+      answer: "Hold",
+      fingerprint: boardAnswerFingerprint(copy),
+      sentAt: "2026-12-18T15:02:40.000Z",
+      environmentId: "env",
+      threadId: "desk",
+    },
+  };
+  const tabAt = (now: string, moves: InboxMoveRecords, sent: typeof answered | {} = {}) => {
+    const model = buildInbox({
+      data: withAnswersFromHere(data, sent, Date.parse(now)),
+      sent,
+      moves,
+      threads: [],
+      rules: { now, localLastVisitedAt: {} },
+    });
+    return {
+      tab: inboxAskTab(model, "studio/copy"),
+      stuck: model.inflight.stuck.length,
+    };
+  };
+  const unpark: InboxMoveRecords = {
+    "studio/copy": {
+      kind: "unpark",
+      fingerprint: inboxMoveFingerprint(copy),
+      at: "2026-12-18T15:02:20.000Z",
+    },
+  };
+
+  it("lists an ask answered after its move in progress, not where the move put it", () => {
+    expect(tabAt("2026-12-18T15:03:00.000Z", {}).tab).toBe("parked");
+    expect(tabAt("2026-12-18T15:03:00.000Z", unpark).tab).toBe("needs");
+    expect(tabAt("2026-12-18T15:03:00.000Z", unpark, answered).tab).toBe("inflight");
+  });
+
+  it("keeps an answer that still locks the ask in progress past two hours, then calls it stuck", () => {
+    expect(tabAt("2026-12-18T17:30:00.000Z", {}, answered)).toEqual({ tab: "inflight", stuck: 0 });
+    expect(tabAt("2026-12-18T18:05:00.000Z", {}, answered)).toEqual({ tab: "inflight", stuck: 1 });
   });
 });

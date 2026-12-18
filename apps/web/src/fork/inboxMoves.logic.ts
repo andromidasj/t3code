@@ -1,5 +1,6 @@
-import type { BoardItem } from "./boardData";
-import { boardAnswerFingerprint } from "./boardSentAnswers";
+import { boardItemKey } from "./board.logic";
+import type { BoardData, BoardItem } from "./boardData";
+import type { BoardSentAnswers } from "./boardSentAnswers";
 
 /** A Board answer that moves an ask in time rather than answering it. */
 export type InboxMove =
@@ -34,24 +35,34 @@ export function inboxMoveAnswer(move: InboxMove): string {
   return `Snooze until ${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute} ${parts.dayPeriod}`;
 }
 
+const MINUTE_MS = 60 * 1000;
+
+/**
+ * The instant a snooze to `at` wakes, as the Board can write it: rounded up to a whole minute,
+ * and never a minute that has already begun. Kept and sent alike, so both name the same time.
+ */
+export function inboxSnoozeInstant(at: number, now: number): string {
+  const wake = Math.max(Math.ceil(at / MINUTE_MS), Math.floor(now / MINUTE_MS) + 1);
+  return new Date(wake * MINUTE_MS).toISOString();
+}
+
 const atNine = (date: Date) => {
   date.setHours(9, 0, 0, 0);
-  return date;
+  return date.getTime();
 };
 
-/** The Snooze menu's times, on this device's clock. */
+/** The Snooze menu's times: three hours ahead, and 9 AM on this device's clock. */
 export function inboxSnoozeTimes(now: Date) {
-  const laterToday = new Date(now.getTime() + 3 * 60 * 60 * 1000);
-  laterToday.setSeconds(0, 0);
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
   // The next Monday; a week ahead on a Monday.
   const monday = new Date(now);
   monday.setDate(now.getDate() + ((8 - now.getDay()) % 7 || 7));
+  const at = now.getTime();
   return {
-    laterToday: laterToday.toISOString(),
-    tomorrow: atNine(tomorrow).toISOString(),
-    monday: atNine(monday).toISOString(),
+    laterToday: inboxSnoozeInstant(at + 3 * 60 * MINUTE_MS, at),
+    tomorrow: inboxSnoozeInstant(atNine(tomorrow), at),
+    monday: inboxSnoozeInstant(atNine(monday), at),
   };
 }
 
@@ -84,7 +95,7 @@ export function inboxWakeLabel(
 
 /** A move sent from this Mac that the Board doesn't show yet, by ask key. */
 export type InboxMoveRecord = InboxMove & {
-  /** The ask and where the Board had it when moved; any change there drops the record. */
+  /** The ask as the Board had it when moved (see inboxMoveFingerprint). */
   readonly fingerprint: string;
   readonly at: string;
 };
@@ -93,28 +104,82 @@ export type InboxMoveRecords = Readonly<Record<string, InboxMoveRecord>>;
 
 type MovedItem = Pick<
   BoardItem,
-  "ask" | "summary" | "options" | "when" | "startsAt" | "banner" | "checked"
+  | "ask"
+  | "summary"
+  | "details"
+  | "body"
+  | "options"
+  | "labels"
+  | "domain"
+  | "type"
+  | "when"
+  | "startsAt"
+  | "banner"
+  | "status"
+  | "thread"
+  | "checked"
 >;
 
-/** The ask's text and its place on the Board: the Board reflecting a move changes it. */
-export const inboxMoveFingerprint = (item: MovedItem) =>
-  JSON.stringify([boardAnswerFingerprint(item), item.when, item.startsAt, item.banner]);
+const instant = (iso: string | null) => (iso === null ? null : Date.parse(iso));
 
 /**
- * The move still standing for this ask: the Board hasn't touched the ask since (its place, its
- * text, or the bot's check of it), and a snooze hasn't woken yet. A bot that checked the ask
- * after the move has read it, so a later return to the old place is the bot's own call.
+ * The Board's revision of the ask: what it says, where it sits and where its answers go, and
+ * the bot's last check to the exact instant (a desk writes it to the minute, so a recheck within
+ * the minute of a move still counts).
+ */
+export const inboxMoveFingerprint = (item: MovedItem) =>
+  JSON.stringify([
+    item.ask,
+    item.summary,
+    item.details,
+    item.body,
+    item.options.map((option) => option.label),
+    item.labels,
+    item.domain,
+    item.type,
+    item.when,
+    instant(item.startsAt),
+    item.banner,
+    item.status,
+    item.thread,
+    instant(item.checked),
+  ]);
+
+/**
+ * The move still standing for this ask: the Board's revision of it is the one the move was made
+ * on, no answer went out for it since, and a snooze hasn't woken yet. Any other record is
+ * retired for good (see retiredInboxMoves).
  */
 export function standingInboxMove(
   records: InboxMoveRecords,
   key: string,
   item: MovedItem,
   now: number,
+  answeredAt: string | null = null,
 ): InboxMoveRecord | null {
   const record = records[key];
   if (record === undefined || record.fingerprint !== inboxMoveFingerprint(item)) return null;
-  if (item.checked !== null && Date.parse(item.checked) > Date.parse(record.at)) return null;
+  if (answeredAt !== null && Date.parse(answeredAt) >= Date.parse(record.at)) return null;
   return record.kind === "snooze" && !(Date.parse(record.until) > now) ? null : record;
+}
+
+/** The asks on this Board whose records no longer stand, to delete from this device. */
+export function retiredInboxMoves(
+  records: InboxMoveRecords,
+  data: BoardData | null,
+  sent: BoardSentAnswers,
+  now: number,
+): string[] {
+  if (data === null || Object.keys(records).length === 0) return [];
+  return data.desks.flatMap((desk) =>
+    desk.items.flatMap((item) => {
+      const key = boardItemKey(desk.slug, item.id);
+      if (records[key] === undefined) return [];
+      return standingInboxMove(records, key, item, now, sent[key]?.sentAt ?? null) === null
+        ? [key]
+        : [];
+    }),
+  );
 }
 
 const KEPT_MOVES = 100;

@@ -39,7 +39,6 @@ import {
   type BoardItemRow,
 } from "./board.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
-import { boardAnswerSending } from "./boardAnswerSend";
 import { boardOverlayOpen } from "./boardPanel.logic";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
@@ -58,7 +57,6 @@ import {
   boardSentAsk,
   findBoardSentAnswer,
   readAnsweredBoardData,
-  readBoardSentAnswers,
   rememberBoardSentAnswer,
   useAnsweredBoardData,
   useBoardAnswerRoute,
@@ -71,8 +69,7 @@ import {
   useSidebarView,
 } from "./inboxView";
 import {
-  inboxTargetIsThread,
-  resolveInboxItemTarget,
+  inboxAnswerBlock,
   useBackToInboxList,
   useInboxAdvance,
   useInboxModel,
@@ -118,24 +115,6 @@ export function useForkInboxRoute(input: {
 }
 
 type ForkInboxRoute = NonNullable<ReturnType<typeof useForkInboxRoute>>;
-
-/** Why the item can't take an answer here now, or null. */
-type InboxAnswerBlock = "answered" | "working" | "sending" | "moved";
-
-function inboxAnswerBlock(
-  row: BoardItemRow,
-  threadRef: ScopedThreadRef,
-  environments: Parameters<typeof resolveInboxItemTarget>[1],
-  override?: Parameters<typeof resolveInboxItemTarget>[2],
-): InboxAnswerBlock | null {
-  if (findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item) !== null) return "answered";
-  if (row.item.status === "working") return "working";
-  if (boardAnswerSending(row.key)) return "sending";
-  if (!inboxTargetIsThread(resolveInboxItemTarget(row, environments, override), threadRef)) {
-    return "moved";
-  }
-  return null;
-}
 
 /** The open item for one of the item view's parts; null while the board loads or once it closed. */
 function useInboxItem(itemKey: string) {
@@ -265,7 +244,7 @@ export function InboxItemCard(props: {
     >
       <InboxItemHeader itemKey={itemKey} threadRef={props.threadRef} />
       <div className="flex flex-wrap gap-1">
-        <InboxCardMoves row={row} />
+        <InboxCardMoves row={row} threadRef={props.threadRef} />
         <Button
           size="xs"
           variant="ghost-muted"
@@ -312,13 +291,22 @@ export function InboxItemCard(props: {
   );
 }
 
-/** Snooze ▸ and Park, or their ways back, for the open ask; none once the Inbox doesn't list it. */
-function InboxCardMoves(props: { readonly row: BoardItemRow }) {
+/**
+ * Snooze ▸ and Park, or their ways back, for the open ask while it could take an answer here;
+ * none once the Inbox doesn't list it.
+ */
+function InboxCardMoves(props: {
+  readonly row: BoardItemRow;
+  readonly threadRef: ScopedThreadRef;
+}) {
   const gt = useGT();
   const model = useInboxModel(true);
-  const moveAsk = useMoveInboxAsk(model);
+  const moveAsk = useMoveInboxAsk(model, props.threadRef);
+  const { environments } = useEnvironments();
+  const [override] = useBoardAnswerRoute(props.row.key, props.row.item.thread);
   const tab = inboxAskTab(model, props.row.key);
-  if (tab === null || tab === "closed") return null;
+  if (tab === null || tab === "inflight") return null;
+  if (inboxAnswerBlock(props.row, props.threadRef, environments, override) !== null) return null;
   const place =
     tab === "parked" && model.notReady.some((entry) => entry.key === props.row.key)
       ? "notReady"

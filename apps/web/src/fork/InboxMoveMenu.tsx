@@ -3,11 +3,14 @@ import { AlarmClockIcon, ArchiveIcon, ArchiveRestoreIcon, SunIcon } from "lucide
 
 import { MenuItem, MenuSub, MenuSubPopup, MenuSubTrigger } from "~/components/ui/menu";
 
-import type { InboxMove } from "./inboxMoves.logic";
-import { resolveInboxSnooze, type InboxSnoozeChoice } from "./inboxMoves";
+import type { InboxSnoozeChoice } from "./inboxMoves";
+import type { InboxMoveChoice } from "./useInbox";
 
-/** Where an ask is listed, which decides how it can move: Parked keeps its not-ready asks apart. */
-export type InboxMovePlace = "needs" | "inflight" | "snoozed" | "parked" | "notReady";
+/**
+ * Where an ask is listed, which decides how it can move: Parked keeps its not-ready asks apart.
+ * In progress asks have an answer standing, so they don't move.
+ */
+export type InboxMovePlace = "needs" | "snoozed" | "parked" | "notReady";
 
 /**
  * Snooze ▸, Park and their ways back, for an ask's ⋯ menu and its card: a snoozed ask offers
@@ -15,16 +18,11 @@ export type InboxMovePlace = "needs" | "inflight" | "snoozed" | "parked" | "notR
  */
 export function InboxMoveMenuItems(props: {
   readonly place: InboxMovePlace;
-  readonly onMove: (move: InboxMove) => void;
+  readonly onMove: (move: InboxMoveChoice) => void;
 }) {
   const gt = useGT();
   const { place, onMove } = props;
-  const snoozeTo = (choice: InboxSnoozeChoice) =>
-    void resolveInboxSnooze(choice, gt`Choose when this ask comes back to your Inbox.`).then(
-      (until) => {
-        if (until !== null) onMove({ kind: "snooze", until });
-      },
-    );
+  const snoozeTo = (time: InboxSnoozeChoice) => onMove({ kind: "snooze", time });
   const times = (label: string) => (
     <MenuSub>
       <MenuSubTrigger>

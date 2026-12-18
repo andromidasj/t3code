@@ -49,7 +49,7 @@ import {
   type InboxWorkEntry,
 } from "./inbox.logic";
 import { InboxMoveMenuItems, type InboxMovePlace } from "./InboxMoveMenu";
-import { inboxWakeLabel, type InboxMove } from "./inboxMoves.logic";
+import { inboxWakeLabel } from "./inboxMoves.logic";
 import { Age, useInboxTabLabels } from "./InboxSidebar";
 import { matchesInboxShortcut } from "./inboxShortcuts.logic";
 import {
@@ -63,9 +63,11 @@ import {
   useSidebarView,
 } from "./inboxView";
 import {
+  inboxAnswerBlock,
   resolveInboxItemTarget,
   useInbox,
   useMoveInboxAsk,
+  type InboxMoveChoice,
   useOpenInboxItem,
   useOpenInboxThread,
 } from "./useInbox";
@@ -245,14 +247,14 @@ function InboxMainList(props: {
         ? [
             {
               id: "stuck",
-              place: "inflight",
+              place: null,
               label: gt({ context: "inbox group of work nothing has moved in a while" })`Stuck`,
               entries: inflight.stuck,
               stuck: true,
             },
             {
               id: "acting",
-              place: "inflight",
+              place: null,
               label: gt({
                 context: "inbox group of asks the user answered that a bot now works on",
               })`Answered · bot acting`,
@@ -260,13 +262,13 @@ function InboxMainList(props: {
             },
             {
               id: "running",
-              place: "inflight",
+              place: null,
               label: gt({ context: "inbox group of threads running or waiting" })`Running work`,
               entries: inflight.running,
             },
             {
               id: "others",
-              place: "inflight",
+              place: null,
               label: gt({
                 context: "inbox group of the Board's work rows, waiting on other people",
               })`Waiting on others`,
@@ -446,10 +448,8 @@ function askOwnerThreadRef(row: BoardItemRow): ScopedThreadRef | null {
  */
 function useInboxAskHasDraft(
   row: BoardItemRow,
-  environments: Parameters<typeof resolveInboxItemTarget>[1],
+  target: ReturnType<typeof resolveInboxItemTarget>,
 ): boolean {
-  const [override] = useBoardAnswerRoute(row.key, row.item.thread);
-  const target = resolveInboxItemTarget(row, environments, override);
   const threadDraft = useThreadHasUnsentDraft(
     target.kind === "thread"
       ? queuedRunEditDraftId(
@@ -479,7 +479,7 @@ function InboxAskRow(props: {
   unread: boolean;
   environments: Parameters<typeof resolveInboxItemTarget>[1];
   onOpen: () => void;
-  onMove: (move: InboxMove) => void;
+  onMove: (move: InboxMoveChoice) => void;
 }) {
   const gt = useGT();
   const { row } = props.entry;
@@ -487,7 +487,13 @@ function InboxAskRow(props: {
   const domain = boardItemDomain(desk, item);
   const ownerRef = askOwnerThreadRef(row);
   const owner = useThreadShell(ownerRef);
-  const draft = useInboxAskHasDraft(row, props.environments);
+  const [override] = useBoardAnswerRoute(row.key, row.item.thread);
+  const draft = useInboxAskHasDraft(row, resolveInboxItemTarget(row, props.environments, override));
+  // Offered only while an answer from this row could go out (see useMoveInboxAsk).
+  const place =
+    props.place !== null && inboxAnswerBlock(row, null, props.environments, override) === null
+      ? props.place
+      : null;
   const priority = inboxPriority(item, props.now);
   const source = owner?.title ?? desk.name;
   const sent = props.entry.sent;
@@ -516,6 +522,7 @@ function InboxAskRow(props: {
       role="listitem"
       className="group/row relative flex [contain-intrinsic-size:auto_4rem] [content-visibility:auto]"
       onContextMenu={(event) => {
+        if (place === null && openOwner === null) return;
         event.preventDefault();
         setMenuOpen(true);
       }}
@@ -568,27 +575,27 @@ function InboxAskRow(props: {
           </span>
         </span>
       </button>
-      <span className="absolute top-2 right-2 opacity-0 focus-within:opacity-100 group-hover/row:opacity-100 has-data-popup-open:opacity-100">
-        <Menu open={menuOpen} onOpenChange={setMenuOpen}>
-          <MenuTrigger
-            aria-label={gt`More for ${{ ask }}`}
-            render={<Button size="icon-xs" variant="ghost" />}
-          >
-            <EllipsisIcon />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            {props.place === null ? null : (
-              <InboxMoveMenuItems place={props.place} onMove={props.onMove} />
-            )}
-            {openOwner === null ? null : (
-              <>
-                {props.place === null ? null : <MenuSeparator />}
-                <MenuItem onClick={openOwner}>{gt`Open thread`}</MenuItem>
-              </>
-            )}
-          </MenuPopup>
-        </Menu>
-      </span>
+      {place === null && openOwner === null ? null : (
+        <span className="absolute top-2 right-2 opacity-0 focus-within:opacity-100 group-hover/row:opacity-100 has-data-popup-open:opacity-100">
+          <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+            <MenuTrigger
+              aria-label={gt`More for ${{ ask }}`}
+              render={<Button size="icon-xs" variant="ghost" />}
+            >
+              <EllipsisIcon />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              {place === null ? null : <InboxMoveMenuItems place={place} onMove={props.onMove} />}
+              {openOwner === null ? null : (
+                <>
+                  {place === null ? null : <MenuSeparator />}
+                  <MenuItem onClick={openOwner}>{gt`Open thread`}</MenuItem>
+                </>
+              )}
+            </MenuPopup>
+          </Menu>
+        </span>
+      )}
     </div>
   );
 }

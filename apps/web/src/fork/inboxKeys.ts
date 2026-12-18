@@ -34,6 +34,8 @@ export interface InboxKeyScope {
 }
 
 const MENUS = '[role="menu"], [role="listbox"]';
+// Dialogs outside Base UI (the preview's Browser dialog) carry no open marker to look for.
+const DIALOGS = '[role="dialog"], [role="alertdialog"]';
 
 /** inboxKeyAllowed, read from the document at the moment `event` goes down. */
 export function inboxKeyActs(
@@ -44,6 +46,10 @@ export function inboxKeyActs(
 ): boolean {
   const shortcut = inboxShortcut(shortcuts, id);
   if (shortcut === null) return false;
+  // Thread Find closes on Escape from wherever focus is, after this capture handler.
+  if (shortcut.key === "escape" && document.querySelector("[data-thread-find-bar]") !== null) {
+    return false;
+  }
   const { surface } = scope;
   const surfaceActive =
     !scope.router.state.matches.some((match) => isAppModalPage(match.pathname)) &&
@@ -57,6 +63,7 @@ export function inboxKeyActs(
       isCommandPaletteOpen() ||
       isModelPickerOpen() ||
       isContextMenuOpen() ||
+      (event.target instanceof Element && event.target.closest(DIALOGS) !== null) ||
       document.querySelector("[data-composer-stash-drawer]") !== null ||
       isInsideKeybindingCapture(event.target) ||
       blockConfirmationShortcut(event),

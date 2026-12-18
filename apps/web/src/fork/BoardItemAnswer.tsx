@@ -91,6 +91,7 @@ import {
   useBoardAnswerRoute,
   useBoardSentAnswers,
 } from "./boardSentAnswers";
+import { inboxComposerItem } from "./inboxView";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
 
@@ -472,13 +473,22 @@ export function BoardItemAnswer(props: {
       (targetRef === null ||
         (targetRef.environmentId === panelThreadRef.environmentId &&
           targetRef.threadId === panelThreadRef.threadId));
+    const inboxItem = openHere ? inboxComposerItem() : null;
+    if (inboxItem !== null && inboxItem !== itemKey) {
+      // The open chat's composer answers another Inbox item, which would send this line as its own.
+      toastManager.add({ type: "info", title: gt`Open this item to answer it.` });
+      return false;
+    }
     if (openHere) {
       const composer = composerRef?.current;
       const context = composer?.getSendContext();
       if (
         context &&
         !context.answeringPendingUserInput &&
-        composer?.insertTextAtEnd(suffix(context.prompt))
+        // The Inbox item's own composer adds its `Board <id>:` when it sends.
+        (inboxItem === null
+          ? composer?.insertTextAtEnd(suffix(context.prompt))
+          : composer?.insertTextAtEnd(answer, { ensureLeadingBoundary: true }))
       ) {
         useRightPanelStore.getState().setMaximized(panelThreadRef, false);
         return true;

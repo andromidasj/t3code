@@ -59,12 +59,20 @@ function decodedId(id: string): string {
   }
 }
 
-/** A `t3-thread://` (or desktop `t3code://threads/`) link as a destination, or null. */
-export function threadLinkDestination(href: string | null): BoardAnswerDestination | null {
+/** A `t3-thread://` (or desktop `t3code://threads/`) link's thread, its id decoded, or null. */
+export function boardThreadLinkRef(
+  href: string | null,
+): { readonly environmentId: string; readonly threadId: string } | null {
   const ref = href === null ? null : parseBoardThreadHref(href.trim());
   return ref === null
     ? null
-    : { kind: "thread", environmentId: ref.environmentId, threadId: decodedId(ref.threadId) };
+    : { environmentId: ref.environmentId, threadId: decodedId(ref.threadId) };
+}
+
+/** A `t3-thread://` (or desktop `t3code://threads/`) link as a destination, or null. */
+export function threadLinkDestination(href: string | null): BoardAnswerDestination | null {
+  const ref = boardThreadLinkRef(href);
+  return ref === null ? null : { kind: "thread", ...ref };
 }
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.toLowerCase();

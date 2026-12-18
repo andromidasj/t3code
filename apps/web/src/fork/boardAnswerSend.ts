@@ -100,7 +100,7 @@ export function useSendBoardAnswer() {
     readonly onStart?: () => void;
   }): Promise<BoardAnswerSendResult> => {
     const { itemKey, item, target, text } = input;
-    if (sendingItems.has(itemKey)) return { kind: "skipped" };
+    if (boardAnswerSending(itemKey)) return { kind: "skipped" };
     if (target.kind !== "thread" && target.kind !== "new") return { kind: "skipped" };
     const environmentId = EnvironmentId.make(target.environmentId);
     const createdAt = new Date().toISOString();
@@ -152,10 +152,11 @@ export function useSendBoardAnswer() {
         resendUntilAnswered: true,
       };
     }
-    sendingItems.add(itemKey);
+    // Nothing was awaited since the check above, so this always takes the hold.
+    reserveBoardAnswer(itemKey);
     input.onStart?.();
     const result = await startTurn({ environmentId, input: turn }).finally(() => {
-      sendingItems.delete(itemKey);
+      releaseBoardAnswer(itemKey);
     });
     if (result._tag === "Failure") {
       const interrupted = isAtomCommandInterrupted(result);

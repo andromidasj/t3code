@@ -26,10 +26,12 @@ export interface InboxSearch extends InboxTabSearch {
   readonly inboxItem?: string | undefined;
 }
 
+/** The search that shows a tab; Needs you, the default, stays out of the URL. */
+export const inboxTabSearch = (tab: InboxTab | undefined): InboxTabSearch =>
+  tab === undefined || tab === "needs" ? {} : { inboxTab: tab };
+
 export function inboxTabSearchFromUrl(search: Record<string, unknown>): InboxTabSearch {
-  return isInboxTab(search.inboxTab) && search.inboxTab !== "needs"
-    ? { inboxTab: search.inboxTab }
-    : {};
+  return inboxTabSearch(isInboxTab(search.inboxTab) ? search.inboxTab : undefined);
 }
 
 export function inboxSearchFromUrl(search: Record<string, unknown>): InboxSearch {

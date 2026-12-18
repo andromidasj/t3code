@@ -10,11 +10,11 @@ import {
   findBoardItem,
   isBoardTagFilterActive,
   parseBoardItemKey,
-  parseBoardThreadHref,
   rankBoardItems,
   type BoardItemRow,
   type BoardTagFilter,
 } from "./board.logic";
+import { boardThreadLinkRef } from "./boardAnswer.logic";
 import type { BoardData, BoardDesk, BoardDomain, BoardItem, BoardWorkRow } from "./boardData";
 import {
   findBoardSentAnswer,
@@ -293,7 +293,7 @@ function inboxClosed(
         answer: null,
         domain: done.domain,
         labels: done.labels,
-        thread: done.thread === null ? null : parseBoardThreadHref(done.thread),
+        thread: boardThreadLinkRef(done.thread),
         at: done.closedAt,
       });
     }

@@ -88,7 +88,6 @@ export interface BoardDoneItem {
   readonly id: string;
   readonly ask: string;
   readonly summary: string;
-  readonly type: string;
   readonly domain: string | null;
   readonly labels: ReadonlyArray<string>;
   /** The `t3-thread://` link of the thread that owned it. */
@@ -283,7 +282,6 @@ function parseDone(value: unknown): BoardDoneItem | null {
     id,
     ask: text(value.ask, id),
     summary: text(value.summary).trim(),
-    type: text(value.type),
     domain: textOrNull(value.domain),
     labels: texts(value.labels),
     thread: textOrNull(text(value.thread).trim()),

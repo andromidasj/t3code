@@ -390,6 +390,7 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   expect(router.state.location.search).toMatchObject({ inboxTab: "closed" });
   // The key hints sit under the sidebar's sections.
   await expect.element(page.getByText(/Esc\s*list/)).toBeVisible();
+  await expect.element(page.getByText(/↑↓\s*move/)).toBeVisible();
 });
 
 it("filters by a domain chip, with per-tab counts everywhere, remembered per Space", async () => {
@@ -408,7 +409,16 @@ it("filters by a domain chip, with per-tab counts everywhere, remembered per Spa
   await expect.element(chip(/^All/)).toHaveAttribute("aria-pressed", "false");
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget"]));
   await expect.element(tab(/^Needs you/)).toMatchTextContent("(1)");
-  await expect.element(page.getByRole("button", { name: /^Inbox, 1 need you/ })).toBeVisible();
+  // The sidebar says its counts are filtered, with the totals they leave out.
+  await expect
+    .element(page.getByRole("button", { name: "Inbox, 1 of 2 need you, filtered" }))
+    .toBeVisible();
+  await expect
+    .element(sections().getByRole("button", { name: /^Needs you/ }))
+    .toMatchTextContent(/1 of 2/);
+  await expect
+    .element(sections().getByRole("button", { name: "Filtered on the Inbox page" }))
+    .toBeVisible();
   await expect.element(page.getByRole("button", { name: "Clear filter" })).toBeVisible();
   // Another tab counts its own asks under the same pick.
   await tab(/^In progress/).click();
@@ -1021,7 +1031,7 @@ it("types a remapped bare-digit answer key in the composer instead of answering"
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
   await userEvent.click(itemEditor());
-  await userEvent.keyboard("1");
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}1");
   await expect.element(itemEditor()).toHaveTextContent("1");
   expect(sentBoardAnswers()).toEqual([]);
   // Outside the text field the same key answers.
@@ -1123,13 +1133,17 @@ it("sends no answer from a card the maximized right panel hides", async () => {
   await card.getByRole("link", { name: "the fix" }).click();
   const deskRef = { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id };
   await act(() => useRightPanelStore.getState().setMaximized(deskRef, true));
-  await vi.waitFor(() =>
-    expect(document.querySelector('[data-chat-column-maximized-away="true"]')).not.toBeNull(),
-  );
-  (document.activeElement as HTMLElement | null)?.blur();
-  await userEvent.keyboard("1");
-  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
-  expect(sentBoardAnswers()).toEqual([]);
+  try {
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-chat-column-maximized-away="true"]')).not.toBeNull(),
+    );
+    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.keyboard("1");
+    await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+    expect(sentBoardAnswers()).toEqual([]);
+  } finally {
+    await act(() => useRightPanelStore.getState().setMaximized(deskRef, false));
+  }
 });
 
 it("opens the focused compact row with a remapped Open key", async () => {

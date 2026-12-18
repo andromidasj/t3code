@@ -272,7 +272,7 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarPagesNav } from "~/fork/SidebarPagesNav";
-import { InboxList, InboxViewSwitch, useForkInboxActive } from "~/fork/InboxSidebar";
+import { InboxSidebarNav, InboxViewSwitch, useForkInboxActive } from "~/fork/InboxSidebar";
 import { SidebarFilterBar } from "~/fork/SidebarFilterBar";
 import { useForkSidebarNesting } from "~/fork/useForkSidebarNesting";
 import { adjacentRowKey, resolveListedRouteKey } from "~/fork/hybridThreads.logic";
@@ -4007,7 +4007,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
-        {forkInboxActive ? <InboxList /> : null}
+        {forkInboxActive ? <InboxSidebarNav /> : null}
         <SidebarGroup
           className={cn("flex-1", forkInboxActive && "hidden")}
           role="presentation"

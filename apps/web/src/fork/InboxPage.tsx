@@ -1,0 +1,536 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { Navigate, useNavigate } from "@tanstack/react-router";
+import { T, useGT } from "gt-react";
+import { EllipsisIcon, InboxIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+
+import { draftPenClassName } from "~/components/sidebar/SidebarThreadRow";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { SidebarInset } from "~/components/ui/sidebar";
+import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
+import { queuedRunEditDraftId, useThreadHasUnsentDraft } from "~/composerDraftStore";
+import { isElectron } from "~/env";
+import { useNowMinute } from "~/hooks/useNowMinute";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { cn } from "~/lib/utils";
+import { useThreadShell } from "~/state/entities";
+import { useEnvironments } from "~/state/environments";
+
+import {
+  boardItemDomain,
+  isBoardTagFilterActive,
+  NO_TAG_FILTER,
+  parseBoardThreadHref,
+  plainBoardText,
+  type BoardItemRow,
+} from "./board.logic";
+import { useHasBoardReplyDraft } from "./BoardItemAnswer";
+import { BoardTagMenus } from "./boardRows";
+import { useBoardAnswerRoute } from "./boardSentAnswers";
+import { useForkSettings } from "./forkSettings";
+import {
+  filterInbox,
+  inboxFacets,
+  inboxPriority,
+  inboxTabCount,
+  inboxTabItems,
+  INBOX_TABS,
+  type InboxItemEntry,
+  type InboxModel,
+  type InboxReplyEntry,
+  type InboxTab,
+} from "./inbox.logic";
+import { Age, useInboxTabLabels } from "./InboxSidebar";
+import { matchesInboxShortcut } from "./inboxShortcuts.logic";
+import {
+  INBOX_PATH,
+  isInboxAskUnread,
+  moveInboxFocus,
+  useActiveSpaceViewKey,
+  useInboxOpened,
+  useInboxUiStore,
+  useRouteInboxTab,
+  useSidebarView,
+} from "./inboxView";
+import { resolveInboxItemTarget, useInbox, useOpenInboxItem, useOpenInboxThread } from "./useInbox";
+
+/** The tabs after the divider, shown quieter. */
+const QUIET_TABS: ReadonlySet<InboxTab> = new Set(["snoozed", "parked"]);
+
+/** The Space's Inbox in the main panel: its tabs, domain and label picks, and its asks. */
+export function InboxPage() {
+  const gt = useGT();
+  const { boardEnabled } = useForkSettings();
+  const tab = useRouteInboxTab();
+  const { all, model, filter, setFilter } = useInbox(boardEnabled);
+  const navigate = useNavigate();
+  const labels = useInboxTabLabels();
+  if (!boardEnabled) return <Navigate to="/" replace />;
+
+  const facets = inboxFacets(all, tab, filter);
+  const allDomainsCount = inboxTabItems(
+    filterInbox(all, { domains: [], labels: filter.labels }),
+    tab,
+  ).length;
+  const filtered = isBoardTagFilterActive(filter);
+  const pickTab = (next: InboxTab) =>
+    void navigate({
+      to: INBOX_PATH,
+      search: next === "needs" ? {} : { inboxTab: next },
+      replace: true,
+    });
+
+  return (
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none [&_button:enabled]:cursor-pointer">
+      <div className="@container/inbox flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+        <WorkspacePageHeader electron={isElectron} className="border-border/60 border-b">
+          <h1 className="flex items-center gap-2 font-semibold text-sm [-webkit-app-region:no-drag]">
+            <InboxIcon aria-hidden className="size-4" />
+            <T context="the main panel that lists what needs the user">Inbox</T>
+          </h1>
+        </WorkspacePageHeader>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-border/60 border-b px-4 py-2">
+          <div
+            role="tablist"
+            aria-label={gt`Inbox tabs`}
+            className="flex min-w-0 flex-wrap items-center gap-x-1"
+          >
+            {INBOX_TABS.map((id) => {
+              const count = inboxTabCount(model, id);
+              const quiet = QUIET_TABS.has(id);
+              return (
+                <span key={id} className="contents">
+                  {id === "snoozed" ? (
+                    <span aria-hidden className="mx-1.5 h-4 w-px bg-border" />
+                  ) : null}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === id}
+                    onClick={() => pickTab(id)}
+                    className={cn(
+                      "flex items-center gap-1 rounded-md px-2 py-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                      quiet ? "text-xs" : "text-sm",
+                      tab === id
+                        ? "bg-accent font-medium text-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {labels[id]}
+                    {count === null ? null : <span className="tabular-nums">({count})</span>}
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+          <div className="ms-auto flex min-w-0 flex-wrap items-center gap-1">
+            {facets.domains.length === 0 ? null : (
+              <div
+                role="group"
+                aria-label={gt`Filter by domain`}
+                className="flex min-w-0 flex-wrap items-center gap-1"
+              >
+                <DomainChip
+                  label={gt({ context: "inbox filter chip for every domain" })`All`}
+                  count={allDomainsCount}
+                  pressed={filter.domains.length === 0}
+                  onClick={() => setFilter({ ...filter, domains: [] })}
+                />
+                {facets.domains.map(({ domain, count }) => (
+                  <DomainChip
+                    key={domain.slug}
+                    label={domain.label}
+                    color={domain.color}
+                    count={count}
+                    pressed={filter.domains.includes(domain.slug)}
+                    onClick={() =>
+                      setFilter({
+                        ...filter,
+                        domains: filter.domains.includes(domain.slug) ? [] : [domain.slug],
+                      })
+                    }
+                  />
+                ))}
+              </div>
+            )}
+            <BoardTagMenus
+              facets={{ domains: [], labels: facets.labels }}
+              filter={filter}
+              onChange={setFilter}
+            />
+            {filtered ? (
+              <Button size="xs" variant="ghost" onClick={() => setFilter(NO_TAG_FILTER)}>
+                <XIcon />
+                {gt`Clear filter`}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        <InboxMainList model={model} tab={tab} label={labels[tab]} filtered={filtered} />
+      </div>
+    </SidebarInset>
+  );
+}
+
+function DomainChip(props: {
+  label: string;
+  color?: string;
+  count: number;
+  pressed: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      size="xs"
+      variant={props.pressed ? "secondary" : "ghost"}
+      aria-pressed={props.pressed}
+      onClick={props.onClick}
+    >
+      {props.color === undefined ? null : (
+        <span aria-hidden className="size-2 rounded-full" style={{ background: props.color }} />
+      )}
+      {props.label}
+      <span className="text-muted-foreground tabular-nums">{props.count}</span>
+    </Button>
+  );
+}
+
+function InboxMainList(props: {
+  model: InboxModel;
+  tab: InboxTab;
+  label: string;
+  filtered: boolean;
+}) {
+  const gt = useGT();
+  const { tab, model } = props;
+  const openItem = useOpenInboxItem();
+  const openThread = useOpenInboxThread();
+  const opened = useInboxOpened();
+  const { environments } = useEnvironments();
+  const { inboxShortcuts } = useForkSettings();
+  const now = Date.parse(`${useNowMinute()}:00.000Z`);
+  const asks = inboxTabItems(model, tab);
+  const replies = tab === "needs" ? model.replies : [];
+
+  // Back from an ask with Escape: its row takes focus, else the first.
+  const focusReturn = useStableCallback((node: HTMLDivElement | null) => {
+    if (node === null) return;
+    const { focusKey } = useInboxUiStore.getState();
+    if (focusKey === null) return;
+    useInboxUiStore.setState({ focusKey: null });
+    const rows = [...node.querySelectorAll<HTMLElement>("[data-inbox-row]")];
+    const row = rows.find((candidate) => candidate.dataset.inboxKey === focusKey) ?? rows[0];
+    row?.focus();
+    row?.scrollIntoView({ block: "nearest" });
+  });
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const platform = navigator.platform;
+    const step = matchesInboxShortcut(event, inboxShortcuts, "listDown", platform)
+      ? 1
+      : matchesInboxShortcut(event, inboxShortcuts, "listUp", platform)
+        ? -1
+        : null;
+    if (step !== null) {
+      if (moveInboxFocus(event.currentTarget, step)) event.preventDefault();
+      return;
+    }
+    if (!matchesInboxShortcut(event, inboxShortcuts, "listOpen", platform)) return;
+    const row =
+      event.target instanceof HTMLElement ? event.target.closest("[data-inbox-row]") : null;
+    if (!(row instanceof HTMLElement)) return;
+    event.preventDefault();
+    row.click();
+  };
+
+  const empty = asks.length + replies.length === 0;
+  return (
+    <div
+      ref={focusReturn}
+      role="tabpanel"
+      aria-label={props.label}
+      onKeyDown={onKeyDown}
+      className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
+    >
+      {empty ? (
+        <InboxEmpty tab={tab} filtered={props.filtered} />
+      ) : (
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 py-2">
+          {asks.length === 0 ? null : (
+            <div role="list" aria-label={gt`Asks`} className="flex flex-col">
+              {asks.map((entry) => (
+                <InboxAskRow
+                  key={entry.key}
+                  entry={entry}
+                  now={now}
+                  unread={isInboxAskUnread(opened, entry.key, entry.row.item)}
+                  environments={environments}
+                  onOpen={() => void openItem(entry.row, { tab })}
+                />
+              ))}
+            </div>
+          )}
+          {replies.length === 0 ? null : (
+            <section aria-label={gt`Replies`} className="flex flex-col gap-1">
+              <h2 className="px-3 font-medium text-2xs text-muted-foreground uppercase tracking-wide">
+                <T context="inbox group of the user's threads with an unseen reply">Replies</T>
+              </h2>
+              <div role="list" className="flex flex-col">
+                {replies.map((entry) => (
+                  <InboxReplyRow
+                    key={entry.key}
+                    entry={entry}
+                    onOpen={() =>
+                      void openThread({
+                        environmentId: entry.thread.environmentId,
+                        threadId: entry.thread.id,
+                      })
+                    }
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InboxEmpty(props: { tab: InboxTab; filtered: boolean }) {
+  const gt = useGT();
+  const text = props.filtered
+    ? gt`No asks here match this filter.`
+    : {
+        needs: gt`Nothing needs you here.`,
+        inflight: gt`No asks in progress.`,
+        closed: gt`Nothing closed yet.`,
+        snoozed: gt`No snoozed asks.`,
+        parked: gt`No parked asks.`,
+      }[props.tab];
+  return <p className="px-4 py-16 text-center text-muted-foreground text-sm">{text}</p>;
+}
+
+/** The thread that owns an ask: its own, else its desk's. */
+function askOwnerThreadRef(row: BoardItemRow): ScopedThreadRef | null {
+  const href = row.item.thread ?? row.desk.thread;
+  const ref = href === null ? null : parseBoardThreadHref(href);
+  return ref === null
+    ? null
+    : scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId));
+}
+
+/**
+ * Whether the ask has an unsent answer typed on this device: in its Inbox composer draft on the
+ * thread it answers in (see useForkInboxRoute), or its Board reply when it opens on the Board.
+ */
+function useInboxAskHasDraft(
+  row: BoardItemRow,
+  environments: Parameters<typeof resolveInboxItemTarget>[1],
+): boolean {
+  const [override] = useBoardAnswerRoute(row.key, row.item.thread);
+  const target = resolveInboxItemTarget(row, environments, override);
+  const threadDraft = useThreadHasUnsentDraft(
+    target.kind === "thread"
+      ? queuedRunEditDraftId(
+          scopeThreadRef(EnvironmentId.make(target.environmentId), ThreadId.make(target.threadId)),
+          `inbox:${row.key}`,
+        )
+      : null,
+  );
+  const boardDraft = useHasBoardReplyDraft(row.key);
+  return target.kind === "thread" ? threadDraft : boardDraft;
+}
+
+function InboxDraftMark() {
+  const gt = useGT();
+  return (
+    <span role="img" aria-label={gt`Unsent draft`} className="inline-flex">
+      <SquarePenIcon aria-hidden className={draftPenClassName} />
+    </span>
+  );
+}
+
+function InboxAskRow(props: {
+  entry: InboxItemEntry;
+  now: number;
+  unread: boolean;
+  environments: Parameters<typeof resolveInboxItemTarget>[1];
+  onOpen: () => void;
+}) {
+  const gt = useGT();
+  const { row } = props.entry;
+  const { item, desk } = row;
+  const domain = boardItemDomain(desk, item);
+  const ownerRef = askOwnerThreadRef(row);
+  const owner = useThreadShell(ownerRef);
+  const draft = useInboxAskHasDraft(row, props.environments);
+  const priority = inboxPriority(item, props.now);
+  const source = owner?.title ?? desk.name;
+  const sent = props.entry.sent;
+  const detail =
+    sent !== null
+      ? gt`You answered: ${{ answer: sent.answer }}`
+      : item.banner !== null
+        ? item.banner
+        : plainBoardText(item.summary);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [, setView] = useSidebarView(useActiveSpaceViewKey());
+  const navigate = useNavigate();
+  const openOwner =
+    ownerRef === null
+      ? null
+      : () => {
+          setView("threads");
+          void navigate({
+            to: "/$environmentId/$threadId",
+            params: { environmentId: ownerRef.environmentId, threadId: ownerRef.threadId },
+          });
+        };
+  const ask = plainBoardText(item.ask);
+  return (
+    <div
+      role="listitem"
+      className="group/row relative flex [contain-intrinsic-size:auto_4rem] [content-visibility:auto]"
+      onContextMenu={(event) => {
+        if (openOwner === null) return;
+        event.preventDefault();
+        setMenuOpen(true);
+      }}
+    >
+      <button
+        type="button"
+        data-inbox-row
+        data-inbox-key={props.entry.key}
+        onClick={props.onOpen}
+        className="flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      >
+        <span className="flex w-3 shrink-0 flex-col items-center gap-1.5 pt-1.5">
+          {props.unread ? (
+            <span
+              data-inbox-unread
+              role="img"
+              aria-label={gt`Unread`}
+              className="size-2 rounded-full bg-primary"
+            />
+          ) : null}
+          {draft ? <InboxDraftMark /> : null}
+        </span>
+        <span className="hidden w-44 shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
+          <SourceDot color={domain?.color ?? null} />
+          <span className="truncate">{source}</span>
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex items-center gap-1.5 text-muted-foreground text-xs @2xl/inbox:hidden">
+            <SourceDot color={domain?.color ?? null} />
+            <span className="truncate">{source}</span>
+          </span>
+          <span className="line-clamp-2 text-sm leading-snug">
+            <span className={cn("text-foreground", props.unread ? "font-semibold" : "font-medium")}>
+              {ask}
+            </span>
+            {detail === "" ? null : <span className="text-muted-foreground"> {detail}</span>}
+          </span>
+        </span>
+        <span className="flex shrink-0 items-center gap-2 pt-0.5">
+          {item.labels.map((label) => (
+            <Badge key={label} size="sm" variant={label === "urgent" ? "error" : "outline"}>
+              {label}
+            </Badge>
+          ))}
+          <PriorityBars level={priority} />
+          <span className="w-10 text-right text-muted-foreground text-xs tabular-nums">
+            {props.entry.at === null ? null : <Age at={props.entry.at} />}
+          </span>
+        </span>
+      </button>
+      {openOwner === null ? null : (
+        <span className="absolute top-2 right-2 opacity-0 focus-within:opacity-100 group-hover/row:opacity-100 has-data-popup-open:opacity-100">
+          <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+            <MenuTrigger
+              aria-label={gt`More for ${{ ask }}`}
+              render={<Button size="icon-xs" variant="ghost" />}
+            >
+              <EllipsisIcon />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={openOwner}>{gt`Open thread`}</MenuItem>
+            </MenuPopup>
+          </Menu>
+        </span>
+      )}
+    </div>
+  );
+}
+
+function InboxReplyRow(props: { entry: InboxReplyEntry; onOpen: () => void }) {
+  const gt = useGT();
+  const title =
+    props.entry.thread.title.trim() === "" ? gt`Untitled thread` : props.entry.thread.title;
+  return (
+    <div role="listitem" className="flex">
+      <button
+        type="button"
+        data-inbox-row
+        data-inbox-key={props.entry.key}
+        onClick={props.onOpen}
+        className="flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      >
+        <span className="flex w-3 shrink-0 justify-center pt-1.5">
+          <span aria-hidden className="size-2 rounded-full bg-primary" />
+        </span>
+        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
+          <span className="font-semibold">{title}</span>
+          <span className="text-muted-foreground"> {gt`Reply waiting`}</span>
+        </span>
+        <span className="w-10 shrink-0 pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
+          {props.entry.at === null ? null : <Age at={props.entry.at} />}
+        </span>
+      </button>
+    </div>
+  );
+}
+
+function SourceDot(props: { color: string | null }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "size-2 shrink-0 rounded-full",
+        props.color === null && "bg-muted-foreground/40",
+      )}
+      style={props.color === null ? undefined : { background: props.color }}
+    />
+  );
+}
+
+const BAR_HEIGHTS = ["h-1/4", "h-2/4", "h-3/4", "h-full"] as const;
+
+function PriorityBars(props: { level: 1 | 2 | 3 | 4 }) {
+  const gt = useGT();
+  return (
+    <span
+      role="img"
+      aria-label={gt`Priority ${{ level: props.level }} of 4`}
+      className="flex h-3 items-end gap-px"
+    >
+      {BAR_HEIGHTS.map((height, index) => (
+        <span
+          key={height}
+          className={cn(
+            "w-[3px] rounded-xs",
+            height,
+            index < props.level
+              ? props.level === 4
+                ? "bg-destructive"
+                : "bg-foreground/60"
+              : "bg-muted-foreground/20",
+          )}
+        />
+      ))}
+    </span>
+  );
+}

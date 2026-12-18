@@ -4,19 +4,43 @@ import { create } from "zustand";
 
 import { useLocalStorage, writeLocalStorageValue } from "~/hooks/useLocalStorage";
 
+import { NO_TAG_FILTER, type BoardTagFilter } from "./board.logic";
+import { boardAnswerFingerprint } from "./boardSentAnswers";
+import type { BoardItem } from "./boardData";
 import { useForkSettings } from "./forkSettings";
+import { isInboxTab, type InboxTab } from "./inbox.logic";
 import { resolveSpaces } from "./spaces.logic";
 
 export type SidebarView = "inbox" | "threads";
 
-/** The thread route's search: the Inbox item shown over the thread, by its item key. */
-export interface InboxSearch {
+/** The main panel's Inbox list. */
+export const INBOX_PATH = "/inbox";
+
+/** The Inbox tab a page or an open ask belongs to; Needs you when unset. */
+export interface InboxTabSearch {
+  readonly inboxTab?: InboxTab | undefined;
+}
+
+/** The thread route's search: the Inbox ask shown over the thread, by its item key. */
+export interface InboxSearch extends InboxTabSearch {
   readonly inboxItem?: string | undefined;
+}
+
+export function inboxTabSearchFromUrl(search: Record<string, unknown>): InboxTabSearch {
+  return isInboxTab(search.inboxTab) && search.inboxTab !== "needs"
+    ? { inboxTab: search.inboxTab }
+    : {};
 }
 
 export function inboxSearchFromUrl(search: Record<string, unknown>): InboxSearch {
   const key = search.inboxItem;
-  return typeof key === "string" && key.length > 0 && key.length <= 400 ? { inboxItem: key } : {};
+  if (typeof key !== "string" || key.length === 0 || key.length > 400) return {};
+  return { inboxItem: key, ...inboxTabSearchFromUrl(search) };
+}
+
+/** The Inbox tab the route shows: the page's, or the open ask's. */
+export function useRouteInboxTab(): InboxTab {
+  return useLocation({ select: (location) => location.search.inboxTab ?? "needs" });
 }
 
 const VIEW_KEY = "t3code:fork:sidebar-view";
@@ -72,13 +96,14 @@ export function useRouteInboxItem(): string | null {
 interface InboxUiState {
   /** The item whose full conversation shows above its card; any other item opens collapsed. */
   readonly expandedKey: string | null;
-  readonly laterOpen: boolean;
+  /** The row the main list focuses when it next shows it: the ask Escape came back from. */
+  readonly focusKey: string | null;
 }
 
-/** Session state: what the Inbox has unfolded. */
+/** Session state: what the Inbox has unfolded, and where the list's focus returns. */
 export const useInboxUiStore = create<InboxUiState>(() => ({
   expandedKey: null,
-  laterOpen: false,
+  focusKey: null,
 }));
 
 export function toggleInboxConversation(itemKey: string): void {
@@ -87,16 +112,69 @@ export function toggleInboxConversation(itemKey: string): void {
   }));
 }
 
-/** Where the Inbox list keeps its rows, for keys that send focus back to it. */
-export const INBOX_LIST_ATTRIBUTE = "data-fork-inbox-list";
+const FILTER_KEY = "t3code:fork:inbox-filter";
+const FilterSchema = Schema.Struct({
+  domains: Schema.Array(Schema.String),
+  labels: Schema.Array(Schema.String),
+});
+const FiltersSchema = Schema.Record(Schema.String, FilterSchema);
+const NO_FILTERS: Readonly<Record<string, BoardTagFilter>> = {};
 
-/** Focuses the open row in the Inbox list, else its first row; false when the list isn't shown. */
-export function focusInboxList(): boolean {
-  const list = document.querySelector<HTMLElement>(`[${INBOX_LIST_ATTRIBUTE}]`);
-  if (list === null) return false;
-  const row =
-    list.querySelector<HTMLElement>('[data-inbox-row][aria-current="page"]') ??
-    list.querySelector<HTMLElement>("[data-inbox-row]");
-  (row ?? list).focus();
+/** The Inbox's domain and label picks for each Space, kept on this device. */
+export function useInboxFilter(spaceId: string | null) {
+  const [filters] = useLocalStorage(FILTER_KEY, NO_FILTERS, FiltersSchema);
+  const key = sidebarViewKey(spaceId);
+  const filter = filters[key] ?? NO_TAG_FILTER;
+  const setFilter = (next: BoardTagFilter) =>
+    writeLocalStorageValue(
+      FILTER_KEY,
+      (current) => ({ ...current, [key]: next }),
+      NO_FILTERS,
+      FiltersSchema,
+    );
+  return [filter, setFilter] as const;
+}
+
+const OPENED_KEY = "t3code:fork:inbox-opened";
+const OpenedSchema = Schema.Record(Schema.String, Schema.String);
+const NOTHING_OPENED: Readonly<Record<string, string>> = {};
+
+/** Each ask as it read when last opened on this device, by its fingerprint. */
+export function useInboxOpened(): Readonly<Record<string, string>> {
+  return useLocalStorage(OPENED_KEY, NOTHING_OPENED, OpenedSchema)[0];
+}
+
+/** Whether the ask changed, or was never opened here, since it was last opened. */
+export const isInboxAskUnread = (
+  opened: Readonly<Record<string, string>>,
+  key: string,
+  item: Pick<BoardItem, "ask" | "summary" | "options">,
+) => opened[key] !== boardAnswerFingerprint(item);
+
+export function rememberInboxOpened(
+  key: string,
+  item: Pick<BoardItem, "ask" | "summary" | "options">,
+): void {
+  writeLocalStorageValue(
+    OPENED_KEY,
+    (current) => ({ ...current, [key]: boardAnswerFingerprint(item) }),
+    NOTHING_OPENED,
+    OpenedSchema,
+  );
+}
+
+/** Moves focus one Inbox row down or up the container's rows; false when it has none. */
+export function moveInboxFocus(container: HTMLElement, step: 1 | -1): boolean {
+  const rows = [...container.querySelectorAll<HTMLElement>("[data-inbox-row]")];
+  if (rows.length === 0) return false;
+  const index = rows.findIndex((row) => row === document.activeElement);
+  const next =
+    index < 0
+      ? step === 1
+        ? rows[0]
+        : rows.at(-1)
+      : rows[Math.min(rows.length - 1, Math.max(0, index + step))];
+  next?.focus();
+  next?.scrollIntoView({ block: "nearest" });
   return true;
 }

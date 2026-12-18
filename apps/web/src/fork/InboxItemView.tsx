@@ -33,7 +33,7 @@ import {
 import { BoardItemAnswer, boardAnswerSending } from "./BoardItemAnswer";
 import { boardOverlayOpen } from "./boardPanel.logic";
 import { boardItemTypeLabel } from "./boardRows";
-import { useForkInboxActive } from "./InboxSidebar";
+import { useScopedInboxItem } from "./InboxItemScope";
 import type { ForkBoardAnswer } from "./inboxAnswer";
 import {
   boardAnswerFingerprint,
@@ -48,7 +48,6 @@ import {
   toggleInboxConversation,
   useActiveSpaceViewKey,
   useInboxUiStore,
-  useRouteInboxItem,
   useSidebarView,
 } from "./inboxView";
 import {
@@ -70,22 +69,20 @@ interface InboxComposerHandle {
 type InboxComposerRef = RefObject<InboxComposerHandle | null>;
 
 /**
- * The Inbox item ChatView shows over its thread: from a thread route's `inboxItem`, on the app's
- * own chat only (not a side panel or pop-out), while the active Space's sidebar shows its Inbox. Its
- * composer writes a draft of its own per item, so several items answered in one desk thread
- * never share text, nor touch the thread's own draft.
+ * The Inbox item ChatView shows over its thread (see ForkInboxItemScope), on the app's own chat
+ * only (not a side panel or pop-out). Its composer writes a draft of its own per item, so
+ * several items answered in one desk thread never share text, nor touch the thread's own draft.
  */
 export function useForkInboxRoute(input: {
   readonly enabled: boolean;
   readonly routeKind: "server" | "draft";
   readonly routeThreadRef: ScopedThreadRef;
 }) {
-  const itemKey = useRouteInboxItem();
-  const inboxShown = useForkInboxActive(useActiveSpaceViewKey());
+  const itemKey = useScopedInboxItem();
   const expandedKey = useInboxUiStore((state) => state.expandedKey);
   const sendRef = useRef<ForkBoardAnswer | null>(null);
   const advanceRef = useRef<((answeredKey: string) => void) | null>(null);
-  if (!input.enabled || input.routeKind !== "server" || !inboxShown || itemKey === null) {
+  if (!input.enabled || input.routeKind !== "server" || itemKey === null) {
     return null;
   }
   return {

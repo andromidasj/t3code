@@ -12,7 +12,7 @@ import {
 import { useEnvironments } from "~/state/environments";
 import { useUiStateStore } from "~/uiStateStore";
 
-import { boardForSpace, type BoardItemRow } from "./board.logic";
+import { boardForSpace, findBoardItem, type BoardItemRow } from "./board.logic";
 import {
   boardDestinationKey,
   boardItemRouting,
@@ -57,6 +57,21 @@ export function useInboxModel(active: boolean): InboxModel {
       launchedLanes: readForkLauncherEdges(threads),
     },
   });
+}
+
+const NO_THREADS: ReadonlyArray<never> = [];
+
+/**
+ * Whether the shown Space's Inbox lists the item, by the same Board scoping as the list, or the
+ * Board is still loading. A Space only scopes the Board by its projects, so threads don't matter.
+ */
+export function useInboxItemInSpace(itemKey: string | null): boolean {
+  const board = useAnsweredBoardData(itemKey !== null);
+  const projects = useProjects();
+  const space = useSpaceScope(NO_THREADS);
+  if (itemKey === null) return false;
+  const data = boardForSpace(board.data, projects, space);
+  return data === null || findBoardItem(data, itemKey) !== null;
 }
 
 /** Where an item's answers go now, by the Board's own routing (see resolveBoardAnswerTarget). */

@@ -706,3 +706,24 @@ it("drops the item view in another Space's Inbox that doesn't list the item", as
   await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
   expect(sentBoardAnswers()).toEqual([]);
 });
+
+it("leaves ⌘1 to the composer's stash drawer while it is open", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await inboxList()
+    .getByRole("button", { name: /How much budget/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}");
+  // With an empty composer, ⌘S opens the drawer and leaves focus in the editor.
+  await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-composer-stash-drawer]")).not.toBeNull(),
+  );
+  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+  expect(sentBoardAnswers()).toEqual([]);
+  expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+});

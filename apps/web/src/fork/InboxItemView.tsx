@@ -430,8 +430,10 @@ export function InboxItemComposerBar(props: {
     if (primary && !event.altKey && !event.shiftKey) {
       const digit = /^Digit([1-9])$/.exec(event.code)?.[1];
       if (digit !== undefined) {
-        if (boardOverlayOpen(document)) return;
-        if (document.activeElement?.closest("[data-composer-stash-drawer]")) return;
+        // The stash drawer keeps focus in the editor, so its being open is what counts.
+        if (boardOverlayOpen(document) || document.querySelector("[data-composer-stash-drawer]")) {
+          return;
+        }
         // Ahead of the sidebar's ⌘1–9 thread jumps, even from the composer.
         event.preventDefault();
         event.stopPropagation();

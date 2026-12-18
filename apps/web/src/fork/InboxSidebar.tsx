@@ -145,9 +145,9 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
           <InboxIcon className="size-3.5" />
           <T context="sidebar view that lists what needs the user">Inbox</T>
           {total !== null ? (
-            <span className="inline-flex items-center gap-0.5 text-muted-foreground tabular-nums">
+            <span className="inline-flex items-center gap-1 text-muted-foreground tabular-nums">
               <FilterIcon aria-hidden className="size-3" />
-              <InboxCountOf count={count} total={total} />
+              {count > 99 ? "99+" : count}
             </span>
           ) : count > 0 ? (
             <span className="text-muted-foreground tabular-nums">

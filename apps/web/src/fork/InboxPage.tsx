@@ -506,7 +506,8 @@ function InboxAskRow(props: {
       >
         <span className="flex w-3 shrink-0 flex-col items-center gap-1.5 pt-1.5">
           {props.stuck ? <StuckMark /> : null}
-          {props.unread ? (
+          {/* A stuck row's red dot stands in for the unread one; its bold title still says unread. */}
+          {props.unread && !props.stuck ? (
             <span
               data-inbox-unread
               role="img"
@@ -545,6 +546,13 @@ function InboxAskRow(props: {
           </span>
         </span>
       </button>
+      {place === "parked" ? (
+        <span className="flex shrink-0 items-start pt-2 pr-10">
+          <Button size="xs" variant="outline" onClick={() => props.onMove({ kind: "unpark" })}>
+            {gt`Unpark`}
+          </Button>
+        </span>
+      ) : null}
       {place === null && openOwner === null ? null : (
         <span className="absolute top-2 right-2 opacity-0 focus-within:opacity-100 group-hover/row:opacity-100 has-data-popup-open:opacity-100">
           <Menu open={menuOpen} onOpenChange={setMenuOpen}>

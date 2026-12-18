@@ -38,6 +38,7 @@ import type { ForkBoardAnswer } from "./inboxAnswer";
 import {
   boardAnswerFingerprint,
   findBoardSentAnswer,
+  readAnsweredBoardData,
   readBoardSentAnswers,
   rememberBoardSentAnswer,
   useAnsweredBoardData,
@@ -384,8 +385,11 @@ export function InboxItemComposerBar(props: {
   const thread = useThreadShell(props.threadRef);
   const { environments } = useEnvironments();
 
-  const blockedReason = (answered: BoardItemRow) => (): string | null => {
-    switch (inboxAnswerBlock(answered, props.threadRef, environments)) {
+  // Reads the Board at send time: a detached send can run after a refresh closed the item.
+  const blockedReason = (answeredKey: string) => (): string | null => {
+    const latest = findBoardItem(readAnsweredBoardData(), answeredKey);
+    if (latest === null) return gt`This item is no longer on the board.`;
+    switch (inboxAnswerBlock(latest, props.threadRef, environments)) {
       case "answered":
         return gt`This item is already answered.`;
       case "working":
@@ -404,7 +408,7 @@ export function InboxItemComposerBar(props: {
       : {
           itemKey: row.key,
           itemId: row.item.id,
-          blockedReason: blockedReason(row),
+          blockedReason: blockedReason(row.key),
           onSent: (answer) => {
             rememberBoardSentAnswer(row.key, {
               answer: answer.answer.trim() === "" ? gt`(see attached)` : answer.answer.trim(),

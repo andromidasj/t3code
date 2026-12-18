@@ -408,6 +408,12 @@ const EMPTY_SNAPSHOT: BoardDataSnapshot = {
   source: null,
 };
 
+// The last snapshot any store published, for checks that run outside React (a detached send).
+let latestSnapshot: BoardDataSnapshot = EMPTY_SNAPSHOT;
+
+/** The Board as last read, whether or not anything shows it now. */
+export const readLatestBoardSnapshot = (): BoardDataSnapshot => latestSnapshot;
+
 const REFRESH_INTERVAL_MS = 30_000;
 const FIRST_LOAD_DELAY_MS = 300;
 const FOCUS_MIN_GAP_MS = 5_000;
@@ -474,6 +480,7 @@ export function shareResult(
 export function __resetBoardDataForTests() {
   lastGood.clear();
   lastResults.clear();
+  latestSnapshot = EMPTY_SNAPSHOT;
 }
 
 /** One environment's Boards as of its latest answer. */
@@ -628,6 +635,7 @@ function createBoardDataStore(
 
   const publish = (patch: Partial<BoardDataSnapshot>) => {
     snapshot = { ...snapshot, ...patch };
+    latestSnapshot = snapshot;
     for (const listener of listeners) listener();
   };
 

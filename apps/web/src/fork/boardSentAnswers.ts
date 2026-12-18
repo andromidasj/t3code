@@ -8,7 +8,7 @@ import {
 
 import { boardItemKey } from "./board.logic";
 import type { BoardAnswerDestination } from "./boardAnswer.logic";
-import { useBoardData, type BoardData, type BoardItem } from "./boardData";
+import { readLatestBoardSnapshot, useBoardData, type BoardData, type BoardItem } from "./boardData";
 
 export interface BoardSentAnswer {
   readonly answer: string;
@@ -131,6 +131,13 @@ export function useAnsweredBoardData(active = true) {
   // The last read stands in for the clock: it moves every 30 seconds, plenty for a 2-hour expiry.
   const now = board.lastFetchedAt === null ? Number.NaN : Date.parse(board.lastFetchedAt);
   return { ...board, data: withAnswersFromHere(board.data, sent, now) };
+}
+
+/** useAnsweredBoardData as last read, for a check at send time outside React. */
+export function readAnsweredBoardData(): BoardData | null {
+  const board = readLatestBoardSnapshot();
+  const now = board.lastFetchedAt === null ? Number.NaN : Date.parse(board.lastFetchedAt);
+  return withAnswersFromHere(board.data, readBoardSentAnswers(), now);
 }
 
 const DestinationSchema = Schema.Union([

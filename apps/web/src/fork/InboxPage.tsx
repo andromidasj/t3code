@@ -25,10 +25,10 @@ import {
   boardItemDomain,
   isBoardTagFilterActive,
   NO_TAG_FILTER,
-  parseBoardThreadHref,
   plainBoardText,
   type BoardItemRow,
 } from "./board.logic";
+import { boardThreadLinkRef } from "./boardAnswer.logic";
 import { useHasBoardReplyDraft } from "./BoardItemAnswer";
 import { workCell, waitingOwner } from "./boardMap";
 import { BoardTagMenus } from "./boardRows";
@@ -50,24 +50,24 @@ import {
 } from "./inbox.logic";
 import { InboxMoveMenuItems, type InboxMovePlace } from "./InboxMoveMenu";
 import { inboxWakeLabel } from "./inboxMoves.logic";
-import { Age, useInboxTabLabels } from "./InboxSidebar";
+import { Age, inboxThreadTitle, useInboxTabLabels } from "./InboxSidebar";
 import { onInboxListKeyDown } from "./inboxKeys";
 import {
   focusInboxRow,
   INBOX_PATH,
   inboxRows,
   isInboxAskUnread,
-  useActiveSpaceViewKey,
   useInboxOpened,
   useInboxUiStore,
   useRouteInboxTab,
-  useSidebarView,
+  inboxTabSearch,
 } from "./inboxView";
 import {
   inboxAnswerBlock,
   resolveInboxItemTarget,
   useInbox,
   useMoveInboxAsk,
+  useOpenInThreads,
   type InboxMoveChoice,
   useOpenInboxItem,
   useOpenInboxThread,
@@ -97,7 +97,7 @@ export function InboxPage() {
   const pickTab = (next: InboxTab) =>
     void navigate({
       to: INBOX_PATH,
-      search: next === "needs" ? {} : { inboxTab: next },
+      search: inboxTabSearch(next),
       replace: true,
     });
 
@@ -414,10 +414,9 @@ function InboxEmpty(props: { tab: InboxTab; filtered: boolean }) {
   return <p className="px-4 py-16 text-center text-muted-foreground text-sm">{text}</p>;
 }
 
-/** The thread that owns an ask: its own, else its desk's. */
+/** The thread that owns an ask: its own, else its desk's, whatever this Mac answers it in. */
 function askOwnerThreadRef(row: BoardItemRow): ScopedThreadRef | null {
-  const href = row.item.thread ?? row.desk.thread;
-  const ref = href === null ? null : parseBoardThreadHref(href);
+  const ref = boardThreadLinkRef(row.item.thread ?? row.desk.thread);
   return ref === null
     ? null
     : scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId));
@@ -485,18 +484,8 @@ function InboxAskRow(props: {
         ? item.banner
         : plainBoardText(item.summary);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [, setView] = useSidebarView(useActiveSpaceViewKey());
-  const navigate = useNavigate();
-  const openOwner =
-    ownerRef === null
-      ? null
-      : () => {
-          setView("threads");
-          void navigate({
-            to: "/$environmentId/$threadId",
-            params: { environmentId: ownerRef.environmentId, threadId: ownerRef.threadId },
-          });
-        };
+  const openInThreads = useOpenInThreads();
+  const openOwner = ownerRef === null ? null : () => openInThreads(ownerRef);
   const ask = plainBoardText(item.ask);
   return (
     <div
@@ -513,7 +502,7 @@ function InboxAskRow(props: {
         data-inbox-row
         data-inbox-key={props.entry.key}
         onClick={props.onOpen}
-        className="flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className={ROW_BUTTON_CLASS}
       >
         <span className="flex w-3 shrink-0 flex-col items-center gap-1.5 pt-1.5">
           {props.stuck ? <StuckMark /> : null}
@@ -599,7 +588,7 @@ const ROW_BUTTON_CLASS =
 function InboxThreadRow(props: { entry: InboxThreadEntry; stuck: boolean; onOpen: () => void }) {
   const gt = useGT();
   const { entry } = props;
-  const title = entry.thread.title.trim() === "" ? gt`Untitled thread` : entry.thread.title;
+  const title = inboxThreadTitle(entry.thread.title, gt);
   return (
     <div
       role="listitem"
@@ -654,7 +643,7 @@ function InboxWorkRow(props: {
   const domain = boardItemDomain(desk, { domain: row.domain ?? null });
   const title = workCell(row, "what", "what for", "title") || row.id;
   const owner = waitingOwner(row).others;
-  const thread = row.url === null ? null : parseBoardThreadHref(row.url);
+  const thread = boardThreadLinkRef(row.url);
   const detail = [
     owner,
     row.blockedBy.length === 0 ? null : gt`blocked by ${{ blockers: row.blockedBy.join(", ") }}`,
@@ -706,11 +695,7 @@ function InboxClosedRow(props: {
   const source =
     entry.kind === "closed" ? entry.desk.name : gt({ context: "a settled thread" })`Settled`;
   const title =
-    entry.kind === "closed"
-      ? plainBoardText(entry.ask)
-      : entry.thread.title.trim() === ""
-        ? gt`Untitled thread`
-        : entry.thread.title;
+    entry.kind === "closed" ? plainBoardText(entry.ask) : inboxThreadTitle(entry.thread.title, gt);
   const detail =
     entry.kind === "settled"
       ? ""
@@ -751,8 +736,7 @@ function InboxClosedRow(props: {
 
 function InboxReplyRow(props: { entry: InboxReplyEntry; onOpen: () => void }) {
   const gt = useGT();
-  const title =
-    props.entry.thread.title.trim() === "" ? gt`Untitled thread` : props.entry.thread.title;
+  const title = inboxThreadTitle(props.entry.thread.title, gt);
   return (
     <div role="listitem" className="flex">
       <button
@@ -760,7 +744,7 @@ function InboxReplyRow(props: { entry: InboxReplyEntry; onOpen: () => void }) {
         data-inbox-row
         data-inbox-key={props.entry.key}
         onClick={props.onOpen}
-        className="flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className={ROW_BUTTON_CLASS}
       >
         <span className="flex w-3 shrink-0 justify-center pt-1.5">
           <span aria-hidden className="size-2 rounded-full bg-primary" />

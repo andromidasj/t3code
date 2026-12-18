@@ -177,6 +177,13 @@ export function inboxKeyAllowed(
   return !(isAnswerId(id) && bare && context.pendingQuestion);
 }
 
+const ARROW_GLYPHS: Readonly<Record<string, string>> = {
+  arrowup: "↑",
+  arrowdown: "↓",
+  arrowleft: "←",
+  arrowright: "→",
+};
+
 /** How hints show an action's key, as T3 shows its own; an answer key reads ⌘1–9. Null when unbound. */
 export function inboxShortcutLabel(
   shortcuts: InboxShortcuts,
@@ -185,7 +192,11 @@ export function inboxShortcutLabel(
 ): string | null {
   const shortcut = inboxShortcut(shortcuts, id);
   if (shortcut === null) return null;
-  const label = formatShortcutLabel(shortcut, platform);
+  const arrow = ARROW_GLYPHS[shortcut.key];
+  // Arrows read as glyphs, as the Board's own key hints show them.
+  const label = formatShortcutLabel(shortcut, platform).replace(/(Up|Down|Left|Right)$/, (name) =>
+    arrow === undefined ? name : arrow,
+  );
   return isAnswerId(id) ? `${label}–9` : label;
 }
 

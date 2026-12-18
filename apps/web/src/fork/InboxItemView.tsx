@@ -27,7 +27,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 
 import {
   boardItemDomain,
@@ -60,12 +60,7 @@ import {
   useBoardAnswerRoute,
   useBoardSentAnswers,
 } from "./boardSentAnswers";
-import {
-  toggleInboxConversation,
-  useActiveSpaceViewKey,
-  useInboxUiStore,
-  useSidebarView,
-} from "./inboxView";
+import { toggleInboxConversation, useInboxUiStore } from "./inboxView";
 import {
   inboxAnswerBlock,
   useBackToInboxList,
@@ -73,6 +68,7 @@ import {
   useInboxModel,
   useMoveInboxAsk,
   useOpenInboxItem,
+  useOpenInThreads,
 } from "./useInbox";
 
 /** The composer's handle, as far as the Inbox uses it. */
@@ -125,19 +121,6 @@ function useInboxItem(itemKey: string) {
 
 /** Whether the card's answer buttons are on screen, which hides the Latest ask bar. */
 const useCardVisibility = create<{ readonly visible: boolean }>(() => ({ visible: true }));
-
-/** Opens a thread full screen in the Threads view, leaving the Inbox for this Space. */
-function useOpenInThreads() {
-  const navigate = useNavigate();
-  const [, setView] = useSidebarView(useActiveSpaceViewKey());
-  return (ref: ScopedThreadRef) => {
-    setView("threads");
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: { environmentId: ref.environmentId, threadId: ref.threadId },
-    });
-  };
-}
 
 function Age(props: { at: string | null }) {
   const relative = useRelativeTimeState(props.at);

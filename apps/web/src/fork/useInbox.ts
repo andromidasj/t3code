@@ -60,6 +60,7 @@ import {
 } from "./inboxMoves.logic";
 import {
   INBOX_PATH,
+  inboxTabSearch,
   rememberInboxOpened,
   useActiveSpaceViewKey,
   useInboxFilter,
@@ -212,16 +213,26 @@ export function useOpenInboxItem() {
       await navigate({
         to: "/$environmentId/$threadId",
         params: { environmentId: target.environmentId, threadId: target.threadId },
-        search: {
-          inboxItem: row.key,
-          ...(tab === undefined || tab === "needs" ? {} : { inboxTab: tab }),
-        },
+        search: { inboxItem: row.key, ...inboxTabSearch(tab) },
         replace: options.replace ?? false,
       });
       return;
     }
     openBoardPanel({ kind: "item", key: row.key });
     await navigate({ to: BOARD_PATH });
+  };
+}
+
+/** Opens a thread full screen in the Threads view, leaving the Inbox for this Space. */
+export function useOpenInThreads() {
+  const navigate = useNavigate();
+  const [, setView] = useSidebarView(useActiveSpaceViewKey());
+  return (ref: ScopedThreadRef) => {
+    setView("threads");
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ref.environmentId, threadId: ref.threadId },
+    });
   };
 }
 
@@ -258,7 +269,7 @@ export function useBackToInboxList() {
   return () => {
     const { inboxItem, inboxTab } = router.state.location.search;
     useInboxUiStore.setState({ focusKey: inboxItem ?? null });
-    void navigate({ to: INBOX_PATH, search: inboxTab === undefined ? {} : { inboxTab } });
+    void navigate({ to: INBOX_PATH, search: inboxTabSearch(inboxTab) });
   };
 }
 

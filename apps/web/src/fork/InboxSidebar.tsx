@@ -1,7 +1,7 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { InboxIcon } from "lucide-react";
+import { FilterIcon, InboxIcon } from "lucide-react";
 import { useEffect } from "react";
 
 import {
@@ -17,7 +17,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { cn } from "~/lib/utils";
 
-import { boardItemDomain, plainBoardText } from "./board.logic";
+import { boardItemDomain, isBoardTagFilterActive, plainBoardText } from "./board.logic";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
 import {
@@ -35,8 +35,14 @@ import {
   type InboxShortcutId,
 } from "./inboxShortcuts.logic";
 import { inboxKeyActs, onInboxListKeyDown } from "./inboxKeys";
-import { INBOX_PATH, useRouteInboxItem, useRouteInboxTab, useSidebarView } from "./inboxView";
-import { useInboxModel, useOpenInboxItem, useOpenInboxThread } from "./useInbox";
+import {
+  INBOX_PATH,
+  inboxTabSearch,
+  useRouteInboxItem,
+  useRouteInboxTab,
+  useSidebarView,
+} from "./inboxView";
+import { useInbox, useOpenInboxItem, useOpenInboxThread } from "./useInbox";
 
 export function useInboxTabLabels(): Readonly<Record<InboxTab, string>> {
   const gt = useGT();
@@ -47,6 +53,11 @@ export function useInboxTabLabels(): Readonly<Record<InboxTab, string>> {
     snoozed: gt({ context: "inbox tab of asks that come back later" })`Snoozed`,
     parked: gt({ context: "inbox tab of asks set aside" })`Parked`,
   };
+}
+
+/** A thread's title, or Untitled thread for one without. */
+export function inboxThreadTitle(title: string, gt: ReturnType<typeof useGT>): string {
+  return title.trim() === "" ? gt`Untitled thread` : title;
 }
 
 export function Age(props: { at: string }) {
@@ -70,7 +81,7 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
   const gt = useGT();
   const { boardEnabled, inboxShortcuts } = useForkSettings();
   const [view, setView] = useSidebarView(props.spaceId);
-  const model = useInboxModel(boardEnabled);
+  const { all, model, filter } = useInbox(boardEnabled);
   const routeItem = useRouteInboxItem();
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
   const navigate = useNavigate();
@@ -108,6 +119,8 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
   }, [boardEnabled, onKeyDown]);
   if (!boardEnabled) return null;
   const count = model.needs.length;
+  // The main list's picks narrow this count too; say so, with the total they hide from.
+  const total = isBoardTagFilterActive(filter) ? all.needs.length : null;
   return (
     <div data-fork-space-slide className="px-1 pt-1.5 pb-0.5 not-pointer-fine:pt-5">
       <ToggleGroup
@@ -120,10 +133,23 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
           if (next === "inbox" || next === "threads") choose(next);
         }}
       >
-        <Toggle value="inbox" className="flex-1" aria-label={gt`Inbox, ${{ count }} need you`}>
+        <Toggle
+          value="inbox"
+          className="flex-1"
+          aria-label={
+            total === null
+              ? gt`Inbox, ${{ count }} need you`
+              : gt`Inbox, ${{ count }} of ${{ total }} need you, filtered`
+          }
+        >
           <InboxIcon className="size-3.5" />
           <T context="sidebar view that lists what needs the user">Inbox</T>
-          {count > 0 ? (
+          {total !== null ? (
+            <span className="inline-flex items-center gap-0.5 text-muted-foreground tabular-nums">
+              <FilterIcon aria-hidden className="size-3" />
+              <InboxCountOf count={count} total={total} />
+            </span>
+          ) : count > 0 ? (
             <span className="text-muted-foreground tabular-nums">
               ({count > 99 ? "99+" : count})
             </span>
@@ -143,7 +169,8 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
  */
 export function InboxSidebarNav() {
   const gt = useGT();
-  const model = useInboxModel(true);
+  const { all, model, filter } = useInbox(true);
+  const filtered = isBoardTagFilterActive(filter);
   const tab = useRouteInboxTab();
   const routeItem = useRouteInboxItem();
   const routeThread = useThreadRouteRef();
@@ -170,7 +197,7 @@ export function InboxSidebarNav() {
   };
   const openTab = (next: InboxTab) => {
     if (isMobile) setOpenMobile(false);
-    void navigate({ to: INBOX_PATH, search: next === "needs" ? {} : { inboxTab: next } });
+    void navigate({ to: INBOX_PATH, search: inboxTabSearch(next) });
   };
 
   const onStepKey = useStableCallback((event: KeyboardEvent) => {
@@ -199,7 +226,9 @@ export function InboxSidebarNav() {
     inboxShortcutLabel(inboxShortcuts, id, navigator.platform);
   const pairLabel = (a: InboxShortcutId, b: InboxShortcutId) => {
     const pair = [keyLabel(a), keyLabel(b)].filter((label) => label !== null);
-    return pair.length === 0 ? null : pair.join(" ");
+    if (pair.length === 0) return null;
+    // Two glyphs read as one hint (↑↓); chords keep a space between them.
+    return pair.join(pair.every((label) => label.length === 1) ? "" : " ");
   };
 
   return (
@@ -208,6 +237,7 @@ export function InboxSidebarNav() {
         <SidebarMenu className="[&_button]:cursor-pointer">
           {INBOX_TABS.map((id) => {
             const count = inboxTabCount(model, id);
+            const total = filtered ? inboxTabCount(all, id) : count;
             return (
               <SidebarMenuItem key={id}>
                 <SidebarMenuButton
@@ -216,15 +246,31 @@ export function InboxSidebarNav() {
                   onClick={() => openTab(id)}
                 >
                   <span className="min-w-0 flex-1 truncate">{labels[id]}</span>
-                  {count === 0 ? null : (
+                  {total === 0 ? null : (
                     <span className="text-sidebar-muted-foreground text-xs tabular-nums">
-                      {count > 99 ? "99+" : count}
+                      {filtered ? (
+                        <InboxCountOf count={count} total={total} />
+                      ) : count > 99 ? (
+                        "99+"
+                      ) : (
+                        count
+                      )}
                     </span>
                   )}
                 </SidebarMenuButton>
               </SidebarMenuItem>
             );
           })}
+          {filtered ? (
+            <SidebarMenuItem>
+              <SidebarMenuButton size="sm" onClick={() => openTab(tab)}>
+                <FilterIcon aria-hidden />
+                <span className="min-w-0 flex-1 truncate text-sidebar-muted-foreground">
+                  {gt`Filtered on the Inbox page`}
+                </span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
         </SidebarMenu>
       </nav>
       {routeItem === null ? null : (
@@ -271,6 +317,13 @@ export function InboxSidebarNav() {
   );
 }
 
+/** "3 of 5": what the picks leave of a count. */
+function InboxCountOf(props: { count: number; total: number }) {
+  const gt = useGT();
+  const cap = (value: number) => (value > 99 ? "99+" : String(value));
+  return <>{gt`${{ count: cap(props.count) }} of ${{ total: cap(props.total) }}`}</>;
+}
+
 function KeyHint(props: { label: string | null; children: React.ReactNode }) {
   if (props.label === null) return null;
   return (
@@ -287,9 +340,7 @@ function InboxCompactRow(props: { entry: InboxEntry; current: boolean; onOpen: (
   const title =
     entry.kind === "item"
       ? plainBoardText(entry.row.item.ask)
-      : entry.thread.title.trim() === ""
-        ? gt`Untitled thread`
-        : entry.thread.title;
+      : inboxThreadTitle(entry.thread.title, gt);
   const detail =
     entry.kind === "item"
       ? [

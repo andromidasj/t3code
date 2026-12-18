@@ -122,9 +122,11 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
+import { releaseBoardAnswer, reserveBoardAnswer } from "~/fork/BoardItemAnswer";
 import {
   forkBoardAnswerText,
-  readForkBoardAnswer,
+  readyForkBoardAnswer,
+  type ForkBoardAnswer,
   type ForkBoardAnswerRef,
 } from "~/fork/inboxAnswer";
 import type { SideChatMessage } from "./useSideChat";
@@ -458,7 +460,76 @@ export function useComposerSend(input: ComposerSendInput) {
     respondingRequestIdsRef.current = respondingRequestIds;
   }, [pendingApprovals, respondingRequestIds]);
 
+  // Fork: an Inbox item's composer sends one queued `Board <id>:` turn of its text and
+  // attachments, or nothing. A detached send answers the item that was open when captured.
   const onSend = async (
+    e?: { preventDefault: () => void },
+    dispatchMode: ComposerDispatchMode = "auto",
+    submissionIntent: ComposerSubmissionIntent = "foreground",
+    directAnnotation?: {
+      annotation: PreviewAnnotationPayload;
+      image: ComposerImageAttachment | null;
+    },
+    detachedOverride?: {
+      readonly prompt: string;
+      readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
+      readonly forkBoardAnswer?: ForkBoardAnswer | null;
+    },
+  ) => {
+    const pinned = detachedOverride?.forkBoardAnswer;
+    if (forkBoardAnswerRef === null && pinned === undefined) {
+      return sendComposerMessage(
+        null,
+        e,
+        dispatchMode,
+        submissionIntent,
+        directAnnotation,
+        detachedOverride,
+      );
+    }
+    e?.preventDefault();
+    if (directAnnotation) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: m(msg("Annotation attached to draft")),
+          description: m(
+            msg("Sending is unavailable right now. Finish the current action, then send."),
+          ),
+        }),
+      );
+      return;
+    }
+    const answer = readyForkBoardAnswer(
+      pinned === undefined ? (forkBoardAnswerRef?.current ?? null) : pinned,
+    );
+    if (answer === null) return;
+    const sendContext = detachedOverride
+      ? detachedOverride.sendContext
+      : composerRef.current?.getSendContext();
+    if (sendContext && sendContext.multipleModelSelections !== null) {
+      toastManager.add(
+        stackedThreadToast({ type: "info", title: m(msg("Pick one model to answer this item.")) }),
+      );
+      return;
+    }
+    if (!reserveBoardAnswer(answer.itemKey)) return;
+    try {
+      await sendComposerMessage(
+        answer,
+        e,
+        dispatchMode,
+        submissionIntent,
+        undefined,
+        detachedOverride,
+      );
+    } finally {
+      releaseBoardAnswer(answer.itemKey);
+    }
+  };
+
+  const sendComposerMessage = async (
+    forkBoardAnswer: ForkBoardAnswer | null,
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
     submissionIntent: ComposerSubmissionIntent = "foreground",
@@ -472,10 +543,6 @@ export function useComposerSend(input: ComposerSendInput) {
     },
   ) => {
     e?.preventDefault();
-    // Fork: an Inbox item's composer sends one queued `Board <id>:` answer, or nothing.
-    const forkBoardAnswer =
-      forkBoardAnswerRef === null ? null : readForkBoardAnswer(forkBoardAnswerRef);
-    if (forkBoardAnswerRef !== null && forkBoardAnswer === null) return;
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
@@ -504,7 +571,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
     // `/side` beats an open question and a plan follow-up, which would send the text to main.
     const sideChatCommand =
-      sendCtx && !directAnnotation && !queuedRunEdit.isEditing
+      sendCtx && !directAnnotation && !queuedRunEdit.isEditing && !forkBoardAnswer
         ? parseSideChatCommand(promptAtSend)
         : null;
     const answeringQuestion =
@@ -798,10 +865,13 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const multipleModelSelections = sendCtx.multipleModelSelections;
-    const approvalFeedbackTarget = pendingApprovalsRef.current.find(
-      (approval) =>
-        approval.supportsFeedback && approval.requestId === sendCtx.shownPendingApprovalIds[0],
-    );
+    // Fork: a Board answer is a queued turn of its own, never approval feedback or a decline.
+    const approvalFeedbackTarget = forkBoardAnswer
+      ? undefined
+      : pendingApprovalsRef.current.find(
+          (approval) =>
+            approval.supportsFeedback && approval.requestId === sendCtx.shownPendingApprovalIds[0],
+        );
     const multipleModelBlock =
       multipleModelSelections === null
         ? null
@@ -1328,7 +1398,7 @@ export function useComposerSend(input: ComposerSendInput) {
     // drafts leave them alone. After navigating away during an upload, the shown approvals
     // are another thread's, so this send leaves them alone too.
     const approvalsToDecline =
-      currentRouteThreadKeyRef.current === routeThreadKey
+      currentRouteThreadKeyRef.current === routeThreadKey && !forkBoardAnswer
         ? pendingApprovalsRef.current.filter((approval) =>
             sendCtx?.shownPendingApprovalIds.includes(approval.requestId),
           )
@@ -2025,6 +2095,11 @@ export function useComposerSend(input: ComposerSendInput) {
   };
   // No load-balancing refresh: it bails once the draft is no longer displayed, which is the
   // only time a detached send runs, so the draft keeps the environment it was dictated for.
-  const captureDetachedSend = useStableCallback(() => onSend);
+  const captureDetachedSend = useStableCallback(() => {
+    if (forkBoardAnswerRef === null) return onSend;
+    const forkBoardAnswer = forkBoardAnswerRef.current;
+    return (...[event, mode, intent, annotation, override]: Parameters<typeof onSend>) =>
+      onSend(event, mode, intent, annotation, override && { ...override, forkBoardAnswer });
+  });
   return { onSend: onSendWithRouting, captureDetachedSend };
 }

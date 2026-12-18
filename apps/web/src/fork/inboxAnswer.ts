@@ -28,8 +28,7 @@ export type ForkBoardAnswerRef = RefObject<ForkBoardAnswer | null>;
  * The item the composer answers, or null after saying why it can't. A view that hasn't
  * published its item yet blocks too, so an item's composer never sends a plain message.
  */
-export function readForkBoardAnswer(ref: ForkBoardAnswerRef): ForkBoardAnswer | null {
-  const answer = ref.current;
+export function readyForkBoardAnswer(answer: ForkBoardAnswer | null): ForkBoardAnswer | null {
   const reason = answer === null ? null : answer.blockedReason();
   if (answer !== null && reason === null) return answer;
   if (reason !== null) toastManager.add({ type: "info", title: reason });

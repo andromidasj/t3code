@@ -59,6 +59,7 @@ import {
   readForkSettings,
   updateForkSettings,
 } from "./forkSettings";
+import { DEFAULT_INBOX_SHORTCUTS } from "./inboxShortcuts.logic";
 import { DEFAULT_PANEL_SIZE_SHORTCUTS } from "./panelSizeShortcuts.logic";
 
 const ENV = EnvironmentId.make("env-1");
@@ -363,6 +364,7 @@ describe("fork settings storage", () => {
       disableHistorySwipeNavigation: true,
       openInSidePanelOnClick: true,
       panelSizeShortcuts: DEFAULT_PANEL_SIZE_SHORTCUTS,
+      inboxShortcuts: DEFAULT_INBOX_SHORTCUTS,
     };
     expect(readForkSettings(storage)).toEqual(expected);
     expect(JSON.parse(storage.values.get(FORK_SETTINGS_STORAGE_KEY) ?? "null")).toEqual(expected);
@@ -476,6 +478,7 @@ function desk(slug: string, items: BoardItem[], overrides: Partial<BoardDesk> = 
     name: slug.charAt(0).toUpperCase() + slug.slice(1),
     slug,
     items,
+    done: [],
     rows: [],
     today: [],
     errors: [],
@@ -637,6 +640,46 @@ describe("parseBoardPayload", () => {
       ["plain", "later"],
     ]);
     expect(parsed!.desks[0]?.items[2]?.startsAt).toBeNull();
+  });
+
+  it("reads a desk's done items, keeping only well-formed ones, and none from a desk without them", () => {
+    const parsed = parseBoardPayload({
+      built: "",
+      desks: [
+        {
+          name: "Work",
+          slug: "work",
+          done: [
+            {
+              id: "logo",
+              ask: "Pick the logo",
+              summary: " Round. ",
+              type: "decide",
+              domain: "brand",
+              labels: ["press", 3],
+              thread: "t3-thread://v2/env/t1",
+              closedAt: "2026-12-15T14:00:00-06:00",
+            },
+            { id: "undated", ask: "No close time" },
+            { ask: "No id", closedAt: "2026-12-15T14:00:00-06:00" },
+          ],
+        },
+        { name: "Older", slug: "older" },
+      ],
+    });
+    expect(parsed!.desks[0]?.done).toEqual([
+      {
+        id: "logo",
+        ask: "Pick the logo",
+        summary: "Round.",
+        type: "decide",
+        domain: "brand",
+        labels: ["press"],
+        thread: "t3-thread://v2/env/t1",
+        closedAt: "2026-12-15T14:00:00-06:00",
+      },
+    ]);
+    expect(parsed!.desks[1]?.done).toEqual([]);
   });
 
   it("rejects payloads without desks", () => {

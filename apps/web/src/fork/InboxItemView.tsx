@@ -55,6 +55,7 @@ import {
 import type { ForkBoardAnswer } from "./inboxAnswer";
 import {
   boardAnswerFingerprint,
+  boardSentAsk,
   findBoardSentAnswer,
   readAnsweredBoardData,
   readBoardSentAnswers,
@@ -469,6 +470,7 @@ export function InboxItemComposerBar(props: {
           onSent: (answer) => {
             rememberBoardSentAnswer(row.key, {
               answer: answer.answer.trim() === "" ? gt`(see attached)` : answer.answer.trim(),
+              ...boardSentAsk(row.item),
               fingerprint: boardAnswerFingerprint(row.item),
               sentAt: answer.sentAt,
               environmentId: answer.environmentId,

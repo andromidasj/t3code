@@ -7,7 +7,10 @@ import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 import {
   boardItemDomain,
   boardItemMatchesTags,
+  findBoardItem,
   isBoardTagFilterActive,
+  parseBoardItemKey,
+  parseBoardThreadHref,
   rankBoardItems,
   type BoardItemRow,
   type BoardTagFilter,
@@ -28,9 +31,14 @@ import {
   isWaitingOnUser,
   sidebarThreadKey,
 } from "./sidebarHierarchy";
-import { indexLineageThreads, lineageAncestorKeys, type LauncherEdges } from "./sidebarLineage";
+import {
+  indexLineageThreads,
+  isForkListedLineage,
+  lineageAncestorKeys,
+  type LauncherEdges,
+} from "./sidebarLineage";
 
-/** The Inbox's tabs, in header order. Closed lists nothing yet. */
+/** The Inbox's tabs, in header order. */
 export const INBOX_TABS = ["needs", "inflight", "closed", "snoozed", "parked"] as const;
 export type InboxTab = (typeof INBOX_TABS)[number];
 
@@ -81,6 +89,33 @@ export interface InboxWorkEntry {
 
 export type InboxProgressEntry = InboxItemEntry | InboxThreadEntry;
 
+/** An ask that left the Board lately: closed by its desk, or answered here and gone since. */
+export interface InboxClosedAsk {
+  readonly kind: "closed";
+  /** Its desk and item, as the Board keys it. */
+  readonly key: string;
+  readonly desk: BoardDesk;
+  readonly ask: string;
+  readonly summary: string;
+  /** The answer sent from this Mac, when the desk lists no close of its own. */
+  readonly answer: string | null;
+  readonly domain: string | null;
+  readonly labels: ReadonlyArray<string>;
+  /** The thread it was worked in, which the row opens. */
+  readonly thread: { readonly environmentId: string; readonly threadId: string } | null;
+  readonly at: string;
+}
+
+/** One of the Space's own threads, settled lately. */
+export interface InboxSettledEntry {
+  readonly kind: "settled";
+  readonly key: string;
+  readonly thread: EnvironmentThreadShell;
+  readonly at: string;
+}
+
+export type InboxClosedEntry = InboxClosedAsk | InboxSettledEntry;
+
 /** What the In progress tab lists, in its order. Each group is newest activity first. */
 export interface InboxInflight {
   /** Working asks the bot hasn't looked at for 3 hours, and work idle for 2 days. */
@@ -105,6 +140,8 @@ export interface InboxModel {
   readonly parked: ReadonlyArray<InboxItemEntry>;
   /** Asks whose bot isn't ready (a banner says why), listed under Parked. */
   readonly notReady: ReadonlyArray<InboxItemEntry>;
+  /** What finished in the last 7 days, newest first. */
+  readonly closed: ReadonlyArray<InboxClosedEntry>;
 }
 
 export const EMPTY_INBOX: InboxModel = {
@@ -114,6 +151,7 @@ export const EMPTY_INBOX: InboxModel = {
   snoozed: [],
   parked: [],
   notReady: [],
+  closed: [],
 };
 
 const time = (iso: string | null | undefined) => {
@@ -222,6 +260,72 @@ function inboxRunningWork(
     const thread = index.get(key);
     return thread === undefined ? [] : [{ kind: "thread" as const, key, thread, ...group }];
   });
+}
+
+const CLOSED_FOR_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * What finished in the Space in the last 7 days, newest first: each desk's `done` list, asks
+ * answered from this Mac that have left the Board since (the record a desk without `done` has),
+ * and the Space's own threads settled in that time. An ask both closed and answered is listed
+ * once, as its desk closed it.
+ */
+function inboxClosed(
+  data: BoardData | null,
+  sent: BoardSentAnswers,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  rules: InboxThreadRules,
+): InboxClosedEntry[] {
+  const now = time(rules.now);
+  const recent = (at: string) => now - time(at) <= CLOSED_FOR_MS;
+  const desks = new Map((data?.desks ?? []).map((desk) => [desk.slug, desk]));
+  const asks = new Map<string, InboxClosedAsk>();
+  for (const desk of desks.values()) {
+    for (const done of desk.done) {
+      const key = `${desk.slug}/${done.id}`;
+      if (!recent(done.closedAt) || asks.has(key)) continue;
+      asks.set(key, {
+        kind: "closed",
+        key,
+        desk,
+        ask: done.ask,
+        summary: done.summary,
+        answer: null,
+        domain: done.domain,
+        labels: done.labels,
+        thread: done.thread === null ? null : parseBoardThreadHref(done.thread),
+        at: done.closedAt,
+      });
+    }
+  }
+  for (const [key, answer] of Object.entries(sent)) {
+    const desk = desks.get(parseBoardItemKey(key)?.deskSlug ?? "");
+    if (desk === undefined || answer.ask === undefined || asks.has(key)) continue;
+    if (!recent(answer.sentAt) || findBoardItem(data, key) !== null) continue;
+    asks.set(key, {
+      kind: "closed",
+      key,
+      desk,
+      ask: answer.ask,
+      summary: "",
+      answer: answer.answer,
+      domain: answer.domain ?? null,
+      labels: answer.labels ?? [],
+      thread: { environmentId: answer.environmentId, threadId: answer.threadId },
+      at: answer.sentAt,
+    });
+  }
+  const settled = threads.flatMap((thread): InboxSettledEntry[] =>
+    thread.deletedAt === null &&
+    thread.settledOverride === "settled" &&
+    thread.settledAt !== null &&
+    recent(thread.settledAt) &&
+    isForkListedLineage(thread) &&
+    isHumanThread(thread, rules.placementOverrides, rules.launchedLanes)
+      ? [{ kind: "settled", key: sidebarThreadKey(thread), thread, at: thread.settledAt }]
+      : [],
+  );
+  return [...asks.values(), ...settled].toSorted((a, b) => time(b.at) - time(a.at));
 }
 
 const isUrgent = (item: Pick<BoardItem, "labels">) => item.labels.includes("urgent");
@@ -344,6 +448,7 @@ export function buildInbox(input: {
     snoozed: snoozed.toSorted((a, b) => time(a.wakeAt) - time(b.wakeAt)),
     parked,
     notReady,
+    closed: inboxClosed(input.data, input.sent, input.threads, input.rules),
   };
 }
 
@@ -364,18 +469,30 @@ export function inboxTabItems(model: InboxModel, tab: InboxTab): ReadonlyArray<I
 }
 
 /** A row the domain and label picks apply to. */
-type InboxTaggedEntry = InboxItemEntry | InboxWorkEntry;
+type InboxTaggedEntry = InboxItemEntry | InboxWorkEntry | InboxClosedAsk;
 
 const entryTags = (entry: InboxTaggedEntry): Pick<BoardItem, "domain" | "labels"> =>
   entry.kind === "item"
     ? entry.row.item
-    : { domain: entry.row.domain ?? null, labels: entry.row.labels ?? [] };
+    : entry.kind === "closed"
+      ? entry
+      : { domain: entry.row.domain ?? null, labels: entry.row.labels ?? [] };
+
+const entryDesk = (entry: InboxTaggedEntry) =>
+  entry.kind === "item" ? entry.row.desk : entry.desk;
+
+const isClosedAsk = (entry: InboxClosedEntry): entry is InboxClosedAsk => entry.kind === "closed";
 
 /** The rows of a tab the picks apply to: every row but threads. */
 function inboxTabTagged(model: InboxModel, tab: InboxTab): ReadonlyArray<InboxTaggedEntry> {
-  return tab === "inflight"
-    ? [...inboxTabItems(model, tab), ...model.inflight.others]
-    : inboxTabItems(model, tab);
+  switch (tab) {
+    case "inflight":
+      return [...inboxTabItems(model, tab), ...model.inflight.others];
+    case "closed":
+      return model.closed.filter(isClosedAsk);
+    default:
+      return inboxTabItems(model, tab);
+  }
 }
 
 /** The tab an ask sits in now, or null when the Inbox doesn't list it. */
@@ -385,16 +502,22 @@ export function inboxAskTab(model: InboxModel, key: string): InboxTab | null {
   );
 }
 
-/** How many rows a tab lists (Needs you: its asks), or null for a tab that shows no count. */
-export function inboxTabCount(model: InboxModel, tab: InboxTab): number | null {
-  if (tab === "closed") return null;
+/** How many rows a tab lists; Needs you counts its asks, not its replies. */
+export function inboxTabCount(model: InboxModel, tab: InboxTab): number {
   const { inflight } = model;
-  return tab === "inflight"
-    ? inflight.stuck.length +
+  switch (tab) {
+    case "inflight":
+      return (
+        inflight.stuck.length +
         inflight.acting.length +
         inflight.running.length +
         inflight.others.length
-    : inboxTabItems(model, tab).length;
+      );
+    case "closed":
+      return model.closed.length;
+    default:
+      return inboxTabItems(model, tab).length;
+  }
 }
 
 /** The rows a tab lists, top to bottom: Needs you lists its replies after its asks. */
@@ -419,6 +542,7 @@ export function filterInbox(model: InboxModel, filter: BoardTagFilter): InboxMod
     snoozed: keep(model.snoozed),
     parked: keep(model.parked),
     notReady: keep(model.notReady),
+    closed: model.closed.filter((entry) => entry.kind === "settled" || passes(entry)),
   };
 }
 
@@ -438,7 +562,7 @@ export function inboxFacets(model: InboxModel, tab: InboxTab, filter: BoardTagFi
   for (const entry of every) {
     const tags = entryTags(entry);
     const counted = inTab.has(entry);
-    const domain = boardItemDomain(entry.kind === "item" ? entry.row.desk : entry.desk, tags);
+    const domain = boardItemDomain(entryDesk(entry), tags);
     if (domain !== null) {
       const facet = domains.get(domain.slug) ?? { domain, count: 0 };
       const passes = boardItemMatchesTags(tags, { domains: [], labels: filter.labels });

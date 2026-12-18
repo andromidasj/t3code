@@ -60,6 +60,7 @@ function desk(slug: string, items: BoardItem[], overrides: Partial<BoardDesk> = 
     name: slug,
     slug,
     items,
+    done: [],
     rows: [],
     today: [],
     errors: [],

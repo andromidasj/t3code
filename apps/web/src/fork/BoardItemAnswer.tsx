@@ -63,6 +63,7 @@ import { useSendBoardAnswer } from "./boardAnswerSend";
 import type { BoardDesk, BoardItem, BoardItemOption } from "./boardData";
 import {
   boardAnswerFingerprint,
+  boardSentAsk,
   findBoardSentAnswer,
   recordBoardSentAnswer,
   useBoardAnswerRoute,
@@ -199,6 +200,7 @@ export function BoardItemAnswer(props: {
     setSentAnswers((current) =>
       recordBoardSentAnswer(current, itemKey, {
         answer: text,
+        ...boardSentAsk(item),
         fingerprint: boardAnswerFingerprint(item),
         sentAt: result.sentAt,
         environmentId: result.environmentId,

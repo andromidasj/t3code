@@ -222,6 +222,8 @@ async function mountInbox(
     /** More threads beside the desk's, the other project's and the unseen reply. */
     readonly threads?: ReadonlyArray<FakeThread>;
     readonly board?: unknown;
+    /** This device's answers sent from the Board, by ask key. */
+    readonly sentAnswers?: Readonly<Record<string, unknown>>;
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -242,6 +244,9 @@ async function mountInbox(
   localStorage.removeItem("t3code:fork:board-sent-answers");
   localStorage.removeItem("t3code:fork:board-answer-routes");
   localStorage.removeItem("t3code:fork:inbox-moves");
+  if (options.sentAnswers !== undefined) {
+    localStorage.setItem("t3code:fork:board-sent-answers", JSON.stringify(options.sentAnswers));
+  }
   if (!options.keepDevice) {
     localStorage.removeItem("t3code:fork:inbox-filter");
     localStorage.removeItem("t3code:fork:inbox-opened");
@@ -362,8 +367,7 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   ] as const) {
     await expect.element(tab(name)).toMatchTextContent(count);
   }
-  await expect.element(tab(/^Closed/)).toBeVisible();
-  expect(tab(/^Closed/).element().textContent).toBe("Closed");
+  await expect.element(tab(/^Closed/)).toMatchTextContent("(0)");
   await expect.element(sections().getByRole("button", { name: /^Parked/ })).toMatchTextContent("2");
 
   await tab(/^In progress/).click();
@@ -1182,5 +1186,110 @@ it("lists what is in progress by group: stuck first, answered asks, running work
   await build.click();
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${BUILD_THREAD.id}`),
+  );
+});
+
+const SETTLED_THREAD: FakeThread = {
+  ...threadWithHistory("wrapped", 1),
+  settledAt: "2099-01-01T09:00:00.000Z",
+};
+// Settled in March 2026, long before the week Closed lists.
+const OLD_SETTLED_THREAD: FakeThread = {
+  ...threadWithHistory("long-done", 1),
+  settledAt: "2026-03-17T19:12:28.000Z",
+};
+const sentAnswer = (ask: string, answer: string, sentAt: string) => ({
+  answer,
+  ask,
+  domain: "ops",
+  labels: [],
+  fingerprint: "[]",
+  sentAt,
+  environmentId: ENVIRONMENT_ID,
+  threadId: DESK_THREAD.id,
+});
+
+const BOARD_WITH_DONE = {
+  ...BOARD,
+  desks: [
+    {
+      ...BOARD.desks[0]!,
+      done: [
+        {
+          id: "logo",
+          ask: "Pick the logo",
+          summary: "Went with the round one.",
+          type: "decide",
+          domain: "money",
+          labels: [],
+          thread: DESK_LINK,
+          closedAt: "2099-01-02T10:00:00-06:00",
+        },
+        {
+          id: "hosting",
+          ask: "Move hosting?",
+          summary: "Moved to the new host.",
+          type: "decide",
+          domain: "ops",
+          labels: [],
+          thread: DESK_LINK,
+          closedAt: "2099-01-01T07:00:00-06:00",
+        },
+        {
+          id: "archive",
+          ask: "Archive the old site?",
+          summary: "",
+          type: "do",
+          domain: "ops",
+          labels: [],
+          thread: DESK_LINK,
+          closedAt: "2026-03-01T10:00:00-06:00",
+        },
+      ],
+    },
+    // A desk whose board.py lists no `done` yet.
+    { name: "Lab", slug: "lab", thread: DESK_LINK, items: [], rows: [], today: [], errors: [] },
+  ],
+};
+
+it("lists what closed in the last week: the desks' done asks, answered asks that left the Board, and settled threads", async () => {
+  await using env = await mountInbox({
+    view: "inbox",
+    board: BOARD_WITH_DONE,
+    threads: [SETTLED_THREAD, OLD_SETTLED_THREAD],
+    sentAnswers: {
+      // Gone from a desk without `done`: listed from this record.
+      "lab/rotate": sentAnswer("Rotate the keys?", "Rotate now", "2099-01-01T12:00:00.000Z"),
+      // Also in the desk's `done`, which wins.
+      "studio/hosting": sentAnswer("Move hosting?", "Yes", "2099-01-01T08:00:00.000Z"),
+      "lab/old": sentAnswer("Renew the cert?", "Renew", "2026-03-01T12:00:00.000Z"),
+    },
+  });
+  const { router } = env;
+  await tab(/^Closed/).click();
+  await vi.waitFor(() =>
+    expect(rowKeys(mainAsks())).toEqual([
+      "studio/logo",
+      "studio/hosting",
+      "lab/rotate",
+      threadKey(SETTLED_THREAD),
+    ]),
+  );
+  await expect.element(tab(/^Closed/)).toMatchTextContent("(4)");
+  await expect.element(mainRow(/Move hosting/)).toMatchTextContent("Moved to the new host.");
+  await expect.element(mainRow(/Rotate the keys/)).toMatchTextContent("You answered: Rotate now");
+  // The Money chip keeps Money's closed asks and the settled thread.
+  await page
+    .getByRole("group", { name: "Filter by domain" })
+    .getByRole("button", { name: /^Money/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(rowKeys(mainAsks())).toEqual(["studio/logo", threadKey(SETTLED_THREAD)]),
+  );
+  await page.getByRole("button", { name: "Clear filter" }).click();
+
+  await mainRow(/Thread wrapped/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${SETTLED_THREAD.id}`),
   );
 });

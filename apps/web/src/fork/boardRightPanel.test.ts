@@ -123,6 +123,7 @@ const desk = (slug: string, name: string): BoardDesk => ({
   slug,
   name,
   items: [],
+  done: [],
   rows: [],
   today: [],
   errors: [],

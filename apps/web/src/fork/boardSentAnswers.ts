@@ -39,6 +39,11 @@ export function useBoardSentAnswers() {
   return useLocalStorage(SENT_ANSWERS_KEY, NO_SENT_ANSWERS, SentAnswersSchema);
 }
 
+/** The same answers, read once, such as when the Inbox's composer checks its item. */
+export function readBoardSentAnswers(): BoardSentAnswers {
+  return readLocalStorageValue(SENT_ANSWERS_KEY, NO_SENT_ANSWERS, SentAnswersSchema);
+}
+
 type AnsweredItem = Pick<BoardItem, "ask" | "summary" | "options" | "checked" | "status">;
 
 export const boardAnswerFingerprint = (item: Pick<BoardItem, "ask" | "summary" | "options">) =>

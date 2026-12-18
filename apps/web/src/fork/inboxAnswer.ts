@@ -6,6 +6,8 @@ import { boardAnswerMessage } from "./boardAnswer.logic";
 
 /** What the composer needs to answer the open Inbox item instead of sending a plain message. */
 export interface ForkBoardAnswer {
+  /** The item's Board key (desk/item), which holds its one in-flight send. */
+  readonly itemKey: string;
   readonly itemId: string;
   /** A new thread's title: the item's ask. */
   readonly title: string;

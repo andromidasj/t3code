@@ -612,9 +612,7 @@ export function BoardItemAnswer(props: {
                 {option.label}
                 {option.recommended ? <span className="sr-only">{gt`(recommended)`}</span> : null}
                 {keyLabel === null ? null : (
-                  <Kbd aria-hidden className="ms-0.5">
-                    {keyLabel}
-                  </Kbd>
+                  <AnswerKeyHint filled={variant === "default"}>{keyLabel}</AnswerKeyHint>
                 )}
               </Button>
             );
@@ -771,5 +769,27 @@ function AnswerChoiceLabel(props: { choice: BoardAnswerChoice; deskName: string 
         )}
       </span>
     </span>
+  );
+}
+
+/**
+ * An answer button's key. Kbd's muted text vanishes on the filled (recommended) button's primary
+ * fill, so that one takes the button's own foreground, dimmed.
+ */
+function AnswerKeyHint(props: { readonly filled: boolean; readonly children: string }) {
+  if (!props.filled) {
+    return (
+      <Kbd aria-hidden className="ms-0.5">
+        {props.children}
+      </Kbd>
+    );
+  }
+  return (
+    <kbd
+      aria-hidden
+      className="pointer-events-none ms-0.5 inline-flex h-5 min-w-5 select-none items-center justify-center rounded bg-primary-foreground/16 px-1 font-medium font-sans text-primary-foreground/85 text-xs"
+    >
+      {props.children}
+    </kbd>
   );
 }

@@ -260,8 +260,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      pasted thread link) until the bot moves the item. The list is read when the menu opens and
      holds still while it's open. A button's text is the answer, sent word for word. An item
      takes one answer and then sits under In progress, out of every count, until the bot checks it again: a bot that
-     sets `status: working` keeps it there, one that clears it hands it back. Answers kept on
-     this Mac stop counting after 2 hours with no check. Tab and Enter work the buttons; Enter
+     sets `status: working` keeps it there, one that clears it hands it back, and an item the bot
+     is working on takes no answer. Answers kept on this Mac stop counting on the Board after 2
+     hours with no check; the Inbox keeps them under In progress, where they turn Stuck. Tab and Enter work the buttons; Enter
      sends the reply, Escape leaves it for the arrows. **Add to my message** beside an answer or Send
      appends to the current chat draft without sending. From the standalone Board it opens the
      draft in the existing answer thread instead. Holding ⌘ (Ctrl off macOS) turns Send into
@@ -295,18 +296,22 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      auto-advance. It also lists **Replies** (threads you started or wrote in whose finished
      reply you haven't opened) under its asks; a reply opens its thread as usual. Domain chips
      ("All" and one per domain, with the tab's counts) and a label menu filter every list and
-     count except threads, which have neither, kept per Space on this Mac. An ask's row shows a
+     count except threads, which have neither, kept per Space on this Mac; while one is on, the
+     sidebar's counts read "n of m" with a filter mark. An ask's row shows a
      dot until you open the ask (again once it changes), a pen while it has an unsent answer, its
      source thread, the ask and its summary, its labels, priority bars (4: urgent or past its
      start, 3: now, 2: unblocks others) and age. Its ⋯ menu (also
-     right-click), like the open ask's **Snooze or park** button, offers **Snooze ▸** (Later
+     right-click), like the open ask's **Snooze or park** button, offers (while the ask could take
+     an answer: not on In progress) **Snooze ▸** (Later
      today: 3 hours on; Tomorrow 9 AM; Monday 9 AM: the next Monday, a week out on a Monday; Pick
      a date…) and **Park**, or **Wake now** and **Change time ▸** on a snoozed ask and **Unpark**
      on a parked one, and opens the source thread. Each sends `Board <id>: Snooze until
      2026-12-21 9:00 AM` (Central Time), `Park` or `Unpark` (Wake now too) the way an answer
-     goes, and moves the ask at once, never to In progress. The move holds on this Mac until the
-     Board places, rewrites or re-checks the ask, or the snooze wakes; a send that fails puts the
-     ask back with an error. A thread row opens its thread. The sidebar lists the tabs with
+     goes, on a whole future minute, passing the answer's checks again as it sends (a date picked
+     after the ask changed or you left it sends nothing). It moves the ask at once and is kept on
+     this Mac once sent, until the Board changes the ask in any way (a re-check included), an
+     answer goes out for it, or the snooze wakes; a send that fails puts the ask back with an
+     error. A thread row opens its thread. The sidebar lists the tabs with
      counts, and, while an ask is open, the tab's asks to jump between.
      An ask opens over the thread its answers go to (the Board's rule, with this Mac's Change
      pick) with the conversation folded away: the ask, its domain, type and age, "from
@@ -323,7 +328,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      in the lists, ⌘1–⌘9 answer (even from the composer, ahead of the thread jumps) and plain
      1–9 too while focus is outside a text field, ⌘G, ⌘⇧[ and ⌘⇧] step through the tab (instead
      of thread.previous/next while the Inbox is shown), and Escape goes back to the list with
-     the ask's row focused (instead of stopping the thread). Settings → Keybindings → Inbox
+     the ask's row focused (instead of stopping the thread). These keys act only on the shown
+     Inbox: they yield to Settings, dialogs and menus, a focused terminal, and (plain digits) a
+     thread's own pending question, and inside a text field only keys with ⌘, ⌃ or ⌥ act.
+     Settings → Keybindings → Inbox
      changes or clears each of these keys on this Mac (one key for all nine answers: the
      modifiers recorded with any digit), and names any app, Board, Space or panel-size shortcut
      one shares; the hints show the current keys. An ask whose answers would start a new

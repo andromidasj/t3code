@@ -46,11 +46,20 @@ def build(version):
     return dist
 
 
+def published_here(target):
+    """A branch build of this name, not a release folder such as `Current`."""
+    marker = target / MARKER
+    if marker.is_symlink() or not marker.is_file():
+        return False
+    words = marker.read_text().split()
+    return len(words) == 2 and words[0] == target.name and not words[0].startswith("frontend-")
+
+
 def publish(dist, target, label):
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.is_symlink():
         raise SystemExit(f"{target} must be a real folder, not a symlink")
-    if target.exists() and not (target / MARKER).is_file():
+    if target.exists() and not published_here(target):
         raise SystemExit(f"Refusing to replace {target}: it was not published by this script")
     staged = Path(tempfile.mkdtemp(dir=target.parent, prefix=f".{target.name}-"))
     try:

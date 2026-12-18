@@ -89,6 +89,7 @@ describe("inboxFacets", () => {
     row: { key: `desk/${id}`, desk, item: { id, domain, labels } as unknown as BoardItem },
     sent: null,
     at: null,
+    wakeAt: null,
   });
   const model = {
     ...EMPTY_INBOX,

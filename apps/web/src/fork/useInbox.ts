@@ -1,6 +1,9 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useGT } from "gt-react";
+
+import { toastManager } from "~/components/ui/toast";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -17,6 +20,7 @@ import {
   type BoardAnswerDestination,
   type BoardAnswerTarget,
 } from "./boardAnswer.logic";
+import { useSendBoardAnswer } from "./boardAnswerSend";
 import { BOARD_PATH } from "./boardNavigation";
 import { openBoardPanel } from "./boardPanelStore";
 import {
@@ -28,6 +32,7 @@ import { useForkSettings } from "./forkSettings";
 import {
   buildInbox,
   EMPTY_INBOX,
+  inboxAskTab,
   filterInbox,
   inboxFacets,
   inboxTabItems,
@@ -36,6 +41,8 @@ import {
   type InboxModel,
   type InboxTab,
 } from "./inbox.logic";
+import { readInboxMove, useInboxMoveRecords, writeInboxMove } from "./inboxMoves";
+import { inboxMoveAnswer, inboxMoveFingerprint, type InboxMove } from "./inboxMoves.logic";
 import {
   INBOX_PATH,
   rememberInboxOpened,
@@ -58,6 +65,7 @@ export function useUnfilteredInboxModel(active: boolean): InboxModel {
   const projects = useProjects();
   const space = useSpaceScope(threads);
   const [sent] = useBoardSentAnswers();
+  const moves = useInboxMoveRecords();
   const localLastVisitedAt = useUiStateStore((store) => store.threadLastVisitedAtById);
   const { threadPlacementOverrides } = useForkSettings();
   const nowMinute = useNowMinute();
@@ -65,6 +73,7 @@ export function useUnfilteredInboxModel(active: boolean): InboxModel {
   return buildInbox({
     data: boardForSpace(board.data, projects, space),
     sent,
+    moves,
     threads: filterSpaceThreads(space, threads),
     rules: {
       now: `${nowMinute}:00.000Z`,
@@ -204,5 +213,56 @@ export function useBackToInboxList() {
     const { inboxItem, inboxTab } = router.state.location.search;
     useInboxUiStore.setState({ focusKey: inboxItem ?? null });
     void navigate({ to: INBOX_PATH, search: inboxTab === undefined ? {} : { inboxTab } });
+  };
+}
+
+const MOVE_TAB: Readonly<Record<InboxMove["kind"], InboxTab>> = {
+  snooze: "snoozed",
+  park: "parked",
+  unpark: "needs",
+};
+
+/**
+ * Snoozes, parks or unparks an ask: moves it in the Inbox at once, then sends its Board answer
+ * once, as the answer buttons do. An open ask that leaves its tab opens the next one, as an
+ * answer does. A failed send puts the ask back and says why.
+ */
+export function useMoveInboxAsk(model: InboxModel) {
+  const gt = useGT();
+  const { environments } = useEnvironments();
+  const sendAnswer = useSendBoardAnswer();
+  const advance = useInboxAdvance(model);
+  return async (row: BoardItemRow, move: InboxMove): Promise<void> => {
+    const target = resolveInboxItemTarget(row, environments);
+    if (target.kind !== "thread" && target.kind !== "new") {
+      toastManager.add({ type: "error", title: gt`This ask's answers have nowhere to go yet.` });
+      return;
+    }
+    const previous = readInboxMove(row.key);
+    writeInboxMove(row.key, {
+      ...move,
+      fingerprint: inboxMoveFingerprint(row.item),
+      at: new Date().toISOString(),
+    });
+    if (inboxAskTab(model, row.key) !== MOVE_TAB[move.kind]) advance(row.key);
+    const result = await sendAnswer({
+      itemKey: row.key,
+      item: row.item,
+      target,
+      text: inboxMoveAnswer(move),
+    });
+    if (result.kind === "sent") return;
+    writeInboxMove(row.key, previous);
+    if (result.kind === "failed" && result.interrupted) return;
+    toastManager.add({
+      type: "error",
+      title: gt`Couldn't send the answer.`,
+      description:
+        result.kind === "skipped"
+          ? gt`Another answer for this ask is still sending.`
+          : result.kind === "no-model"
+            ? gt`${{ project: result.projectTitle }} has no model to start a thread with.`
+            : (result.message ?? undefined),
+    });
   };
 }

@@ -8,13 +8,14 @@ import { useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { draftPenClassName } from "~/components/sidebar/SidebarThreadRow";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { queuedRunEditDraftId, useThreadHasUnsentDraft } from "~/composerDraftStore";
 import { isElectron } from "~/env";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
 import { useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
@@ -43,6 +44,8 @@ import {
   type InboxReplyEntry,
   type InboxTab,
 } from "./inbox.logic";
+import { InboxMoveMenuItems, type InboxMovePlace } from "./InboxMoveMenu";
+import { inboxWakeLabel, type InboxMove } from "./inboxMoves.logic";
 import { Age, useInboxTabLabels } from "./InboxSidebar";
 import { matchesInboxShortcut } from "./inboxShortcuts.logic";
 import {
@@ -55,7 +58,13 @@ import {
   useRouteInboxTab,
   useSidebarView,
 } from "./inboxView";
-import { resolveInboxItemTarget, useInbox, useOpenInboxItem, useOpenInboxThread } from "./useInbox";
+import {
+  resolveInboxItemTarget,
+  useInbox,
+  useMoveInboxAsk,
+  useOpenInboxItem,
+  useOpenInboxThread,
+} from "./useInbox";
 
 /** The tabs after the divider, shown quieter. */
 const QUIET_TABS: ReadonlySet<InboxTab> = new Set(["snoozed", "parked"]);
@@ -212,8 +221,39 @@ function InboxMainList(props: {
   const { environments } = useEnvironments();
   const { inboxShortcuts } = useForkSettings();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);
+  const moveAsk = useMoveInboxAsk(model);
   const asks = inboxTabItems(model, tab);
   const replies = tab === "needs" ? model.replies : [];
+  const groups: ReadonlyArray<{
+    readonly place: InboxMovePlace;
+    /** Null for the tab's own asks, listed first. */
+    readonly label: string | null;
+    readonly entries: ReadonlyArray<InboxItemEntry>;
+  }> =
+    tab === "closed"
+      ? []
+      : tab === "parked"
+        ? [
+            { place: "parked", label: null, entries: model.parked },
+            {
+              place: "notReady",
+              label: gt({ context: "inbox group of asks whose bot isn't ready" })`Not ready`,
+              entries: model.notReady,
+            },
+          ]
+        : [{ place: tab, label: null, entries: model[tab] }];
+  const askRow = (entry: InboxItemEntry, place: InboxMovePlace) => (
+    <InboxAskRow
+      key={entry.key}
+      entry={entry}
+      now={now}
+      place={place}
+      unread={isInboxAskUnread(opened, entry.key, entry.row.item)}
+      environments={environments}
+      onOpen={() => void openItem(entry.row, { tab })}
+      onMove={(move) => void moveAsk(entry.row, move)}
+    />
+  );
 
   // Back from an ask with Escape: its row takes focus, else the first.
   const focusReturn = useStableCallback((node: HTMLDivElement | null) => {
@@ -259,44 +299,54 @@ function InboxMainList(props: {
         <InboxEmpty tab={tab} filtered={props.filtered} />
       ) : (
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 py-2">
-          {asks.length === 0 ? null : (
-            <div role="list" aria-label={gt`Asks`} className="flex flex-col">
-              {asks.map((entry) => (
-                <InboxAskRow
-                  key={entry.key}
-                  entry={entry}
-                  now={now}
-                  unread={isInboxAskUnread(opened, entry.key, entry.row.item)}
-                  environments={environments}
-                  onOpen={() => void openItem(entry.row, { tab })}
-                />
-              ))}
-            </div>
+          {groups.map((group) =>
+            group.entries.length === 0 ? null : group.label === null ? (
+              <div key={group.place} role="list" aria-label={gt`Asks`} className="flex flex-col">
+                {group.entries.map((entry) => askRow(entry, group.place))}
+              </div>
+            ) : (
+              <InboxGroup key={group.place} label={group.label}>
+                {group.entries.map((entry) => askRow(entry, group.place))}
+              </InboxGroup>
+            ),
           )}
           {replies.length === 0 ? null : (
-            <section aria-label={gt`Replies`} className="flex flex-col gap-1">
-              <h2 className="px-3 font-medium text-2xs text-muted-foreground uppercase tracking-wide">
-                <T context="inbox group of the user's threads with an unseen reply">Replies</T>
-              </h2>
-              <div role="list" className="flex flex-col">
-                {replies.map((entry) => (
-                  <InboxReplyRow
-                    key={entry.key}
-                    entry={entry}
-                    onOpen={() =>
-                      void openThread({
-                        environmentId: entry.thread.environmentId,
-                        threadId: entry.thread.id,
-                      })
-                    }
-                  />
-                ))}
-              </div>
-            </section>
+            <InboxGroup
+              label={gt({
+                context: "inbox group of the user's threads with an unseen reply",
+              })`Replies`}
+            >
+              {replies.map((entry) => (
+                <InboxReplyRow
+                  key={entry.key}
+                  entry={entry}
+                  onOpen={() =>
+                    void openThread({
+                      environmentId: entry.thread.environmentId,
+                      threadId: entry.thread.id,
+                    })
+                  }
+                />
+              ))}
+            </InboxGroup>
           )}
         </div>
       )}
     </div>
+  );
+}
+
+/** A labelled group of rows under a tab's asks. */
+function InboxGroup(props: { label: string; children: React.ReactNode }) {
+  return (
+    <section aria-label={props.label} className="flex flex-col gap-1">
+      <h2 className="px-3 font-medium text-2xs text-muted-foreground uppercase tracking-wide">
+        {props.label}
+      </h2>
+      <div role="list" aria-label={props.label} className="flex flex-col">
+        {props.children}
+      </div>
+    </section>
   );
 }
 
@@ -357,9 +407,11 @@ function InboxDraftMark() {
 function InboxAskRow(props: {
   entry: InboxItemEntry;
   now: number;
+  place: InboxMovePlace;
   unread: boolean;
   environments: Parameters<typeof resolveInboxItemTarget>[1];
   onOpen: () => void;
+  onMove: (move: InboxMove) => void;
 }) {
   const gt = useGT();
   const { row } = props.entry;
@@ -396,7 +448,6 @@ function InboxAskRow(props: {
       role="listitem"
       className="group/row relative flex [contain-intrinsic-size:auto_4rem] [content-visibility:auto]"
       onContextMenu={(event) => {
-        if (openOwner === null) return;
         event.preventDefault();
         setMenuOpen(true);
       }}
@@ -441,27 +492,32 @@ function InboxAskRow(props: {
               {label}
             </Badge>
           ))}
+          {props.entry.wakeAt === null ? null : <WakeLabel at={props.entry.wakeAt} />}
           <PriorityBars level={priority} />
           <span className="w-10 text-right text-muted-foreground text-xs tabular-nums">
             {props.entry.at === null ? null : <Age at={props.entry.at} />}
           </span>
         </span>
       </button>
-      {openOwner === null ? null : (
-        <span className="absolute top-2 right-2 opacity-0 focus-within:opacity-100 group-hover/row:opacity-100 has-data-popup-open:opacity-100">
-          <Menu open={menuOpen} onOpenChange={setMenuOpen}>
-            <MenuTrigger
-              aria-label={gt`More for ${{ ask }}`}
-              render={<Button size="icon-xs" variant="ghost" />}
-            >
-              <EllipsisIcon />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuItem onClick={openOwner}>{gt`Open thread`}</MenuItem>
-            </MenuPopup>
-          </Menu>
-        </span>
-      )}
+      <span className="absolute top-2 right-2 opacity-0 focus-within:opacity-100 group-hover/row:opacity-100 has-data-popup-open:opacity-100">
+        <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+          <MenuTrigger
+            aria-label={gt`More for ${{ ask }}`}
+            render={<Button size="icon-xs" variant="ghost" />}
+          >
+            <EllipsisIcon />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <InboxMoveMenuItems place={props.place} onMove={props.onMove} />
+            {openOwner === null ? null : (
+              <>
+                <MenuSeparator />
+                <MenuItem onClick={openOwner}>{gt`Open thread`}</MenuItem>
+              </>
+            )}
+          </MenuPopup>
+        </Menu>
+      </span>
     </div>
   );
 }
@@ -491,6 +547,20 @@ function InboxReplyRow(props: { entry: InboxReplyEntry; onOpen: () => void }) {
         </span>
       </button>
     </div>
+  );
+}
+
+/** "wakes Mon 9:00 AM" on a snoozed ask's row. */
+function WakeLabel(props: { at: string }) {
+  const gt = useGT();
+  const locale = useFormattingLocale();
+  const now = new Date(Date.parse(`${useNowMinute()}:00.000Z`));
+  const when = inboxWakeLabel(props.at, now, locale, {
+    today: gt({ context: "an ask wakes later today, before a time" })`Today`,
+    tomorrow: gt({ context: "an ask wakes tomorrow, before a time" })`Tomorrow`,
+  });
+  return (
+    <span className="whitespace-nowrap text-muted-foreground text-xs">{gt`wakes ${{ when }}`}</span>
   );
 }
 

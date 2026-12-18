@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import type { BoardDesk, BoardItem } from "./boardData";
+import {
+  compareInboxUrgency,
+  EMPTY_INBOX,
+  inboxFacets,
+  inboxPriority,
+  type InboxItemEntry,
+} from "./inbox.logic";
+
+const NOW = Date.parse("2026-12-18T20:00:00Z");
+
+const item = (
+  overrides: Partial<{
+    id: string;
+    labels: ReadonlyArray<string>;
+    when: string;
+    startsAt: string | null;
+    unblocks: ReadonlyArray<string>;
+    reach: number;
+    checked: string | null;
+  }> = {},
+) => ({
+  id: "a",
+  labels: [],
+  when: "anytime",
+  startsAt: null,
+  unblocks: [],
+  reach: 0,
+  checked: "2026-12-10T00:00:00Z",
+  ...overrides,
+});
+
+const order = (items: ReadonlyArray<ReturnType<typeof item>>) =>
+  items.toSorted((a, b) => compareInboxUrgency(a, b, NOW)).map((entry) => entry.id);
+
+describe("compareInboxUrgency", () => {
+  it("puts urgent first, then now before anytime, then what unblocks most, then the oldest", () => {
+    expect(
+      order([
+        item({ id: "old-anytime", checked: "2026-11-01T00:00:00Z" }),
+        item({ id: "reach", reach: 3 }),
+        item({ id: "unblocks", unblocks: ["x"], reach: 0 }),
+        item({ id: "now", when: "now" }),
+        item({ id: "urgent", labels: ["money", "urgent"] }),
+        item({ id: "anytime" }),
+      ]),
+    ).toEqual(["urgent", "now", "unblocks", "reach", "old-anytime", "anytime"]);
+  });
+
+  it("reads a start that has passed as now, and an unchecked item as the newest", () => {
+    expect(
+      order([
+        item({ id: "unchecked", checked: null }),
+        item({ id: "started", startsAt: "2026-12-18T19:00:00Z" }),
+        item({ id: "checked" }),
+      ]),
+    ).toEqual(["started", "checked", "unchecked"]);
+  });
+
+  it("keeps the Board's order on a tie", () => {
+    expect(order([item({ id: "first" }), item({ id: "second" })])).toEqual(["first", "second"]);
+  });
+});
+
+describe("inboxPriority", () => {
+  it("gives urgent or overdue 4, now 3, unblocking 2, else 1", () => {
+    expect(inboxPriority(item({ labels: ["urgent"] }), NOW)).toBe(4);
+    expect(inboxPriority(item({ startsAt: "2026-12-18T19:00:00Z" }), NOW)).toBe(4);
+    expect(inboxPriority(item({ when: "now" }), NOW)).toBe(3);
+    expect(inboxPriority(item({ unblocks: ["x"] }), NOW)).toBe(2);
+    expect(inboxPriority(item(), NOW)).toBe(1);
+    expect(inboxPriority(item({ startsAt: "2026-12-19T19:00:00Z" }), NOW)).toBe(1);
+  });
+});
+
+describe("inboxFacets", () => {
+  const desk = {
+    slug: "desk",
+    domains: [
+      { slug: "ops", label: "Ops", color: "#1" },
+      { slug: "money", label: "Money", color: "#2" },
+    ],
+  } as unknown as BoardDesk;
+  const entry = (id: string, domain: string, labels: ReadonlyArray<string>): InboxItemEntry => ({
+    kind: "item",
+    key: `desk/${id}`,
+    row: { key: `desk/${id}`, desk, item: { id, domain, labels } as unknown as BoardItem },
+    sent: null,
+    at: null,
+  });
+  const model = {
+    ...EMPTY_INBOX,
+    needs: [entry("a", "ops", ["urgent"]), entry("b", "money", []), entry("c", "ops", [])],
+    inflight: [entry("d", "money", ["urgent"])],
+  };
+
+  it("counts the tab's asks per domain and label, each under the other's picks", () => {
+    expect(inboxFacets(model, "needs", { domains: [], labels: [] })).toEqual({
+      domains: [
+        { domain: desk.domains[0], count: 2 },
+        { domain: desk.domains[1], count: 1 },
+      ],
+      labels: [{ label: "urgent", count: 1 }],
+    });
+    // The urgent pick narrows the domain counts; the Ops pick narrows the label counts.
+    expect(inboxFacets(model, "needs", { domains: ["money"], labels: ["urgent"] })).toEqual({
+      domains: [
+        { domain: desk.domains[0], count: 1 },
+        { domain: desk.domains[1], count: 0 },
+      ],
+      labels: [{ label: "urgent", count: 0 }],
+    });
+    // Another tab keeps every chip, with its own counts.
+    expect(inboxFacets(model, "inflight", { domains: [], labels: [] }).domains).toEqual([
+      { domain: desk.domains[0], count: 0 },
+      { domain: desk.domains[1], count: 1 },
+    ]);
+  });
+});

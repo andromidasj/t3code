@@ -121,6 +121,11 @@ export function hasBoardReplyDraft(itemKey: string): boolean {
   return readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft) !== null;
 }
 
+/** hasBoardReplyDraft, kept current. */
+export function useHasBoardReplyDraft(itemKey: string): boolean {
+  return useLocalStorage(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft)[0] !== null;
+}
+
 /** The model and permissions a new thread in the project starts with, as the New thread button picks them. */
 function newThreadDefaults(
   environmentId: EnvironmentId,
@@ -479,7 +484,7 @@ export function BoardItemAnswer(props: {
     const inboxItem = openHere ? inboxComposerItem() : null;
     if (inboxItem !== null && inboxItem !== itemKey) {
       // The open chat's composer answers another Inbox item, which would send this line as its own.
-      toastManager.add({ type: "info", title: gt`Open this item to answer it.` });
+      toastManager.add({ type: "info", title: gt`Open this ask to answer it.` });
       return false;
     }
     if (openHere) {

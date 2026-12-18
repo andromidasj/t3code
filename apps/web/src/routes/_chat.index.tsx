@@ -1,7 +1,7 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { Navigate, createFileRoute, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -21,16 +21,21 @@ import {
   useVisibleThreadShells,
 } from "../state/entities";
 import { useEnvironments } from "../state/environments";
+import { useForkInboxActive } from "../fork/InboxSidebar";
+import { INBOX_PATH, useActiveSpaceViewKey } from "../fork/inboxView";
 
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const { environments, isReady } = useEnvironments();
+  // Fork: a Space showing its Inbox lands on the Inbox's main list.
+  const forkInboxActive = useForkInboxActive(useActiveSpaceViewKey());
 
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
+  if (forkInboxActive) return <Navigate to={INBOX_PATH} replace />;
   return <IndexDraftLanding />;
 }
 

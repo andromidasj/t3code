@@ -18,6 +18,7 @@ import { queuedRunEditDraftId, type DraftId } from "~/composerDraftStore";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
+import { isEditableFocused } from "~/lib/editableFocus";
 import { isModelPickerOpen } from "~/modelPickerVisibility";
 import { useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
@@ -53,7 +54,6 @@ import {
   useBoardSentAnswers,
 } from "./boardSentAnswers";
 import {
-  focusInboxList,
   toggleInboxConversation,
   useActiveSpaceViewKey,
   useInboxUiStore,
@@ -62,6 +62,7 @@ import {
 import {
   inboxTargetIsThread,
   resolveInboxItemTarget,
+  useBackToInboxList,
   useInboxAdvance,
   useInboxModel,
   useOpenInboxItem,
@@ -226,7 +227,7 @@ export function InboxItemCard(props: {
   if (row === null) {
     return (
       <div data-fork-inbox-card className="chat-content-lane py-4 text-muted-foreground text-sm">
-        {loaded ? gt`This item is no longer on the board.` : gt`Loading the board…`}
+        {loaded ? gt`This ask is no longer on the board.` : gt`Loading the board…`}
       </div>
     );
   }
@@ -247,7 +248,7 @@ export function InboxItemCard(props: {
   return (
     <article
       data-fork-inbox-card
-      aria-label={gt`Board item`}
+      aria-label={gt`Ask`}
       className="chat-content-lane flex flex-col gap-3 py-4"
     >
       <InboxItemHeader itemKey={itemKey} threadRef={props.threadRef} />
@@ -324,7 +325,7 @@ function InboxAnswerButtons(props: {
   if (block === "moved") {
     return (
       <p className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
-        {gt`This item's answers go elsewhere now.`}
+        {gt`This ask's answers go elsewhere now.`}
         <Button size="xs" variant="outline" onClick={() => void openItem(row, { replace: true })}>
           {gt`Open it there`}
         </Button>
@@ -398,20 +399,21 @@ export function InboxItemComposerBar(props: {
   const thread = useThreadShell(props.threadRef);
   const { environments } = useEnvironments();
   const { inboxShortcuts } = useForkSettings();
+  const backToList = useBackToInboxList();
 
   // Reads the Board at send time: a detached send can run after a refresh closed the item.
   const blockedReason = (answeredKey: string) => (): string | null => {
     const latest = findBoardItem(readAnsweredBoardData(), answeredKey);
-    if (latest === null) return gt`This item is no longer on the board.`;
+    if (latest === null) return gt`This ask is no longer on the board.`;
     switch (inboxAnswerBlock(latest, props.threadRef, environments)) {
       case "answered":
-        return gt`This item is already answered.`;
+        return gt`This ask is already answered.`;
       case "working":
         return gt`The bot is working on your answer.`;
       case "sending":
         return gt`This answer is still sending.`;
       case "moved":
-        return gt`This item's answers go to another thread now. Open it again from the Inbox.`;
+        return gt`This ask's answers go to another thread now. Open it again from the Inbox.`;
       case null:
         return null;
     }
@@ -450,7 +452,11 @@ export function InboxItemComposerBar(props: {
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return;
     const platform = navigator.platform;
-    const digit = inboxAnswerFromEvent(event, inboxShortcuts, platform);
+    const digit =
+      inboxAnswerFromEvent(event, inboxShortcuts, platform) ??
+      (isEditableFocused(event.target)
+        ? null
+        : inboxAnswerFromEvent(event, inboxShortcuts, platform, "quickAnswer"));
     if (digit !== null) {
       // The stash drawer keeps focus in the editor, so its being open is what counts.
       if (
@@ -485,10 +491,9 @@ export function InboxItemComposerBar(props: {
       event.target.closest(".ProseMirror") !== null;
     if (event.defaultPrevented && !editorEscape) return;
     if (boardOverlayOpen(document)) return;
-    // Before upstream's Escape → thread.stop, which would stop the bot this item waits on, even
-    // while sidebar search hides the list.
+    // Before upstream's Escape → thread.stop, which would stop the bot this item waits on.
     event.preventDefault();
-    focusInboxList();
+    backToList();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the item view's document keys: answers and the conversation toggle in the capture phase, back to the list after the focused widget had its turn
   useEffect(() => {

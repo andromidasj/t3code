@@ -386,15 +386,7 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
             )}
             {domain && <span>{domain.label}</span>}
             {(!props.brief || item.type !== "do") && (
-              <span>
-                {item.type === "send"
-                  ? gt({ context: "board item type" })`Send`
-                  : item.type === "decide"
-                    ? gt({ context: "board item type" })`Decide`
-                    : item.type === "do"
-                      ? gt({ context: "board item type" })`Do`
-                      : item.type}
-              </span>
+              <span>{boardItemTypeLabel(item.type, gt)}</span>
             )}
             {item.when === "now" ? (
               <span className="text-warning-foreground dark:text-board-decision">{gt({
@@ -460,6 +452,17 @@ function CheckedTime({ timestamp }: { timestamp: string }) {
   );
 }
 
+/** A Board item's type as the Board and the Inbox name it: Send, Decide or Do. */
+export function boardItemTypeLabel(type: string, gt: ReturnType<typeof useGT>): string {
+  return type === "send"
+    ? gt({ context: "board item type" })`Send`
+    : type === "decide"
+      ? gt({ context: "board item type" })`Decide`
+      : type === "do"
+        ? gt({ context: "board item type" })`Do`
+        : type;
+}
+
 export function boardGroupLabel(group: BoardItemGroup, gt: ReturnType<typeof useGT>): string {
   if (group.desk !== null) return group.desk.name;
   if (group.domain !== null) return group.domain.label;
@@ -469,11 +472,9 @@ export function boardGroupLabel(group: BoardItemGroup, gt: ReturnType<typeof use
     case "anytime":
       return gt({ context: "board item priority" })`Anytime`;
     case "send":
-      return gt({ context: "board item type" })`Send`;
     case "decide":
-      return gt({ context: "board item type" })`Decide`;
     case "do":
-      return gt({ context: "board item type" })`Do`;
+      return boardItemTypeLabel(group.id, gt);
     case null:
     case "":
       return gt({ context: "board items without a priority or type" })`Other`;

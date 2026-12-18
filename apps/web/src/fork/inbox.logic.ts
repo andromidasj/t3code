@@ -120,7 +120,7 @@ export type InboxClosedEntry = InboxClosedAsk | InboxSettledEntry;
 export interface InboxInflight {
   /** Working asks the bot hasn't looked at for 3 hours, and work idle for 2 days. */
   readonly stuck: ReadonlyArray<InboxProgressEntry>;
-  /** Answered from this Mac, or `status: working`. */
+  /** Answered from this Mac while that answer still stands, or `status: working`. */
   readonly acting: ReadonlyArray<InboxItemEntry>;
   readonly running: ReadonlyArray<InboxThreadEntry>;
   /** The Board's work rows, in its order. */
@@ -384,7 +384,7 @@ export function buildInbox(input: {
 }): InboxModel {
   const lists = rankBoardItems(input.data);
   const now = time(input.rules.now);
-  const entry = (row: BoardItemRow, wakeAt: string | null = null): InboxItemEntry => {
+  const entry = (row: BoardItemRow): InboxItemEntry => {
     const sent = findBoardSentAnswer(input.sent, row.key, row.item);
     return {
       kind: "item",
@@ -392,7 +392,7 @@ export function buildInbox(input: {
       row,
       sent,
       at: latest(row.item.checked, sent?.sentAt ?? null),
-      wakeAt,
+      wakeAt: null,
     };
   };
   const startsLater = (row: BoardItemRow) =>
@@ -403,15 +403,21 @@ export function buildInbox(input: {
   const parked: InboxItemEntry[] = [];
   const notReady: InboxItemEntry[] = [];
   for (const row of [...lists.ready, ...lists.inProgress, ...lists.later, ...lists.notReady]) {
-    const move = standingInboxMove(input.moves, row.key, row.item, now);
-    if (move?.kind === "snooze") snoozed.push(entry(row, move.until));
-    else if (move?.kind === "park") parked.push(entry(row));
-    else if (move?.kind === "unpark") needs.push(entry(row));
-    else if (row.item.status === "working") acting.push(entry(row));
-    else if (row.item.when === "later") parked.push(entry(row));
-    else if (row.item.banner !== null) notReady.push(entry(row));
-    else if (startsLater(row)) snoozed.push(entry(row, row.item.startsAt));
-    else needs.push(entry(row));
+    const listed = entry(row);
+    // An answer that still locks the ask (findBoardSentAnswer) is in progress, whatever moved it.
+    if (listed.sent !== null || row.item.status === "working") {
+      acting.push(listed);
+      continue;
+    }
+    const answeredAt = input.sent[row.key]?.sentAt ?? null;
+    const move = standingInboxMove(input.moves, row.key, row.item, now, answeredAt);
+    if (move?.kind === "snooze") snoozed.push({ ...listed, wakeAt: move.until });
+    else if (move?.kind === "park") parked.push(listed);
+    else if (move?.kind === "unpark") needs.push(listed);
+    else if (row.item.when === "later") parked.push(listed);
+    else if (row.item.banner !== null) notReady.push(listed);
+    else if (startsLater(row)) snoozed.push({ ...listed, wakeAt: row.item.startsAt });
+    else needs.push(listed);
   }
   const replies = input.threads
     .filter((thread) => isUnseenReply(thread, input.rules))
@@ -495,10 +501,15 @@ function inboxTabTagged(model: InboxModel, tab: InboxTab): ReadonlyArray<InboxTa
   }
 }
 
+/** The tabs that list live asks: Closed lists what left the Board. */
+export type InboxAskTab = Exclude<InboxTab, "closed">;
+
+const ASK_TABS = INBOX_TABS.filter((tab): tab is InboxAskTab => tab !== "closed");
+
 /** The tab an ask sits in now, or null when the Inbox doesn't list it. */
-export function inboxAskTab(model: InboxModel, key: string): InboxTab | null {
+export function inboxAskTab(model: InboxModel, key: string): InboxAskTab | null {
   return (
-    INBOX_TABS.find((tab) => inboxTabItems(model, tab).some((entry) => entry.key === key)) ?? null
+    ASK_TABS.find((tab) => inboxTabItems(model, tab).some((entry) => entry.key === key)) ?? null
   );
 }
 

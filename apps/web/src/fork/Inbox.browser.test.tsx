@@ -1062,14 +1062,93 @@ it("puts a parked ask back and says why when its Park doesn't go out", async () 
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
   await moveFromRowMenu("Send the launch note?", "Park");
   await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
-  // Moved while it goes out, never in progress.
+  // Moved while it goes out, never in progress, and not kept until it has gone: a reload
+  // now shows the Board's own placement.
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget"]));
   await expect.element(tab(/^Parked/)).toMatchTextContent("(3)");
   await expect.element(tab(/^In progress/)).toMatchTextContent("(1)");
+  expect(localStorage.getItem("t3code:fork:inbox-moves") ?? "").not.toContain("studio/copy");
   await rejectPendingCommand("The thread is gone.");
   await expect.element(page.getByText("Couldn't send the answer.")).toBeVisible();
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
   await expect.element(tab(/^Parked/)).toMatchTextContent("(2)");
+  expect(localStorage.getItem("t3code:fork:inbox-moves") ?? "").not.toContain("studio/copy");
+});
+
+it("offers no move for an ask the bot is working on, from its row or its card", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await tab(/^In progress/).click();
+  await mainList().getByRole("button", { name: "More for Deploy the fix?" }).click();
+  await expect.element(page.getByRole("menuitem", { name: "Open thread" })).toBeVisible();
+  expect(page.getByRole("menuitem", { name: "Park", exact: true }).query()).toBeNull();
+  expect(page.getByRole("menuitem", { name: "Snooze", exact: true }).query()).toBeNull();
+  await userEvent.keyboard("{Escape}");
+
+  await mainRow(/Deploy the fix\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/deploy" }),
+  );
+  const card = page.getByRole("article", { name: "Ask" });
+  await expect.element(card.getByText("The bot is working on your answer.")).toBeVisible();
+  expect(card.getByRole("button", { name: /Snooze or park/ }).query()).toBeNull();
+  expect(sentBoardAnswers()).toEqual([]);
+});
+
+it("sends nothing when a picked snooze time outlives the ask it was opened for", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("button", { name: /Snooze or park/ }).click();
+  await page.getByRole("menuitem", { name: "Snooze", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Pick a date…", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Custom snooze" });
+  await expect.element(dialog).toBeVisible();
+  // The user steps on to another ask while the picker is still up.
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id },
+      search: { inboxItem: "studio/copy" },
+    }),
+  );
+  await dialog.getByRole("button", { name: "Snooze", exact: true }).click();
+  await expect.element(page.getByText("Nothing was sent.")).toBeVisible();
+  expect(sentBoardAnswers()).toEqual([]);
+  expect(localStorage.getItem("t3code:fork:inbox-moves")).toBeNull();
+});
+
+it("retires an unpark once the ask is answered, so it leaves Needs you for In progress", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await act(() => router.navigate({ to: "/inbox", search: { inboxTab: "parked" } }));
+  await moveFromRowMenu("Plan the offsite", "Unpark");
+  await vi.waitFor(() =>
+    expect(sentBoardAnswers()).toMatchObject([{ text: "Board offsite: Unpark" }]),
+  );
+  await tab(/^Needs you/).click();
+  await vi.waitFor(() =>
+    expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy", "studio/offsite"]),
+  );
+  await mainRow(/Plan the offsite/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/offsite" }),
+  );
+  await userEvent.click(itemEditor());
+  await insertText("Book the lake house");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(sentBoardAnswers()).toHaveLength(2));
+  await act(() => router.navigate({ to: "/inbox" }));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  await tab(/^In progress/).click();
+  await vi.waitFor(() => expect(rowKeys(acting())).toContain("studio/offsite"));
+  await vi.waitFor(() =>
+    expect(localStorage.getItem("t3code:fork:inbox-moves") ?? "").not.toContain("studio/offsite"),
+  );
 });
 
 // Activity in the future never ages, so these rows stay fresh whenever the suite runs.

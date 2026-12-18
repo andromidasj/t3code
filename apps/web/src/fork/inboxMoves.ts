@@ -1,13 +1,11 @@
 import * as Schema from "effect/Schema";
+import { create } from "zustand";
 
 import { requestCustomSnooze } from "~/components/customSnoozeDialogStore";
-import {
-  readLocalStorageValue,
-  useLocalStorage,
-  writeLocalStorageValue,
-} from "~/hooks/useLocalStorage";
+import { useLocalStorage, writeLocalStorageValue } from "~/hooks/useLocalStorage";
 
 import {
+  inboxSnoozeInstant,
   inboxSnoozeTimes,
   recordInboxMove,
   type InboxMoveRecord,
@@ -33,23 +31,47 @@ const MovesSchema = Schema.Record(
 );
 const NO_MOVES: InboxMoveRecords = {};
 
-/** This Mac's snoozes, parks and unparks the Board doesn't show yet (see standingInboxMove). */
-export function useInboxMoveRecords(): InboxMoveRecords {
-  return useLocalStorage(MOVES_KEY, NO_MOVES, MovesSchema)[0];
+// A move while its answer goes out: shown at once, but stored only once it has gone, so a
+// reload mid-send shows the Board's own placement.
+const usePendingMoves = create<{ readonly moves: InboxMoveRecords }>(() => ({ moves: NO_MOVES }));
+
+/**
+ * This Mac's snoozes, parks and unparks the Board doesn't show yet (see standingInboxMove):
+ * `stored` once sent, `shown` with the ones still going out laid over them.
+ */
+export function useInboxMoveRecords(): {
+  readonly stored: InboxMoveRecords;
+  readonly shown: InboxMoveRecords;
+} {
+  const stored = useLocalStorage(MOVES_KEY, NO_MOVES, MovesSchema)[0];
+  const pending = usePendingMoves((state) => state.moves);
+  return { stored, shown: pending === NO_MOVES ? stored : { ...stored, ...pending } };
 }
 
-/** One ask's record, read once before a move replaces it. */
-export function readInboxMove(key: string): InboxMoveRecord | null {
-  return readLocalStorageValue(MOVES_KEY, NO_MOVES, MovesSchema)[key] ?? null;
+/** Shows a move while its answer goes out; `sent` then stores it, or drops it on failure. */
+export function holdInboxMove(key: string, record: InboxMoveRecord): (sent: boolean) => void {
+  usePendingMoves.setState((state) => ({ moves: { ...state.moves, [key]: record } }));
+  return (sent) => {
+    if (sent) writeInboxMoves((current) => recordInboxMove(current, key, record));
+    usePendingMoves.setState((state) => {
+      const rest = { ...state.moves };
+      delete rest[key];
+      return { moves: Object.keys(rest).length === 0 ? NO_MOVES : rest };
+    });
+  };
 }
 
-export function writeInboxMove(key: string, record: InboxMoveRecord | null): void {
-  writeLocalStorageValue(
-    MOVES_KEY,
-    (current) => recordInboxMove(current, key, record),
-    NO_MOVES,
-    MovesSchema,
-  );
+/** Deletes records that no longer stand (see retiredInboxMoves). */
+export function forgetInboxMoves(keys: ReadonlyArray<string>): void {
+  writeInboxMoves((current) => {
+    const next = { ...current };
+    for (const key of keys) delete next[key];
+    return next;
+  });
+}
+
+function writeInboxMoves(update: (current: InboxMoveRecords) => InboxMoveRecords): void {
+  writeLocalStorageValue(MOVES_KEY, update, NO_MOVES, MovesSchema);
 }
 
 export type InboxSnoozeChoice = "laterToday" | "tomorrow" | "monday" | "pick";
@@ -62,5 +84,5 @@ export async function resolveInboxSnooze(
   const times = inboxSnoozeTimes(new Date());
   if (choice !== "pick") return times[choice];
   const picked = await requestCustomSnooze({ initial: new Date(times.tomorrow), description });
-  return picked?.snoozedUntil ?? null;
+  return picked === null ? null : inboxSnoozeInstant(Date.parse(picked.snoozedUntil), Date.now());
 }

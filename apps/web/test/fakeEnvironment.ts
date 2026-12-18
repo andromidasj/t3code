@@ -632,6 +632,8 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    /** Advertises Find in thread, as a server that serves it does. */
+    readonly threadFind?: boolean;
   },
 ): Disposable {
   threads = fixtures;
@@ -643,6 +645,7 @@ export function installFakeEnvironment(
       options?.scratchWorkspaceRoot,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
+    ...(options?.threadFind === true ? { threadFind: true } : {}),
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;

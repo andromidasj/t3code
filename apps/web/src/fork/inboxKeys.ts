@@ -2,6 +2,11 @@ import type { AnyRouter } from "@tanstack/react-router";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
+import {
+  isComposerEditorElement,
+  pendingQuestionShortcutDigit,
+} from "~/components/chat/ComposerPendingUserInputPanel";
+import { isContextMenuOpen } from "~/contextMenuFallback";
 import { isAppModalPage } from "~/components/sidebar/mainAppLocation";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { isTerminalFocused } from "~/lib/terminalFocus";
@@ -24,9 +29,11 @@ export interface InboxKeyScope {
   readonly router: Pick<AnyRouter, "state">;
   /** An element of the handler's surface: its keys act only while it shows. */
   readonly surface?: HTMLElement | null;
-  /** The thread shows a provider question that takes bare digits. */
+  /** The thread shows a provider question, which takes its own digit keys. */
   readonly pendingQuestion?: boolean;
 }
+
+const MENUS = '[role="menu"], [role="listbox"]';
 
 /** inboxKeyAllowed, read from the document at the moment `event` goes down. */
 export function inboxKeyActs(
@@ -49,12 +56,18 @@ export function inboxKeyActs(
       boardOverlayOpen(document) ||
       isCommandPaletteOpen() ||
       isModelPickerOpen() ||
+      isContextMenuOpen() ||
       document.querySelector("[data-composer-stash-drawer]") !== null ||
       isInsideKeybindingCapture(event.target) ||
       blockConfirmationShortcut(event),
     terminalFocused: isTerminalFocused(),
-    textFieldFocused: isEditableFocused(event.target),
-    pendingQuestion: scope.pendingQuestion === true,
+    focus: isComposerEditorElement(event.target)
+      ? "composer"
+      : isEditableFocused(event.target) ||
+          (event.target instanceof Element && event.target.closest(MENUS) !== null)
+        ? "field"
+        : null,
+    questionKey: scope.pendingQuestion === true && pendingQuestionShortcutDigit(event) !== null,
   });
 }
 

@@ -95,8 +95,8 @@ describe("inboxKeyAllowed", () => {
     surfaceActive: true,
     inputOwned: false,
     terminalFocused: false,
-    textFieldFocused: false,
-    pendingQuestion: false,
+    focus: null,
+    questionKey: false,
   };
   const allowed = (id: InboxShortcutId, key: string, context: Partial<InboxKeyContext> = {}) =>
     inboxKeyAllowed(id, parseKeybindingShortcut(key)!, { ...free, ...context });
@@ -108,8 +108,8 @@ describe("inboxKeyAllowed", () => {
     expect(allowed("next", "mod+shift+]", { terminalFocused: true })).toBe(false);
   });
 
-  it("takes only shortcuts with a non-Shift modifier inside a text field, and Escape back", () => {
-    const typing = { textFieldFocused: true };
+  it("takes only shortcuts with a non-Shift modifier in the composer, and Escape back", () => {
+    const typing = { focus: "composer" as const };
     expect(allowed("answer", "mod+1", typing)).toBe(true);
     expect(allowed("answer", "1", typing)).toBe(false);
     expect(allowed("answer", "shift+1", typing)).toBe(false);
@@ -119,11 +119,20 @@ describe("inboxKeyAllowed", () => {
     expect(allowed("back", "b", typing)).toBe(false);
   });
 
-  it("leaves bare digits to a provider question the thread shows", () => {
-    const asking = { pendingQuestion: true };
-    expect(allowed("quickAnswer", "1", asking)).toBe(false);
-    expect(allowed("answer", "1", asking)).toBe(false);
-    expect(allowed("answer", "mod+1", asking)).toBe(true);
+  it("leaves Escape and every unmodified key to another field, menu or listbox", () => {
+    const field = { focus: "field" as const };
+    expect(allowed("answer", "mod+1", field)).toBe(true);
+    expect(allowed("answer", "alt+1", field)).toBe(true);
+    expect(allowed("answer", "1", field)).toBe(false);
+    expect(allowed("listOpen", "enter", field)).toBe(false);
+    expect(allowed("back", "escape", field)).toBe(false);
+    expect(allowed("back", "mod+escape", field)).toBe(false);
+  });
+
+  it("leaves a key the thread's provider question takes to the question", () => {
+    expect(allowed("quickAnswer", "1", { questionKey: true })).toBe(false);
+    expect(allowed("answer", "alt+1", { questionKey: true, focus: "composer" })).toBe(false);
+    expect(allowed("answer", "mod+1", { focus: "composer" })).toBe(true);
   });
 });
 

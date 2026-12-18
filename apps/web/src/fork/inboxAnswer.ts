@@ -9,8 +9,6 @@ export interface ForkBoardAnswer {
   /** The item's Board key (desk/item), which holds its one in-flight send. */
   readonly itemKey: string;
   readonly itemId: string;
-  /** A new thread's title: the item's ask. */
-  readonly title: string;
   /** Why the composer can't answer the item now, or null. */
   readonly blockedReason: () => string | null;
   /** Runs once the answer went out, with the thread it went to. */

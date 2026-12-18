@@ -9,7 +9,7 @@ import { resolveSpaces } from "./spaces.logic";
 
 export type SidebarView = "inbox" | "threads";
 
-/** The thread and draft routes' search: the Inbox item shown over the thread, by its item key. */
+/** The thread route's search: the Inbox item shown over the thread, by its item key. */
 export interface InboxSearch {
   readonly inboxItem?: string | undefined;
 }

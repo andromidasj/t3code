@@ -638,6 +638,9 @@ it("closes Find in thread on Escape and stays on the ask", async () => {
   await vi.waitFor(() =>
     expect(document.activeElement?.closest("[data-thread-find-bar]")).not.toBeNull(),
   );
+  // From Find's own Close button, not only its search box.
+  await userEvent.keyboard("{Tab}");
+  expect(document.activeElement?.closest("[data-thread-find-bar]")).not.toBeNull();
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(document.querySelector("[data-thread-find-bar]")).toBeNull());
   expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
@@ -1018,6 +1021,29 @@ it("sends no answer from a digit pressed while the web context menu is open", as
   await userEvent.keyboard("2");
   await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
   expect(sentBoardAnswers()).toEqual([]);
+});
+
+it("sends no answer from a digit pressed in a dialog the app doesn't mark open", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  // As the preview's Browser dialog renders: a plain role="dialog" with a focused button.
+  const dialog = document.createElement("div");
+  dialog.setAttribute("role", "dialog");
+  const dismiss = document.createElement("button");
+  dismiss.textContent = "Dismiss";
+  dialog.append(dismiss);
+  document.body.append(dialog);
+  try {
+    dismiss.focus();
+    await userEvent.keyboard("2");
+    expect(sentBoardAnswers()).toEqual([]);
+  } finally {
+    dialog.remove();
+  }
 });
 
 it("keeps the Inbox's step keys out of Settings and a focused terminal", async () => {

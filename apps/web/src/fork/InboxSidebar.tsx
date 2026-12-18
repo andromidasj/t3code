@@ -11,7 +11,7 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
-import { cn, isMacPlatform } from "~/lib/utils";
+import { cn } from "~/lib/utils";
 import { isModelPickerOpen } from "~/modelPickerVisibility";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "~/shortcuts/dispatcher";
 import { useThreadShell } from "~/state/entities";
@@ -21,16 +21,18 @@ import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
 import { inboxSequence, stepInbox, type InboxEntry, type InboxItemEntry } from "./inbox.logic";
 import {
+  inboxAriaKeyShortcut,
+  inboxShortcutLabel,
+  matchesInboxShortcut,
+  type InboxShortcutId,
+} from "./inboxShortcuts.logic";
+import {
   INBOX_LIST_ATTRIBUTE,
   useInboxUiStore,
   useRouteInboxItem,
   useSidebarView,
 } from "./inboxView";
 import { useInboxModel, useOpenInboxItem, useOpenInboxThread } from "./useInbox";
-
-const isMac = () => isMacPlatform(navigator.platform);
-const primaryHeld = (event: KeyboardEvent | ReactKeyboardEvent) =>
-  isMac() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 
 /** Whether the shown Space's sidebar lists its Inbox instead of its threads. */
 export function useForkInboxActive(spaceId: string | null): boolean {
@@ -40,12 +42,13 @@ export function useForkInboxActive(spaceId: string | null): boolean {
 }
 
 /**
- * `Inbox (n) | Threads` under the Space's header, kept per Space on this device. ⌘\ (Ctrl+\ off
- * macOS) switches. Leaving the Inbox shows an open item's thread as a plain chat.
+ * `Inbox (n) | Threads` under the Space's header, kept per Space on this device; its key
+ * (Settings, Keybindings, Inbox) switches. Leaving the Inbox shows an open item's thread as a
+ * plain chat.
  */
 export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
   const gt = useGT();
-  const { boardEnabled } = useForkSettings();
+  const { boardEnabled, inboxShortcuts } = useForkSettings();
   const [view, setView] = useSidebarView(props.spaceId);
   const model = useInboxModel(boardEnabled);
   const routeItem = useRouteInboxItem();
@@ -61,12 +64,12 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
     });
   });
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.altKey || event.shiftKey || event.repeat) return;
-    if (event.code !== "Backslash" || !primaryHeld(event)) return;
+    if (event.defaultPrevented || event.repeat) return;
+    if (!matchesInboxShortcut(event, inboxShortcuts, "switchView", navigator.platform)) return;
     event.preventDefault();
     choose(view === "inbox" ? "threads" : "inbox");
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the window's ⌘\ Inbox/Threads shortcut while the switch is shown
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the window's Inbox/Threads shortcut while the switch is shown
   useEffect(() => {
     if (!boardEnabled) return;
     window.addEventListener("keydown", onKeyDown);
@@ -78,7 +81,7 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
     <div data-fork-space-slide className="px-1 pt-1.5 pb-0.5 not-pointer-fine:pt-5">
       <ToggleGroup
         aria-label={gt`Sidebar view`}
-        aria-keyshortcuts={isMac() ? "Meta+\\" : "Control+\\"}
+        aria-keyshortcuts={inboxAriaKeyShortcut(inboxShortcuts, "switchView", navigator.platform)}
         className="w-full"
         value={[view]}
         onValueChange={(values) => {
@@ -113,6 +116,7 @@ export function InboxList() {
   const openItem = useOpenInboxItem();
   const openThread = useOpenInboxThread();
   const { isMobile, setOpenMobile } = useSidebar();
+  const { inboxShortcuts } = useForkSettings();
   const routeThreadKey = routeThread === null ? null : scopedThreadKey(routeThread);
   const currentKey =
     routeItem ??
@@ -128,14 +132,18 @@ export function InboxList() {
   };
 
   const onStepKey = useStableCallback((event: KeyboardEvent) => {
-    if (event.altKey || !event.shiftKey || !primaryHeld(event)) return;
+    const platform = navigator.platform;
+    const step = matchesInboxShortcut(event, inboxShortcuts, "next", platform)
+      ? 1
+      : matchesInboxShortcut(event, inboxShortcuts, "previous", platform)
+        ? -1
+        : null;
+    if (step === null) return;
     // The same owners the sidebar's thread.previous/next yield to.
     if (event.defaultPrevented || event.repeat || isCommandPaletteOpen() || isModelPickerOpen()) {
       return;
     }
-    if (isInsideKeybindingCapture(event.target)) return;
-    const step = event.code === "BracketRight" ? 1 : event.code === "BracketLeft" ? -1 : null;
-    if (step === null || blockConfirmationShortcut(event)) return;
+    if (isInsideKeybindingCapture(event.target) || blockConfirmationShortcut(event)) return;
     // Captured ahead of thread.previous/next, which keep these keys outside the Inbox.
     event.preventDefault();
     event.stopPropagation();
@@ -143,7 +151,7 @@ export function InboxList() {
     const entry = sequence.find((candidate) => candidate.key === nextKey);
     if (entry !== undefined) open(entry);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers ⌘⇧[ and ⌘⇧] on the window, ahead of upstream's thread.previous/next, while the Inbox is shown
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the Inbox's previous/next keys on the window, ahead of upstream's thread.previous/next, while the Inbox is shown
   useEffect(() => {
     window.addEventListener("keydown", onStepKey, { capture: true });
     return () => window.removeEventListener("keydown", onStepKey, { capture: true });
@@ -170,8 +178,9 @@ export function InboxList() {
 
   const empty =
     model.needs.length + model.replies.length + model.inflight.length + model.later.length === 0;
-  const isMacPlatformNow = isMac();
-  const mod = isMacPlatformNow ? "⌘" : "Ctrl+";
+  const keyLabel = (id: InboxShortcutId) =>
+    inboxShortcutLabel(inboxShortcuts, id, navigator.platform);
+  const stepLabels = [keyLabel("previous"), keyLabel("next")].filter((label) => label !== null);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col px-1" data-fork-space-slide>
@@ -258,23 +267,32 @@ export function InboxList() {
         <span>
           ↵ <T context="inbox key hint">open</T>
         </span>
-        <span>
-          {mod}1–9 <T context="inbox key hint">answer</T>
-        </span>
-        <span>
-          {mod}E <T context="inbox key hint">conversation</T>
-        </span>
-        <span>
-          {isMacPlatformNow ? "⌘⇧[ ]" : "Ctrl+Shift+[ ]"} <T context="inbox key hint">prev/next</T>
-        </span>
-        <span>
-          {mod}\ <T context="inbox key hint">threads</T>
-        </span>
-        <span>
-          Esc <T context="inbox key hint">back to list</T>
-        </span>
+        <KeyHint label={keyLabel("answer")}>
+          <T context="inbox key hint">answer</T>
+        </KeyHint>
+        <KeyHint label={keyLabel("conversation")}>
+          <T context="inbox key hint">conversation</T>
+        </KeyHint>
+        <KeyHint label={stepLabels.length === 0 ? null : stepLabels.join(" ")}>
+          <T context="inbox key hint">prev/next</T>
+        </KeyHint>
+        <KeyHint label={keyLabel("switchView")}>
+          <T context="inbox key hint">threads</T>
+        </KeyHint>
+        <KeyHint label={keyLabel("back")}>
+          <T context="inbox key hint">back to list</T>
+        </KeyHint>
       </footer>
     </div>
+  );
+}
+
+function KeyHint(props: { label: string | null; children: React.ReactNode }) {
+  if (props.label === null) return null;
+  return (
+    <span>
+      {props.label} {props.children}
+    </span>
   );
 }
 

@@ -106,6 +106,8 @@ import { keybindingSearchAnchorId, useSearchableSetting } from "./settingsSearch
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useAtomCommand } from "../../state/use-atom-command";
+// Fork: the Inbox's keys, beside the app's.
+import { ForkInboxShortcutsSection } from "../../fork/InboxShortcutsSettings";
 
 function KeybindingPill({ shortcut }: { shortcut: KeybindingShortcut }) {
   const parts = formatShortcutKeyParts(shortcut);
@@ -1775,6 +1777,8 @@ export function KeybindingsSettingsPanel() {
           </SettingsGroup>
         )}
       </div>
+      {/* Fork: the Inbox's keys live in this device's fork settings, so they stay editable. */}
+      <ForkInboxShortcutsSection keybindingRows={allRows} query={query} />
     </SettingsPageContainer>
   );
 }

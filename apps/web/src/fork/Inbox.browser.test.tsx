@@ -33,6 +33,7 @@ import {
 import { act, render } from "../../test/render";
 import { __resetBoardDataForTests } from "./boardData";
 import { DEFAULT_FORK_SETTINGS, updateForkSettings } from "./forkSettings";
+import { DEFAULT_INBOX_SHORTCUTS, type InboxShortcuts } from "./inboxShortcuts.logic";
 import { useInboxUiStore } from "./inboxView";
 
 // The socket is the only fake layer; see test/appScenarios.renders.tsx.
@@ -205,6 +206,7 @@ async function mountInbox(
   options: {
     readonly view?: "inbox" | "threads";
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
+    readonly inboxShortcuts?: Partial<InboxShortcuts>;
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -240,6 +242,7 @@ async function mountInbox(
     spaces: SPACES,
     defaultSpaceId: "studio",
     activeSpaceId: "studio",
+    inboxShortcuts: { ...DEFAULT_INBOX_SHORTCUTS, ...options.inboxShortcuts },
   });
   stack.defer(() => {
     updateForkSettings({ ...DEFAULT_FORK_SETTINGS, spacesEnabled: false });
@@ -264,6 +267,7 @@ const rowTexts = (name: string) =>
 const messageDispatches = () =>
   dispatchedCommands().filter((command) => command.type === "message.dispatch");
 const insertText = (text: string) => cdp().send("Input.insertText", { text });
+const switchViewKey = "{ControlOrMeta>}{Shift>}\\{/Shift}{/ControlOrMeta}";
 
 it("switches each Space between Inbox and Threads and keeps the choice per Space", async () => {
   await using env = await mountInbox();
@@ -286,10 +290,10 @@ it("switches each Space between Inbox and Threads and keeps the choice per Space
   // Another Space starts on Threads and has nothing of Studio's in its Inbox.
   await act(() => updateForkSettings({ activeSpaceId: "elsewhere" }));
   await vi.waitFor(() => expect(inboxList().query()).toBeNull());
-  await userEvent.keyboard("{ControlOrMeta>}\\{/ControlOrMeta}");
+  await userEvent.keyboard(switchViewKey);
   await expect.element(inboxList()).toBeVisible();
   await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
-  await userEvent.keyboard("{ControlOrMeta>}\\{/ControlOrMeta}");
+  await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() => expect(inboxList().query()).toBeNull());
 
   // Back in Studio, its Inbox is still chosen, and the choice outlives a reload.
@@ -414,7 +418,7 @@ it("answers with typed text and an image from the thread's composer, in a draft 
   );
 });
 
-it("unfolds the thread's conversation above the card with ⌘E and folds it again", async () => {
+it("unfolds the thread's conversation above the card with ⌘G and folds it again", async () => {
   await using _env = await mountInbox({ view: "inbox" });
   await page.getByRole("button", { name: /How much budget should each request hold\?/ }).click();
   const pane = () => document.querySelector("[data-fork-inbox-pane]");
@@ -423,8 +427,9 @@ it("unfolds the thread's conversation above the card with ⌘E and folds it agai
   expect(pane()).not.toBeNull();
   const toggle = card.getByRole("button", { name: /Show full conversation/ });
   await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(toggle.element().getAttribute("aria-keyshortcuts")).toMatch(/^(Meta|Control)\+G$/);
 
-  await userEvent.keyboard("{ControlOrMeta>}e{/ControlOrMeta}");
+  await userEvent.keyboard("{ControlOrMeta>}g{/ControlOrMeta}");
   await vi.waitFor(() => expect(pane()).toBeNull());
   await expect.element(page.getByText(`Answer 0 for ${DESK_THREAD.id}.`)).toBeVisible();
   // The card is the conversation's last entry.
@@ -438,7 +443,7 @@ it("unfolds the thread's conversation above the card with ⌘E and folds it agai
     .element(inboxList().getByRole("button", { name: /How much budget/ }))
     .toHaveAttribute("aria-current", "page");
 
-  await userEvent.keyboard("{ControlOrMeta>}e{/ControlOrMeta}");
+  await userEvent.keyboard("{ControlOrMeta>}g{/ControlOrMeta}");
   await vi.waitFor(() => expect(pane()).not.toBeNull());
 });
 
@@ -487,8 +492,8 @@ it("answers with ⌘1 from the composer, steps with ⌘⇧] and ↑/↓, and Esc
     ]),
   );
 
-  // ⌘\ leaves the Inbox and shows the thread as a plain chat.
-  await userEvent.keyboard("{ControlOrMeta>}\\{/ControlOrMeta}");
+  // ⌘⇧\ leaves the Inbox and shows the thread as a plain chat.
+  await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() => expect(inboxList().query()).toBeNull());
   await vi.waitFor(() => expect(router.state.location.search).not.toHaveProperty("inboxItem"));
 });
@@ -572,7 +577,7 @@ it("drops the item view once the Inbox is left by a Space switch or Back", async
   await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
   expect(sentBoardAnswers()).toEqual([]);
 
-  // Back to a route that still names the item, after ⌘\ left Studio's Inbox.
+  // Back to a route that still names the item, after ⌘⇧\ left Studio's Inbox.
   await page.getByRole("tab", { name: /^Studio/ }).click();
   await inboxList()
     .getByRole("button", { name: /Send the launch note\?/ })
@@ -583,7 +588,7 @@ it("drops the item view once the Inbox is left by a Space switch or Back", async
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
   );
-  await userEvent.keyboard("{ControlOrMeta>}\\{/ControlOrMeta}");
+  await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() => expect(inboxList().query()).toBeNull());
   await act(() => router.history.back());
   await vi.waitFor(() =>
@@ -698,7 +703,7 @@ it("drops the item view in another Space's Inbox that doesn't list the item", as
   // A Space with no thread to return to keeps the route; its sidebar switches to its Inbox.
   localStorage.removeItem("t3code:fork:space-last-threads");
   await page.getByRole("tab", { name: /^Elsewhere/ }).click();
-  await userEvent.keyboard("{ControlOrMeta>}\\{/ControlOrMeta}");
+  await userEvent.keyboard(switchViewKey);
   await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
   expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" });
   expect(pane()).toBeNull();
@@ -726,4 +731,46 @@ it("leaves ⌘1 to the composer's stash drawer while it is open", async () => {
   await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
   expect(sentBoardAnswers()).toEqual([]);
   expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+});
+
+it("follows remapped Inbox keys, in its hints too, and leaves the old ones alone", async () => {
+  await using env = await mountInbox({
+    view: "inbox",
+    inboxShortcuts: { conversation: "mod+shift+y", answer: "mod+shift+1" },
+  });
+  const { router } = env;
+  await inboxList()
+    .getByRole("button", { name: /How much budget/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  const pane = () => document.querySelector("[data-fork-inbox-pane]");
+  const card = page.getByRole("article", { name: "Board item" });
+  const toggle = card.getByRole("button", { name: /Show full conversation/ });
+  await expect.element(toggle).toBeVisible();
+  expect(toggle.element().getAttribute("aria-keyshortcuts")).toMatch(/^Shift\+(Meta|Control)\+Y$/);
+  expect(
+    card
+      .getByRole("button", { name: /^Add a safety margin/ })
+      .element()
+      .getAttribute("aria-keyshortcuts"),
+  ).toMatch(/Shift\+(Meta\+)?2$/);
+  await expect.element(page.getByText(/⇧⌘1–9\s*answer|Ctrl\+Shift\+1–9\s*answer/)).toBeVisible();
+
+  // The old keys no longer act.
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("{ControlOrMeta>}g{/ControlOrMeta}");
+  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+  expect(pane()).not.toBeNull();
+  expect(sentBoardAnswers()).toEqual([]);
+
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}y{/Shift}{/ControlOrMeta}");
+  await vi.waitFor(() => expect(pane()).toBeNull());
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}2{/Shift}{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(sentBoardAnswers()).toMatchObject([
+      { threadId: DESK_THREAD.id, text: "Board budget: Add a safety margin" },
+    ]),
+  );
 });

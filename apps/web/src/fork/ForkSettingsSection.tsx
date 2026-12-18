@@ -2,18 +2,13 @@ import { HomeProfilePicker } from "./HomeProfile";
 import { useHomeOnLaunch } from "./boardSource";
 import { BoardHeaderMenu } from "./boardRows";
 import { BoardSourcesStatus } from "./BoardFileSettings";
-import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { T, useGT, part, plural } from "gt-react";
 import { PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
-import { useState } from "react";
 
-import { keybindingFromKeyboardEvent } from "~/components/settings/KeybindingsSettings.logic";
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { Kbd } from "~/components/ui/kbd";
 import { Switch } from "~/components/ui/switch";
-import { formatShortcutLabel } from "~/keybindings";
 
 import {
   addForkSpace,
@@ -28,6 +23,7 @@ import {
   type PanelSizeId,
   type PanelSizeShortcuts,
 } from "./panelSizeShortcuts.logic";
+import { ShortcutRecorder } from "./ShortcutRecorder";
 import { removeSidebarFilterPreset, renameSidebarFilterPreset } from "./sidebarHierarchy";
 import { resolveSpaces } from "./spaces.logic";
 
@@ -308,8 +304,6 @@ function SidebarFilterPresetsControl(props: { presets: ReadonlyArray<SidebarFilt
   );
 }
 
-const MODIFIER_KEYS = new Set(["Shift", "Meta", "Control", "Alt", "AltGraph", "OS"]);
-
 function PanelSizeShortcutsControl(props: { shortcuts: PanelSizeShortcuts }) {
   const gt = useGT();
   const labels: Record<PanelSizeId, string> = {
@@ -341,52 +335,5 @@ function PanelSizeShortcutsControl(props: { shortcuts: PanelSizeShortcuts }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-/** A button that shows a shortcut and, once clicked, records the next key press as the new one. */
-function ShortcutRecorder(props: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const gt = useGT();
-  const [recording, setRecording] = useState(false);
-  const shortcut = parseKeybindingShortcut(props.value);
-  return (
-    <Button
-      size="sm"
-      variant="outline"
-      className="min-w-28 justify-center"
-      aria-label={gt`Key for ${{ size: props.label }}`}
-      aria-pressed={recording}
-      onClick={() => setRecording(!recording)}
-      onBlur={() => setRecording(false)}
-      onKeyDown={(event) => {
-        if (!recording) return;
-        // Kept from the window, so the panel size keys and app shortcuts don't also run.
-        event.preventDefault();
-        event.stopPropagation();
-        if (MODIFIER_KEYS.has(event.key)) return;
-        const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
-        if (plain && event.key === "Escape") return setRecording(false);
-        if (plain && (event.key === "Backspace" || event.key === "Delete")) {
-          props.onChange("");
-          return setRecording(false);
-        }
-        const next = keybindingFromKeyboardEvent(event, navigator.platform);
-        if (next === null || parseKeybindingShortcut(next) === null) return;
-        props.onChange(next);
-        setRecording(false);
-      }}
-    >
-      {recording ? (
-        gt`Press keys…`
-      ) : shortcut === null ? (
-        <span className="text-muted-foreground">{gt`Not set`}</span>
-      ) : (
-        <Kbd>{formatShortcutLabel(shortcut)}</Kbd>
-      )}
-    </Button>
   );
 }

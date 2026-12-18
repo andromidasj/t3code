@@ -1134,6 +1134,45 @@ it("stages Board choices in the answer thread's draft, in the background beside 
   ).toHaveLength(0);
 });
 
+it("takes no answer for an item a bot is already working on", async () => {
+  const owner = threadWithHistory("board-working-owner", 1);
+  using _environment = installFakeEnvironment([owner], { acceptCommands: true });
+  const board = {
+    desks: [
+      {
+        name: "Render scenarios",
+        slug: "render",
+        items: [
+          {
+            id: "ship",
+            ask: "Ship the fix?",
+            type: "decide",
+            when: "now",
+            status: "working",
+            options: ["Ship", "Wait"],
+            thread: `t3-thread://v2/${ENVIRONMENT_ID}/${owner.id}`,
+          },
+        ],
+      },
+    ],
+  };
+  updateForkSettings({ boardEnabled: true });
+  using _board = declareBoard(() => board);
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  const { app } = await mountBoard();
+  await using _app = app;
+  await page.getByRole("button", { name: /Ship the fix\?/ }).click();
+  const answer = page.getByRole("region", { name: "Answer" });
+  await expect.element(answer.getByText("The bot is working on your answer.")).toBeVisible();
+  const ship = answer.getByRole("button", { name: /^Ship/ });
+  await expect.element(ship).toHaveAttribute("aria-disabled", "true");
+  (ship.element() as HTMLElement).click();
+  await expect.element(answer.getByPlaceholder("Reply…")).toBeDisabled();
+  expect(
+    dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+  ).toHaveLength(0);
+});
+
 it("opens a folded card, keeps its typed reply across navigation and stages it in the answer thread", async () => {
   const card = threadWithHistory("card-reply", 1);
   using _environment = installFakeEnvironment(

@@ -27,6 +27,7 @@ import {
   answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
+  rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
@@ -654,6 +655,8 @@ it("sends one answer per item while the first is still going out", async () => {
   await userEvent.keyboard("{Enter}");
   await expect.element(page.getByText("This answer is still sending.").first()).toBeVisible();
   expect(messageDispatches()).toHaveLength(1);
+  // Settled, so the held send doesn't keep the item sending in later tests.
+  await rejectPendingCommand("Released by the test.");
 });
 
 it("adds a Board panel answer to the item composer only for the item it answers", async () => {
@@ -741,10 +744,10 @@ it("follows remapped Inbox keys, in its hints too, and leaves the old ones alone
   });
   const { router } = env;
   await inboxList()
-    .getByRole("button", { name: /How much budget/ })
+    .getByRole("button", { name: /Send the launch note\?/ })
     .click();
   await vi.waitFor(() =>
-    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
   const pane = () => document.querySelector("[data-fork-inbox-pane]");
   const card = page.getByRole("article", { name: "Board item" });
@@ -752,10 +755,7 @@ it("follows remapped Inbox keys, in its hints too, and leaves the old ones alone
   await expect.element(toggle).toBeVisible();
   expect(toggle.element().getAttribute("aria-keyshortcuts")).toMatch(/^Shift\+(Meta|Control)\+Y$/);
   expect(
-    card
-      .getByRole("button", { name: /^Add a safety margin/ })
-      .element()
-      .getAttribute("aria-keyshortcuts"),
+    card.getByRole("button", { name: /^Hold/ }).element().getAttribute("aria-keyshortcuts"),
   ).toMatch(/Shift\+(Meta\+)?2$/);
   await expect.element(page.getByText(/⇧⌘1–9\s*answer|Ctrl\+Shift\+1–9\s*answer/)).toBeVisible();
 
@@ -768,10 +768,11 @@ it("follows remapped Inbox keys, in its hints too, and leaves the old ones alone
 
   await userEvent.keyboard("{ControlOrMeta>}{Shift>}y{/Shift}{/ControlOrMeta}");
   await vi.waitFor(() => expect(pane()).toBeNull());
+  await expect.element(card.getByRole("button", { name: /^Hold/ })).toBeVisible();
   await userEvent.keyboard("{ControlOrMeta>}{Shift>}2{/Shift}{/ControlOrMeta}");
   await vi.waitFor(() =>
     expect(sentBoardAnswers()).toMatchObject([
-      { threadId: DESK_THREAD.id, text: "Board budget: Add a safety margin" },
+      { threadId: DESK_THREAD.id, text: "Board copy: Hold" },
     ]),
   );
 });

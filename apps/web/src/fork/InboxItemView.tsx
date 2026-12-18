@@ -1,6 +1,12 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { ArrowUpRightIcon, ChevronRightIcon, MessagesSquareIcon } from "lucide-react";
+import {
+  AlarmClockIcon,
+  ArrowUpRightIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  MessagesSquareIcon,
+} from "lucide-react";
 import {
   Fragment,
   useEffect,
@@ -14,6 +20,7 @@ import { create } from "zustand";
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
+import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { queuedRunEditDraftId, type DraftId } from "~/composerDraftStore";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -36,7 +43,9 @@ import { boardAnswerSending } from "./boardAnswerSend";
 import { boardOverlayOpen } from "./boardPanel.logic";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
+import { inboxAskTab } from "./inbox.logic";
 import { useScopedInboxItem } from "./InboxItemScope";
+import { InboxMoveMenuItems } from "./InboxMoveMenu";
 import {
   inboxAnswerFromEvent,
   inboxAriaKeyShortcut,
@@ -66,6 +75,7 @@ import {
   useBackToInboxList,
   useInboxAdvance,
   useInboxModel,
+  useMoveInboxAsk,
   useOpenInboxItem,
 } from "./useInbox";
 
@@ -253,7 +263,8 @@ export function InboxItemCard(props: {
       className="chat-content-lane flex flex-col gap-3 py-4"
     >
       <InboxItemHeader itemKey={itemKey} threadRef={props.threadRef} />
-      <div className="flex">
+      <div className="flex flex-wrap gap-1">
+        <InboxCardMoves row={row} />
         <Button
           size="xs"
           variant="ghost-muted"
@@ -297,6 +308,35 @@ export function InboxItemCard(props: {
         </div>
       </div>
     </article>
+  );
+}
+
+/** Snooze ▸ and Park, or their ways back, for the open ask; none once the Inbox doesn't list it. */
+function InboxCardMoves(props: { readonly row: BoardItemRow }) {
+  const gt = useGT();
+  const model = useInboxModel(true);
+  const moveAsk = useMoveInboxAsk(model);
+  const tab = inboxAskTab(model, props.row.key);
+  if (tab === null || tab === "closed") return null;
+  const place =
+    tab === "parked" && model.notReady.some((entry) => entry.key === props.row.key)
+      ? "notReady"
+      : tab;
+  return (
+    <Menu>
+      <MenuTrigger render={<Button size="xs" variant="ghost-muted" />}>
+        <AlarmClockIcon />
+        {place === "snoozed"
+          ? gt`Snoozed`
+          : place === "parked"
+            ? gt({ context: "an inbox ask set aside" })`Parked`
+            : gt`Snooze or park`}
+        <ChevronDownIcon />
+      </MenuTrigger>
+      <MenuPopup align="start">
+        <InboxMoveMenuItems place={place} onMove={(move) => void moveAsk(props.row, move)} />
+      </MenuPopup>
+    </Menu>
   );
 }
 

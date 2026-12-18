@@ -18,6 +18,7 @@ import {
   type BoardSentAnswers,
 } from "./boardSentAnswers";
 import type { ThreadPlacementOverrides } from "./forkSettings";
+import { standingInboxMove, type InboxMoveRecords } from "./inboxMoves.logic";
 import { isLiveThread } from "./liveThreads.logic";
 import {
   isHumanThread,
@@ -42,6 +43,8 @@ export interface InboxItemEntry {
   readonly sent: BoardSentAnswer | null;
   /** When the row last changed: the answer going out, else the bot's last check. */
   readonly at: string | null;
+  /** When a snoozed ask comes back: this Mac's snooze, else the Board's start time. */
+  readonly wakeAt: string | null;
 }
 
 export interface InboxReplyEntry {
@@ -58,10 +61,12 @@ export interface InboxModel {
   readonly needs: ReadonlyArray<InboxItemEntry>;
   readonly replies: ReadonlyArray<InboxReplyEntry>;
   readonly inflight: ReadonlyArray<InboxItemEntry>;
-  /** A start still ahead. */
+  /** Snoozed from this Mac, or a start still ahead; soonest first. */
   readonly snoozed: ReadonlyArray<InboxItemEntry>;
-  /** `when: later`, or a "not ready" banner. */
+  /** Parked from this Mac, or `when: later`. */
   readonly parked: ReadonlyArray<InboxItemEntry>;
+  /** Asks whose bot isn't ready (a banner says why), listed under Parked. */
+  readonly notReady: ReadonlyArray<InboxItemEntry>;
 }
 
 export const EMPTY_INBOX: InboxModel = {
@@ -70,6 +75,7 @@ export const EMPTY_INBOX: InboxModel = {
   inflight: [],
   snoozed: [],
   parked: [],
+  notReady: [],
 };
 
 const time = (iso: string | null | undefined) => {
@@ -154,17 +160,19 @@ export function inboxPriority(
  * The Inbox of one Space: its Board items split by what they need from the user now, and the
  * user's own threads with a reply they have not seen. `data` is already narrowed to the Space and
  * has this Mac's answers laid over it (useAnsweredBoardData), so an answered item reads as working.
+ * A snooze, park or unpark sent from this Mac places its ask until the Board catches up.
  */
 export function buildInbox(input: {
   readonly data: BoardData | null;
   readonly sent: BoardSentAnswers;
+  readonly moves: InboxMoveRecords;
   /** The Space's threads. */
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly rules: InboxThreadRules;
 }): InboxModel {
   const lists = rankBoardItems(input.data);
   const now = time(input.rules.now);
-  const entry = (row: BoardItemRow): InboxItemEntry => {
+  const entry = (row: BoardItemRow, wakeAt: string | null = null): InboxItemEntry => {
     const sent = findBoardSentAnswer(input.sent, row.key, row.item);
     return {
       kind: "item",
@@ -172,10 +180,27 @@ export function buildInbox(input: {
       row,
       sent,
       at: latest(row.item.checked, sent?.sentAt ?? null),
+      wakeAt,
     };
   };
   const startsLater = (row: BoardItemRow) =>
     row.item.startsAt !== null && time(row.item.startsAt) > now;
+  const needs: InboxItemEntry[] = [];
+  const inflight: InboxItemEntry[] = [];
+  const snoozed: InboxItemEntry[] = [];
+  const parked: InboxItemEntry[] = [];
+  const notReady: InboxItemEntry[] = [];
+  for (const row of [...lists.ready, ...lists.inProgress, ...lists.later, ...lists.notReady]) {
+    const move = standingInboxMove(input.moves, row.key, row.item, now);
+    if (move?.kind === "snooze") snoozed.push(entry(row, move.until));
+    else if (move?.kind === "park") parked.push(entry(row));
+    else if (move?.kind === "unpark") needs.push(entry(row));
+    else if (row.item.status === "working") inflight.push(entry(row));
+    else if (row.item.when === "later") parked.push(entry(row));
+    else if (row.item.banner !== null) notReady.push(entry(row));
+    else if (startsLater(row)) snoozed.push(entry(row, row.item.startsAt));
+    else needs.push(entry(row));
+  }
   const replies = input.threads
     .filter((thread) => isUnseenReply(thread, input.rules))
     .map((thread): InboxReplyEntry => ({
@@ -186,26 +211,28 @@ export function buildInbox(input: {
     }))
     .toSorted((a, b) => time(b.at) - time(a.at));
   return {
-    needs: lists.ready
-      .filter((row) => !startsLater(row))
-      .map(entry)
-      .toSorted((a, b) => compareInboxUrgency(a.row.item, b.row.item, now)),
+    needs: needs.toSorted((a, b) => compareInboxUrgency(a.row.item, b.row.item, now)),
     replies,
-    inflight: lists.inProgress.map(entry),
-    snoozed: lists.ready
-      .filter(startsLater)
-      .map(entry)
-      .toSorted((a, b) => time(a.row.item.startsAt) - time(b.row.item.startsAt)),
-    // Items with a banner have nothing for the user to do yet either.
-    parked: [...lists.notReady, ...lists.later].map(entry),
+    inflight,
+    snoozed: snoozed.toSorted((a, b) => time(a.wakeAt) - time(b.wakeAt)),
+    parked,
+    notReady,
   };
 }
 
-const ITEM_TABS = ["needs", "inflight", "snoozed", "parked"] as const;
+const ITEM_LISTS = ["needs", "inflight", "snoozed", "parked", "notReady"] as const;
 
-/** A tab's asks; Closed has none yet. */
+/** A tab's asks, top to bottom; Parked ends with the ones that aren't ready. Closed has none yet. */
 export function inboxTabItems(model: InboxModel, tab: InboxTab): ReadonlyArray<InboxItemEntry> {
-  return tab === "closed" ? [] : model[tab];
+  if (tab === "closed") return [];
+  return tab === "parked" ? [...model.parked, ...model.notReady] : model[tab];
+}
+
+/** The tab an ask sits in now, or null when the Inbox doesn't list it. */
+export function inboxAskTab(model: InboxModel, key: string): InboxTab | null {
+  return (
+    INBOX_TABS.find((tab) => inboxTabItems(model, tab).some((entry) => entry.key === key)) ?? null
+  );
 }
 
 /** How many asks a tab lists, or null for a tab that shows no count. */
@@ -229,6 +256,7 @@ export function filterInbox(model: InboxModel, filter: BoardTagFilter): InboxMod
     inflight: keep(model.inflight),
     snoozed: keep(model.snoozed),
     parked: keep(model.parked),
+    notReady: keep(model.notReady),
   };
 }
 
@@ -244,7 +272,7 @@ export function inboxFacets(model: InboxModel, tab: InboxTab, filter: BoardTagFi
   const domains = new Map<string, { domain: BoardDomain; count: number }>();
   const labels = new Map<string, number>();
   const inTab = new Set(inboxTabItems(model, tab));
-  for (const id of ITEM_TABS) {
+  for (const id of ITEM_LISTS) {
     for (const entry of model[id]) {
       const { item, desk } = entry.row;
       const counted = inTab.has(entry);

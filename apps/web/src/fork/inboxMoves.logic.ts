@@ -1,4 +1,4 @@
-import { boardItemKey } from "./board.logic";
+import { boardAskRevision, boardItemKey, type RevisedBoardItem } from "./board.logic";
 import type { BoardData, BoardItem } from "./boardData";
 import type { BoardSentAnswers } from "./boardSentAnswers";
 
@@ -102,48 +102,14 @@ export type InboxMoveRecord = InboxMove & {
 
 export type InboxMoveRecords = Readonly<Record<string, InboxMoveRecord>>;
 
-type MovedItem = Pick<
-  BoardItem,
-  | "ask"
-  | "summary"
-  | "details"
-  | "body"
-  | "options"
-  | "labels"
-  | "domain"
-  | "type"
-  | "when"
-  | "startsAt"
-  | "banner"
-  | "status"
-  | "thread"
-  | "checked"
->;
-
-const instant = (iso: string | null) => (iso === null ? null : Date.parse(iso));
+type MovedItem = RevisedBoardItem & Pick<BoardItem, "checked">;
 
 /**
- * The Board's revision of the ask: what it says, where it sits and where its answers go, and
- * the bot's last check to the exact instant (a desk writes it to the minute, so a recheck within
- * the minute of a move still counts).
+ * The ask's revision (boardAskRevision) and the bot's last check to the exact instant: a desk
+ * writes it to the minute, so a recheck within the minute of a move still counts.
  */
 export const inboxMoveFingerprint = (item: MovedItem) =>
-  JSON.stringify([
-    item.ask,
-    item.summary,
-    item.details,
-    item.body,
-    item.options.map((option) => option.label),
-    item.labels,
-    item.domain,
-    item.type,
-    item.when,
-    instant(item.startsAt),
-    item.banner,
-    item.status,
-    item.thread,
-    instant(item.checked),
-  ]);
+  JSON.stringify([boardAskRevision(item), item.checked === null ? null : Date.parse(item.checked)]);
 
 /**
  * The move still standing for this ask: the Board's revision of it is the one the move was made

@@ -1310,6 +1310,47 @@ it("sends nothing when a picked snooze time outlives the ask it was opened for",
   expect(localStorage.getItem("t3code:fork:inbox-moves")).toBeNull();
 });
 
+it("sends nothing when the picker is confirmed after Back to another tab", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await act(() => router.navigate({ to: "/inbox", search: { inboxTab: "parked" } }));
+  await act(() => router.navigate({ to: "/inbox" }));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  await moveFromRowMenu("Send the launch note?", "Snooze", "Pick a date…");
+  const dialog = page.getByRole("dialog", { name: "Custom snooze" });
+  await expect.element(dialog).toBeVisible();
+  await act(() => router.history.back());
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "parked" }));
+  await dialog.getByRole("button", { name: "Snooze", exact: true }).click();
+  await expect.element(page.getByText("Nothing was sent.")).toBeVisible();
+  expect(sentBoardAnswers()).toEqual([]);
+  expect(localStorage.getItem("t3code:fork:inbox-moves")).toBeNull();
+});
+
+it("sends nothing when the Space's sidebar switches to Threads while the picker is up", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("button", { name: /Snooze or park/ }).click();
+  await page.getByRole("menuitem", { name: "Snooze", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Pick a date…", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Custom snooze" });
+  await expect.element(dialog).toBeVisible();
+  // Another window switches this Space to Threads.
+  localStorage.setItem("t3code:fork:sidebar-view", JSON.stringify({ studio: "threads" }));
+  window.dispatchEvent(
+    new StorageEvent("storage", { key: "t3code:fork:sidebar-view", storageArea: localStorage }),
+  );
+  await vi.waitFor(() => expect(document.querySelector("[data-fork-inbox-pane]")).toBeNull());
+  await dialog.getByRole("button", { name: "Snooze", exact: true }).click();
+  await expect.element(page.getByText("Nothing was sent.")).toBeVisible();
+  expect(sentBoardAnswers()).toEqual([]);
+});
+
 it("retires an unpark once the ask is answered, so it leaves Needs you for In progress", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

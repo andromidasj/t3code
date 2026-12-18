@@ -265,7 +265,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      thread, a new thread in its project, any pinned thread, one of the 12 latest threads or a
      pasted thread link) until the bot moves the item. The list is read when the menu opens and
      holds still while it's open. A button's text is the answer, sent word for word. An item
-     takes one answer and then sits under In progress, out of every count, until the bot checks it again: a bot that
+     takes one answer and then sits under In progress, out of every count, until the bot checks it again or changes it in any way (a new start time, say): a bot that
      sets `status: working` keeps it there, one that clears it hands it back, and an item the bot
      is working on takes no answer. Answers kept on this Mac stop counting on the Board after 2
      hours with no check; the Inbox keeps them under In progress, where they turn Stuck. Tab and Enter work the buttons; Enter
@@ -314,8 +314,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      on a parked one, and opens the source thread. Each sends `Board <id>: Snooze until
      2026-12-21 9:00 AM` (Central Time), `Park` or `Unpark` (Wake now too) the way an answer
      goes, on a whole future minute, passing the answer's checks again as it sends (a date picked
-     after the ask changed or you left it sends nothing). It moves the ask at once and is kept on
-     this Mac once sent, until the Board changes the ask in any way (a re-check included), an
+     after the ask changed or changed lists, or after you left its page, tab or Inbox, sends
+     nothing). It moves the ask at once and is kept on
+     this Mac once sent, until the Board changes the ask in any way (its recommendation, dependencies or a re-check included), an
      answer goes out for it, or the snooze wakes; a send that fails puts the ask back with an
      error. A thread row opens its thread. The sidebar lists the tabs with
      counts, and, while an ask is open, the tab's asks to jump between.

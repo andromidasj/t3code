@@ -92,6 +92,8 @@ describe("standingInboxMove", () => {
     type: "do",
     when: "now",
     startsAt: null,
+    unblocks: [],
+    reach: 0,
     banner: null,
     status: null,
     thread: null,
@@ -133,6 +135,30 @@ describe("standingInboxMove", () => {
     expect(stands(moved, { labels: ["urgent"] })).toBe(false);
     expect(stands(moved, { checked: "2026-12-18T21:00:00.000Z" })).toBe(false);
     expect(stands(moved, { status: "working" })).toBe(false);
+  });
+
+  it("drops a Park once the bot changes its recommendation or what the ask unblocks", () => {
+    const decision = {
+      ...item,
+      options: [
+        { label: "Approve", recommended: true },
+        { label: "Wait", recommended: false },
+      ],
+    };
+    const parked = { "desk/renew": { ...record(), fingerprint: inboxMoveFingerprint(decision) } };
+    const standsOn = (board: Partial<typeof item>) =>
+      standingInboxMove(parked, "desk/renew", { ...decision, ...board }, NOW) !== null;
+    expect(standsOn({})).toBe(true);
+    expect(
+      standsOn({
+        options: [
+          { label: "Approve", recommended: false },
+          { label: "Wait", recommended: true },
+        ],
+      }),
+    ).toBe(false);
+    expect(standsOn({ unblocks: ["launch"], reach: 1 })).toBe(false);
+    expect(standsOn({ reach: 1 })).toBe(false);
   });
 
   it("drops a move once an answer for the ask goes out after it", () => {

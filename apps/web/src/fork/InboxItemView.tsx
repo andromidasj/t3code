@@ -17,6 +17,7 @@ import { Kbd } from "~/components/ui/kbd";
 import { queuedRunEditDraftId, type DraftId } from "~/composerDraftStore";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { observeResize } from "~/lib/observeResize";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { readProjects, readThreadShells, useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
@@ -308,7 +309,7 @@ export function InboxItemPane(props: {
   return (
     <div
       data-fork-inbox-pane
-      className="absolute inset-0 z-[5] overflow-y-auto bg-background px-4 pt-2"
+      className="chat-composer-lane absolute inset-0 z-[5] overflow-y-auto bg-background pt-2"
       style={{ paddingBottom: props.bottomInset + 16 }}
     >
       <InboxItemCard
@@ -437,13 +438,28 @@ export function InboxItemComposerBar(props: {
   }, [onKeyDown, onEscape]);
 
   const showBar = row !== null && sent === null && !cardVisible;
+  // The floating bar sits where the timeline's Scroll to end pill rests; lift the pill above it.
+  const liftScrollToEnd = useStableCallback((node: HTMLDivElement | null) => {
+    const canvas = node?.closest<HTMLElement>("[data-chat-canvas]");
+    if (!node || !canvas) return;
+    const stop = observeResize(node, () =>
+      canvas.style.setProperty("--fork-inbox-ask-lift", `${node.offsetHeight + 6}px`),
+    );
+    return () => {
+      stop();
+      canvas.style.removeProperty("--fork-inbox-ask-lift");
+    };
+  });
   return (
-    <div data-fork-inbox-composer-bar className="flex flex-col gap-1 pb-1.5">
+    <div data-fork-inbox-composer-bar className="relative flex flex-col gap-1 pb-1.5">
+      {/* Floats above the composer: growing it would re-follow the timeline to its end and
+          bring the card, and so this bar's reason to show, straight back. */}
       {showBar ? (
         <div
+          ref={liftScrollToEnd}
           role="region"
           aria-label={gt`Latest ask`}
-          className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-popover/95 px-3 py-2 shadow-sm backdrop-blur-sm"
+          className="absolute inset-x-0 bottom-full mb-1.5 flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-popover/95 px-3 py-2 shadow-sm backdrop-blur-sm"
         >
           <span className="truncate text-muted-foreground text-xs">
             <T context="inbox bar above the composer, followed by the item's question">
@@ -478,6 +494,10 @@ export function InboxItemComposerBar(props: {
  * Where the composer's answer goes: an existing thread keeps its own model, so the chip only
  * names it; a new thread's draft shows the normal model picker in the composer instead.
  */
+// Its own background: the timeline scrolls under the composer overlay, around the input surface.
+const ROUTE_CHIP_CLASS =
+  "max-w-full self-start rounded-md bg-background px-1.5 py-0.5 text-muted-foreground text-xs";
+
 function RouteChip(props: {
   readonly routeKind: "server" | "draft";
   readonly threadTitle: string | null;
@@ -486,17 +506,10 @@ function RouteChip(props: {
   const gt = useGT();
   if (props.routeKind === "server" && props.threadTitle === null) return null;
   if (props.routeKind !== "server") {
-    return (
-      <span className="px-1 text-muted-foreground text-xs">
-        {gt`↳ A new thread; pick its model below`}
-      </span>
-    );
+    return <span className={ROUTE_CHIP_CLASS}>{gt`↳ A new thread; pick its model below`}</span>;
   }
   return (
-    <span
-      data-fork-inbox-route
-      className={cn("flex min-w-0 items-center gap-1 px-1 text-muted-foreground text-xs")}
-    >
+    <span data-fork-inbox-route className={cn(ROUTE_CHIP_CLASS, "flex min-w-0 items-center gap-1")}>
       <span className="truncate">↳ {props.threadTitle}</span>
       {props.model === null ? null : <span className="shrink-0">· {props.model}</span>}
     </span>

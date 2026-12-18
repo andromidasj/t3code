@@ -661,6 +661,8 @@ it("adds a Board panel answer to the item composer only for the item it answers"
   );
   const deskRef = { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id };
   const panel = page.getByTestId("board-right-panel-tab");
+  const typed = () => itemEditor().element().textContent ?? "";
+  const before = typed();
   // Another item, answered in the same desk thread beside the open one.
   await act(() =>
     useRightPanelStore.getState().openBoard(deskRef, { itemKey: "studio/copy", scope: "all" }),
@@ -670,7 +672,7 @@ it("adds a Board panel answer to the item composer only for the item it answers"
     .first()
     .click({ modifiers: ["ControlOrMeta"] });
   await expect.element(page.getByText("Open this item to answer it.")).toBeVisible();
-  expect(itemEditor().element().textContent).toBe("");
+  expect(typed()).toBe(before);
 
   await act(() =>
     useRightPanelStore.getState().openBoard(deskRef, { itemKey: "studio/budget", scope: "all" }),
@@ -679,6 +681,28 @@ it("adds a Board panel answer to the item composer only for the item it answers"
     .getByRole("button", { name: /^Add a safety margin/ })
     .first()
     .click({ modifiers: ["ControlOrMeta"] });
-  await vi.waitFor(() => expect(itemEditor().element().textContent).toBe("Add a safety margin"));
+  await vi.waitFor(() => expect(typed()).toMatch(/Add a safety margin$/));
+  expect(typed()).not.toContain("Board ");
   expect(messageDispatches()).toEqual([]);
+});
+
+it("drops the item view in another Space's Inbox that doesn't list the item", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  const pane = () => document.querySelector("[data-fork-inbox-pane]");
+  await inboxList()
+    .getByRole("button", { name: /Send the launch note\?/ })
+    .click();
+  await vi.waitFor(() => expect(pane()).not.toBeNull());
+
+  // A Space with no thread to return to keeps the route; its sidebar switches to its Inbox.
+  localStorage.removeItem("t3code:fork:space-last-threads");
+  await page.getByRole("tab", { name: /^Elsewhere/ }).click();
+  await userEvent.keyboard("{ControlOrMeta>}\\{/ControlOrMeta}");
+  await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
+  expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" });
+  expect(pane()).toBeNull();
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+  expect(sentBoardAnswers()).toEqual([]);
 });

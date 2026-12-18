@@ -42,10 +42,14 @@ export function ForkInboxShortcutsSection(props: {
   const labels: Record<InboxShortcutId, string> = {
     conversation: gt`Inbox: Show or Hide the Full Conversation`,
     switchView: gt`Inbox: Switch Between Inbox and Threads`,
-    previous: gt`Inbox: Previous Item`,
-    next: gt`Inbox: Next Item`,
+    previous: gt`Inbox: Previous Ask`,
+    next: gt`Inbox: Next Ask`,
     answer: gt`Inbox: Answer 1–9`,
+    quickAnswer: gt`Inbox: Answer 1–9 Outside a Text Field`,
     back: gt`Inbox: Back to the List`,
+    listDown: gt`Inbox: Move Down the List`,
+    listUp: gt`Inbox: Move Up the List`,
+    listOpen: gt`Inbox: Open the Selected Ask`,
   };
   const sizeLabels: Record<PanelSizeId, string> = {
     twoThirds: gt`Right panel size: Two thirds`,
@@ -109,7 +113,9 @@ export function ForkInboxShortcutsSection(props: {
             devicePreference
             title={labels[id]}
             description={
-              id === "answer" ? gt`Record any digit; its modifiers apply to all nine.` : undefined
+              id === "answer" || id === "quickAnswer"
+                ? gt`Record any digit; its modifiers apply to all nine.`
+                : undefined
             }
             status={
               clashes.length === 0 && takesOver.length === 0 ? null : (

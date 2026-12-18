@@ -407,7 +407,8 @@ export function InboxItemComposerBar(props: {
               environmentId: answer.environmentId,
               threadId: answer.threadId,
             });
-            advance(row.key);
+            // Through the mounted item view, so a send that lands after it closed opens nothing.
+            props.inbox.advanceRef.current?.(row.key);
           },
         },
   );

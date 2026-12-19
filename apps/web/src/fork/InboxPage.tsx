@@ -40,7 +40,6 @@ import {
   BoardScheduledJobsSection,
   useBoardScheduledJobs,
 } from "./BoardScheduledJobsSection";
-import { deskFilterLabel } from "./boardDiscovery";
 import type { BoardPanelSelection } from "./boardPanel.logic";
 import {
   BoardRefreshStatus,
@@ -49,23 +48,18 @@ import {
   boardPanelHostRef,
   useBoardPanelModel,
 } from "./boardPanels";
-import { BoardHeaderMenu, BoardTagMenus, BoardTodayRows } from "./boardRows";
-import { InboxCountChip } from "./InboxCountChip";
+import { BoardTodayRows } from "./boardRows";
 import { useBoardData } from "./boardData";
 import { useBoardSentAnswers, type BoardSentAnswers } from "./boardSentAnswers";
 import { filterSpaceThreads } from "./spacesView.logic";
 import { useSpaceScope } from "./useSpaceScope";
 import { useForkSettings } from "./forkSettings";
 import {
-  filterInbox,
   findInboxAsk,
-  inboxFacets,
   inboxMovePlace,
   inboxPriority,
-  inboxTabCount,
   isAsleep,
   isInboxFilterActive,
-  NO_INBOX_FILTER,
   type InboxClosedEntry,
   type InboxItemEntry,
   type InboxModel,
@@ -75,6 +69,7 @@ import {
   type InboxThreadEntry,
   type InboxWorkEntry,
 } from "./inbox.logic";
+import { InboxFilterMenu, InboxFilterPills } from "./InboxFilterMenu";
 import { InboxAskPanel } from "./InboxItemView";
 import { useInboxItemScope } from "./InboxItemScope";
 import { InboxMoveMenuItems } from "./InboxMoveMenu";
@@ -110,11 +105,10 @@ type InboxListEntry = InboxItemEntry | InboxThreadEntry | InboxWorkEntry | Inbox
 
 /**
  * The Space's Inbox in the main panel: the place its sidebar section opened (InboxSections) as
- * the title, its bot, domain and label picks, and its asks, or the card of one whose answers
- * start a new thread (InboxAskPanel).
+ * the title, with its bot, domain and label picks as pills beside it and in the Filter menu, and
+ * its asks, or the card of one whose answers start a new thread (InboxAskPanel).
  */
 export function InboxPage() {
-  const gt = useGT();
   const inboxMode = useInboxMode();
   const tab = useRouteInboxTab();
   const { inboxItem, inboxFind, inboxFindIn } = useSearch({ from: "/_chat/inbox" });
@@ -122,17 +116,10 @@ export function InboxPage() {
   const board = useBoardData(inboxMode);
   const navigate = useNavigate();
   const labels = useInboxTabLabels();
-  const { environments } = useEnvironments();
   const askKey = useInboxItemScope(inboxItem ?? null);
   const pullRequestPanelRef = useInboxPullRequestPanelRef();
   if (!inboxMode) return <Navigate to="/" replace />;
 
-  const facets = inboxFacets(all, tab, filter);
-  const allDomainsCount = inboxTabCount(filterInbox(all, { ...filter, domains: [] }), tab);
-  const allDesksCount = inboxTabCount(filterInbox(all, { ...filter, desk: null }), tab);
-  const deskLabels = new Map(
-    environments.map((environment) => [environment.environmentId as string, environment.label]),
-  );
   // Every desk of the Space's Board, so one with only Today or jobs can be picked too.
   const desks = data?.desks ?? [];
   const filtered = isInboxFilterActive(filter);
@@ -142,80 +129,33 @@ export function InboxPage() {
       <div className="relative flex min-h-0 flex-1">
         <div className="@container/inbox flex min-h-0 min-w-0 flex-1 flex-col bg-background">
           <WorkspacePageHeader electron={isElectron} className="border-border/60 border-b">
-            <h1 className="flex min-w-0 items-center gap-2 font-semibold text-sm [-webkit-app-region:no-drag]">
-              <InboxIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              <span className="truncate">{labels[tab]}</span>
-            </h1>
-            <div className="ms-auto flex items-center [-webkit-app-region:no-drag]">
+            <div className="flex min-w-0 flex-1 items-center gap-2 [-webkit-app-region:no-drag]">
+              <h1 className="flex min-w-0 shrink-0 items-center gap-2 font-semibold text-sm">
+                <InboxIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                <span className="truncate">{labels[tab]}</span>
+              </h1>
+              <InboxFilterPills
+                all={all}
+                tab={tab}
+                filter={filter}
+                desks={desks}
+                onChange={setFilter}
+              />
+            </div>
+            <div className="ms-auto flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+              <InboxFilterMenu
+                all={all}
+                tab={tab}
+                filter={filter}
+                desks={desks}
+                onChange={setFilter}
+              />
               <BoardRefreshStatus
                 board={board}
                 onConnect={() => void navigate({ to: "/settings/labs" })}
               />
             </div>
           </WorkspacePageHeader>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-border/60 border-b px-4 py-2">
-            <div className="ms-auto flex min-w-0 flex-wrap items-center gap-1">
-              {desks.length < 2 && filter.desk === null ? null : (
-                <BoardHeaderMenu
-                  compact
-                  active={filter.desk !== null}
-                  label={gt`Filter by bot`}
-                  value={filter.desk ?? ""}
-                  options={[
-                    { value: "", label: gt`All bots`, detail: allDesksCount },
-                    ...desks.map((desk) => ({
-                      value: desk.slug,
-                      label: deskFilterLabel(desk, desks, deskLabels),
-                      detail:
-                        facets.desks.find((entry) => entry.desk.slug === desk.slug)?.count ?? 0,
-                    })),
-                  ]}
-                  onChange={(value) => setFilter({ ...filter, desk: value === "" ? null : value })}
-                />
-              )}
-              {facets.domains.length === 0 ? null : (
-                <div
-                  role="group"
-                  aria-label={gt`Filter by domain`}
-                  className="flex min-w-0 flex-wrap items-center gap-1"
-                >
-                  <DomainChip
-                    label={gt({ context: "inbox filter chip for every domain" })`All`}
-                    count={allDomainsCount}
-                    pressed={filter.domains.length === 0}
-                    onClick={() => setFilter({ ...filter, domains: [] })}
-                  />
-                  {facets.domains.map(({ domain, count }) => (
-                    <DomainChip
-                      key={domain.slug}
-                      label={domain.label}
-                      color={domain.color}
-                      count={count}
-                      pressed={filter.domains.includes(domain.slug)}
-                      onClick={() =>
-                        setFilter({
-                          ...filter,
-                          domains: filter.domains.includes(domain.slug) ? [] : [domain.slug],
-                        })
-                      }
-                    />
-                  ))}
-                </div>
-              )}
-              <BoardTagMenus
-                countChips
-                facets={{ domains: [], labels: facets.labels }}
-                filter={filter}
-                onChange={(next) => setFilter({ ...filter, ...next })}
-              />
-              {filtered ? (
-                <Button size="xs" variant="ghost" onClick={() => setFilter(NO_INBOX_FILTER)}>
-                  <XIcon />
-                  {gt`Clear filter`}
-                </Button>
-              ) : null}
-            </div>
-          </div>
           {inboxFind !== undefined ? (
             <InboxFindAsk
               find={{ key: inboxFind, environmentId: inboxFindIn ?? null }}
@@ -330,29 +270,6 @@ function InboxFindAsk(props: {
   }, [key, open]);
   return (
     <p className="px-4 py-16 text-center text-muted-foreground text-sm">{gt`Loading the board…`}</p>
-  );
-}
-
-function DomainChip(props: {
-  label: string;
-  color?: string;
-  count: number;
-  pressed: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      size="xs"
-      variant={props.pressed ? "secondary" : "ghost"}
-      aria-pressed={props.pressed}
-      onClick={props.onClick}
-    >
-      {props.color === undefined ? null : (
-        <span aria-hidden className="size-2 rounded-full" style={{ background: props.color }} />
-      )}
-      {props.label}
-      <InboxCountChip count={props.count} onAccent={props.pressed} />
-    </Button>
   );
 }
 

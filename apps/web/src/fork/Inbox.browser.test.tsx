@@ -438,6 +438,16 @@ const mainRow = (name: RegExp) =>
   mainList().getByRole("listitem").filter({ hasText: name }).getByRole("button").first();
 /** One of the open Inbox's places in the sidebar, which the main panel lists. */
 const tab = (name: RegExp) => sections().getByRole("button", { name });
+/** The main panel's Filter button, named with how many picks are on. */
+const filterButton = () => page.getByRole("button", { name: /^Filter(, \d+ on)?$/ });
+/** Opens the Filter menu, clicks `name` in it, and closes it again. */
+async function pickFilter(name: RegExp, role: "menuitemcheckbox" | "menuitemradio" | "menuitem") {
+  await filterButton().click();
+  await page.getByRole(role, { name }).click();
+  if (role !== "menuitem") await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(page.getByRole("menu").query()).toBeNull());
+}
+const clearFilter = () => pickFilter(/^Clear filter$/, "menuitem");
 /** A Space's dot at the bottom of the sidebar. */
 const spaceDot = (name: RegExp) =>
   page.getByRole("navigation", { name: "Spaces" }).getByRole("button", { name });
@@ -999,10 +1009,7 @@ it("opens the list's Nth ask with ⌘1–9, by its tab and filter, and leaves Th
 
   // Filtered to Money, the first ask is the launch note.
   await act(() => router.navigate({ to: "/inbox" }));
-  await page
-    .getByRole("group", { name: "Filter by domain" })
-    .getByRole("button", { name: /^Money/ })
-    .click();
+  await pickFilter(/^Money/, "menuitemcheckbox");
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/copy"]));
   // Past the last ask, ⌘2 opens nothing, not the reply listed under the asks.
   await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
@@ -1115,21 +1122,36 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   await expect.element(page.getByText(/↑↓\s*move/)).toBeVisible();
 });
 
-it("filters by a domain chip, with per-tab counts everywhere, remembered per Space", async () => {
+it("filters from one Filter menu: areas and labels as checkboxes, pills that remove them, Clear filter, per Space", async () => {
   await using _env = await mountInbox({ view: "inbox" });
-  const chips = page.getByRole("group", { name: "Filter by domain" });
-  const chip = (name: RegExp) => chips.getByRole("button", { name });
+  const check = (name: RegExp) => page.getByRole("menuitemcheckbox", { name });
+  const pill = (name: string) => page.getByRole("button", { name: `Remove filter ${name}` });
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(2));
-  await expect.element(chip(/^All/)).toMatchTextContent("2");
-  await expect.element(chip(/^Ops/)).toMatchTextContent("1");
-  await expect.element(chip(/^Money/)).toMatchTextContent("1");
-  await expect.element(chip(/^All/)).toHaveAttribute("aria-pressed", "true");
-  expect(page.getByRole("button", { name: "Clear filter" }).query()).toBeNull();
+  // No picks: a plain Filter button and no chip row.
+  await expect.element(filterButton()).toHaveAccessibleName("Filter");
+  expect(page.getByRole("group", { name: "Filter by domain" }).query()).toBeNull();
+  await filterButton().click();
+  await expect.element(check(/^Ops/)).toMatchTextContent(/Ops\s*1$/);
+  await expect.element(check(/^Money/)).toMatchTextContent(/Money\s*1$/);
+  await expect.element(check(/^#press/)).toMatchTextContent(/#press\s*1$/);
+  await expect
+    .element(page.getByRole("menuitem", { name: "Clear filter" }))
+    .toHaveAttribute("aria-disabled", "true");
+  // One desk: no desk picker.
+  expect(page.getByRole("menuitemradio").query()).toBeNull();
 
-  await chip(/^Ops/).click();
-  await expect.element(chip(/^Ops/)).toHaveAttribute("aria-pressed", "true");
-  await expect.element(chip(/^All/)).toHaveAttribute("aria-pressed", "false");
+  // Checked, unchecked, and adding up.
+  await check(/^Ops/).click();
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget"]));
+  await expect.element(check(/^Ops/)).toHaveAttribute("aria-checked", "true");
+  await check(/^Money/).click();
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  await check(/^Money/).click();
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget"]));
+  await userEvent.keyboard("{Escape}");
+  await expect.element(filterButton()).toHaveAccessibleName("Filter, 1 on");
+  await expect.element(pill("Ops")).toBeVisible();
+  expect(pill("Money").query()).toBeNull();
   // The sidebar says its counts are filtered, with the totals they leave out.
   await expect
     .element(page.getByRole("button", { name: "Inbox, 1 of 2 need you, filtered" }))
@@ -1140,26 +1162,39 @@ it("filters by a domain chip, with per-tab counts everywhere, remembered per Spa
   await expect
     .element(sections().getByRole("button", { name: "Filtered on the Inbox page" }))
     .toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Clear filter" })).toBeVisible();
-  // Another tab counts its own asks under the same pick.
+  // Another place counts its own asks under the same pick.
   await tab(/^In progress/).click();
-  await expect.element(chip(/^Ops/)).toMatchTextContent("1");
-  await expect.element(chip(/^Money/)).toMatchTextContent("0");
   await vi.waitFor(() => expect(rowKeys(acting())).toEqual(["studio/deploy"]));
+  await filterButton().click();
+  await expect.element(check(/^Ops/)).toMatchTextContent(/Ops\s*1$/);
+  await expect.element(check(/^Money/)).toMatchTextContent(/Money\s*0$/);
+  await userEvent.keyboard("{Escape}");
   await tab(/^Snoozed/).click();
   await expect.element(page.getByText("No asks here match this filter.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Clear filter" }).click();
+  // Clear filter drops every pick.
+  await clearFilter();
   await vi.waitFor(() =>
     expect(rowKeys(mainAsks())).toEqual(["studio/renewal", "studio/offsite", "studio/invoice"]),
   );
-  await chip(/^Money/).click();
+  expect(pill("Ops").query()).toBeNull();
+  await expect.element(filterButton()).toHaveAccessibleName("Filter");
+
+  // A label narrows too; its pill takes it off again.
+  await tab(/^Needs you/).click();
+  await pickFilter(/^#press/, "menuitemcheckbox");
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/copy"]));
   expect(JSON.parse(localStorage.getItem("t3code:fork:inbox-filter") ?? "{}")).toEqual({
-    studio: { domains: ["money"], labels: [], desk: null },
+    studio: { domains: [], labels: ["press"], desk: null },
+  });
+  await pill("#press").click();
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  expect(JSON.parse(localStorage.getItem("t3code:fork:inbox-filter") ?? "{}")).toEqual({
+    studio: { domains: [], labels: [], desk: null },
   });
 });
 
-it("filters to one desk from the bot picker, with its counts, remembered per Space", async () => {
+it("filters to one desk from the Filter menu's bot picker, with its counts, remembered per Space", async () => {
   const penny = {
     name: "Penny",
     slug: "penny",
@@ -1177,8 +1212,7 @@ it("filters to one desk from the bot picker, with its counts, remembered per Spa
   await vi.waitFor(() =>
     expect(rowKeys(mainAsks())).toEqual(["studio/budget", "penny/close", "studio/copy"]),
   );
-  const picker = (name: string) => page.getByRole("button", { name: `Filter by bot: ${name}` });
-  await picker("All bots").click();
+  await filterButton().click();
   await expect
     .element(page.getByRole("menuitemradio", { name: /^All bots/ }))
     .toMatchTextContent(/\D3$/);
@@ -1186,9 +1220,11 @@ it("filters to one desk from the bot picker, with its counts, remembered per Spa
     .element(page.getByRole("menuitemradio", { name: /^Studio/ }))
     .toMatchTextContent(/\D2$/);
   await page.getByRole("menuitemradio", { name: /^Penny/ }).click();
+  await userEvent.keyboard("{Escape}");
 
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["penny/close"]));
-  await expect.element(picker("Penny")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Remove filter Penny" })).toBeVisible();
+  await expect.element(filterButton()).toHaveAccessibleName("Filter, 1 on");
   await expect.element(tab(/^Snoozed/)).toMatchTextContent(/0 of 3$/);
   // Shown as filtered, as the domain and label picks are.
   await expect
@@ -1200,9 +1236,9 @@ it("filters to one desk from the bot picker, with its counts, remembered per Spa
   expect(JSON.parse(localStorage.getItem("t3code:fork:inbox-filter") ?? "{}")).toEqual({
     studio: { domains: [], labels: [], desk: "penny" },
   });
-  await page.getByRole("button", { name: "Clear filter" }).click();
+  await clearFilter();
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(3));
-  await expect.element(picker("All bots")).toBeVisible();
+  expect(page.getByRole("button", { name: "Remove filter Penny" }).query()).toBeNull();
 });
 
 it("marks an ask read once opened, and shows its unsent answer until it is sent", async () => {
@@ -3345,8 +3381,7 @@ it("folds the Board's Today and Scheduled jobs at the bottom of In progress, by 
   expect(jobs.getByText("Elsewhere sync").query()).toBeNull();
 
   // The bot picker narrows Today to its desk.
-  await page.getByRole("button", { name: "Filter by bot: All bots" }).click();
-  await page.getByRole("menuitemradio", { name: /^Penny/ }).click();
+  await pickFilter(/^Penny/, "menuitemradio");
   await vi.waitFor(() => expect(page.getByText("Shipped the fix").query()).toBeNull());
   await expect.element(page.getByText("Paid the rent")).toBeVisible();
 });
@@ -3521,18 +3556,13 @@ it("lists what is in progress by group: stuck first, answered asks, running work
     .toMatchTextContent("Dana · blocked by W0");
   await expect.element(tab(/^In progress/)).toMatchTextContent(chipCount(6));
 
-  // The Ops chip keeps Ops asks and work rows, and every thread.
-  await page
-    .getByRole("group", { name: "Filter by domain" })
-    .getByRole("button", { name: /^Ops/ })
-    .click();
+  // Ops keeps Ops asks and work rows, and every thread.
+  await pickFilter(/^Ops/, "menuitemcheckbox");
   await expect.element(tab(/^In progress/)).toMatchTextContent(chipCount(6));
-  await page
-    .getByRole("group", { name: "Filter by domain" })
-    .getByRole("button", { name: /^Money/ })
-    .click();
+  await pickFilter(/^Ops/, "menuitemcheckbox");
+  await pickFilter(/^Money/, "menuitemcheckbox");
   await expect.element(tab(/^In progress/)).toMatchTextContent(/3 of 6$/);
-  await page.getByRole("button", { name: "Clear filter" }).click();
+  await clearFilter();
 
   await build.click();
   await vi.waitFor(() =>
@@ -3629,15 +3659,12 @@ it("lists what closed in the last week: the desks' done asks, answered asks that
   await expect.element(tab(/^Closed/)).toMatchTextContent(chipCount(4));
   await expect.element(mainRow(/Move hosting/)).toMatchTextContent("Moved to the new host.");
   await expect.element(mainRow(/Rotate the keys/)).toMatchTextContent("You answered: Rotate now");
-  // The Money chip keeps Money's closed asks and the settled thread.
-  await page
-    .getByRole("group", { name: "Filter by domain" })
-    .getByRole("button", { name: /^Money/ })
-    .click();
+  // Money keeps Money's closed asks and the settled thread.
+  await pickFilter(/^Money/, "menuitemcheckbox");
   await vi.waitFor(() =>
     expect(rowKeys(mainAsks())).toEqual(["studio/logo", threadKey(SETTLED_THREAD)]),
   );
-  await page.getByRole("button", { name: "Clear filter" }).click();
+  await clearFilter();
 
   await mainRow(/Thread wrapped/).click();
   await vi.waitFor(() =>

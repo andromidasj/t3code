@@ -109,6 +109,15 @@ export function rememberBoardSentAnswer(key: string, entry: BoardSentAnswer): vo
   );
 }
 
+/** The answer this Mac sent last, or null before any. */
+export function latestBoardSentAnswer(sent: BoardSentAnswers): BoardSentAnswer | null {
+  let latest: BoardSentAnswer | null = null;
+  for (const entry of Object.values(sent)) {
+    if (latest === null || entry.sentAt > latest.sentAt) latest = entry;
+  }
+  return latest;
+}
+
 const KEPT_SENT_ANSWERS = 100;
 
 /** Adds an answer and keeps only the newest ones, so the record stays small. */

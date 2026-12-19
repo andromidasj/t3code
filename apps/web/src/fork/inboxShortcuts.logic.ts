@@ -19,6 +19,7 @@ export const INBOX_SHORTCUT_IDS = [
   "listDown",
   "listUp",
   "listOpen",
+  "openLastAnswer",
 ] as const;
 
 export type InboxShortcutId = (typeof INBOX_SHORTCUT_IDS)[number];
@@ -40,6 +41,7 @@ const hasNonShiftModifier = (shortcut: KeybindingShortcut) =>
 export type InboxShortcuts = Readonly<Record<InboxShortcutId, string>>;
 
 // ⌘E is a common thread.settle binding and the editor's inline code; 1Password takes ⌘\.
+// ⌘⌥O is free in T3's defaults, the composer's editor and the desktop menus.
 export const DEFAULT_INBOX_SHORTCUTS: InboxShortcuts = {
   conversation: "mod+g",
   switchView: "mod+shift+\\",
@@ -51,6 +53,7 @@ export const DEFAULT_INBOX_SHORTCUTS: InboxShortcuts = {
   listDown: "arrowdown",
   listUp: "arrowup",
   listOpen: "enter",
+  openLastAnswer: "mod+alt+o",
 };
 
 /** Whether a value can be the action's shortcut; an answer key takes any digit 1–9, kept as given. */
@@ -260,6 +263,7 @@ const YIELDS_TO: Readonly<Record<InboxShortcutId, (command: string) => boolean>>
   listDown: () => false,
   listUp: () => false,
   listOpen: () => false,
+  openLastAnswer: () => false,
 };
 
 /** The app commands each action deliberately takes over while the Inbox is shown. */
@@ -274,6 +278,7 @@ const TAKES_OVER: Readonly<Record<InboxShortcutId, (command: string) => boolean>
   listDown: () => false,
   listUp: () => false,
   listOpen: () => false,
+  openLastAnswer: () => false,
 };
 
 /**

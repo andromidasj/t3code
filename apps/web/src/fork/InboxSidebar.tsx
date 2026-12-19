@@ -42,7 +42,12 @@ import {
   useRouteInboxTab,
   useSidebarView,
 } from "./inboxView";
-import { useInbox, useOpenInboxItem, useOpenInboxThread } from "./useInbox";
+import {
+  useInbox,
+  useOpenInboxItem,
+  useOpenInboxThread,
+  useOpenLastAnswerThread,
+} from "./useInbox";
 
 export function useInboxTabLabels(): Readonly<Record<InboxTab, string>> {
   const gt = useGT();
@@ -177,6 +182,7 @@ export function InboxSidebarNav() {
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
   const openItem = useOpenInboxItem();
   const openThread = useOpenInboxThread();
+  const openLastAnswer = useOpenLastAnswerThread();
   const navigate = useNavigate();
   const router = useRouter();
   const labels = useInboxTabLabels();
@@ -203,6 +209,14 @@ export function InboxSidebarNav() {
   const onStepKey = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
     const platform = navigator.platform;
+    if (
+      matchesInboxShortcut(event, inboxShortcuts, "openLastAnswer", platform) &&
+      inboxKeyActs(event, "openLastAnswer", inboxShortcuts, { router })
+    ) {
+      event.preventDefault();
+      openLastAnswer();
+      return;
+    }
     const id = matchesInboxShortcut(event, inboxShortcuts, "next", platform)
       ? "next"
       : matchesInboxShortcut(event, inboxShortcuts, "previous", platform)
@@ -216,7 +230,7 @@ export function InboxSidebarNav() {
     const entry = sequence.find((candidate) => candidate.key === nextKey);
     if (entry !== undefined) open(entry);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the Inbox's previous/next keys on the window, ahead of upstream's thread.previous/next, while the Inbox is shown
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the Inbox's previous/next and last-answer keys on the window, ahead of upstream's thread.previous/next, while the Inbox is shown
   useEffect(() => {
     window.addEventListener("keydown", onStepKey, { capture: true });
     return () => window.removeEventListener("keydown", onStepKey, { capture: true });

@@ -40,12 +40,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Board suites' harness: request latency tracking needs a real socket
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 const CODEX = ProviderInstanceId.make("codex");
 const AT = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
 const project: OrchestrationProjectShell = {

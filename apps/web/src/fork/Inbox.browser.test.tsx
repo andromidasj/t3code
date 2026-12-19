@@ -71,12 +71,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Board suites' harness: request latency tracking needs a real socket
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 const scheduledJobs = vi.hoisted(() => ({ tasks: [] as ScheduledTask[] }));
 
 // The scheduled task subscription outlives a test's fake environment; these stand in for it.
@@ -2831,6 +2825,7 @@ it("folds the Board's Today and Scheduled jobs at the bottom of In progress, by 
     schedule: { type: "interval", everyMs: 3_600_000 },
     projectId: PROJECT_ID,
     threadId: DESK_THREAD.id,
+    sendMode: "queue",
     workspaceStrategy: { type: "root" },
     modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
     runtimeMode: "full-access",
@@ -2901,6 +2896,7 @@ it("lists scheduled jobs on In progress without a Board, open while one fails", 
       schedule: { type: "interval", everyMs: 3_600_000 },
       projectId: PROJECT_ID,
       threadId: DESK_THREAD.id,
+      sendMode: "queue",
       workspaceStrategy: { type: "root" },
       modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
       runtimeMode: "full-access",

@@ -13,8 +13,8 @@ import {
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import { useMessages } from "gt-react";
 
-import { m } from "~/i18n/messages";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
 import { readProject, readThreadShell } from "~/state/entities";
@@ -91,6 +91,7 @@ export type BoardAnswerSendResult =
  */
 export function useSendBoardAnswer() {
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const messages = useMessages();
   return async (input: {
     readonly itemKey: string;
     readonly item: Pick<BoardItem, "id" | "ask">;
@@ -165,7 +166,7 @@ export function useSendBoardAnswer() {
         interrupted,
         message: interrupted
           ? null
-          : (thrownErrorMessage(squashAtomCommandFailure(result), m) ?? null),
+          : (thrownErrorMessage(squashAtomCommandFailure(result), messages) ?? null),
       };
     }
     return { kind: "sent", environmentId, threadId, sentAt: createdAt };

@@ -1,8 +1,9 @@
 import * as Schema from "effect/Schema";
+import { useSyncExternalStore } from "react";
 
 import {
   readLocalStorageValue,
-  useLocalStorage,
+  subscribeLocalStorageKey,
   writeLocalStorageValue,
 } from "~/hooks/useLocalStorage";
 
@@ -44,9 +45,49 @@ const SentAnswersSchema = Schema.Record(
 );
 const NO_SENT_ANSWERS: BoardSentAnswers = {};
 
+const NO_SUBSCRIPTION = () => () => {};
+const NOTHING_STORED = () => null;
+const readStoredText = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+const decodeStored = <T, E>(schema: Schema.Codec<T, E>, text: string | null, initial: T): T => {
+  if (text === null) return initial;
+  try {
+    return Schema.decodeSync(Schema.fromJsonString(schema))(text);
+  } catch {
+    return initial;
+  }
+};
+
+/**
+ * useLocalStorage that reads and subscribes only while `active`, so a chat with no Board ask
+ * open never decodes these records.
+ */
+function useStoredValue<T, E>(
+  active: boolean,
+  key: string,
+  initial: T,
+  schema: Schema.Codec<T, E>,
+): [T, (value: T | ((current: T) => T)) => void] {
+  const text = useSyncExternalStore(
+    active ? (onChange) => subscribeLocalStorageKey(key, onChange) : NO_SUBSCRIPTION,
+    active ? () => readStoredText(key) : NOTHING_STORED,
+    NOTHING_STORED,
+  );
+  return [
+    decodeStored(schema, text, initial),
+    (next) => writeLocalStorageValue(key, next, initial, schema),
+  ];
+}
+
 /** Answers sent from this Mac's Board, by item key; shared by every Board view. */
-export function useBoardSentAnswers() {
-  return useLocalStorage(SENT_ANSWERS_KEY, NO_SENT_ANSWERS, SentAnswersSchema);
+export function useBoardSentAnswers(active = true) {
+  return useStoredValue(active, SENT_ANSWERS_KEY, NO_SENT_ANSWERS, SentAnswersSchema);
 }
 
 /** The same answers, read once, such as when the Inbox's composer checks its item. */
@@ -163,13 +204,16 @@ export function withAnswersFromHere(
   return changed ? { ...data, desks } : data;
 }
 
-/** useBoardData with this Mac's answers laid over it, so every count and list agrees. */
+/**
+ * useBoardData with this Mac's answers laid over it, so every count and list agrees, and those
+ * answers as read for it (`sent`).
+ */
 export function useAnsweredBoardData(active = true) {
   const board = useBoardData(active);
-  const [sent] = useBoardSentAnswers();
+  const [sent] = useBoardSentAnswers(active);
   // The last read stands in for the clock: it moves every 30 seconds, plenty for a 2-hour expiry.
   const now = board.lastFetchedAt === null ? Number.NaN : Date.parse(board.lastFetchedAt);
-  return { ...board, data: withAnswersFromHere(board.data, sent, now) };
+  return { ...board, data: withAnswersFromHere(board.data, sent, now), sent };
 }
 
 /** useAnsweredBoardData as last read, for a check at send time outside React. */
@@ -228,8 +272,9 @@ export function readBoardAnswerRoute(
 }
 
 /** Where this Mac sends one item's answers instead of the item's own thread. */
-export function useBoardAnswerRoute(key: string, itemThread: string | null) {
-  const [routes, setRoutes] = useLocalStorage(
+export function useBoardAnswerRoute(key: string, itemThread: string | null, active = true) {
+  const [routes, setRoutes] = useStoredValue(
+    active,
     ANSWER_ROUTES_KEY,
     NO_ANSWER_ROUTES,
     AnswerRoutesSchema,

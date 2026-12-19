@@ -343,7 +343,7 @@ export function useOpenInboxThread() {
  * before the answer moved it, and returns its key. Stays put when it was the last one, or when
  * the user has already moved on from the answered ask.
  */
-export function useInboxAdvance(model: InboxModel) {
+function useInboxAdvance(model: InboxModel) {
   const openItem = useOpenInboxItem();
   const router = useRouter();
   return (answeredKey: string): string | null => {

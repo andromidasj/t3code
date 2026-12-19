@@ -531,6 +531,24 @@ export function inboxAskPlace(model: InboxModel, key: string): InboxAskTab | "no
   return model.notReady.some((entry) => entry.key === key) ? "notReady" : inboxAskTab(model, key);
 }
 
+/**
+ * Where an ask is listed, which decides how it can move: Needs you, Snoozed's asks with a wake
+ * time and without one, and its not-ready ones, which waking can't bring back. In progress asks
+ * have an answer standing, so they don't move (null), nor do asks the Inbox doesn't list.
+ */
+export type InboxMovePlace = "needs" | "snoozed" | "noWakeTime" | "notReady";
+
+export function inboxMovePlace(model: InboxModel, key: string): InboxMovePlace | null {
+  if (model.notReady.some((entry) => entry.key === key)) return "notReady";
+  const snoozed = model.snoozed.find((entry) => entry.key === key);
+  if (snoozed !== undefined) return snoozed.wakeAt === null ? "noWakeTime" : "snoozed";
+  return model.needs.some((entry) => entry.key === key) ? "needs" : null;
+}
+
+/** Snoozed, with a wake time or without: Wake now brings it back. */
+export const isAsleep = (place: InboxMovePlace | null): boolean =>
+  place === "snoozed" || place === "noWakeTime";
+
 /** How many rows a tab lists; Needs you counts its asks, not its replies. */
 export function inboxTabCount(model: InboxModel, tab: InboxTab): number {
   const { inflight } = model;

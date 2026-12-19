@@ -9,24 +9,9 @@ import {
   MenuSubTrigger,
 } from "~/components/ui/menu";
 
-import type { InboxItemEntry, InboxModel } from "./inbox.logic";
+import { isAsleep, type InboxMovePlace } from "./inbox.logic";
 import type { InboxSnoozeChoice } from "./inboxMoves";
 import type { InboxMoveChoice } from "./useInbox";
-
-/**
- * Where an ask is listed, which decides how it can move: Snoozed's asks with a wake time, without
- * one, and its not-ready ones, which waking can't bring back. In progress asks have an answer
- * standing, so they don't move.
- */
-export type InboxMovePlace = "needs" | "snoozed" | "noWakeTime" | "notReady";
-
-/** How a Snoozed ask moves (see InboxMovePlace). */
-export const snoozedMovePlace = (model: InboxModel, entry: InboxItemEntry): InboxMovePlace =>
-  model.notReady.some((candidate) => candidate.key === entry.key)
-    ? "notReady"
-    : entry.wakeAt === null
-      ? "noWakeTime"
-      : "snoozed";
 
 /**
  * Snooze ▸ (its times, then No wake time), for an ask's ⋯ menu and its card; a snoozed ask offers
@@ -39,10 +24,9 @@ export function InboxMoveMenuItems(props: {
   const gt = useGT();
   const { place, onMove } = props;
   const snoozeTo = (time: InboxSnoozeChoice) => onMove({ kind: "snooze", time });
-  const asleep = place === "snoozed" || place === "noWakeTime";
   return (
     <>
-      {asleep ? (
+      {isAsleep(place) ? (
         <MenuItem onClick={() => onMove({ kind: "unpark" })}>
           <SunIcon />
           {gt`Wake now`}

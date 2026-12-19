@@ -110,7 +110,8 @@ def main():
     ).stdout.strip()
     dirty = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True)
     label = f"{args.name} {commit}{'+dirty' if dirty.stdout.strip() else ''}"
-    target = args.root / args.name
+    # The desktop's Custom Frontend box takes a full path; it rejects `~`.
+    target = args.root.expanduser().resolve() / args.name
     publish(build(version), target, label)
     print(f"Published {label} to {target}")
 

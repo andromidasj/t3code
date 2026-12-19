@@ -68,9 +68,16 @@ export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPa
   };
 }
 
-/** The Inbox tab the route shows: the page's, or the open ask's. */
+/**
+ * The Inbox tab a location shows: the page's, or the open ask's. Back can restore an entry an
+ * older build wrote (`parked`) without the route's validation, so the raw search is read here.
+ */
+export const locationInboxTab = (location: { readonly search: { readonly inboxTab?: unknown } }) =>
+  readInboxTab(location.search.inboxTab) ?? "needs";
+
+/** The Inbox tab the route shows (locationInboxTab). */
 export function useRouteInboxTab(): InboxTab {
-  return useLocation({ select: (location) => location.search.inboxTab ?? "needs" });
+  return useLocation({ select: locationInboxTab });
 }
 
 const VIEW_KEY = "t3code:fork:sidebar-view";

@@ -653,6 +653,19 @@ it("brings back an Inbox left on Parked, before Parked merged into Snoozed, on S
   await expect.element(tab(/^Snoozed/)).toHaveAttribute("aria-selected", "true");
 });
 
+it("shows Snoozed on Back to a history entry an older build left on Parked", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  // Written straight to history, as an older build's entry comes back: no route validation.
+  await act(() => router.history.push("/inbox?inboxTab=parked"));
+  await act(() => router.history.push("/inbox"));
+  await expect.element(tab(/^Needs you/)).toHaveAttribute("aria-selected", "true");
+  await act(() => router.history.back());
+  await expect.element(tab(/^Snoozed/)).toHaveAttribute("aria-selected", "true");
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toContain("studio/offsite"));
+});
+
 it("opens the list's Nth ask with ⌘1–9, by its tab and filter, and leaves Threads its jumps", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

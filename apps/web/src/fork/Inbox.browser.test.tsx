@@ -356,13 +356,42 @@ it("switches each Space between Inbox and Threads and keeps the choice per Space
   });
 });
 
+it("names an ask's own thread as its source, else its desk, never the thread answers go to", async () => {
+  const otherLink = `t3-thread://v2/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
+  const desk = BOARD.desks[0]!;
+  const items = desk.items.map((item) =>
+    item.id === "copy" ? { ...item, thread: otherLink } : item,
+  );
+  await using env = await mountInbox({
+    view: "inbox",
+    board: { ...BOARD, desks: [{ ...desk, items }] },
+  });
+  const { router } = env;
+  await expect
+    .element(mainRow(/Send the launch note/))
+    .toMatchTextContent(new RegExp(`^Thread ${OTHER_THREAD.id}`));
+  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/^Studio/);
+
+  const header = () => document.querySelector("[data-fork-inbox-header]")?.textContent ?? "";
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
+  );
+  await vi.waitFor(() => expect(header()).toContain("from Studio"));
+  expect(header()).not.toContain(`Thread ${DESK_THREAD.id}`);
+  await compactList()
+    .getByRole("button", { name: /Send the launch note\?/ })
+    .click();
+  await vi.waitFor(() => expect(header()).toContain(`from Thread ${OTHER_THREAD.id}`));
+});
+
 it("lists the Space's asks in the main panel by tab, with counts beside the tabs and in the sidebar", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
   // The Space's home is the list, not a new chat.
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
-  await expect.element(mainRow(/How much budget/)).toMatchTextContent(`Thread ${DESK_THREAD.id}`);
+  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/^Studio/);
   await expect.element(mainRow(/How much budget/)).toMatchTextContent("Reserve enough");
   await expect
     .element(mainRow(/How much budget/).getByRole("img", { name: "Priority 3 of 4" }))

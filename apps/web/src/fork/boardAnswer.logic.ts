@@ -2,6 +2,7 @@ import { isListedThreadLineage } from "@t3tools/contracts";
 
 import {
   findDeskThreadRef,
+  matchDeskProjects,
   parseBoardThreadHref,
   type BoardProjectInput,
   type BoardThreadInput,
@@ -25,7 +26,8 @@ export function boardItemAnswers(
 export const boardAnswerMessage = (itemId: string, answer: string) =>
   `Board ${itemId}: ${answer.trim()}`;
 
-// The last resort for an item no desk thread claims (Josh's chief of staff desk).
+// The last resort for an item whose desk names no thread and matches no project here (Josh's
+// chief of staff desk).
 const BOARD_FALLBACK_PROJECT = "Drommy";
 export const BOARD_FALLBACK_ENVIRONMENT = "bots";
 
@@ -122,7 +124,12 @@ export interface BoardAnswerRouting {
   readonly itemThread: string | null;
   /** The desk's board.json `thread`. */
   readonly deskThread: string | null;
-  /** The thread Open in <desk> uses: the desk project's pinned or latest thread. */
+  /** A new thread in the desk's own project (see matchDeskProjects), when this client lists it. */
+  readonly deskProject: BoardAnswerDestination | null;
+  /**
+   * The thread Open in <desk> uses: the desk project's pinned or latest thread. Offered under
+   * Change only: a desk with no main thread (a topic hub) has no thread of its own to answer in.
+   */
   readonly deskLiveThread: BoardThreadRef | null;
   /** Drommy on bots, the last resort. */
   readonly fallback: BoardAnswerDestination | null;
@@ -141,31 +148,50 @@ export function boardItemRouting(
     readonly threads: ReadonlyArray<BoardThreadInput>;
   },
 ): BoardAnswerRouting {
+  const project = matchDeskProjects(row.desk, context.projects)[0];
   return {
     override,
     itemThread: row.item.thread,
     deskThread: row.desk.thread,
+    deskProject:
+      project === undefined
+        ? null
+        : {
+            kind: "new",
+            environmentId: project.environmentId,
+            projectId: project.id,
+            projectTitle: project.title,
+          },
     deskLiveThread: findDeskThreadRef(row.desk, context.projects, context.threads),
     fallback: fallbackDestination(context.environments, context.projects, row.desk.environmentId),
   };
 }
 
 /**
- * Where an answer goes: this Mac's pick, else the item's thread, else the desk's main thread
- * (board.json, then the one Open in <desk> finds), else a new thread in Drommy on bots.
+ * Where an answer goes: this Mac's pick, else the item's thread, else the desk's board.json
+ * thread, else a new thread in the desk's project, else a new thread in Drommy on bots. Never a
+ * thread neither names: whatever was busy last in a hub desk's project isn't its thread.
  */
 export function resolveBoardAnswerTarget(routing: BoardAnswerRouting): BoardAnswerTarget {
   if (routing.override !== null) return routing.override;
   if (routing.itemThread !== null) {
     return threadLinkDestination(routing.itemThread) ?? { kind: "bad-link" };
   }
-  const deskThread = threadLinkDestination(routing.deskThread);
-  if (deskThread !== null) return deskThread;
-  if (routing.deskLiveThread !== null) return { kind: "thread", ...routing.deskLiveThread };
-  return routing.fallback ?? { kind: "none" };
+  return (
+    threadLinkDestination(routing.deskThread) ??
+    routing.deskProject ??
+    routing.fallback ?? { kind: "none" }
+  );
 }
 
-export type BoardAnswerChoiceRole = "item" | "desk" | "project" | "fallback" | "pinned" | "recent";
+export type BoardAnswerChoiceRole =
+  | "item"
+  | "desk"
+  | "deskLatest"
+  | "project"
+  | "fallback"
+  | "pinned"
+  | "recent";
 
 export interface BoardAnswerChoice {
   readonly key: string;
@@ -180,8 +206,9 @@ const BOARD_RECENT_THREAD_LIMIT = 12;
 const time = (iso: string | null) => (iso === null ? 0 : Date.parse(iso) || 0);
 
 /**
- * The places the answer menu offers, each once: the item's thread, the desk's, new threads,
- * then every pinned thread (newest pin first) and the most recently updated threads.
+ * The places the answer menu offers, each once: the item's thread, the desk's, its project's
+ * pinned or latest thread, new threads, then every pinned thread (newest pin first) and the most
+ * recently updated threads.
  */
 export function boardAnswerChoices(
   routing: BoardAnswerRouting,
@@ -222,10 +249,10 @@ export function boardAnswerChoices(
   ];
   const candidates: Array<[BoardAnswerChoiceRole, BoardAnswerDestination | null]> = [
     ["item", threadLinkDestination(routing.itemThread)],
+    ["desk", threadLinkDestination(routing.deskThread)],
     [
-      "desk",
-      threadLinkDestination(routing.deskThread) ??
-        (routing.deskLiveThread === null ? null : { kind: "thread", ...routing.deskLiveThread }),
+      "deskLatest",
+      routing.deskLiveThread === null ? null : { kind: "thread", ...routing.deskLiveThread },
     ],
     ...deskProjects
       .filter((project) => !project.archivedAt)

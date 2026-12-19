@@ -1758,6 +1758,9 @@ export function useComposerSend(input: ComposerSendInput) {
           )
         : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
+      // Fork: a Board answer's receipt dates from its dispatch, so a bot's check made while the
+      // send prepared (uploads, compaction) doesn't read as having seen it.
+      const dispatchedAt = new Date().toISOString();
       const startPromise = startThreadTurn({
         environmentId,
         input: {
@@ -1819,7 +1822,7 @@ export function useComposerSend(input: ComposerSendInput) {
           environmentId,
           threadId: threadIdForSend,
           answer: messageTextForSend,
-          sentAt: messageCreatedAt,
+          sentAt: dispatchedAt,
         });
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({

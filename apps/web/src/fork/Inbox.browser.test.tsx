@@ -43,7 +43,8 @@ import {
   type FakeThread,
 } from "../../test/fakeEnvironment";
 import { act, render } from "../../test/render";
-import { __resetBoardDataForTests } from "./boardData";
+import { __resetBoardDataForTests, readLatestBoardSnapshot } from "./boardData";
+import { findBoardSentAnswer, readBoardSentAnswers } from "./boardSentAnswers";
 import { DEFAULT_FORK_SETTINGS, updateForkSettings } from "./forkSettings";
 import { DEFAULT_INBOX_SHORTCUTS, type InboxShortcuts } from "./inboxShortcuts.logic";
 import { useInboxUiStore } from "./inboxView";
@@ -1354,6 +1355,50 @@ it("sends nothing when the ask goes to the bot while its answer's image uploads"
   await vi.waitFor(() => expect(messageDispatches().length > 0 || saidWhy()).toBe(true));
   expect(messageDispatches()).toEqual([]);
   await expect.element(itemEditor()).toHaveTextContent("Launch approved");
+});
+
+it("keeps an answer standing when its bot checks the ask while the answer's image uploads", async () => {
+  const board = structuredClone(BOARD);
+  await using env = await mountInbox({ view: "inbox", board });
+  const { router } = env;
+  let upload: XMLHttpRequest | null = null;
+  vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (this: XMLHttpRequest) {
+    upload = this;
+  });
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await userEvent.click(itemEditor());
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+  itemEditor()
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+  await insertText("Launch approved");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(upload).not.toBeNull());
+
+  // The desk looks at the ask again, unchanged, before the answer goes out after it.
+  const checked = "2098-12-31T23:00:00.000Z";
+  board.desks[0]!.items[1]!.checked = checked;
+  await refreshBoard();
+  const copy = () => readLatestBoardSnapshot().data!.desks[0]!.items[1]!;
+  await vi.waitFor(() => expect(copy().checked).toBe(checked));
+  // Without fake timers this sets only the date, so the upload and the send still run.
+  vi.setSystemTime(new Date("2099-01-01T00:00:00.000Z"));
+  try {
+    upload!.dispatchEvent(new ProgressEvent("load"));
+    await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  } finally {
+    vi.useRealTimers();
+  }
+  await vi.waitFor(() =>
+    expect(findBoardSentAnswer(readBoardSentAnswers(), "studio/copy", copy())?.answer).toBe(
+      "Launch approved",
+    ),
+  );
 });
 
 let clockAhead = 0;

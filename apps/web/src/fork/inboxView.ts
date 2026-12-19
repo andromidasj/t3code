@@ -8,6 +8,9 @@ import {
   writeLocalStorageValue,
 } from "~/hooks/useLocalStorage";
 
+import { isContextMenuOpen } from "~/contextMenuFallback";
+import { isEditableFocused } from "~/lib/editableFocus";
+
 import { NO_TAG_FILTER, type BoardTagFilter } from "./board.logic";
 import { boardAnswerFingerprint } from "./boardSentAnswers";
 import type { BoardItem } from "./boardData";
@@ -113,7 +116,8 @@ export function useRouteInboxItem(): string | null {
 interface InboxUiState {
   /** The item whose full conversation shows above its card; any other item opens collapsed. */
   readonly expandedKey: string | null;
-  /** The row the main list focuses when it next shows it: the ask Escape came back from. */
+  /** The row the main list focuses when it next shows: the last one focused there, or the ask
+   * Escape came back from. */
   readonly focusKey: string | null;
   /** The ask just answered from the item view, whose "Sent to" shows above the next ask. */
   readonly sentKey: string | null;
@@ -208,4 +212,21 @@ export function moveInboxFocus(container: HTMLElement, step: 1 | -1): boolean {
       : rows[Math.min(rows.length - 1, Math.max(0, index + step))],
   );
   return true;
+}
+
+const LIST_SELECTOR = "[data-inbox-list]";
+const HOLDS_KEYBOARD = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+
+/**
+ * Puts focus on the main Inbox list (`list`, else the shown one): its last focused row, else its
+ * first, so its keys work at once. Leaves it where it is in a text field, a dialog or a menu.
+ */
+export function focusInboxList(list?: HTMLElement | null): void {
+  const node = list ?? document.querySelector<HTMLElement>(LIST_SELECTOR);
+  const active = document.activeElement;
+  if (!node || node.contains(active) || isEditableFocused(active)) return;
+  if (active?.closest(HOLDS_KEYBOARD) || isContextMenuOpen()) return;
+  const rows = inboxRows(node);
+  const { focusKey } = useInboxUiStore.getState();
+  focusInboxRow(rows.find((row) => row.dataset.inboxKey === focusKey) ?? rows[0]);
 }

@@ -78,7 +78,7 @@ import { useSpaceScope } from "./useSpaceScope";
  * The shown Space's Inbox, narrowed the way the Board and Home are (useSpaceScope), before its
  * domain and label picks. Inactive, it reads nothing and stays empty.
  */
-export function useUnfilteredInboxModel(active: boolean): InboxModel {
+function useUnfilteredInboxModel(active: boolean): InboxModel {
   const board = useAnsweredBoardData(active);
   const threads = useQuietThreadShells();
   const projects = useProjects();
@@ -157,10 +157,7 @@ export function resolveInboxItemTarget(
 }
 
 /** Whether the item's answers still go to the thread the open item view shows. */
-export function inboxTargetIsThread(
-  target: BoardAnswerTarget,
-  threadRef: ScopedThreadRef,
-): boolean {
+function inboxTargetIsThread(target: BoardAnswerTarget, threadRef: ScopedThreadRef): boolean {
   return (
     target.kind === "thread" &&
     boardDestinationKey(target) === boardDestinationKey({ kind: "thread", ...threadRef })

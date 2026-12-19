@@ -226,7 +226,7 @@ const ARIA_KEY_NAMES: Readonly<Record<string, string>> = {
 };
 
 /** An `aria-keyshortcuts` value for a shortcut, such as `Meta+Shift+G`. */
-export function ariaKeyShortcut(shortcut: KeybindingShortcut, platform: string): string {
+function ariaKeyShortcut(shortcut: KeybindingShortcut, platform: string): string {
   const mac = isMacPlatform(platform);
   const parts: string[] = [];
   if (shortcut.ctrlKey || (shortcut.modKey && !mac)) parts.push("Control");

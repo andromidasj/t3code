@@ -328,6 +328,9 @@ export function InboxSidebarNav() {
         <KeyHint label={keyLabel("back")}>
           <T context="inbox key hint, returns from an ask to the list">list</T>
         </KeyHint>
+        <KeyHint label={keyLabel("openLastAnswer")}>
+          <T context="inbox key hint, opens the thread the last answer went to">last answer</T>
+        </KeyHint>
       </footer>
     </div>
   );

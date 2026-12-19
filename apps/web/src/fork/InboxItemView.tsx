@@ -229,6 +229,8 @@ export function InboxItemCard(props: {
   readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
   readonly composerRef: InboxComposerRef;
+  /** The thread waits on an approval whose controls only its conversation shows. */
+  readonly pendingApproval?: boolean;
 }) {
   const gt = useGT();
   const { itemKey } = props.inbox;
@@ -283,6 +285,14 @@ export function InboxItemCard(props: {
           environmentId={props.threadRef.environmentId}
           threadRef={props.threadRef}
         />
+        {props.pendingApproval && !expanded ? (
+          <p className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+            {gt`This thread is waiting for your approval.`}
+            <Button size="xs" variant="outline" onClick={() => toggleInboxConversation(itemKey)}>
+              {gt`Show conversation`}
+            </Button>
+          </p>
+        ) : null}
         <div ref={observeAnswers}>
           <InboxAnswerButtons
             variant="card"
@@ -681,6 +691,7 @@ export function InboxItemPane(props: {
   readonly threadRef: ScopedThreadRef;
   readonly composerRef: InboxComposerRef;
   readonly bottomInset: number;
+  readonly pendingApproval: boolean;
 }) {
   return (
     <div
@@ -692,6 +703,7 @@ export function InboxItemPane(props: {
         inbox={props.inbox}
         threadRef={props.threadRef}
         composerRef={props.composerRef}
+        pendingApproval={props.pendingApproval}
       />
     </div>
   );

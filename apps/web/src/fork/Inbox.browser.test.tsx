@@ -2706,9 +2706,16 @@ it("offers an approval's feedback nowhere in an Inbox ask's composer, and answer
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
-  await page.getByRole("button", { name: /^Show full conversation/ }).click();
+  // With the conversation hidden, the card says the thread waits on an approval.
+  const card = page.getByRole("article", { name: "Ask" });
+  const approvalNote = card.getByText("This thread is waiting for your approval.", {
+    exact: false,
+  });
+  await expect.element(approvalNote).toBeVisible();
+  await card.getByRole("button", { name: "Show conversation", exact: true }).click();
   const approve = page.getByRole("button", { name: "Approve", exact: true });
   await expect.element(approve).toBeVisible();
+  expect(approvalNote.query()).toBeNull();
   expect(answerBanner()?.textContent).toMatch(/^Answering: Send the launch note\?/);
   expect(page.getByText("Send feedback to decline this request").query()).toBeNull();
   await userEvent.click(itemEditor());
@@ -2728,7 +2735,7 @@ it("offers an approval's feedback nowhere in an Inbox ask's composer, and answer
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
   );
-  await page.getByRole("button", { name: /^Show full conversation/ }).click();
+  await card.getByRole("button", { name: "Show conversation", exact: true }).click();
   await expect.element(page.getByRole("button", { name: "Decline", exact: true })).toBeVisible();
   await approve.click();
   await vi.waitFor(() =>

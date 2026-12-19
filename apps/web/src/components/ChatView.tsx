@@ -4448,6 +4448,7 @@ export default function ChatView(props: ChatViewProps) {
                   threadRef={routeThreadRef}
                   composerRef={composerRef}
                   bottomInset={composerReservedHeight}
+                  pendingApproval={activePendingApproval !== null}
                 />
               ) : null}
               {showScrollToBottom && !isThreadFindActive && (

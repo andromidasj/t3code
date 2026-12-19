@@ -760,6 +760,30 @@ export function findDeskThreadRef(
 }
 
 /**
+ * Where a Today row's links and media resolve: its desk's thread, else its desk's machine, with
+ * any of `threads` there to show its media in (none when it has none). A desk with no machine
+ * (an old per-client source) takes `fallbackEnvironmentId`. Never another machine's thread,
+ * whose environment would send the row's Board links to that machine's desk of the same name.
+ */
+export function boardTodayContext(
+  desk: Pick<BoardDesk, "environmentId">,
+  deskThread: BoardThreadRef | null,
+  threads: ReadonlyArray<Pick<BoardThreadInput, "environmentId" | "id">>,
+  fallbackEnvironmentId: string | null,
+): { readonly environmentId: string | null; readonly mediaThread: BoardThreadRef | null } {
+  if (deskThread !== null) {
+    return { environmentId: deskThread.environmentId, mediaThread: deskThread };
+  }
+  const environmentId = desk.environmentId ?? fallbackEnvironmentId;
+  const thread = threads.find((candidate) => candidate.environmentId === environmentId);
+  return {
+    environmentId,
+    mediaThread:
+      thread === undefined ? null : { environmentId: thread.environmentId, threadId: thread.id },
+  };
+}
+
+/**
  * The thread an item's file links open in: the item's own thread when this client lists it,
  * else its desk's. Its environment is the machine that holds the item's files.
  */

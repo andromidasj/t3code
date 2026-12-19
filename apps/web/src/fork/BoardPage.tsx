@@ -39,7 +39,6 @@ import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { isElectron } from "~/env";
-import { usePrimarySettings } from "~/hooks/useSettings";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
@@ -48,7 +47,6 @@ import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelSto
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 import { primaryServerKeybindingsAtom } from "~/state/server";
-import { formatShortTimestamp } from "~/timestampFormat";
 
 import {
   boardForEnvironment,
@@ -97,7 +95,7 @@ import {
   BoardSection,
   BoardTagMenus,
   BoardThreadRow,
-  TodayRow,
+  BoardTodayRows,
   UrgencyBadge,
   UrgencyDot,
   boardGroupColor,
@@ -164,7 +162,6 @@ function BoardPageView() {
   const projects = useProjects();
   const { environments } = useEnvironments();
   const connectedIds = useConnectedEnvironmentIds();
-  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const panel = useBoardPanelStore();
   const [savedGrouping, setGrouping] = useBoardGrouping();
@@ -602,19 +599,16 @@ function BoardPageView() {
         count={today.length}
         empty={today.length === 0 ? gt`Nothing logged today yet.` : null}
       >
-        {(view === "home" ? today.slice(0, 4) : today).map((row) => (
-          <TodayRow
-            key={row.key}
-            row={row}
-            color={deskColors.get(row.desk.slug)}
-            showDesk={filterDesk === null}
-            time={formatShortTimestamp(row.event.t, timestampFormat)}
-            environmentId={mediaThreadFor(row.desk.slug, primaryConnectedId)?.environmentId ?? null}
-            mediaThreadRef={mediaThreadFor(row.desk.slug, primaryConnectedId)}
-            panelRef={linksRef}
-            onOpenFile={openFileIn(deskThreads.get(row.desk.slug))}
-          />
-        ))}
+        <BoardTodayRows
+          rows={view === "home" ? today.slice(0, 4) : today}
+          data={data}
+          showDesk={filterDesk === null}
+          threads={scopedThreads}
+          projects={projects}
+          fallbackEnvironmentId={primaryConnectedId}
+          panelRef={linksRef}
+          onOpenThread={openFullThread}
+        />
       </BoardSection>
     );
 

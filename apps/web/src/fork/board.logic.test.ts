@@ -21,6 +21,7 @@ import {
   findBoardItemById,
   boardItemThreadRef,
   findDeskThreadRef,
+  boardTodayContext,
   matchDeskProjects,
   opensFullThread,
   parseBoardItemKey,
@@ -1145,6 +1146,28 @@ describe("findDeskThreadRef", () => {
       threadId: "desk",
     });
     expect(boardItemThreadRef(row(null), projects, threads)?.threadId).toBe("desk");
+  });
+
+  it("keeps a Today row on its desk's machine when that machine has no thread to show it", () => {
+    // Both machines have a desk `studio`; the remote's logged a link to its own ask.
+    const remoteDesk = { environmentId: OTHER_ENV };
+    const mainThread = thread("main-thread");
+    expect(boardTodayContext(remoteDesk, null, [mainThread], ENV)).toEqual({
+      environmentId: OTHER_ENV,
+      mediaThread: null,
+    });
+    const remoteThread = thread("remote-thread", { environmentId: OTHER_ENV });
+    expect(boardTodayContext(remoteDesk, null, [mainThread, remoteThread], ENV)).toEqual({
+      environmentId: OTHER_ENV,
+      mediaThread: { environmentId: OTHER_ENV, threadId: "remote-thread" },
+    });
+    const own = { environmentId: OTHER_ENV, threadId: "desk" };
+    expect(boardTodayContext(remoteDesk, own, [mainThread], ENV)).toEqual({
+      environmentId: OTHER_ENV,
+      mediaThread: own,
+    });
+    // An old per-client source's desk has no machine of its own.
+    expect(boardTodayContext({}, null, [mainThread], ENV).environmentId).toBe(ENV);
   });
 });
 

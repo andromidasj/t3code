@@ -519,12 +519,21 @@ export type InboxAskTab = Exclude<InboxTab, "closed">;
 
 const ASK_TABS = INBOX_TABS.filter((tab): tab is InboxAskTab => tab !== "closed");
 
-/** The tab an ask sits in now, or null when the Inbox doesn't list it. */
-export function inboxAskTab(model: InboxModel, key: string): InboxAskTab | null {
-  return (
-    ASK_TABS.find((tab) => inboxTabItems(model, tab).some((entry) => entry.key === key)) ?? null
-  );
+/** The tab an ask sits in now and its entry there, or null when the Inbox doesn't list it. */
+export function findInboxAsk(
+  model: InboxModel,
+  key: string,
+): { readonly tab: InboxAskTab; readonly entry: InboxItemEntry } | null {
+  for (const tab of ASK_TABS) {
+    const entry = inboxTabItems(model, tab).find((candidate) => candidate.key === key);
+    if (entry !== undefined) return { tab, entry };
+  }
+  return null;
 }
+
+/** The tab an ask sits in now, or null when the Inbox doesn't list it. */
+export const inboxAskTab = (model: InboxModel, key: string): InboxAskTab | null =>
+  findInboxAsk(model, key)?.tab ?? null;
 
 /** Where an ask sits: its tab, or Snoozed's not-ready asks; null when the Inbox doesn't list it. */
 export function inboxAskPlace(model: InboxModel, key: string): InboxAskTab | "notReady" | null {

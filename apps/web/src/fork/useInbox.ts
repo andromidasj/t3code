@@ -239,20 +239,36 @@ export function useOpenInboxItem() {
     rememberInboxOpened(row.key, row.item);
     // The item view shows only beside the Inbox; a list reached by Back may sit beside Threads.
     if (view !== "inbox") setView("inbox");
-    const target = resolveInboxItemTarget(row, environments);
     const tab = options.tab ?? locationInboxTab(router.state.location);
-    const search = { inboxItem: row.key, ...inboxTabSearch(tab) };
+    const location = inboxItemLocation(row, environments, tab);
     const replace = options.replace ?? false;
-    if (target.kind === "thread") {
-      await navigate({
-        to: "/$environmentId/$threadId",
-        params: { environmentId: target.environmentId, threadId: target.threadId },
-        search,
-        replace,
-      });
-      return;
-    }
-    await navigate({ to: INBOX_PATH, search, replace });
+    await (location.params === null
+      ? navigate({ to: INBOX_PATH, search: location.search, replace })
+      : navigate({
+          to: "/$environmentId/$threadId",
+          params: location.params,
+          search: location.search,
+          replace,
+        }));
+  };
+}
+
+/**
+ * Where an ask opens in its tab: over the thread its answers go to (`params`), else, with no
+ * thread to sit on, as its card in the Inbox's main panel (null `params`).
+ */
+function inboxItemLocation(
+  row: BoardItemRow,
+  environments: Parameters<typeof resolveInboxItemTarget>[1],
+  tab: InboxTab,
+) {
+  const target = resolveInboxItemTarget(row, environments);
+  return {
+    params:
+      target.kind === "thread"
+        ? { environmentId: target.environmentId, threadId: target.threadId }
+        : null,
+    search: { inboxItem: row.key, ...inboxTabSearch(tab) },
   };
 }
 

@@ -1,4 +1,5 @@
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import {
   ArrowUpRightIcon,
@@ -30,13 +31,19 @@ import * as Schema from "effect/Schema";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
+import { usePrimarySettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { formatShortTimestamp } from "~/timestampFormat";
 
 import {
   BOARD_GROUPINGS,
   NO_TAG_FILTER,
+  boardDeskColors,
   boardItemDomain,
   boardThreadKey,
+  boardTodayContext,
+  findDeskThreadRef,
   isBoardTagFilterActive,
   opensFullThread,
   plainBoardText,
@@ -46,12 +53,15 @@ import {
   type BoardItemRow,
   type BoardRow,
   type BoardTagFacets,
+  type BoardProjectInput,
   type BoardTagFilter,
   type BoardThreadInput,
+  type BoardThreadRef,
   type BoardTodayRow,
   type BoardUrgency,
 } from "./board.logic";
 import { boardStartLabel, DeskBadge } from "./boardBadges";
+import type { BoardData } from "./boardData";
 import { InboxCountChip } from "./InboxCountChip";
 import { IconAction } from "./boardPanels";
 
@@ -586,6 +596,65 @@ export function BoardItemFold(props: {
         : null}
     </>
   );
+}
+
+/**
+ * The Board's Today rows, for the Board page and the Inbox's In progress: each with its desk's
+ * machine for its links and media (boardTodayContext), and its file links opening in its desk's
+ * thread.
+ */
+export function BoardTodayRows(props: {
+  readonly rows: ReadonlyArray<BoardTodayRow>;
+  readonly data: BoardData | null;
+  readonly showDesk: boolean;
+  /** The threads the page shows (the active Space's), for each desk's thread and its media. */
+  readonly threads: ReadonlyArray<BoardThreadInput>;
+  readonly projects: ReadonlyArray<BoardProjectInput>;
+  readonly fallbackEnvironmentId: string | null;
+  /** The panel entry that pull request links open in. */
+  readonly panelRef: ScopedThreadRef | null;
+  readonly onOpenThread: (ref: BoardThreadRef) => void;
+}) {
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const deskColors = boardDeskColors(props.data);
+  const deskThreads = new Map<string, BoardThreadRef | null>();
+  const deskThreadOf = (row: BoardTodayRow) => {
+    if (!deskThreads.has(row.desk.slug)) {
+      deskThreads.set(row.desk.slug, findDeskThreadRef(row.desk, props.projects, props.threads));
+    }
+    return deskThreads.get(row.desk.slug) ?? null;
+  };
+  const scoped = (ref: BoardThreadRef) =>
+    scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId));
+  return props.rows.map((row) => {
+    const deskThread = deskThreadOf(row);
+    const { environmentId, mediaThread } = boardTodayContext(
+      row.desk,
+      deskThread,
+      props.threads,
+      props.fallbackEnvironmentId,
+    );
+    return (
+      <TodayRow
+        key={row.key}
+        row={row}
+        color={deskColors.get(row.desk.slug)}
+        showDesk={props.showDesk}
+        time={formatShortTimestamp(row.event.t, timestampFormat)}
+        environmentId={environmentId === null ? null : EnvironmentId.make(environmentId)}
+        mediaThreadRef={mediaThread === null ? null : scoped(mediaThread)}
+        panelRef={props.panelRef}
+        onOpenFile={
+          deskThread === null
+            ? null
+            : (path, line) => {
+                useRightPanelStore.getState().openFile(scoped(deskThread), path, line);
+                props.onOpenThread(deskThread);
+              }
+        }
+      />
+    );
+  });
 }
 
 export function TodayRow(props: {

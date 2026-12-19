@@ -56,15 +56,19 @@ export function inboxSearchFromUrl(search: Record<string, unknown>): InboxSearch
  */
 export interface InboxPageSearch extends InboxSearch {
   readonly inboxFind?: string | undefined;
+  /** The machine an `inboxFind` link was written on, whose desk it means (see BoardAskRef). */
+  readonly inboxFindIn?: string | undefined;
 }
 
 export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPageSearch {
   const item = askKeyFromUrl(search.inboxItem);
   const find = askKeyFromUrl(search.inboxFind);
+  const findIn = find === null ? null : askKeyFromUrl(search.inboxFindIn);
   return {
     ...inboxTabSearchFromUrl(search),
     ...(item === null ? {} : { inboxItem: item }),
     ...(find === null ? {} : { inboxFind: find }),
+    ...(findIn === null ? {} : { inboxFindIn: findIn }),
   };
 }
 

@@ -8,7 +8,7 @@ import { parseBoardFile, useBoardEnvironment } from "./boardSource";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import { Navigate, useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
   ArrowLeftIcon,
@@ -130,24 +130,43 @@ import {
   useBoardPanelStore,
 } from "./boardPanelStore";
 import { normalizeBoardUrl, useForkSettings } from "./forkSettings";
-import { INBOX_PATH, useInboxShown } from "./inboxView";
+import {
+  INBOX_PATH,
+  useActiveSpaceViewKey,
+  useInboxMode,
+  useSidebarView,
+  type InboxPageSearch,
+} from "./inboxView";
 
 /**
- * The Board page. While the Space shows its Inbox, which stands in for the Board, every way here
- * but Home lands on the matching Inbox place: an item open in the panel, else the tab its view
- * maps to.
+ * The Board page, Home included. In Inbox mode, which has neither, every way here lands on the
+ * matching Inbox place: an item open in the panel, else the tab its view maps to (Home and the
+ * rest on Needs you).
  */
 export function BoardPage() {
   const search = useSearch({ from: "/_chat/board" });
-  const inboxShown = useInboxShown();
+  const inboxMode = useInboxMode();
   const panel = useBoardPanelStore();
-  if (!inboxShown || search.boardView === "home") return <BoardPageView />;
+  if (!inboxMode) return <BoardPageView />;
   if (panel.open && panel.selection?.kind === "item") {
-    return <Navigate to={INBOX_PATH} search={{ inboxFind: panel.selection.key }} replace />;
+    return <InboxPlaceRedirect search={{ inboxFind: panel.selection.key }} />;
   }
   const view = search.boardView;
   const inflight = view === "running" || view === "today" || view === "jobs";
-  return <Navigate to={INBOX_PATH} search={inflight ? { inboxTab: "inflight" } : {}} replace />;
+  return <InboxPlaceRedirect search={inflight ? { inboxTab: "inflight" } : {}} />;
+}
+
+/** Replaces the route with an Inbox place and opens the Space's Inbox section beside it. */
+function InboxPlaceRedirect(props: { readonly search: InboxPageSearch }) {
+  const navigate = useNavigate();
+  const [, setView] = useSidebarView(useActiveSpaceViewKey());
+  const redirect = useEffectEvent(() => {
+    setView("inbox");
+    void navigate({ to: INBOX_PATH, search: props.search, replace: true });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a redirect, as Navigate is, that also opens the Inbox section the place belongs to
+  useEffect(() => redirect(), []);
+  return null;
 }
 
 function BoardPageView() {

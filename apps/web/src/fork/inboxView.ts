@@ -182,18 +182,27 @@ export function readActiveSidebarView(): {
 }
 
 /**
- * Whether the active Space's sidebar shows its Inbox, which stands in for the Board there: no
- * Board row, tab or page, and every way to the Board leads to the Inbox instead.
+ * Inbox mode: Spaces and the Board are both on, so each Space has its Inbox and Threads, and the
+ * Inbox stands in for Home and the Board in either: no Home or Board row, tab, page, key or launch,
+ * and every way to them leads to the Inbox instead. Off, Home and the Board work as before.
  */
+export const isInboxMode = (settings: Pick<ForkSettings, "spacesEnabled" | "boardEnabled">) =>
+  settings.spacesEnabled && settings.boardEnabled;
+
+export const useInboxMode = (): boolean => isInboxMode(useForkSettings());
+
+export const readInboxMode = (): boolean => isInboxMode(readForkSettings());
+
+/** Whether the active Space's sidebar has its Inbox section open, in Inbox mode. */
 export function useInboxShown(): boolean {
   const settings = useForkSettings();
   const [view] = useSidebarView(activeSpaceViewKey(settings));
-  return settings.boardEnabled && view === "inbox";
+  return isInboxMode(settings) && view === "inbox";
 }
 
 /** useInboxShown, read now, for a handler outside React. */
 export const readInboxShown = (): boolean =>
-  readForkSettings().boardEnabled && readActiveSidebarView().view === "inbox";
+  readInboxMode() && readActiveSidebarView().view === "inbox";
 
 // ChatView's composer stack names the Inbox item its composer answers.
 const INBOX_COMPOSER_ATTRIBUTE = "data-fork-inbox-route";

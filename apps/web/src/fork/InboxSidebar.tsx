@@ -57,6 +57,7 @@ import {
   inboxTabSearch,
   readSidebarViewRoute,
   useRouteInboxItem,
+  useInboxMode,
   useRouteInboxTab,
   useSidebarView,
 } from "./inboxView";
@@ -82,11 +83,11 @@ export function Age(props: { at: string }) {
   return relative.status === "relative" ? <>{relative.label}</> : null;
 }
 
-/** Whether the shown Space's sidebar lists its Inbox instead of its threads. */
+/** Whether the shown Space's sidebar has its Inbox open instead of its threads. */
 export function useForkInboxActive(spaceId: string | null): boolean {
-  const { boardEnabled } = useForkSettings();
+  const inboxMode = useInboxMode();
   const [view] = useSidebarView(spaceId);
-  return boardEnabled && view === "inbox";
+  return inboxMode && view === "inbox";
 }
 
 /**
@@ -97,9 +98,10 @@ export function useForkInboxActive(spaceId: string | null): boolean {
  */
 export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
   const gt = useGT();
-  const { boardEnabled, inboxShortcuts } = useForkSettings();
+  const { inboxShortcuts } = useForkSettings();
+  const inboxMode = useInboxMode();
   const [view, setView] = useSidebarView(props.spaceId);
-  const { all, model, filter } = useInbox(boardEnabled);
+  const { all, model, filter } = useInbox(inboxMode);
   const routeItem = useRouteInboxItem();
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
   const navigate = useNavigate();
@@ -150,11 +152,11 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the window's Inbox/Threads shortcut while the switch is shown
   useEffect(() => {
-    if (!boardEnabled) return;
+    if (!inboxMode) return;
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [boardEnabled, onKeyDown]);
-  if (!boardEnabled) return null;
+  }, [inboxMode, onKeyDown]);
+  if (!inboxMode) return null;
   const count = model.needs.length;
   // The main list's picks narrow this count too; say so, with the total they hide from.
   const total = isInboxFilterActive(filter) ? all.needs.length : null;

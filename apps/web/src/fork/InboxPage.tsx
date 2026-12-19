@@ -87,9 +87,12 @@ import {
   INBOX_PATH,
   isInboxAskUnread,
   useInboxOpened,
+  useActiveSpaceViewKey,
+  useInboxMode,
   useInboxShown,
   useInboxUiStore,
   useRouteInboxTab,
+  useSidebarView,
   inboxTabSearch,
 } from "./inboxView";
 import {
@@ -115,17 +118,17 @@ const QUIET_TABS: ReadonlySet<InboxTab> = new Set(["snoozed", "closed"]);
  */
 export function InboxPage() {
   const gt = useGT();
-  const { boardEnabled } = useForkSettings();
+  const inboxMode = useInboxMode();
   const tab = useRouteInboxTab();
   const { inboxItem, inboxFind, inboxFindIn } = useSearch({ from: "/_chat/inbox" });
-  const { all, model, filter, setFilter, data } = useInbox(boardEnabled);
-  const board = useBoardData(boardEnabled);
+  const { all, model, filter, setFilter, data } = useInbox(inboxMode);
+  const board = useBoardData(inboxMode);
   const navigate = useNavigate();
   const labels = useInboxTabLabels();
   const { environments } = useEnvironments();
   const askKey = useInboxItemScope(inboxItem ?? null);
   const pullRequestPanelRef = useInboxPullRequestPanelRef();
-  if (!boardEnabled) return <Navigate to="/" replace />;
+  if (!inboxMode) return <Navigate to="/" replace />;
 
   const facets = inboxFacets(all, tab, filter);
   const allDomainsCount = inboxTabCount(filterInbox(all, { ...filter, domains: [] }), tab);
@@ -347,6 +350,7 @@ function InboxFindAsk(props: {
   const gt = useGT();
   const navigate = useNavigate();
   const openItem = useOpenInboxItem();
+  const [, setView] = useSidebarView(useActiveSpaceViewKey());
   const key = resolveBoardAsk(props.board, props.find);
   const open = useStableCallback((resolved: string | null) => {
     const found = resolved === null ? null : findInboxAsk(props.all, resolved);
@@ -354,6 +358,7 @@ function InboxFindAsk(props: {
       void openItem(found.entry.row, { tab: found.tab, replace: true });
       return;
     }
+    setView("inbox");
     const closed = props.all.closed.some((candidate) => candidate.key === resolved);
     void navigate({
       to: INBOX_PATH,

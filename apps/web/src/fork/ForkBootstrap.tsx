@@ -11,7 +11,7 @@ import {
 } from "./boardNavigation";
 import { isBoardShortcut, isHomeShortcut } from "./boardShortcut";
 import { readForkSettings } from "./forkSettings";
-import { readInboxShown } from "./inboxView";
+import { readInboxMode } from "./inboxView";
 import { SettleWhenDone } from "./SettleWhenDoneWatcher";
 import { useComposerProjectMentionRegistrySync } from "./useComposerProjectMentions";
 
@@ -19,9 +19,10 @@ import { useComposerProjectMentionRegistrySync } from "./useComposerProjectMenti
 let launchHandled = false;
 
 /**
- * Fork behavior that needs the router: the Board shortcut, opening the Board (or Home) on launch, and
- * remembering where the Board's Back button returns to, the project names `@` mentions chip, and
- * background lanes that settle once they finish.
+ * Fork behavior that needs the router: the Board and Home shortcuts, opening the Board (or Home)
+ * on launch (none of them in Inbox mode, which has neither), remembering where the Board's Back
+ * button returns to, the project names `@` mentions chip, and background lanes that settle once
+ * they finish.
  */
 export function ForkBootstrap() {
   const navigate = useNavigate();
@@ -41,10 +42,8 @@ export function ForkBootstrap() {
     if (launchHandled) return;
     launchHandled = true;
     const settings = readForkSettings();
-    if (!settings.boardEnabled || !settings.openBoardOnLaunch) return;
+    if (!settings.boardEnabled || !settings.openBoardOnLaunch || readInboxMode()) return;
     if (router.state.location.pathname !== "/") return;
-    // A Space showing its Inbox lands on it (the index page's own redirect), not on the Board.
-    if (!homeOnLaunch && readInboxShown()) return;
     void navigate({
       to: BOARD_PATH,
       replace: true,
@@ -59,7 +58,7 @@ export function ForkBootstrap() {
     const mac = isMacPlatform(navigator.platform);
     const home = isHomeShortcut(event, mac);
     if (!home && !isBoardShortcut(event, mac)) return;
-    if (!readForkSettings().boardEnabled) return;
+    if (!readForkSettings().boardEnabled || readInboxMode()) return;
     event.preventDefault();
     event.stopPropagation();
     if (home) void open("home");

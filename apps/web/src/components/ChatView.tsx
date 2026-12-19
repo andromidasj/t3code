@@ -67,7 +67,7 @@ import {
   useForkInboxAnswerBanner,
   useForkInboxRoute,
 } from "~/fork/InboxItemView";
-import { useInboxShown } from "~/fork/inboxView";
+import { useInboxMode } from "~/fork/inboxView";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
 import {
   filterNonRolledBackSubagentShells,
@@ -1382,8 +1382,8 @@ export default function ChatView(props: ChatViewProps) {
   const storedRightPanelState = useRightPanelStore((state) =>
     selectThreadRightPanelState(state.byThreadKey, activeThreadRef),
   );
-  // Fork: a Space showing its Inbox has no Board tab.
-  const forkInboxShown = useInboxShown();
+  // Fork: Inbox mode has no Board tab.
+  const forkInboxShown = useInboxMode();
   const rightPanelState = withoutBoardTab(
     poppedOut ? withoutConversationSurfaces(storedRightPanelState) : storedRightPanelState,
     forkInboxShown,

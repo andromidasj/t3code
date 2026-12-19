@@ -19,25 +19,25 @@ import { useBoardDestination, useToggleBoard } from "./boardNavigation";
 import { boardShortcutLabel, homeShortcutLabel } from "./boardShortcut";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
-import { useInboxShown } from "./inboxView";
+import { useInboxMode } from "./inboxView";
 import { filterSpaceThreads } from "./spacesView.logic";
 import { useSpaceScope } from "./useSpaceScope";
 
 /**
- * Home and the Board's rows at the top of the sidebar, while this Mac shows the Board; a Space
- * showing its Inbox has no Board row, as the Inbox stands in for it. Pull requests, Issues and
- * Usage stay in upstream's footer, under its Navigation entries setting.
+ * Home and the Board's rows at the top of the sidebar, while this Mac shows the Board; none in
+ * Inbox mode, where the Inbox stands in for both. Pull requests, Issues and Usage stay in
+ * upstream's footer, under its Navigation entries setting.
  */
 export function SidebarPagesNav() {
   const { boardEnabled } = useForkSettings();
-  const inboxShown = useInboxShown();
+  const inboxMode = useInboxMode();
   const gt = useGT();
   const open = useBoardDestination();
   const { isMobile, setOpenMobile } = useSidebar();
   const view = useLocation({
     select: (l) => (l.pathname === "/board" ? l.search.boardView : null),
   });
-  if (!boardEnabled) return null;
+  if (!boardEnabled || inboxMode) return null;
   return (
     <SidebarMenu className="mt-1 not-pointer-fine:mt-2.5 [&_button:enabled]:cursor-pointer">
       <SidebarMenuItem>
@@ -60,7 +60,7 @@ export function SidebarPagesNav() {
           <TooltipPopup side="right">{gt`Home` + " (" + homeShortcutLabel() + ")"}</TooltipPopup>
         </Tooltip>
       </SidebarMenuItem>
-      {inboxShown ? null : <SidebarBoardRow />}
+      <SidebarBoardRow />
     </SidebarMenu>
   );
 }

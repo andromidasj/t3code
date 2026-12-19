@@ -33,7 +33,7 @@ import { IconAction } from "./boardPanels";
 import { openBoardPanel } from "./boardPanelStore";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
-import { INBOX_PATH, useInboxShown } from "./inboxView";
+import { INBOX_PATH, useInboxMode } from "./inboxView";
 
 /**
  * The merged Board's key for a link as the Board shows it now (boardLinkKey). A link from a
@@ -54,8 +54,8 @@ function linkItemKey(
 }
 
 /**
- * Opens an item in the Board tab beside the thread, or on the Board page outside a thread; while
- * the Space shows its Inbox, where the Inbox lists it instead (its ask, else its tab), by the
+ * Opens an item in the Board tab beside the thread, or on the Board page outside a thread; in
+ * Inbox mode, where the Inbox lists it instead (its ask, else its tab), by the
  * link as written and its machine, which the Inbox resolves once that machine's Board is read.
  */
 function useOpenBoardItem(
@@ -64,9 +64,9 @@ function useOpenBoardItem(
   environmentId: string | null | undefined,
 ) {
   const navigate = useNavigate();
-  const inboxShown = useInboxShown();
+  const inboxMode = useInboxMode();
   return (key: string) => {
-    if (inboxShown) {
+    if (inboxMode) {
       void navigate({
         to: INBOX_PATH,
         search: {
@@ -184,7 +184,7 @@ export function BoardItemCard(props: {
   const board = useAnsweredBoardData(boardEnabled);
   const environmentId = props.environmentId ?? props.threadRef?.environmentId;
   const open = useOpenBoardItem(props.threadRef, props.target, environmentId);
-  const inboxShown = useInboxShown();
+  const inboxMode = useInboxMode();
   const key = linkItemKey(board.data, props.target, environmentId);
   // Cards start folded to their tags and ask, unless a typed reply is waiting in one.
   const [expanded, setExpanded] = useState(() => hasBoardReplyDraft(key));
@@ -192,10 +192,10 @@ export function BoardItemCard(props: {
   const row = findBoardItem(board.data, key);
   const openButton = (
     <IconAction
-      label={inboxShown ? gt`Open in the Inbox` : gt`Open on the Board`}
+      label={inboxMode ? gt`Open in the Inbox` : gt`Open on the Board`}
       onClick={() => open(key)}
     >
-      {inboxShown ? <InboxIcon /> : <PanelRightOpenIcon />}
+      {inboxMode ? <InboxIcon /> : <PanelRightOpenIcon />}
     </IconAction>
   );
 

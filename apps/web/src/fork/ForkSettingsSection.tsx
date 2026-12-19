@@ -26,12 +26,14 @@ import {
 import { ShortcutRecorder } from "./ShortcutRecorder";
 import { removeSidebarFilterPreset, renameSidebarFilterPreset } from "./sidebarHierarchy";
 import { resolveSpaces } from "./spaces.logic";
+import { isInboxMode } from "./inboxView";
 
 /** Settings this fork adds, saved on this Mac only. Shown under Settings, Labs. */
 export function ForkSettingsSection() {
   const gt = useGT();
   const settings = useForkSettings();
   const [homeOnLaunch, setHomeOnLaunch] = useHomeOnLaunch();
+  const inboxMode = isInboxMode(settings);
   const boardUrlInvalid =
     settings.boardUrl.trim() !== "" && normalizeBoardUrl(settings.boardUrl) === null;
   const spaceCount = resolveSpaces({
@@ -44,7 +46,7 @@ export function ForkSettingsSection() {
       <SettingsRow
         devicePreference
         title={gt`Board`}
-        description={gt`Show the Board at the top of the sidebar and turn on its shortcut. Pull requests, Issues and Usage are under Settings, General, Navigation entries.`}
+        description={gt`Show the Board at the top of the sidebar and turn on its shortcut; with Spaces on, each Space's Inbox stands in for Home and the Board. Pull requests, Issues and Usage are under Settings, General, Navigation entries.`}
         control={
           <Switch
             checked={settings.boardEnabled}
@@ -97,10 +99,14 @@ export function ForkSettingsSection() {
       <SettingsRow
         devicePreference
         title={gt`Open Board on launch`}
-        description={gt`Start on the Board instead of a new thread when the app opens.`}
+        description={
+          inboxMode
+            ? gt`Off while Spaces are on: each Space's Inbox stands in for Home and the Board.`
+            : gt`Start on the Board instead of a new thread when the app opens.`
+        }
         control={
           <div className="flex items-center gap-3">
-            {settings.openBoardOnLaunch && settings.boardEnabled && (
+            {settings.openBoardOnLaunch && settings.boardEnabled && !inboxMode && (
               <BoardHeaderMenu
                 label={gt({ context: "board view menu" })`View`}
                 value={homeOnLaunch ? "home" : "board"}
@@ -112,8 +118,8 @@ export function ForkSettingsSection() {
               />
             )}
             <Switch
-              checked={settings.openBoardOnLaunch}
-              disabled={!settings.boardEnabled}
+              checked={settings.openBoardOnLaunch && !inboxMode}
+              disabled={!settings.boardEnabled || inboxMode}
               onCheckedChange={(checked) =>
                 updateForkSettings({ openBoardOnLaunch: Boolean(checked) })
               }

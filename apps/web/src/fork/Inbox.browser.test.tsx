@@ -38,6 +38,7 @@ import {
   readComposerDraftPrompt,
   useComposerDraftStore,
 } from "~/composerDraftStore";
+import { openCommandPalette } from "~/commandPaletteBus";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
@@ -294,8 +295,8 @@ async function mountInbox(
     readonly deskRunning?: boolean;
     /** The Board the environment serves; null declares none. */
     readonly board?: unknown;
-    /** Spaces off: one Inbox for every project. */
-    readonly noSpaces?: boolean;
+    /** One Space, Studio, whose Inbox lists every project's jobs. */
+    readonly oneSpace?: boolean;
     /** Holds the Board's read until it settles. */
     readonly boardHeld?: Promise<void>;
     /** This device's answers sent from the Board, by ask key. */
@@ -377,7 +378,7 @@ async function mountInbox(
   }
   localStorage.setItem(
     "t3code:fork:sidebar-view",
-    JSON.stringify(options.view === "inbox" ? { [options.noSpaces ? "" : "studio"]: "inbox" } : {}),
+    JSON.stringify(options.view === "inbox" ? { studio: "inbox" } : {}),
   );
   localStorage.removeItem("t3code:fork:sidebar-view-routes");
   stack.defer(() => {
@@ -390,8 +391,8 @@ async function mountInbox(
   useInboxUiStore.setState({ expandedKey: null, focusKey: null, sentNotice: null });
   updateForkSettings({
     boardEnabled: true,
-    spacesEnabled: !options.noSpaces,
-    spaces: SPACES,
+    spacesEnabled: true,
+    spaces: options.oneSpace ? SPACES.slice(0, 1) : SPACES,
     defaultSpaceId: "studio",
     activeSpaceId: "studio",
     inboxShortcuts: { ...DEFAULT_INBOX_SHORTCUTS, ...options.inboxShortcuts },
@@ -475,34 +476,62 @@ const closeBoardTabsAfter = () =>
     useRightPanelStore.setState({ byThreadKey: {} });
   });
 
-it("hides the Board's sidebar row and right panel tab while the Space shows its Inbox", async () => {
+const homeRow = () => page.getByRole("button", { name: "Home", exact: true });
+// The sidebar's row; the panel's own tab is named "Board" alone.
+const boardRow = () => page.getByRole("button", { name: /^Board(, \d+ need you)?$/ });
+const boardTab = () => page.getByTestId("board-right-panel-tab");
+const homeKey = "{ControlOrMeta>}{Alt>}{Shift>}h{/Shift}{/Alt}{/ControlOrMeta}";
+const boardKey = "{ControlOrMeta>}{Alt>}{Shift>}b{/Shift}{/Alt}{/ControlOrMeta}";
+
+/** Whether the command palette, opened on `query`, offers Open Home; it closes again after. */
+async function paletteOffersHome(): Promise<boolean> {
+  await act(() => openCommandPalette({ query: "Open" }));
+  await expect.element(page.getByRole("option", { name: /^Open settings/ })).toBeVisible();
+  const offered = page.getByRole("option", { name: /^Open Home/ }).query() !== null;
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(page.getByRole("option").query()).toBeNull());
+  return offered;
+}
+
+it("has no Home or Board in Inbox mode, in either section, and keeps both with Spaces off", async () => {
   closeBoardTabsAfter();
   await using env = await mountInbox();
   const { router } = env;
   const otherPath = `/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
   const otherRef = { environmentId: ENVIRONMENT_ID, threadId: OTHER_THREAD.id };
-  // The sidebar's row; the panel's own tab is named "Board" alone.
-  const boardRow = () => page.getByRole("button", { name: /^Board, \d+ need you$/ });
-  const boardTab = () => page.getByTestId("board-right-panel-tab");
   await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
-  // Threads keeps both.
-  await expect.element(boardRow()).toBeVisible();
+  await expect.element(page.getByRole("textbox", { name: /^Message/ })).toBeVisible();
+  // Threads: no rows, no Board tab beside the thread, no keys, no palette entry.
+  expect(homeRow().query()).toBeNull();
+  expect(boardRow().query()).toBeNull();
   await act(() => useRightPanelStore.getState().openBoard(otherRef));
-  await expect.element(boardTab()).toBeVisible();
+  expect(boardTab().query()).toBeNull();
+  await userEvent.keyboard(homeKey);
+  await userEvent.keyboard(boardKey);
+  expect(router.state.location.pathname).toBe(otherPath);
+  expect(boardTab().query()).toBeNull();
+  expect(await paletteOffersHome()).toBe(false);
 
+  // The Inbox: the same.
   await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
-  await vi.waitFor(() => expect(boardRow().query()).toBeNull());
-  // A thread's Board tab stays hidden there.
-  await act(() => router.navigate({ to: otherPath }));
-  await expect.element(page.getByRole("textbox", { name: /^Message/ })).toBeVisible();
-  expect(boardTab().query()).toBeNull();
+  await expect.element(sections()).toBeVisible();
+  expect(homeRow().query()).toBeNull();
   expect(boardRow().query()).toBeNull();
+  await userEvent.keyboard(homeKey);
+  expect(router.state.location.pathname).toBe("/inbox");
 
-  await userEvent.keyboard(switchViewKey);
-  await vi.waitFor(() => expect(sections().query()).toBeNull());
+  // Spaces off: no Inbox, and Home and the Board are back, keys and all.
+  await act(() => updateForkSettings({ spacesEnabled: false }));
+  await vi.waitFor(() => expect(router.state.location.pathname).not.toBe("/inbox"));
+  expect(sections().query()).toBeNull();
+  await expect.element(homeRow()).toBeVisible();
   await expect.element(boardRow()).toBeVisible();
+  expect(await paletteOffersHome()).toBe(true);
+  await act(() => router.navigate({ to: otherPath }));
   await expect.element(boardTab()).toBeVisible();
+  await userEvent.keyboard(boardKey);
+  await vi.waitFor(() => expect(boardTab().query()).toBeNull());
 });
 
 it("keys through only the right panel's shown tabs beside the Inbox, and opens its launcher over a hidden Board", async () => {
@@ -542,7 +571,7 @@ it("keys through only the right panel's shown tabs beside the Inbox, and opens i
   await vi.waitFor(() => expect(panel().activeSurfaceId).toBe("diff"));
 });
 
-it("takes Board links, the Board key and the Board page to the Inbox while it shows", async () => {
+it("takes Board links, Home and the Board page to the Inbox from either section", async () => {
   const history = threadWithHistory("linker", 1);
   const linker: FakeThread = {
     ...history,
@@ -553,34 +582,33 @@ it("takes Board links, the Board key and the Board page to the Inbox while it sh
     ),
   };
   closeBoardTabsAfter();
-  await using env = await mountInbox({ view: "inbox", threads: [linker] });
+  // Threads open.
+  await using env = await mountInbox({ threads: [linker] });
   const { router } = env;
   const linkerPath = `/${ENVIRONMENT_ID}/${linker.id}`;
-  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
   await act(() => router.navigate({ to: linkerPath }));
-  // A link opens the ask over the thread its answers go to, not the Board.
+  // A link opens the ask over the thread its answers go to, and the Inbox with it.
   await page.getByRole("link", { name: "the budget" }).click();
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
   );
   expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" });
   await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
+  await expect.element(sections()).toBeVisible();
+  expect(page.getByTestId("board-right-panel-tab").query()).toBeNull();
 
-  // The Board key opens the Inbox's list.
-  await userEvent.keyboard("{ControlOrMeta>}{Alt>}{Shift>}b{/Shift}{/Alt}{/ControlOrMeta}");
-  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
-  // The Board page itself lands on the matching tab: its Jobs on In progress.
-  await act(() => router.navigate({ to: "/board", search: { boardView: "jobs" } }));
-  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
-  expect(router.state.location.search).toEqual({ inboxTab: "inflight" });
-
-  // Threads keeps the Board: the link opens the Board tab beside the thread.
+  // Home lands on Needs you, opening the Inbox from Threads.
   await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() => expect(sections().query()).toBeNull());
-  await act(() => router.navigate({ to: linkerPath }));
-  await page.getByRole("link", { name: "the budget" }).click();
-  await expect.element(page.getByTestId("board-right-panel-tab")).toBeVisible();
-  expect(router.state.location.pathname).toBe(linkerPath);
+  await act(() => router.navigate({ to: "/board", search: { boardView: "home" } }));
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(router.state.location.search).toEqual({});
+  await expect.element(sections()).toBeVisible();
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  // The Board page itself lands on the matching tab: its Jobs on In progress.
+  await act(() => router.navigate({ to: "/board", search: { boardView: "jobs" } }));
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "inflight" }));
+  expect(router.state.location.pathname).toBe("/inbox");
 });
 
 /** A thread whose last answer links `link` (Markdown). */
@@ -3287,7 +3315,7 @@ it("lists scheduled jobs on In progress without a Board, open while one fails", 
   onTestFinished(() => {
     scheduledJobs.tasks = [];
   });
-  await using _env = await mountInbox({ view: "inbox", board: null, noSpaces: true });
+  await using _env = await mountInbox({ view: "inbox", board: null, oneSpace: true });
   await tab(/^In progress/).click();
   // Today goes once the environment says it has no Board; the jobs stay.
   await vi.waitFor(() => expect(page.getByRole("region", { name: "Today" }).query()).toBeNull());

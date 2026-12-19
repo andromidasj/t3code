@@ -1,47 +1,62 @@
 import appCss from "../index.css?inline";
 import {
   DEFAULT_CLIENT_SETTINGS,
-  EnvironmentId,
-  type LocalApi,
-  ProjectId,
+  ORCHESTRATION_V2_WS_METHODS,
+  ProviderInstanceId,
   RunId,
   ThreadId,
+  type OrchestrationProjectShell,
+  type OrchestrationV2ShellStreamItem,
+  type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
+import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Stream from "effect/Stream";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import Sidebar from "~/components/Sidebar";
 import { SidebarProvider } from "~/components/ui/sidebar";
-import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
-import { readLocalApi } from "~/localApi";
-import { useProjects, useQuietThreadShells } from "~/state/entities";
-import { makeThreadFixture } from "~/test-fixtures";
-import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { Project } from "~/types";
 
+import {
+  ENVIRONMENT_ID,
+  PROJECT_ID,
+  answerRpc,
+  installFakeEnvironment,
+  type FakeDriver,
+} from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
 import { DEFAULT_FORK_SETTINGS, updateForkSettings } from "./forkSettings";
 
-vi.mock("../state/entities", { spy: true });
-vi.mock("../hooks/useHandleNewThread", { spy: true });
-vi.mock("../localApi", { spy: true });
-vi.mock("../components/sidebar/SidebarChrome", () => ({
-  SidebarChromeHeader: () => null,
-  SidebarChromeFooter: () => null,
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Board suites' harness: a fake driver for the environment's socket
+vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
+  const [actual, { fakeDriver }, Layer] = await Promise.all([
+    importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+    import("../../test/fakeEnvironment"),
+    import("effect/Layer"),
+  ]);
+  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+});
+
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Board suites' harness: request latency tracking needs a real socket
+vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
+  ...(await original()),
+  trackRpcRequestSent: () => {},
 }));
 
-const environmentId = EnvironmentId.make("local");
-const project: Project = {
-  id: ProjectId.make("desk"),
-  environmentId,
+const CODEX = ProviderInstanceId.make("codex");
+const AT = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
+const project: OrchestrationProjectShell = {
+  id: PROJECT_ID,
   title: "desk",
   workspaceRoot: "/projects/desk",
   repositoryIdentity: null,
   defaultModelSelection: null,
+  scripts: [],
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
-  scripts: [],
 };
 
 function shell(
@@ -49,34 +64,55 @@ function shell(
   title: string,
   options: {
     readonly bot?: boolean;
+    /** A coding lane an agent started in its own worktree. */
     readonly lane?: boolean;
     readonly failed?: boolean;
     readonly running?: boolean;
+    /**
+     * The thread it was started from. A lane `delegate_task` started (`delegatedFrom`) is listed
+     * nowhere upstream and offers no placement entry, so these lanes name their parent by lineage.
+     */
+    readonly parent?: string;
   } = {},
-) {
-  const base = makeThreadFixture({
-    environmentId,
+): OrchestrationV2ThreadShell {
+  const runId = options.failed || options.running ? RunId.make(`${id}-run`) : null;
+  return {
     id: ThreadId.make(id),
-    projectId: project.id,
+    projectId: PROJECT_ID,
     title,
-    ...(options.failed || options.running
-      ? {
-          latestRun: {
-            runId: RunId.make(`${id}-run`),
-            status: options.running ? ("running" as const) : ("failed" as const),
-            requestedAt: null,
-            startedAt: null,
-            completedAt: null,
-            assistantMessageId: null,
-          },
-        }
-      : {}),
-  });
-  const bot = options.bot
-    ? { ...base, source: { ...base.source, createdBy: "agent" as const } }
-    : base;
-  // A coding lane an agent started in its own worktree.
-  return options.lane ? { ...bot, worktreePath: `/worktrees/${id}` } : bot;
+    providerInstanceId: CODEX,
+    modelSelection: { instanceId: CODEX, model: "gpt-5.4" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: options.lane ? `/worktrees/${id}` : null,
+    activeProviderThreadId: null,
+    lineage: {
+      rootThreadId: ThreadId.make(options.parent ?? id),
+      parentThreadId: options.parent === undefined ? null : ThreadId.make(options.parent),
+      relationshipToParent: null,
+    },
+    forkedFrom: null,
+    createdBy: options.bot ? "agent" : "user",
+    creationSource: "web",
+    latestRunId: runId,
+    activeRunId: options.running ? runId : null,
+    status: options.running ? "running" : options.failed ? "failed" : "idle",
+    pendingRuntimeRequest: null,
+    latestVisibleMessage: null,
+    latestUserMessageAt: null,
+    hasActionableProposedPlan: false,
+    pendingBackgroundTasks: [],
+    providerInstanceHistory: [],
+    itemCount: 0,
+    visibleItemCount: 0,
+    createdAt: AT,
+    updatedAt: AT,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    deletedAt: null,
+  };
 }
 
 const threads = [
@@ -84,34 +120,48 @@ const threads = [
   shell("nightly", "Nightly scan", { bot: true, lane: true }),
   shell("jobs", "Desk · scheduled jobs", { bot: true }),
   shell("broken", "Broken watcher", { bot: true, lane: true, failed: true }),
+  shell("runner", "Running sweep", { bot: true, lane: true, running: true }),
   shell("pointer", "👉 Pick a flight", { bot: true }),
   shell("digest", "Chief · inbox digest · Nov 26", { bot: true }),
+  shell("nightly-lane", "Nightly subtask", { bot: true, lane: true, parent: "mine" }),
 ];
 
-const nightlyLane = {
-  ...shell("nightly-lane", "Nightly subtask", { bot: true, lane: true }),
-  delegatedFrom: { environmentId, threadId: ThreadId.make("mine"), title: "" },
-};
+/** The environment serves the desk project and these threads until disposed. */
+function seedEnvironment(): Disposable {
+  const stack = new DisposableStack();
+  stack.use(installFakeEnvironment([]));
+  // The fake's own fixtures can't make a bot thread outside a lane, a worktree lane or a failed run.
+  stack.use(
+    answerRpc(ORCHESTRATION_V2_WS_METHODS.subscribeShell, () =>
+      Stream.concat(
+        Stream.make<OrchestrationV2ShellStreamItem[]>(
+          {
+            kind: "snapshot",
+            snapshot: {
+              schemaVersion: 1,
+              snapshotSequence: 1,
+              projects: [project],
+              threads,
+              archivedThreads: [],
+            },
+          },
+          { kind: "synchronized" },
+        ),
+        Stream.never,
+      ),
+    ),
+  );
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  stack.defer(() => updateForkSettings(DEFAULT_FORK_SETTINGS));
+  return stack;
+}
 
 describe("Nested background threads", () => {
   it("nests lanes under their parent, lists parentless ones, and has no drawer", async () => {
-    using stack = new DisposableStack();
-    const previousSettings = getClientSettings();
-    stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    using _environment = seedEnvironment();
     updateForkSettings({ sidebarHierarchyEnabled: true, sidebarFilterPresets: [] });
-    stack.defer(() => updateForkSettings(DEFAULT_FORK_SETTINGS));
-    vi.mocked(useProjects).mockReturnValue([project]);
-    vi.mocked(useQuietThreadShells).mockReturnValue([...threads, nightlyLane]);
-    vi.mocked(useHandleNewThread).mockReturnValue({
-      activeDraftThread: null,
-      activeThread: null,
-      defaultProjectRef: null,
-      defaultProjectFallbackReady: true,
-      handleNewThread: vi.fn(),
-      routeDraftId: null,
-      routeThreadRef: null,
-    });
 
     await using screen = await render(
       <SidebarProvider>
@@ -140,39 +190,16 @@ describe("Nested background threads", () => {
 
   it("moves a single thread between the main sidebar and under its parent from its menu", async () => {
     using stack = new DisposableStack();
-    const previousSettings = getClientSettings();
-    stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    stack.use(seedEnvironment());
     updateForkSettings({ sidebarHierarchyEnabled: true, sidebarFilterPresets: [] });
-    stack.defer(() => updateForkSettings(DEFAULT_FORK_SETTINGS));
     stack.defer(() => localStorage.removeItem("t3code:fork:sidebar-open-finished"));
-    vi.mocked(useProjects).mockReturnValue([project]);
-    vi.mocked(useQuietThreadShells).mockReturnValue([...threads, nightlyLane]);
-    vi.mocked(useHandleNewThread).mockReturnValue({
-      activeDraftThread: null,
-      activeThread: null,
-      defaultProjectRef: null,
-      defaultProjectFallbackReady: true,
-      handleNewThread: vi.fn(),
-      routeDraftId: null,
-      routeThreadRef: null,
-    });
-    const show = vi.fn<(...args: unknown[]) => Promise<string | null>>(async () => null);
-    vi.mocked(readLocalApi).mockReturnValue({
-      contextMenu: { show, close: vi.fn() },
-    } as unknown as LocalApi);
-    stack.defer(() => vi.mocked(readLocalApi).mockRestore());
-    const laneKey = `${environmentId}:nightly-lane`;
+    const laneKey = `${ENVIRONMENT_ID}:nightly-lane`;
     const row = (id: string) =>
-      document.querySelector<HTMLElement>(`[data-sidebar-row="${environmentId}:${id}"]`);
-    const rightClick = (element: Element) =>
-      element.dispatchEvent(
-        new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 }),
+      document.querySelector<HTMLElement>(`[data-sidebar-row="${ENVIRONMENT_ID}:${id}"]`);
+    const nested = () =>
+      document.querySelector<HTMLElement>(
+        `[data-testid="fork-nested-child"][data-thread-key="${laneKey}"]`,
       );
-    const placementLabel = () => {
-      const items = show.mock.calls.at(-1)![0] as Array<{ id: string; label: string }>;
-      return items.find((item) => item.id === "fork-thread-placement")?.label ?? null;
-    };
 
     await using screen = await render(
       <SidebarProvider>
@@ -181,16 +208,11 @@ describe("Nested background threads", () => {
     );
     await expect.element(screen.getByText("My own thread")).toBeInTheDocument();
     await userEvent.click(screen.getByTestId("fork-nested-finished-toggle"));
-    const nested = () =>
-      document.querySelector<HTMLElement>(
-        `[data-testid="fork-nested-child"][data-thread-key="${laneKey}"]`,
-      );
     await vi.waitFor(() => expect(nested()).not.toBeNull());
 
     // The nested lane comes out to the main list.
-    show.mockResolvedValueOnce("fork-thread-placement");
-    rightClick(nested()!);
-    await vi.waitFor(() => expect(placementLabel()).toBe("Move to main sidebar"));
+    await userEvent.click(nested()!, { button: "right" });
+    await page.getByRole("menuitem", { name: "Move to main sidebar" }).click();
     await vi.waitFor(() => expect(row("nightly-lane")).not.toBeNull());
     expect(nested()).toBeNull();
     expect(JSON.parse(localStorage.getItem("t3code:fork:settings:v1")!)).toMatchObject({
@@ -198,9 +220,8 @@ describe("Nested background threads", () => {
     });
 
     // And goes back under its parent, which drops the override.
-    show.mockResolvedValueOnce("fork-thread-placement");
-    rightClick(row("nightly-lane")!);
-    await vi.waitFor(() => expect(placementLabel()).toBe("Nest under parent"));
+    await userEvent.click(row("nightly-lane")!, { button: "right" });
+    await page.getByRole("menuitem", { name: "Nest under parent" }).click();
     await vi.waitFor(() => expect(nested()).not.toBeNull());
     expect(
       JSON.parse(localStorage.getItem("t3code:fork:settings:v1")!).threadPlacementOverrides,
@@ -214,25 +235,11 @@ describe("Nested background threads", () => {
     document.head.append(style);
     stack.defer(() => style.remove());
     await page.viewport(1200, 800);
-    const previousSettings = getClientSettings();
-    stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
-    const projectKey = scopedProjectKey(scopeProjectRef(environmentId, project.id));
+    stack.use(seedEnvironment());
+    const projectKey = scopedProjectKey(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
     updateForkSettings({
       sidebarHierarchyEnabled: true,
       sidebarFilterPresets: [{ id: "bots", name: "Bots", projectKeys: [projectKey] }],
-    });
-    stack.defer(() => updateForkSettings(DEFAULT_FORK_SETTINGS));
-    vi.mocked(useProjects).mockReturnValue([project]);
-    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
-    vi.mocked(useHandleNewThread).mockReturnValue({
-      activeDraftThread: null,
-      activeThread: null,
-      defaultProjectRef: null,
-      defaultProjectFallbackReady: true,
-      handleNewThread: vi.fn(),
-      routeDraftId: null,
-      routeThreadRef: null,
     });
 
     await using screen = await render(
@@ -245,7 +252,11 @@ describe("Nested background threads", () => {
     await expect.element(screen.getByText("My own thread")).toBeInTheDocument();
 
     // Saved views are all the bar holds; the All | Needs me switch is gone.
-    expect(document.querySelector('[data-slot="toggle"]')).toBeNull();
+    expect(
+      [...document.querySelectorAll('[data-slot="toggle"]')].filter(
+        (toggle) => toggle.closest('[aria-label="Sidebar view"]') === null,
+      ),
+    ).toEqual([]);
 
     // The saved view's label is centered; its delete badge floats over the corner.
     const chip = screen.getByRole("button", { name: "Bots", exact: true }).element() as HTMLElement;
@@ -258,7 +269,7 @@ describe("Nested background threads", () => {
     await vi.waitFor(() => expect(getComputedStyle(remove).opacity).toBe("1"));
     expect(chip.offsetWidth).toBe(restWidth);
 
-    // The project menu says how to pick several, and Ctrl-click adds one without closing it.
+    // The project menu says how to pick several, and ⌘/Ctrl-click adds one without closing it.
     await userEvent.click(screen.getByRole("button", { name: "Bots", exact: true }));
     (document.querySelector<HTMLElement>('button[aria-label^="Projects"]') as HTMLElement).click();
     await vi.waitFor(() =>
@@ -266,7 +277,9 @@ describe("Nested background threads", () => {
         document.querySelector('[data-testid="project-scope-multi-select-hint"]')?.textContent,
       ).toMatch(/Shift or (⌘|Ctrl)-click to select multiple/),
     );
-    await userEvent.click(page.getByRole("option", { name: /desk/ }), { modifiers: ["Control"] });
+    await userEvent.click(page.getByRole("option", { name: /desk/ }), {
+      modifiers: ["ControlOrMeta"],
+    });
     await expect.element(page.getByTestId("project-scope-multi-select-hint")).toBeVisible();
     await expect
       .element(page.getByRole("option", { name: /desk/ }))
@@ -274,13 +287,8 @@ describe("Nested background threads", () => {
   });
 
   it("is upstream's sidebar when turned off", async () => {
-    using stack = new DisposableStack();
-    const previousSettings = getClientSettings();
-    stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    using _environment = seedEnvironment();
     updateForkSettings({ sidebarHierarchyEnabled: false });
-    vi.mocked(useProjects).mockReturnValue([project]);
-    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
 
     await using screen = await render(
       <SidebarProvider>

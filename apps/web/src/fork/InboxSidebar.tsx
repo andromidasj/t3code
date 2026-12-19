@@ -1,4 +1,4 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { FilterIcon, InboxIcon } from "lucide-react";
@@ -16,6 +16,7 @@ import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { cn } from "~/lib/utils";
+import { readThreadShell } from "~/state/entities";
 
 import { boardItemDomain, isBoardTagFilterActive, plainBoardText } from "./board.logic";
 import { boardItemTypeLabel } from "./boardRows";
@@ -24,7 +25,9 @@ import { useForkSettings } from "./forkSettings";
 import {
   inboxSequence,
   inboxTabCount,
+  inboxTabItems,
   INBOX_TABS,
+  isInboxTab,
   stepInbox,
   type InboxEntry,
   type InboxTab,
@@ -41,6 +44,7 @@ import {
   focusInboxList,
   INBOX_PATH,
   inboxTabSearch,
+  readSidebarViewRoute,
   useRouteInboxItem,
   useRouteInboxTab,
   useSidebarView,
@@ -82,8 +86,9 @@ export function useForkInboxActive(spaceId: string | null): boolean {
 
 /**
  * `Inbox (n) | Threads` under the Space's header, kept per Space on this device; its key
- * (Settings, Keybindings, Inbox) switches. The Inbox opens on its main list unless an ask is
- * open; leaving it shows an open ask's thread as a plain chat, and leaves the main list.
+ * switches. Each view comes back where it was left (see SidebarViewRoute): the Inbox's tab or
+ * the ask it still lists, Threads' thread while it exists. Else leaving the Inbox shows an open
+ * ask's thread as a plain chat.
  */
 export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
   const gt = useGT();
@@ -94,18 +99,37 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
   const navigate = useNavigate();
   const router = useRouter();
+  const openItem = useOpenInboxItem();
   const choose = useStableCallback((next: "inbox" | "threads") => {
     if (next === view) return;
+    const left = readSidebarViewRoute(props.spaceId);
     setView(next);
     if (next === "inbox") {
-      if (routeItem === null && !onInboxPage) void navigate({ to: INBOX_PATH });
+      if (routeItem !== null || onInboxPage) return;
+      const leftTab = left.inbox?.tab;
+      const tab = isInboxTab(leftTab) ? leftTab : "needs";
+      const ask = inboxTabItems(model, tab).find((entry) => entry.key === left.inbox?.item);
+      if (ask !== undefined) {
+        void openItem(ask.row, { tab });
+        return;
+      }
+      void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab) });
+      return;
+    }
+    if (!onInboxPage && routeItem === null) return;
+    const threadRef = left.thread ? parseScopedThreadKey(left.thread) : null;
+    const thread = threadRef === null ? null : readThreadShell(threadRef);
+    if (threadRef !== null && thread && !thread.deletedAt && !thread.archivedAt) {
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: threadRef.environmentId, threadId: threadRef.threadId },
+      });
       return;
     }
     if (onInboxPage) {
       void navigate({ to: "/" });
       return;
     }
-    if (routeItem === null) return;
     void navigate({
       to: ".",
       search: (previous) => ({ ...previous, inboxItem: undefined, inboxTab: undefined }),

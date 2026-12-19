@@ -266,8 +266,10 @@ async function mountInbox(
     "t3code:fork:sidebar-view",
     JSON.stringify(options.view === "inbox" ? { studio: "inbox" } : {}),
   );
+  localStorage.removeItem("t3code:fork:sidebar-view-routes");
   stack.defer(() => {
     localStorage.removeItem("t3code:fork:sidebar-view");
+    localStorage.removeItem("t3code:fork:sidebar-view-routes");
     localStorage.removeItem("t3code:fork:board-sent-answers");
     localStorage.removeItem("t3code:fork:board-answer-routes");
     localStorage.removeItem("t3code:fork:inbox-moves");
@@ -386,6 +388,44 @@ it("puts focus on the Inbox list as it opens: its last focused row, else its fir
   await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/copy"));
+});
+
+it("brings each view back where it was left: Threads' thread, the Inbox's tab or open ask", async () => {
+  await using env = await mountInbox();
+  const { router } = env;
+  const otherPath = `/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await sections()
+    .getByRole("button", { name: /^Parked/ })
+    .click();
+
+  // The sidebar's switch and its key both bring each view back.
+  const sidebarView = page.getByRole("group", { name: "Sidebar view" });
+  await sidebarView.getByRole("button", { name: "Threads" }).click();
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxTab: "parked" }),
+  );
+  expect(router.state.location.pathname).toBe("/inbox");
+
+  // An open ask comes back while its tab still lists it.
+  await sections()
+    .getByRole("button", { name: /^Needs you/ })
+    .click();
+  await mainRow(/Send the launch note/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
+  expect(router.state.location.search).not.toHaveProperty("inboxItem");
+  await sidebarView.getByRole("button", { name: /^Inbox/ }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
 });
 
 it("opens the list's Nth ask with ⌘1–9, by its tab and filter, and leaves Threads its jumps", async () => {

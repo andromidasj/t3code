@@ -776,13 +776,16 @@ function InboxAnswerBannerTitle(props: {
   const gt = useGT();
   return (
     <Tooltip>
-      <TooltipTrigger render={<span data-fork-inbox-answer-banner />}>
-        <span className="text-muted-foreground">
-          <T context="composer banner, followed by the ask the send answers">Answering:</T>
-        </span>{" "}
-        {props.ask}
+      <TooltipTrigger
+        render={<span data-fork-inbox-answer-banner className="flex min-w-0 items-baseline" />}
+      >
+        <span className="shrink-0 whitespace-pre text-muted-foreground">
+          <T context="composer banner, followed by the ask the send answers">Answering:</T>{" "}
+        </span>
+        {/* The ask gives way first, so where the answer goes always shows. */}
+        <span className="min-w-0 truncate">{props.ask}</span>
         {props.threadTitle === null ? null : (
-          <span className="font-normal text-muted-foreground">
+          <span className="max-w-[45%] shrink-0 truncate whitespace-pre font-normal text-muted-foreground">
             {" · "}
             {gt({ context: "where a composer answer goes, before a thread title" })`in ${{
               thread: props.threadTitle,

@@ -884,6 +884,16 @@ it("says what the composer's send does in a banner, with the ask's prefix only i
   await vi.waitFor(() =>
     expect(answerBanner()?.textContent).toMatch(/^Answering: How much budget/),
   );
+  // A long ask truncates before where its answer goes.
+  await page.viewport(420, 900);
+  const destination = answerBanner()!.lastElementChild!;
+  const clip = answerBanner()!.parentElement!;
+  await vi.waitFor(() =>
+    expect(destination.getBoundingClientRect().right).toBeLessThanOrEqual(
+      clip.getBoundingClientRect().right + 1,
+    ),
+  );
+  expect(destination.getBoundingClientRect().width).toBeGreaterThan(20);
 });
 
 const answerBanner = () => document.querySelector<HTMLElement>("[data-fork-inbox-answer-banner]");

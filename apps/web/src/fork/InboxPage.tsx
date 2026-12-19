@@ -98,7 +98,10 @@ type InboxListEntry = InboxItemEntry | InboxThreadEntry | InboxWorkEntry | Inbox
 /** The tabs shown quieter; Closed also sits apart, after a divider. */
 const QUIET_TABS: ReadonlySet<InboxTab> = new Set(["snoozed", "closed"]);
 
-/** The Space's Inbox in the main panel: its tabs, domain and label picks, and its asks. */
+/**
+ * The Space's Inbox in the main panel: its tabs, bot, domain and label picks, and its asks, or the
+ * card of one whose answers start a new thread (InboxAskPanel).
+ */
 export function InboxPage() {
   const gt = useGT();
   const { boardEnabled } = useForkSettings();
@@ -242,7 +245,8 @@ export function InboxPage() {
           <InboxFindAsk
             itemKey={inboxFind}
             all={all}
-            boardRead={board.data !== null || !board.loading}
+            // Not just between loads: an ask not found yet would land on the list for good.
+            boardRead={board.data !== null || board.error !== null || board.source === null}
           />
         ) : inboxItem !== undefined ? (
           <InboxAskPanel key={inboxItem} itemKey={inboxItem} />

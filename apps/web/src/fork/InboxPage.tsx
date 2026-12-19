@@ -87,6 +87,7 @@ import {
   INBOX_PATH,
   isInboxAskUnread,
   useInboxOpened,
+  useInboxShown,
   useInboxUiStore,
   useRouteInboxTab,
   inboxTabSearch,
@@ -414,6 +415,7 @@ function InboxMainList(props: {
   const router = useRouter();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);
   const moveAsk = useMoveInboxAsk(model);
+  const inboxShown = useInboxShown();
   // An open ask's card has its own, for the answer its "Sent to" strip names.
   useOpenLastAnswerKey(null, () => undefined);
   const replies = tab === "needs" ? model.replies : [];
@@ -489,6 +491,7 @@ function InboxMainList(props: {
             source={sourceOf(entry)}
             now={now}
             place={inboxMovePlace(model, entry.key)}
+            movable={inboxShown}
             stuck={stuck}
             unread={isInboxAskUnread(opened, entry.key, entry.row.item)}
             environments={environments}
@@ -757,6 +760,8 @@ function InboxAskRow(props: {
   environments: Parameters<typeof resolveInboxItemTarget>[1];
   sentAnswers: BoardSentAnswers;
   onOpen: () => void;
+  /** False beside Threads, where a list reached by Back offers no moves. */
+  movable: boolean;
   onMove: (move: InboxMoveChoice) => void;
 }) {
   const gt = useGT();
@@ -767,7 +772,7 @@ function InboxAskRow(props: {
   const { block, override } = useInboxAnswerBlock(row, null, props.sentAnswers);
   const draft = useInboxAskHasDraft(row, resolveInboxItemTarget(row, props.environments, override));
   // Offered only while an answer from this row could go out (see useMoveInboxAsk).
-  const place = props.place !== null && block === null ? props.place : null;
+  const place = props.movable && block === null ? props.place : null;
   // Snoozed's rows say when they wake, or that they have no wake time.
   const wake = props.place !== null && props.place !== "needs";
   const priority = inboxPriority(item, props.now);

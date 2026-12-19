@@ -2542,6 +2542,50 @@ it("opens the focused compact row with a remapped Open key", async () => {
   );
 });
 
+it("offers no moves on a list Back shows beside Threads, and a row's move never opens another ask", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  routeToNewThread("studio/copy");
+  await mainRow(/Send the launch note\?/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  await expect.element(card.getByText("The draft is ready.")).toBeVisible();
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(sections().query()).toBeNull());
+  await act(() => router.history.back());
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({ inboxItem: "studio/copy" }),
+  );
+  await vi.waitFor(() => expect(card.query()).toBeNull());
+  await expect.element(mainList()).toBeVisible();
+  const budgetUnread = () =>
+    document.querySelector('[data-inbox-key="studio/budget"] [data-inbox-unread]') !== null;
+  expect(budgetUnread()).toBe(true);
+  // Beside Threads the row offers no Snooze, so its No wake time can't switch back and open budget.
+  await mainList().getByRole("button", { name: "More for Send the launch note?" }).click();
+  await expect.element(page.getByRole("menuitem", { name: "Open thread" })).toBeVisible();
+  expect(page.getByRole("menuitem", { name: "Snooze", exact: true }).query()).toBeNull();
+  await userEvent.keyboard("{Escape}");
+  expect(sentBoardAnswers()).toEqual([]);
+  expect(router.state.location.search).toEqual({ inboxItem: "studio/copy" });
+  expect(localStorage.getItem("t3code:fork:sidebar-view")).toBe(
+    JSON.stringify({ studio: "threads" }),
+  );
+  expect(budgetUnread()).toBe(true);
+
+  // Nor Wake now on a Snoozed row a Back brings up beside Threads.
+  await userEvent.keyboard(switchViewKey);
+  await act(() => router.navigate({ to: "/inbox" }));
+  await tab(/^Snoozed/).click();
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toContain("studio/renewal"));
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).not.toBe("/inbox"));
+  await act(() => router.history.back());
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toContain("studio/renewal"));
+  expect(sections().query()).toBeNull();
+  expect(mainList().getByRole("button", { name: "Wake now" }).query()).toBeNull();
+  expect(sentBoardAnswers()).toEqual([]);
+});
+
 /** Picks `path` (a submenu's label, then its item) from an ask's ⋯ menu in the main list. */
 async function moveFromRowMenu(ask: string, ...path: ReadonlyArray<string>) {
   await mainList()

@@ -70,7 +70,12 @@ import {
   rememberBoardSentAnswer,
   useAnsweredBoardData,
 } from "./boardSentAnswers";
-import { toggleInboxConversation, useActiveSpaceViewKey, useInboxUiStore } from "./inboxView";
+import {
+  toggleInboxConversation,
+  useActiveSpaceViewKey,
+  useInboxShown,
+  useInboxUiStore,
+} from "./inboxView";
 import {
   inboxAnswerBlock,
   resolveInboxItemTarget,
@@ -574,9 +579,9 @@ function InboxCardMoves(props: {
 }) {
   const gt = useGT();
   const model = useInboxModel(true);
-  const moveAsk = useMoveInboxAsk(model, props.threadRef);
+  const moveAsk = useMoveInboxAsk(model, { threadRef: props.threadRef });
   const { block } = useInboxAnswerBlock(props.row, props.threadRef, props.sent);
-  const place = inboxMovePlace(model, props.row.key);
+  const place = useInboxShown() ? inboxMovePlace(model, props.row.key) : null;
   if (place === null || block !== null) return null;
   return (
     <Menu>

@@ -75,8 +75,8 @@ import {
 
 type InboxListEntry = InboxItemEntry | InboxThreadEntry | InboxWorkEntry | InboxClosedEntry;
 
-/** The tabs after the divider, shown quieter. */
-const QUIET_TABS: ReadonlySet<InboxTab> = new Set(["snoozed", "parked"]);
+/** The tabs shown quieter; Closed also sits apart, after a divider. */
+const QUIET_TABS: ReadonlySet<InboxTab> = new Set(["snoozed", "parked", "closed"]);
 
 /** The Space's Inbox in the main panel: its tabs, domain and label picks, and its asks. */
 export function InboxPage() {
@@ -121,7 +121,7 @@ export function InboxPage() {
               const quiet = QUIET_TABS.has(id);
               return (
                 <span key={id} className="contents">
-                  {id === "snoozed" ? (
+                  {id === "closed" ? (
                     <span aria-hidden className="mx-1.5 h-4 w-px bg-border" />
                   ) : null}
                   <button

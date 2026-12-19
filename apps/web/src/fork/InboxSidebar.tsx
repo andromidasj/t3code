@@ -2,7 +2,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { FilterIcon, InboxIcon } from "lucide-react";
-import { useEffect } from "react";
+import { Fragment, useEffect } from "react";
 
 import {
   SidebarMenu,
@@ -252,27 +252,34 @@ export function InboxSidebarNav() {
           {INBOX_TABS.map((id) => {
             const count = inboxTabCount(model, id);
             const total = filtered ? inboxTabCount(all, id) : count;
+            const closed = id === "closed";
             return (
-              <SidebarMenuItem key={id}>
-                <SidebarMenuButton
-                  isActive={tab === id && (onInboxPage || routeItem !== null)}
-                  aria-current={onInboxPage && tab === id ? "page" : undefined}
-                  onClick={() => openTab(id)}
-                >
-                  <span className="min-w-0 flex-1 truncate">{labels[id]}</span>
-                  {total === 0 ? null : (
-                    <span className="text-sidebar-muted-foreground text-xs tabular-nums">
-                      {filtered ? (
-                        <InboxCountOf count={count} total={total} />
-                      ) : count > 99 ? (
-                        "99+"
-                      ) : (
-                        count
-                      )}
-                    </span>
-                  )}
-                </SidebarMenuButton>
-              </SidebarMenuItem>
+              <Fragment key={id}>
+                {closed ? (
+                  <li aria-hidden className="mx-2 my-1 border-sidebar-border border-t" />
+                ) : null}
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    size={closed ? "sm" : "default"}
+                    isActive={tab === id && (onInboxPage || routeItem !== null)}
+                    aria-current={onInboxPage && tab === id ? "page" : undefined}
+                    onClick={() => openTab(id)}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{labels[id]}</span>
+                    {total === 0 ? null : (
+                      <span className="text-sidebar-muted-foreground text-xs tabular-nums">
+                        {filtered ? (
+                          <InboxCountOf count={count} total={total} />
+                        ) : count > 99 ? (
+                          "99+"
+                        ) : (
+                          count
+                        )}
+                      </span>
+                    )}
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </Fragment>
             );
           })}
           {filtered ? (

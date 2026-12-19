@@ -3,7 +3,11 @@ import { useNavigate, type AnyRouter } from "@tanstack/react-router";
 
 import { isAppModalPage } from "~/components/sidebar/mainAppLocation";
 import { withoutAssistantCitationHash } from "~/lib/assistantCitationNavigation";
-import { useRightPanelStore, type ThreadRightPanelState } from "~/rightPanelStore";
+import {
+  useRightPanelStore,
+  type RightPanelSurface,
+  type ThreadRightPanelState,
+} from "~/rightPanelStore";
 import { resolveThreadRouteRef } from "~/threadRoutes";
 
 import { boardViewSearch } from "./board.logic";
@@ -90,15 +94,25 @@ export function useAddBoardSurface(threadRef: ScopedThreadRef | null): (() => vo
   return () => useRightPanelStore.getState().openBoard(threadRef);
 }
 
-/** The panel without its Board tab while the Space shows its Inbox (see useInboxShown). */
+const isBoardSurface = (surface: RightPanelSurface) => surface.kind === "board";
+
+/** The tabs the right panel hides while the Space shows its Inbox: its Board (withoutBoardTab). */
+export const boardTabHidden = (inboxShown: boolean) => (inboxShown ? isBoardSurface : undefined);
+
+/**
+ * The panel without its Board tab while the Space shows its Inbox (see useInboxShown): another
+ * tab stands in for a shown Board, or the panel closes with none. Its launcher stays open.
+ */
 export function withoutBoardTab<State extends ThreadRightPanelState | null>(
   state: State,
   inboxShown: boolean,
 ): State {
-  if (!inboxShown || state === null || !state.surfaces.some((surface) => surface.kind === "board"))
-    return state;
-  const surfaces = state.surfaces.filter((surface) => surface.kind !== "board");
-  if (surfaces.some((surface) => surface.id === state.activeSurfaceId)) {
+  if (!inboxShown || state === null || !state.surfaces.some(isBoardSurface)) return state;
+  const surfaces = state.surfaces.filter((surface) => !isBoardSurface(surface));
+  if (
+    state.activeSurfaceId === null ||
+    surfaces.some((surface) => surface.id === state.activeSurfaceId)
+  ) {
     return { ...state, surfaces };
   }
   const fallback = surfaces[0];

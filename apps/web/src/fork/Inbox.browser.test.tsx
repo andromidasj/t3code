@@ -1,4 +1,5 @@
 import { createMemoryHistory } from "@tanstack/react-router";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
@@ -458,6 +459,43 @@ it("hides the Board's sidebar row and right panel tab while the Space shows its 
   await vi.waitFor(() => expect(sections().query()).toBeNull());
   await expect.element(boardRow()).toBeVisible();
   await expect.element(boardTab()).toBeVisible();
+});
+
+it("keys through only the right panel's shown tabs beside the Inbox, and opens its launcher over a hidden Board", async () => {
+  closeBoardTabsAfter();
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  const otherRef = scopeThreadRef(ENVIRONMENT_ID, OTHER_THREAD.id);
+  const panel = () =>
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, otherRef);
+  const launcher = () => document.querySelector("[data-surface-launcher-keys]");
+  // The thread's only tab is the Board, left open from Threads.
+  await act(() => useRightPanelStore.getState().openBoard(otherRef));
+  await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${OTHER_THREAD.id}` }));
+  await expect.element(page.getByRole("textbox", { name: /^Message/ })).toBeVisible();
+  expect(launcher()).toBeNull();
+  await userEvent.keyboard("{ControlOrMeta>}{Alt>}b{/Alt}{/ControlOrMeta}");
+  await vi.waitFor(() => expect(launcher()).not.toBeNull());
+  // Threads keeps it.
+  expect(panel().surfaces.map((surface) => surface.kind)).toEqual(["board"]);
+
+  // Files and Diff beside the hidden Board: the second shown tab is Diff.
+  const board = panel().surfaces[0]!;
+  await act(() =>
+    useRightPanelStore.setState((state) => ({
+      byThreadKey: {
+        ...state.byThreadKey,
+        [scopedThreadKey(otherRef)]: {
+          ...panel(),
+          isOpen: true,
+          activeSurfaceId: board.id,
+          surfaces: [board, { id: "files", kind: "files" }, { id: "diff", kind: "diff" }],
+        },
+      },
+    })),
+  );
+  await userEvent.keyboard("{ControlOrMeta>}{Alt>}2{/Alt}{/ControlOrMeta}");
+  await vi.waitFor(() => expect(panel().activeSurfaceId).toBe("diff"));
 });
 
 it("takes Board links, the Board key and the Board page to the Inbox while it shows", async () => {

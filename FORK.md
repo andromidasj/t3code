@@ -259,11 +259,13 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      `Board <id>: <answer>` through the normal send, queued behind a running turn rather than
      steering it. Sending closes the item and puts focus back on its row in the list (the
      Board's panel closes; a thread's Board tab goes back to its list). Answers go to the item's
-     `thread`, else the desk's main thread (board.json's `thread`, then the thread Open in <bot>
-     finds), else a new thread titled with the ask in the Drommy project on `bots`. Change,
+     `thread`, else the desk's main thread (board.json's `thread`), else a new thread titled with
+     the ask in the desk's own project (the project at the desk's folder, else one whose folder or
+     title is the desk's name), else in the Drommy project on `bots`; a hub desk's busiest or
+     pinned thread is never picked for it. Change,
      beside "Answers go to", sends one item's answers elsewhere on this Mac (the desk's main
-     thread, a new thread in its project, any pinned thread, one of the 12 latest threads or a
-     pasted thread link) until the bot moves the item. The list is read when the menu opens and
+     thread, its project's pinned or latest thread, a new thread in its project, any pinned
+     thread, one of the 12 latest threads or a pasted thread link) until the bot moves the item. The list is read when the menu opens and
      holds still while it's open. A button's text is the answer, sent word for word. An item
      takes one answer and then sits under In progress, out of every count, until the bot checks it again or changes it in any way (a new start time, say): a bot that
      sets `status: working` keeps it there, one that clears it hands it back, and an item the bot
@@ -283,7 +285,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      next/previous item; in the details they scroll. The keyboard icon in the header lists them.
    - Inbox: under the Space's header, `Inbox n | Threads` switches the sidebar between the
      Space's Inbox and its usual thread list (`⌘⇧\`, `Ctrl+Shift+\` off macOS); each Space keeps its own
-     choice on this Mac, Threads until switched, and search always lists threads. n counts Needs
+     choice on this Mac, Threads until switched, and search always lists threads. Switching back
+     returns each view where it was left: Threads on its thread (while it exists), the Inbox on
+     its tab, or on its open ask while that tab still lists it. n counts Needs
      you. The Inbox reads the Space's Board items ("asks"), as the Board does. Switching to it
      with no ask open, or opening the app on it, shows the main panel's Inbox list (`/inbox`):
      tabs **Needs you** (open, now or anytime, or past their start), **In progress**, quieter
@@ -306,7 +310,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      count except threads, which have neither, kept per Space on this Mac; while one is on, the
      sidebar's counts read "n of m" with a filter mark. An ask's row shows a
      dot until you open the ask (again once it changes), a pen while it has an unsent answer, its
-     source thread, the ask and its summary, its labels, priority bars (4: urgent or past its
+     source (the ask's own `thread`, else its desk's name), the ask and its summary, its labels, priority bars (4: urgent or past its
      start, 3: now, 2: unblocks others) and age. Its ⋯ menu (also
      right-click), like the open ask's **Snooze or park** button, offers (while the ask could take
      an answer: not on In progress) **Snooze ▸** (Later
@@ -323,9 +327,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      counts, and, while an ask is open, the tab's asks to jump between.
      An ask opens over the thread its answers go to (the Board's rule, with this Mac's Change
      pick) with the conversation folded away: the ask, its domain, type and age, "from
-     <thread> ↗" (which opens the thread in Threads), then its card with its summary, details,
+     <thread> ↗" (the ask's own thread, which it opens in Threads; else "from <desk>"), then its card with its summary, details,
      folded History/Background/For sections and its answers, the recommended one filled, each
-     with ⌘1–⌘9. **Show full conversation** or ⌘G unfolds the thread's real history above the
+     with its key 1–9. **Show full conversation** or ⌘G unfolds the thread's real history above the
      card, in place; ⌘G folds it again. While the card's answers are scrolled away, a **Latest
      ask** bar with them sits above the composer. The composer is the thread's own, on a draft of
      the ask's own, and sends `Board <id>: <text>` the way the buttons do, queued behind a running
@@ -339,8 +343,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      answer can be stopped. An answered ask moves to In progress and the next one in its tab
      opens, as it does when a snooze, park or unpark moves the open ask out of its tab; one the
      bot is working on, or whose answers now go elsewhere, takes no answer there. Keys: ↑/↓ and Enter
-     in the lists, ⌘1–⌘9 answer (even from the composer, ahead of the thread jumps) and plain
-     1–9 too while focus is outside a text field, ⌘G, ⌘⇧[ and ⌘⇧] step through the tab (instead
+     in the lists (the main list takes focus whenever it opens, on its last focused row, else its
+     first, unless a field, dialog or menu has it), ⌘1–⌘9 open the Nth ask of the list shown (the
+     tab and filter, or the sidebar's list while an ask is open; instead of the thread jumps, from
+     the composer too), plain 1–9 answer while focus is outside a text field, ⌘G, ⌘⇧[ and ⌘⇧] step through the tab (instead
      of thread.previous/next while the Inbox is shown), and Escape goes back to the list with
      the ask's row focused (instead of stopping the thread). These keys act only on the shown
      Inbox: they yield to Settings, dialogs, menus (the web context menu too), a focused
@@ -348,8 +354,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      only keys with ⌘, ⌃ or ⌥ act, plus Escape back, and in any other field, menu or list (Find
      in thread, say) only those modifier keys act and Escape stays with the field.
      Settings → Keybindings → Inbox
-     changes or clears each of these keys on this Mac (one key for all nine answers: the
-     modifiers recorded with any digit), and names any app, Board, Space or panel-size shortcut
+     changes or clears each of these keys on this Mac (one key for all nine answers, one for
+     all nine asks: the modifiers recorded with any digit; keys saved while ⌘1–9 answered keep
+     their plain-digit answer key and leave ⌘1–9 to the asks), and names any app, Board, Space or panel-size shortcut
      one shares; the hints show the current keys. An ask whose answers would start a new
      thread, or have nowhere to go, opens on the Board.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a

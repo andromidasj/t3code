@@ -13,11 +13,10 @@ import { isContextMenuOpen } from "~/contextMenuFallback";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { resolveThreadRouteRef } from "~/threadRoutes";
 
-import { NO_TAG_FILTER, type BoardTagFilter } from "./board.logic";
 import { boardAnswerFingerprint } from "./boardSentAnswers";
 import type { BoardItem } from "./boardData";
 import { readForkSettings, useForkSettings, type ForkSettings } from "./forkSettings";
-import { readInboxTab, type InboxTab } from "./inbox.logic";
+import { NO_INBOX_FILTER, readInboxTab, type InboxFilter, type InboxTab } from "./inbox.logic";
 import { resolveSpaces } from "./spaces.logic";
 
 export type SidebarView = "inbox" | "threads";
@@ -214,16 +213,20 @@ const FILTER_KEY = "t3code:fork:inbox-filter";
 const FilterSchema = Schema.Struct({
   domains: Schema.Array(Schema.String),
   labels: Schema.Array(Schema.String),
+  // Picks saved before the desk picker have none.
+  desk: Schema.optional(Schema.NullOr(Schema.String)),
 });
 const FiltersSchema = Schema.Record(Schema.String, FilterSchema);
-const NO_FILTERS: Readonly<Record<string, BoardTagFilter>> = {};
+const NO_FILTERS: Readonly<Record<string, typeof FilterSchema.Type>> = {};
 
-/** The Inbox's domain and label picks for each Space, kept on this device. */
+/** The Inbox's desk, domain and label picks for each Space, kept on this device. */
 export function useInboxFilter(spaceId: string | null) {
   const [filters] = useLocalStorage(FILTER_KEY, NO_FILTERS, FiltersSchema);
   const key = sidebarViewKey(spaceId);
-  const filter = filters[key] ?? NO_TAG_FILTER;
-  const setFilter = (next: BoardTagFilter) =>
+  const saved = filters[key];
+  const filter: InboxFilter =
+    saved === undefined ? NO_INBOX_FILTER : { ...saved, desk: saved.desk ?? null };
+  const setFilter = (next: InboxFilter) =>
     writeLocalStorageValue(
       FILTER_KEY,
       (current) => ({ ...current, [key]: next }),

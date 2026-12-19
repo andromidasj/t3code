@@ -191,6 +191,8 @@ interface BoardHeaderMenuOption<Value extends string> {
 export function BoardHeaderMenu<Value extends string>(props: {
   label: string;
   compact?: boolean;
+  /** Shows the pick as a filter that is on, as the tag menus do. */
+  active?: boolean;
   value: Value;
   options: ReadonlyArray<BoardHeaderMenuOption<Value>>;
   onChange: (value: Value) => void;
@@ -201,7 +203,12 @@ export function BoardHeaderMenu<Value extends string>(props: {
     <Menu>
       <MenuTrigger
         aria-label={`${props.label}: ${current.label}`}
-        render={<Button variant={props.compact ? "ghost" : "outline"} size="sm" />}
+        render={
+          <Button
+            variant={props.active ? "secondary" : props.compact ? "ghost" : "outline"}
+            size="sm"
+          />
+        }
         className="min-w-0 shrink-0"
       >
         {!props.compact && <span className="text-muted-foreground">{props.label}:</span>}

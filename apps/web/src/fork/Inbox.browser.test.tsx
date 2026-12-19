@@ -749,8 +749,55 @@ it("filters by a domain chip, with per-tab counts everywhere, remembered per Spa
   );
   await chip(/^Money/).click();
   expect(JSON.parse(localStorage.getItem("t3code:fork:inbox-filter") ?? "{}")).toEqual({
-    studio: { domains: ["money"], labels: [] },
+    studio: { domains: ["money"], labels: [], desk: null },
   });
+});
+
+it("filters to one desk from the bot picker, with its counts, remembered per Space", async () => {
+  const penny = {
+    name: "Penny",
+    slug: "penny",
+    items: [
+      { id: "close", type: "decide", ask: "Close the month?", when: "now", options: ["Yes"] },
+    ],
+    rows: [],
+    today: [],
+    errors: [],
+  };
+  await using _env = await mountInbox({
+    view: "inbox",
+    board: { ...BOARD, desks: [...BOARD.desks, penny] },
+  });
+  await vi.waitFor(() =>
+    expect(rowKeys(mainAsks())).toEqual(["studio/budget", "penny/close", "studio/copy"]),
+  );
+  const picker = (name: string) => page.getByRole("button", { name: `Filter by bot: ${name}` });
+  await picker("All bots").click();
+  await expect
+    .element(page.getByRole("menuitemradio", { name: /^All bots/ }))
+    .toMatchTextContent(/\D3$/);
+  await expect
+    .element(page.getByRole("menuitemradio", { name: /^Studio/ }))
+    .toMatchTextContent(/\D2$/);
+  await page.getByRole("menuitemradio", { name: /^Penny/ }).click();
+
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["penny/close"]));
+  await expect.element(picker("Penny")).toBeVisible();
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
+  await expect.element(tab(/^Snoozed/)).toMatchTextContent(chipCount(0));
+  // Shown as filtered, as the domain and label picks are.
+  await expect
+    .element(page.getByRole("button", { name: "Inbox, 1 of 3 need you, filtered" }))
+    .toBeVisible();
+  await expect
+    .element(sections().getByRole("button", { name: /^Needs you/ }))
+    .toMatchTextContent(/1 of 3/);
+  expect(JSON.parse(localStorage.getItem("t3code:fork:inbox-filter") ?? "{}")).toEqual({
+    studio: { domains: [], labels: [], desk: "penny" },
+  });
+  await page.getByRole("button", { name: "Clear filter" }).click();
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(3));
+  await expect.element(picker("All bots")).toBeVisible();
 });
 
 it("marks an ask read once opened, and shows its unsent answer until it is sent", async () => {

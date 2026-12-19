@@ -20,17 +20,13 @@ import { cn } from "~/lib/utils";
 import { useQuietThreadShells } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 
-import {
-  boardItemDomain,
-  isBoardTagFilterActive,
-  NO_TAG_FILTER,
-  plainBoardText,
-  type BoardItemRow,
-} from "./board.logic";
+import { boardItemDomain, plainBoardText, type BoardItemRow } from "./board.logic";
 import { boardThreadLinkRef } from "./boardAnswer.logic";
 import { useHasBoardReplyDraft } from "./BoardItemAnswer";
 import { workCell, waitingOwner } from "./boardMap";
-import { BoardTagMenus } from "./boardRows";
+import { deskFilterLabel } from "./boardDiscovery";
+import { BoardRefreshStatus } from "./boardPanels";
+import { BoardHeaderMenu, BoardTagMenus } from "./boardRows";
 import { InboxCountChip } from "./InboxCountChip";
 import { useBoardData } from "./boardData";
 import { useBoardSentAnswers, type BoardSentAnswers } from "./boardSentAnswers";
@@ -41,6 +37,8 @@ import {
   inboxPriority,
   inboxTabCount,
   INBOX_TABS,
+  isInboxFilterActive,
+  NO_INBOX_FILTER,
   type InboxClosedEntry,
   type InboxItemEntry,
   type InboxModel,
@@ -88,15 +86,18 @@ export function InboxPage() {
   const board = useBoardData(boardEnabled);
   const navigate = useNavigate();
   const labels = useInboxTabLabels();
+  const { environments } = useEnvironments();
   useOpenLastAnswerKey(null, () => undefined);
   if (!boardEnabled) return <Navigate to="/" replace />;
 
   const facets = inboxFacets(all, tab, filter);
-  const allDomainsCount = inboxTabCount(
-    filterInbox(all, { domains: [], labels: filter.labels }),
-    tab,
+  const allDomainsCount = inboxTabCount(filterInbox(all, { ...filter, domains: [] }), tab);
+  const allDesksCount = inboxTabCount(filterInbox(all, { ...filter, desk: null }), tab);
+  const deskLabels = new Map(
+    environments.map((environment) => [environment.environmentId as string, environment.label]),
   );
-  const filtered = isBoardTagFilterActive(filter);
+  const desks = facets.desks.map((entry) => entry.desk);
+  const filtered = isInboxFilterActive(filter);
   const pickTab = (next: InboxTab) =>
     void navigate({
       to: INBOX_PATH,
@@ -112,6 +113,12 @@ export function InboxPage() {
             <InboxIcon aria-hidden className="size-4" />
             <T context="the main panel that lists what needs the user">Inbox</T>
           </h1>
+          <div className="ms-auto flex items-center [-webkit-app-region:no-drag]">
+            <BoardRefreshStatus
+              board={board}
+              onConnect={() => void navigate({ to: "/settings/labs" })}
+            />
+          </div>
         </WorkspacePageHeader>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-border/60 border-b px-4 py-2">
           <div
@@ -148,6 +155,23 @@ export function InboxPage() {
             })}
           </div>
           <div className="ms-auto flex min-w-0 flex-wrap items-center gap-1">
+            {desks.length < 2 && filter.desk === null ? null : (
+              <BoardHeaderMenu
+                compact
+                active={filter.desk !== null}
+                label={gt`Filter by bot`}
+                value={filter.desk ?? ""}
+                options={[
+                  { value: "", label: gt`All bots`, detail: allDesksCount },
+                  ...facets.desks.map(({ desk, count }) => ({
+                    value: desk.slug,
+                    label: deskFilterLabel(desk, desks, deskLabels),
+                    detail: count,
+                  })),
+                ]}
+                onChange={(value) => setFilter({ ...filter, desk: value === "" ? null : value })}
+              />
+            )}
             {facets.domains.length === 0 ? null : (
               <div
                 role="group"
@@ -181,10 +205,10 @@ export function InboxPage() {
               countChips
               facets={{ domains: [], labels: facets.labels }}
               filter={filter}
-              onChange={setFilter}
+              onChange={(next) => setFilter({ ...filter, ...next })}
             />
             {filtered ? (
-              <Button size="xs" variant="ghost" onClick={() => setFilter(NO_TAG_FILTER)}>
+              <Button size="xs" variant="ghost" onClick={() => setFilter(NO_INBOX_FILTER)}>
                 <XIcon />
                 {gt`Clear filter`}
               </Button>

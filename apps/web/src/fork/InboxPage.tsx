@@ -176,6 +176,7 @@ export function InboxPage() {
               </div>
             )}
             <BoardTagMenus
+              countChips
               facets={{ domains: [], labels: facets.labels }}
               filter={filter}
               onChange={setFilter}

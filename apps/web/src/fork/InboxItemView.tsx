@@ -26,6 +26,7 @@ import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerSt
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { queuedRunEditDraftId, type DraftId } from "~/composerDraftStore";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
@@ -96,6 +97,7 @@ interface InboxComposerHandle {
     options?: { ensureLeadingBoundary?: boolean },
   ) => boolean;
   readonly focusAtEnd: () => void;
+  readonly getSendContext: () => { readonly answeringPendingUserInput: boolean };
 }
 type InboxComposerRef = RefObject<InboxComposerHandle | null>;
 
@@ -647,7 +649,17 @@ function InboxAnswerButtons(props: {
         optionsOnly={card}
         numbered={card}
         buttonsOnly={!card}
-        onAddToDraft={(answer) => addAnswerToComposer(props.composerRef, answer)}
+        onAddToDraft={(answer) => {
+          // The thread's own question owns the editor, so the line would become its answer.
+          if (props.composerRef.current?.getSendContext().answeringPendingUserInput) {
+            toastManager.add({
+              type: "info",
+              title: gt`Add this option once the thread's question is answered.`,
+            });
+            return false;
+          }
+          return addAnswerToComposer(props.composerRef, answer);
+        }}
         onSent={() => props.inbox.advanceRef.current?.(row.key)}
         {...(card ? { onPickDestination: () => void openItem(row, { replace: true }) } : {})}
       />

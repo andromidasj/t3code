@@ -2630,6 +2630,52 @@ it("leaves a remapped Option+digit answer key to the provider question's answer 
   expect(sentBoardAnswers()).toEqual([]);
 });
 
+it("adds no Board option to the editor while the thread's own question owns it", async () => {
+  const thread: FakeThread = {
+    ...ASKING_THREAD,
+    items: ASKING_THREAD.items.map((item) =>
+      item.type === "user_input_request"
+        ? {
+            ...item,
+            questions: item.questions.map((question) => ({ ...question, allowCustomAnswer: true })),
+          }
+        : item,
+    ),
+  };
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [thread],
+    board: {
+      ...BOARD,
+      desks: [{ ...BOARD.desks[0]!, thread: `t3-thread://v2/${ENVIRONMENT_ID}/${thread.id}` }],
+    },
+  });
+  const { router } = env;
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect.element(page.getByText("Which region first?")).toBeVisible();
+  const notice = page.getByText("Add this option once the thread's question is answered.");
+  // The in-Inbox card's ⌘-click.
+  await page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: /^Send it/ })
+    .click({ modifiers: ["ControlOrMeta"] });
+  await expect.element(notice.first()).toBeVisible();
+  expect(itemEditor().element().textContent).toBe("");
+  // The card over the thread's conversation, through its menu.
+  await page.getByRole("button", { name: /^Show full conversation/ }).click();
+  await page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: /More ways to answer "Send it"/ })
+    .click();
+  await page.getByRole("menuitem", { name: "Add to my message" }).click();
+  await vi.waitFor(() => expect(notice.elements().length).toBeGreaterThan(1));
+  expect(itemEditor().element().textContent).toBe("");
+  expect(dispatchedCommands().filter((command) => command.type !== "thread.visit")).toEqual([]);
+});
+
 it("sends no answer from a card the maximized right panel hides", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

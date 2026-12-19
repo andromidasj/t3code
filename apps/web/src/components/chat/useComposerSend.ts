@@ -128,6 +128,7 @@ import {
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import { releaseBoardAnswer, reserveBoardAnswer } from "~/fork/boardAnswerSend";
 import {
+  forkBoardAnswerBlockedAtDispatch,
   forkBoardAnswerText,
   readyForkBoardAnswer,
   type ForkBoardAnswer,
@@ -605,6 +606,11 @@ export function useComposerSend(input: ComposerSendInput) {
     let sendCtx = detachedOverride
       ? detachedOverride.sendContext
       : composerRef.current?.getSendContext();
+    // Fork: Inbox asks answered in one thread share its route, each with a draft of its own.
+    const composerShowsSentDraft = () =>
+      isCurrentRouteThread() &&
+      (forkBoardAnswer === null ||
+        forkBoardAnswerRef?.current?.itemKey === forkBoardAnswer.itemKey);
     // `/side` beats an open question and a plan follow-up, which would send the text to main.
     const sideChatCommand =
       sendCtx && !directAnnotation && !queuedRunEdit.isEditing && !forkBoardAnswer
@@ -1676,7 +1682,7 @@ export function useComposerSend(input: ComposerSendInput) {
     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
     clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: turnAttachmentsPromise });
     // The prompt ref and cursor belong to the thread on screen, which may no longer be this one.
-    if (currentRouteThreadKeyRef.current === routeThreadKey) {
+    if (composerShowsSentDraft()) {
       promptRef.current = "";
       composerRef.current?.resetCursorState();
     }
@@ -1711,6 +1717,9 @@ export function useComposerSend(input: ComposerSendInput) {
       if (liveFileBlockReason !== null) {
         throw new Error(liveFileBlockReason);
       }
+      // Fork: the ask may have changed, gone to its bot or moved while this send prepared.
+      const boardAnswerBlock = forkBoardAnswer && forkBoardAnswerBlockedAtDispatch(forkBoardAnswer);
+      if (boardAnswerBlock) throw new Error(boardAnswerBlock);
       return turnAttachments;
     });
     if (failure === null && turnAttachmentsResult._tag === "Failure") {
@@ -2052,7 +2061,7 @@ export function useComposerSend(input: ComposerSendInput) {
         );
       } else {
         const retryComposerImages = restoreComposerDraft(composerDraftTarget, sendSnapshot);
-        if (currentRouteThreadKeyRef.current === routeThreadKey) {
+        if (composerShowsSentDraft()) {
           promptRef.current = sendSnapshot.draftText;
           composerImagesRef.current = retryComposerImages;
           composerFilesRef.current = composerFilesSnapshot;

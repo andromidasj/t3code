@@ -174,17 +174,19 @@ export type InboxAnswerBlock = "answered" | "working" | "sending" | "moved";
 /**
  * The checks every Inbox answer passes, from the open ask's card (`threadRef`, the thread it
  * shows) or from a list row (null): no answer from here still stands, the bot isn't working on
- * one, none is going out, and its answers go to that thread (from a list, anywhere they can go).
+ * one, none is going out (but the checking send's own, `ownSend`), and its answers go to that
+ * thread (from a list, anywhere they can go).
  */
 export function inboxAnswerBlock(
   row: BoardItemRow,
   threadRef: ScopedThreadRef | null,
   environments: Parameters<typeof resolveInboxItemTarget>[1],
   override?: Parameters<typeof resolveInboxItemTarget>[2],
+  ownSend = false,
 ): InboxAnswerBlock | null {
   if (findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item) !== null) return "answered";
   if (row.item.status === "working") return "working";
-  if (boardAnswerSending(row.key)) return "sending";
+  if (!ownSend && boardAnswerSending(row.key)) return "sending";
   const target = resolveInboxItemTarget(row, environments, override);
   const reachable =
     threadRef === null

@@ -42,7 +42,7 @@ import {
   rewriteBoardThreadLinks,
   type BoardItemRow,
 } from "./board.logic";
-import { boardAnswerMessage, boardItemAnswers } from "./boardAnswer.logic";
+import { boardAnswerMessage, boardItemAnswers, boardThreadLinkRef } from "./boardAnswer.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
@@ -135,11 +135,19 @@ function Age(props: { at: string | null }) {
   return relative.status === "relative" ? <span>{relative.label}</span> : null;
 }
 
-/** The item's ask, its domain, type and age, and the thread it came from. */
-function InboxItemHeader(props: { readonly itemKey: string; readonly threadRef: ScopedThreadRef }) {
+/**
+ * The item's ask, its domain, type and age, and where it came from: the thread it names, else
+ * its desk, never the thread its answers happen to go to.
+ */
+function InboxItemHeader(props: { readonly itemKey: string }) {
   const gt = useGT();
   const { row } = useInboxItem(props.itemKey);
-  const thread = useThreadShell(props.threadRef);
+  const link = row === null ? null : boardThreadLinkRef(row.item.thread);
+  const ownRef =
+    link === null
+      ? null
+      : scopeThreadRef(EnvironmentId.make(link.environmentId), ThreadId.make(link.threadId));
+  const thread = useThreadShell(ownRef);
   const openInThreads = useOpenInThreads();
   if (row === null) return null;
   const domain = boardItemDomain(row.desk, row.item);
@@ -157,21 +165,25 @@ function InboxItemHeader(props: { readonly itemKey: string; readonly threadRef: 
             <span>{part.node}</span>
           </Fragment>
         ))}
-        {thread !== null ? (
-          <>
-            <span aria-hidden>·</span>
-            <button
-              type="button"
-              className="inline-flex min-w-0 cursor-pointer items-center gap-0.5 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-              onClick={() => openInThreads(props.threadRef)}
-            >
-              <span className="truncate">
-                <T context="inbox item header, followed by a thread title">from</T> {thread.title}
-              </span>
-              <ArrowUpRightIcon aria-hidden className="size-3 shrink-0" />
-            </button>
-          </>
-        ) : null}
+        <span aria-hidden>·</span>
+        {ownRef !== null && thread !== null ? (
+          <button
+            type="button"
+            className="inline-flex min-w-0 cursor-pointer items-center gap-0.5 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            onClick={() => openInThreads(ownRef)}
+          >
+            <span className="truncate">
+              <T context="inbox item header, followed by a thread title">from</T> {thread.title}
+            </span>
+            <ArrowUpRightIcon aria-hidden className="size-3 shrink-0" />
+          </button>
+        ) : (
+          <span className="truncate">
+            {gt({
+              context: "inbox item header, followed by the name of the bot desk it came from",
+            })`from ${{ desk: row.desk.name }}`}
+          </span>
+        )}
       </div>
     </header>
   );
@@ -227,7 +239,7 @@ export function InboxItemCard(props: {
   const toggleLabel = inboxShortcutLabel(inboxShortcuts, "conversation", navigator.platform);
   const content = (
     <>
-      <InboxItemHeader itemKey={itemKey} threadRef={props.threadRef} />
+      <InboxItemHeader itemKey={itemKey} />
       <div className="flex flex-wrap gap-1">
         <InboxCardMoves row={row} threadRef={props.threadRef} />
         <Button

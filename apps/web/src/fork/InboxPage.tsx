@@ -350,8 +350,8 @@ function InboxMainList(props: {
   const sourceOf = (entry: InboxListEntry): string => {
     switch (entry.kind) {
       case "item": {
-        const owner = askOwnerThreadRef(entry.row);
-        return (owner && shellTitles.get(scopedThreadKey(owner))) ?? entry.row.desk.name;
+        const own = askThreadRef(entry.row);
+        return (own && shellTitles.get(scopedThreadKey(own))) ?? entry.row.desk.name;
       }
       case "work":
         return workSource(entry);
@@ -452,13 +452,18 @@ function InboxEmpty(props: { tab: InboxTab; filtered: boolean }) {
   return <p className="px-4 py-16 text-center text-muted-foreground text-sm">{text}</p>;
 }
 
-/** The thread that owns an ask: its own, else its desk's, whatever this Mac answers it in. */
-function askOwnerThreadRef(row: BoardItemRow): ScopedThreadRef | null {
-  const ref = boardThreadLinkRef(row.item.thread ?? row.desk.thread);
+const scopedLinkRef = (href: string | null): ScopedThreadRef | null => {
+  const ref = boardThreadLinkRef(href);
   return ref === null
     ? null
     : scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId));
-}
+};
+
+/** The thread an ask names as its own, the one its source shows; its desk's name stands in. */
+const askThreadRef = (row: BoardItemRow) => scopedLinkRef(row.item.thread);
+
+/** The thread Open thread opens: the ask's own, else its desk's, whatever this Mac answers in. */
+const askOwnerThreadRef = (row: BoardItemRow) => scopedLinkRef(row.item.thread ?? row.desk.thread);
 
 /**
  * Whether the ask has an unsent answer typed on this device: in its Inbox composer draft on the
@@ -504,7 +509,7 @@ function InboxAskRow(props: {
   const { item, desk } = row;
   const domain = boardItemDomain(desk, item);
   const ownerRef = askOwnerThreadRef(row);
-  const owner = useThreadShell(ownerRef);
+  const own = useThreadShell(askThreadRef(row));
   const [override] = useBoardAnswerRoute(row.key, row.item.thread);
   const draft = useInboxAskHasDraft(row, resolveInboxItemTarget(row, props.environments, override));
   // Offered only while an answer from this row could go out (see useMoveInboxAsk).
@@ -513,7 +518,7 @@ function InboxAskRow(props: {
       ? props.place
       : null;
   const priority = inboxPriority(item, props.now);
-  const source = owner?.title ?? desk.name;
+  const source = own?.title ?? desk.name;
   const sent = props.entry.sent;
   const detail =
     sent !== null

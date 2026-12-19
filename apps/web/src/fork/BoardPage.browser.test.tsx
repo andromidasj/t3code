@@ -1173,6 +1173,35 @@ it("takes no answer for an item a bot is already working on", async () => {
   ).toHaveLength(0);
 });
 
+it("sends a hub desk's answers to a new thread in its project, keeping its busiest thread a choice", async () => {
+  const busy = threadWithHistory("hub-busy", 1);
+  using _environment = installFakeEnvironment([busy], { acceptCommands: true });
+  // No `thread` on the desk or the item: a topic hub, whose project's latest thread is unrelated.
+  const board = {
+    desks: [
+      {
+        name: "Render",
+        slug: "render",
+        items: [
+          { id: "nvme", ask: "Replace the NVMe?", type: "decide", options: ["Yes", "Not yet"] },
+        ],
+      },
+    ],
+  };
+  updateForkSettings({ boardEnabled: true });
+  using _board = declareBoard(() => board);
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  const { app } = await mountBoard();
+  await using _app = app;
+  await page.getByRole("button", { name: /Replace the NVMe\?/ }).click();
+  const answer = page.getByRole("region", { name: "Answer" });
+  await expect.element(answer).toMatchTextContent(/Answers go to\s*a new thread in render/);
+  await answer.getByRole("button", { name: "Change where answers go" }).click();
+  await expect
+    .element(page.getByRole("menuitemradio", { name: new RegExp(`Thread ${busy.id}`) }).first())
+    .toBeVisible();
+});
+
 it("opens a folded card, keeps its typed reply across navigation and stages it in the answer thread", async () => {
   const card = threadWithHistory("card-reply", 1);
   using _environment = installFakeEnvironment(

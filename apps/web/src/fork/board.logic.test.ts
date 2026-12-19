@@ -35,6 +35,7 @@ import {
   type BoardProjectInput,
   type BoardThreadInput,
 } from "./board.logic";
+import { boardItemRouting, resolveBoardAnswerTarget } from "./boardAnswer.logic";
 import {
   extractBoardDataFromHtml,
   parseBoardPayload,
@@ -1144,6 +1145,56 @@ describe("findDeskThreadRef", () => {
       threadId: "desk",
     });
     expect(boardItemThreadRef(row(null), projects, threads)?.threadId).toBe("desk");
+  });
+});
+
+describe("boardItemRouting", () => {
+  const project = (id: string, title: string, workspaceRoot: string): BoardProjectInput => ({
+    environmentId: ENV,
+    id: ProjectId.make(id),
+    title,
+    workspaceRoot,
+    archivedAt: null,
+  });
+  const homelab = project("p-homelab", "Homelab", "/home/josh/bots/homelab");
+  const drommy = project("p-drommy", "Drommy", "/home/josh/bots/personal");
+  const threads = [
+    thread("pinned", { projectId: homelab.id, pinnedAt: "2026-11-02T00:00:00.000Z" }),
+    thread("busy", { projectId: homelab.id, updatedAt: "2026-11-28T08:00:00.000Z" }),
+  ];
+  const target = (deskSlug: string, itemThread: string | null, deskThread: string | null) =>
+    resolveBoardAnswerTarget(
+      boardItemRouting(
+        { item: { thread: itemThread }, desk: desk(deskSlug, [], { thread: deskThread }) },
+        null,
+        {
+          environments: [{ environmentId: ENV, label: "bots" }],
+          projects: [homelab, drommy],
+          threads,
+        },
+      ),
+    );
+  const link = (id: string) => `t3-thread://v2/${ENV}/${id}`;
+
+  it("answers in the item's thread, else the desk's, else a new thread in the desk's project", () => {
+    expect(target("homelab", link("own"), link("main"))).toEqual({
+      kind: "thread",
+      environmentId: ENV,
+      threadId: "own",
+    });
+    expect(target("homelab", null, link("main"))).toEqual({
+      kind: "thread",
+      environmentId: ENV,
+      threadId: "main",
+    });
+    // A hub desk names no thread; its pinned or busiest thread isn't one it answers in.
+    expect(target("homelab", null, null)).toEqual({
+      kind: "new",
+      environmentId: ENV,
+      projectId: "p-homelab",
+      projectTitle: "Homelab",
+    });
+    expect(target("nowhere", null, null)).toMatchObject({ kind: "new", projectId: "p-drommy" });
   });
 });
 

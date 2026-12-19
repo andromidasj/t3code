@@ -35,28 +35,35 @@ describe("resolveBoardAnswerTarget", () => {
     override: null,
     itemThread: null,
     deskThread: null,
+    deskProject: null,
     deskLiveThread: null,
     fallback,
   };
 
-  it("prefers this Mac's pick, then the item's thread, then the desk's threads, then Drommy", () => {
+  it("prefers this Mac's pick, then the item's thread, then the desk's, its project, then Drommy", () => {
     const pick = { kind: "thread", environmentId: "env-dev", threadId: "picked" } as const;
     const item = "t3-thread://v2/env-bots/mcp%3Aabc";
     const desk = "t3-thread://v2/env-bots/desk";
     const live = { environmentId: "env-bots", threadId: "live" };
-    expect(resolveBoardAnswerTarget({ ...routing, override: pick, itemThread: item })).toBe(pick);
-    expect(resolveBoardAnswerTarget({ ...routing, itemThread: item, deskThread: desk })).toEqual({
+    const homelab = {
+      kind: "new",
+      environmentId: "env-bots",
+      projectId: "p-homelab",
+      projectTitle: "Homelab",
+    } as const;
+    const all = { ...routing, deskProject: homelab, deskLiveThread: live };
+    expect(resolveBoardAnswerTarget({ ...all, override: pick, itemThread: item })).toBe(pick);
+    expect(resolveBoardAnswerTarget({ ...all, itemThread: item, deskThread: desk })).toEqual({
       kind: "thread",
       environmentId: "env-bots",
       threadId: "mcp:abc",
     });
-    expect(
-      resolveBoardAnswerTarget({ ...routing, deskThread: desk, deskLiveThread: live }),
-    ).toMatchObject({ threadId: "desk" });
-    expect(resolveBoardAnswerTarget({ ...routing, deskLiveThread: live })).toMatchObject({
-      threadId: "live",
+    expect(resolveBoardAnswerTarget({ ...all, deskThread: desk })).toMatchObject({
+      threadId: "desk",
     });
-    expect(resolveBoardAnswerTarget(routing)).toEqual({
+    // A hub desk names no thread: its project's latest or pinned thread is no place to answer.
+    expect(resolveBoardAnswerTarget(all)).toBe(homelab);
+    expect(resolveBoardAnswerTarget({ ...routing, deskLiveThread: live })).toEqual({
       kind: "new",
       environmentId: "env-bots",
       projectId: "p-drommy",
@@ -108,6 +115,7 @@ describe("boardAnswerChoices", () => {
       override: null,
       itemThread: "t3-thread://v2/env/main",
       deskThread: null,
+      deskProject: null,
       deskLiveThread: null,
       fallback: null,
     };
@@ -121,5 +129,19 @@ describe("boardAnswerChoices", () => {
       ["recent", "thread:env/old"],
     ]);
     expect(choices[2]?.projectId).toBe("p");
+  });
+
+  it("offers a desk's latest thread only as a choice, not as its main thread", () => {
+    const routing: BoardAnswerRouting = {
+      override: null,
+      itemThread: null,
+      deskThread: null,
+      deskProject: null,
+      deskLiveThread: { environmentId: "env", threadId: "busy" },
+      fallback: null,
+    };
+    expect(boardAnswerChoices(routing, [], []).map((choice) => [choice.role, choice.key])).toEqual([
+      ["deskLatest", "thread:env/busy"],
+    ]);
   });
 });

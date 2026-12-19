@@ -369,7 +369,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      their plain-digit answer key, cleared or not, and leave ⌘1–9 to the asks, unless the
      answer key was changed from ⌘1–9: that one keeps answering), and names any app, Board, Space or panel-size shortcut
      one shares; the hints show the current keys. An ask whose answers would start a new
-     thread, or have nowhere to go, opens on the Board.
+     thread, or have nowhere to go, opens as its card in the Inbox's main panel instead of over a
+     thread: the Board's answer form (its reply, "Answers go to a new thread in <project>" and
+     Change, where a thread picked reopens the ask over it), with the same checks, keys 1–9,
+     Escape back to the list and the next ask once answered.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a
      trailing `[t3-delivery: <mode>]` line on its prompt, which the agent reads and the app hides.
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;

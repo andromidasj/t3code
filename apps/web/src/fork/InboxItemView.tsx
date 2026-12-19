@@ -45,6 +45,7 @@ import {
 } from "./board.logic";
 import { boardAnswerMessage, boardItemAnswers, boardThreadLinkRef } from "./boardAnswer.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
+import type { BoardItem } from "./boardData";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
 import { inboxAskTab, inboxTabItems } from "./inbox.logic";
@@ -76,6 +77,7 @@ import {
 } from "./inboxView";
 import {
   inboxAnswerBlock,
+  resolveInboxItemTarget,
   useBackToInboxList,
   useInboxAdvance,
   useInboxAnswerBlock,
@@ -250,19 +252,6 @@ export function InboxItemCard(props: {
       </div>
     );
   }
-  const { item } = row;
-  const environmentId = props.threadRef.environmentId;
-  const markdown = (text: string, inline = false) => (
-    <ChatMarkdown
-      inline={inline}
-      text={rewriteBoardThreadLinks(text)}
-      cwd={undefined}
-      environmentId={environmentId}
-      threadRef={props.threadRef}
-    />
-  );
-  const details = item.details ?? item.body;
-  const folds = item.details === null ? [] : item.folds;
   const toggleLabel = inboxShortcutLabel(inboxShortcuts, "conversation", navigator.platform);
   const content = (
     <>
@@ -285,22 +274,12 @@ export function InboxItemCard(props: {
           {toggleLabel === null ? null : <Kbd className="ms-0.5">{toggleLabel}</Kbd>}
         </Button>
       </div>
-      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5">
-        {item.summary === "" ? null : (
-          <div className="text-sm leading-relaxed">{markdown(item.summary, true)}</div>
-        )}
-        {details.trim() === "" ? null : (
-          <div className="border-border border-t pt-3 text-sm">{markdown(details)}</div>
-        )}
-        {folds.map((fold) => (
-          <details key={fold.title} className="group/fold rounded-lg border border-border">
-            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
-              <ChevronRightIcon className="size-3.5 shrink-0 group-open/fold:rotate-90" />
-              {fold.title}
-            </summary>
-            <div className="border-border border-t px-3 py-3">{markdown(fold.text)}</div>
-          </details>
-        ))}
+      <div className={CARD_CLASS}>
+        <InboxAskBody
+          item={row.item}
+          environmentId={props.threadRef.environmentId}
+          threadRef={props.threadRef}
+        />
         <div ref={observeAnswers}>
           <InboxAnswerButtons
             variant="card"
@@ -337,6 +316,147 @@ export function InboxItemCard(props: {
         content
       )}
     </article>
+  );
+}
+
+const CARD_CLASS =
+  "flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5";
+
+/** The ask's summary, details and folded History/Background/For sections, on its card. */
+function InboxAskBody(props: {
+  readonly item: BoardItem;
+  /** Where its links open; the thread it shows over, if any. */
+  readonly environmentId: EnvironmentId | null;
+  readonly threadRef: ScopedThreadRef | undefined;
+}) {
+  const { item } = props;
+  const markdown = (text: string, inline = false) => (
+    <ChatMarkdown
+      inline={inline}
+      text={rewriteBoardThreadLinks(text)}
+      cwd={undefined}
+      environmentId={props.environmentId ?? undefined}
+      threadRef={props.threadRef}
+    />
+  );
+  const details = item.details ?? item.body;
+  const folds = item.details === null ? [] : item.folds;
+  return (
+    <>
+      {item.summary === "" ? null : (
+        <div className="text-sm leading-relaxed">{markdown(item.summary, true)}</div>
+      )}
+      {details.trim() === "" ? null : (
+        <div className="border-border border-t pt-3 text-sm">{markdown(details)}</div>
+      )}
+      {folds.map((fold) => (
+        <details key={fold.title} className="group/fold rounded-lg border border-border">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
+            <ChevronRightIcon className="size-3.5 shrink-0 group-open/fold:rotate-90" />
+            {fold.title}
+          </summary>
+          <div className="border-border border-t px-3 py-3">{markdown(fold.text)}</div>
+        </details>
+      ))}
+    </>
+  );
+}
+
+/**
+ * An ask whose answers start a new thread, or have nowhere to go, as its card in the Inbox's main
+ * panel: the card over a thread has no thread to sit on. Its answer form says where answers go
+ * (Change picks elsewhere, and a thread picked reopens the ask over it), sends through the same
+ * checks, and opens the next ask in the tab. Owns its answer keys and Escape back to the list.
+ */
+export function InboxAskPanel(props: { readonly itemKey: string }) {
+  const gt = useGT();
+  const { itemKey } = props;
+  const { row, sentAnswers, loaded } = useInboxItem(itemKey);
+  const { environments } = useEnvironments();
+  const { inboxShortcuts } = useForkSettings();
+  const openItem = useOpenInboxItem();
+  const advance = useInboxAdvance(useInboxModel(true));
+  const backToList = useBackToInboxList();
+  const router = useRouter();
+  const ref = useRef<HTMLElement>(null);
+  const onKeyDown = useStableCallback((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    const platform = navigator.platform;
+    const scope = { router, surface: ref.current };
+    const digit = inboxDigitFromEvent(event, inboxShortcuts, platform, "answer");
+    if (digit !== null && inboxKeyActs(event, "answer", inboxShortcuts, scope)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) {
+        ref.current?.querySelector<HTMLElement>(`[data-board-option="${digit}"]`)?.click();
+      }
+      return;
+    }
+    if (
+      matchesInboxShortcut(event, inboxShortcuts, "back", platform) &&
+      inboxKeyActs(event, "back", inboxShortcuts, scope)
+    ) {
+      event.preventDefault();
+      backToList();
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the panel's document keys: its answers, and back to the list after a focused field had its turn
+  useEffect(() => {
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onKeyDown]);
+  const target = row === null ? null : resolveInboxItemTarget(row, environments);
+  const environmentId =
+    target !== null && (target.kind === "thread" || target.kind === "new")
+      ? EnvironmentId.make(target.environmentId)
+      : null;
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto px-4">
+      <article
+        ref={ref}
+        data-fork-inbox-card
+        // Escape in its reply field comes back here, for the panel's keys.
+        data-board-keys
+        tabIndex={-1}
+        aria-label={gt`Ask`}
+        className="chat-content-lane flex flex-col gap-3 py-4 outline-none"
+      >
+        {row === null ? (
+          <p className="text-muted-foreground text-sm">
+            {loaded ? gt`This ask is no longer on the board.` : gt`Loading the board…`}
+          </p>
+        ) : (
+          <>
+            <InboxSentNotices itemKey={itemKey} />
+            <InboxItemHeader itemKey={itemKey} />
+            <div className="flex flex-wrap gap-1">
+              <InboxCardMoves row={row} threadRef={null} sent={sentAnswers} />
+            </div>
+            <div className={CARD_CLASS}>
+              <InboxAskBody item={row.item} environmentId={environmentId} threadRef={undefined} />
+              <BoardItemAnswer
+                key={row.key}
+                itemKey={row.key}
+                item={row.item}
+                desk={row.desk}
+                markdownEnvironmentId={environmentId}
+                panelThreadRef={null}
+                numbered
+                onSent={() => {
+                  const nextKey = advance(row.key);
+                  if (nextKey === null) return;
+                  const { spaceId } = readActiveSidebarView();
+                  useInboxUiStore.setState({
+                    sentNotice: { answeredKey: row.key, nextKey, spaceId },
+                  });
+                }}
+                onPickDestination={() => void openItem(row, { replace: true })}
+              />
+            </div>
+          </>
+        )}
+      </article>
+    </div>
   );
 }
 

@@ -1345,7 +1345,7 @@ it("locks an item the bot is working on: no answer buttons, no composer send, no
   expect(messageDispatches()).toEqual([]);
 });
 
-it("opens an item whose answers start a new thread on the Board, not over a draft", async () => {
+it("opens an ask whose answers start a new thread as its card in the Inbox, never the Board", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
   localStorage.setItem(
@@ -1363,13 +1363,34 @@ it("opens an item whose answers start a new thread on the Board, not over a draf
     }),
   );
   await mainRow(/Send the launch note\?/).click();
-  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/board"));
-  await expect.element(page.getByText("The draft is ready.").first()).toBeVisible();
-  expect(router.state.location.search).not.toHaveProperty("inboxItem");
-  expect(document.querySelector("[data-fork-inbox-card]")).toBeNull();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({ inboxItem: "studio/copy" }),
+  );
+  expect(router.state.location.pathname).toBe("/inbox");
+  const card = page.getByRole("article", { name: "Ask" });
+  await expect.element(card.getByText("The draft is ready.")).toBeVisible();
+  await expect
+    .element(card.getByRole("region", { name: "Answer" }))
+    .toMatchTextContent(/Answers go to\s*a new thread in render/);
+  // The sidebar lists its tab's asks, as for an ask over its thread.
+  await expect
+    .element(compactList().getByRole("button", { name: /Send the launch note\?/ }))
+    .toHaveAttribute("aria-current", "page");
+  // Escape goes back to the list, on its row.
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({}));
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/copy"));
+
+  // Its answer key starts that thread from here.
+  await mainRow(/Send the launch note\?/).click();
+  await expect.element(card.getByText("The draft is ready.")).toBeVisible();
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("1");
+  await expect.element(card.getByText(/Sending "Send it"/)).toBeVisible();
+  expect(router.state.location.pathname).not.toBe("/board");
 });
 
-it("keeps the Inbox's tab when an ask opens on the Board, for the switch back", async () => {
+it("brings back a new-thread ask's card on its tab after the switch to Threads and back", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
   localStorage.setItem(
@@ -1391,13 +1412,24 @@ it("keeps the Inbox's tab when an ask opens on the Board, for the switch back", 
     expect(router.state.location.search).toMatchObject({ inboxTab: "snoozed" }),
   );
   await mainRow(/Plan the offsite/).click();
-  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/board"));
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      inboxItem: "studio/offsite",
+      inboxTab: "snoozed",
+    }),
+  );
+  expect(router.state.location.pathname).toBe("/inbox");
 
   await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() => expect(sections().query()).toBeNull());
   await userEvent.keyboard(switchViewKey);
-  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
-  expect(router.state.location.search).toMatchObject({ inboxTab: "snoozed" });
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      inboxItem: "studio/offsite",
+      inboxTab: "snoozed",
+    }),
+  );
+  expect(router.state.location.pathname).toBe("/inbox");
 });
 
 it("drops the item view once the Inbox is left by a Space switch or Back", async () => {

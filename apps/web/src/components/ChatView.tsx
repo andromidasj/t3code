@@ -4587,7 +4587,8 @@ export default function ChatView(props: ChatViewProps) {
                                   isLocalDraftThread && activeProject === null
                                 }
                                 phase={phase}
-                                canSteer={canSteer}
+                                // Fork: an Inbox ask's Board answer always queues.
+                                canSteer={canSteer && forkInbox === null}
                                 canInterrupt={canInterruptRunningThread}
                                 isSendBusy={
                                   (isSendBusy && !sendQueuesBehindSetup) ||

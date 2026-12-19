@@ -2819,6 +2819,56 @@ it("advertises no answer key on the Board's buttons that the thread's question t
   );
 });
 
+it("queues an Inbox ask's answer on a turn waiting for approval, never offering to steer it", async () => {
+  const thread: FakeThread = {
+    ...ASKING_THREAD,
+    items: ASKING_THREAD.items.filter((item) => item.type !== "user_input_request"),
+    runtimeRequests: ASKING_THREAD.runtimeRequests!.map((request) => ({
+      ...request,
+      id: RuntimeRequestId.make("waiting-approval"),
+      kind: "command" as const,
+      responseCapability: {
+        type: "live" as const,
+        providerSessionId: ProviderSessionId.make("active"),
+        supportsFeedback: true,
+      },
+    })),
+    working: "waiting",
+    runs: [{ ...ASKING_THREAD.runs[0]!, status: "waiting", completedAt: null }],
+  };
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [thread],
+    board: {
+      ...BOARD,
+      desks: [{ ...BOARD.desks[0]!, thread: `t3-thread://v2/${ENVIRONMENT_ID}/${thread.id}` }],
+    },
+  });
+  const { router } = env;
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect
+    .element(page.getByText("This thread is waiting for your approval.", { exact: false }))
+    .toBeVisible();
+  await userEvent.click(itemEditor());
+  await insertText("Do not publish");
+  const submit = page.getByRole("button", { name: /^(Queue|Steer|Submit) message$/ });
+  await expect.element(submit).toHaveAccessibleName("Queue message");
+  await submit.click();
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  expect(
+    dispatchedCommands()
+      .filter((command) => command.type !== "thread.visit")
+      .map((command) => [
+        command.type,
+        "text" in command ? command.text : null,
+        "dispatchMode" in command ? command.dispatchMode?.type : null,
+      ]),
+  ).toEqual([["message.dispatch", "Board copy: Do not publish", "queue_after_active"]]);
+});
+
 it("sends no answer from a card the maximized right panel hides", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

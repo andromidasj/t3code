@@ -67,6 +67,7 @@ import {
 import {
   INBOX_PATH,
   inboxTabSearch,
+  locationInboxTab,
   readActiveSidebarView,
   rememberInboxOpened,
   rememberInboxRoute,
@@ -239,7 +240,7 @@ export function useOpenInboxItem() {
     // The item view shows only beside the Inbox; a list reached by Back may sit beside Threads.
     if (view !== "inbox") setView("inbox");
     const target = resolveInboxItemTarget(row, environments);
-    const tab = options.tab ?? router.state.location.search.inboxTab;
+    const tab = options.tab ?? locationInboxTab(router.state.location);
     const search = { inboxItem: row.key, ...inboxTabSearch(tab) };
     const replace = options.replace ?? false;
     if (target.kind === "thread") {
@@ -332,7 +333,10 @@ export function useInboxAdvance(model: InboxModel) {
   return (answeredKey: string): string | null => {
     const { search } = router.state.location;
     if (search.inboxItem !== answeredKey) return null;
-    const next = nextInboxAsk(inboxTabItems(model, search.inboxTab ?? "needs"), answeredKey);
+    const next = nextInboxAsk(
+      inboxTabItems(model, locationInboxTab(router.state.location)),
+      answeredKey,
+    );
     if (next === null) return null;
     void openItem(next.row);
     return next.key;
@@ -344,9 +348,9 @@ export function useBackToInboxList() {
   const navigate = useNavigate();
   const router = useRouter();
   return () => {
-    const { inboxItem, inboxTab } = router.state.location.search;
-    useInboxUiStore.setState({ focusKey: inboxItem ?? null, sentNotice: null });
-    void navigate({ to: INBOX_PATH, search: inboxTabSearch(inboxTab) });
+    const { location } = router.state;
+    useInboxUiStore.setState({ focusKey: location.search.inboxItem ?? null, sentNotice: null });
+    void navigate({ to: INBOX_PATH, search: inboxTabSearch(locationInboxTab(location)) });
   };
 }
 
@@ -377,12 +381,12 @@ export function useMoveInboxAsk(model: InboxModel, threadRef: ScopedThreadRef | 
   // The model as last rendered, for where the ask sits once a picked time comes back.
   const currentModel = useStableCallback(() => model);
   const origin = (key: string) => {
-    const { pathname, search } = router.state.location;
+    const { location } = router.state;
     const sidebar = readActiveSidebarView();
     return JSON.stringify([
-      pathname,
-      search.inboxItem,
-      search.inboxTab,
+      location.pathname,
+      location.search.inboxItem,
+      locationInboxTab(location),
       sidebar.spaceId,
       sidebar.view,
       inboxAskPlace(currentModel(), key),

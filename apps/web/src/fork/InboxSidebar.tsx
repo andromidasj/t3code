@@ -2,16 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { FilterIcon, InboxIcon } from "lucide-react";
+import { FilterIcon, InboxIcon, MessagesSquareIcon } from "lucide-react";
 import { Fragment, useEffect, useRef } from "react";
 
-import {
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
-} from "~/components/ui/sidebar";
-import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+import { useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -35,6 +29,9 @@ import {
   isInboxFilterActive,
   readInboxTab,
   stepInbox,
+  EMPTY_INBOX,
+  type InboxFilter,
+  type InboxModel,
   type InboxEntry,
   type InboxTab,
 } from "./inbox.logic";
@@ -60,6 +57,7 @@ import {
   useInboxMode,
   useRouteInboxTab,
   useSidebarView,
+  type SidebarView,
 } from "./inboxView";
 import { useInbox, useOpenInboxItem, useOpenInboxThread } from "./useInbox";
 
@@ -91,25 +89,20 @@ export function useForkInboxActive(spaceId: string | null): boolean {
 }
 
 /**
- * `Inbox (n) | Threads` under the Space's header, kept per Space on this device; its key
- * switches. Each view comes back where it was left (see SidebarViewRoute): the Inbox's tab or
- * the ask it still lists, Threads' thread while it exists. Else leaving the Inbox shows an open
- * ask's thread as a plain chat, or keeps the plain thread on screen.
+ * The Space's open section, Inbox or Threads, kept per Space on this device, and the switch
+ * between them. Each comes back where it was left (see SidebarViewRoute): the Inbox's tab or the
+ * ask it still lists, Threads' thread while it exists. Else leaving the Inbox shows an open ask's
+ * thread as a plain chat, or keeps the plain thread on screen.
  */
-export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
-  const gt = useGT();
-  const { inboxShortcuts } = useForkSettings();
-  const inboxMode = useInboxMode();
-  const [view, setView] = useSidebarView(props.spaceId);
-  const { all, model, filter } = useInbox(inboxMode);
+function useSidebarSection(spaceId: string | null, model: InboxModel) {
+  const [view, setView] = useSidebarView(spaceId);
   const routeItem = useRouteInboxItem();
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
   const navigate = useNavigate();
-  const router = useRouter();
   const openItem = useOpenInboxItem();
-  const choose = useStableCallback((next: "inbox" | "threads") => {
+  const choose = useStableCallback((next: SidebarView) => {
     if (next === view) return;
-    const left = readSidebarViewRoute(props.spaceId);
+    const left = readSidebarViewRoute(spaceId);
     setView(next);
     if (next === "inbox") {
       if (routeItem !== null || onInboxPage) return;
@@ -143,6 +136,26 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
       replace: true,
     });
   });
+  return { view, choose };
+}
+
+/**
+ * Inbox mode's two stacked sections under the Space's header, one open at a time: the Inbox,
+ * whose open body lists its sections with their counts (the main panel's places), and Threads,
+ * the Space's thread list. Collapsed, the Inbox shows its Needs you count. While the Inbox is
+ * open, Threads waits at the bottom of the sidebar (InboxThreadsDock). Owns the key that switches.
+ */
+export function InboxSections(props: {
+  readonly spaceId: string | null;
+  /** While search lists threads, the sections step aside; the key still switches. */
+  readonly hidden: boolean;
+}) {
+  const gt = useGT();
+  const { inboxShortcuts } = useForkSettings();
+  const inboxMode = useInboxMode();
+  const router = useRouter();
+  const { all, model, filter } = useInbox(inboxMode);
+  const { view, choose } = useSidebarSection(props.spaceId, model);
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
     if (!matchesInboxShortcut(event, inboxShortcuts, "switchView", navigator.platform)) return;
@@ -150,54 +163,195 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
     event.preventDefault();
     choose(view === "inbox" ? "threads" : "inbox");
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the window's Inbox/Threads shortcut while the switch is shown
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the window's Inbox/Threads shortcut while Inbox mode is on
   useEffect(() => {
     if (!inboxMode) return;
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [inboxMode, onKeyDown]);
-  if (!inboxMode) return null;
+  if (!inboxMode || props.hidden) return null;
+  const open = view === "inbox";
   const count = model.needs.length;
   // The main list's picks narrow this count too; say so, with the total they hide from.
   const total = isInboxFilterActive(filter) ? all.needs.length : null;
+  const keys = inboxAriaKeyShortcut(inboxShortcuts, "switchView", navigator.platform);
   return (
-    <div data-fork-space-slide className="px-1 pt-1.5 pb-0.5 not-pointer-fine:pt-5">
-      <ToggleGroup
-        aria-label={gt`Sidebar view`}
-        aria-keyshortcuts={inboxAriaKeyShortcut(inboxShortcuts, "switchView", navigator.platform)}
-        className="w-full"
-        value={[view]}
-        onValueChange={(values) => {
-          const next = values[0];
-          if (next === "inbox" || next === "threads") choose(next);
-        }}
-      >
-        <Toggle
-          value="inbox"
-          className="flex-1"
-          aria-label={
-            total === null
-              ? gt`Inbox, ${{ count }} need you`
-              : gt`Inbox, ${{ count }} of ${{ total }} need you, filtered`
-          }
-        >
-          <InboxIcon className="size-3.5" />
-          <T context="sidebar view that lists what needs the user">Inbox</T>
-          {total !== null ? (
-            <InboxCountChip count={count} onAccent={view === "inbox"}>
+    <div data-fork-space-slide className="flex flex-col gap-px px-1 pt-1 not-pointer-fine:pt-4">
+      <SidebarSectionButton
+        open={open}
+        keyShortcuts={keys}
+        label={
+          total === null
+            ? gt`Inbox, ${{ count }} need you`
+            : gt`Inbox, ${{ count }} of ${{ total }} need you, filtered`
+        }
+        icon={<InboxIcon aria-hidden />}
+        onClick={() => choose("inbox")}
+        chip={
+          open ? null : total !== null ? (
+            <InboxCountChip count={count}>
               <span className="inline-flex items-center gap-0.5">
                 <FilterIcon aria-hidden className="size-2.5" />
                 {inboxCountLabel(count)}
               </span>
             </InboxCountChip>
           ) : count > 0 ? (
-            <InboxCountChip count={count} onAccent={view === "inbox"} />
+            <InboxCountChip count={count} />
+          ) : null
+        }
+      >
+        <T context="sidebar section that lists what needs the user">Inbox</T>
+      </SidebarSectionButton>
+      {open ? (
+        <InboxSectionRows all={all} model={model} filter={filter} />
+      ) : (
+        <SidebarSectionButton
+          open
+          keyShortcuts={keys}
+          icon={<MessagesSquareIcon aria-hidden />}
+          onClick={() => choose("threads")}
+        >
+          <T context="sidebar section that lists threads">Threads</T>
+        </SidebarSectionButton>
+      )}
+    </div>
+  );
+}
+
+/** Threads, collapsed at the bottom of the sidebar while the Inbox is open above it. */
+export function InboxThreadsDock(props: { readonly spaceId: string | null }) {
+  const { inboxShortcuts } = useForkSettings();
+  // Leaving for Threads reads no ask.
+  const { choose } = useSidebarSection(props.spaceId, EMPTY_INBOX);
+  return (
+    <div data-fork-space-slide className="shrink-0 border-sidebar-border border-t px-1 py-1">
+      <SidebarSectionButton
+        open={false}
+        keyShortcuts={inboxAriaKeyShortcut(inboxShortcuts, "switchView", navigator.platform)}
+        icon={<MessagesSquareIcon aria-hidden />}
+        onClick={() => choose("threads")}
+      >
+        <T context="sidebar section that lists threads">Threads</T>
+      </SidebarSectionButton>
+    </div>
+  );
+}
+
+const SECTION_ROW_CLASS =
+  "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md text-left outline-none transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:bg-sidebar-row-hover focus-visible:text-sidebar-foreground";
+
+/** A section's header: its icon, name and, collapsed, its count; expanded while it's open. */
+function SidebarSectionButton(props: {
+  readonly open: boolean;
+  readonly icon: React.ReactNode;
+  readonly label?: string;
+  readonly keyShortcuts: string | undefined;
+  readonly chip?: React.ReactNode;
+  readonly onClick: () => void;
+  readonly children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={props.open}
+      aria-label={props.label}
+      aria-keyshortcuts={props.keyShortcuts}
+      onClick={props.onClick}
+      className={cn(
+        SECTION_ROW_CLASS,
+        "h-8 px-2 font-medium text-sm [&>svg]:size-4 [&>svg]:shrink-0",
+        props.open
+          ? "text-sidebar-foreground [&>svg]:text-sidebar-foreground"
+          : "text-sidebar-muted-foreground [&>svg]:text-(--sidebar-icon-color)",
+      )}
+    >
+      {props.icon}
+      <span className="min-w-0 flex-1 truncate">{props.children}</span>
+      {props.chip}
+    </button>
+  );
+}
+
+/**
+ * The open Inbox's places, each with its count (as "n of m" while the main list's picks narrow
+ * it): Needs you, In progress and Snoozed, then Closed apart. They open the main panel's list.
+ */
+function InboxSectionRows(props: {
+  readonly all: InboxModel;
+  readonly model: InboxModel;
+  readonly filter: InboxFilter;
+}) {
+  const gt = useGT();
+  const { all, model, filter } = props;
+  const filtered = isInboxFilterActive(filter);
+  const tab = useRouteInboxTab();
+  const routeItem = useRouteInboxItem();
+  const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
+  const navigate = useNavigate();
+  const labels = useInboxTabLabels();
+  const { isMobile, setOpenMobile } = useSidebar();
+  const openTab = async (next: InboxTab) => {
+    if (isMobile) setOpenMobile(false);
+    await navigate({ to: INBOX_PATH, search: inboxTabSearch(next) });
+    // The list's own focus runs as it opens on a tab; a link to the tab it shows needs this.
+    focusInboxList();
+  };
+  return (
+    <div className="grid grid-rows-[1fr] transition-[grid-template-rows] duration-200 ease-out starting:grid-rows-[0fr] motion-reduce:transition-none">
+      <nav aria-label={gt`Inbox sections`} className="min-h-0 overflow-hidden">
+        <ul className="flex flex-col gap-px pb-1">
+          {INBOX_TABS.map((id) => {
+            const count = inboxTabCount(model, id);
+            const total = filtered ? inboxTabCount(all, id) : count;
+            const closed = id === "closed";
+            const active = tab === id && (onInboxPage || routeItem !== null);
+            return (
+              <Fragment key={id}>
+                {closed ? (
+                  <li aria-hidden className="my-1 ms-8 me-2 border-sidebar-border border-t" />
+                ) : null}
+                <li>
+                  <button
+                    type="button"
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => void openTab(id)}
+                    className={cn(
+                      SECTION_ROW_CLASS,
+                      "h-7 ps-8 pe-2",
+                      closed ? "text-xs" : "text-sm",
+                      active
+                        ? "bg-sidebar-row-selected font-medium text-sidebar-foreground focus-visible:bg-sidebar-row-active"
+                        : "text-sidebar-muted-foreground",
+                    )}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{labels[id]}</span>
+                    {total === 0 ? null : (
+                      <InboxCountChip count={count} onAccent={active}>
+                        {filtered ? <InboxCountOf count={count} total={total} /> : undefined}
+                      </InboxCountChip>
+                    )}
+                  </button>
+                </li>
+              </Fragment>
+            );
+          })}
+          {filtered ? (
+            <li>
+              <button
+                type="button"
+                onClick={() => void openTab(tab)}
+                className={cn(
+                  SECTION_ROW_CLASS,
+                  "h-7 ps-8 pe-2 text-sidebar-muted-foreground text-xs",
+                )}
+              >
+                <FilterIcon aria-hidden className="size-3 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{gt`Filtered on the Inbox page`}</span>
+              </button>
+            </li>
           ) : null}
-        </Toggle>
-        <Toggle value="threads" className="flex-1">
-          <T context="sidebar view that lists threads">Threads</T>
-        </Toggle>
-      </ToggleGroup>
+        </ul>
+      </nav>
     </div>
   );
 }
@@ -213,20 +367,17 @@ function shownInboxSurface(compactList: HTMLElement | null): HTMLElement | null 
 }
 
 /**
- * The sidebar beside the Inbox: links to the main list's tabs with their counts, and while an ask
- * is open, its tab's rows to jump between. Owns the keys that step through that tab.
+ * The open Inbox's body under its sections (InboxSections): while an ask is open, its tab's rows
+ * to jump between, and the Inbox's key hints. Owns the keys that step through that tab.
  */
 export function InboxSidebarNav() {
   const gt = useGT();
-  const { all, model, filter } = useInbox(true);
-  const filtered = isInboxFilterActive(filter);
+  const { model } = useInbox(true);
   const tab = useRouteInboxTab();
   const routeItem = useRouteInboxItem();
   const routeThread = useThreadRouteRef();
-  const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
   const openItem = useOpenInboxItem();
   const openThread = useOpenInboxThread();
-  const navigate = useNavigate();
   const router = useRouter();
   const labels = useInboxTabLabels();
   const { isMobile, setOpenMobile } = useSidebar();
@@ -245,12 +396,6 @@ export function InboxSidebarNav() {
     if (isMobile) setOpenMobile(false);
     if (entry.kind === "item") void openItem(entry.row, { tab });
     else void openThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id });
-  };
-  const openTab = async (next: InboxTab) => {
-    if (isMobile) setOpenMobile(false);
-    await navigate({ to: INBOX_PATH, search: inboxTabSearch(next) });
-    // The list's own focus runs as it opens on a tab; a link to the tab it shows needs this.
-    focusInboxList();
   };
 
   const onStepKey = useStableCallback((event: KeyboardEvent) => {
@@ -317,49 +462,11 @@ export function InboxSidebarNav() {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col px-1" data-fork-space-slide>
-      <nav aria-label={gt`Inbox sections`} className="py-1">
-        <SidebarMenu className="[&_button]:cursor-pointer">
-          {INBOX_TABS.map((id) => {
-            const count = inboxTabCount(model, id);
-            const total = filtered ? inboxTabCount(all, id) : count;
-            const closed = id === "closed";
-            const active = tab === id && (onInboxPage || routeItem !== null);
-            return (
-              <Fragment key={id}>
-                {closed ? (
-                  <li aria-hidden className="mx-2 my-1 border-sidebar-border border-t" />
-                ) : null}
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    size={closed ? "sm" : "default"}
-                    isActive={active}
-                    aria-current={onInboxPage && tab === id ? "page" : undefined}
-                    onClick={() => void openTab(id)}
-                  >
-                    <span className="min-w-0 flex-1 truncate">{labels[id]}</span>
-                    {total === 0 ? null : (
-                      <InboxCountChip count={count} onAccent={active}>
-                        {filtered ? <InboxCountOf count={count} total={total} /> : undefined}
-                      </InboxCountChip>
-                    )}
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </Fragment>
-            );
-          })}
-          {filtered ? (
-            <SidebarMenuItem>
-              <SidebarMenuButton size="sm" onClick={() => void openTab(tab)}>
-                <FilterIcon aria-hidden />
-                <span className="min-w-0 flex-1 truncate text-sidebar-muted-foreground">
-                  {gt`Filtered on the Inbox page`}
-                </span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ) : null}
-        </SidebarMenu>
-      </nav>
+    <div
+      className="flex min-h-0 flex-1 flex-col px-1"
+      data-fork-section-reveal
+      data-fork-space-slide
+    >
       {routeItem === null ? null : (
         <div
           ref={compactListRef}

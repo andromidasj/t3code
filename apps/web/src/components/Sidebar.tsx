@@ -272,7 +272,13 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarPagesNav } from "~/fork/SidebarPagesNav";
-import { InboxSidebarNav, InboxViewSwitch, useForkInboxActive } from "~/fork/InboxSidebar";
+import {
+  InboxSections,
+  InboxSidebarNav,
+  InboxThreadsDock,
+  useForkInboxActive,
+} from "~/fork/InboxSidebar";
+import { useInboxMode } from "~/fork/inboxView";
 import { SidebarFilterBar } from "~/fork/SidebarFilterBar";
 import { useForkSidebarNesting } from "~/fork/useForkSidebarNesting";
 import { adjacentRowKey, resolveListedRouteKey } from "~/fork/hybridThreads.logic";
@@ -1321,6 +1327,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showThreadList = !isSearchingThreads && !showRecentSearches;
   // Fork: the shown Space lists its Inbox instead of its threads; search still lists threads.
   const forkInboxSpaceId = forkSpaces.view?.shownSpace.id ?? null;
+  const forkInboxMode = useInboxMode();
   const forkInboxActive = useForkInboxActive(forkInboxSpaceId) && showThreadList;
   const allThreads = useQuietThreadShells(isSearchingThreads);
   const threads =
@@ -3984,7 +3991,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onClearSearch={clearThreadSearch}
             />
             <SpaceHeader spaces={forkSpaces} showEnvironments={showProjectEnvironments} />
-            <InboxViewSwitch spaceId={forkInboxSpaceId} />
+            <InboxSections spaceId={forkInboxSpaceId} hidden={!showThreadList} />
             <div className={forkInboxActive ? "hidden" : "contents"}>
               <SidebarPagesNav />
               <SpaceGrid
@@ -4012,6 +4019,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           className={cn("flex-1", forkInboxActive && "hidden")}
           role="presentation"
           data-fork-space-slide
+          // Fork: Threads reveals as its section opens.
+          data-fork-section-reveal={forkInboxMode && showThreadList ? "" : undefined}
         >
           {showRecentSearches ? (
             <>
@@ -4736,6 +4745,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
+      {forkInboxActive ? <InboxThreadsDock spaceId={forkInboxSpaceId} /> : null}
       <SpaceSwitcherStrip spaces={forkSpaces} />
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>

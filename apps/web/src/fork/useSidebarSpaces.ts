@@ -41,6 +41,7 @@ import {
   updateForkSettings,
   useForkSettings,
 } from "./forkSettings";
+import { isInboxMode } from "./inboxView";
 import { readSpaceLastThreads, writeSpaceLastThreads } from "./spaceLastThreads";
 import {
   pruneSpaceLastThreads,
@@ -181,9 +182,11 @@ export function useSidebarSpaces(input: {
     input.routeThreadRef === null
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(input.routeThreadRef, threads));
+  // Inbox mode has no Pinned Grid: its threads list as any other, and its pins wait for it.
+  const gridOn = !isInboxMode(settings);
   const view = enabled
     ? buildSpacesView({
-        state,
+        state: gridOn ? state : withoutGrids(state),
         groups: input.groups,
         threads,
         routeThreadKey,
@@ -376,7 +379,14 @@ export function useSidebarSpaces(input: {
           sidePanel,
           gt`Open in side panel`,
         );
-        if (shownSpace === null) return api.contextMenu.show(items, position, source, options);
+        if (shownSpace === null || !gridOn) {
+          return api.contextMenu.show(
+            items.filter((item) => shownSpace === null || item.id !== PROJECT_FILTER_MENU_ID),
+            position,
+            source,
+            options,
+          );
+        }
         const inGrid = shownSpace.gridThreadKeys.includes(threadKey);
         return api.contextMenu.show<(typeof items)[number]["id"] | typeof GRID_MENU_ID>(
           [
@@ -432,6 +442,13 @@ export function useSidebarSpaces(input: {
 }
 
 const NO_KEYS: ReadonlySet<string> = new Set();
+
+const withoutGrids = (state: SidebarSpacesState): SidebarSpacesState => ({
+  ...state,
+  spaces: state.spaces.map((space) =>
+    space.gridThreadKeys.length === 0 ? space : { ...space, gridThreadKeys: [] },
+  ),
+});
 
 function readSpacesState(): SidebarSpacesState {
   const { spaces, defaultSpaceId, activeSpaceId } = readForkSettings();

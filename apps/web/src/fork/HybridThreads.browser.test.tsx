@@ -42,6 +42,7 @@ import type { SidebarSpace } from "./spaces.logic";
 import { reloadLauncherCache, resetLauncherCache } from "./useLaunchedLanes";
 import { resetNestedThreadsState } from "./useNestedThreads";
 
+/* oxlint-disable t3code/no-mock-soup-in-tests -- the Sidebar suites' harness: the sidebar alone, over fixed projects, threads and routes */
 vi.mock("../state/entities", { spy: true });
 vi.mock("../state/environments", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
@@ -176,7 +177,13 @@ function setup(
   const previousSettings = getClientSettings();
   stack.defer(() => __setClientSettingsForTests(previousSettings));
   __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
-  updateForkSettings({ sidebarHierarchyEnabled: true, sidebarFilterPresets: [], ...fork });
+  // The Board off: these Spaces keep their Pinned Grid, which Inbox mode drops.
+  updateForkSettings({
+    sidebarHierarchyEnabled: true,
+    sidebarFilterPresets: [],
+    boardEnabled: false,
+    ...fork,
+  });
   stack.defer(() => updateForkSettings({ ...DEFAULT_FORK_SETTINGS, spacesEnabled: false }));
   resetNestedThreadsState();
   stack.defer(resetNestedThreadsState);

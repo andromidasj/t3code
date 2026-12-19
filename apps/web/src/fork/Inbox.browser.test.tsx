@@ -297,6 +297,8 @@ async function mountInbox(
     readonly board?: unknown;
     /** One Space, Studio, whose Inbox lists every project's jobs. */
     readonly oneSpace?: boolean;
+    /** Spaces off, so no Inbox mode: Home and the Board as before. */
+    readonly spacesOff?: boolean;
     /** Holds the Board's read until it settles. */
     readonly boardHeld?: Promise<void>;
     /** This device's answers sent from the Board, by ask key. */
@@ -391,7 +393,7 @@ async function mountInbox(
   useInboxUiStore.setState({ expandedKey: null, focusKey: null, sentNotice: null });
   updateForkSettings({
     boardEnabled: true,
-    spacesEnabled: true,
+    spacesEnabled: !options.spacesOff,
     spaces: options.oneSpace ? SPACES.slice(0, 1) : SPACES,
     defaultSpaceId: "studio",
     activeSpaceId: "studio",
@@ -409,11 +411,17 @@ async function mountInbox(
   );
   await router.load();
   stack.use(await render(<AppRoot router={router} />, { router: false }));
+  // A Board read the environment leaves unanswered holds the app's shared query, so the next
+  // mount's Board never loads: let the read land before the environment goes.
+  stack.defer(() =>
+    vi.waitFor(() => expect(readLatestBoardSnapshot().loading).toBe(false), { timeout: 5000 }),
+  );
   return { router, [Symbol.asyncDispose]: () => stack.disposeAsync() };
 }
 
-/** The main panel's list of the shown tab. */
-const mainList = () => page.getByRole("tabpanel");
+/** The main panel's list of the place the sidebar's Inbox opened. */
+const mainList = () =>
+  page.getByRole("region", { name: /^(Needs you|In progress|Snoozed|Closed)$/ });
 /** The shown tab's asks, without the Replies that Needs you lists under them. */
 const mainAsks = () => mainList().getByRole("list", { name: "Asks" });
 /** In progress's asks a bot acts on after an answer. */
@@ -428,7 +436,10 @@ const rowKeys = (scope: ReturnType<typeof page.getByRole>) =>
 // The row's own button; the second is its ⋯ menu, named after the ask too.
 const mainRow = (name: RegExp) =>
   mainList().getByRole("listitem").filter({ hasText: name }).getByRole("button").first();
-const tab = (name: RegExp) => page.getByRole("tab", { name });
+/** One of the open Inbox's places in the sidebar, which the main panel lists. */
+const tab = (name: RegExp) => sections().getByRole("button", { name });
+const inboxSection = () => page.getByRole("button", { name: /^Inbox, / });
+const threadsSection = () => page.getByRole("button", { name: "Threads", exact: true });
 /** A control's text ending in its count chip. */
 const chipCount = (count: number) => new RegExp(`\\D${count}$`);
 const messageDispatches = () =>
@@ -436,27 +447,66 @@ const messageDispatches = () =>
 const insertText = (text: string) => cdp().send("Input.insertText", { text });
 const switchViewKey = "{ControlOrMeta>}{Shift>}\\{/Shift}{/ControlOrMeta}";
 
-it("switches each Space between Inbox and Threads and keeps the choice per Space", async () => {
+it("stacks Inbox and Threads under the Space, one open at a time, and keeps the choice per Space", async () => {
   await using env = await mountInbox();
   const { router } = env;
-  const sidebarView = page.getByRole("group", { name: "Sidebar view" });
-  await expect.element(sidebarView).toBeVisible();
-  // Threads until switched: today's sidebar and the open chat.
+  const deskKey = `${ENVIRONMENT_ID}:${DESK_THREAD.id}`;
+  // Threads open: the Space's thread list, with the Inbox collapsed to its Needs you count.
   await expect.element(page.getByText(`Thread ${DESK_THREAD.id}`).first()).toBeVisible();
   expect(sections().query()).toBeNull();
+  await expect.element(threadsSection()).toHaveAttribute("aria-expanded", "true");
+  await expect.element(inboxSection()).toHaveAttribute("aria-expanded", "false");
+  await expect.element(inboxSection()).toMatchTextContent(chipCount(2));
+  expect(page.getByRole("tablist", { name: "Inbox tabs" }).query()).toBeNull();
+  // No Pinned Grid in Inbox mode: a pinned thread lists with the rest.
+  await act(() =>
+    updateForkSettings({ spaces: [{ ...SPACES[0]!, gridThreadKeys: [deskKey] }, SPACES[1]!] }),
+  );
+  await expect.element(page.getByText(`Thread ${DESK_THREAD.id}`).first()).toBeVisible();
+  expect(document.querySelector('[data-testid="space-grid"]')).toBeNull();
+  expect(document.querySelector(`[data-sidebar-row="${deskKey}"]`)).not.toBeNull();
 
-  // The Inbox replaces the chat with its main list, and the sidebar with its sections.
-  await page.getByRole("button", { name: /^Inbox, 2 need you/ }).click();
+  // The Inbox opens its places, with their counts, and replaces the chat with its list; Threads
+  // waits below.
+  await inboxSection().click();
   await expect.element(sections()).toBeVisible();
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  await expect.element(inboxSection()).toHaveAttribute("aria-expanded", "true");
+  await expect.element(threadsSection()).toHaveAttribute("aria-expanded", "false");
+  // Its count moves to its places while it's open.
+  await expect.element(inboxSection()).not.toMatchTextContent(chipCount(2));
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
+  await expect.element(tab(/^Needs you/)).toHaveAttribute("aria-current", "page");
+  await expect.element(page.getByRole("heading", { level: 1, name: "Needs you" })).toBeVisible();
+  // A place opens in the main panel, titled after it.
+  await tab(/^In progress/).click();
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "inflight" }));
+  await expect.element(page.getByRole("heading", { level: 1, name: "In progress" })).toBeVisible();
+  await expect.element(tab(/^In progress/)).toHaveAttribute("aria-current", "page");
+  expect(
+    tab(/^Needs you/)
+      .element()
+      .getAttribute("aria-current"),
+  ).toBeNull();
+  await vi.waitFor(() => expect(rowKeys(acting())).toEqual(["studio/deploy"]));
+
+  // Threads comes back on its thread; the key switches too.
+  await threadsSection().click();
+  await vi.waitFor(() => expect(sections().query()).toBeNull());
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`),
+  );
+  await userEvent.keyboard(switchViewKey);
+  await expect.element(sections()).toBeVisible();
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "inflight" }));
 
   // Another Space starts on Threads and has nothing of Studio's in its Inbox.
   await act(() => updateForkSettings({ activeSpaceId: "elsewhere" }));
   await vi.waitFor(() => expect(sections().query()).toBeNull());
   await userEvent.keyboard(switchViewKey);
   await expect.element(sections()).toBeVisible();
-  await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
+  await expect.element(page.getByText("Nothing in progress here.")).toBeVisible();
   await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() => expect(sections().query()).toBeNull());
   await vi.waitFor(() => expect(router.state.location.pathname).not.toBe("/inbox"));
@@ -493,7 +543,7 @@ async function paletteOffersHome(): Promise<boolean> {
   return offered;
 }
 
-it("has no Home or Board in Inbox mode, in either section, and keeps both with Spaces off", async () => {
+it("has no Home or Board in Inbox mode, in either section", async () => {
   closeBoardTabsAfter();
   await using env = await mountInbox();
   const { router } = env;
@@ -520,18 +570,6 @@ it("has no Home or Board in Inbox mode, in either section, and keeps both with S
   expect(boardRow().query()).toBeNull();
   await userEvent.keyboard(homeKey);
   expect(router.state.location.pathname).toBe("/inbox");
-
-  // Spaces off: no Inbox, and Home and the Board are back, keys and all.
-  await act(() => updateForkSettings({ spacesEnabled: false }));
-  await vi.waitFor(() => expect(router.state.location.pathname).not.toBe("/inbox"));
-  expect(sections().query()).toBeNull();
-  await expect.element(homeRow()).toBeVisible();
-  await expect.element(boardRow()).toBeVisible();
-  expect(await paletteOffersHome()).toBe(true);
-  await act(() => router.navigate({ to: otherPath }));
-  await expect.element(boardTab()).toBeVisible();
-  await userEvent.keyboard(boardKey);
-  await vi.waitFor(() => expect(boardTab().query()).toBeNull());
 });
 
 it("keys through only the right panel's shown tabs beside the Inbox, and opens its launcher over a hidden Board", async () => {
@@ -582,12 +620,14 @@ it("takes Board links, Home and the Board page to the Inbox from either section"
     ),
   };
   closeBoardTabsAfter();
-  // Threads open.
-  await using env = await mountInbox({ threads: [linker] });
+  await using env = await mountInbox({ view: "inbox", threads: [linker] });
   const { router } = env;
   const linkerPath = `/${ENVIRONMENT_ID}/${linker.id}`;
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  // From Threads, a link opens the ask over the thread its answers go to, and the Inbox with it.
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(sections().query()).toBeNull());
   await act(() => router.navigate({ to: linkerPath }));
-  // A link opens the ask over the thread its answers go to, and the Inbox with it.
   await page.getByRole("link", { name: "the budget" }).click();
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
@@ -834,9 +874,8 @@ it("brings each view back where it was left: Threads' thread, the Inbox's tab or
     .getByRole("button", { name: /^Snoozed/ })
     .click();
 
-  // The sidebar's switch and its key both bring each view back.
-  const sidebarView = page.getByRole("group", { name: "Sidebar view" });
-  await sidebarView.getByRole("button", { name: "Threads" }).click();
+  // The sidebar's sections and their key both bring each view back.
+  await threadsSection().click();
   await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
   await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() =>
@@ -855,7 +894,7 @@ it("brings each view back where it was left: Threads' thread, the Inbox's tab or
   await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
   expect(router.state.location.search).not.toHaveProperty("inboxItem");
-  await sidebarView.getByRole("button", { name: /^Inbox/ }).click();
+  await inboxSection().click();
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
@@ -909,7 +948,7 @@ it("brings back an Inbox left on Parked, before Parked merged into Snoozed, on S
   await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   expect(router.state.location.search).toEqual({ inboxTab: "snoozed" });
-  await expect.element(tab(/^Snoozed/)).toHaveAttribute("aria-selected", "true");
+  await expect.element(tab(/^Snoozed/)).toHaveAttribute("aria-current", "page");
 });
 
 it("shows Snoozed on Back to a history entry an older build left on Parked", async () => {
@@ -919,9 +958,9 @@ it("shows Snoozed on Back to a history entry an older build left on Parked", asy
   // Written straight to history, as an older build's entry comes back: no route validation.
   await act(() => router.history.push("/inbox?inboxTab=parked"));
   await act(() => router.history.push("/inbox"));
-  await expect.element(tab(/^Needs you/)).toHaveAttribute("aria-selected", "true");
+  await expect.element(tab(/^Needs you/)).toHaveAttribute("aria-current", "page");
   await act(() => router.history.back());
-  await expect.element(tab(/^Snoozed/)).toHaveAttribute("aria-selected", "true");
+  await expect.element(tab(/^Snoozed/)).toHaveAttribute("aria-current", "page");
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toContain("studio/offsite"));
 });
 
@@ -1016,7 +1055,12 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   ] as const) {
     await expect.element(tab(name)).toMatchTextContent(count);
   }
-  await expect.element(tab(/^Closed/)).toMatchTextContent(chipCount(0));
+  // An empty place shows no chip.
+  expect(
+    tab(/^Closed/)
+      .element()
+      .textContent?.trim(),
+  ).toBe("Closed");
   expect(tab(/^Parked/).query()).toBeNull();
   await expect
     .element(sections().getByRole("button", { name: /^Snoozed/ }))
@@ -1063,7 +1107,6 @@ it("filters by a domain chip, with per-tab counts everywhere, remembered per Spa
   await expect.element(chip(/^Ops/)).toHaveAttribute("aria-pressed", "true");
   await expect.element(chip(/^All/)).toHaveAttribute("aria-pressed", "false");
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget"]));
-  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
   // The sidebar says its counts are filtered, with the totals they leave out.
   await expect
     .element(page.getByRole("button", { name: "Inbox, 1 of 2 need you, filtered" }))
@@ -1123,8 +1166,7 @@ it("filters to one desk from the bot picker, with its counts, remembered per Spa
 
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["penny/close"]));
   await expect.element(picker("Penny")).toBeVisible();
-  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
-  await expect.element(tab(/^Snoozed/)).toMatchTextContent(chipCount(0));
+  await expect.element(tab(/^Snoozed/)).toMatchTextContent(/0 of 3$/);
   // Shown as filtered, as the domain and label picks are.
   await expect
     .element(page.getByRole("button", { name: "Inbox, 1 of 3 need you, filtered" }))
@@ -1203,7 +1245,7 @@ it("lists the open ask's tab in the sidebar to jump between asks", async () => {
   await expect.element(budget).toMatchTextContent("Ops · Decide");
   await expect
     .element(sections().getByRole("button", { name: /^Needs you/ }))
-    .toHaveAttribute("data-active", "true");
+    .toHaveAttribute("aria-current", "page");
   await compactList()
     .getByRole("button", { name: /Send the launch note/ })
     .click();
@@ -3466,7 +3508,7 @@ it("lists what is in progress by group: stuck first, answered asks, running work
     .getByRole("group", { name: "Filter by domain" })
     .getByRole("button", { name: /^Money/ })
     .click();
-  await expect.element(tab(/^In progress/)).toMatchTextContent(chipCount(3));
+  await expect.element(tab(/^In progress/)).toMatchTextContent(/3 of 6$/);
   await page.getByRole("button", { name: "Clear filter" }).click();
 
   await build.click();
@@ -3578,4 +3620,24 @@ it("lists what closed in the last week: the desks' done asks, answered asks that
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${SETTLED_THREAD.id}`),
   );
+});
+
+// Last: turning Spaces off leaves the Board's shared reads in a state later mounts trip on.
+it("keeps Home and the Board, keys and all, with Spaces off, and has no Inbox", async () => {
+  closeBoardTabsAfter();
+  await using env = await mountInbox({ spacesOff: true });
+  const { router } = env;
+  const otherPath = `/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
+  await expect.element(homeRow()).toBeVisible();
+  await expect.element(boardRow()).toBeVisible();
+  expect(inboxSection().query()).toBeNull();
+  expect(threadsSection().query()).toBeNull();
+  expect(await paletteOffersHome()).toBe(true);
+  await userEvent.keyboard(boardKey);
+  await expect.element(boardTab()).toBeVisible();
+  await userEvent.keyboard(boardKey);
+  await vi.waitFor(() => expect(boardTab().query()).toBeNull());
+  await act(() => router.navigate({ to: "/inbox" }));
+  await vi.waitFor(() => expect(router.state.location.pathname).not.toBe("/inbox"));
 });

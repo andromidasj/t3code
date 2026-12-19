@@ -1,7 +1,7 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { Navigate, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { useGT } from "gt-react";
 import { EllipsisIcon, InboxIcon, SquarePenIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
@@ -63,7 +63,6 @@ import {
   inboxMovePlace,
   inboxPriority,
   inboxTabCount,
-  INBOX_TABS,
   isAsleep,
   isInboxFilterActive,
   NO_INBOX_FILTER,
@@ -109,12 +108,10 @@ import {
 
 type InboxListEntry = InboxItemEntry | InboxThreadEntry | InboxWorkEntry | InboxClosedEntry;
 
-/** The tabs shown quieter; Closed also sits apart, after a divider. */
-const QUIET_TABS: ReadonlySet<InboxTab> = new Set(["snoozed", "closed"]);
-
 /**
- * The Space's Inbox in the main panel: its tabs, bot, domain and label picks, and its asks, or the
- * card of one whose answers start a new thread (InboxAskPanel).
+ * The Space's Inbox in the main panel: the place its sidebar section opened (InboxSections) as
+ * the title, its bot, domain and label picks, and its asks, or the card of one whose answers
+ * start a new thread (InboxAskPanel).
  */
 export function InboxPage() {
   const gt = useGT();
@@ -139,21 +136,15 @@ export function InboxPage() {
   // Every desk of the Space's Board, so one with only Today or jobs can be picked too.
   const desks = data?.desks ?? [];
   const filtered = isInboxFilterActive(filter);
-  const pickTab = (next: InboxTab) =>
-    void navigate({
-      to: INBOX_PATH,
-      search: inboxTabSearch(next),
-      replace: true,
-    });
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none [&_button:enabled]:cursor-pointer">
       <div className="relative flex min-h-0 flex-1">
         <div className="@container/inbox flex min-h-0 min-w-0 flex-1 flex-col bg-background">
           <WorkspacePageHeader electron={isElectron} className="border-border/60 border-b">
-            <h1 className="flex items-center gap-2 font-semibold text-sm [-webkit-app-region:no-drag]">
-              <InboxIcon aria-hidden className="size-4" />
-              <T context="the main panel that lists what needs the user">Inbox</T>
+            <h1 className="flex min-w-0 items-center gap-2 font-semibold text-sm [-webkit-app-region:no-drag]">
+              <InboxIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              <span className="truncate">{labels[tab]}</span>
             </h1>
             <div className="ms-auto flex items-center [-webkit-app-region:no-drag]">
               <BoardRefreshStatus
@@ -163,39 +154,6 @@ export function InboxPage() {
             </div>
           </WorkspacePageHeader>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-border/60 border-b px-4 py-2">
-            <div
-              role="tablist"
-              aria-label={gt`Inbox tabs`}
-              className="flex min-w-0 flex-wrap items-center gap-x-1"
-            >
-              {INBOX_TABS.map((id) => {
-                const count = inboxTabCount(model, id);
-                const quiet = QUIET_TABS.has(id);
-                return (
-                  <span key={id} className="contents">
-                    {id === "closed" ? (
-                      <span aria-hidden className="mx-1.5 h-4 w-px bg-border" />
-                    ) : null}
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={tab === id}
-                      onClick={() => pickTab(id)}
-                      className={cn(
-                        "flex items-center gap-1.5 rounded-md px-2 py-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                        quiet ? "text-xs" : "text-sm",
-                        tab === id
-                          ? "bg-accent font-medium text-foreground"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {labels[id]}
-                      <InboxCountChip count={count} onAccent={tab === id} />
-                    </button>
-                  </span>
-                );
-              })}
-            </div>
             <div className="ms-auto flex min-w-0 flex-wrap items-center gap-1">
               {desks.length < 2 && filter.desk === null ? null : (
                 <BoardHeaderMenu
@@ -557,7 +515,7 @@ function InboxMainList(props: {
     <div
       ref={listRef}
       data-inbox-list
-      role="tabpanel"
+      role="region"
       aria-label={props.label}
       onKeyDown={(event) => onInboxListKeyDown(event, inboxShortcuts, { router })}
       onFocus={(event) => {

@@ -173,14 +173,14 @@ const BOARD = {
   ],
 };
 
-/** The fake environment declares one Board folder and serves `board`. */
+/** The fake environment declares one Board folder and serves `board`; null declares none. */
 let boardFolders = 0;
 function declareBoard(board: () => unknown) {
   const folder = `/inbox-board-${(boardFolders += 1)}`;
   const read = answerRpc(WS_METHODS.projectsReadFile, (input: ProjectReadFileInput) => {
     const contents =
       input.relativePath === "~/.t3/board.json"
-        ? JSON.stringify({ boards: [{ folder }] })
+        ? JSON.stringify({ boards: board() === null ? [] : [{ folder }] })
         : input.cwd === folder && input.relativePath === "data.json"
           ? JSON.stringify(board())
           : null;
@@ -257,7 +257,10 @@ async function mountInbox(
     readonly keepDevice?: boolean;
     /** More threads beside the desk's, the other project's and the unseen reply. */
     readonly threads?: ReadonlyArray<FakeThread>;
+    /** The Board the environment serves; null declares none. */
     readonly board?: unknown;
+    /** Spaces off: one Inbox for every project. */
+    readonly noSpaces?: boolean;
     /** This device's answers sent from the Board, by ask key. */
     readonly sentAnswers?: Readonly<Record<string, unknown>>;
     readonly threadFind?: boolean;
@@ -275,7 +278,7 @@ async function mountInbox(
       ...(options.settings ? { settings: options.settings } : {}),
     }),
   );
-  stack.use(declareBoard(() => options.board ?? BOARD));
+  stack.use(declareBoard(() => (options.board === undefined ? BOARD : options.board)));
   stack.use(acceptAttachmentUploads());
   __resetBoardDataForTests();
   __setClientSettingsForTests({
@@ -296,7 +299,7 @@ async function mountInbox(
   }
   localStorage.setItem(
     "t3code:fork:sidebar-view",
-    JSON.stringify(options.view === "inbox" ? { studio: "inbox" } : {}),
+    JSON.stringify(options.view === "inbox" ? { [options.noSpaces ? "" : "studio"]: "inbox" } : {}),
   );
   localStorage.removeItem("t3code:fork:sidebar-view-routes");
   stack.defer(() => {
@@ -309,7 +312,7 @@ async function mountInbox(
   useInboxUiStore.setState({ expandedKey: null, focusKey: null, sentNotice: null });
   updateForkSettings({
     boardEnabled: true,
-    spacesEnabled: true,
+    spacesEnabled: !options.noSpaces,
     spaces: SPACES,
     defaultSpaceId: "studio",
     activeSpaceId: "studio",
@@ -2555,7 +2558,12 @@ it("folds the Board's Today and Scheduled jobs at the bottom of In progress, by 
   const board = {
     ...BOARD,
     desks: [
-      { ...BOARD.desks[0]!, today: [{ t: "2026-12-18T09:00:00-06:00", text: "Shipped the fix" }] },
+      // Named after its project, so its jobs are the Space's.
+      {
+        ...BOARD.desks[0]!,
+        name: "Render",
+        today: [{ t: "2026-12-18T09:00:00-06:00", text: "Shipped the fix" }],
+      },
       penny,
     ],
   };
@@ -2581,7 +2589,17 @@ it("folds the Board's Today and Scheduled jobs at the bottom of In progress, by 
     lastRunError: null,
     runCount: 3,
   };
-  scheduledJobs.tasks = [job];
+  // Elsewhere's, failing: neither listed in Studio nor opening its jobs.
+  const elsewhere: ScheduledTask = {
+    ...job,
+    id: ScheduledTaskId.make("sync"),
+    title: "Elsewhere sync",
+    projectId: OTHER_PROJECT,
+    threadId: OTHER_THREAD.id,
+    lastRunStatus: "failed",
+    lastRunError: "Timed out",
+  };
+  scheduledJobs.tasks = [job, elsewhere];
   onTestFinished(() => {
     scheduledJobs.tasks = [];
   });
@@ -2608,12 +2626,50 @@ it("folds the Board's Today and Scheduled jobs at the bottom of In progress, by 
   await expect.element(page.getByText("Paid the rent")).toBeVisible();
   await jobs.getByRole("button", { name: "Scheduled jobs" }).click();
   await expect.element(jobs.getByText("Nightly backup")).toBeVisible();
+  expect(jobs.getByText("Elsewhere sync").query()).toBeNull();
 
   // The bot picker narrows Today to its desk.
   await page.getByRole("button", { name: "Filter by bot: All bots" }).click();
   await page.getByRole("menuitemradio", { name: /^Penny/ }).click();
   await vi.waitFor(() => expect(page.getByText("Shipped the fix").query()).toBeNull());
   await expect.element(page.getByText("Paid the rent")).toBeVisible();
+});
+
+it("lists scheduled jobs on In progress without a Board, open while one fails", async () => {
+  scheduledJobs.tasks = [
+    {
+      id: ScheduledTaskId.make("nightly"),
+      title: "Nightly backup",
+      prompt: "Back up",
+      enabled: true,
+      schedule: { type: "interval", everyMs: 3_600_000 },
+      projectId: PROJECT_ID,
+      threadId: DESK_THREAD.id,
+      workspaceStrategy: { type: "root" },
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "user",
+      creationSource: "web",
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+      nextRunAt: null,
+      lastRunAt: "2026-11-25T08:00:00.000Z",
+      lastRunStatus: "failed",
+      lastRunError: "Disk full",
+      runCount: 3,
+    },
+  ];
+  onTestFinished(() => {
+    scheduledJobs.tasks = [];
+  });
+  await using _env = await mountInbox({ view: "inbox", board: null, noSpaces: true });
+  await tab(/^In progress/).click();
+  // Today goes once the environment says it has no Board; the jobs stay.
+  await vi.waitFor(() => expect(page.getByRole("region", { name: "Today" }).query()).toBeNull());
+  const jobs = page.getByRole("region", { name: "Scheduled jobs" });
+  await expect.element(jobs.getByText("Nightly backup")).toBeVisible();
+  await expect.element(jobs).toMatchTextContent(/1 failed/);
 });
 
 it("retires an unpark once the ask is answered, so it leaves Needs you for In progress", async () => {

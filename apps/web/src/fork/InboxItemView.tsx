@@ -42,7 +42,7 @@ import {
   rewriteBoardThreadLinks,
   type BoardItemRow,
 } from "./board.logic";
-import { boardAnswerMessage } from "./boardAnswer.logic";
+import { boardAnswerMessage, boardItemAnswers } from "./boardAnswer.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
@@ -450,21 +450,29 @@ function InboxAnswerButtons(props: {
     );
   }
   const card = props.variant === "card";
+  const buttonless = boardItemAnswers(row.item).length === 0;
   return (
-    <BoardItemAnswer
-      key={row.key}
-      itemKey={row.key}
-      item={row.item}
-      desk={row.desk}
-      markdownEnvironmentId={props.threadRef.environmentId}
-      panelThreadRef={props.threadRef}
-      optionsOnly={card}
-      numbered={card}
-      buttonsOnly={!card}
-      onAddToDraft={(answer) => addAnswerToComposer(props.composerRef, answer)}
-      onSent={() => props.inbox.advanceRef.current?.(row.key)}
-      {...(card ? { onPickDestination: () => void openItem(row, { replace: true }) } : {})}
-    />
+    <>
+      {card && buttonless ? (
+        <p className="text-muted-foreground text-sm">
+          {gt`This ask has no answer buttons. Type your answer below.`}
+        </p>
+      ) : null}
+      <BoardItemAnswer
+        key={row.key}
+        itemKey={row.key}
+        item={row.item}
+        desk={row.desk}
+        markdownEnvironmentId={props.threadRef.environmentId}
+        panelThreadRef={props.threadRef}
+        optionsOnly={card}
+        numbered={card}
+        buttonsOnly={!card}
+        onAddToDraft={(answer) => addAnswerToComposer(props.composerRef, answer)}
+        onSent={() => props.inbox.advanceRef.current?.(row.key)}
+        {...(card ? { onPickDestination: () => void openItem(row, { replace: true }) } : {})}
+      />
+    </>
   );
 }
 
@@ -630,7 +638,9 @@ export function InboxItemComposerBar(props: {
     };
   }, [onKeyDown, onEscape]);
 
-  const showBar = row !== null && sent === null && !cardVisible;
+  // Without answer buttons the bar would hold only the ask; the composer below takes the answer.
+  const showBar =
+    row !== null && sent === null && !cardVisible && boardItemAnswers(row.item).length > 0;
   // The floating bar sits where the timeline's Scroll to end pill rests; lift the pill above it.
   const liftScrollToEnd = useStableCallback((node: HTMLDivElement | null) => {
     const canvas = node?.closest<HTMLElement>("[data-chat-canvas]");

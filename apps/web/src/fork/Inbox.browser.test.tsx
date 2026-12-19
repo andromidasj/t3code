@@ -739,6 +739,28 @@ it("says where a typed answer went, on the next ask and on the answered one, and
   await vi.waitFor(() => expect(sections().query()).toBeNull());
 });
 
+it("shows an ask without answer buttons cleanly and takes its answer from the composer", async () => {
+  const venue = { id: "venue", type: "decide", ask: "Pick a venue?", when: "now", options: [] };
+  const board = { ...BOARD, desks: [{ ...BOARD.desks[0]!, items: [venue] }] };
+  await using env = await mountInbox({ view: "inbox", board });
+  const { router } = env;
+  await mainRow(/Pick a venue\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/venue" }),
+  );
+  const card = page.getByRole("article", { name: "Ask" });
+  await expect.element(card.getByText("Type your answer below.", { exact: false })).toBeVisible();
+  expect(card.getByRole("group", { name: "Answers" }).query()).toBeNull();
+  await userEvent.click(itemEditor());
+  await insertText("The park");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(sentBoardAnswers()).toMatchObject([
+      { threadId: DESK_THREAD.id, text: "Board venue: The park" },
+    ]),
+  );
+});
+
 it("unfolds the thread's conversation above the card with ⌘G and folds it again", async () => {
   await using _env = await mountInbox({ view: "inbox" });
   await mainRow(/How much budget should each request hold\?/).click();

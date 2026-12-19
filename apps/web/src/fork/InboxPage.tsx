@@ -564,7 +564,7 @@ function InboxMainList(props: {
           className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 py-2"
           style={
             {
-              "--inbox-source-width": `min(${sourceChars}ch + 0.875rem, 11rem)`,
+              "--inbox-source-width": `min(${sourceChars + 2}ch + 0.875rem, 11rem)`,
             } as CSSProperties
           }
         >
@@ -834,7 +834,8 @@ function InboxAskRow(props: {
           ))}
           {wake ? <WakeLabel at={props.entry.wakeAt} /> : null}
           <PriorityBars level={priority} />
-          <span className="w-10 text-right text-muted-foreground text-xs tabular-nums">
+          {/* The row's ⋯ menu takes this corner while it shows. */}
+          <span className="w-14 whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums group-focus-within/row:invisible group-hover/row:invisible group-has-data-popup-open/row:invisible">
             {props.entry.at === null ? null : <Age at={props.entry.at} />}
           </span>
         </span>
@@ -925,7 +926,7 @@ function InboxThreadRow(props: { entry: InboxThreadEntry; stuck: boolean; onOpen
               {gt({ context: "thread status" })`Running`}
             </>
           )}
-          <span className="w-10 text-right tabular-nums">
+          <span className="w-14 whitespace-nowrap text-right tabular-nums">
             {entry.at === null ? null : <Age at={entry.at} />}
           </span>
         </span>
@@ -1031,7 +1032,7 @@ function InboxClosedRow(props: {
           <span className="font-medium">{title}</span>
           {detail === "" ? null : <span className="text-muted-foreground"> {detail}</span>}
         </span>
-        <span className="w-10 shrink-0 pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
+        <span className="w-14 shrink-0 whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
           <Age at={entry.at} />
         </span>
       </button>
@@ -1058,7 +1059,7 @@ function InboxReplyRow(props: { entry: InboxReplyEntry; onOpen: () => void }) {
           <span className="font-semibold">{title}</span>
           <span className="text-muted-foreground"> {gt`Reply waiting`}</span>
         </span>
-        <span className="w-10 shrink-0 pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
+        <span className="w-14 shrink-0 whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
           {props.entry.at === null ? null : <Age at={props.entry.at} />}
         </span>
       </button>

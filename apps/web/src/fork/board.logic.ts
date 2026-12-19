@@ -237,33 +237,46 @@ export type RevisedBoardItem = Pick<
 
 const instant = (iso: string | null) => (iso === null ? null : Date.parse(iso));
 
+const revisionFields = (item: RevisedBoardItem) => [
+  item.ask,
+  item.summary,
+  item.details,
+  item.body,
+  item.type,
+  item.labels,
+  item.domain,
+  item.options.map((option) => [option.label, option.recommended]),
+  // With a start, the parser derives `when` from the clock, so it flips without the ask changing.
+  item.startsAt === null ? item.when : null,
+  instant(item.startsAt),
+  item.unblocks,
+  item.reach,
+  item.banner,
+  item.status,
+  item.thread,
+];
+
+// Marks revisions that count folds; records from builds before that carry the unmarked form.
+const FOLDS_REVISION_MARK = "v2:";
+
 /**
  * The Board's revision of an ask: everything it shows of the ask and everything that ranks,
  * places or routes it. An answer or a move made on one revision no longer stands on another.
  */
 export const boardAskRevision = (item: RevisedBoardItem) => {
-  // Folds show only beside details; an ask that shows none keeps its older revision.
+  // Folds show only beside details.
   const folds = item.details === null ? [] : item.folds.map((fold) => [fold.title, fold.text]);
-  return JSON.stringify([
-    item.ask,
-    item.summary,
-    item.details,
-    item.body,
-    item.type,
-    item.labels,
-    item.domain,
-    item.options.map((option) => [option.label, option.recommended]),
-    // With a start, the parser derives `when` from the clock, so it flips without the ask changing.
-    item.startsAt === null ? item.when : null,
-    instant(item.startsAt),
-    item.unblocks,
-    item.reach,
-    item.banner,
-    item.status,
-    item.thread,
-    ...(folds.length === 0 ? [] : [folds]),
-  ]);
+  return FOLDS_REVISION_MARK + JSON.stringify([...revisionFields(item), folds]);
 };
+
+/** The revision as builds before folds counted wrote it, to read the records they left. */
+export const legacyBoardAskRevision = (item: RevisedBoardItem) =>
+  JSON.stringify(revisionFields(item));
+
+/** A recorded revision is the ask's, read in the encoding it was written in. */
+export const isBoardAskRevision = (recorded: string, item: RevisedBoardItem) =>
+  recorded ===
+  (recorded.startsWith(FOLDS_REVISION_MARK) ? boardAskRevision : legacyBoardAskRevision)(item);
 
 export function parseBoardItemKey(key: string): { deskSlug: string; itemId: string } | null {
   const slash = key.indexOf("/");

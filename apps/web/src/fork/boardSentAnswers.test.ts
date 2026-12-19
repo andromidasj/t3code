@@ -88,6 +88,45 @@ describe("answers sent from this Mac", () => {
     );
   });
 
+  it("keeps an answer recorded before folds counted standing on its unchanged, folded ask", () => {
+    const folded = item({
+      details: "Draft attached.",
+      folds: [{ title: "History", text: "Asked twice." }],
+    });
+    // The revision as builds before folds counted wrote it.
+    const revision = JSON.stringify([
+      "Pick a spot",
+      "It reads warm.",
+      "Draft attached.",
+      "",
+      "decide",
+      [],
+      null,
+      [],
+      "now",
+      null,
+      [],
+      0,
+      null,
+      null,
+      null,
+    ]);
+    const receipt = sent(folded, { revision });
+    expect(findBoardSentAnswer(receipt, "chief/a", folded)?.answer).toBe("Done");
+    expect(statusOf(withAnswersFromHere(board(folded), receipt, NOW))).toBe("working");
+    expect(
+      findBoardSentAnswer(receipt, "chief/a", { ...folded, summary: "New facts." }),
+    ).toBeNull();
+    // Recorded now, a rewritten History asks again.
+    const current = sent(folded, boardSentAsk(folded));
+    expect(
+      findBoardSentAnswer(current, "chief/a", {
+        ...folded,
+        folds: [{ title: "History", text: "New terms." }],
+      }),
+    ).toBeNull();
+  });
+
   it("lets go of an answer the bot rewrote the item over, or never picked up", () => {
     const answered = item();
     const rewritten = item({ summary: "New facts." });

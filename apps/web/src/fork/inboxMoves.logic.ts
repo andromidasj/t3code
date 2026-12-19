@@ -1,4 +1,9 @@
-import { boardAskRevision, boardItemKey, type RevisedBoardItem } from "./board.logic";
+import {
+  boardAskRevision,
+  boardItemKey,
+  legacyBoardAskRevision,
+  type RevisedBoardItem,
+} from "./board.logic";
 import type { BoardData, BoardItem } from "./boardData";
 import type { BoardSentAnswers } from "./boardSentAnswers";
 
@@ -108,8 +113,13 @@ type MovedItem = RevisedBoardItem & Pick<BoardItem, "checked">;
  * The ask's revision (boardAskRevision) and the bot's last check to the exact instant: a desk
  * writes it to the minute, so a recheck within the minute of a move still counts.
  */
-export const inboxMoveFingerprint = (item: MovedItem) =>
-  JSON.stringify([boardAskRevision(item), item.checked === null ? null : Date.parse(item.checked)]);
+export const inboxMoveFingerprint = (item: MovedItem, revision = boardAskRevision) =>
+  JSON.stringify([revision(item), item.checked === null ? null : Date.parse(item.checked)]);
+
+// A marked revision never equals an unmarked one, so each record matches only its own encoding.
+const movedOn = (record: InboxMoveRecord, item: MovedItem) =>
+  record.fingerprint === inboxMoveFingerprint(item) ||
+  record.fingerprint === inboxMoveFingerprint(item, legacyBoardAskRevision);
 
 /**
  * The move still standing for this ask: the Board's revision of it is the one the move was made
@@ -124,7 +134,7 @@ export function standingInboxMove(
   answeredAt: string | null = null,
 ): InboxMoveRecord | null {
   const record = records[key];
-  if (record === undefined || record.fingerprint !== inboxMoveFingerprint(item)) return null;
+  if (record === undefined || !movedOn(record, item)) return null;
   if (answeredAt !== null && Date.parse(answeredAt) >= Date.parse(record.at)) return null;
   return record.kind === "snooze" && !(Date.parse(record.until) > now) ? null : record;
 }

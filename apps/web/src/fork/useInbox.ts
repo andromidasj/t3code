@@ -226,7 +226,8 @@ export function useOpenInboxItem() {
   const navigate = useNavigate();
   const router = useRouter();
   const { environments } = useEnvironments();
-  const [view, setView] = useSidebarView(useActiveSpaceViewKey());
+  const spaceId = useActiveSpaceViewKey();
+  const [view, setView] = useSidebarView(spaceId);
   return async (
     row: BoardItemRow,
     options: { readonly replace?: boolean; readonly tab?: InboxTab } = {},
@@ -245,6 +246,8 @@ export function useOpenInboxItem() {
       });
       return;
     }
+    // The Board is outside the Inbox, so the Inbox | Threads switch back needs the tab kept here.
+    rememberInboxRoute(spaceId, router);
     openBoardPanel({ kind: "item", key: row.key });
     await navigate({ to: BOARD_PATH });
   };

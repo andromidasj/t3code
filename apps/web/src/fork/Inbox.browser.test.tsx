@@ -1266,6 +1266,37 @@ it("opens an item whose answers start a new thread on the Board, not over a draf
   expect(document.querySelector("[data-fork-inbox-card]")).toBeNull();
 });
 
+it("keeps the Inbox's tab when an ask opens on the Board, for the switch back", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  localStorage.setItem(
+    "t3code:fork:board-answer-routes",
+    JSON.stringify({
+      "studio/offsite": {
+        destination: {
+          kind: "new",
+          environmentId: ENVIRONMENT_ID,
+          projectId: PROJECT_ID,
+          projectTitle: "render",
+        },
+        forThread: null,
+      },
+    }),
+  );
+  await tab(/^Parked/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxTab: "parked" }),
+  );
+  await mainRow(/Plan the offsite/).click();
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/board"));
+
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(sections().query()).toBeNull());
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(router.state.location.search).toMatchObject({ inboxTab: "parked" });
+});
+
 it("drops the item view once the Inbox is left by a Space switch or Back", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

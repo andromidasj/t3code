@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -15,9 +16,12 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
+import { threadShortcutContext } from "~/components/Sidebar.logic";
+import { resolveShortcutCommand, threadTraversalDirectionFromCommand } from "~/keybindings";
 import { cn } from "~/lib/utils";
 import { isWorkspaceElementVisible } from "~/lib/workspaceFocus";
 import { readThreadShell } from "~/state/entities";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import { boardItemDomain, plainBoardText } from "./board.logic";
 import { boardItemTypeLabel } from "./boardRows";
@@ -220,6 +224,7 @@ export function InboxSidebarNav() {
   const labels = useInboxTabLabels();
   const { isMobile, setOpenMobile } = useSidebar();
   const { inboxShortcuts } = useForkSettings();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const sequence = inboxSequence(model, tab);
   const compactListRef = useRef<HTMLDivElement>(null);
   const routeThreadKey = routeThread === null ? null : scopedThreadKey(routeThread);
@@ -262,11 +267,18 @@ export function InboxSidebarNav() {
       if (entry !== undefined) open(entry);
       return;
     }
+    // The app's thread.previous/next chords (Ctrl+Tab on desktop) step the rows the sidebar lists.
     const id = matchesInboxShortcut(event, inboxShortcuts, "next", platform)
       ? "next"
       : matchesInboxShortcut(event, inboxShortcuts, "previous", platform)
         ? "previous"
-        : null;
+        : threadTraversalDirectionFromCommand(
+            resolveShortcutCommand(event, keybindings, {
+              platform,
+              matchCommand: (candidate) => threadTraversalDirectionFromCommand(candidate) !== null,
+              readContext: () => threadShortcutContext(routeThread),
+            }),
+          );
     if (id === null || !inboxKeyActs(event, id, inboxShortcuts, { router, surface })) return;
     // Captured ahead of thread.previous/next, which keep these keys outside the Inbox.
     event.preventDefault();

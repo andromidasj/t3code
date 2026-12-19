@@ -3,7 +3,7 @@ import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contract
 import { Navigate, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { EllipsisIcon, InboxIcon, SquarePenIcon, XIcon } from "lucide-react";
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { draftPenClassName } from "~/components/sidebar/SidebarThreadRow";
 import { Badge } from "~/components/ui/badge";
@@ -15,7 +15,6 @@ import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { queuedRunEditDraftId, useThreadHasUnsentDraft } from "~/composerDraftStore";
 import { isElectron } from "~/env";
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { useStableCallback } from "~/hooks/useStableCallback";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShells, useThreadShell } from "~/state/entities";
@@ -33,6 +32,7 @@ import { useHasBoardReplyDraft } from "./BoardItemAnswer";
 import { workCell, waitingOwner } from "./boardMap";
 import { BoardTagMenus } from "./boardRows";
 import { InboxCountChip } from "./InboxCountChip";
+import { useBoardData } from "./boardData";
 import { useBoardAnswerRoute } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
 import {
@@ -54,9 +54,8 @@ import { inboxWakeLabel } from "./inboxMoves.logic";
 import { Age, inboxThreadTitle, useInboxTabLabels } from "./InboxSidebar";
 import { onInboxListKeyDown } from "./inboxKeys";
 import {
-  focusInboxRow,
+  focusInboxList,
   INBOX_PATH,
-  inboxRows,
   isInboxAskUnread,
   useInboxOpened,
   useInboxUiStore,
@@ -85,6 +84,7 @@ export function InboxPage() {
   const { boardEnabled } = useForkSettings();
   const tab = useRouteInboxTab();
   const { all, model, filter, setFilter } = useInbox(boardEnabled);
+  const board = useBoardData(boardEnabled);
   const navigate = useNavigate();
   const labels = useInboxTabLabels();
   if (!boardEnabled) return <Navigate to="/" replace />;
@@ -189,7 +189,15 @@ export function InboxPage() {
             ) : null}
           </div>
         </div>
-        <InboxMainList model={model} tab={tab} label={labels[tab]} filtered={filtered} />
+        {/* Keyed so the list opens afresh, and takes focus, on each tab. */}
+        <InboxMainList
+          key={tab}
+          model={model}
+          tab={tab}
+          label={labels[tab]}
+          filtered={filtered}
+          boardRead={board.data !== null || !board.loading}
+        />
       </div>
     </SidebarInset>
   );
@@ -223,6 +231,8 @@ function InboxMainList(props: {
   tab: InboxTab;
   label: string;
   filtered: boolean;
+  /** The Board has been read, so its asks lead the list rather than arriving under its replies. */
+  boardRead: boolean;
 }) {
   const gt = useGT();
   const { tab, model } = props;
@@ -329,17 +339,13 @@ function InboxMainList(props: {
     }
   };
 
-  // Back from an ask with Escape: its row takes focus, else the first.
-  const focusReturn = useStableCallback((node: HTMLDivElement | null) => {
-    if (node === null) return;
-    const { focusKey } = useInboxUiStore.getState();
-    if (focusKey === null) return;
-    useInboxUiStore.setState({ focusKey: null });
-    const rows = inboxRows(node);
-    focusInboxRow(rows.find((candidate) => candidate.dataset.inboxKey === focusKey) ?? rows[0]);
-  });
-
   const empty = groups.every((group) => group.entries.length === 0) && replies.length === 0;
+  const listRef = useRef<HTMLDivElement>(null);
+  const ready = props.boardRead && !empty;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves DOM focus onto the list as it opens, or as its rows first load, so its keys work without a click
+  useEffect(() => {
+    if (ready) focusInboxList(listRef.current);
+  }, [ready]);
   const shellTitles = new Map(
     shells.map((shell) => [
       scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id)),
@@ -370,10 +376,15 @@ function InboxMainList(props: {
   );
   return (
     <div
-      ref={focusReturn}
+      ref={listRef}
+      data-inbox-list
       role="tabpanel"
       aria-label={props.label}
       onKeyDown={(event) => onInboxListKeyDown(event, inboxShortcuts, { router })}
+      onFocus={(event) => {
+        const key = event.target instanceof HTMLElement ? event.target.dataset.inboxKey : undefined;
+        if (key !== undefined) useInboxUiStore.setState({ focusKey: key });
+      }}
       className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
     >
       {empty ? (

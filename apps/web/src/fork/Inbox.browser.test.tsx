@@ -356,6 +356,38 @@ it("switches each Space between Inbox and Threads and keeps the choice per Space
   });
 });
 
+const focusedKey = () => (document.activeElement as HTMLElement | null)?.dataset.inboxKey;
+
+it("puts focus on the Inbox list as it opens: its last focused row, else its first", async () => {
+  await using env = await mountInbox();
+  const { router } = env;
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`),
+  );
+  await page.getByRole("button", { name: /^Inbox, 2 need you/ }).click();
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/budget"));
+  await userEvent.keyboard("{ArrowDown}");
+  expect(focusedKey()).toBe("studio/copy");
+
+  // A section link focuses its tab's list, on its first row when the last one isn't there.
+  await sections()
+    .getByRole("button", { name: /^Parked/ })
+    .click();
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/offsite"));
+  await sections()
+    .getByRole("button", { name: /^Needs you/ })
+    .click();
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/budget"));
+  await userEvent.keyboard("{ArrowDown}");
+
+  // Back from Threads, the row last focused takes focus again.
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(sections().query()).toBeNull());
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/copy"));
+});
+
 it("names an ask's own thread as its source, else its desk, never the thread answers go to", async () => {
   const otherLink = `t3-thread://v2/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
   const desk = BOARD.desks[0]!;

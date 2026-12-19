@@ -37,6 +37,7 @@ import {
 } from "./inboxShortcuts.logic";
 import { inboxKeyActs, onInboxListKeyDown } from "./inboxKeys";
 import {
+  focusInboxList,
   INBOX_PATH,
   inboxTabSearch,
   useRouteInboxItem,
@@ -202,9 +203,11 @@ export function InboxSidebarNav() {
     if (entry.kind === "item") void openItem(entry.row, { tab });
     else void openThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id });
   };
-  const openTab = (next: InboxTab) => {
+  const openTab = async (next: InboxTab) => {
     if (isMobile) setOpenMobile(false);
-    void navigate({ to: INBOX_PATH, search: inboxTabSearch(next) });
+    await navigate({ to: INBOX_PATH, search: inboxTabSearch(next) });
+    // The list's own focus runs as it opens on a tab; a link to the tab it shows needs this.
+    focusInboxList();
   };
 
   const onStepKey = useStableCallback((event: KeyboardEvent) => {
@@ -264,7 +267,7 @@ export function InboxSidebarNav() {
                     size={closed ? "sm" : "default"}
                     isActive={tab === id && (onInboxPage || routeItem !== null)}
                     aria-current={onInboxPage && tab === id ? "page" : undefined}
-                    onClick={() => openTab(id)}
+                    onClick={() => void openTab(id)}
                   >
                     <span className="min-w-0 flex-1 truncate">{labels[id]}</span>
                     {total === 0 ? null : (
@@ -279,7 +282,7 @@ export function InboxSidebarNav() {
           })}
           {filtered ? (
             <SidebarMenuItem>
-              <SidebarMenuButton size="sm" onClick={() => openTab(tab)}>
+              <SidebarMenuButton size="sm" onClick={() => void openTab(tab)}>
                 <FilterIcon aria-hidden />
                 <span className="min-w-0 flex-1 truncate text-sidebar-muted-foreground">
                   {gt`Filtered on the Inbox page`}

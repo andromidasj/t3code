@@ -48,6 +48,7 @@ import { BoardHeaderMenu, BoardTagMenus, TodayRow } from "./boardRows";
 import { InboxCountChip } from "./InboxCountChip";
 import { useBoardData } from "./boardData";
 import { useBoardSentAnswers, type BoardSentAnswers } from "./boardSentAnswers";
+import { useSpaceScope } from "./useSpaceScope";
 import { useForkSettings } from "./forkSettings";
 import {
   filterInbox,
@@ -264,8 +265,8 @@ export function InboxPage() {
             filtered={filtered}
             boardRead={board.data !== null || !board.loading}
             footer={
-              tab === "inflight" && board.source !== null ? (
-                <InboxBoardActivity data={data} desk={filter.desk} />
+              tab === "inflight" ? (
+                <InboxBoardActivity data={data} desk={filter.desk} today={board.source !== null} />
               ) : null
             }
           />
@@ -555,12 +556,18 @@ function InboxMainList(props: {
 
 /**
  * The Board's Today (what the bots logged today) and Scheduled jobs, folded at the bottom of In
- * progress, for the desk picked or every desk.
+ * progress, for the desk picked or every desk of the Space. Jobs come from the environments
+ * themselves, so they show without a Board; Today only with one (`today`).
  */
-function InboxBoardActivity(props: { data: BoardData | null; desk: string | null }) {
+function InboxBoardActivity(props: {
+  data: BoardData | null;
+  desk: string | null;
+  today: boolean;
+}) {
   const gt = useGT();
   const projects = useProjects();
   const threads = useVisibleThreadShells();
+  const space = useSpaceScope(threads);
   const connectedIds = useConnectedEnvironmentIds();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const openThread = useOpenInboxThread();
@@ -569,11 +576,16 @@ function InboxBoardActivity(props: { data: BoardData | null; desk: string | null
   const projectNames = new Map(
     projects.map((project) => [boardProjectKey(project.environmentId, project.id), project.title]),
   );
-  const jobs = useBoardScheduledJobs(
-    connectedIds,
-    projectNames,
-    desk === null ? null : deskProjectKeys(desk, projects),
-  );
+  // A Space's jobs are those of its bots' projects; without Spaces, every job.
+  const jobProjects =
+    desk !== null
+      ? deskProjectKeys(desk, projects)
+      : space === null
+        ? null
+        : new Set((data?.desks ?? []).flatMap((entry) => [...deskProjectKeys(entry, projects)]));
+  const jobs = useBoardScheduledJobs(connectedIds, projectNames, jobProjects);
+  const jobsSection = <BoardScheduledJobsSection rows={jobs.rows} collapsible />;
+  if (!props.today) return jobsSection;
   const today = collectBoardToday(data, props.desk);
   const deskColors = boardDeskColors(data);
   const anyThread = threads.find((thread) => thread.environmentId === connectedIds[0]);
@@ -625,7 +637,7 @@ function InboxBoardActivity(props: { data: BoardData | null; desk: string | null
           </div>
         )}
       </BoardFoldSection>
-      <BoardScheduledJobsSection rows={jobs.rows} collapsible />
+      {jobsSection}
     </>
   );
 }

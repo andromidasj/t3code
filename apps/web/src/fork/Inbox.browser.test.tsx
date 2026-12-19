@@ -380,6 +380,14 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   }
   await expect.element(tab(/^Closed/)).toMatchTextContent("(0)");
   await expect.element(sections().getByRole("button", { name: /^Parked/ })).toMatchTextContent("2");
+  // Closed comes last, in the sidebar and the tabs, after what still needs work.
+  const order = ["Needs you", "In progress", "Snoozed", "Parked", "Closed"];
+  const names = (elements: ReadonlyArray<Element>) =>
+    elements.flatMap((element) =>
+      order.filter((name) => element.textContent?.startsWith(name)).slice(0, 1),
+    );
+  expect(names(sections().getByRole("button").elements())).toEqual(order);
+  expect(names(page.getByRole("tab").elements())).toEqual(order);
 
   await tab(/^In progress/).click();
   await vi.waitFor(() => expect(rowKeys(acting())).toEqual(["studio/deploy"]));

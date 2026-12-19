@@ -39,7 +39,7 @@ import {
 } from "./sidebarLineage";
 
 /** The Inbox's tabs, in header order. */
-export const INBOX_TABS = ["needs", "inflight", "closed", "snoozed", "parked"] as const;
+export const INBOX_TABS = ["needs", "inflight", "snoozed", "parked", "closed"] as const;
 export type InboxTab = (typeof INBOX_TABS)[number];
 
 export const isInboxTab = (value: unknown): value is InboxTab =>

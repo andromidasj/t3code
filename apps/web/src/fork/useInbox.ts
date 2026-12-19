@@ -2,7 +2,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { toastManager } from "~/components/ui/toast";
 
@@ -69,6 +69,7 @@ import {
   inboxTabSearch,
   locationInboxTab,
   readActiveSidebarView,
+  readInboxShown,
   rememberInboxOpened,
   rememberInboxRoute,
   useActiveSpaceViewKey,
@@ -376,6 +377,9 @@ export function useInboxAdvanceWithNotice(model: InboxModel) {
   };
 }
 
+const cardStillShown = (spaceId: string | null) =>
+  readInboxShown() && readActiveSidebarView().spaceId === spaceId;
+
 /** Back to the main list from an open ask, on its tab, with that ask's row focused. */
 export function useBackToInboxList() {
   const navigate = useNavigate();
@@ -400,17 +404,30 @@ export type InboxMoveChoice =
   | { readonly kind: "snooze"; readonly time: InboxSnoozeChoice };
 
 /**
- * Snoozes, parks or unparks an ask from a list row or the card over `threadRef`: an answer that
- * passes inboxAnswerBlock when offered and when sent. A pick that outlives where it was made (page,
- * tab, Space, sidebar view, the ask's revision or list, its destination) sends nothing. The ask
- * moves at once; the move is kept once it is sent.
+ * Snoozes, parks or unparks an ask from a list row or the open `card`: an answer that passes
+ * inboxAnswerBlock, beside the Inbox, when offered and when sent. A pick that outlives where it
+ * was made (page, tab, Space, view, revision, list, destination) sends nothing. Once sent, only a
+ * card still shown opens the next ask.
  */
-export function useMoveInboxAsk(model: InboxModel, threadRef: ScopedThreadRef | null = null) {
+export function useMoveInboxAsk(
+  model: InboxModel,
+  card: { readonly threadRef: ScopedThreadRef | null } | null = null,
+) {
+  const threadRef = card?.threadRef ?? null;
   const gt = useGT();
   const router = useRouter();
   const { environments } = useEnvironments();
   const sendAnswer = useSendBoardAnswer();
   const advance = useInboxAdvance(model);
+  const spaceId = useActiveSpaceViewKey();
+  const mounted = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a move's send finishes outside React, maybe after its card closed, which then opens nothing
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // The model as last rendered, for where the ask sits once a picked time comes back.
   const currentModel = useStableCallback(() => model);
   const origin = (key: string) => {
@@ -449,6 +466,7 @@ export function useMoveInboxAsk(model: InboxModel, threadRef: ScopedThreadRef | 
       target === null ||
       (target.kind !== "thread" && target.kind !== "new") ||
       block !== null ||
+      !readInboxShown() ||
       origin(latest.key) !== from ||
       inboxMoveFingerprint(latest.item) !== fingerprint ||
       destination(latest) !== routedTo
@@ -472,7 +490,7 @@ export function useMoveInboxAsk(model: InboxModel, threadRef: ScopedThreadRef | 
       fingerprint,
       at: new Date().toISOString(),
     });
-    if (inboxAskTab(model, latest.key) !== MOVE_TAB[move.kind]) advance(latest.key);
+    const leavesTab = inboxAskTab(model, latest.key) !== MOVE_TAB[move.kind];
     const result = await sendAnswer({
       itemKey: latest.key,
       item: latest.item,
@@ -480,7 +498,12 @@ export function useMoveInboxAsk(model: InboxModel, threadRef: ScopedThreadRef | 
       text: inboxMoveAnswer(move),
     });
     settle(result.kind === "sent");
-    if (result.kind === "sent") return;
+    if (result.kind === "sent") {
+      if (leavesTab && card !== null && mounted.current && cardStillShown(spaceId)) {
+        advance(latest.key);
+      }
+      return;
+    }
     if (result.kind === "failed" && result.interrupted) return;
     toastManager.add({
       type: "error",

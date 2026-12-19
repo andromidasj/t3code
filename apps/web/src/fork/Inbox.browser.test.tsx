@@ -1319,6 +1319,40 @@ it("highlights a selected or focused row by its background alone, with no ring o
   await vi.waitFor(() => expectPlainHighlight(current.element()));
 });
 
+it("steps to the previous and next ask from ↑ and ↓ beside Snooze, in the step keys' order, off at either end", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  const step = (name: "Previous ask" | "Next ask") =>
+    page.getByRole("article", { name: "Ask" }).getByRole("button", { name, exact: true });
+  const open = (key: string) =>
+    vi.waitFor(() => expect(router.state.location.search).toMatchObject({ inboxItem: key }));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  await mainRow(/How much budget/).click();
+  await open("studio/budget");
+  await expect.element(step("Previous ask")).toBeDisabled();
+  await expect.element(step("Next ask")).toBeEnabled();
+  // Their keys show as hints.
+  await expect.element(step("Next ask")).toMatchTextContent(/\]/);
+  await expect.element(step("Previous ask")).toMatchTextContent(/\[/);
+  await expect.element(step("Next ask")).toHaveAttribute("aria-keyshortcuts");
+  await step("Next ask").click();
+  await open("studio/copy");
+  await step("Previous ask").click();
+  await open("studio/budget");
+
+  // Snoozed's last ask has no next; its tab stays.
+  await tab(/^Snoozed/).click();
+  await vi.waitFor(() =>
+    expect(rowKeys(mainAsks())).toEqual(["studio/renewal", "studio/offsite", "studio/invoice"]),
+  );
+  await mainRow(/Pay the invoice/).click();
+  await open("studio/invoice");
+  await expect.element(step("Next ask")).toBeDisabled();
+  await step("Previous ask").click();
+  await open("studio/offsite");
+  expect(router.state.location.search).toMatchObject({ inboxTab: "snoozed" });
+});
+
 it("lists the open ask's tab in the sidebar to jump between asks", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

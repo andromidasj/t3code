@@ -3,6 +3,8 @@ import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contract
 import { T, useGT } from "gt-react";
 import {
   AlarmClockIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
   ArrowUpRightIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -50,7 +52,7 @@ import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import type { BoardItem } from "./boardData";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
-import { inboxMovePlace, isAsleep } from "./inbox.logic";
+import { inboxMovePlace, inboxSequence, isAsleep } from "./inbox.logic";
 import { useScopedInboxItem } from "./InboxItemScope";
 import { inboxKeyActs } from "./inboxKeys";
 import { InboxMoveMenuItems } from "./InboxMoveMenu";
@@ -76,6 +78,7 @@ import {
   useActiveSpaceViewKey,
   useInboxShown,
   useInboxUiStore,
+  useRouteInboxTab,
 } from "./inboxView";
 import {
   inboxAnswerBlock,
@@ -86,6 +89,7 @@ import {
   useInboxModel,
   useMoveInboxAsk,
   useOpenInboxItem,
+  useOpenInboxThread,
   useOpenInThreads,
   useOpenLastAnswerKey,
 } from "./useInbox";
@@ -265,6 +269,7 @@ export function InboxItemCard(props: {
       <InboxItemHeader itemKey={itemKey} />
       <div className="flex flex-wrap gap-1">
         <InboxCardMoves row={row} threadRef={props.threadRef} sent={sentAnswers} />
+        <InboxAskSteps itemKey={itemKey} />
         <Button
           size="xs"
           variant="ghost-muted"
@@ -475,6 +480,7 @@ export function InboxAskPanel(props: {
             <InboxItemHeader itemKey={itemKey} />
             <div className="flex flex-wrap gap-1">
               <InboxCardMoves row={row} threadRef={null} sent={sentAnswers} />
+              <InboxAskSteps itemKey={itemKey} />
             </div>
             <div className={CARD_CLASS}>
               <InboxAskBody
@@ -609,6 +615,54 @@ function InboxCardMoves(props: {
         <InboxMoveMenuItems place={place} onMove={(move) => void moveAsk(props.row, move)} />
       </MenuPopup>
     </Menu>
+  );
+}
+
+/**
+ * ↑ and ↓ beside Snooze: the previous and next row of the ask's tab, in the order its step keys
+ * take (inboxSequence), with those keys as hints; off at either end.
+ */
+function InboxAskSteps(props: { readonly itemKey: string }) {
+  const gt = useGT();
+  const model = useInboxModel(true);
+  const tab = useRouteInboxTab();
+  const { inboxShortcuts } = useForkSettings();
+  const openItem = useOpenInboxItem();
+  const openThread = useOpenInboxThread();
+  const sequence = inboxSequence(model, tab);
+  const index = sequence.findIndex((entry) => entry.key === props.itemKey);
+  const steps = [
+    { id: "previous", entry: index > 0 ? sequence[index - 1] : undefined, icon: <ArrowUpIcon /> },
+    { id: "next", entry: index < 0 ? undefined : sequence[index + 1], icon: <ArrowDownIcon /> },
+  ] as const;
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      {steps.map(({ id, entry, icon }) => {
+        const label = inboxShortcutLabel(inboxShortcuts, id, navigator.platform);
+        return (
+          <Button
+            key={id}
+            size="xs"
+            variant="ghost-muted"
+            disabled={entry === undefined}
+            aria-label={id === "previous" ? gt`Previous ask` : gt`Next ask`}
+            aria-keyshortcuts={inboxAriaKeyShortcut(inboxShortcuts, id, navigator.platform)}
+            onClick={() => {
+              if (entry === undefined) return;
+              if (entry.kind === "item") void openItem(entry.row, { tab });
+              else
+                void openThread({
+                  environmentId: entry.thread.environmentId,
+                  threadId: entry.thread.id,
+                });
+            }}
+          >
+            {icon}
+            {label === null ? null : <Kbd>{label}</Kbd>}
+          </Button>
+        );
+      })}
+    </span>
   );
 }
 

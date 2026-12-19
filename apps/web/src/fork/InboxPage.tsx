@@ -664,6 +664,8 @@ function InboxBoardActivity(props: {
               fallbackEnvironmentId={connectedIds[0] ?? null}
               panelRef={props.pullRequestPanelRef}
               onOpenThread={(ref) => void openThread(ref)}
+              // A linked ask stays a link: an inline card would answer it outside this Space's Inbox.
+              boardItemCards={false}
             />
           </div>
         )}

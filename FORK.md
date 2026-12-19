@@ -463,3 +463,4 @@ binding yields to the Board, which still closes the open item on Escape.
 | Keys that size the right panel to 2/3, 1/2 or 1/3           | none (fork-only)           | upstream ships panel size shortcuts     |
 | Board answer routing menu and In progress fold              | none (fork-only)           | the Board patch is dropped              |
 | Inbox per Space: main-panel list, ask view over its thread  | none (fork-only)           | the Board patch is dropped              |
+| Inbox stands in for the Board in Inbox view (Today, Jobs)   | none (fork-only)           | the Board patch is dropped              |

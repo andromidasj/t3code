@@ -17,7 +17,7 @@ import { isElectron } from "~/env";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
-import { useQuietThreadShells, useThreadShell } from "~/state/entities";
+import { useQuietThreadShells } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 
 import {
@@ -304,6 +304,29 @@ function InboxMainList(props: {
               },
             ]
           : [{ id: tab, place: tab, label: null, entries: model[tab] }];
+  const shellTitles = new Map(
+    shells.map((shell) => [
+      scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id)),
+      shell.title,
+    ]),
+  );
+  const settled = gt({ context: "a settled thread" })`Settled`;
+  const sourceOf = (entry: InboxListEntry): string => {
+    switch (entry.kind) {
+      case "item": {
+        const own = askThreadRef(entry.row);
+        return (own && shellTitles.get(scopedThreadKey(own))) ?? entry.row.desk.name;
+      }
+      case "work":
+        return workSource(entry);
+      case "closed":
+        return entry.desk.name;
+      case "settled":
+        return settled;
+      case "thread":
+        return "";
+    }
+  };
   const row = (entry: InboxListEntry, place: InboxMovePlace | null, stuck: boolean) => {
     switch (entry.kind) {
       case "item":
@@ -311,6 +334,7 @@ function InboxMainList(props: {
           <InboxAskRow
             key={entry.key}
             entry={entry}
+            source={sourceOf(entry)}
             now={now}
             place={place}
             stuck={stuck}
@@ -336,10 +360,24 @@ function InboxMainList(props: {
           />
         );
       case "work":
-        return <InboxWorkRow key={entry.key} entry={entry} onOpenThread={openThread} />;
+        return (
+          <InboxWorkRow
+            key={entry.key}
+            entry={entry}
+            source={sourceOf(entry)}
+            onOpenThread={openThread}
+          />
+        );
       case "closed":
       case "settled":
-        return <InboxClosedRow key={entry.key} entry={entry} onOpenThread={openThread} />;
+        return (
+          <InboxClosedRow
+            key={entry.key}
+            entry={entry}
+            source={sourceOf(entry)}
+            onOpenThread={openThread}
+          />
+        );
     }
   };
 
@@ -350,29 +388,6 @@ function InboxMainList(props: {
   useEffect(() => {
     if (ready) focusInboxList(listRef.current);
   }, [ready]);
-  const shellTitles = new Map(
-    shells.map((shell) => [
-      scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id)),
-      shell.title,
-    ]),
-  );
-  const settled = gt({ context: "a settled thread" })`Settled`;
-  const sourceOf = (entry: InboxListEntry): string => {
-    switch (entry.kind) {
-      case "item": {
-        const own = askThreadRef(entry.row);
-        return (own && shellTitles.get(scopedThreadKey(own))) ?? entry.row.desk.name;
-      }
-      case "work":
-        return workSource(entry);
-      case "closed":
-        return entry.desk.name;
-      case "settled":
-        return settled;
-      case "thread":
-        return "";
-    }
-  };
   // Counted, not measured: `ch` sizes the column to the longest source, so rows stay cheap.
   const sourceChars = Math.max(
     0,
@@ -511,6 +526,8 @@ function InboxDraftMark() {
 
 function InboxAskRow(props: {
   entry: InboxItemEntry;
+  /** Its own thread's title, else its desk's name (see InboxMainList). */
+  source: string;
   now: number;
   place: InboxMovePlace | null;
   stuck: boolean;
@@ -525,13 +542,11 @@ function InboxAskRow(props: {
   const { item, desk } = row;
   const domain = boardItemDomain(desk, item);
   const ownerRef = askOwnerThreadRef(row);
-  const own = useThreadShell(askThreadRef(row));
   const { block, override } = useInboxAnswerBlock(row, null, props.sentAnswers);
   const draft = useInboxAskHasDraft(row, resolveInboxItemTarget(row, props.environments, override));
   // Offered only while an answer from this row could go out (see useMoveInboxAsk).
   const place = props.place !== null && block === null ? props.place : null;
   const priority = inboxPriority(item, props.now);
-  const source = own?.title ?? desk.name;
   const sent = props.entry.sent;
   const detail =
     sent !== null
@@ -575,12 +590,12 @@ function InboxAskRow(props: {
         </span>
         <span className="hidden w-(--inbox-source-width) shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
           <SourceDot color={domain?.color ?? null} />
-          <span className="truncate">{source}</span>
+          <span className="truncate">{props.source}</span>
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-center gap-1.5 text-muted-foreground text-xs @2xl/inbox:hidden">
             <SourceDot color={domain?.color ?? null} />
-            <span className="truncate">{source}</span>
+            <span className="truncate">{props.source}</span>
           </span>
           <span className="line-clamp-2 text-sm leading-snug">
             <span className={cn("text-foreground", props.unread ? "font-semibold" : "font-medium")}>
@@ -700,6 +715,7 @@ function InboxThreadRow(props: { entry: InboxThreadEntry; stuck: boolean; onOpen
 /** A row of the Board's work table: what it is, who and what it waits on, and its domain. */
 function InboxWorkRow(props: {
   entry: InboxWorkEntry;
+  source: string;
   onOpenThread: (ref: { readonly environmentId: string; readonly threadId: string }) => void;
 }) {
   const gt = useGT();
@@ -732,7 +748,7 @@ function InboxWorkRow(props: {
         <span className="w-3 shrink-0" />
         <span className="hidden w-(--inbox-source-width) shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
           <SourceDot color={domain?.color ?? null} />
-          <span className="truncate">{workSource(props.entry)}</span>
+          <span className="truncate">{props.source}</span>
         </span>
         <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
           <span className="font-medium">{title}</span>
@@ -750,6 +766,7 @@ const workSource = (entry: InboxWorkEntry): string =>
 /** What finished: an ask its desk closed or that left after an answer, or a settled thread. */
 function InboxClosedRow(props: {
   entry: InboxClosedEntry;
+  source: string;
   onOpenThread: (ref: { readonly environmentId: string; readonly threadId: string }) => void;
 }) {
   const gt = useGT();
@@ -760,8 +777,6 @@ function InboxClosedRow(props: {
       : entry.thread;
   const domain =
     entry.kind === "closed" ? boardItemDomain(entry.desk, { domain: entry.domain }) : null;
-  const source =
-    entry.kind === "closed" ? entry.desk.name : gt({ context: "a settled thread" })`Settled`;
   const title =
     entry.kind === "closed" ? plainBoardText(entry.ask) : inboxThreadTitle(entry.thread.title, gt);
   const detail =
@@ -788,7 +803,7 @@ function InboxClosedRow(props: {
         <span className="w-3 shrink-0" />
         <span className="hidden w-(--inbox-source-width) shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
           <SourceDot color={domain?.color ?? null} />
-          <span className="truncate">{source}</span>
+          <span className="truncate">{props.source}</span>
         </span>
         <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
           <span className="font-medium">{title}</span>

@@ -491,7 +491,7 @@ export function useComposerSend(input: ComposerSendInput) {
   }, [pendingApprovals, respondingRequestIds]);
 
   // Fork: an Inbox item's composer sends one queued `Board <id>:` turn of its text and
-  // attachments, or nothing. A detached send answers the item that was open when captured.
+  // attachments, or nothing, answering the ask as `pinnedAnswer` held it when Send was pressed.
   const onSend = async (
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
@@ -503,11 +503,10 @@ export function useComposerSend(input: ComposerSendInput) {
     detachedOverride?: {
       readonly prompt: string;
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
-      readonly forkBoardAnswer?: ForkBoardAnswer | null;
     },
+    pinnedAnswer?: ForkBoardAnswer | null,
   ) => {
-    const pinned = detachedOverride?.forkBoardAnswer;
-    if (forkBoardAnswerRef === null && pinned === undefined) {
+    if (forkBoardAnswerRef === null && pinnedAnswer === undefined) {
       return sendComposerMessage(
         null,
         e,
@@ -531,7 +530,7 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const answer = readyForkBoardAnswer(
-      pinned === undefined ? (forkBoardAnswerRef?.current ?? null) : pinned,
+      pinnedAnswer === undefined ? (forkBoardAnswerRef?.current ?? null) : pinnedAnswer,
     );
     if (answer === null) return;
     const sendContext = detachedOverride
@@ -2170,7 +2169,13 @@ export function useComposerSend(input: ComposerSendInput) {
     if (result) return onSendLatest(...args);
   };
   const sendWithEnvironmentRefreshLatest = useStableCallback(sendWithEnvironmentRefresh);
-  const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
+  // Fork: pinned here, so a refresh while routing waits can't swap in a revised ask.
+  const pinForkBoardAnswer = (args: Parameters<typeof onSend>): Parameters<typeof onSend> =>
+    forkBoardAnswerRef === null || args[5] !== undefined
+      ? args
+      : [args[0], args[1], args[2], args[3], args[4], forkBoardAnswerRef.current];
+  const onSendWithRouting = async (...unpinned: Parameters<typeof onSend>) => {
+    const args = pinForkBoardAnswer(unpinned);
     args[0]?.preventDefault();
     const workspaceDefault =
       draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
@@ -2186,7 +2191,18 @@ export function useComposerSend(input: ComposerSendInput) {
     if (forkBoardAnswerRef === null) return onSend;
     const forkBoardAnswer = forkBoardAnswerRef.current;
     return (...[event, mode, intent, annotation, override]: Parameters<typeof onSend>) =>
-      onSend(event, mode, intent, annotation, override && { ...override, forkBoardAnswer });
+      onSend(event, mode, intent, annotation, override, forkBoardAnswer);
   });
-  return { onSend: onSendWithRouting, captureDetachedSend };
+  // Fork: a send that finishes after dictation in the same composer answers the ask as shown
+  // when Send was pressed; null outside an Inbox ask.
+  const pinForkInboxSend = useStableCallback(() => {
+    if (forkBoardAnswerRef === null) return null;
+    const forkBoardAnswer = forkBoardAnswerRef.current;
+    return (
+      event?: { preventDefault: () => void },
+      mode?: ComposerDispatchMode,
+      intent?: ComposerSubmissionIntent,
+    ) => onSendWithRouting(event, mode, intent, undefined, undefined, forkBoardAnswer);
+  });
+  return { onSend: onSendWithRouting, captureDetachedSend, pinForkInboxSend };
 }

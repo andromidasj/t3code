@@ -610,6 +610,8 @@ export interface ChatComposerProps {
     submissionIntent?: ComposerSubmissionIntent,
   ) => void;
   onSteerNextQueuedMessage: () => boolean;
+  /** Fork: in an Inbox ask, the send pinned to the ask as shown now, for a send after dictation. */
+  pinForkInboxSend?: () => ChatComposerProps["onSend"] | null;
   captureDetachedSend?: () => (
     e?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
@@ -797,6 +799,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onCompactContext,
     onSend,
     onSteerNextQueuedMessage,
+    pinForkInboxSend,
     captureDetachedSend,
     onResume,
     onInterrupt,
@@ -2897,7 +2900,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (
       dispatchMode?: ComposerDispatchMode,
       submissionIntent?: ComposerSubmissionIntent,
-      options?: { readonly afterDictation?: boolean },
+      options?: {
+        readonly afterDictation?: boolean;
+        readonly send?: ChatComposerProps["onSend"];
+      },
     ) => void
   >(() => {});
   const submitComposer = (
@@ -2908,6 +2914,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly afterDictation?: boolean;
       readonly fromShortcut?: boolean;
       readonly ctrlEnter?: boolean;
+      readonly send?: ChatComposerProps["onSend"];
     },
   ) => {
     if (voiceInputActive && !options?.afterDictation) {
@@ -2928,12 +2935,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       const capturedSendContext =
         capturedDetachedSend !== null ? (composerRef.current?.getSendContext() ?? null) : null;
       const capturedSubmissionTarget = submissionTarget;
+      const pinnedSend = pinForkInboxSend?.() ?? null;
       submitAfterDictation((transcribedText) => {
         if (composerAttachmentCancelGeneration(queuedOwnerKey) !== cancelGeneration) return;
         const stillLive =
           composerMountedRef.current && attachmentTargetKeyRef.current === queuedOwnerKey;
         if (stillLive) {
-          submitComposerRef.current(dispatchMode, submissionIntent, { afterDictation: true });
+          submitComposerRef.current(dispatchMode, submissionIntent, {
+            afterDictation: true,
+            ...(pinnedSend === null ? {} : { send: pinnedSend }),
+          });
           return;
         }
         if (!capturedDetachedSend || !capturedSendContext) return;
@@ -3043,7 +3054,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       event,
       onSend: (sendEvent) => {
         providerInputRejectedRef.current = false;
-        onSend(
+        (options?.send ?? onSend)(
           sendEvent,
           dispatchMode ??
             resolveComposerDispatchMode({

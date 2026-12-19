@@ -91,6 +91,32 @@ vi.mock(import("./BoardScheduledJobsSection"), async (original) => ({
   }),
 }));
 
+/** While `holding`, the composer's voice input is busy and keeps each Send for `finish`. */
+const dictation = vi.hoisted(() => ({
+  holding: false,
+  finish: null as ((text: string) => void) | null,
+}));
+
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- a recording needs a microphone and a speech model; this holds a Send as one would
+vi.mock(import("~/speech/useEnvironmentSpeechInput"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useEnvironmentSpeechInput: (input) => {
+      const speech = actual.useEnvironmentSpeechInput(input);
+      return dictation.holding
+        ? {
+            ...speech,
+            blocksSubmission: true,
+            submitAfterDictation: (submit: (text: string) => void) => {
+              dictation.finish = submit;
+            },
+          }
+        : speech;
+    },
+  };
+});
+
 const PNG = Uint8Array.from(
   atob(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
@@ -2109,6 +2135,35 @@ it("sends nothing when the ask goes to the bot while its answer's image uploads"
   // Settled either way: sent, or stopped with the reason beside the card's own.
   const saidWhy = () => page.getByText("The bot is working on your answer.").elements().length > 1;
   await vi.waitFor(() => expect(messageDispatches().length > 0 || saidWhy()).toBe(true));
+  expect(messageDispatches()).toEqual([]);
+  await expect.element(itemEditor()).toHaveTextContent("Launch approved");
+});
+
+it("sends nothing when the ask is rewritten while its spoken answer transcribes", async () => {
+  const board = structuredClone(BOARD);
+  dictation.holding = true;
+  onTestFinished(() => {
+    dictation.holding = false;
+    dictation.finish = null;
+  });
+  await using env = await mountInbox({ view: "inbox", board });
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await userEvent.click(itemEditor());
+  await insertText("Launch approved");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(dictation.finish).not.toBeNull());
+
+  board.desks[0]!.items[1]!.ask = "Send the launch note to every customer?";
+  await refreshBoard();
+  const card = page.getByRole("article", { name: "Ask" });
+  await expect.element(card.getByText("Send the launch note to every customer?")).toBeVisible();
+  await act(() => dictation.finish!("Launch approved"));
+  await expect
+    .element(page.getByText("This ask changed. Read it again before you answer.").first())
+    .toBeVisible();
   expect(messageDispatches()).toEqual([]);
   await expect.element(itemEditor()).toHaveTextContent("Launch approved");
 });

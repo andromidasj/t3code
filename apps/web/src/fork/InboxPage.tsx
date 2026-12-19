@@ -1,9 +1,9 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { Navigate, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { EllipsisIcon, InboxIcon, SquarePenIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 
 import { draftPenClassName } from "~/components/sidebar/SidebarThreadRow";
 import { Badge } from "~/components/ui/badge";
@@ -18,7 +18,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
-import { useThreadShell } from "~/state/entities";
+import { useQuietThreadShells, useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 
 import {
@@ -228,6 +228,7 @@ function InboxMainList(props: {
   const openThread = useOpenInboxThread();
   const opened = useInboxOpened();
   const { environments } = useEnvironments();
+  const shells = useQuietThreadShells();
   const { inboxShortcuts } = useForkSettings();
   const router = useRouter();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);
@@ -337,6 +338,34 @@ function InboxMainList(props: {
   });
 
   const empty = groups.every((group) => group.entries.length === 0) && replies.length === 0;
+  const shellTitles = new Map(
+    shells.map((shell) => [
+      scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id)),
+      shell.title,
+    ]),
+  );
+  const settled = gt({ context: "a settled thread" })`Settled`;
+  const sourceOf = (entry: InboxListEntry): string => {
+    switch (entry.kind) {
+      case "item": {
+        const owner = askOwnerThreadRef(entry.row);
+        return (owner && shellTitles.get(scopedThreadKey(owner))) ?? entry.row.desk.name;
+      }
+      case "work":
+        return workSource(entry);
+      case "closed":
+        return entry.desk.name;
+      case "settled":
+        return settled;
+      case "thread":
+        return "";
+    }
+  };
+  // Counted, not measured: `ch` sizes the column to the longest source, so rows stay cheap.
+  const sourceChars = Math.max(
+    0,
+    ...groups.flatMap((group) => group.entries.map((entry) => sourceOf(entry).length)),
+  );
   return (
     <div
       ref={focusReturn}
@@ -348,7 +377,14 @@ function InboxMainList(props: {
       {empty ? (
         <InboxEmpty tab={tab} filtered={props.filtered} />
       ) : (
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 py-2">
+        <div
+          className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 py-2"
+          style={
+            {
+              "--inbox-source-width": `min(${sourceChars}ch + 0.875rem, 11rem)`,
+            } as CSSProperties
+          }
+        >
           {groups.map((group) =>
             group.entries.length === 0 ? null : group.label === null ? (
               <div key={group.id} role="list" aria-label={gt`Asks`} className="flex flex-col">
@@ -517,7 +553,7 @@ function InboxAskRow(props: {
           ) : null}
           {draft ? <InboxDraftMark /> : null}
         </span>
-        <span className="hidden w-44 shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
+        <span className="hidden w-(--inbox-source-width) shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
           <SourceDot color={domain?.color ?? null} />
           <span className="truncate">{source}</span>
         </span>
@@ -674,9 +710,9 @@ function InboxWorkRow(props: {
         className={ROW_BUTTON_CLASS}
       >
         <span className="w-3 shrink-0" />
-        <span className="hidden w-44 shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
+        <span className="hidden w-(--inbox-source-width) shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
           <SourceDot color={domain?.color ?? null} />
-          <span className="truncate">{domain?.label ?? desk.name}</span>
+          <span className="truncate">{workSource(props.entry)}</span>
         </span>
         <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
           <span className="font-medium">{title}</span>
@@ -686,6 +722,10 @@ function InboxWorkRow(props: {
     </div>
   );
 }
+
+/** A work row's source: its domain, else its desk. */
+const workSource = (entry: InboxWorkEntry): string =>
+  boardItemDomain(entry.desk, { domain: entry.row.domain ?? null })?.label ?? entry.desk.name;
 
 /** What finished: an ask its desk closed or that left after an answer, or a settled thread. */
 function InboxClosedRow(props: {
@@ -726,7 +766,7 @@ function InboxClosedRow(props: {
         className={ROW_BUTTON_CLASS}
       >
         <span className="w-3 shrink-0" />
-        <span className="hidden w-44 shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
+        <span className="hidden w-(--inbox-source-width) shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
           <SourceDot color={domain?.color ?? null} />
           <span className="truncate">{source}</span>
         </span>

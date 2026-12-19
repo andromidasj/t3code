@@ -1,7 +1,7 @@
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { ChevronDownIcon, LayoutGridIcon, PanelRightOpenIcon } from "lucide-react";
+import { ChevronDownIcon, InboxIcon, LayoutGridIcon, PanelRightOpenIcon } from "lucide-react";
 import {
   Children,
   cloneElement,
@@ -16,7 +16,13 @@ import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 
-import { boardDeskColors, boardItemKey, findBoardItem, plainBoardText } from "./board.logic";
+import {
+  boardDeskColors,
+  boardItemKey,
+  findBoardItem,
+  plainBoardText,
+  type BoardItemRow,
+} from "./board.logic";
 import { DeskBadge, ItemTypeBadge, NotReadyBadge, WhenBadge } from "./boardBadges";
 import { BoardItemAnswer, hasBoardReplyDraft } from "./BoardItemAnswer";
 import type { BoardData } from "./boardData";
@@ -33,6 +39,7 @@ import { IconAction } from "./boardPanels";
 import { openBoardPanel } from "./boardPanelStore";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
+import { INBOX_PATH, rememberInboxOpened, useInboxShown } from "./inboxView";
 
 /**
  * The merged Board's key for a link: the desk its board names, on the machine the link was
@@ -51,10 +58,19 @@ function linkItemKey(
     : boardLinkItemKey(target);
 }
 
-/** Opens an item in the Board tab beside the thread, or on the Board page outside a thread. */
+/**
+ * Opens an item in the Board tab beside the thread, or on the Board page outside a thread; while
+ * the Space shows its Inbox, where the Inbox lists it instead (its ask, else its tab).
+ */
 function useOpenBoardItem(threadRef: ScopedThreadRef | undefined) {
   const navigate = useNavigate();
-  return (key: string) => {
+  const inboxShown = useInboxShown();
+  return (key: string, row: BoardItemRow | null) => {
+    if (inboxShown) {
+      if (row !== null) rememberInboxOpened(row.key, row.item);
+      void navigate({ to: INBOX_PATH, search: { inboxFind: key } });
+      return;
+    }
     if (threadRef !== undefined) {
       useRightPanelStore.getState().openBoard(threadRef, { itemKey: key, scope: null });
       return;
@@ -79,18 +95,18 @@ export function BoardItemInlineLink(props: {
     props.target,
     props.environmentId ?? props.threadRef?.environmentId,
   );
+  const linked = findBoardItem(board.data, key);
   const trimmed = props.label?.trim() ?? "";
   const explicitLabel = trimmed !== "" && parseBoardLinkHref(trimmed) === null ? trimmed : "";
-  const row = explicitLabel === "" ? findBoardItem(board.data, key) : null;
   const displayLabel =
-    explicitLabel || (row === null ? props.target.itemId : plainBoardText(row.item.ask));
+    explicitLabel || (linked === null ? props.target.itemId : plainBoardText(linked.item.ask));
   if (!boardEnabled || board.source === null) return <span>{displayLabel}</span>;
   return (
     <a
       href={formatBoardLinkHref(props.target)}
       onClick={(event) => {
         event.preventDefault();
-        open(key);
+        open(key, linked);
       }}
     >
       {displayLabel}
@@ -165,6 +181,7 @@ export function BoardItemCard(props: {
   const { boardEnabled } = useForkSettings();
   const board = useAnsweredBoardData(boardEnabled);
   const open = useOpenBoardItem(props.threadRef);
+  const inboxShown = useInboxShown();
   const key = linkItemKey(
     board.data,
     props.target,
@@ -175,8 +192,11 @@ export function BoardItemCard(props: {
   if (!boardEnabled || board.source === null) return <p>{props.label}</p>;
   const row = findBoardItem(board.data, key);
   const openButton = (
-    <IconAction label={gt`Open on the Board`} onClick={() => open(key)}>
-      <PanelRightOpenIcon />
+    <IconAction
+      label={inboxShown ? gt`Open in the Inbox` : gt`Open on the Board`}
+      onClick={() => open(key, row)}
+    >
+      {inboxShown ? <InboxIcon /> : <PanelRightOpenIcon />}
     </IconAction>
   );
 

@@ -287,7 +287,12 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Space's Inbox and its usual thread list (`⌘⇧\`, `Ctrl+Shift+\` off macOS); each Space keeps its own
      choice on this Mac, Threads until switched, and search always lists threads. While a Space
      shows its Inbox, the Inbox stands in for the Board: the sidebar has no Board row, and a
-     thread no Board tab (nor one in the right panel's + menu); Threads keeps both. Switching back
+     thread no Board tab (nor one in the right panel's + menu); a Board link (or a link card's
+     **Open in the Inbox**) opens its ask where the Inbox lists it, else Closed or the list;
+     ⌥⇧⌘B opens the Inbox's list; any way onto the Board page but Home lands on the matching
+     Inbox place (an item open in its panel as its ask, Running, Today and Jobs on In progress,
+     the rest on Needs you); and opening the app on the Board opens the Inbox (Home on launch
+     still opens Home). Threads keeps the Board as it was. Switching back
      returns each view where it was left: Threads on its thread (while it exists), the Inbox on
      its tab, or on its open ask while that tab still lists it. n counts Needs
      you. The Inbox reads the Space's Board items ("asks"), as the Board does. Switching to it

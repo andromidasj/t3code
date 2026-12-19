@@ -11,6 +11,7 @@ import {
 } from "./boardNavigation";
 import { isBoardShortcut, isHomeShortcut } from "./boardShortcut";
 import { readForkSettings } from "./forkSettings";
+import { readInboxShown } from "./inboxView";
 import { SettleWhenDone } from "./SettleWhenDoneWatcher";
 import { useComposerProjectMentionRegistrySync } from "./useComposerProjectMentions";
 
@@ -18,7 +19,7 @@ import { useComposerProjectMentionRegistrySync } from "./useComposerProjectMenti
 let launchHandled = false;
 
 /**
- * Fork behavior that needs the router: the Board shortcut, opening the Board on launch, and
+ * Fork behavior that needs the router: the Board shortcut, opening the Board (or Home) on launch, and
  * remembering where the Board's Back button returns to, the project names `@` mentions chip, and
  * background lanes that settle once they finish.
  */
@@ -42,6 +43,8 @@ export function ForkBootstrap() {
     const settings = readForkSettings();
     if (!settings.boardEnabled || !settings.openBoardOnLaunch) return;
     if (router.state.location.pathname !== "/") return;
+    // A Space showing its Inbox lands on it (the index page's own redirect), not on the Board.
+    if (!homeOnLaunch && readInboxShown()) return;
     void navigate({
       to: BOARD_PATH,
       replace: true,

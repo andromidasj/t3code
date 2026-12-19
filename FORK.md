@@ -345,9 +345,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      opens, as it does when a snooze, park or unpark moves the open ask out of its tab; one the
      bot is working on, or whose answers now go elsewhere, takes no answer there. Keys: ↑/↓ and Enter
      in the lists (the main list takes focus whenever it opens, on its last focused row, else its
-     first, unless a field, dialog or menu has it), ⌘1–⌘9 open the Nth ask of the list shown (the
-     tab and filter, or the sidebar's list while an ask is open; instead of the thread jumps, from
-     the composer too), plain 1–9 answer while focus is outside a text field, ⌘G, ⌘⇧[ and ⌘⇧] step through the tab (instead
+     first, unless a field, dialog or menu has it), ⌘1–⌘9 open the Nth ask of the tab shown, as
+     filtered (replies don't count, and a digit past the last ask does nothing), while the
+     Inbox list, its sidebar list or an ask shows (instead of the thread jumps, from the
+     composer too; elsewhere they stay the thread jumps), plain 1–9 answer while focus is outside a text field, ⌘G, ⌘⇧[ and ⌘⇧] step through the tab (instead
      of thread.previous/next while the Inbox is shown), and Escape goes back to the list with
      the ask's row focused (instead of stopping the thread). These keys act only on the shown
      Inbox: they yield to Settings, dialogs, menus (the web context menu too), a focused

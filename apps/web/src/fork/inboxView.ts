@@ -115,6 +115,11 @@ function rememberViewRoute(key: string, leaving: SidebarView, router: Pick<AnyRo
   );
 }
 
+/** Keeps where the Space's Inbox is (its tab, its open ask) as it leaves for a plain thread. */
+export function rememberInboxRoute(spaceId: string | null, router: Pick<AnyRouter, "state">) {
+  rememberViewRoute(sidebarViewKey(spaceId), "inbox", router);
+}
+
 /** Where each view of the Space was last left on this device. */
 export function readSidebarViewRoute(spaceId: string | null): SidebarViewRoute {
   return (

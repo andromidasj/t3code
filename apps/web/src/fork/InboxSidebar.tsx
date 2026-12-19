@@ -83,7 +83,7 @@ export function useForkInboxActive(spaceId: string | null): boolean {
  * `Inbox (n) | Threads` under the Space's header, kept per Space on this device; its key
  * switches. Each view comes back where it was left (see SidebarViewRoute): the Inbox's tab or
  * the ask it still lists, Threads' thread while it exists. Else leaving the Inbox shows an open
- * ask's thread as a plain chat.
+ * ask's thread as a plain chat, or keeps the plain thread on screen.
  */
 export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
   const gt = useGT();
@@ -111,7 +111,6 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
       void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab) });
       return;
     }
-    if (!onInboxPage && routeItem === null) return;
     const threadRef = left.thread ? parseScopedThreadKey(left.thread) : null;
     const thread = threadRef === null ? null : readThreadShell(threadRef);
     if (threadRef !== null && thread && !thread.deletedAt && !thread.archivedAt) {
@@ -125,6 +124,8 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
       void navigate({ to: "/" });
       return;
     }
+    // A plain thread the Inbox opened (a reply) stays on screen.
+    if (routeItem === null) return;
     void navigate({
       to: ".",
       search: (previous) => ({ ...previous, inboxItem: undefined, inboxTab: undefined }),

@@ -435,6 +435,41 @@ it("brings each view back where it was left: Threads' thread, the Inbox's tab or
   );
 });
 
+it("brings each view back after the Inbox opened a reply: Threads' thread, the tab left", async () => {
+  await using env = await mountInbox();
+  const { router } = env;
+  const otherPath = `/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await sections()
+    .getByRole("button", { name: /^Parked/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxTab: "parked" }),
+  );
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxTab: "parked" }),
+  );
+  await sections()
+    .getByRole("button", { name: /^Needs you/ })
+    .click();
+  await mainRow(/Thread reply/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${REPLY_THREAD.id}`),
+  );
+
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(sections().query()).toBeNull());
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(router.state.location.search).not.toHaveProperty("inboxTab");
+});
+
 it("opens the list's Nth ask with ⌘1–9, by its tab and filter, and leaves Threads its jumps", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

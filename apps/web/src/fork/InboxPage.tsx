@@ -33,7 +33,7 @@ import { workCell, waitingOwner } from "./boardMap";
 import { BoardTagMenus } from "./boardRows";
 import { InboxCountChip } from "./InboxCountChip";
 import { useBoardData } from "./boardData";
-import { useBoardAnswerRoute } from "./boardSentAnswers";
+import { useBoardSentAnswers, type BoardSentAnswers } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
 import {
   filterInbox,
@@ -63,9 +63,9 @@ import {
   inboxTabSearch,
 } from "./inboxView";
 import {
-  inboxAnswerBlock,
   resolveInboxItemTarget,
   useInbox,
+  useInboxAnswerBlock,
   useMoveInboxAsk,
   useOpenInThreads,
   type InboxMoveChoice,
@@ -242,6 +242,7 @@ function InboxMainList(props: {
   const openThread = useOpenInboxThread();
   const opened = useInboxOpened();
   const { environments } = useEnvironments();
+  const [sentAnswers] = useBoardSentAnswers();
   const shells = useQuietThreadShells();
   const { inboxShortcuts } = useForkSettings();
   const router = useRouter();
@@ -315,6 +316,7 @@ function InboxMainList(props: {
             stuck={stuck}
             unread={isInboxAskUnread(opened, entry.key, entry.row.item)}
             environments={environments}
+            sentAnswers={sentAnswers}
             onOpen={() => void openItem(entry.row, { tab })}
             onMove={(move) => void moveAsk(entry.row, move)}
           />
@@ -514,6 +516,7 @@ function InboxAskRow(props: {
   stuck: boolean;
   unread: boolean;
   environments: Parameters<typeof resolveInboxItemTarget>[1];
+  sentAnswers: BoardSentAnswers;
   onOpen: () => void;
   onMove: (move: InboxMoveChoice) => void;
 }) {
@@ -523,13 +526,10 @@ function InboxAskRow(props: {
   const domain = boardItemDomain(desk, item);
   const ownerRef = askOwnerThreadRef(row);
   const own = useThreadShell(askThreadRef(row));
-  const [override] = useBoardAnswerRoute(row.key, row.item.thread);
+  const { block, override } = useInboxAnswerBlock(row, null, props.sentAnswers);
   const draft = useInboxAskHasDraft(row, resolveInboxItemTarget(row, props.environments, override));
   // Offered only while an answer from this row could go out (see useMoveInboxAsk).
-  const place =
-    props.place !== null && inboxAnswerBlock(row, null, props.environments, override) === null
-      ? props.place
-      : null;
+  const place = props.place !== null && block === null ? props.place : null;
   const priority = inboxPriority(item, props.now);
   const source = own?.title ?? desk.name;
   const sent = props.entry.sent;

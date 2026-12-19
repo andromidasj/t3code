@@ -33,7 +33,8 @@ import {
   readBoardAnswerRoute,
   readBoardSentAnswers,
   useAnsweredBoardData,
-  useBoardSentAnswers,
+  useBoardAnswerRoute,
+  type BoardSentAnswers,
 } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
 import { inboxKeyActs } from "./inboxKeys";
@@ -84,10 +85,10 @@ import { useSpaceScope } from "./useSpaceScope";
  */
 function useUnfilteredInboxModel(active: boolean): InboxModel {
   const board = useAnsweredBoardData(active);
+  const { sent } = board;
   const threads = useQuietThreadShells();
   const projects = useProjects();
   const space = useSpaceScope(threads);
-  const [sent] = useBoardSentAnswers();
   const moves = useInboxMoveRecords();
   const localLastVisitedAt = useUiStateStore((store) => store.threadLastVisitedAtById);
   const { threadPlacementOverrides } = useForkSettings();
@@ -172,27 +173,46 @@ function inboxTargetIsThread(target: BoardAnswerTarget, threadRef: ScopedThreadR
 export type InboxAnswerBlock = "answered" | "working" | "sending" | "moved";
 
 /**
- * The checks every Inbox answer passes, from the open ask's card (`threadRef`, the thread it
- * shows) or from a list row (null): no answer from here still stands, the bot isn't working on
- * one, none is going out (but the checking send's own, `ownSend`), and its answers go to that
- * thread (from a list, anywhere they can go).
+ * The checks every Inbox answer passes, from the open ask's card (`threadRef`) or a list row
+ * (null): no answer from here stands, the bot isn't working on one, none but `ownSend` is going
+ * out, and its answers go to that thread (from a list, anywhere). Unset `sent`/`override` read now.
  */
 export function inboxAnswerBlock(
   row: BoardItemRow,
   threadRef: ScopedThreadRef | null,
-  environments: Parameters<typeof resolveInboxItemTarget>[1],
-  override?: Parameters<typeof resolveInboxItemTarget>[2],
-  ownSend = false,
+  context: {
+    readonly environments: Parameters<typeof resolveInboxItemTarget>[1];
+    readonly sent?: BoardSentAnswers;
+    readonly override?: BoardAnswerDestination | null;
+    readonly ownSend?: boolean;
+  },
 ): InboxAnswerBlock | null {
-  if (findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item) !== null) return "answered";
+  const sent = context.sent ?? readBoardSentAnswers();
+  if (findBoardSentAnswer(sent, row.key, row.item) !== null) return "answered";
   if (row.item.status === "working") return "working";
-  if (!ownSend && boardAnswerSending(row.key)) return "sending";
-  const target = resolveInboxItemTarget(row, environments, override);
+  if (context.ownSend !== true && boardAnswerSending(row.key)) return "sending";
+  const target = resolveInboxItemTarget(row, context.environments, context.override);
   const reachable =
     threadRef === null
       ? target.kind === "thread" || target.kind === "new"
       : inboxTargetIsThread(target, threadRef);
   return reachable ? null : "moved";
+}
+
+/**
+ * inboxAnswerBlock for a rendered ask, by `sent` as the render read it, and current as this
+ * Mac's pick for where its answers go changes (`override`, read only while there is an ask).
+ */
+export function useInboxAnswerBlock(
+  row: BoardItemRow | null,
+  threadRef: ScopedThreadRef | null,
+  sent: BoardSentAnswers,
+) {
+  const { environments } = useEnvironments();
+  const [override] = useBoardAnswerRoute(row?.key ?? "", row?.item.thread ?? null, row !== null);
+  const block =
+    row === null ? null : inboxAnswerBlock(row, threadRef, { environments, sent, override });
+  return { block, override };
 }
 
 /**
@@ -373,7 +393,7 @@ export function useMoveInboxAsk(model: InboxModel, threadRef: ScopedThreadRef | 
     if (move === null) return;
     const latest = findBoardItem(readAnsweredBoardData(), row.key);
     const target = latest === null ? null : resolveInboxItemTarget(latest, environments);
-    const block = latest === null ? null : inboxAnswerBlock(latest, threadRef, environments);
+    const block = latest === null ? null : inboxAnswerBlock(latest, threadRef, { environments });
     if (
       latest === null ||
       target === null ||

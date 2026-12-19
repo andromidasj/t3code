@@ -265,6 +265,8 @@ async function mountInbox(
   if (!options.keepDevice) {
     localStorage.removeItem("t3code:fork:inbox-filter");
     localStorage.removeItem("t3code:fork:inbox-opened");
+    // An earlier test's unsent or restored answers would show in this one's composers.
+    useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
   }
   localStorage.setItem(
     "t3code:fork:sidebar-view",
@@ -985,6 +987,9 @@ it("shows an ask without answer buttons cleanly and takes its answer from the co
       { threadId: DESK_THREAD.id, text: "Board venue: The park" },
     ]),
   );
+  // Answered, it says where the answer went instead of asking for one.
+  await expect.element(card.getByText(/^Sent "The park" to/)).toBeVisible();
+  expect(card.getByText("Type your answer below.", { exact: false }).query()).toBeNull();
 });
 
 it("unfolds the thread's conversation above the card with ⌘G and folds it again", async () => {
@@ -1642,6 +1647,22 @@ it("leaves a bare digit to the thread's own pending question", async () => {
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
   );
+});
+
+it("drops the answer banner while the thread's own question takes the composer's send", async () => {
+  const askingLink = `t3-thread://v2/${ENVIRONMENT_ID}/${ASKING_THREAD.id}`;
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [ASKING_THREAD],
+    board: { ...BOARD, desks: [{ ...BOARD.desks[0]!, thread: askingLink }] },
+  });
+  const { router } = env;
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect.element(page.getByText("Which region first?")).toBeVisible();
+  expect(answerBanner()).toBeNull();
 });
 
 it("leaves a remapped Option+digit answer key to the provider question's answer box", async () => {

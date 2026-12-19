@@ -63,11 +63,10 @@ import {
   boardSentAsk,
   findBoardSentAnswer,
   type BoardSentAnswer,
+  type BoardSentAnswers,
   readAnsweredBoardData,
   rememberBoardSentAnswer,
   useAnsweredBoardData,
-  useBoardAnswerRoute,
-  useBoardSentAnswers,
 } from "./boardSentAnswers";
 import {
   readActiveSidebarView,
@@ -79,6 +78,7 @@ import {
   inboxAnswerBlock,
   useBackToInboxList,
   useInboxAdvance,
+  useInboxAnswerBlock,
   useInboxModel,
   useMoveInboxAsk,
   useOpenInboxItem,
@@ -125,13 +125,15 @@ export function useForkInboxRoute(input: {
 
 type ForkInboxRoute = NonNullable<ReturnType<typeof useForkInboxRoute>>;
 
-/** The open item for one of the item view's parts; null while the board loads or once it closed. */
-function useInboxItem(itemKey: string) {
-  const board = useAnsweredBoardData();
-  const [sentAnswers] = useBoardSentAnswers();
-  const row = findBoardItem(board.data, itemKey);
-  const sent = row === null ? null : findBoardSentAnswer(sentAnswers, itemKey, row.item);
-  return { row, sent, sentAnswers, loaded: board.data !== null };
+/**
+ * The open item for one of the item view's parts; null while the board loads, once it closed, or
+ * without one (`itemKey` null), which reads nothing.
+ */
+function useInboxItem(itemKey: string | null) {
+  const board = useAnsweredBoardData(itemKey !== null);
+  const row = itemKey === null ? null : findBoardItem(board.data, itemKey);
+  const sent = row === null ? null : findBoardSentAnswer(board.sent, row.key, row.item);
+  return { row, sent, sentAnswers: board.sent, loaded: board.data !== null };
 }
 
 /**
@@ -225,7 +227,7 @@ export function InboxItemCard(props: {
 }) {
   const gt = useGT();
   const { itemKey } = props.inbox;
-  const { row, loaded } = useInboxItem(itemKey);
+  const { row, sentAnswers, loaded } = useInboxItem(itemKey);
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
   const { inboxShortcuts } = useForkSettings();
   // Whether the answer buttons are on screen, for the Latest ask bar above the composer.
@@ -266,7 +268,7 @@ export function InboxItemCard(props: {
     <>
       <InboxItemHeader itemKey={itemKey} />
       <div className="flex flex-wrap gap-1">
-        <InboxCardMoves row={row} threadRef={props.threadRef} />
+        <InboxCardMoves row={row} threadRef={props.threadRef} sent={sentAnswers} />
         <Button
           size="xs"
           variant="ghost-muted"
@@ -303,6 +305,7 @@ export function InboxItemCard(props: {
           <InboxAnswerButtons
             variant="card"
             row={row}
+            sent={sentAnswers}
             inbox={props.inbox}
             threadRef={props.threadRef}
             composerRef={props.composerRef}
@@ -425,15 +428,14 @@ function InboxSentNotice(props: {
 function InboxCardMoves(props: {
   readonly row: BoardItemRow;
   readonly threadRef: ScopedThreadRef;
+  readonly sent: BoardSentAnswers;
 }) {
   const gt = useGT();
   const model = useInboxModel(true);
   const moveAsk = useMoveInboxAsk(model, props.threadRef);
-  const { environments } = useEnvironments();
-  const [override] = useBoardAnswerRoute(props.row.key, props.row.item.thread);
+  const { block } = useInboxAnswerBlock(props.row, props.threadRef, props.sent);
   const place = inboxAskPlace(model, props.row.key);
-  if (place === null || place === "inflight") return null;
-  if (inboxAnswerBlock(props.row, props.threadRef, environments, override) !== null) return null;
+  if (place === null || place === "inflight" || block !== null) return null;
   return (
     <Menu>
       <MenuTrigger render={<Button size="xs" variant="ghost-muted" />}>
@@ -459,17 +461,15 @@ function InboxCardMoves(props: {
 function InboxAnswerButtons(props: {
   readonly variant: "card" | "bar";
   readonly row: BoardItemRow;
+  readonly sent: BoardSentAnswers;
   readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
   readonly composerRef: InboxComposerRef;
 }) {
   const gt = useGT();
-  const { environments } = useEnvironments();
   const openItem = useOpenInboxItem();
   const { row } = props;
-  // The destination the buttons send to, so a change from another window flips this at once.
-  const [override] = useBoardAnswerRoute(row.key, row.item.thread);
-  const block = inboxAnswerBlock(row, props.threadRef, environments, override);
+  const { block } = useInboxAnswerBlock(row, props.threadRef, props.sent);
   if (block === "working") {
     return (
       <p className="text-muted-foreground text-xs">{gt`The bot is working on your answer.`}</p>
@@ -489,7 +489,7 @@ function InboxAnswerButtons(props: {
   const buttonless = boardItemAnswers(row.item).length === 0;
   return (
     <>
-      {card && buttonless ? (
+      {card && buttonless && block === null ? (
         <p className="text-muted-foreground text-sm">
           {gt`This ask has no answer buttons. Type your answer below.`}
         </p>
@@ -556,7 +556,7 @@ export function InboxItemComposerBar(props: {
 }) {
   const gt = useGT();
   const { itemKey } = props.inbox;
-  const { row, sent } = useInboxItem(itemKey);
+  const { row, sent, sentAnswers } = useInboxItem(itemKey);
   const cardVisible = useCardVisibility((state) => state.visible);
   const advance = useInboxAdvance(useInboxModel(true));
   const thread = useThreadShell(props.threadRef);
@@ -572,13 +572,10 @@ export function InboxItemComposerBar(props: {
     (options) => {
       const latest = findBoardItem(readAnsweredBoardData(), answeredKey);
       if (latest === null) return gt`This ask is no longer on the board.`;
-      const block = inboxAnswerBlock(
-        latest,
-        props.threadRef,
+      const block = inboxAnswerBlock(latest, props.threadRef, {
         environments,
-        undefined,
-        options?.ownSend,
-      );
+        ownSend: options?.ownSend === true,
+      });
       switch (block) {
         case "answered":
           return gt`This ask is already answered.`;
@@ -728,6 +725,7 @@ export function InboxItemComposerBar(props: {
           <InboxAnswerButtons
             variant="bar"
             row={row}
+            sent={sentAnswers}
             inbox={props.inbox}
             threadRef={props.threadRef}
             composerRef={props.composerRef}
@@ -752,14 +750,10 @@ export function useForkInboxAnswerBanner(
   inbox: ForkInboxRoute | null,
   threadRef: ScopedThreadRef,
 ): ComposerBannerStackItem | null {
-  const board = useAnsweredBoardData(inbox !== null);
-  const [sentAnswers] = useBoardSentAnswers();
-  const { environments } = useEnvironments();
-  const row = inbox === null ? null : findBoardItem(board.data, inbox.itemKey);
-  const [override] = useBoardAnswerRoute(row?.key ?? "", row?.item.thread ?? null);
+  const { row, sentAnswers } = useInboxItem(inbox?.itemKey ?? null);
+  const { block } = useInboxAnswerBlock(row, threadRef, sentAnswers);
   const thread = useThreadShell(inbox === null ? null : threadRef);
-  if (row === null || findBoardSentAnswer(sentAnswers, row.key, row.item) !== null) return null;
-  if (inboxAnswerBlock(row, threadRef, environments, override) !== null) return null;
+  if (row === null || block !== null) return null;
   return {
     id: "fork-inbox-answer",
     variant: "info",

@@ -211,7 +211,10 @@ export function InboxFilterPills(props: {
     })),
   ];
   return (
-    <ul aria-label={gt`Filters on`} className="flex min-w-0 flex-wrap items-center gap-1">
+    <ul
+      aria-label={gt`Filters on`}
+      className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden"
+    >
       {pills.map((pill) => (
         <li key={pill.key}>
           <button

@@ -2,11 +2,20 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { Navigate, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { EllipsisIcon, InboxIcon, SquarePenIcon, XIcon } from "lucide-react";
+import {
+  AlarmClockIcon,
+  ArrowUpRightIcon,
+  EllipsisIcon,
+  FilterIcon,
+  InboxIcon,
+  SquarePenIcon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { draftPenClassName } from "~/components/sidebar/SidebarThreadRow";
 import { Badge } from "~/components/ui/badge";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "~/components/ui/empty";
 import { Spinner } from "~/components/ui/spinner";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
@@ -582,7 +591,14 @@ function InboxEmpty(props: { tab: InboxTab; filtered: boolean }) {
         closed: gt`Nothing closed in the last 7 days.`,
         snoozed: gt`No snoozed asks.`,
       }[props.tab];
-  return <p className="px-4 py-16 text-center text-muted-foreground text-sm">{text}</p>;
+  return (
+    <Empty size="compact">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">{props.filtered ? <FilterIcon /> : <InboxIcon />}</EmptyMedia>
+        <EmptyDescription>{text}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
 }
 
 const scopedLinkRef = (href: string | null): ScopedThreadRef | null => {
@@ -667,6 +683,8 @@ function InboxAskRow(props: {
   const openInThreads = useOpenInThreads();
   const openOwner = ownerRef === null ? null : () => openInThreads(ownerRef);
   const ask = plainBoardText(item.ask);
+  // Snooze, Open thread and ⋯ stand in for the labels and age on hover.
+  const hasActions = place !== null || openOwner !== null;
   return (
     <div
       role="listitem"
@@ -713,7 +731,15 @@ function InboxAskRow(props: {
             {detail === "" ? null : <span className="text-muted-foreground"> {detail}</span>}
           </span>
         </span>
-        <span className="flex shrink-0 items-center gap-2 pt-0.5">
+        {/* The row's actions take this corner while they show. */}
+        <span
+          data-inbox-row-meta
+          className={cn(
+            "flex shrink-0 items-center justify-end gap-2 pt-0.5",
+            hasActions &&
+              "min-w-20 group-hover/row:invisible group-has-data-popup-open/row:invisible group-has-[[data-inbox-row-action]:focus-visible]/row:invisible",
+          )}
+        >
           {item.labels.map((label) => (
             <Badge key={label} size="sm" variant={label === "urgent" ? "error" : "outline"}>
               {label}
@@ -721,8 +747,7 @@ function InboxAskRow(props: {
           ))}
           {wake ? <WakeLabel at={props.entry.wakeAt} /> : null}
           <PriorityBars level={priority} />
-          {/* The row's ⋯ menu takes this corner while it shows. */}
-          <span className="w-14 whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums group-focus-within/row:invisible group-hover/row:invisible group-has-data-popup-open/row:invisible">
+          <span className="w-14 whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums">
             {props.entry.at === null ? null : <Age at={props.entry.at} />}
           </span>
         </span>
@@ -734,10 +759,36 @@ function InboxAskRow(props: {
           </Button>
         </span>
       ) : null}
-      {place === null && openOwner === null ? null : (
-        <span className="absolute top-2 right-2 opacity-0 focus-within:opacity-100 group-hover/row:opacity-100 has-data-popup-open:opacity-100">
+      {hasActions ? (
+        <span className="absolute top-1.5 right-2 flex items-center gap-0.5 opacity-0 group-hover/row:opacity-100 has-focus-visible:opacity-100 has-data-popup-open:opacity-100">
+          {place === null ? null : (
+            <Menu>
+              <MenuTrigger
+                data-inbox-row-action
+                aria-label={gt`Snooze ${{ ask }}`}
+                render={<Button size="icon-xs" variant="ghost" />}
+              >
+                <AlarmClockIcon />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                <InboxMoveMenuItems flat place={place} onMove={props.onMove} />
+              </MenuPopup>
+            </Menu>
+          )}
+          {openOwner === null ? null : (
+            <Button
+              data-inbox-row-action
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt`Open the thread of ${{ ask }}`}
+              onClick={openOwner}
+            >
+              <ArrowUpRightIcon />
+            </Button>
+          )}
           <Menu open={menuOpen} onOpenChange={setMenuOpen}>
             <MenuTrigger
+              data-inbox-row-action
               aria-label={gt`More for ${{ ask }}`}
               render={<Button size="icon-xs" variant="ghost" />}
             >
@@ -754,7 +805,7 @@ function InboxAskRow(props: {
             </MenuPopup>
           </Menu>
         </span>
-      )}
+      ) : null}
     </div>
   );
 }

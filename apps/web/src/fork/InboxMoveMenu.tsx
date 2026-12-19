@@ -20,10 +20,11 @@ import type { InboxMoveChoice } from "./useInbox";
 export function InboxMoveMenuItems(props: {
   readonly place: InboxMovePlace;
   readonly onMove: (move: InboxMoveChoice) => void;
+  /** The times right in the menu (a row's Snooze button), not under Snooze ▸. */
+  readonly flat?: boolean;
 }) {
   const gt = useGT();
   const { place, onMove } = props;
-  const snoozeTo = (time: InboxSnoozeChoice) => onMove({ kind: "snooze", time });
   return (
     <>
       {isAsleep(place) ? (
@@ -32,30 +33,51 @@ export function InboxMoveMenuItems(props: {
           {gt`Wake now`}
         </MenuItem>
       ) : null}
-      <MenuSub>
-        <MenuSubTrigger>
-          <AlarmClockIcon />
-          {place === "snoozed"
-            ? gt`Change time`
-            : gt({ context: "verb, opens a menu of times" })`Snooze`}
-        </MenuSubTrigger>
-        <MenuSubPopup>
-          <MenuItem onClick={() => snoozeTo("laterToday")}>
-            {gt({ context: "snooze an ask for three hours" })`Later today`}
+      {props.flat ? (
+        <>
+          {isAsleep(place) ? <MenuSeparator /> : null}
+          <InboxSnoozeTimes place={place} onMove={onMove} />
+        </>
+      ) : (
+        <MenuSub>
+          <MenuSubTrigger>
+            <AlarmClockIcon />
+            {place === "snoozed"
+              ? gt`Change time`
+              : gt({ context: "verb, opens a menu of times" })`Snooze`}
+          </MenuSubTrigger>
+          <MenuSubPopup>
+            <InboxSnoozeTimes place={place} onMove={onMove} />
+          </MenuSubPopup>
+        </MenuSub>
+      )}
+    </>
+  );
+}
+
+function InboxSnoozeTimes(props: {
+  readonly place: InboxMovePlace;
+  readonly onMove: (move: InboxMoveChoice) => void;
+}) {
+  const gt = useGT();
+  const { place, onMove } = props;
+  const snoozeTo = (time: InboxSnoozeChoice) => onMove({ kind: "snooze", time });
+  return (
+    <>
+      <MenuItem onClick={() => snoozeTo("laterToday")}>
+        {gt({ context: "snooze an ask for three hours" })`Later today`}
+      </MenuItem>
+      <MenuItem onClick={() => snoozeTo("tomorrow")}>{gt`Tomorrow 9 AM`}</MenuItem>
+      <MenuItem onClick={() => snoozeTo("monday")}>{gt`Monday 9 AM`}</MenuItem>
+      <MenuItem onClick={() => snoozeTo("pick")}>{gt`Pick a date…`}</MenuItem>
+      {place === "noWakeTime" ? null : (
+        <>
+          <MenuSeparator />
+          <MenuItem onClick={() => onMove({ kind: "park" })}>
+            {gt({ context: "snooze an ask until woken by hand" })`No wake time`}
           </MenuItem>
-          <MenuItem onClick={() => snoozeTo("tomorrow")}>{gt`Tomorrow 9 AM`}</MenuItem>
-          <MenuItem onClick={() => snoozeTo("monday")}>{gt`Monday 9 AM`}</MenuItem>
-          <MenuItem onClick={() => snoozeTo("pick")}>{gt`Pick a date…`}</MenuItem>
-          {place === "noWakeTime" ? null : (
-            <>
-              <MenuSeparator />
-              <MenuItem onClick={() => onMove({ kind: "park" })}>
-                {gt({ context: "snooze an ask until woken by hand" })`No wake time`}
-              </MenuItem>
-            </>
-          )}
-        </MenuSubPopup>
-      </MenuSub>
+        </>
+      )}
     </>
   );
 }

@@ -172,7 +172,7 @@ export function ForkSettingsSection() {
         <SettingsRow
           devicePreference
           title={gt`Spaces`}
-          description={gt`The strip above Settings shows once there are two. You can also add one from ••• beside the Space's name.`}
+          description={gt`The dots above Settings show once there are two. You can also add one from ••• beside the Space's name.`}
           control={
             <div className="flex items-center gap-2">
               <span className="text-muted-foreground text-xs" data-testid="fork-space-count">

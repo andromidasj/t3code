@@ -1353,6 +1353,26 @@ it("steps to the previous and next ask from ↑ and ↓ beside Snooze, in the st
   expect(router.state.location.search).toMatchObject({ inboxTab: "snoozed" });
 });
 
+it("swaps a row's labels and age for Snooze, Open thread and ⋯ on hover", async () => {
+  await using _env = await mountInbox({ view: "inbox" });
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  const item = mainList()
+    .getByRole("listitem")
+    .filter({ hasText: /Send the launch note/ });
+  const meta = () => item.element().querySelector<HTMLElement>("[data-inbox-row-meta]")!;
+  const snooze = item.getByRole("button", { name: /^Snooze Send the launch note/ });
+  expect(getComputedStyle(meta()).visibility).toBe("visible");
+  await userEvent.hover(mainRow(/Send the launch note/));
+  await vi.waitFor(() => expect(getComputedStyle(meta()).visibility).toBe("hidden"));
+  await expect.element(snooze).toBeVisible();
+  await expect
+    .element(item.getByRole("button", { name: /^Open the thread of Send the launch note/ }))
+    .toBeVisible();
+  await snooze.click();
+  await expect.element(page.getByRole("menuitem", { name: /^Tomorrow/ })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+});
+
 it("lists the open ask's tab in the sidebar to jump between asks", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

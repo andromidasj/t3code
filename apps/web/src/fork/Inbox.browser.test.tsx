@@ -5,6 +5,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
   ProviderInstanceId,
+  ProviderSessionId,
   RuntimeRequestId,
   ScheduledTaskId,
   SourceControlProviderKind,
@@ -2674,6 +2675,67 @@ it("adds no Board option to the editor while the thread's own question owns it",
   await vi.waitFor(() => expect(notice.elements().length).toBeGreaterThan(1));
   expect(itemEditor().element().textContent).toBe("");
   expect(dispatchedCommands().filter((command) => command.type !== "thread.visit")).toEqual([]);
+});
+
+it("offers an approval's feedback nowhere in an Inbox ask's composer, and answers the ask with a typed send", async () => {
+  const requestId = RuntimeRequestId.make("asking-approval");
+  const thread: FakeThread = {
+    ...ASKING_THREAD,
+    items: ASKING_THREAD.items.filter((item) => item.type !== "user_input_request"),
+    runtimeRequests: ASKING_THREAD.runtimeRequests!.map((request) => ({
+      ...request,
+      id: requestId,
+      kind: "command" as const,
+      responseCapability: {
+        type: "live" as const,
+        providerSessionId: ProviderSessionId.make("active"),
+        supportsFeedback: true,
+      },
+    })),
+  };
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [thread],
+    board: {
+      ...BOARD,
+      desks: [{ ...BOARD.desks[0]!, thread: `t3-thread://v2/${ENVIRONMENT_ID}/${thread.id}` }],
+    },
+  });
+  const { router } = env;
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await page.getByRole("button", { name: /^Show full conversation/ }).click();
+  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  await expect.element(approve).toBeVisible();
+  expect(answerBanner()?.textContent).toMatch(/^Answering: Send the launch note\?/);
+  expect(page.getByText("Send feedback to decline this request").query()).toBeNull();
+  await userEvent.click(itemEditor());
+  await insertText("Do not publish the package");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  expect(
+    dispatchedCommands()
+      .filter((command) => command.type !== "thread.visit")
+      .map((command) => [
+        command.type,
+        "text" in command ? command.text : null,
+        "dispatchMode" in command ? command.dispatchMode?.type : null,
+      ]),
+  ).toEqual([["message.dispatch", "Board copy: Do not publish the package", "queue_after_active"]]);
+  // The Inbox moves on to the thread's next ask, where the approval still waits on its controls.
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  await page.getByRole("button", { name: /^Show full conversation/ }).click();
+  await expect.element(page.getByRole("button", { name: "Decline", exact: true })).toBeVisible();
+  await approve.click();
+  await vi.waitFor(() =>
+    expect(
+      dispatchedCommands().filter((command) => command.type === "runtime-request.respond"),
+    ).toEqual([expect.objectContaining({ requestId, decision: "accept" })]),
+  );
 });
 
 it("sends no answer from a card the maximized right panel hides", async () => {

@@ -45,6 +45,7 @@ import {
 } from "./board.logic";
 import { boardAnswerMessage, boardItemAnswers, boardThreadLinkRef } from "./boardAnswer.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
+import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import type { BoardItem } from "./boardData";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
@@ -317,7 +318,10 @@ export function InboxItemCard(props: {
 const CARD_CLASS =
   "flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5";
 
-/** The ask's summary, details and folded History/Background/For sections, on its card. */
+/**
+ * The ask's not-ready warning, summary, details and folded History/Background/For sections, on
+ * its card.
+ */
 function InboxAskBody(props: {
   readonly item: BoardItem;
   /** Where its links open; the thread it shows over, if any. */
@@ -338,6 +342,9 @@ function InboxAskBody(props: {
   const folds = item.details === null ? [] : item.folds;
   return (
     <>
+      {item.banner === null ? null : (
+        <BoardNotReadyNote>{markdown(item.banner, true)}</BoardNotReadyNote>
+      )}
       {item.summary === "" ? null : (
         <div className="text-sm leading-relaxed">{markdown(item.summary, true)}</div>
       )}

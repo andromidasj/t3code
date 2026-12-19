@@ -1575,6 +1575,30 @@ it("opens the thread of a new-thread card's own Sent to strip by key, not a late
   );
 });
 
+it("warns that an ask isn't ready on its card, over its thread and as a new-thread card", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await tab(/^Snoozed/).click();
+  await mainRow(/Pay the invoice/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
+  );
+  const card = page.getByRole("article", { name: "Ask" });
+  await expect.element(card.getByRole("note")).toMatchTextContent("Not ready: Waiting on finance");
+
+  routeToNewThread("studio/invoice");
+  await act(() =>
+    router.navigate({
+      to: "/inbox",
+      search: { inboxItem: "studio/invoice", inboxTab: "snoozed" },
+    }),
+  );
+  await expect
+    .element(card.getByRole("region", { name: "Answer" }))
+    .toMatchTextContent(/a new thread in render/);
+  await expect.element(card.getByRole("note")).toMatchTextContent("Not ready: Waiting on finance");
+});
+
 it("brings back a new-thread ask's card on its tab after the switch to Threads and back", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

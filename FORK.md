@@ -48,9 +48,9 @@ upstream stable. Log: `~/Library/Logs/t3-frontend-update.log`.
 
 To try a branch before it has a release, run `fork/publish-frontend <name>` on the Mac. It builds
 this checkout and swaps the build into `~/.local/share/t3-frontends/<name>` in one rename
-(`--root` or `T3_FRONTENDS_DIR` moves it). Choose that folder once with **View → Use Custom
-Frontend…**; later publishes reload it in place. Reselect `Current` to go back. The launch agent
-keeps updating `Current` meanwhile.
+(`--root` or `T3_FRONTENDS_DIR` moves it), then prints the folder's full path. Paste that path
+once into **View → Use Custom Frontend…**, which rejects `~`; later publishes reload it in place.
+Reselect `Current` to go back. The launch agent keeps updating `Current` meanwhile.
 
 4. In **Settings → Labs → Customizations → Board data source**, choose a project and enter
    a folder or `data.json` on its machine. Project-relative paths work too. Alternatively, select
@@ -281,14 +281,15 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the list, Enter opens, ⌘Enter opens the thread (an item's bot thread) full screen, Esc
      closes the item. While an item is open on the Board page, ↓/↑ from the list go to the
      next/previous item; in the details they scroll. The keyboard icon in the header lists them.
-   - Inbox: under the Space's header, `Inbox (n) | Threads` switches the sidebar between the
+   - Inbox: under the Space's header, `Inbox n | Threads` switches the sidebar between the
      Space's Inbox and its usual thread list (`⌘⇧\`, `Ctrl+Shift+\` off macOS); each Space keeps its own
      choice on this Mac, Threads until switched, and search always lists threads. n counts Needs
      you. The Inbox reads the Space's Board items ("asks"), as the Board does. Switching to it
      with no ask open, or opening the app on it, shows the main panel's Inbox list (`/inbox`):
-     tabs **Needs you** (open, now or anytime, or past their start), **In progress**, **Closed**,
-     and quieter **Snoozed** and **Parked**, each with its count. In progress groups, newest
-     activity first: **Stuck** (red dot: a working ask nothing touched for 3 hours, a running or
+     tabs **Needs you** (open, now or anytime, or past their start), **In progress**, quieter
+     **Snoozed** and **Parked**, and **Closed** last after a divider (in the sidebar too), each
+     with its count as a chip, as are the filter chips' and sidebar's counts. In progress groups,
+     newest activity first: **Stuck** (red dot: a working ask nothing touched for 3 hours, a running or
      waiting thread idle for 2 days), **Answered · bot acting** (`status: working`, or answered
      from this Mac), **Running work** (the Space's running or waiting threads, one row per
      top-level thread, its working lanes as "+N lanes") and **Waiting on others** (the Board's
@@ -329,9 +330,15 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      ask** bar with them sits above the composer. The composer is the thread's own, on a draft of
      the ask's own, and sends `Board <id>: <text>` the way the buttons do, queued behind a running
      turn, attachments included; the thread keeps its model (the `↳ thread · model` line names
-     it). An answered ask moves to In progress and the next one in its tab opens, as it does when
-     a snooze, park or unpark moves the open ask out of its tab; one the bot is working on, or
-     whose answers now go elsewhere, takes no answer there. Keys: ↑/↓ and Enter
+     it). A banner on the composer reads "Answering: <ask> · in <thread>"; only its tooltip shows
+     the `Board <id>:` prefix, and the provider's predicted next prompt stays off there. An ask
+     without answer buttons says to type the answer. Under the full conversation the card sits
+     on its own tinted surface labelled **Your ask**. After an answer, "Sent to <thread> · Open"
+     shows above the next ask (until dismissed or Escape) and on the answered ask; Open, or
+     ⌘⌥O from anywhere in the Inbox, opens the last answer's thread in Threads, where a wrong
+     answer can be stopped. An answered ask moves to In progress and the next one in its tab
+     opens, as it does when a snooze, park or unpark moves the open ask out of its tab; one the
+     bot is working on, or whose answers now go elsewhere, takes no answer there. Keys: ↑/↓ and Enter
      in the lists, ⌘1–⌘9 answer (even from the composer, ahead of the thread jumps) and plain
      1–9 too while focus is outside a text field, ⌘G, ⌘⇧[ and ⌘⇧] step through the tab (instead
      of thread.previous/next while the Inbox is shown), and Escape goes back to the list with

@@ -52,7 +52,7 @@ import { inboxKeyActs } from "./inboxKeys";
 import { InboxMoveMenuItems } from "./InboxMoveMenu";
 import { inboxThreadTitle } from "./InboxSidebar";
 import {
-  inboxAnswerFromEvent,
+  inboxDigitFromEvent,
   inboxAriaKeyShortcut,
   inboxShortcutLabel,
   matchesInboxShortcut,
@@ -602,11 +602,9 @@ export function InboxItemComposerBar(props: {
     if (event.defaultPrevented || event.isComposing) return;
     const platform = navigator.platform;
     const scope = keyScope();
-    const answerBy = (id: "answer" | "quickAnswer") => {
-      const digit = inboxAnswerFromEvent(event, inboxShortcuts, platform, id);
-      return digit !== null && inboxKeyActs(event, id, inboxShortcuts, scope) ? digit : null;
-    };
-    const digit = answerBy("answer") ?? answerBy("quickAnswer");
+    const pressed = inboxDigitFromEvent(event, inboxShortcuts, platform, "answer");
+    const digit =
+      pressed !== null && inboxKeyActs(event, "answer", inboxShortcuts, scope) ? pressed : null;
     if (digit !== null) {
       // Ahead of the sidebar's thread jumps, even from the composer.
       event.preventDefault();
@@ -666,7 +664,13 @@ export function InboxItemComposerBar(props: {
     };
   });
   return (
-    <div ref={barRef} data-fork-inbox-composer-bar className="relative flex flex-col pb-1.5">
+    <div
+      ref={barRef}
+      data-fork-inbox-composer-bar
+      // The sidebar's ⌘1–9 ask jumps read it to leave a question's keys to the question.
+      data-pending-question={props.pendingQuestion || undefined}
+      className="relative flex flex-col pb-1.5"
+    >
       {/* Floats above the composer: growing it would re-follow the timeline to its end and
           bring the card, and so this bar's reason to show, straight back. */}
       {showBar ? (

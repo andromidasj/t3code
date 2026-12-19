@@ -388,6 +388,37 @@ it("puts focus on the Inbox list as it opens: its last focused row, else its fir
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/copy"));
 });
 
+it("opens the list's Nth ask with ⌘1–9, by its tab and filter, and leaves Threads its jumps", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/budget"));
+  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  await expect.element(page.getByText(/⌘1–9\s*go to ask|Ctrl\+1–9\s*go to ask/)).toBeVisible();
+
+  // Filtered to Money, the first ask is the launch note.
+  await act(() => router.navigate({ to: "/inbox" }));
+  await page
+    .getByRole("group", { name: "Filter by domain" })
+    .getByRole("button", { name: /^Money/ })
+    .click();
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/copy"]));
+  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  expect(messageDispatches()).toEqual([]);
+
+  // In Threads, ⌘1 is the sidebar's thread jump again.
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(sections().query()).toBeNull());
+  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+  expect(router.state.location.search).not.toHaveProperty("inboxItem");
+  expect(sections().query()).toBeNull();
+});
+
 it("names an ask's own thread as its source, else its desk, never the thread answers go to", async () => {
   const otherLink = `t3-thread://v2/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
   const desk = BOARD.desks[0]!;
@@ -614,13 +645,14 @@ it("answers by button into the item's thread, moves it to In flight and opens th
   expect(card.getByText("Raised twice last month.").query()).not.toBeVisible();
   const recommended = card.getByRole("button", { name: /^Use the maximum/ });
   await expect.element(recommended).toBeVisible();
-  expect(recommended.element().getAttribute("aria-keyshortcuts")).toMatch(/\+1$/);
+  expect(recommended.element().getAttribute("aria-keyshortcuts")).toBe("1");
+  await expect.element(recommended).toMatchTextContent(/Use the maximum.*1$/);
   expect(
     card
       .getByRole("button", { name: /^Add a safety margin/ })
       .element()
       .getAttribute("aria-keyshortcuts"),
-  ).toMatch(/\+2$/);
+  ).toBe("2");
   // The thread's model stays its own: the route chip names the thread.
   await expect.element(page.getByText(`↳ Thread ${DESK_THREAD.id}`)).toBeVisible();
 
@@ -871,7 +903,7 @@ it("closes Find in thread on Escape and stays on the ask", async () => {
   expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
 });
 
-it("answers with ⌘1 from the composer, steps with ⌘⇧] and ↑/↓, and Escape returns to the list", async () => {
+it("opens asks with ⌘1–9 from the composer, steps with ⌘⇧] and ↑/↓, and Escape returns to the list", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
   // ↑/↓ move through the main list and Enter opens.
@@ -911,7 +943,7 @@ it("answers with ⌘1 from the composer, steps with ⌘⇧] and ↑/↓, and Esc
   expect(dispatchedCommands().map((command) => command.type)).not.toContain("run.interrupt");
   expect(messageDispatches()).toEqual([]);
 
-  // ⌘2 picks the second answer even while typing.
+  // ⌘2 opens the compact list's second ask even while typing, and answers nothing.
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
@@ -919,9 +951,17 @@ it("answers with ⌘1 from the composer, steps with ⌘⇧] and ↑/↓, and Esc
   await userEvent.click(editor);
   await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
   await vi.waitFor(() =>
-    expect(messageDispatches()).toMatchObject([
-      { threadId: DESK_THREAD.id, text: "Board budget: Add a safety margin" },
-    ]),
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{ControlOrMeta>}3{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${REPLY_THREAD.id}`),
+  );
+  expect(messageDispatches()).toEqual([]);
+  await act(() => router.history.back());
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
 
   // ⌘⇧\ leaves the Inbox and shows the thread as a plain chat.
@@ -934,7 +974,7 @@ const itemEditor = () => page.getByRole("textbox", { name: /^Message/ });
 const sentBoardAnswers = () =>
   messageDispatches().filter((command) => "text" in command && command.text.startsWith("Board "));
 
-it("locks an item the bot is working on: no answer buttons, no composer send, no ⌘1", async () => {
+it("locks an item the bot is working on: no answer buttons, no composer send, no answer key", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
   await tab(/^In progress/).click();
@@ -951,7 +991,8 @@ it("locks an item the bot is working on: no answer buttons, no composer send, no
   await insertText("again");
   await userEvent.keyboard("{Enter}");
   await expect.element(page.getByText("The bot is working on your answer.").nth(1)).toBeVisible();
-  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("1");
   expect(messageDispatches()).toEqual([]);
 });
 
@@ -1001,7 +1042,7 @@ it("drops the item view once the Inbox is left by a Space switch or Back", async
     expect(messageDispatches()).toMatchObject([{ threadId: DESK_THREAD.id, text: "hello thread" }]),
   );
   (document.activeElement as HTMLElement | null)?.blur();
-  await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
+  await userEvent.keyboard("2");
   expect(sentBoardAnswers()).toEqual([]);
 
   // Back to a route that still names the item, after ⌘⇧\ left Studio's Inbox.
@@ -1023,7 +1064,7 @@ it("drops the item view once the Inbox is left by a Space switch or Back", async
   );
   expect(pane()).toBeNull();
   (document.activeElement as HTMLElement | null)?.blur();
-  await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
+  await userEvent.keyboard("2");
   expect(sentBoardAnswers()).toEqual([]);
 });
 
@@ -1066,7 +1107,7 @@ it("sends one answer per item while the first is still going out", async () => {
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
 
-  // The button, ⌘1, and a second Enter all wait on the first answer.
+  // The button and a second Enter both wait on the first answer.
   await page
     .getByRole("article", { name: "Ask" })
     .getByRole("button", { name: /^Use the maximum/ })
@@ -1130,7 +1171,7 @@ it("drops the item view in another Space's Inbox that doesn't list the item", as
   expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" });
   expect(pane()).toBeNull();
   (document.activeElement as HTMLElement | null)?.blur();
-  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+  await userEvent.keyboard("1");
   expect(sentBoardAnswers()).toEqual([]);
 });
 
@@ -1201,7 +1242,7 @@ it("follows remapped Inbox keys, in its hints too, and leaves the old ones alone
   // The old keys no longer act.
   (document.activeElement as HTMLElement | null)?.blur();
   await userEvent.keyboard("{ControlOrMeta>}g{/ControlOrMeta}");
-  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+  await userEvent.keyboard("1");
   expect(pane()).not.toBeNull();
   expect(sentBoardAnswers()).toEqual([]);
 
@@ -1303,26 +1344,6 @@ it("keeps the Inbox's step keys out of Settings and a focused terminal", async (
   expect(sentBoardAnswers()).toEqual([]);
 });
 
-it("types a remapped bare-digit answer key in the composer instead of answering", async () => {
-  await using env = await mountInbox({
-    view: "inbox",
-    inboxShortcuts: { answer: "1", quickAnswer: "" },
-  });
-  const { router } = env;
-  await mainRow(/Send the launch note\?/).click();
-  await vi.waitFor(() =>
-    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
-  );
-  await userEvent.click(itemEditor());
-  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}1");
-  await expect.element(itemEditor()).toHaveTextContent("1");
-  expect(sentBoardAnswers()).toEqual([]);
-  // Outside the text field the same key answers.
-  (document.activeElement as HTMLElement | null)?.blur();
-  await userEvent.keyboard("2");
-  await vi.waitFor(() => expect(sentBoardAnswers()).toMatchObject([{ text: "Board copy: Hold" }]));
-});
-
 const ASKING_THREAD: FakeThread = (() => {
   const thread = threadWithHistory("asking", 1);
   const at = DateTime.makeUnsafe("2026-03-17T19:13:00.000Z");
@@ -1400,9 +1421,11 @@ it("leaves a bare digit to the thread's own pending question", async () => {
     .element(page.getByRole("button", { name: /West/ }).first())
     .toHaveAttribute("aria-pressed", "true");
   expect(sentBoardAnswers()).toEqual([]);
-  // ⌘1–9 still answer the ask.
-  await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
-  await vi.waitFor(() => expect(sentBoardAnswers()).toMatchObject([{ text: "Board copy: Hold" }]));
+  // ⌘1–9, which the question leaves alone, still open asks.
+  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
 });
 
 it("leaves a remapped Option+digit answer key to the provider question's answer box", async () => {

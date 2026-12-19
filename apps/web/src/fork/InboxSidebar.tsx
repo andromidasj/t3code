@@ -31,11 +31,12 @@ import {
 } from "./inbox.logic";
 import {
   inboxAriaKeyShortcut,
+  inboxDigitFromEvent,
   inboxShortcutLabel,
   matchesInboxShortcut,
   type InboxShortcutId,
 } from "./inboxShortcuts.logic";
-import { inboxKeyActs, onInboxListKeyDown } from "./inboxKeys";
+import { inboxKeyActs, inboxPendingQuestionShown, onInboxListKeyDown } from "./inboxKeys";
 import {
   focusInboxList,
   INBOX_PATH,
@@ -213,6 +214,21 @@ export function InboxSidebarNav() {
   const onStepKey = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
     const platform = navigator.platform;
+    const jump = inboxDigitFromEvent(event, inboxShortcuts, platform, "jumpToAsk");
+    if (
+      jump !== null &&
+      inboxKeyActs(event, "jumpToAsk", inboxShortcuts, {
+        router,
+        pendingQuestion: inboxPendingQuestionShown(),
+      })
+    ) {
+      // Ahead of upstream's thread.jump, which keeps these keys outside the Inbox.
+      event.preventDefault();
+      event.stopPropagation();
+      const entry = sequence[jump - 1];
+      if (entry !== undefined) open(entry);
+      return;
+    }
     if (
       matchesInboxShortcut(event, inboxShortcuts, "openLastAnswer", platform) &&
       inboxKeyActs(event, "openLastAnswer", inboxShortcuts, { router })
@@ -234,7 +250,7 @@ export function InboxSidebarNav() {
     const entry = sequence.find((candidate) => candidate.key === nextKey);
     if (entry !== undefined) open(entry);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the Inbox's previous/next and last-answer keys on the window, ahead of upstream's thread.previous/next, while the Inbox is shown
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the Inbox's previous/next, ask-jump and last-answer keys on the window, ahead of upstream's thread.previous/next and thread.jump, while the Inbox is shown
   useEffect(() => {
     window.addEventListener("keydown", onStepKey, { capture: true });
     return () => window.removeEventListener("keydown", onStepKey, { capture: true });
@@ -318,6 +334,9 @@ export function InboxSidebarNav() {
         </KeyHint>
         <KeyHint label={keyLabel("listOpen")}>
           <T context="inbox key hint">open</T>
+        </KeyHint>
+        <KeyHint label={keyLabel("jumpToAsk")}>
+          <T context="inbox key hint, opens the ask at that place in the list">go to ask</T>
         </KeyHint>
         <KeyHint label={keyLabel("answer")}>
           <T context="inbox key hint">answer</T>

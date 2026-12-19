@@ -17,7 +17,7 @@ import { NO_TAG_FILTER, type BoardTagFilter } from "./board.logic";
 import { boardAnswerFingerprint } from "./boardSentAnswers";
 import type { BoardItem } from "./boardData";
 import { readForkSettings, useForkSettings, type ForkSettings } from "./forkSettings";
-import { isInboxTab, type InboxTab } from "./inbox.logic";
+import { readInboxTab, type InboxTab } from "./inbox.logic";
 import { resolveSpaces } from "./spaces.logic";
 
 export type SidebarView = "inbox" | "threads";
@@ -40,7 +40,7 @@ export const inboxTabSearch = (tab: InboxTab | undefined): InboxTabSearch =>
   tab === undefined || tab === "needs" ? {} : { inboxTab: tab };
 
 export function inboxTabSearchFromUrl(search: Record<string, unknown>): InboxTabSearch {
-  return inboxTabSearch(isInboxTab(search.inboxTab) ? search.inboxTab : undefined);
+  return inboxTabSearch(readInboxTab(search.inboxTab));
 }
 
 export function inboxSearchFromUrl(search: Record<string, unknown>): InboxSearch {
@@ -96,7 +96,7 @@ const NO_VIEW_ROUTES: Readonly<Record<string, SidebarViewRoute>> = {};
 /** Where the view being left is now, from the route: Threads' thread, the Inbox's tab and ask. */
 function rememberViewRoute(key: string, leaving: SidebarView, router: Pick<AnyRouter, "state">) {
   const { pathname, search } = router.state.location;
-  const tab = isInboxTab(search.inboxTab) ? search.inboxTab : "needs";
+  const tab = readInboxTab(search.inboxTab) ?? "needs";
   const item = typeof search.inboxItem === "string" ? search.inboxItem : null;
   let route: SidebarViewRoute;
   if (leaving === "threads") {

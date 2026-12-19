@@ -28,7 +28,7 @@ import {
   inboxTabCount,
   inboxTabItems,
   INBOX_TABS,
-  isInboxTab,
+  readInboxTab,
   stepInbox,
   type InboxEntry,
   type InboxTab,
@@ -59,7 +59,6 @@ export function useInboxTabLabels(): Readonly<Record<InboxTab, string>> {
     inflight: gt({ context: "inbox tab of asks a bot is acting on" })`In progress`,
     closed: gt({ context: "inbox tab of finished asks" })`Closed`,
     snoozed: gt({ context: "inbox tab of asks that come back later" })`Snoozed`,
-    parked: gt({ context: "inbox tab of asks set aside" })`Parked`,
   };
 }
 
@@ -102,8 +101,7 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
     setView(next);
     if (next === "inbox") {
       if (routeItem !== null || onInboxPage) return;
-      const leftTab = left.inbox?.tab;
-      const tab = isInboxTab(leftTab) ? leftTab : "needs";
+      const tab = readInboxTab(left.inbox?.tab) ?? "needs";
       const ask = inboxTabItems(model, tab).find((entry) => entry.key === left.inbox?.item);
       if (ask !== undefined) {
         void openItem(ask.row, { tab });

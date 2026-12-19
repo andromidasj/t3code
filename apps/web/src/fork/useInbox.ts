@@ -350,11 +350,11 @@ export function useBackToInboxList() {
 
 const MOVE_TAB: Readonly<Record<InboxMove["kind"], InboxTab>> = {
   snooze: "snoozed",
-  park: "parked",
+  park: "snoozed",
   unpark: "needs",
 };
 
-/** A move as its menu names it; a snooze's time is read when picked. */
+/** A move as its menu names it (park is No wake time); a snooze's time is read when picked. */
 export type InboxMoveChoice =
   | { readonly kind: "park" }
   | { readonly kind: "unpark" }

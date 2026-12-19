@@ -1,4 +1,5 @@
-import { useLocation } from "@tanstack/react-router";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 
@@ -10,6 +11,7 @@ import {
 
 import { isContextMenuOpen } from "~/contextMenuFallback";
 import { isEditableFocused } from "~/lib/editableFocus";
+import { resolveThreadRouteRef } from "~/threadRoutes";
 
 import { NO_TAG_FILTER, type BoardTagFilter } from "./board.logic";
 import { boardAnswerFingerprint } from "./boardSentAnswers";
@@ -59,19 +61,67 @@ const NO_VIEWS: Readonly<Record<string, SidebarView>> = {};
 /** The key a view is kept under: the shown Space, or one key while Spaces are off. */
 const sidebarViewKey = (spaceId: string | null) => spaceId ?? "";
 
-/** Inbox or Threads for each Space, kept on this device. Threads until the user switches. */
+/**
+ * Inbox or Threads for each Space, kept on this device. Threads until the user switches. Leaving
+ * a view keeps where it was (see SidebarViewRoute), for the switch back to restore.
+ */
 export function useSidebarView(spaceId: string | null) {
   const [views] = useLocalStorage(VIEW_KEY, NO_VIEWS, ViewsSchema);
+  const router = useRouter();
   const key = sidebarViewKey(spaceId);
   const view: SidebarView = views[key] ?? "threads";
-  const setView = (next: SidebarView) =>
+  const setView = (next: SidebarView) => {
+    if (next !== view) rememberViewRoute(key, view, router);
     writeLocalStorageValue(
       VIEW_KEY,
       (current) => ({ ...current, [key]: next }),
       NO_VIEWS,
       ViewsSchema,
     );
+  };
   return [view, setView] as const;
+}
+
+const VIEW_ROUTES_KEY = "t3code:fork:sidebar-view-routes";
+const ViewRouteSchema = Schema.Struct({
+  /** The thread Threads showed, as a scoped thread key; null when it showed none. */
+  thread: Schema.optional(Schema.NullOr(Schema.String)),
+  /** The Inbox's tab and the ask it had open. */
+  inbox: Schema.optional(Schema.Struct({ tab: Schema.String, item: Schema.NullOr(Schema.String) })),
+});
+export type SidebarViewRoute = typeof ViewRouteSchema.Type;
+const ViewRoutesSchema = Schema.Record(Schema.String, ViewRouteSchema);
+const NO_VIEW_ROUTES: Readonly<Record<string, SidebarViewRoute>> = {};
+
+/** Where the view being left is now, from the route: Threads' thread, the Inbox's tab and ask. */
+function rememberViewRoute(key: string, leaving: SidebarView, router: Pick<AnyRouter, "state">) {
+  const { pathname, search } = router.state.location;
+  const tab = isInboxTab(search.inboxTab) ? search.inboxTab : "needs";
+  const item = typeof search.inboxItem === "string" ? search.inboxItem : null;
+  let route: SidebarViewRoute;
+  if (leaving === "threads") {
+    const ref = resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
+    route = { thread: ref === null || item !== null ? null : scopedThreadKey(ref) };
+  } else if (pathname === INBOX_PATH || item !== null) {
+    route = { inbox: { tab, item } };
+  } else {
+    return;
+  }
+  writeLocalStorageValue(
+    VIEW_ROUTES_KEY,
+    (current) => ({ ...current, [key]: { ...current[key], ...route } }),
+    NO_VIEW_ROUTES,
+    ViewRoutesSchema,
+  );
+}
+
+/** Where each view of the Space was last left on this device. */
+export function readSidebarViewRoute(spaceId: string | null): SidebarViewRoute {
+  return (
+    readLocalStorageValue(VIEW_ROUTES_KEY, NO_VIEW_ROUTES, ViewRoutesSchema)[
+      sidebarViewKey(spaceId)
+    ] ?? {}
+  );
 }
 
 const activeSpaceViewKey = (settings: ForkSettings): string | null =>

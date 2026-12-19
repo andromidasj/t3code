@@ -36,6 +36,7 @@ import { useEnvironments } from "~/state/environments";
 import { useRouter } from "@tanstack/react-router";
 
 import {
+  boardAskRevision,
   boardItemDomain,
   findBoardItem,
   plainBoardText,
@@ -564,30 +565,42 @@ export function InboxItemComposerBar(props: {
   const backToList = useBackToInboxList();
   const router = useRouter();
 
-  // Reads the Board at send time: a detached send can run after a refresh closed the item.
-  const blockedReason = (answeredKey: string) => (): string | null => {
-    const latest = findBoardItem(readAnsweredBoardData(), answeredKey);
-    if (latest === null) return gt`This ask is no longer on the board.`;
-    switch (inboxAnswerBlock(latest, props.threadRef, environments)) {
-      case "answered":
-        return gt`This ask is already answered.`;
-      case "working":
-        return gt`The bot is working on your answer.`;
-      case "sending":
-        return gt`This answer is still sending.`;
-      case "moved":
-        return gt`This ask's answers go to another thread now. Open it again from the Inbox.`;
-      case null:
-        return null;
-    }
-  };
+  // Reads the Board at send time: a detached send can run after a refresh closed the item, and
+  // one that waited on uploads must still answer the ask as it was when sent.
+  const blockedReason =
+    (answeredKey: string, revision: string): ForkBoardAnswer["blockedReason"] =>
+    (options) => {
+      const latest = findBoardItem(readAnsweredBoardData(), answeredKey);
+      if (latest === null) return gt`This ask is no longer on the board.`;
+      const block = inboxAnswerBlock(
+        latest,
+        props.threadRef,
+        environments,
+        undefined,
+        options?.ownSend,
+      );
+      switch (block) {
+        case "answered":
+          return gt`This ask is already answered.`;
+        case "working":
+          return gt`The bot is working on your answer.`;
+        case "sending":
+          return gt`This answer is still sending.`;
+        case "moved":
+          return gt`This ask's answers go to another thread now. Open it again from the Inbox.`;
+        case null:
+          return boardAskRevision(latest.item) === revision
+            ? null
+            : gt`This ask changed. Read it again before you answer.`;
+      }
+    };
   const publish = useStableCallback((): ForkBoardAnswer | null =>
     row === null
       ? null
       : {
           itemKey: row.key,
           itemId: row.item.id,
-          blockedReason: blockedReason(row.key),
+          blockedReason: blockedReason(row.key, boardAskRevision(row.item)),
           onSent: (answer) => {
             rememberBoardSentAnswer(row.key, {
               answer: answer.answer.trim() === "" ? gt`(see attached)` : answer.answer.trim(),

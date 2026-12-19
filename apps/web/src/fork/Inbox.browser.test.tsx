@@ -23,7 +23,11 @@ import "~/index.css";
 import { AppRoot } from "~/AppRoot";
 // Routes load lazily; their first transform would eat the test's timeout.
 import "~/components/ChatView";
-import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
+import {
+  queuedRunEditDraftId,
+  readComposerDraftPrompt,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
@@ -1249,6 +1253,89 @@ it("sends one answer per item while the first is still going out", async () => {
   // Settled, so the held send doesn't keep the item sending in later tests.
   await rejectPendingCommand("Released by the test.");
 });
+
+it("puts a failed answer back in its own ask's draft, never in the ask opened meanwhile", async () => {
+  await using env = await mountInbox({
+    view: "inbox",
+    holdCommand: (command) => "text" in command && command.text.startsWith("Board budget"),
+  });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  await userEvent.click(itemEditor());
+  await insertText("Deny budget");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+
+  // Another ask on the same desk thread, answered while the first is still going out.
+  await compactList()
+    .getByRole("button", { name: /Send the launch/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await userEvent.click(itemEditor());
+  await insertText("Launch approved");
+  await rejectPendingCommand("The desk is gone.");
+  await expect.element(page.getByText(/The desk is gone/).first()).toBeVisible();
+  await expect.element(itemEditor()).toHaveTextContent("Launch approved");
+  const deskRef = { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id };
+  expect(readComposerDraftPrompt(queuedRunEditDraftId(deskRef, "inbox:studio/budget"))).toBe(
+    "Deny budget",
+  );
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(messageDispatches().map((command) => "text" in command && command.text)).toEqual([
+      "Board budget: Deny budget",
+      "Board copy: Launch approved",
+    ]),
+  );
+});
+
+it("sends nothing when the ask goes to the bot while its answer's image uploads", async () => {
+  const board = structuredClone(BOARD);
+  await using env = await mountInbox({ view: "inbox", board });
+  const { router } = env;
+  let upload: XMLHttpRequest | null = null;
+  vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (this: XMLHttpRequest) {
+    upload = this;
+  });
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await userEvent.click(itemEditor());
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+  itemEditor()
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+  await insertText("Launch approved");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(upload).not.toBeNull());
+
+  board.desks[0]!.items[1]!.status = "working";
+  await refreshBoard();
+  const card = page.getByRole("article", { name: "Ask" });
+  await expect.element(card.getByText("The bot is working on your answer.")).toBeVisible();
+  upload!.dispatchEvent(new ProgressEvent("load"));
+  // Settled either way: sent, or stopped with the reason beside the card's own.
+  const saidWhy = () => page.getByText("The bot is working on your answer.").elements().length > 1;
+  await vi.waitFor(() => expect(messageDispatches().length > 0 || saidWhy()).toBe(true));
+  expect(messageDispatches()).toEqual([]);
+  await expect.element(itemEditor()).toHaveTextContent("Launch approved");
+});
+
+let clockAhead = 0;
+/** Reads the Board again, as the window regaining focus does a few seconds after the last read. */
+async function refreshBoard() {
+  clockAhead += 10_000;
+  using _clock = vi.spyOn(Date, "now").mockReturnValue(new Date().getTime() + clockAhead);
+  window.dispatchEvent(new Event("focus"));
+}
 
 it("adds a Board panel answer to the item composer only for the item it answers", async () => {
   await using env = await mountInbox({ view: "inbox" });

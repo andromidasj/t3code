@@ -9,8 +9,11 @@ export interface ForkBoardAnswer {
   /** The item's Board key (desk/item), which holds its one in-flight send. */
   readonly itemKey: string;
   readonly itemId: string;
-  /** Why the composer can't answer the item now, or null. */
-  readonly blockedReason: () => string | null;
+  /**
+   * Why the composer can't answer the item now, or null. `ownSend` checks again just before the
+   * answer goes out, past the send's own reservation.
+   */
+  readonly blockedReason: (options?: { readonly ownSend?: boolean }) => string | null;
   /** Runs once the answer went out, with the thread it went to. */
   readonly onSent: (sent: {
     readonly environmentId: string;
@@ -31,6 +34,16 @@ export function readyForkBoardAnswer(answer: ForkBoardAnswer | null): ForkBoardA
   if (answer !== null && reason === null) return answer;
   if (reason !== null) toastManager.add({ type: "info", title: reason });
   return null;
+}
+
+/**
+ * Why the answer must not go out after all, after saying so: the ask changed, turned working,
+ * was answered or moved while the send prepared. Null to send.
+ */
+export function forkBoardAnswerBlockedAtDispatch(answer: ForkBoardAnswer): string | null {
+  const reason = answer.blockedReason({ ownSend: true });
+  if (reason !== null) toastManager.add({ type: "info", title: reason });
+  return reason;
 }
 
 /** `Board <id>: <text>`; an answer that is only attachments still names the item. */

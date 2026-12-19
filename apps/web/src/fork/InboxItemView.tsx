@@ -790,7 +790,8 @@ function InboxAnswerBannerTitle(props: {
           </span>
         )}
       </TooltipTrigger>
-      <TooltipPopup side="top" align="start">
+      {/* Beside the title: above it would cover the composer's thread and model line. */}
+      <TooltipPopup side="right">
         {gt`Sends as “${{ prefix: props.prefix }}” and your text`}
       </TooltipPopup>
     </Tooltip>

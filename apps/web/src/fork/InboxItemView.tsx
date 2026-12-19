@@ -339,6 +339,8 @@ function InboxAskBody(props: {
       environmentId={props.environmentId ?? undefined}
       threadRef={props.threadRef}
       pullRequestPanelRef={props.pullRequestPanelRef ?? undefined}
+      // A linked ask stays a link: an inline card would answer it outside this Space's Inbox.
+      boardItemCards={false}
     />
   );
   const details = item.details ?? item.body;

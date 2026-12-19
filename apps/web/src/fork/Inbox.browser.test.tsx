@@ -6,6 +6,7 @@ import {
   ProviderInstanceId,
   RuntimeRequestId,
   ScheduledTaskId,
+  SourceControlProviderKind,
   TurnItemId,
   WS_METHODS,
   type OrchestrationV2Command,
@@ -266,13 +267,35 @@ async function mountInbox(
     readonly threadFind?: boolean;
     /** The server's settings, over the fixtures' defaults. */
     readonly settings?: Record<string, unknown>;
+    /** The other project is a GitHub checkout, so a pull request link resolves without a thread. */
+    readonly otherOnGitHub?: boolean;
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
   stack.use(
     installFakeEnvironment([DESK_THREAD, OTHER_THREAD, REPLY_THREAD, ...(options.threads ?? [])], {
       acceptCommands: true,
-      extraProjects: [{ id: OTHER_PROJECT, title: "Other" }],
+      extraProjects: [
+        {
+          id: OTHER_PROJECT,
+          title: "Other",
+          ...(options.otherOnGitHub
+            ? {
+                repositoryIdentity: {
+                  canonicalKey: "github.com/acme/other",
+                  locator: {
+                    source: "git-remote",
+                    remoteName: "origin",
+                    remoteUrl: "https://github.com/acme/other.git",
+                  },
+                  provider: SourceControlProviderKind.make("github"),
+                  owner: "acme",
+                  name: "other",
+                },
+              }
+            : {}),
+        },
+      ],
       ...(options.holdCommand ? { holdCommand: options.holdCommand } : {}),
       ...(options.threadFind ? { threadFind: true } : {}),
       ...(options.settings ? { settings: options.settings } : {}),
@@ -2069,7 +2092,8 @@ it("follows remapped Inbox keys, in its hints too, and leaves the old ones alone
 });
 
 it("opens a pull request link from the card in the right panel and stays on the item", async () => {
-  await using env = await mountInbox({ view: "inbox" });
+  closeBoardTabsAfter();
+  await using env = await mountInbox({ view: "inbox", otherOnGitHub: true });
   const { router } = env;
   await mainRow(/How much budget/).click();
   const card = page.getByRole("article", { name: "Ask" });
@@ -2082,6 +2106,18 @@ it("opens a pull request link from the card in the right panel and stays on the 
   );
   expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
   expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+
+  // A new-thread card has no thread of its own: the link opens beside it on the Inbox page.
+  routeToNewThread("studio/budget");
+  await act(() => router.navigate({ to: "/inbox", search: { inboxItem: "studio/budget" } }));
+  await expect.element(card.getByText("Raised twice last month.")).toBeInTheDocument();
+  await card.getByRole("link", { name: "the fix" }).click();
+  await expect
+    .element(page.getByRole("tablist", { name: "Board panel tabs" }).getByRole("tab"))
+    .toHaveTextContent("#12");
+  expect(router.state.location.pathname).toBe("/inbox");
+  expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" });
+  await expect.element(card.getByRole("heading", { name: /How much budget/ })).toBeVisible();
 });
 
 it("sends no answer from a digit pressed while the web context menu is open", async () => {

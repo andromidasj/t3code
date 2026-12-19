@@ -147,12 +147,30 @@ describe("inboxShortcuts", () => {
   });
 
   it("answers by the plain-digit key of settings saved while ⌘1–9 answered", () => {
-    const saved = { ...DEFAULT_INBOX_SHORTCUTS, answer: "mod+1" };
+    const { jumpToAsk: _, ...saved } = { ...DEFAULT_INBOX_SHORTCUTS, answer: "mod+1" };
     expect(normalizeInboxShortcuts({ ...saved, quickAnswer: "1" })).toEqual(
       DEFAULT_INBOX_SHORTCUTS,
     );
     expect(normalizeInboxShortcuts({ ...saved, quickAnswer: "shift+2" }).answer).toBe("shift+2");
-    expect(normalizeInboxShortcuts({ ...saved, quickAnswer: "" }).answer).toBe("1");
+    expect(normalizeInboxShortcuts({ ...saved, answer: "mod+3", quickAnswer: "1" }).jumpToAsk).toBe(
+      "mod+3",
+    );
+    // A cleared plain-digit key stays cleared.
+    expect(normalizeInboxShortcuts({ ...saved, quickAnswer: "" })).toEqual({
+      ...DEFAULT_INBOX_SHORTCUTS,
+      answer: "",
+    });
+    // A custom answer chord keeps answering; ⌘1–9 opens asks.
+    for (const quickAnswer of ["", "1"]) {
+      for (const answer of ["alt+2", "mod+shift+2"]) {
+        expect(normalizeInboxShortcuts({ ...saved, answer, quickAnswer })).toEqual({
+          ...DEFAULT_INBOX_SHORTCUTS,
+          answer,
+        });
+      }
+    }
+    // Both cleared: nothing answers.
+    expect(normalizeInboxShortcuts({ ...saved, answer: "", quickAnswer: "" }).answer).toBe("");
     // Saved since, ⌘1–9 answer only when chosen again.
     expect(normalizeInboxShortcuts(saved).answer).toBe("mod+1");
   });

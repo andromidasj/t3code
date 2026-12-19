@@ -62,18 +62,41 @@ export function acceptsInboxShortcut(id: InboxShortcutId, value: string): boolea
   return !isDigitId(id) || /^[1-9]$/.test(shortcut.key);
 }
 
+const isModDigit = (value: unknown) => {
+  const shortcut = typeof value === "string" ? parseKeybindingShortcut(value) : null;
+  return (
+    shortcut !== null &&
+    /^[1-9]$/.test(shortcut.key) &&
+    shortcut.modKey &&
+    !shortcut.metaKey &&
+    !shortcut.ctrlKey &&
+    !shortcut.altKey &&
+    !shortcut.shiftKey
+  );
+};
+
 /**
- * Stored shortcuts that parse, else the default for that action; an empty string stays unbound.
- * Settings saved while ⌘1–9 answered (they carry `quickAnswer`, its plain-digit twin) answer by
- * that plain-digit key now, or by the default when it was cleared, leaving ⌘1–9 to open asks.
+ * Settings saved while ⌘1–9 answered carry `quickAnswer`, the plain-digit answer key. Its value
+ * (cleared included) becomes the answer key and the old ⌘1–9 opens asks, unless the old answer
+ * key was customized: that chord keeps answering.
  */
+function fromQuickAnswerSettings(
+  record: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  const { quickAnswer, answer, ...rest } = record;
+  if (isModDigit(answer)) return { ...rest, answer: quickAnswer, jumpToAsk: answer };
+  const custom =
+    typeof answer === "string" && answer !== "" && acceptsInboxShortcut("answer", answer);
+  return { ...rest, answer: custom ? answer : quickAnswer };
+}
+
+/** Stored shortcuts that parse, else the default for that action; an empty string stays unbound. */
 export function normalizeInboxShortcuts(raw: unknown): InboxShortcuts {
-  const record =
+  const saved =
     typeof raw === "object" && raw !== null ? (raw as Readonly<Record<string, unknown>>) : {};
-  const stored = (id: InboxShortcutId) =>
-    id === "answer" && "quickAnswer" in record ? record.quickAnswer || undefined : record[id];
+  const record = "quickAnswer" in saved ? fromQuickAnswerSettings(saved) : saved;
   const pick = (id: InboxShortcutId) => {
-    const value = stored(id);
+    const value = record[id];
     if (value === "") return "";
     return typeof value === "string" && acceptsInboxShortcut(id, value)
       ? value

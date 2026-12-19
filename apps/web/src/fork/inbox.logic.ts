@@ -39,11 +39,15 @@ import {
 } from "./sidebarLineage";
 
 /** The Inbox's tabs, in header order. */
-export const INBOX_TABS = ["needs", "inflight", "snoozed", "parked", "closed"] as const;
+export const INBOX_TABS = ["needs", "inflight", "snoozed", "closed"] as const;
 export type InboxTab = (typeof INBOX_TABS)[number];
 
-export const isInboxTab = (value: unknown): value is InboxTab =>
+const isInboxTab = (value: unknown): value is InboxTab =>
   typeof value === "string" && (INBOX_TABS as ReadonlyArray<string>).includes(value);
+
+/** A tab read from a URL or this device's storage; Parked's asks now list under Snoozed. */
+export const readInboxTab = (value: unknown): InboxTab | undefined =>
+  value === "parked" ? "snoozed" : isInboxTab(value) ? value : undefined;
 
 export interface InboxItemEntry {
   readonly kind: "item";
@@ -53,7 +57,8 @@ export interface InboxItemEntry {
   readonly sent: BoardSentAnswer | null;
   /** When the row last changed: the answer going out, else the bot's last check. */
   readonly at: string | null;
-  /** When a snoozed ask comes back: this Mac's snooze, else the Board's start time. */
+  /** When a snoozed ask comes back: this Mac's snooze, else the Board's start time; null for
+   * one with no wake time. */
   readonly wakeAt: string | null;
 }
 
@@ -134,11 +139,12 @@ export interface InboxModel {
   readonly needs: ReadonlyArray<InboxItemEntry>;
   readonly replies: ReadonlyArray<InboxReplyEntry>;
   readonly inflight: InboxInflight;
-  /** Snoozed from this Mac, or a start still ahead; soonest first. */
+  /**
+   * Snoozed or parked from this Mac, a start still ahead, `when: later`, or not ready: the ones
+   * with a wake time first, soonest first, then the rest, oldest first.
+   */
   readonly snoozed: ReadonlyArray<InboxItemEntry>;
-  /** Parked from this Mac, or `when: later`. */
-  readonly parked: ReadonlyArray<InboxItemEntry>;
-  /** Asks whose bot isn't ready (a banner says why), listed under Parked. */
+  /** Snoozed's asks whose bot isn't ready (a banner says why), which waking can't bring back. */
   readonly notReady: ReadonlyArray<InboxItemEntry>;
   /** What finished in the last 7 days, newest first. */
   readonly closed: ReadonlyArray<InboxClosedEntry>;
@@ -149,7 +155,6 @@ export const EMPTY_INBOX: InboxModel = {
   replies: [],
   inflight: NO_INFLIGHT,
   snoozed: [],
-  parked: [],
   notReady: [],
   closed: [],
 };
@@ -338,6 +343,18 @@ type UrgencyFields = Pick<
   "labels" | "when" | "startsAt" | "unblocks" | "reach" | "checked"
 >;
 
+/** Snoozed's order: wake times soonest first, then the asks without one, oldest first. */
+function compareSnoozed(a: InboxItemEntry, b: InboxItemEntry): number {
+  if (a.wakeAt !== null || b.wakeAt !== null) {
+    if (a.wakeAt === null) return 1;
+    if (b.wakeAt === null) return -1;
+    return time(a.wakeAt) - time(b.wakeAt);
+  }
+  // An ask the bot never checked sorts as the newest.
+  const age = (entry: InboxItemEntry) => (entry.at === null ? Infinity : time(entry.at));
+  return age(a) - age(b);
+}
+
 /**
  * The order Needs you lists, steps and advances in: `urgent` first, then `now` (or a start
  * that has passed) before `anytime`, then what unblocks the most, then the oldest. Ties keep
@@ -400,7 +417,6 @@ export function buildInbox(input: {
   const needs: InboxItemEntry[] = [];
   const acting: InboxItemEntry[] = [];
   const snoozed: InboxItemEntry[] = [];
-  const parked: InboxItemEntry[] = [];
   const notReady: InboxItemEntry[] = [];
   for (const row of [...lists.ready, ...lists.inProgress, ...lists.later, ...lists.notReady]) {
     const listed = entry(row);
@@ -412,9 +428,9 @@ export function buildInbox(input: {
     const answeredAt = input.sent[row.key]?.sentAt ?? null;
     const move = standingInboxMove(input.moves, row.key, row.item, now, answeredAt);
     if (move?.kind === "snooze") snoozed.push({ ...listed, wakeAt: move.until });
-    else if (move?.kind === "park") parked.push(listed);
+    else if (move?.kind === "park") snoozed.push(listed);
     else if (move?.kind === "unpark") needs.push(listed);
-    else if (row.item.when === "later") parked.push(listed);
+    else if (row.item.when === "later") snoozed.push(listed);
     else if (row.item.banner !== null) notReady.push(listed);
     else if (startsLater(row)) snoozed.push({ ...listed, wakeAt: row.item.startsAt });
     else needs.push(listed);
@@ -451,8 +467,7 @@ export function buildInbox(input: {
       running: newestFirst(running.filter((entry) => !isStuckWork(entry, now))),
       others,
     },
-    snoozed: snoozed.toSorted((a, b) => time(a.wakeAt) - time(b.wakeAt)),
-    parked,
+    snoozed: [...snoozed, ...notReady].toSorted(compareSnoozed),
     notReady,
     closed: inboxClosed(input.data, input.sent, input.threads, input.rules),
   };
@@ -460,15 +475,13 @@ export function buildInbox(input: {
 
 const isItem = (entry: { readonly kind: string }): entry is InboxItemEntry => entry.kind === "item";
 
-/** A tab's asks, top to bottom; Parked ends with the ones that aren't ready. Closed has none. */
+/** A tab's asks, top to bottom. Closed has none. */
 export function inboxTabItems(model: InboxModel, tab: InboxTab): ReadonlyArray<InboxItemEntry> {
   switch (tab) {
     case "closed":
       return [];
     case "inflight":
       return [...model.inflight.stuck.filter(isItem), ...model.inflight.acting];
-    case "parked":
-      return [...model.parked, ...model.notReady];
     default:
       return model[tab];
   }
@@ -513,7 +526,7 @@ export function inboxAskTab(model: InboxModel, key: string): InboxAskTab | null 
   );
 }
 
-/** Where an ask sits: its tab, or Parked's Not ready group; null when the Inbox doesn't list it. */
+/** Where an ask sits: its tab, or Snoozed's not-ready asks; null when the Inbox doesn't list it. */
 export function inboxAskPlace(model: InboxModel, key: string): InboxAskTab | "notReady" | null {
   return model.notReady.some((entry) => entry.key === key) ? "notReady" : inboxAskTab(model, key);
 }
@@ -556,7 +569,6 @@ export function filterInbox(model: InboxModel, filter: BoardTagFilter): InboxMod
       others: keep(model.inflight.others),
     },
     snoozed: keep(model.snoozed),
-    parked: keep(model.parked),
     notReady: keep(model.notReady),
     closed: model.closed.filter((entry) => entry.kind === "settled" || passes(entry)),
   };

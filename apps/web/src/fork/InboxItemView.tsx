@@ -47,10 +47,10 @@ import { boardAnswerMessage, boardItemAnswers, boardThreadLinkRef } from "./boar
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
-import { inboxAskPlace } from "./inbox.logic";
+import { inboxAskTab, inboxTabItems } from "./inbox.logic";
 import { useScopedInboxItem } from "./InboxItemScope";
 import { inboxKeyActs } from "./inboxKeys";
-import { InboxMoveMenuItems } from "./InboxMoveMenu";
+import { InboxMoveMenuItems, snoozedMovePlace } from "./InboxMoveMenu";
 import { inboxThreadTitle } from "./InboxSidebar";
 import {
   inboxDigitFromEvent,
@@ -422,29 +422,32 @@ function InboxSentNotice(props: {
 }
 
 /**
- * Snooze ▸ and Park, or their ways back, for the open ask while it could take an answer here;
- * none once the Inbox doesn't list it.
+ * Snooze ▸, or Wake now on a snoozed ask, for the open ask while it could take an answer here;
+ * none once the Inbox doesn't list it. `threadRef` is the thread it opens over, else null.
  */
-function InboxCardMoves(props: {
+export function InboxCardMoves(props: {
   readonly row: BoardItemRow;
-  readonly threadRef: ScopedThreadRef;
+  readonly threadRef: ScopedThreadRef | null;
   readonly sent: BoardSentAnswers;
 }) {
   const gt = useGT();
   const model = useInboxModel(true);
   const moveAsk = useMoveInboxAsk(model, props.threadRef);
   const { block } = useInboxAnswerBlock(props.row, props.threadRef, props.sent);
-  const place = inboxAskPlace(model, props.row.key);
-  if (place === null || place === "inflight" || block !== null) return null;
+  const entry = inboxTabItems(model, "snoozed").find(
+    (candidate) => candidate.key === props.row.key,
+  );
+  const tab = inboxAskTab(model, props.row.key);
+  const place =
+    entry !== undefined ? snoozedMovePlace(model, entry) : tab === "needs" ? "needs" : null;
+  if (place === null || block !== null) return null;
   return (
     <Menu>
       <MenuTrigger render={<Button size="xs" variant="ghost-muted" />}>
         <AlarmClockIcon />
-        {place === "snoozed"
+        {place === "snoozed" || place === "noWakeTime"
           ? gt`Snoozed`
-          : place === "parked"
-            ? gt({ context: "an inbox ask set aside" })`Parked`
-            : gt`Snooze or park`}
+          : gt({ context: "verb, opens a menu of times" })`Snooze`}
         <ChevronDownIcon />
       </MenuTrigger>
       <MenuPopup align="start">

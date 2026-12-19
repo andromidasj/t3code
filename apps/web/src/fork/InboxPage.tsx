@@ -49,7 +49,7 @@ import {
   type InboxThreadEntry,
   type InboxWorkEntry,
 } from "./inbox.logic";
-import { InboxMoveMenuItems, type InboxMovePlace } from "./InboxMoveMenu";
+import { InboxMoveMenuItems, snoozedMovePlace, type InboxMovePlace } from "./InboxMoveMenu";
 import { inboxWakeLabel } from "./inboxMoves.logic";
 import { Age, inboxThreadTitle, useInboxTabLabels } from "./InboxSidebar";
 import { onInboxListKeyDown } from "./inboxKeys";
@@ -77,7 +77,7 @@ import {
 type InboxListEntry = InboxItemEntry | InboxThreadEntry | InboxWorkEntry | InboxClosedEntry;
 
 /** The tabs shown quieter; Closed also sits apart, after a divider. */
-const QUIET_TABS: ReadonlySet<InboxTab> = new Set(["snoozed", "parked", "closed"]);
+const QUIET_TABS: ReadonlySet<InboxTab> = new Set(["snoozed", "closed"]);
 
 /** The Space's Inbox in the main panel: its tabs, domain and label picks, and its asks. */
 export function InboxPage() {
@@ -253,7 +253,7 @@ function InboxMainList(props: {
   const groups: ReadonlyArray<{
     readonly id: string;
     /** How its asks can move; null for rows that no longer move. */
-    readonly place: InboxMovePlace | null;
+    readonly place: ((entry: InboxItemEntry) => InboxMovePlace) | null;
     /** Null for the tab's own rows, listed first. */
     readonly label: string | null;
     readonly entries: ReadonlyArray<InboxListEntry>;
@@ -293,17 +293,16 @@ function InboxMainList(props: {
               entries: inflight.others,
             },
           ]
-        : tab === "parked"
+        : tab === "snoozed"
           ? [
-              { id: "parked", place: "parked", label: null, entries: model.parked },
               {
-                id: "notReady",
-                place: "notReady",
-                label: gt({ context: "inbox group of asks whose bot isn't ready" })`Not ready`,
-                entries: model.notReady,
+                id: tab,
+                place: (entry) => snoozedMovePlace(model, entry),
+                label: null,
+                entries: model.snoozed,
               },
             ]
-          : [{ id: tab, place: tab, label: null, entries: model[tab] }];
+          : [{ id: tab, place: () => "needs", label: null, entries: model.needs }];
   const shellTitles = new Map(
     shells.map((shell) => [
       scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id)),
@@ -327,7 +326,11 @@ function InboxMainList(props: {
         return "";
     }
   };
-  const row = (entry: InboxListEntry, place: InboxMovePlace | null, stuck: boolean) => {
+  const row = (
+    entry: InboxListEntry,
+    place: ((entry: InboxItemEntry) => InboxMovePlace) | null,
+    stuck: boolean,
+  ) => {
     switch (entry.kind) {
       case "item":
         return (
@@ -336,7 +339,8 @@ function InboxMainList(props: {
             entry={entry}
             source={sourceOf(entry)}
             now={now}
-            place={place}
+            place={place === null ? null : place(entry)}
+            wake={tab === "snoozed"}
             stuck={stuck}
             unread={isInboxAskUnread(opened, entry.key, entry.row.item)}
             environments={environments}
@@ -477,7 +481,6 @@ function InboxEmpty(props: { tab: InboxTab; filtered: boolean }) {
         inflight: gt`Nothing in progress here.`,
         closed: gt`Nothing closed in the last 7 days.`,
         snoozed: gt`No snoozed asks.`,
-        parked: gt`No parked asks.`,
       }[props.tab];
   return <p className="px-4 py-16 text-center text-muted-foreground text-sm">{text}</p>;
 }
@@ -530,6 +533,8 @@ function InboxAskRow(props: {
   source: string;
   now: number;
   place: InboxMovePlace | null;
+  /** Shows when the ask wakes, or that it has no wake time. */
+  wake: boolean;
   stuck: boolean;
   unread: boolean;
   environments: Parameters<typeof resolveInboxItemTarget>[1];
@@ -610,17 +615,17 @@ function InboxAskRow(props: {
               {label}
             </Badge>
           ))}
-          {props.entry.wakeAt === null ? null : <WakeLabel at={props.entry.wakeAt} />}
+          {props.wake ? <WakeLabel at={props.entry.wakeAt} /> : null}
           <PriorityBars level={priority} />
           <span className="w-10 text-right text-muted-foreground text-xs tabular-nums">
             {props.entry.at === null ? null : <Age at={props.entry.at} />}
           </span>
         </span>
       </button>
-      {place === "parked" ? (
+      {place === "snoozed" || place === "noWakeTime" ? (
         <span className="flex shrink-0 items-start pt-2 pr-10">
           <Button size="xs" variant="outline" onClick={() => props.onMove({ kind: "unpark" })}>
-            {gt`Unpark`}
+            {gt`Wake now`}
           </Button>
         </span>
       ) : null}
@@ -844,17 +849,22 @@ function InboxReplyRow(props: { entry: InboxReplyEntry; onOpen: () => void }) {
   );
 }
 
-/** "wakes Mon 9:00 AM" on a snoozed ask's row. */
-function WakeLabel(props: { at: string }) {
+/** "wakes Mon 9:00 AM", or "No wake time", on a snoozed ask's row. */
+function WakeLabel(props: { at: string | null }) {
   const gt = useGT();
   const locale = useFormattingLocale();
   const now = new Date(Date.parse(`${useNowMinute()}:00.000Z`));
-  const when = inboxWakeLabel(props.at, now, locale, {
+  const day = {
     today: gt({ context: "an ask wakes later today, before a time" })`Today`,
     tomorrow: gt({ context: "an ask wakes tomorrow, before a time" })`Tomorrow`,
-  });
+  };
+  const when = props.at === null ? null : inboxWakeLabel(props.at, now, locale, day);
   return (
-    <span className="whitespace-nowrap text-muted-foreground text-xs">{gt`wakes ${{ when }}`}</span>
+    <span className="whitespace-nowrap text-muted-foreground text-xs">
+      {when === null
+        ? gt({ context: "a snoozed ask that wakes only by hand" })`No wake time`
+        : gt`wakes ${{ when }}`}
+    </span>
   );
 }
 

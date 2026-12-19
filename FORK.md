@@ -290,8 +290,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      its tab, or on its open ask while that tab still lists it. n counts Needs
      you. The Inbox reads the Space's Board items ("asks"), as the Board does. Switching to it
      with no ask open, or opening the app on it, shows the main panel's Inbox list (`/inbox`):
-     tabs **Needs you** (open, now or anytime, or past their start), **In progress**, quieter
-     **Snoozed** and **Parked**, and **Closed** last after a divider (in the sidebar too), each
+     tabs **Needs you** (open, now or anytime, or past their start), **In progress**, a quieter
+     **Snoozed**, and **Closed** last after a divider (in the sidebar too), each
      with its count as a chip, as are the filter chips' and sidebar's counts. In progress groups,
      newest activity first: **Stuck** (red dot: a working ask nothing touched for 3 hours, a running or
      waiting thread idle for 2 days), **Answered · bot acting** (`status: working`, or answered
@@ -301,8 +301,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      `done` list, asks answered from this Mac that have left the Board since (for a desk whose
      board.py has no `done` yet; an ask in both shows once, as done), and the Space's settled
      threads. Snoozed lists this Mac's snoozes and start times still ahead, soonest first, each
-     "wakes Mon 9:00 AM"; Parked lists this Mac's parks and `when: later`, then **Not ready**
-     (asks with a banner, which says why). Needs you lists `urgent` first, then now before
+     "wakes Mon 9:00 AM", then the asks with "No wake time" (this Mac's parks, `when: later`, and
+     asks not ready yet, whose banner says why), oldest first. A link or a switch back to the
+     Parked tab of earlier builds opens Snoozed. Needs you lists `urgent` first, then now before
      anytime, then what unblocks the most, then the oldest; that order also drives stepping and
      auto-advance. It also lists **Replies** (threads you started or wrote in whose finished
      reply you haven't opened) under its asks; a reply opens its thread as usual. Domain chips
@@ -312,12 +313,14 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      dot until you open the ask (again once it changes), a pen while it has an unsent answer, its
      source (the ask's own `thread`, else its desk's name), the ask and its summary, its labels, priority bars (4: urgent or past its
      start, 3: now, 2: unblocks others) and age. Its ⋯ menu (also
-     right-click), like the open ask's **Snooze or park** button, offers (while the ask could take
+     right-click), like the open ask's **Snooze** button, offers (while the ask could take
      an answer: not on In progress) **Snooze ▸** (Later
      today: 3 hours on; Tomorrow 9 AM; Monday 9 AM: the next Monday, a week out on a Monday; Pick
-     a date…) and **Park**, or **Wake now** and **Change time ▸** on a snoozed ask and **Unpark**
-     on a parked one, and opens the source thread. Each sends `Board <id>: Snooze until
-     2026-12-21 9:00 AM` (Central Time), `Park` or `Unpark` (Wake now too) the way an answer
+     a date…; No wake time), **Wake now** and **Change time ▸** on a snoozed ask (Wake now and
+     Snooze ▸ without No wake time on one with none; a not-ready ask gets Snooze ▸ alone, as waking
+     can't make it ready), and opens the source thread. A snoozed row has Wake now beside it too.
+     Each sends `Board <id>: Snooze until
+     2026-12-21 9:00 AM` (Central Time), `Park` (No wake time) or `Unpark` (Wake now) the way an answer
      goes, on a whole future minute, passing the answer's checks again as it sends (a date picked
      after the ask changed or changed lists, or after you left its page, tab or Inbox, sends
      nothing). It moves the ask at once and is kept on
@@ -342,7 +345,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      and on the answered ask; Open, or ⌘⌥O on the Inbox list or an open ask, opens that thread in
      Threads, where a wrong answer can be stopped. The key opens the strip that shows it (the
      newer of two), else the last answer's thread. An answered ask moves to In progress and the next one in its tab
-     opens, as it does when a snooze, park or unpark moves the open ask out of its tab; one the
+     opens, as it does when a snooze or wake moves the open ask out of its tab; one the
      bot is working on, or whose answers now go elsewhere, takes no answer there. Keys: ↑/↓ and Enter
      in the lists (the main list takes focus whenever it opens, on its last focused row, else its
      first, unless a field, dialog or menu has it), ⌘1–⌘9 open the Nth ask of the tab shown, as

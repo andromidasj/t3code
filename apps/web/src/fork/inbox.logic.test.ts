@@ -201,9 +201,68 @@ describe("buildInbox", () => {
   };
 
   it("lists an ask answered after its move in progress, not where the move put it", () => {
-    expect(tabAt("2026-12-18T15:03:00.000Z", {}).tab).toBe("parked");
+    expect(tabAt("2026-12-18T15:03:00.000Z", {}).tab).toBe("snoozed");
     expect(tabAt("2026-12-18T15:03:00.000Z", unpark).tab).toBe("needs");
     expect(tabAt("2026-12-18T15:03:00.000Z", unpark, answered).tab).toBe("inflight");
+  });
+
+  it("lists Snoozed by wake time, then the asks with none (parked, later, not ready) oldest first", () => {
+    const now = "2026-12-18T15:03:00.000Z";
+    const ask = (id: string, fields: Record<string, unknown>) => ({
+      id,
+      type: "send",
+      ask: id,
+      summary: "",
+      options: ["Ok"],
+      ...fields,
+    });
+    const board = parseBoardPayload({
+      built: "2026-12-18T09:00:00-06:00",
+      desks: [
+        {
+          name: "Studio",
+          slug: "studio",
+          items: [
+            ask("parkedNew", { when: "now", checked: "2026-12-18T08:00:00-06:00" }),
+            ask("laterOld", { when: "later", checked: "2026-12-16T08:00:00-06:00" }),
+            ask("notReady", {
+              when: "now",
+              banner: "Waiting on the bank",
+              checked: "2026-12-17T08:00:00-06:00",
+            }),
+            ask("startsMonday", { when: "anytime", startsAt: "2026-12-21T15:00:00Z" }),
+            ask("snoozedTomorrow", { when: "now", checked: "2026-12-18T07:00:00-06:00" }),
+          ],
+        },
+      ],
+    })!;
+    const items = board.desks[0]!.items;
+    const record = (id: string, move: { kind: "park" } | { kind: "snooze"; until: string }) => ({
+      ...move,
+      fingerprint: inboxMoveFingerprint(items.find((entry) => entry.id === id)!),
+      at: "2026-12-18T15:00:00.000Z",
+    });
+    const model = buildInbox({
+      data: board,
+      sent: {},
+      moves: {
+        "studio/parkedNew": record("parkedNew", { kind: "park" }),
+        "studio/snoozedTomorrow": record("snoozedTomorrow", {
+          kind: "snooze",
+          until: "2026-12-19T15:00:00.000Z",
+        }),
+      },
+      threads: [],
+      rules: { now, localLastVisitedAt: {} },
+    });
+    expect(model.snoozed.map((entry) => [entry.key, entry.wakeAt])).toEqual([
+      ["studio/snoozedTomorrow", "2026-12-19T15:00:00.000Z"],
+      ["studio/startsMonday", "2026-12-21T15:00:00Z"],
+      ["studio/laterOld", null],
+      ["studio/notReady", null],
+      ["studio/parkedNew", null],
+    ]);
+    expect(inboxAskTab(model, "studio/notReady")).toBe("snoozed");
   });
 
   it("keeps an answer that still locks the ask in progress past two hours, then calls it stuck", () => {

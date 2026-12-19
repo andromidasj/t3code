@@ -32,6 +32,7 @@ import { boardThreadLinkRef } from "./boardAnswer.logic";
 import { useHasBoardReplyDraft } from "./BoardItemAnswer";
 import { workCell, waitingOwner } from "./boardMap";
 import { BoardTagMenus } from "./boardRows";
+import { InboxCountChip } from "./InboxCountChip";
 import { useBoardAnswerRoute } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
 import {
@@ -130,7 +131,7 @@ export function InboxPage() {
                     aria-selected={tab === id}
                     onClick={() => pickTab(id)}
                     className={cn(
-                      "flex items-center gap-1 rounded-md px-2 py-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                      "flex items-center gap-1.5 rounded-md px-2 py-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                       quiet ? "text-xs" : "text-sm",
                       tab === id
                         ? "bg-accent font-medium text-foreground"
@@ -138,7 +139,7 @@ export function InboxPage() {
                     )}
                   >
                     {labels[id]}
-                    <span className="tabular-nums">({count})</span>
+                    <InboxCountChip count={count} onAccent={tab === id} />
                   </button>
                 </span>
               );
@@ -211,7 +212,7 @@ function DomainChip(props: {
         <span aria-hidden className="size-2 rounded-full" style={{ background: props.color }} />
       )}
       {props.label}
-      <span className="text-muted-foreground tabular-nums">{props.count}</span>
+      <InboxCountChip count={props.count} onAccent={props.pressed} />
     </Button>
   );
 }

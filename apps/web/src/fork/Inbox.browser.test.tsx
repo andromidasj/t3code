@@ -2217,6 +2217,26 @@ it("follows remapped Inbox keys, in its hints too, and leaves the old ones alone
   );
 });
 
+it("keeps a linked ask in an ask's text a link, not a second card that answers it", async () => {
+  const desk = BOARD.desks[0]!;
+  const items = desk.items.map((item) =>
+    item.id === "budget" ? { ...item, details: "See first:\n\nt3-board://studio/copy" } : item,
+  );
+  await using env = await mountInbox({
+    view: "inbox",
+    board: { ...BOARD, desks: [{ ...desk, items }] },
+  });
+  await mainRow(/How much budget/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  await expect.element(card.getByText("See first:")).toBeVisible();
+  await expect
+    .element(card.getByRole("link", { name: /Send the launch note|studio\/copy/ }))
+    .toBeVisible();
+  expect(card.getByRole("button", { name: "Open in the Inbox" }).query()).toBeNull();
+  expect(card.getByRole("button", { name: /^Send it/ }).query()).toBeNull();
+  expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+});
+
 it("opens a pull request link from the card in the right panel and stays on the item", async () => {
   closeBoardTabsAfter();
   await using env = await mountInbox({ view: "inbox", otherOnGitHub: true });

@@ -299,7 +299,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      waiting thread idle for 2 days), **Answered · bot acting** (`status: working`, or answered
      from this Mac), **Running work** (the Space's running or waiting threads, one row per
      top-level thread, its working lanes as "+N lanes") and **Waiting on others** (the Board's
-     work rows and what blocks them). Closed lists the last 7 days, newest first: each desk's
+     work rows and what blocks them), then the Board's **Today** (what the bots logged today) and
+     **Scheduled jobs**, folded at the bottom (jobs open on their own while one fails). Closed lists the last 7 days, newest first: each desk's
      `done` list, asks answered from this Mac that have left the Board since (for a desk whose
      board.py has no `done` yet; an ask in both shows once, as done), and the Space's settled
      threads. Snoozed lists this Mac's snoozes and start times still ahead, soonest first, each
@@ -373,9 +374,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      trailing `[t3-delivery: <mode>]` line on its prompt, which the agent reads and the app hides.
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;
      failures, approvals and questions still notify. Unmarked tasks notify as before.
-     The Board's Jobs view, and the Scheduled jobs strip at the bottom of All (open while a job
-     fails), list every connected environment's tasks, failed first, with Delivery, Run now and
-     Edit; the bot filter narrows them to that desk's projects.
+     The Board's Jobs view, and the Scheduled jobs strip at the bottom of All and of the Inbox's
+     In progress (open while a job fails), list every connected environment's tasks, failed first, with Delivery, Run now and
+     Edit; the bot filter (and the Inbox's bot picker) narrows them to that desk's projects.
    - Thread details limits for CLIProxyAPI threads (official since 0.1.12) come from Settings →
      Usage Providers; the hub's URL there must use the same host and port as the provider's base
      URL, or the pane says "Unavailable".

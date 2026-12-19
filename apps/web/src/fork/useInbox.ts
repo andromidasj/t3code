@@ -23,6 +23,7 @@ import {
   type BoardAnswerTarget,
 } from "./boardAnswer.logic";
 import { boardAnswerSending, useSendBoardAnswer } from "./boardAnswerSend";
+import type { BoardData } from "./boardData";
 import { BOARD_PATH } from "./boardNavigation";
 import { openBoardPanel } from "./boardPanelStore";
 import {
@@ -82,9 +83,12 @@ import { useSpaceScope } from "./useSpaceScope";
 
 /**
  * The shown Space's Inbox, narrowed the way the Board and Home are (useSpaceScope), before its
- * domain and label picks. Inactive, it reads nothing and stays empty.
+ * picks, and the Space's Board it reads. Inactive, it reads nothing and stays empty.
  */
-function useUnfilteredInboxModel(active: boolean): InboxModel {
+function useUnfilteredInboxModel(active: boolean): {
+  readonly model: InboxModel;
+  readonly data: BoardData | null;
+} {
   const board = useAnsweredBoardData(active);
   const { sent } = board;
   const threads = useQuietThreadShells();
@@ -100,8 +104,8 @@ function useUnfilteredInboxModel(active: boolean): InboxModel {
   useEffect(() => {
     if (retired !== "") forgetInboxMoves(retired.split("\n"));
   }, [retired]);
-  if (!active) return EMPTY_INBOX;
-  return buildInbox({
+  if (!active) return { model: EMPTY_INBOX, data: null };
+  const model = buildInbox({
     data,
     sent,
     moves: moves.shown,
@@ -113,17 +117,18 @@ function useUnfilteredInboxModel(active: boolean): InboxModel {
       launchedLanes: readForkLauncherEdges(threads),
     },
   });
+  return { model, data };
 }
 
 /**
- * The shown Space's Inbox with its domain and label picks applied, as every list and count shows
- * it; `all` is the Inbox before the picks, for their chips.
+ * The shown Space's Inbox with its desk, domain and label picks applied, as every list and count
+ * shows it; `all` is the Inbox before the picks, for their chips, and `data` the Space's Board.
  */
 export function useInbox(active: boolean) {
-  const all = useUnfilteredInboxModel(active);
+  const { model: all, data } = useUnfilteredInboxModel(active);
   const [saved, setFilter] = useInboxFilter(useActiveSpaceViewKey());
-  const filter = resolveInboxFilter(saved, inboxFacets(all, "needs", saved));
-  return { all, model: filterInbox(all, filter), filter, setFilter };
+  const filter = resolveInboxFilter(saved, inboxFacets(all, "needs", saved), data?.desks ?? []);
+  return { all, model: filterInbox(all, filter), filter, setFilter, data };
 }
 
 /** The shown Space's Inbox as its lists show it (see useInbox). */

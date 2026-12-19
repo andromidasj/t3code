@@ -17,16 +17,34 @@ import { isElectron } from "~/env";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
-import { useQuietThreadShells } from "~/state/entities";
-import { useEnvironments } from "~/state/environments";
+import { usePrimarySettings } from "~/hooks/useSettings";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { useProjects, useQuietThreadShells, useVisibleThreadShells } from "~/state/entities";
+import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
+import { formatShortTimestamp } from "~/timestampFormat";
 
-import { boardItemDomain, plainBoardText, type BoardItemRow } from "./board.logic";
+import {
+  boardDeskColors,
+  boardItemDomain,
+  boardProjectKey,
+  collectBoardToday,
+  deskProjectKeys,
+  findDeskThreadRef,
+  plainBoardText,
+  type BoardItemRow,
+} from "./board.logic";
 import { boardThreadLinkRef } from "./boardAnswer.logic";
 import { useHasBoardReplyDraft } from "./BoardItemAnswer";
+import type { BoardData } from "./boardData";
 import { workCell, waitingOwner } from "./boardMap";
+import {
+  BoardFoldSection,
+  BoardScheduledJobsSection,
+  useBoardScheduledJobs,
+} from "./BoardScheduledJobsSection";
 import { deskFilterLabel } from "./boardDiscovery";
 import { BoardRefreshStatus } from "./boardPanels";
-import { BoardHeaderMenu, BoardTagMenus } from "./boardRows";
+import { BoardHeaderMenu, BoardTagMenus, TodayRow } from "./boardRows";
 import { InboxCountChip } from "./InboxCountChip";
 import { useBoardData } from "./boardData";
 import { useBoardSentAnswers, type BoardSentAnswers } from "./boardSentAnswers";
@@ -82,7 +100,7 @@ export function InboxPage() {
   const gt = useGT();
   const { boardEnabled } = useForkSettings();
   const tab = useRouteInboxTab();
-  const { all, model, filter, setFilter } = useInbox(boardEnabled);
+  const { all, model, filter, setFilter, data } = useInbox(boardEnabled);
   const board = useBoardData(boardEnabled);
   const navigate = useNavigate();
   const labels = useInboxTabLabels();
@@ -96,7 +114,8 @@ export function InboxPage() {
   const deskLabels = new Map(
     environments.map((environment) => [environment.environmentId as string, environment.label]),
   );
-  const desks = facets.desks.map((entry) => entry.desk);
+  // Every desk of the Space's Board, so one with only Today or jobs can be picked too.
+  const desks = data?.desks ?? [];
   const filtered = isInboxFilterActive(filter);
   const pickTab = (next: InboxTab) =>
     void navigate({
@@ -163,10 +182,10 @@ export function InboxPage() {
                 value={filter.desk ?? ""}
                 options={[
                   { value: "", label: gt`All bots`, detail: allDesksCount },
-                  ...facets.desks.map(({ desk, count }) => ({
+                  ...desks.map((desk) => ({
                     value: desk.slug,
                     label: deskFilterLabel(desk, desks, deskLabels),
-                    detail: count,
+                    detail: facets.desks.find((entry) => entry.desk.slug === desk.slug)?.count ?? 0,
                   })),
                 ]}
                 onChange={(value) => setFilter({ ...filter, desk: value === "" ? null : value })}
@@ -223,6 +242,11 @@ export function InboxPage() {
           label={labels[tab]}
           filtered={filtered}
           boardRead={board.data !== null || !board.loading}
+          footer={
+            tab === "inflight" && board.source !== null ? (
+              <InboxBoardActivity data={data} desk={filter.desk} />
+            ) : null
+          }
         />
       </div>
     </SidebarInset>
@@ -259,6 +283,8 @@ function InboxMainList(props: {
   filtered: boolean;
   /** The Board has been read, so its asks lead the list rather than arriving under its replies. */
   boardRead: boolean;
+  /** Below the tab's rows, such as In progress's Today and Scheduled jobs. */
+  footer: React.ReactNode;
 }) {
   const gt = useGT();
   const { tab, model } = props;
@@ -434,9 +460,8 @@ function InboxMainList(props: {
       }}
       className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
     >
-      {empty ? (
-        <InboxEmpty tab={tab} filtered={props.filtered} />
-      ) : (
+      {empty ? <InboxEmpty tab={tab} filtered={props.filtered} /> : null}
+      {empty ? null : (
         <div
           className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 py-2"
           style={
@@ -478,7 +503,89 @@ function InboxMainList(props: {
           )}
         </div>
       )}
+      {props.footer === null ? null : (
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 pt-2 pb-6">
+          {props.footer}
+        </div>
+      )}
     </div>
+  );
+}
+
+/**
+ * The Board's Today (what the bots logged today) and Scheduled jobs, folded at the bottom of In
+ * progress, for the desk picked or every desk.
+ */
+function InboxBoardActivity(props: { data: BoardData | null; desk: string | null }) {
+  const gt = useGT();
+  const projects = useProjects();
+  const threads = useVisibleThreadShells();
+  const connectedIds = useConnectedEnvironmentIds();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const openThread = useOpenInboxThread();
+  const { data } = props;
+  const desk = data?.desks.find((entry) => entry.slug === props.desk) ?? null;
+  const projectNames = new Map(
+    projects.map((project) => [boardProjectKey(project.environmentId, project.id), project.title]),
+  );
+  const jobs = useBoardScheduledJobs(
+    connectedIds,
+    projectNames,
+    desk === null ? null : deskProjectKeys(desk, projects),
+  );
+  const today = collectBoardToday(data, props.desk);
+  const deskColors = boardDeskColors(data);
+  const anyThread = threads.find((thread) => thread.environmentId === connectedIds[0]);
+  return (
+    <>
+      <BoardFoldSection
+        title={gt({ context: "board section, what the bots did today" })`Today`}
+        count={today.length}
+        collapsible
+        defaultOpen={false}
+      >
+        {today.length === 0 ? (
+          <p className="px-3 text-muted-foreground text-sm">{gt`Nothing logged today yet.`}</p>
+        ) : (
+          <div className="flex flex-col">
+            {today.map((row) => {
+              const found = findDeskThreadRef(row.desk, projects, threads);
+              // Its desk's thread, else any here, so its images open in the app's own preview.
+              const media =
+                found !== null
+                  ? scopeThreadRef(
+                      EnvironmentId.make(found.environmentId),
+                      ThreadId.make(found.threadId),
+                    )
+                  : anyThread === undefined
+                    ? null
+                    : scopeThreadRef(anyThread.environmentId, anyThread.id);
+              return (
+                <TodayRow
+                  key={row.key}
+                  row={row}
+                  color={deskColors.get(row.desk.slug)}
+                  showDesk={desk === null}
+                  time={formatShortTimestamp(row.event.t, timestampFormat)}
+                  environmentId={media?.environmentId ?? null}
+                  mediaThreadRef={media}
+                  panelRef={null}
+                  onOpenFile={
+                    found === null || media === null
+                      ? null
+                      : (path, line) => {
+                          useRightPanelStore.getState().openFile(media, path, line);
+                          void openThread(found);
+                        }
+                  }
+                />
+              );
+            })}
+          </div>
+        )}
+      </BoardFoldSection>
+      <BoardScheduledJobsSection rows={jobs.rows} collapsible />
+    </>
   );
 }
 

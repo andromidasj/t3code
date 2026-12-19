@@ -12,7 +12,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import { ChevronRightIcon, PencilIcon, PlayIcon } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 
 import { RelativeTime } from "~/components/RelativeTime";
 import { scheduleLabel } from "~/components/settings/scheduledTasksSettings.logic";
@@ -64,7 +64,6 @@ export function useBoardScheduledJobs(
   };
 }
 
-/** The Jobs filter's count: red with the failed jobs while any fail. */
 /**
  * The Board's scheduled jobs: a strip at the bottom of All (open on its own while a job is
  * failing) or the whole Jobs view.
@@ -75,12 +74,52 @@ export function BoardScheduledJobsSection(props: {
 }) {
   const gt = useGT();
   const failed = countFailedBoardJobs(props.rows);
-  const [open, setOpen] = useState<boolean | null>(null);
-  const expanded = !props.collapsible || (open ?? failed > 0);
   if (props.collapsible && props.rows.length === 0) return null;
-  const title = gt`Scheduled jobs`;
   return (
-    <section className="flex flex-col gap-2" aria-label={title} data-testid="board-jobs-section">
+    <BoardFoldSection
+      title={gt`Scheduled jobs`}
+      count={props.rows.length}
+      badge={
+        failed > 0 ? (
+          <Badge size="sm" variant="error">
+            {gt`${{ count: failed }} failed`}
+          </Badge>
+        ) : null
+      }
+      collapsible={props.collapsible}
+      defaultOpen={failed > 0}
+      testId="board-jobs-section"
+    >
+      {props.rows.length === 0 ? (
+        <p className="px-3 text-muted-foreground text-sm">
+          <T>No scheduled jobs for this filter.</T>
+        </p>
+      ) : (
+        <div className="flex flex-col gap-0.5">
+          {props.rows.map((row) => (
+            <BoardJobListRow key={row.key} row={row} />
+          ))}
+        </div>
+      )}
+    </BoardFoldSection>
+  );
+}
+
+/** A titled section with its count; a collapsible one folds its rows under the title. */
+export function BoardFoldSection(props: {
+  readonly title: string;
+  readonly count: number;
+  readonly badge?: ReactNode;
+  readonly collapsible: boolean;
+  /** Whether a collapsible one shows its rows until the user folds or unfolds it. */
+  readonly defaultOpen: boolean;
+  readonly testId?: string;
+  readonly children: ReactNode;
+}) {
+  const [open, setOpen] = useState<boolean | null>(null);
+  const expanded = !props.collapsible || (open ?? props.defaultOpen);
+  return (
+    <section className="flex flex-col gap-2" aria-label={props.title} data-testid={props.testId}>
       <h2 className="flex items-center gap-2 px-3 font-medium text-sm">
         {props.collapsible ? (
           <button
@@ -93,29 +132,15 @@ export function BoardScheduledJobsSection(props: {
               aria-hidden
               className={cn("size-3.5 transition-transform", expanded && "rotate-90")}
             />
-            {title}
+            {props.title}
           </button>
         ) : (
-          title
+          props.title
         )}
-        <span className="text-muted-foreground tabular-nums">{props.rows.length}</span>
-        {failed > 0 ? (
-          <Badge size="sm" variant="error">
-            {gt`${{ count: failed }} failed`}
-          </Badge>
-        ) : null}
+        <span className="text-muted-foreground tabular-nums">{props.count}</span>
+        {props.badge}
       </h2>
-      {!expanded ? null : props.rows.length === 0 ? (
-        <p className="px-3 text-muted-foreground text-sm">
-          <T>No scheduled jobs for this filter.</T>
-        </p>
-      ) : (
-        <div className="flex flex-col gap-0.5">
-          {props.rows.map((row) => (
-            <BoardJobListRow key={row.key} row={row} />
-          ))}
-        </div>
-      )}
+      {expanded ? props.children : null}
     </section>
   );
 }

@@ -17,7 +17,7 @@ import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -365,7 +365,14 @@ it("switches each Space between Inbox and Threads and keeps the choice per Space
   });
 });
 
+/** Closes the Board tabs a test opens, which would otherwise sit beside later tests' threads. */
+const closeBoardTabsAfter = () =>
+  onTestFinished(() => {
+    useRightPanelStore.setState({ byThreadKey: {} });
+  });
+
 it("hides the Board's sidebar row and right panel tab while the Space shows its Inbox", async () => {
+  closeBoardTabsAfter();
   await using env = await mountInbox();
   const { router } = env;
   const otherPath = `/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
@@ -392,6 +399,47 @@ it("hides the Board's sidebar row and right panel tab while the Space shows its 
   await vi.waitFor(() => expect(sections().query()).toBeNull());
   await expect.element(boardRow()).toBeVisible();
   await expect.element(boardTab()).toBeVisible();
+});
+
+it("takes Board links, the Board key and the Board page to the Inbox while it shows", async () => {
+  const history = threadWithHistory("linker", 1);
+  const linker: FakeThread = {
+    ...history,
+    items: history.items.map((item) =>
+      item.type === "assistant_message"
+        ? { ...item, text: "Check [the budget](t3-board://studio/budget) first." }
+        : item,
+    ),
+  };
+  closeBoardTabsAfter();
+  await using env = await mountInbox({ view: "inbox", threads: [linker] });
+  const { router } = env;
+  const linkerPath = `/${ENVIRONMENT_ID}/${linker.id}`;
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await act(() => router.navigate({ to: linkerPath }));
+  // A link opens the ask over the thread its answers go to, not the Board.
+  await page.getByRole("link", { name: "the budget" }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
+  );
+  expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" });
+  await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
+
+  // The Board key opens the Inbox's list.
+  await userEvent.keyboard("{ControlOrMeta>}{Alt>}{Shift>}b{/Shift}{/Alt}{/ControlOrMeta}");
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  // The Board page itself lands on the matching tab: its Jobs on In progress.
+  await act(() => router.navigate({ to: "/board", search: { boardView: "jobs" } }));
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(router.state.location.search).toEqual({ inboxTab: "inflight" });
+
+  // Threads keeps the Board: the link opens the Board tab beside the thread.
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(sections().query()).toBeNull());
+  await act(() => router.navigate({ to: linkerPath }));
+  await page.getByRole("link", { name: "the budget" }).click();
+  await expect.element(page.getByTestId("board-right-panel-tab")).toBeVisible();
+  expect(router.state.location.pathname).toBe(linkerPath);
 });
 
 const focusedKey = () => (document.activeElement as HTMLElement | null)?.dataset.inboxKey;

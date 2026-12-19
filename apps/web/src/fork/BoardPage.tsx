@@ -8,7 +8,7 @@ import { parseBoardFile, useBoardEnvironment } from "./boardSource";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Navigate, useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
   ArrowLeftIcon,
@@ -132,8 +132,27 @@ import {
   useBoardPanelStore,
 } from "./boardPanelStore";
 import { normalizeBoardUrl, useForkSettings } from "./forkSettings";
+import { INBOX_PATH, useInboxShown } from "./inboxView";
 
+/**
+ * The Board page. While the Space shows its Inbox, which stands in for the Board, every way here
+ * but Home lands on the matching Inbox place: an item open in the panel, else the tab its view
+ * maps to.
+ */
 export function BoardPage() {
+  const search = useSearch({ from: "/_chat/board" });
+  const inboxShown = useInboxShown();
+  const panel = useBoardPanelStore();
+  if (!inboxShown || search.boardView === "home") return <BoardPageView />;
+  if (panel.open && panel.selection?.kind === "item") {
+    return <Navigate to={INBOX_PATH} search={{ inboxFind: panel.selection.key }} replace />;
+  }
+  const view = search.boardView;
+  const inflight = view === "running" || view === "today" || view === "jobs";
+  return <Navigate to={INBOX_PATH} search={inflight ? { inboxTab: "inflight" } : {}} replace />;
+}
+
+function BoardPageView() {
   const gt = useGT();
   const navigate = useNavigate();
   const leaveBoard = useLeaveBoard();

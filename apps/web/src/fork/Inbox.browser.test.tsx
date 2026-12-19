@@ -9,6 +9,7 @@ import {
   TurnItemId,
   WS_METHODS,
   type OrchestrationV2Command,
+  type ScheduledTask,
   type ProjectReadFileInput,
   type ProjectWriteFileInput,
 } from "@t3tools/contracts";
@@ -46,6 +47,7 @@ import {
 } from "../../test/fakeEnvironment";
 import { act, render } from "../../test/render";
 import { __resetBoardDataForTests, readLatestBoardSnapshot } from "./boardData";
+import { buildBoardJobs } from "./boardJobs";
 import { findBoardSentAnswer, readBoardSentAnswers } from "./boardSentAnswers";
 import { DEFAULT_FORK_SETTINGS, updateForkSettings } from "./forkSettings";
 import { DEFAULT_INBOX_SHORTCUTS, type InboxShortcuts } from "./inboxShortcuts.logic";
@@ -66,6 +68,22 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
 vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   ...(await original()),
   trackRpcRequestSent: () => {},
+}));
+
+const scheduledJobs = vi.hoisted(() => ({ tasks: [] as ScheduledTask[] }));
+
+// The scheduled task subscription outlives a test's fake environment; these stand in for it.
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- as BoardJobs.browser.test.tsx stands in for the same subscription
+vi.mock(import("./BoardScheduledJobsSection"), async (original) => ({
+  ...(await original()),
+  useBoardScheduledJobs: (_ids, projectNames, filterProjectKeys) => ({
+    rows: buildBoardJobs(
+      [{ environmentId: ENVIRONMENT_ID, tasks: scheduledJobs.tasks, timeZone: "UTC" }],
+      projectNames,
+      filterProjectKeys,
+    ),
+    total: scheduledJobs.tasks.length,
+  }),
 }));
 
 const PNG = Uint8Array.from(
@@ -415,7 +433,7 @@ it("takes Board links, the Board key and the Board page to the Inbox while it sh
   await using env = await mountInbox({ view: "inbox", threads: [linker] });
   const { router } = env;
   const linkerPath = `/${ENVIRONMENT_ID}/${linker.id}`;
-  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
   await act(() => router.navigate({ to: linkerPath }));
   // A link opens the ask over the thread its answers go to, not the Board.
   await page.getByRole("link", { name: "the budget" }).click();
@@ -1429,12 +1447,26 @@ it("opens an ask whose answers start a new thread as its card in the Inbox, neve
   await vi.waitFor(() => expect(router.state.location.search).toEqual({}));
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/copy"));
 
-  // Its answer key starts that thread from here.
+  // Its answer keys press its answers. Held here: this harness never finishes a new thread's
+  // first turn, and a send left going out would hold the ask for later tests.
   await mainRow(/Send the launch note\?/).click();
   await expect.element(card.getByText("The draft is ready.")).toBeVisible();
-  (document.activeElement as HTMLElement | null)?.blur();
-  await userEvent.keyboard("1");
-  await expect.element(card.getByText(/Sending "Send it"/)).toBeVisible();
+  const pressed: Array<string | null | undefined> = [];
+  const hold = (event: MouseEvent) => {
+    const option = (event.target as Element).closest("[data-board-option]");
+    pressed.push(option?.getAttribute("data-board-option"));
+    event.stopPropagation();
+  };
+  const article = card.element() as HTMLElement;
+  article.addEventListener("click", hold, { capture: true });
+  try {
+    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.keyboard("2");
+    await vi.waitFor(() => expect(pressed).toEqual(["2"]));
+  } finally {
+    article.removeEventListener("click", hold, { capture: true });
+  }
+  expect(sentBoardAnswers()).toEqual([]);
   expect(router.state.location.pathname).not.toBe("/board");
 });
 
@@ -1750,34 +1782,52 @@ async function refreshBoard() {
   window.dispatchEvent(new Event("focus"));
 }
 
-it("adds a Board panel answer to the item composer only for the item it answers", async () => {
-  await using env = await mountInbox({ view: "inbox" });
+it("adds a Board link card's answer to the item composer only for the item it answers", async () => {
+  // The Board tab is hidden beside the Inbox; the desk thread's link cards answer in place.
+  const history = threadWithHistory("cards", 1);
+  const desk: FakeThread = {
+    ...history,
+    items: history.items.map((item) =>
+      item.type === "assistant_message"
+        ? {
+            ...item,
+            text: "[Launch note](t3-board://studio/copy)\n\n[Budget](t3-board://studio/budget)",
+          }
+        : item,
+    ),
+  };
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [desk],
+    board: {
+      ...BOARD,
+      desks: [{ ...BOARD.desks[0]!, thread: `t3-thread://v2/${ENVIRONMENT_ID}/${desk.id}` }],
+    },
+  });
   const { router } = env;
   await mainRow(/How much budget/).click();
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
   );
-  const deskRef = { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id };
-  const panel = page.getByTestId("board-right-panel-tab");
+  await page.getByRole("button", { name: /^Show full conversation/ }).click();
+  const cardNode = (key: string) => document.querySelector(`[data-fork-board-card="${key}"]`);
+  await vi.waitFor(() => expect(cardNode("studio/budget")).not.toBeNull());
+  const card = (key: string) => page.elementLocator(cardNode(key)!);
   const typed = () => itemEditor().element().textContent ?? "";
   const before = typed();
-  // Another item, answered in the same desk thread beside the open one.
-  await act(() =>
-    useRightPanelStore.getState().openBoard(deskRef, { itemKey: "studio/copy", scope: "all" }),
-  );
-  await panel
+  // Another item, answered in the same desk thread as the open one.
+  await card("studio/copy").getByRole("button", { name: "Send the launch note?" }).click();
+  await card("studio/copy")
     .getByRole("button", { name: /^Send it/ })
-    .first()
     .click({ modifiers: ["ControlOrMeta"] });
   await expect.element(page.getByText("Open this ask to answer it.")).toBeVisible();
   expect(typed()).toBe(before);
 
-  await act(() =>
-    useRightPanelStore.getState().openBoard(deskRef, { itemKey: "studio/budget", scope: "all" }),
-  );
-  await panel
+  await card("studio/budget")
+    .getByRole("button", { name: "How much budget should each request hold?" })
+    .click();
+  await card("studio/budget")
     .getByRole("button", { name: /^Add a safety margin/ })
-    .first()
     .click({ modifiers: ["ControlOrMeta"] });
   await vi.waitFor(() => expect(typed()).toMatch(/Add a safety margin$/));
   expect(typed()).not.toContain("Board ");
@@ -2380,7 +2430,7 @@ it("folds the Board's Today and Scheduled jobs at the bottom of In progress, by 
       penny,
     ],
   };
-  const job = {
+  const job: ScheduledTask = {
     id: ScheduledTaskId.make("nightly"),
     title: "Nightly backup",
     prompt: "Back up",
@@ -2402,9 +2452,10 @@ it("folds the Board's Today and Scheduled jobs at the bottom of In progress, by 
     lastRunError: null,
     runCount: 3,
   };
-  using _jobs = answerRpc(WS_METHODS.scheduledTasksSubscribe, () =>
-    Stream.make({ tasks: [job], timeZone: "UTC" }).pipe(Stream.concat(Stream.never)),
-  );
+  scheduledJobs.tasks = [job];
+  onTestFinished(() => {
+    scheduledJobs.tasks = [];
+  });
   await using _env = await mountInbox({ view: "inbox", board });
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(2));
   // Not on Needs you.
@@ -2542,8 +2593,9 @@ it("lists what is in progress by group: stuck first, answered asks, running work
   const group = (name: string) => mainList().getByRole("list", { name, exact: true });
   await vi.waitFor(() =>
     expect(
-      [...(mainList().query()?.querySelectorAll("section") ?? [])].map((section) =>
-        section.getAttribute("aria-label"),
+      // The tab's groups, not the Board's Today and Scheduled jobs folded below them.
+      [...(mainList().query()?.querySelectorAll("section:has(> [role='list'])") ?? [])].map(
+        (section) => section.getAttribute("aria-label"),
       ),
     ).toEqual(["Stuck", "Answered · bot acting", "Running work", "Waiting on others"]),
   );

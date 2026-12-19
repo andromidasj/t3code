@@ -248,13 +248,13 @@ export function rememberInboxOpened(
 }
 
 /** The container's Inbox rows that take focus; a row with nothing to open is skipped. */
-export function inboxRows(container: ParentNode): HTMLElement[] {
+function inboxRows(container: ParentNode): HTMLElement[] {
   return [...container.querySelectorAll<HTMLElement>("[data-inbox-row]")].filter(
     (row) => !(row instanceof HTMLButtonElement && row.disabled),
   );
 }
 
-export function focusInboxRow(row: HTMLElement | undefined): void {
+function focusInboxRow(row: HTMLElement | undefined): void {
   row?.focus();
   row?.scrollIntoView({ block: "nearest" });
 }

@@ -7,7 +7,7 @@ client-side patches on top of each **stable** upstream release. Servers stay on 
 
 1. Match the version in About to `frontend-X.Y.Z-N`. The `frontend-*` tag builds a prerelease
    archive and checksum, never the latest desktop release. To build from a prepared checkout,
-   run `bash fork/build-frontend frontend-0.1.16-4` with `vp` on PATH and no backend overrides.
+   run `bash fork/build-frontend frontend-0.1.17-1` with `vp` on PATH and no backend overrides.
 2. After testing, deliver the archive to the Mac. Run `fork/t3-frontend-deploy frontend-X.Y.Z-N.tar.gz "$EXPECTED_SHA256"`
    with the digest from the trusted builder, not from an untrusted download. Pass `--app` with the
    official app bundle path if it isn't in the default location. Use a new revision for each change.
@@ -31,7 +31,7 @@ Then `t3-frontend-update` reads the installed desktop version, picks the newest 
 `frontend-X.Y.Z-N` release, checks the download against the release checksum and runs
 `t3-frontend-deploy`. It does nothing when `Current` is already that revision; `--check` only
 reports. To ship a change, commit it, then push a new tag, such as
-`git tag frontend-0.1.16-N && git push fork frontend-0.1.16-N`.
+`git tag frontend-0.1.17-N && git push fork frontend-0.1.17-N`.
 
 To follow desktop updates automatically, install the launch agent once (it also refreshes
 both helpers; `--remove` uninstalls it):
@@ -53,7 +53,7 @@ upstream stable. Log: `~/Library/Logs/t3-frontend-update.log`.
    remains optional for Web view. A truncated refresh leaves the last complete snapshot visible.
 
 Before switching permanently, test Board updates and replies, Spaces, grouping and undo, remote
-panel edits and preview shortcuts. Stock 0.1.16 does not forward the fork's panel tab shortcuts
+panel edits and preview shortcuts. Stock 0.1.17 does not forward the fork's panel tab shortcuts
 from a focused embedded preview. On macOS the custom frontend hides the pointer during text edits
 until pointer activity or focus loss. Native controls and embedded previews keep their own cursors.
 Check the source checkout for
@@ -304,15 +304,15 @@ certificate (once per Mac), and `--resign` re-signs the currently installed app 
 
 ## Patches
 
-Base: `v0.1.16`. Dropped the bindable `chat.citeSelection` patch: v0.1.16 ships the same command
-(#52017, unbound by default, presses the selection toolbar's Cite button). Every other patch is
-kept: v0.1.16 still turns off macOS cursor auto-hide and has no Thread details open-by-default
-setting, right panel tab shortcuts, single-tilde opt-out for assistant Markdown, background-thread
-nesting, routine-turn folding, per-task scheduled notifications or cross-environment side-panel
-tabs. v0.1.16 adds experimental thread groups (#51000) and custom frontends (#51214, #51722); the
-fork leaves explicitly grouped threads out of automatic nesting and cascade settling. Group
-membership alone does not identify a parent. The new default Escape → `thread.stop`
-binding yields to the Board, which still closes the open item on Escape.
+Base: `v0.1.17`. Every patch is kept: v0.1.17 still turns off macOS cursor auto-hide and has no
+Thread details open-by-default setting, right panel tab shortcuts, single-tilde opt-out for
+assistant Markdown, swipe-navigation toggle, background-thread nesting, routine-turn folding,
+per-task scheduled notifications or cross-environment side-panel tabs. v0.1.17 quiets a scheduled
+check that ends with no reply (#53006); delivery modes still quiet runs that do reply. Its
+environment filter in the project menu (#25069) is hidden with that menu while Spaces are on.
+The composer's mention parser moved to `@t3tools/client-runtime` (#58484); `@` project mentions
+and board links plug into it through a small extension hook there. Labs now asks once per device
+before showing its settings, the fork's included.
 
 | Patch                                                       | Upstream                   | Drop when                               |
 | ----------------------------------------------------------- | -------------------------- | --------------------------------------- |

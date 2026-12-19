@@ -614,6 +614,8 @@ export function BoardTodayRows(props: {
   /** The panel entry that pull request links open in. */
   readonly panelRef: ScopedThreadRef | null;
   readonly onOpenThread: (ref: BoardThreadRef) => void;
+  /** False keeps a standalone ask link a link instead of an inline card that answers it. */
+  readonly boardItemCards?: boolean;
 }) {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const deskColors = boardDeskColors(props.data);
@@ -644,6 +646,7 @@ export function BoardTodayRows(props: {
         environmentId={environmentId === null ? null : EnvironmentId.make(environmentId)}
         mediaThreadRef={mediaThread === null ? null : scoped(mediaThread)}
         panelRef={props.panelRef}
+        boardItemCards={props.boardItemCards}
         onOpenFile={
           deskThread === null
             ? null
@@ -668,6 +671,7 @@ export function TodayRow(props: {
   panelRef: ScopedThreadRef | null;
   /** Opens a file link in a thread's side panel; null leaves it to the default app. */
   onOpenFile: ((path: string, line: number | undefined) => void) | null;
+  boardItemCards?: boolean | undefined;
 }) {
   const { row } = props;
   return (
@@ -685,6 +689,7 @@ export function TodayRow(props: {
           mediaThreadRef={props.mediaThreadRef ?? undefined}
           pullRequestPanelRef={props.panelRef ?? undefined}
           onOpenFileInPanel={props.onOpenFile ?? undefined}
+          boardItemCards={props.boardItemCards}
         />
       </div>
     </div>

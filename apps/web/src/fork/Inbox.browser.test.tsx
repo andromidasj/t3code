@@ -617,6 +617,36 @@ it("leaves a linked ask unread when the link lands in a Space that doesn't list 
   expect(copyUnread()).toBe(true);
 });
 
+it("keeps a standalone linked ask in another Space's Today a link, not a card that answers it", async () => {
+  const other = {
+    name: "Other",
+    slug: "other",
+    items: [],
+    rows: [],
+    today: [{ t: "2026-12-18T09:00:00-06:00", text: "[the launch note](t3-board://studio/copy)" }],
+    errors: [],
+  };
+  await using env = await mountInbox({
+    view: "inbox",
+    board: { ...BOARD, desks: [...BOARD.desks, other] },
+  });
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  localStorage.removeItem("t3code:fork:space-last-threads");
+  await page.getByRole("tab", { name: /^Elsewhere/ }).click();
+  await userEvent.keyboard(switchViewKey);
+  await expect.element(sections()).toBeVisible();
+  await tab(/^In progress/).click();
+  const today = page.getByRole("region", { name: "Today" });
+  await today.getByRole("button", { name: "Today" }).click();
+  await expect.element(today.getByRole("link", { name: "the launch note" })).toBeVisible();
+  expect(today.getByRole("button", { name: "Send the launch note?" }).query()).toBeNull();
+  expect(today.getByRole("button", { name: /^Send it/ }).query()).toBeNull();
+  await today.getByRole("link", { name: "the launch note" }).click();
+  await vi.waitFor(() => expect(env.router.state.location.search).toEqual({}));
+  await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
+  expect(sentBoardAnswers()).toEqual([]);
+});
+
 const focusedKey = () => (document.activeElement as HTMLElement | null)?.dataset.inboxKey;
 
 it("leaves ⌘1–9 to the thread while no Inbox list or ask shows", async () => {

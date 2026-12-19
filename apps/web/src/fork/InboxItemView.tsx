@@ -545,7 +545,7 @@ function InboxSentNotice(props: {
  * Snooze ▸, or Wake now on a snoozed ask, for the open ask while it could take an answer here;
  * none once the Inbox doesn't list it. `threadRef` is the thread it opens over, else null.
  */
-export function InboxCardMoves(props: {
+function InboxCardMoves(props: {
   readonly row: BoardItemRow;
   readonly threadRef: ScopedThreadRef | null;
   readonly sent: BoardSentAnswers;

@@ -24,6 +24,8 @@ import {
 import { render } from "../../test/render";
 import { FORK_SETTINGS_STORAGE_KEY, updateForkSettings } from "./forkSettings";
 
+// The socket is the only fake layer; see test/appScenarios.renders.tsx.
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- predates this rule; replace with a fake-driver scenario when this suite is next reworked
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
     importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
@@ -32,11 +34,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   ]);
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
-
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
 
 const menuOptions = () =>
   [...document.querySelectorAll<HTMLElement>("[data-composer-item-id]")].map(

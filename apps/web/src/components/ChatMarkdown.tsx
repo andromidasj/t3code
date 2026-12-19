@@ -2542,7 +2542,7 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
             parseBoardLinkHref(codeText.trim()) !== null ||
             (inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
               resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd, homeDirectory)) !=
-            null
+              null
           );
         }
         case "p":

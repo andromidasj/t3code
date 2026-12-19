@@ -116,7 +116,7 @@ export function collectBoardLinkTokens(text: string): BoardLinkToken[] {
 }
 
 /** The composer's inline tokens with board links added; a link replaces anything it overlaps. */
-export function withBoardLinkTokens<T extends { readonly start: number; readonly end: number }>(
+function withBoardLinkTokens<T extends { readonly start: number; readonly end: number }>(
   text: string,
   tokens: ReadonlyArray<T>,
 ): ReadonlyArray<T | BoardLinkToken> {

@@ -16,7 +16,7 @@ import {
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { CheckIcon, ChevronDownIcon, PlusIcon, SendHorizontalIcon } from "lucide-react";
 import {
   Fragment,
@@ -47,7 +47,6 @@ import { toastManager } from "~/components/ui/toast";
 import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { useComposerHandleContext } from "~/composerHandleContext";
 import { readLocalStorageValue, useLocalStorage } from "~/hooks/useLocalStorage";
-import { m } from "~/i18n/messages";
 import { isMacPlatform, newMessageId, newThreadId } from "~/lib/utils";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
 import { useRightPanelStore } from "~/rightPanelStore";
@@ -153,6 +152,7 @@ export function BoardItemAnswer(props: {
   optionsOnly?: boolean;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const { item, itemKey } = props;
   const composerRef = useComposerHandleContext();
   const { environments } = useEnvironments();
@@ -271,7 +271,7 @@ export function BoardItemAnswer(props: {
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const cause = squashAtomCommandFailure(result);
-        setError(thrownErrorMessage(cause, m) ?? gt`Couldn't send the answer.`);
+        setError(thrownErrorMessage(cause, messages) ?? gt`Couldn't send the answer.`);
       }
       return;
     }

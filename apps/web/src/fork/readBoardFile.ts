@@ -5,9 +5,8 @@ import {
   AuthFilesystemWriteScope,
   EnvironmentId,
 } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
-import { m } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { waitForProject } from "~/state/entities";
 import { projectEnvironment } from "~/state/projects";
@@ -29,7 +28,10 @@ async function resolveBoardFile(file: BoardFile) {
     };
   }
   const ref = parseScopedProjectKey(file.projectKey);
-  if (!ref) throw new Error(m(msg("Connect to the Board project or choose another one.")));
+  if (!ref) {
+    const m = await getMessages();
+    throw new Error(m(msg("Connect to the Board project or choose another one.")));
+  }
   const project = await waitForProject(ref);
   return {
     environmentId: project.environmentId,
@@ -40,6 +42,7 @@ async function resolveBoardFile(file: BoardFile) {
 
 export async function readBoardFile(file: BoardFile): Promise<string> {
   const { environmentId, cwd, relativePath } = await resolveBoardFile(file);
+  const m = await getMessages();
   if (!readEnvironmentScope(environmentId, AuthFilesystemReadScope)) {
     throw new Error(m(msg("Connect to the Board environment with file access.")));
   }

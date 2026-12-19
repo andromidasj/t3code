@@ -39,12 +39,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- predates this rule; replace with a fake-driver scenario when this suite is next reworked
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 const jobs = vi.hoisted(() => ({ tasks: [] as ScheduledTask[] }));
 
 // The fake environment never answers the scheduled task subscription; these stand in for it.
@@ -75,6 +69,7 @@ function task(id: string, overrides: Partial<ScheduledTask> = {}): ScheduledTask
     schedule: { type: "interval", everyMs: 3_600_000 },
     projectId: PROJECT_ID,
     threadId: ThreadId.make("thread-jobs"),
+    sendMode: "queue",
     workspaceStrategy: { type: "root" },
     modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
     runtimeMode: "full-access",

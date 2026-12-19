@@ -52,12 +52,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- predates this rule; replace with a fake-driver scenario when this suite is next reworked
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 // One environment for the file: the app keeps its connection between tests.
 const THREAD = threadWithHistory("thread-b", 1);
 const DESK_THREAD = threadWithHistory("thread-desk", 1);
@@ -200,6 +194,8 @@ it("leaves the Board's row out of the sidebar when this Mac turns it off", async
   await expect.element(page.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
   expect(page.getByRole("button", { name: /^Board/ }).elements()).toHaveLength(0);
   await act(() => labsRouter.navigate({ to: "/settings/labs" }));
+  // Labs asks once per device before showing its settings.
+  await page.getByRole("button", { name: "I understand" }).click();
   await expect
     .element(page.getByRole("switch", { name: "Show the Board in the sidebar" }))
     .not.toBeChecked();

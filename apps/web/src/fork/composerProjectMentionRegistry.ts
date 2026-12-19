@@ -46,7 +46,7 @@ export function findComposerProjectMention(name: string): ComposerProjectMention
 }
 
 /** Composer inline tokens with `@Name` project mentions added (unchanged when none are known). */
-export function withComposerProjectMentions<
+function withComposerProjectMentions<
   T extends { readonly type: string; readonly source: string; start: number; end: number },
 >(text: string, tokens: ReadonlyArray<T>): ReadonlyArray<T | ComposerProjectMentionToken> {
   if (names.length === 0) return tokens;

@@ -1,9 +1,8 @@
 import { parseScopedProjectKey } from "@t3tools/client-runtime/environment";
 import { AuthFilesystemReadScope } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
-import { m } from "~/i18n/messages";
 import {
   useConnectedEnvironmentIds,
   useEnvironments,
@@ -362,6 +361,7 @@ export type ReadResult =
 
 /** A Board read through T3: a folder on an environment, or a file in a project. */
 export async function readBoard(source: string, projectKey = ""): Promise<ReadResult> {
+  const m = await getMessages();
   try {
     const file = parseBoardFile(source);
     if (!projectKey && !file) return { ok: false, error: m(msg("Couldn't read the board.")) };
@@ -506,6 +506,7 @@ async function loadEnvironment(
   const { environmentId, label } = environment;
   const folders = await reads.declaration(environmentId);
   if (folders === null) {
+    const m = await getMessages();
     return {
       known: previous?.known ?? false,
       boards: previous?.boards ?? [],
@@ -648,11 +649,13 @@ function createBoardDataStore(
                 readBoardDeclaration(environmentId).catch(() => null),
                 null,
               ),
-            board: (source, projectKey) =>
-              withTimeout(readBoard(source, projectKey), {
+            board: async (source, projectKey) => {
+              const m = await getMessages();
+              return withTimeout(readBoard(source, projectKey), {
                 ok: false as const,
                 error: m(msg("The environment didn't answer in time.")),
-              }),
+              });
+            },
           },
           (environmentId) => {
             const live = listeners.size > 0;

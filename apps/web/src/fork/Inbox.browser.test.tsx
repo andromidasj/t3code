@@ -3,7 +3,9 @@ import {
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
+  ProviderInstanceId,
   RuntimeRequestId,
+  ScheduledTaskId,
   TurnItemId,
   WS_METHODS,
   type OrchestrationV2Command,
@@ -2280,6 +2282,78 @@ it("sends nothing when the Space's sidebar switches to Threads while the picker 
   await dialog.getByRole("button", { name: "Snooze", exact: true }).click();
   await expect.element(page.getByText("Nothing was sent.")).toBeVisible();
   expect(sentBoardAnswers()).toEqual([]);
+});
+
+it("folds the Board's Today and Scheduled jobs at the bottom of In progress, by the bot picked", async () => {
+  const penny = {
+    name: "Penny",
+    slug: "penny",
+    items: [],
+    rows: [],
+    today: [{ t: "2026-12-18T08:00:00-06:00", text: "Paid the rent" }],
+    errors: [],
+  };
+  const board = {
+    ...BOARD,
+    desks: [
+      { ...BOARD.desks[0]!, today: [{ t: "2026-12-18T09:00:00-06:00", text: "Shipped the fix" }] },
+      penny,
+    ],
+  };
+  const job = {
+    id: ScheduledTaskId.make("nightly"),
+    title: "Nightly backup",
+    prompt: "Back up",
+    enabled: true,
+    schedule: { type: "interval", everyMs: 3_600_000 },
+    projectId: PROJECT_ID,
+    threadId: DESK_THREAD.id,
+    workspaceStrategy: { type: "root" },
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    createdBy: "user",
+    creationSource: "web",
+    createdAt: "2026-11-01T00:00:00.000Z",
+    updatedAt: "2026-11-01T00:00:00.000Z",
+    nextRunAt: null,
+    lastRunAt: "2026-11-25T08:00:00.000Z",
+    lastRunStatus: "succeeded",
+    lastRunError: null,
+    runCount: 3,
+  };
+  using _jobs = answerRpc(WS_METHODS.scheduledTasksSubscribe, () =>
+    Stream.make({ tasks: [job], timeZone: "UTC" }).pipe(Stream.concat(Stream.never)),
+  );
+  await using _env = await mountInbox({ view: "inbox", board });
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(2));
+  // Not on Needs you.
+  expect(page.getByRole("region", { name: "Today" }).query()).toBeNull();
+
+  await tab(/^In progress/).click();
+  await vi.waitFor(() => expect(rowKeys(acting())).toEqual(["studio/deploy"]));
+  const today = page.getByRole("region", { name: "Today" });
+  const jobs = page.getByRole("region", { name: "Scheduled jobs" });
+  // Both start folded, below the tab's rows.
+  await expect
+    .element(today.getByRole("button", { name: "Today" }))
+    .toHaveAttribute("aria-expanded", "false");
+  await expect.element(today).toMatchTextContent(/Today2$/);
+  await expect
+    .element(jobs.getByRole("button", { name: "Scheduled jobs" }))
+    .toHaveAttribute("aria-expanded", "false");
+  expect(page.getByText("Shipped the fix").query()).toBeNull();
+  await today.getByRole("button", { name: "Today" }).click();
+  await expect.element(page.getByText("Shipped the fix")).toBeVisible();
+  await expect.element(page.getByText("Paid the rent")).toBeVisible();
+  await jobs.getByRole("button", { name: "Scheduled jobs" }).click();
+  await expect.element(jobs.getByText("Nightly backup")).toBeVisible();
+
+  // The bot picker narrows Today to its desk.
+  await page.getByRole("button", { name: "Filter by bot: All bots" }).click();
+  await page.getByRole("menuitemradio", { name: /^Penny/ }).click();
+  await vi.waitFor(() => expect(page.getByText("Shipped the fix").query()).toBeNull());
+  await expect.element(page.getByText("Paid the rent")).toBeVisible();
 });
 
 it("retires an unpark once the ask is answered, so it leaves Needs you for In progress", async () => {

@@ -633,15 +633,22 @@ export function inboxFacets(model: InboxModel, tab: InboxTab, filter: InboxFilte
   };
 }
 
-/** The picks the Inbox still offers, so a stale pick can't hide every ask. */
-export function resolveInboxFilter(saved: InboxFilter, facets: InboxFacets): InboxFilter {
+/**
+ * The picks the Inbox still offers, so a stale pick can't hide every ask; a desk stays picked while
+ * the Space's Board has it (`desks`), asks or not.
+ */
+export function resolveInboxFilter(
+  saved: InboxFilter,
+  facets: InboxFacets,
+  desks: ReadonlyArray<Pick<BoardDesk, "slug">>,
+): InboxFilter {
   const domains = saved.domains.filter((slug) =>
     facets.domains.some((entry) => entry.domain.slug === slug),
   );
   const labels = saved.labels.filter((label) =>
     facets.labels.some((entry) => entry.label === label),
   );
-  const desk = facets.desks.some((entry) => entry.desk.slug === saved.desk) ? saved.desk : null;
+  const desk = desks.some((entry) => entry.slug === saved.desk) ? saved.desk : null;
   return { domains, labels, desk };
 }
 

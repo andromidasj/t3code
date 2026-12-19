@@ -3,13 +3,14 @@ import { useNavigate, type AnyRouter } from "@tanstack/react-router";
 
 import { isAppModalPage } from "~/components/sidebar/mainAppLocation";
 import { withoutAssistantCitationHash } from "~/lib/assistantCitationNavigation";
-import { useRightPanelStore } from "~/rightPanelStore";
+import { useRightPanelStore, type ThreadRightPanelState } from "~/rightPanelStore";
 import { resolveThreadRouteRef } from "~/threadRoutes";
 
 import { boardViewSearch } from "./board.logic";
 import { closeBoardPanel } from "./boardPanelStore";
 import { useBoardEnvironment } from "./boardSource";
 import { useForkSettings } from "./forkSettings";
+import { useInboxShown } from "./inboxView";
 
 export const BOARD_PATH = "/board";
 
@@ -73,9 +74,30 @@ export function useToggleBoard(router: AnyRouter) {
   };
 }
 
-/** Opens the Board tab from the right panel's + menu; undefined while this Mac has no Board. */
+/**
+ * Opens the Board tab from the right panel's + menu; undefined while this Mac has no Board, or
+ * the Space shows its Inbox instead.
+ */
 export function useAddBoardSurface(threadRef: ScopedThreadRef | null): (() => void) | undefined {
   const { boardEnabled } = useForkSettings();
-  if (!boardEnabled || threadRef === null) return undefined;
+  const inboxShown = useInboxShown();
+  if (!boardEnabled || inboxShown || threadRef === null) return undefined;
   return () => useRightPanelStore.getState().openBoard(threadRef);
+}
+
+/** The panel without its Board tab while the Space shows its Inbox (see useInboxShown). */
+export function withoutBoardTab<State extends ThreadRightPanelState | null>(
+  state: State,
+  inboxShown: boolean,
+): State {
+  if (!inboxShown || state === null || !state.surfaces.some((surface) => surface.kind === "board"))
+    return state;
+  const surfaces = state.surfaces.filter((surface) => surface.kind !== "board");
+  if (surfaces.some((surface) => surface.id === state.activeSurfaceId)) {
+    return { ...state, surfaces };
+  }
+  const fallback = surfaces[0];
+  return fallback === undefined
+    ? { ...state, surfaces, activeSurfaceId: null, isOpen: false }
+    : { ...state, surfaces, activeSurfaceId: fallback.id };
 }

@@ -285,7 +285,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      next/previous item; in the details they scroll. The keyboard icon in the header lists them.
    - Inbox: under the Space's header, `Inbox n | Threads` switches the sidebar between the
      Space's Inbox and its usual thread list (`⌘⇧\`, `Ctrl+Shift+\` off macOS); each Space keeps its own
-     choice on this Mac, Threads until switched, and search always lists threads. Switching back
+     choice on this Mac, Threads until switched, and search always lists threads. While a Space
+     shows its Inbox, the Inbox stands in for the Board: the sidebar has no Board row, and a
+     thread no Board tab (nor one in the right panel's + menu); Threads keeps both. Switching back
      returns each view where it was left: Threads on its thread (while it exists), the Inbox on
      its tab, or on its open ask while that tab still lists it. n counts Needs
      you. The Inbox reads the Space's Board items ("asks"), as the Board does. Switching to it

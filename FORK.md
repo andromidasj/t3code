@@ -357,7 +357,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Settings → Keybindings → Inbox
      changes or clears each of these keys on this Mac (one key for all nine answers, one for
      all nine asks: the modifiers recorded with any digit; keys saved while ⌘1–9 answered keep
-     their plain-digit answer key and leave ⌘1–9 to the asks), and names any app, Board, Space or panel-size shortcut
+     their plain-digit answer key, cleared or not, and leave ⌘1–9 to the asks, unless the
+     answer key was changed from ⌘1–9: that one keeps answering), and names any app, Board, Space or panel-size shortcut
      one shares; the hints show the current keys. An ask whose answers would start a new
      thread, or have nowhere to go, opens on the Board.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a

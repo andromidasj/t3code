@@ -68,7 +68,12 @@ import {
   useBoardAnswerRoute,
   useBoardSentAnswers,
 } from "./boardSentAnswers";
-import { toggleInboxConversation, useInboxUiStore } from "./inboxView";
+import {
+  readActiveSidebarView,
+  toggleInboxConversation,
+  useActiveSpaceViewKey,
+  useInboxUiStore,
+} from "./inboxView";
 import {
   inboxAnswerBlock,
   useBackToInboxList,
@@ -77,6 +82,7 @@ import {
   useMoveInboxAsk,
   useOpenInboxItem,
   useOpenInThreads,
+  useOpenLastAnswerKey,
 } from "./useInbox";
 
 /** The composer's handle, as far as the Inbox uses it. */
@@ -124,7 +130,25 @@ function useInboxItem(itemKey: string) {
   const [sentAnswers] = useBoardSentAnswers();
   const row = findBoardItem(board.data, itemKey);
   const sent = row === null ? null : findBoardSentAnswer(sentAnswers, itemKey, row.item);
-  return { row, sent, loaded: board.data !== null };
+  return { row, sent, sentAnswers, loaded: board.data !== null };
+}
+
+/**
+ * The "Sent to" strips the open ask shows, so a wrong answer can be stopped in its thread: the
+ * ask answered just before, while this is the ask the Inbox advanced to in this Space, and this
+ * ask's own answer. `keyed` is the newer of them, which the last-answer key opens.
+ */
+function useInboxSentStrips(itemKey: string) {
+  const { sent, sentAnswers } = useInboxItem(itemKey);
+  const notice = useInboxUiStore((state) => state.sentNotice);
+  const spaceId = useActiveSpaceViewKey();
+  const previous =
+    notice !== null && notice.nextKey === itemKey && notice.spaceId === spaceId
+      ? (sentAnswers[notice.answeredKey] ?? null)
+      : null;
+  const keyed =
+    previous !== null && (sent === null || previous.sentAt > sent.sentAt) ? previous : sent;
+  return { previous, sent, keyed };
 }
 
 /** Whether the card's answer buttons are on screen, which hides the Latest ask bar. */
@@ -312,24 +336,19 @@ export function InboxItemCard(props: {
   );
 }
 
-/**
- * Where answers went, so a wrong one can be stopped in its thread: this ask's own once answered,
- * and above it the ask just answered from here, until dismissed or Back to the list.
- */
+/** The open ask's "Sent to" strips (useInboxSentStrips), the ask just answered until dismissed. */
 function InboxSentNotices(props: { readonly itemKey: string }) {
-  const { sent } = useInboxItem(props.itemKey);
-  const [sentAnswers] = useBoardSentAnswers();
-  const sentKey = useInboxUiStore((state) => state.sentKey);
-  const previous = sentKey === null || sentKey === props.itemKey ? null : sentAnswers[sentKey];
+  const { previous, sent, keyed } = useInboxSentStrips(props.itemKey);
   return (
     <>
-      {previous === undefined || previous === null ? null : (
+      {previous === null ? null : (
         <InboxSentNotice
           entry={previous}
-          onDismiss={() => useInboxUiStore.setState({ sentKey: null })}
+          showKey={keyed === previous}
+          onDismiss={() => useInboxUiStore.setState({ sentNotice: null })}
         />
       )}
-      {sent === null ? null : <InboxSentNotice entry={sent} />}
+      {sent === null ? null : <InboxSentNotice entry={sent} showKey={keyed === sent} />}
     </>
   );
 }
@@ -337,6 +356,8 @@ function InboxSentNotices(props: { readonly itemKey: string }) {
 /** "Sent to <thread> · Open", for an answer that went out from this Mac. */
 function InboxSentNotice(props: {
   readonly entry: BoardSentAnswer;
+  /** The last-answer key opens this strip's thread, so it shows the key. */
+  readonly showKey: boolean;
   readonly onDismiss?: () => void;
 }) {
   const gt = useGT();
@@ -348,7 +369,9 @@ function InboxSentNotice(props: {
   const thread = useThreadShell(ref);
   const openInThreads = useOpenInThreads();
   const { inboxShortcuts } = useForkSettings();
-  const keyLabel = inboxShortcutLabel(inboxShortcuts, "openLastAnswer", navigator.platform);
+  const keyLabel = props.showKey
+    ? inboxShortcutLabel(inboxShortcuts, "openLastAnswer", navigator.platform)
+    : null;
   const title = thread === null ? gt`its thread` : inboxThreadTitle(thread.title, gt);
   return (
     <div
@@ -364,11 +387,11 @@ function InboxSentNotice(props: {
       <Button
         size="xs"
         variant="ghost"
-        aria-keyshortcuts={inboxAriaKeyShortcut(
-          inboxShortcuts,
-          "openLastAnswer",
-          navigator.platform,
-        )}
+        aria-keyshortcuts={
+          props.showKey
+            ? inboxAriaKeyShortcut(inboxShortcuts, "openLastAnswer", navigator.platform)
+            : undefined
+        }
         onClick={() => openInThreads(ref)}
       >
         {gt({ context: "opens the thread an answer went to" })`Open`}
@@ -583,8 +606,10 @@ export function InboxItemComposerBar(props: {
   useLayoutEffect(() => {
     sendRef.current = publish();
     advanceRef.current = (answeredKey) => {
-      useInboxUiStore.setState({ sentKey: answeredKey });
-      advance(answeredKey);
+      const nextKey = advance(answeredKey);
+      if (nextKey === null) return;
+      const { spaceId } = readActiveSidebarView();
+      useInboxUiStore.setState({ sentNotice: { answeredKey, nextKey, spaceId } });
     };
     return () => {
       sendRef.current = null;
@@ -593,6 +618,7 @@ export function InboxItemComposerBar(props: {
   });
 
   const barRef = useRef<HTMLDivElement>(null);
+  useOpenLastAnswerKey(useInboxSentStrips(itemKey).keyed, () => barRef.current);
   const keyScope = () => ({
     router,
     surface: barRef.current,

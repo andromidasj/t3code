@@ -169,15 +169,20 @@ interface InboxUiState {
   /** The row the main list focuses when it next shows: the last one focused there, or the ask
    * Escape came back from. */
   readonly focusKey: string | null;
-  /** The ask just answered from the item view, whose "Sent to" shows above the next ask. */
-  readonly sentKey: string | null;
+  /** The ask just answered from the item view, whose "Sent to" shows above the ask it advanced
+   * to, in the Space it was answered in. */
+  readonly sentNotice: {
+    readonly answeredKey: string;
+    readonly nextKey: string;
+    readonly spaceId: string | null;
+  } | null;
 }
 
 /** Session state: what the Inbox has unfolded, and where the list's focus returns. */
 export const useInboxUiStore = create<InboxUiState>(() => ({
   expandedKey: null,
   focusKey: null,
-  sentKey: null,
+  sentNotice: null,
 }));
 
 export function toggleInboxConversation(itemKey: string): void {

@@ -71,6 +71,7 @@ import {
   type InboxMoveChoice,
   useOpenInboxItem,
   useOpenInboxThread,
+  useOpenLastAnswerKey,
 } from "./useInbox";
 
 type InboxListEntry = InboxItemEntry | InboxThreadEntry | InboxWorkEntry | InboxClosedEntry;
@@ -87,6 +88,7 @@ export function InboxPage() {
   const board = useBoardData(boardEnabled);
   const navigate = useNavigate();
   const labels = useInboxTabLabels();
+  useOpenLastAnswerKey(null, () => undefined);
   if (!boardEnabled) return <Navigate to="/" replace />;
 
   const facets = inboxFacets(all, tab, filter);

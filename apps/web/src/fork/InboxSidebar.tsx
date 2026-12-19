@@ -254,10 +254,11 @@ export function InboxSidebarNav() {
         pendingQuestion: inboxPendingQuestionShown(),
       })
     ) {
-      // Ahead of upstream's thread.jump, which keeps these keys outside the Inbox.
+      // Ahead of upstream's thread.jump, which keeps these keys outside the Inbox; a digit
+      // past the tab's last ask opens nothing.
       event.preventDefault();
       event.stopPropagation();
-      const entry = sequence[jump - 1];
+      const entry = inboxTabItems(model, tab)[jump - 1];
       if (entry !== undefined) open(entry);
       return;
     }

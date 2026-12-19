@@ -528,11 +528,19 @@ it("opens the list's Nth ask with ⌘1–9, by its tab and filter, and leaves Th
     .getByRole("button", { name: /^Money/ })
     .click();
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/copy"]));
+  // Past the last ask, ⌘2 opens nothing, not the reply listed under the asks.
+  await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
   await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
+  await act(() => router.history.back());
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   expect(messageDispatches()).toEqual([]);
+  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
 
   // In Threads, ⌘1 is the sidebar's thread jump again.
   await userEvent.keyboard(switchViewKey);
@@ -1148,16 +1156,18 @@ it("opens asks with ⌘1–9 from the composer, steps with ⌘⇧] and ↑/↓, 
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
+  // Past the last ask, ⌘3 opens nothing, not the reply the compact list shows after the asks.
   await userEvent.click(itemEditor());
   await userEvent.keyboard("{ControlOrMeta>}3{/ControlOrMeta}");
+  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
   await vi.waitFor(() =>
-    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${REPLY_THREAD.id}`),
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
   );
-  expect(messageDispatches()).toEqual([]);
   await act(() => router.history.back());
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
+  expect(messageDispatches()).toEqual([]);
 
   // ⌘⇧\ leaves the Inbox and shows the thread as a plain chat.
   await userEvent.keyboard(switchViewKey);

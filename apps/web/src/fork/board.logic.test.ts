@@ -21,6 +21,7 @@ import {
   findBoardItemById,
   boardItemThreadRef,
   findDeskThreadRef,
+  boardTodayContext,
   matchDeskProjects,
   opensFullThread,
   parseBoardItemKey,
@@ -35,6 +36,7 @@ import {
   type BoardProjectInput,
   type BoardThreadInput,
 } from "./board.logic";
+import { boardItemRouting, resolveBoardAnswerTarget } from "./boardAnswer.logic";
 import {
   extractBoardDataFromHtml,
   parseBoardPayload,
@@ -59,6 +61,7 @@ import {
   readForkSettings,
   updateForkSettings,
 } from "./forkSettings";
+import { DEFAULT_INBOX_SHORTCUTS } from "./inboxShortcuts.logic";
 import { DEFAULT_PANEL_SIZE_SHORTCUTS } from "./panelSizeShortcuts.logic";
 
 const ENV = EnvironmentId.make("env-1");
@@ -363,6 +366,7 @@ describe("fork settings storage", () => {
       disableHistorySwipeNavigation: true,
       openInSidePanelOnClick: true,
       panelSizeShortcuts: DEFAULT_PANEL_SIZE_SHORTCUTS,
+      inboxShortcuts: DEFAULT_INBOX_SHORTCUTS,
     };
     expect(readForkSettings(storage)).toEqual(expected);
     expect(JSON.parse(storage.values.get(FORK_SETTINGS_STORAGE_KEY) ?? "null")).toEqual(expected);
@@ -476,6 +480,7 @@ function desk(slug: string, items: BoardItem[], overrides: Partial<BoardDesk> = 
     name: slug.charAt(0).toUpperCase() + slug.slice(1),
     slug,
     items,
+    done: [],
     rows: [],
     today: [],
     errors: [],
@@ -637,6 +642,45 @@ describe("parseBoardPayload", () => {
       ["plain", "later"],
     ]);
     expect(parsed!.desks[0]?.items[2]?.startsAt).toBeNull();
+  });
+
+  it("reads a desk's done items, keeping only well-formed ones, and none from a desk without them", () => {
+    const parsed = parseBoardPayload({
+      built: "",
+      desks: [
+        {
+          name: "Work",
+          slug: "work",
+          done: [
+            {
+              id: "logo",
+              ask: "Pick the logo",
+              summary: " Round. ",
+              type: "decide",
+              domain: "brand",
+              labels: ["press", 3],
+              thread: "t3-thread://v2/env/t1",
+              closedAt: "2026-12-15T14:00:00-06:00",
+            },
+            { id: "undated", ask: "No close time" },
+            { ask: "No id", closedAt: "2026-12-15T14:00:00-06:00" },
+          ],
+        },
+        { name: "Older", slug: "older" },
+      ],
+    });
+    expect(parsed!.desks[0]?.done).toEqual([
+      {
+        id: "logo",
+        ask: "Pick the logo",
+        summary: "Round.",
+        domain: "brand",
+        labels: ["press"],
+        thread: "t3-thread://v2/env/t1",
+        closedAt: "2026-12-15T14:00:00-06:00",
+      },
+    ]);
+    expect(parsed!.desks[1]?.done).toEqual([]);
   });
 
   it("rejects payloads without desks", () => {
@@ -1102,6 +1146,78 @@ describe("findDeskThreadRef", () => {
       threadId: "desk",
     });
     expect(boardItemThreadRef(row(null), projects, threads)?.threadId).toBe("desk");
+  });
+
+  it("keeps a Today row on its desk's machine when that machine has no thread to show it", () => {
+    // Both machines have a desk `studio`; the remote's logged a link to its own ask.
+    const remoteDesk = { environmentId: OTHER_ENV };
+    const mainThread = thread("main-thread");
+    expect(boardTodayContext(remoteDesk, null, [mainThread], ENV)).toEqual({
+      environmentId: OTHER_ENV,
+      mediaThread: null,
+    });
+    const remoteThread = thread("remote-thread", { environmentId: OTHER_ENV });
+    expect(boardTodayContext(remoteDesk, null, [mainThread, remoteThread], ENV)).toEqual({
+      environmentId: OTHER_ENV,
+      mediaThread: { environmentId: OTHER_ENV, threadId: "remote-thread" },
+    });
+    const own = { environmentId: OTHER_ENV, threadId: "desk" };
+    expect(boardTodayContext(remoteDesk, own, [mainThread], ENV)).toEqual({
+      environmentId: OTHER_ENV,
+      mediaThread: own,
+    });
+    // An old per-client source's desk has no machine of its own.
+    expect(boardTodayContext({}, null, [mainThread], ENV).environmentId).toBe(ENV);
+  });
+});
+
+describe("boardItemRouting", () => {
+  const project = (id: string, title: string, workspaceRoot: string): BoardProjectInput => ({
+    environmentId: ENV,
+    id: ProjectId.make(id),
+    title,
+    workspaceRoot,
+    archivedAt: null,
+  });
+  const homelab = project("p-homelab", "Homelab", "/home/josh/bots/homelab");
+  const drommy = project("p-drommy", "Drommy", "/home/josh/bots/personal");
+  const threads = [
+    thread("pinned", { projectId: homelab.id, pinnedAt: "2026-11-02T00:00:00.000Z" }),
+    thread("busy", { projectId: homelab.id, updatedAt: "2026-11-28T08:00:00.000Z" }),
+  ];
+  const target = (deskSlug: string, itemThread: string | null, deskThread: string | null) =>
+    resolveBoardAnswerTarget(
+      boardItemRouting(
+        { item: { thread: itemThread }, desk: desk(deskSlug, [], { thread: deskThread }) },
+        null,
+        {
+          environments: [{ environmentId: ENV, label: "bots" }],
+          projects: [homelab, drommy],
+          threads,
+        },
+      ),
+    );
+  const link = (id: string) => `t3-thread://v2/${ENV}/${id}`;
+
+  it("answers in the item's thread, else the desk's, else a new thread in the desk's project", () => {
+    expect(target("homelab", link("own"), link("main"))).toEqual({
+      kind: "thread",
+      environmentId: ENV,
+      threadId: "own",
+    });
+    expect(target("homelab", null, link("main"))).toEqual({
+      kind: "thread",
+      environmentId: ENV,
+      threadId: "main",
+    });
+    // A hub desk names no thread; its pinned or busiest thread isn't one it answers in.
+    expect(target("homelab", null, null)).toEqual({
+      kind: "new",
+      environmentId: ENV,
+      projectId: "p-homelab",
+      projectTitle: "Homelab",
+    });
+    expect(target("nowhere", null, null)).toMatchObject({ kind: "new", projectId: "p-drommy" });
   });
 });
 

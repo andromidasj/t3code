@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { BoardData, BoardItem } from "./boardData";
 import {
   boardAnswerFingerprint,
+  boardSentAsk,
   findBoardSentAnswer,
   recordBoardSentAnswer,
   withAnswersFromHere,
@@ -43,6 +44,7 @@ const board = (entry: BoardItem): BoardData => ({
       name: "Chief",
       slug: "chief",
       items: [entry],
+      done: [],
       rows: [],
       today: [],
       errors: [],
@@ -76,6 +78,53 @@ describe("answers sent from this Mac", () => {
     const asksAgain = item({ checked: "2026-12-11T09:30:00-06:00" });
     expect(statusOf(withAnswersFromHere(board(asksAgain), sent(answered), NOW))).toBeNull();
     expect(findBoardSentAnswer(sent(answered), "chief/a", asksAgain)).toBeNull();
+  });
+
+  it("keeps an answer standing when the ask's start passes before the bot picks it up", () => {
+    const before = item({ when: "anytime", startsAt: "2026-12-11T10:00:00-06:00" });
+    const receipt = sent(before, boardSentAsk(before));
+    expect(findBoardSentAnswer(receipt, "chief/a", { ...before, when: "now" })?.answer).toBe(
+      "Done",
+    );
+  });
+
+  it("keeps an answer recorded before folds counted standing on its unchanged, folded ask", () => {
+    const folded = item({
+      details: "Draft attached.",
+      folds: [{ title: "History", text: "Asked twice." }],
+    });
+    // The revision as builds before folds counted wrote it.
+    const revision = JSON.stringify([
+      "Pick a spot",
+      "It reads warm.",
+      "Draft attached.",
+      "",
+      "decide",
+      [],
+      null,
+      [],
+      "now",
+      null,
+      [],
+      0,
+      null,
+      null,
+      null,
+    ]);
+    const receipt = sent(folded, { revision });
+    expect(findBoardSentAnswer(receipt, "chief/a", folded)?.answer).toBe("Done");
+    expect(statusOf(withAnswersFromHere(board(folded), receipt, NOW))).toBe("working");
+    expect(
+      findBoardSentAnswer(receipt, "chief/a", { ...folded, summary: "New facts." }),
+    ).toBeNull();
+    // Recorded now, a rewritten History asks again.
+    const current = sent(folded, boardSentAsk(folded));
+    expect(
+      findBoardSentAnswer(current, "chief/a", {
+        ...folded,
+        folds: [{ title: "History", text: "New terms." }],
+      }),
+    ).toBeNull();
   });
 
   it("lets go of an answer the bot rewrote the item over, or never picked up", () => {

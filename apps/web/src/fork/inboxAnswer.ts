@@ -1,0 +1,52 @@
+import type { RefObject } from "react";
+
+import { toastManager } from "~/components/ui/toast";
+
+import { boardAnswerMessage } from "./boardAnswer.logic";
+
+/** What the composer needs to answer the open Inbox item instead of sending a plain message. */
+export interface ForkBoardAnswer {
+  /** The item's Board key (desk/item), which holds its one in-flight send. */
+  readonly itemKey: string;
+  readonly itemId: string;
+  /**
+   * Why the composer can't answer the item now, or null. `ownSend` checks again just before the
+   * answer goes out, past the send's own reservation.
+   */
+  readonly blockedReason: (options?: { readonly ownSend?: boolean }) => string | null;
+  /** Runs once the answer went out, with the thread it went to. */
+  readonly onSent: (sent: {
+    readonly environmentId: string;
+    readonly threadId: string;
+    readonly answer: string;
+    readonly sentAt: string;
+  }) => void;
+}
+
+export type ForkBoardAnswerRef = RefObject<ForkBoardAnswer | null>;
+
+/**
+ * The item the composer answers, or null after saying why it can't. A view that hasn't
+ * published its item yet blocks too, so an item's composer never sends a plain message.
+ */
+export function readyForkBoardAnswer(answer: ForkBoardAnswer | null): ForkBoardAnswer | null {
+  const reason = answer === null ? null : answer.blockedReason();
+  if (answer !== null && reason === null) return answer;
+  if (reason !== null) toastManager.add({ type: "info", title: reason });
+  return null;
+}
+
+/**
+ * Why the answer must not go out after all, after saying so: the ask changed, turned working,
+ * was answered or moved while the send prepared. Null to send.
+ */
+export function forkBoardAnswerBlockedAtDispatch(answer: ForkBoardAnswer): string | null {
+  const reason = answer.blockedReason({ ownSend: true });
+  if (reason !== null) toastManager.add({ type: "info", title: reason });
+  return reason;
+}
+
+/** `Board <id>: <text>`; an answer that is only attachments still names the item. */
+export function forkBoardAnswerText(answer: ForkBoardAnswer, text: string): string {
+  return boardAnswerMessage(answer.itemId, text.trim() === "" ? "(see attached)" : text);
+}

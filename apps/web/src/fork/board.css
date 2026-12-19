@@ -31,3 +31,20 @@
       0 0 / 20px 20px,
     var(--background);
 }
+
+/* An Inbox answer to an existing thread keeps the thread's model; the route chip names it. */
+[data-fork-inbox-route] [data-chat-provider-model-picker] {
+  display: none;
+}
+
+/*
+ * The collapsed Inbox item covers the thread's timeline, which stays mounted so ⌘E unfolds it at
+ * once; hidden, its rows leave the tab order and the accessibility tree.
+ */
+:has(> [data-fork-inbox-pane]) > :not([data-fork-inbox-pane]) {
+  visibility: hidden;
+}
+
+[data-chat-canvas] [data-scroll-to-end] {
+  margin-bottom: var(--fork-inbox-ask-lift, 0px);
+}

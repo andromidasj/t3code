@@ -241,6 +241,16 @@ export interface FakeThread {
   readonly woke?: true;
   /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
   readonly deleted?: true;
+  /** Makes its latest run finish after the last visit, so its reply reads as unseen. */
+  readonly unseenReply?: true;
+  /** Makes its latest run still open: generating, or waiting on another thread. */
+  readonly working?: "running" | "waiting";
+  /** When it last moved (an ISO time), instead of the fixtures' shared time. */
+  readonly activeAt?: string;
+  /** Makes this a lane an agent delegated from that thread with `delegate_task`. */
+  readonly delegatedTaskOf?: ThreadId;
+  /** Makes this a thread settled at that ISO time, still in the shell. */
+  readonly settledAt?: string;
   readonly id: ThreadId;
   readonly title: string;
   /** Defaults to GPT-5.4 on Codex. */
@@ -284,11 +294,14 @@ export function threadWithHistory(
   return { id, title: `Thread ${name}`, modelSelection, runs, items };
 }
 
-const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSubagentOf;
+const parentOf = (thread: FakeThread) =>
+  thread.sideChatOf ?? thread.providerSubagentOf ?? thread.delegatedTaskOf;
 
 function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const latest = thread.runs.at(-1);
   const modelSelection = thread.modelSelection ?? MODEL;
+  const activeAt = thread.activeAt === undefined ? AT : DateTime.makeUnsafe(thread.activeAt);
+  const agentLane = thread.providerSubagentOf !== undefined || thread.delegatedTaskOf !== undefined;
   return {
     id: thread.id,
     projectId: PROJECT_ID,
@@ -307,16 +320,17 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     lineage: {
       rootThreadId: parentOf(thread) ?? thread.id,
       parentThreadId: parentOf(thread) ?? null,
-      relationshipToParent: thread.providerSubagentOf ? "subagent" : null,
+      relationshipToParent: agentLane ? "subagent" : null,
       ...(thread.sideChatOf ? { sideChat: true } : {}),
     },
     forkedFrom: null,
-    createdBy: thread.providerSubagentOf ? "agent" : "user",
-    creationSource: thread.providerSubagentOf ? "provider" : "web",
+    createdBy: agentLane ? "agent" : "user",
+    creationSource: thread.providerSubagentOf ? "provider" : thread.delegatedTaskOf ? "mcp" : "web",
     latestRunId: latest?.id ?? null,
-    activeRunId: null,
+    activeRunId: thread.working && latest ? latest.id : null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
-    status: latest ? "completed" : "idle",
+    status: thread.working ?? (latest ? "completed" : "idle"),
+    ...(thread.working ? { latestRunStartedAt: activeAt, latestRunCompletedAt: null } : {}),
     pendingRuntimeRequest: null,
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
@@ -324,13 +338,18 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     itemCount: thread.items.length,
     visibleItemCount: thread.items.length,
     createdAt: AT,
-    updatedAt: AT,
+    updatedAt: activeAt,
     archivedAt: null,
-    settledOverride: thread.olderSettled ? "settled" : null,
-    settledAt: thread.olderSettled ? AT : null,
+    settledOverride: thread.olderSettled || thread.settledAt ? "settled" : null,
+    settledAt: thread.settledAt
+      ? DateTime.makeUnsafe(thread.settledAt)
+      : thread.olderSettled
+        ? AT
+        : null,
     lastVisitedAt: AT,
     deletedAt: null,
     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
+    ...(thread.unseenReply ? { latestRunCompletedAt: WOKE_AT } : {}),
   };
 }
 
@@ -605,12 +624,17 @@ export function installFakeEnvironment(
   options?: {
     readonly acceptCommands?: boolean;
     readonly keybindings?: ResolvedKeybindingsConfig;
-    readonly extraProjects?: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
+    readonly extraProjects?: ReadonlyArray<
+      Pick<OrchestrationProjectShell, "id" | "title"> &
+        Partial<Pick<OrchestrationProjectShell, "repositoryIdentity">>
+    >;
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    /** Advertises Find in thread, as a server that serves it does. */
+    readonly threadFind?: boolean;
   },
 ): Disposable {
   threads = fixtures;
@@ -622,6 +646,7 @@ export function installFakeEnvironment(
       options?.scratchWorkspaceRoot,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
+    ...(options?.threadFind === true ? { threadFind: true } : {}),
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;

@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Build this checkout's web app and publish it into a stable folder the desktop can load.
+
+The desktop resolves a custom frontend folder once and watches its parent for that folder being
+replaced, so each publish swaps a complete build into the same real directory in one rename.
+"""
+import argparse
+import ctypes
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+MARKER = ".t3-frontend"
+RENAME_SWAP = 0x00000002
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def base_version():
+    match = re.search(r"^Base: `v(\d+\.\d+\.\d+)`", (ROOT / "FORK.md").read_text(), re.M)
+    if not match:
+        raise SystemExit("FORK.md has no Base: `vX.Y.Z` line")
+    return match[1]
+
+
+def build(version):
+    if os.environ.get("VITE_HTTP_URL") or os.environ.get("VITE_WS_URL"):
+        raise SystemExit("Leave backend URLs unset for desktop")
+    env = {
+        **os.environ,
+        "APP_VERSION": version,
+        "T3CODE_SINGLE_ORIGIN_DEV": "1",
+        "T3CODE_WEB_SOURCEMAP": "false",
+        "VITE_BOARD_BENCHMARKS": "",
+    }
+    env.pop("GITHUB_REPOSITORY", None)
+    vp = shutil.which("vp") or str(Path.home() / ".vite-plus/bin/vp")
+    subprocess.run([vp, "build"], cwd=ROOT / "apps/web", env=env, check=True)
+    dist = ROOT / "apps/web/dist"
+    if not (dist / "index.html").is_file() or not (dist / "assets").is_dir():
+        raise SystemExit("The build left no index.html and assets")
+    return dist
+
+
+def published_here(target):
+    """A branch build of this name, not a release folder such as `Current`."""
+    marker = target / MARKER
+    if marker.is_symlink() or not marker.is_file():
+        return False
+    words = marker.read_text().split()
+    return len(words) == 2 and words[0] == target.name and not words[0].startswith("frontend-")
+
+
+def publish(dist, target, label):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_symlink():
+        raise SystemExit(f"{target} must be a real folder, not a symlink")
+    if target.exists() and not published_here(target):
+        raise SystemExit(f"Refusing to replace {target}: it was not published by this script")
+    staged = Path(tempfile.mkdtemp(dir=target.parent, prefix=f".{target.name}-"))
+    try:
+        shutil.copytree(dist, staged, dirs_exist_ok=True)
+        (staged / MARKER).write_text(label + "\n")
+        if not target.exists():
+            staged.rename(target)
+            return
+        # The desktop reloads when index.html's mtime or size changes; a same-millisecond
+        # rebuild of an unchanged entry would otherwise go unnoticed.
+        index = staged / "index.html"
+        old = (target / "index.html").stat().st_mtime_ns
+        if index.stat().st_mtime_ns // 1_000_000 == old // 1_000_000:
+            os.utime(index, ns=(old, old + 1_000_000_000))
+        swap = ctypes.CDLL(None, use_errno=True).renamex_np
+        if swap(os.fsencode(staged), os.fsencode(target), RENAME_SWAP) != 0:
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code))
+    except BaseException:
+        shutil.rmtree(staged, ignore_errors=True)
+        raise
+    shutil.rmtree(staged, ignore_errors=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("name", help="folder name under the frontends root, e.g. inbox-sidebar")
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=Path(os.environ.get("T3_FRONTENDS_DIR", Path.home() / ".local/share/t3-frontends")),
+    )
+    parser.add_argument("--app", type=Path, default=Path("/Applications/T3 Code (Beta).app"))
+    args = parser.parse_args()
+    if sys.platform != "darwin":
+        parser.error("Publishing swaps folders with a macOS rename; run it on the Mac")
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", args.name) or args.name.startswith("."):
+        parser.error("Use a plain folder name")
+    version = base_version()
+    info = args.app / "Contents/Info.plist"
+    if info.is_file():
+        with info.open("rb") as handle:
+            desktop = plistlib.load(handle)["CFBundleShortVersionString"]
+        if desktop != version:
+            print(f"Warning: desktop is {desktop}, this checkout is based on {version}", file=sys.stderr)
+    commit = subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True
+    ).stdout.strip()
+    dirty = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True)
+    label = f"{args.name} {commit}{'+dirty' if dirty.stdout.strip() else ''}"
+    # The desktop's Custom Frontend box takes a full path; it rejects `~`.
+    target = args.root.expanduser().resolve() / args.name
+    publish(build(version), target, label)
+    print(f"Published {label} to {target}")
+
+
+if __name__ == "__main__":
+    main()

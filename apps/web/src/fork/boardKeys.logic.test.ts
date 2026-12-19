@@ -45,6 +45,7 @@ const DATA: BoardData = {
         item("blocked", { banner: "waits on a reply" }),
         item("parked", { when: "later" }),
       ],
+      done: [],
       rows: [],
       today: [],
       errors: [],
@@ -56,6 +57,7 @@ const DATA: BoardData = {
       name: "Eagle",
       slug: "eagle",
       items: [item("send", { type: "send" })],
+      done: [],
       rows: [],
       today: [],
       errors: [],
@@ -128,22 +130,11 @@ describe("boardKeyFromEvent", () => {
   const onRow = { closest: () => null };
   const inField = { closest: (selector: string) => (selector.includes("textarea") ? {} : null) };
 
-  it("moves on j/k and the arrows and closes on Escape", () => {
-    expect(boardKeyFromEvent(press("j"), onRow)).toEqual({
-      type: "move",
-      step: 1,
-      arrow: false,
-    });
-    expect(boardKeyFromEvent(press("K"), onRow)).toEqual({
-      type: "move",
-      step: -1,
-      arrow: false,
-    });
-    expect(boardKeyFromEvent(press("ArrowDown"), onRow)).toEqual({
-      type: "move",
-      step: 1,
-      arrow: true,
-    });
+  it("moves on the arrows, not j/k, and closes on Escape", () => {
+    expect(boardKeyFromEvent(press("j"), onRow)).toBeNull();
+    expect(boardKeyFromEvent(press("K"), onRow)).toBeNull();
+    expect(boardKeyFromEvent(press("ArrowDown"), onRow)).toEqual({ type: "move", step: 1 });
+    expect(boardKeyFromEvent(press("ArrowUp"), onRow)).toEqual({ type: "move", step: -1 });
     expect(boardKeyFromEvent(press("Escape"), null)).toEqual({ type: "close" });
     expect(boardKeyFromEvent(press("Enter"), onRow)).toBeNull();
   });

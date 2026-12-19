@@ -43,6 +43,24 @@ import { IconAction } from "./boardPanels";
  * A Board item's Details tab: who it belongs to, its id, a way into the desk's bot thread, and
  * the item itself. `row` is null while the board loads or after the item closed on the desk.
  */
+/** "Not ready: <why>", the bot's warning above an ask it isn't ready to act on. */
+export function BoardNotReadyNote(props: { readonly children: ReactNode }) {
+  return (
+    <div
+      role="note"
+      className="flex gap-2 rounded-lg border border-warning/32 bg-warning/8 px-3 py-2 text-sm text-warning-foreground"
+    >
+      <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0">
+        <span className="font-medium">
+          <T context="board item banner prefix">Not ready:</T>
+        </span>{" "}
+        {props.children}
+      </div>
+    </div>
+  );
+}
+
 export function BoardItemDetailPanel(props: {
   itemKey: string;
   row: BoardItemRow | null;
@@ -75,7 +93,7 @@ export function BoardItemDetailPanel(props: {
   const itemId = row?.item.id ?? props.itemKey;
 
   return (
-    // Focusable so a click on the details' text keeps focus in a Board region and J/K keep working.
+    // Focusable so a click on the details' text keeps focus in a Board region and its keys keep working.
     <div data-board-keys tabIndex={-1} className="flex h-full min-h-0 flex-col outline-none">
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-4 py-1.5">
         {props.leading}
@@ -161,13 +179,13 @@ function BoardItemStepper(props: { step: BoardItemStep; onSelectItem: (key: stri
       aria-label={gt`Item navigation`}
       className="flex shrink-0 items-center gap-0.5"
     >
-      {button(step.previousKey, gt`Previous item`, "K", <ChevronUpIcon />)}
+      {button(step.previousKey, gt`Previous item`, "↑", <ChevronUpIcon />)}
       <span className="px-0.5 text-muted-foreground text-xs tabular-nums">
         {gt({
           context: "a board item's place in the list, like 3 of 12",
         })`${{ position: step.position }} of ${{ total: step.total }}`}
       </span>
-      {button(step.nextKey, gt`Next item`, "J", <ChevronDownIcon />)}
+      {button(step.nextKey, gt`Next item`, "↓", <ChevronDownIcon />)}
     </div>
   );
 }
@@ -196,26 +214,17 @@ function BoardItemDetails(props: {
     <div className="h-full overflow-y-auto px-4">
       <div className="chat-content-lane flex flex-col gap-4 py-4">
         {item.banner === null ? null : (
-          <div
-            role="note"
-            className="flex gap-2 rounded-lg border border-warning/32 bg-warning/8 px-3 py-2 text-sm text-warning-foreground"
-          >
-            <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
-            <div className="min-w-0">
-              <span className="font-medium">
-                <T context="board item banner prefix">Not ready:</T>
-              </span>{" "}
-              <ChatMarkdown
-                inline
-                text={rewriteBoardThreadLinks(item.banner)}
-                cwd={undefined}
-                environmentId={environmentId}
-                mediaThreadRef={mediaThreadRef}
-                pullRequestPanelRef={pullRequestPanelRef}
-                onOpenFileInPanel={onOpenFileInPanel}
-              />
-            </div>
-          </div>
+          <BoardNotReadyNote>
+            <ChatMarkdown
+              inline
+              text={rewriteBoardThreadLinks(item.banner)}
+              cwd={undefined}
+              environmentId={environmentId}
+              mediaThreadRef={mediaThreadRef}
+              pullRequestPanelRef={pullRequestPanelRef}
+              onOpenFileInPanel={onOpenFileInPanel}
+            />
+          </BoardNotReadyNote>
         )}
 
         <div className="flex flex-col gap-2">

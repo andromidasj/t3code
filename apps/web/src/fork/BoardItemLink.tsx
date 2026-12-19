@@ -1,7 +1,7 @@
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { ChevronDownIcon, LayoutGridIcon, PanelRightOpenIcon } from "lucide-react";
+import { ChevronDownIcon, InboxIcon, LayoutGridIcon, PanelRightOpenIcon } from "lucide-react";
 import {
   Children,
   cloneElement,
@@ -20,9 +20,9 @@ import { boardDeskColors, boardItemKey, findBoardItem, plainBoardText } from "./
 import { DeskBadge, ItemTypeBadge, NotReadyBadge, WhenBadge } from "./boardBadges";
 import { BoardItemAnswer, hasBoardReplyDraft } from "./BoardItemAnswer";
 import type { BoardData } from "./boardData";
-import { resolveBoardLinkDesk } from "./boardDiscovery";
 import {
   boardLinkItemKey,
+  boardLinkKey,
   collectBareBoardLinkUris,
   formatBoardLinkHref,
   parseBoardLinkHref,
@@ -33,28 +33,49 @@ import { IconAction } from "./boardPanels";
 import { openBoardPanel } from "./boardPanelStore";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
+import { INBOX_PATH, useInboxShown } from "./inboxView";
 
 /**
- * The merged Board's key for a link: the desk its board names, on the machine the link was
- * written on. A link from a machine whose desk isn't loaded gets a key no desk has, rather than
- * the bare slug another machine's desk may hold.
+ * The merged Board's key for a link as the Board shows it now (boardLinkKey). A link from a
+ * machine whose desk isn't loaded gets a key no desk has, rather than the bare slug another
+ * machine's desk may hold.
  */
 function linkItemKey(
   data: BoardData | null,
   target: BoardLinkTarget,
   environmentId: string | null | undefined,
 ) {
-  const desk = resolveBoardLinkDesk(data, target, environmentId);
-  if (desk !== null) return boardItemKey(desk.slug, target.itemId);
-  return environmentId
-    ? boardItemKey(`${target.deskSlug}@${environmentId}`, target.itemId)
-    : boardLinkItemKey(target);
+  return (
+    boardLinkKey(data, target, environmentId) ??
+    (environmentId
+      ? boardItemKey(`${target.deskSlug}@${environmentId}`, target.itemId)
+      : boardLinkItemKey(target))
+  );
 }
 
-/** Opens an item in the Board tab beside the thread, or on the Board page outside a thread. */
-function useOpenBoardItem(threadRef: ScopedThreadRef | undefined) {
+/**
+ * Opens an item in the Board tab beside the thread, or on the Board page outside a thread; while
+ * the Space shows its Inbox, where the Inbox lists it instead (its ask, else its tab), by the
+ * link as written and its machine, which the Inbox resolves once that machine's Board is read.
+ */
+function useOpenBoardItem(
+  threadRef: ScopedThreadRef | undefined,
+  target: BoardLinkTarget,
+  environmentId: string | null | undefined,
+) {
   const navigate = useNavigate();
+  const inboxShown = useInboxShown();
   return (key: string) => {
+    if (inboxShown) {
+      void navigate({
+        to: INBOX_PATH,
+        search: {
+          inboxFind: boardLinkItemKey(target),
+          ...(environmentId ? { inboxFindIn: environmentId } : {}),
+        },
+      });
+      return;
+    }
     if (threadRef !== undefined) {
       useRightPanelStore.getState().openBoard(threadRef, { itemKey: key, scope: null });
       return;
@@ -73,17 +94,14 @@ export function BoardItemInlineLink(props: {
 }) {
   const { boardEnabled } = useForkSettings();
   const board = useAnsweredBoardData(boardEnabled);
-  const open = useOpenBoardItem(props.threadRef);
-  const key = linkItemKey(
-    board.data,
-    props.target,
-    props.environmentId ?? props.threadRef?.environmentId,
-  );
+  const environmentId = props.environmentId ?? props.threadRef?.environmentId;
+  const open = useOpenBoardItem(props.threadRef, props.target, environmentId);
+  const key = linkItemKey(board.data, props.target, environmentId);
+  const linked = findBoardItem(board.data, key);
   const trimmed = props.label?.trim() ?? "";
   const explicitLabel = trimmed !== "" && parseBoardLinkHref(trimmed) === null ? trimmed : "";
-  const row = explicitLabel === "" ? findBoardItem(board.data, key) : null;
   const displayLabel =
-    explicitLabel || (row === null ? props.target.itemId : plainBoardText(row.item.ask));
+    explicitLabel || (linked === null ? props.target.itemId : plainBoardText(linked.item.ask));
   if (!boardEnabled || board.source === null) return <span>{displayLabel}</span>;
   return (
     <a
@@ -164,19 +182,20 @@ export function BoardItemCard(props: {
   const gt = useGT();
   const { boardEnabled } = useForkSettings();
   const board = useAnsweredBoardData(boardEnabled);
-  const open = useOpenBoardItem(props.threadRef);
-  const key = linkItemKey(
-    board.data,
-    props.target,
-    props.environmentId ?? props.threadRef?.environmentId,
-  );
+  const environmentId = props.environmentId ?? props.threadRef?.environmentId;
+  const open = useOpenBoardItem(props.threadRef, props.target, environmentId);
+  const inboxShown = useInboxShown();
+  const key = linkItemKey(board.data, props.target, environmentId);
   // Cards start folded to their tags and ask, unless a typed reply is waiting in one.
   const [expanded, setExpanded] = useState(() => hasBoardReplyDraft(key));
   if (!boardEnabled || board.source === null) return <p>{props.label}</p>;
   const row = findBoardItem(board.data, key);
   const openButton = (
-    <IconAction label={gt`Open on the Board`} onClick={() => open(key)}>
-      <PanelRightOpenIcon />
+    <IconAction
+      label={inboxShown ? gt`Open in the Inbox` : gt`Open on the Board`}
+      onClick={() => open(key)}
+    >
+      {inboxShown ? <InboxIcon /> : <PanelRightOpenIcon />}
     </IconAction>
   );
 

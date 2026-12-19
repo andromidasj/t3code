@@ -1,0 +1,340 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
+import { create } from "zustand";
+
+import {
+  readLocalStorageValue,
+  useLocalStorage,
+  writeLocalStorageValue,
+} from "~/hooks/useLocalStorage";
+
+import { isContextMenuOpen } from "~/contextMenuFallback";
+import { isEditableFocused } from "~/lib/editableFocus";
+import { resolveThreadRouteRef } from "~/threadRoutes";
+
+import { boardAnswerFingerprint } from "./boardSentAnswers";
+import type { BoardItem } from "./boardData";
+import { readForkSettings, useForkSettings, type ForkSettings } from "./forkSettings";
+import { NO_INBOX_FILTER, readInboxTab, type InboxFilter, type InboxTab } from "./inbox.logic";
+import { resolveSpaces } from "./spaces.logic";
+
+export type SidebarView = "inbox" | "threads";
+
+/** The main panel's Inbox list. */
+export const INBOX_PATH = "/inbox";
+
+/** The Inbox tab a page or an open ask belongs to; Needs you when unset. */
+export interface InboxTabSearch {
+  readonly inboxTab?: InboxTab | undefined;
+}
+
+/** The thread route's search: the Inbox ask shown over the thread, by its item key. */
+export interface InboxSearch extends InboxTabSearch {
+  readonly inboxItem?: string | undefined;
+}
+
+/** The search that shows a tab; Needs you, the default, stays out of the URL. */
+export const inboxTabSearch = (tab: InboxTab | undefined): InboxTabSearch =>
+  tab === undefined || tab === "needs" ? {} : { inboxTab: tab };
+
+function inboxTabSearchFromUrl(search: Record<string, unknown>): InboxTabSearch {
+  return inboxTabSearch(readInboxTab(search.inboxTab));
+}
+
+const askKeyFromUrl = (key: unknown): string | null =>
+  typeof key === "string" && key.length > 0 && key.length <= 400 ? key : null;
+
+export function inboxSearchFromUrl(search: Record<string, unknown>): InboxSearch {
+  const key = askKeyFromUrl(search.inboxItem);
+  return key === null ? {} : { inboxItem: key, ...inboxTabSearchFromUrl(search) };
+}
+
+/**
+ * The Inbox page's search: its tab, the ask its main panel shows (one whose answers start a new
+ * thread), or `inboxFind`, an ask to look up and open wherever the Inbox lists it.
+ */
+export interface InboxPageSearch extends InboxSearch {
+  readonly inboxFind?: string | undefined;
+  /** The machine an `inboxFind` link was written on, whose desk it means (see BoardAskRef). */
+  readonly inboxFindIn?: string | undefined;
+}
+
+export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPageSearch {
+  const item = askKeyFromUrl(search.inboxItem);
+  const find = askKeyFromUrl(search.inboxFind);
+  const findIn = find === null ? null : askKeyFromUrl(search.inboxFindIn);
+  return {
+    ...inboxTabSearchFromUrl(search),
+    ...(item === null ? {} : { inboxItem: item }),
+    ...(find === null ? {} : { inboxFind: find }),
+    ...(findIn === null ? {} : { inboxFindIn: findIn }),
+  };
+}
+
+/**
+ * The Inbox tab a location shows: the page's, or the open ask's. Back can restore an entry an
+ * older build wrote (`parked`) without the route's validation, so the raw search is read here.
+ */
+export const locationInboxTab = (location: { readonly search: { readonly inboxTab?: unknown } }) =>
+  readInboxTab(location.search.inboxTab) ?? "needs";
+
+/** The Inbox tab the route shows (locationInboxTab). */
+export function useRouteInboxTab(): InboxTab {
+  return useLocation({ select: locationInboxTab });
+}
+
+const VIEW_KEY = "t3code:fork:sidebar-view";
+const ViewsSchema = Schema.Record(Schema.String, Schema.Literals(["inbox", "threads"]));
+const NO_VIEWS: Readonly<Record<string, SidebarView>> = {};
+
+/** The key a view is kept under: the shown Space, or one key while Spaces are off. */
+const sidebarViewKey = (spaceId: string | null) => spaceId ?? "";
+
+/**
+ * Inbox or Threads for each Space, kept on this device. Threads until the user switches. Leaving
+ * a view keeps where it was (see SidebarViewRoute), for the switch back to restore.
+ */
+export function useSidebarView(spaceId: string | null) {
+  const [views] = useLocalStorage(VIEW_KEY, NO_VIEWS, ViewsSchema);
+  const router = useRouter();
+  const key = sidebarViewKey(spaceId);
+  const view: SidebarView = views[key] ?? "threads";
+  const setView = (next: SidebarView) => {
+    if (next !== view) rememberViewRoute(key, view, router);
+    writeLocalStorageValue(
+      VIEW_KEY,
+      (current) => ({ ...current, [key]: next }),
+      NO_VIEWS,
+      ViewsSchema,
+    );
+  };
+  return [view, setView] as const;
+}
+
+const VIEW_ROUTES_KEY = "t3code:fork:sidebar-view-routes";
+const ViewRouteSchema = Schema.Struct({
+  /** The thread Threads showed, as a scoped thread key; null when it showed none. */
+  thread: Schema.optional(Schema.NullOr(Schema.String)),
+  /** The Inbox's tab and the ask it had open. */
+  inbox: Schema.optional(Schema.Struct({ tab: Schema.String, item: Schema.NullOr(Schema.String) })),
+});
+export type SidebarViewRoute = typeof ViewRouteSchema.Type;
+const ViewRoutesSchema = Schema.Record(Schema.String, ViewRouteSchema);
+const NO_VIEW_ROUTES: Readonly<Record<string, SidebarViewRoute>> = {};
+
+/** Where the view being left is now, from the route: Threads' thread, the Inbox's tab and ask. */
+function rememberViewRoute(key: string, leaving: SidebarView, router: Pick<AnyRouter, "state">) {
+  const { pathname, search } = router.state.location;
+  const tab = readInboxTab(search.inboxTab) ?? "needs";
+  const item = typeof search.inboxItem === "string" ? search.inboxItem : null;
+  let route: SidebarViewRoute;
+  if (leaving === "threads") {
+    const ref = resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
+    route = { thread: ref === null || item !== null ? null : scopedThreadKey(ref) };
+  } else if (pathname === INBOX_PATH || item !== null) {
+    route = { inbox: { tab, item } };
+  } else {
+    return;
+  }
+  writeLocalStorageValue(
+    VIEW_ROUTES_KEY,
+    (current) => ({ ...current, [key]: { ...current[key], ...route } }),
+    NO_VIEW_ROUTES,
+    ViewRoutesSchema,
+  );
+}
+
+/** Keeps where the Space's Inbox is (its tab, its open ask) as it leaves for a plain thread. */
+export function rememberInboxRoute(spaceId: string | null, router: Pick<AnyRouter, "state">) {
+  rememberViewRoute(sidebarViewKey(spaceId), "inbox", router);
+}
+
+/** Where each view of the Space was last left on this device. */
+export function readSidebarViewRoute(spaceId: string | null): SidebarViewRoute {
+  return (
+    readLocalStorageValue(VIEW_ROUTES_KEY, NO_VIEW_ROUTES, ViewRoutesSchema)[
+      sidebarViewKey(spaceId)
+    ] ?? {}
+  );
+}
+
+const activeSpaceViewKey = (settings: ForkSettings): string | null =>
+  settings.spacesEnabled
+    ? resolveSpaces({
+        spaces: settings.spaces,
+        defaultSpaceId: settings.defaultSpaceId,
+        activeSpaceId: settings.activeSpaceId,
+      }).activeSpace.id
+    : null;
+
+/** The active Space's id, the key its sidebar view is kept under; null while Spaces are off. */
+export const useActiveSpaceViewKey = (): string | null => activeSpaceViewKey(useForkSettings());
+
+/** The active Space and its sidebar view as stored now, for a check outside React. */
+export function readActiveSidebarView(): {
+  readonly spaceId: string | null;
+  readonly view: SidebarView;
+} {
+  const spaceId = activeSpaceViewKey(readForkSettings());
+  const views = readLocalStorageValue(VIEW_KEY, NO_VIEWS, ViewsSchema);
+  return { spaceId, view: views[sidebarViewKey(spaceId)] ?? "threads" };
+}
+
+/**
+ * Whether the active Space's sidebar shows its Inbox, which stands in for the Board there: no
+ * Board row, tab or page, and every way to the Board leads to the Inbox instead.
+ */
+export function useInboxShown(): boolean {
+  const settings = useForkSettings();
+  const [view] = useSidebarView(activeSpaceViewKey(settings));
+  return settings.boardEnabled && view === "inbox";
+}
+
+/** useInboxShown, read now, for a handler outside React. */
+export const readInboxShown = (): boolean =>
+  readForkSettings().boardEnabled && readActiveSidebarView().view === "inbox";
+
+// ChatView's composer stack names the Inbox item its composer answers.
+const INBOX_COMPOSER_ATTRIBUTE = "data-fork-inbox-route";
+
+/** The Inbox item the app's chat composer answers now, or null when it writes a plain message. */
+export function inboxComposerItem(): string | null {
+  return (
+    document
+      .querySelector(`[${INBOX_COMPOSER_ATTRIBUTE}]`)
+      ?.getAttribute(INBOX_COMPOSER_ATTRIBUTE) ?? null
+  );
+}
+
+/** The route's Inbox item key, or null when no item is shown over the thread. */
+export function useRouteInboxItem(): string | null {
+  return useLocation({ select: (location) => location.search.inboxItem ?? null });
+}
+
+interface InboxUiState {
+  /** The item whose full conversation shows above its card; any other item opens collapsed. */
+  readonly expandedKey: string | null;
+  /** The row the main list focuses when it next shows: the last one focused there, or the ask
+   * Escape came back from. */
+  readonly focusKey: string | null;
+  /** The ask just answered from the item view, whose "Sent to" shows above the ask it advanced
+   * to, in the Space it was answered in. */
+  readonly sentNotice: {
+    readonly answeredKey: string;
+    readonly nextKey: string;
+    readonly spaceId: string | null;
+  } | null;
+}
+
+/** Session state: what the Inbox has unfolded, and where the list's focus returns. */
+export const useInboxUiStore = create<InboxUiState>(() => ({
+  expandedKey: null,
+  focusKey: null,
+  sentNotice: null,
+}));
+
+export function toggleInboxConversation(itemKey: string): void {
+  useInboxUiStore.setState((state) => ({
+    expandedKey: state.expandedKey === itemKey ? null : itemKey,
+  }));
+}
+
+const FILTER_KEY = "t3code:fork:inbox-filter";
+const FilterSchema = Schema.Struct({
+  domains: Schema.Array(Schema.String),
+  labels: Schema.Array(Schema.String),
+  // Picks saved before the desk picker have none.
+  desk: Schema.optional(Schema.NullOr(Schema.String)),
+});
+const FiltersSchema = Schema.Record(Schema.String, FilterSchema);
+const NO_FILTERS: Readonly<Record<string, typeof FilterSchema.Type>> = {};
+
+/** The Inbox's desk, domain and label picks for each Space, kept on this device. */
+export function useInboxFilter(spaceId: string | null) {
+  const [filters] = useLocalStorage(FILTER_KEY, NO_FILTERS, FiltersSchema);
+  const key = sidebarViewKey(spaceId);
+  const saved = filters[key];
+  const filter: InboxFilter =
+    saved === undefined ? NO_INBOX_FILTER : { ...saved, desk: saved.desk ?? null };
+  const setFilter = (next: InboxFilter) =>
+    writeLocalStorageValue(
+      FILTER_KEY,
+      (current) => ({ ...current, [key]: next }),
+      NO_FILTERS,
+      FiltersSchema,
+    );
+  return [filter, setFilter] as const;
+}
+
+const OPENED_KEY = "t3code:fork:inbox-opened";
+const OpenedSchema = Schema.Record(Schema.String, Schema.String);
+const NOTHING_OPENED: Readonly<Record<string, string>> = {};
+
+/** Each ask as it read when last opened on this device, by its fingerprint. */
+export function useInboxOpened(): Readonly<Record<string, string>> {
+  return useLocalStorage(OPENED_KEY, NOTHING_OPENED, OpenedSchema)[0];
+}
+
+/** Whether the ask changed, or was never opened here, since it was last opened. */
+export const isInboxAskUnread = (
+  opened: Readonly<Record<string, string>>,
+  key: string,
+  item: Pick<BoardItem, "ask" | "summary" | "options">,
+) => opened[key] !== boardAnswerFingerprint(item);
+
+export function rememberInboxOpened(
+  key: string,
+  item: Pick<BoardItem, "ask" | "summary" | "options">,
+): void {
+  writeLocalStorageValue(
+    OPENED_KEY,
+    (current) => ({ ...current, [key]: boardAnswerFingerprint(item) }),
+    NOTHING_OPENED,
+    OpenedSchema,
+  );
+}
+
+/** The container's Inbox rows that take focus; a row with nothing to open is skipped. */
+function inboxRows(container: ParentNode): HTMLElement[] {
+  return [...container.querySelectorAll<HTMLElement>("[data-inbox-row]")].filter(
+    (row) => !(row instanceof HTMLButtonElement && row.disabled),
+  );
+}
+
+function focusInboxRow(row: HTMLElement | undefined): void {
+  row?.focus();
+  row?.scrollIntoView({ block: "nearest" });
+}
+
+/** Moves focus one Inbox row down or up the container's rows; false when it has none. */
+export function moveInboxFocus(container: HTMLElement, step: 1 | -1): boolean {
+  const rows = inboxRows(container);
+  if (rows.length === 0) return false;
+  const index = rows.findIndex((row) => row === document.activeElement);
+  focusInboxRow(
+    index < 0
+      ? step === 1
+        ? rows[0]
+        : rows.at(-1)
+      : rows[Math.min(rows.length - 1, Math.max(0, index + step))],
+  );
+  return true;
+}
+
+const LIST_SELECTOR = "[data-inbox-list]";
+const HOLDS_KEYBOARD = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+
+/**
+ * Puts focus on the main Inbox list (`list`, else the shown one): its last focused row, else its
+ * first, so its keys work at once. Leaves it where it is in a text field, a dialog or a menu.
+ */
+export function focusInboxList(list?: HTMLElement | null): void {
+  const node = list ?? document.querySelector<HTMLElement>(LIST_SELECTOR);
+  const active = document.activeElement;
+  if (!node || node.contains(active) || isEditableFocused(active)) return;
+  if (active?.closest(HOLDS_KEYBOARD) || isContextMenuOpen()) return;
+  const rows = inboxRows(node);
+  const { focusKey } = useInboxUiStore.getState();
+  focusInboxRow(rows.find((row) => row.dataset.inboxKey === focusKey) ?? rows[0]);
+}

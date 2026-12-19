@@ -2,10 +2,16 @@ import type { Element as HastElement } from "hast";
 
 import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
 
-import { boardItemKey, plainBoardText, rankBoardItems } from "./board.logic";
-import type { BoardData, BoardItem } from "./boardData";
+import {
+  boardItemKey,
+  findBoardItem,
+  parseBoardItemKey,
+  plainBoardText,
+  rankBoardItems,
+} from "./board.logic";
+import type { BoardData, BoardDataSnapshot, BoardItem } from "./boardData";
 import { matchTier } from "./composerProjectMentions";
-import { deskSourceSlug } from "./boardDiscovery";
+import { deskSourceSlug, resolveBoardLinkDesk } from "./boardDiscovery";
 
 /**
  * `[ask](t3-board://<desk>/<item id>)`: how bots (see bot-desk's BOARD.md) and the composer's `$`
@@ -39,6 +45,45 @@ export const formatBoardLinkHref = (target: BoardLinkTarget) =>
 
 export const boardLinkItemKey = (target: BoardLinkTarget) =>
   boardItemKey(target.deskSlug, target.itemId);
+
+/** The merged Board's key for a link written on `environmentId`, or null when no desk matches. */
+export function boardLinkKey(
+  data: BoardData | null,
+  target: BoardLinkTarget,
+  environmentId: string | null | undefined,
+): string | null {
+  const desk = resolveBoardLinkDesk(data, target, environmentId);
+  return desk === null ? null : boardItemKey(desk.slug, target.itemId);
+}
+
+/**
+ * An ask a way into the Inbox names before the Board may be read: a link as written (its desk
+ * and item) on the machine `environmentId` names, or, with no machine, a merged Board key or a
+ * link from no known machine.
+ */
+export interface BoardAskRef {
+  readonly key: string;
+  readonly environmentId: string | null;
+}
+
+/**
+ * The merged Board's key for `ref`, once the Boards that could hold it have answered (undefined
+ * until then); null when none does. A link keeps to its own machine's desk, never another
+ * machine's desk of the same name.
+ */
+export function resolveBoardAsk(
+  board: Pick<BoardDataSnapshot, "data" | "unanswered">,
+  ref: BoardAskRef,
+): string | null | undefined {
+  const settled =
+    ref.environmentId === null
+      ? board.unanswered.length === 0
+      : !board.unanswered.includes(ref.environmentId);
+  if (!settled) return undefined;
+  if (ref.environmentId === null && findBoardItem(board.data, ref.key) !== null) return ref.key;
+  const target = parseBoardItemKey(ref.key);
+  return target === null ? null : boardLinkKey(board.data, target, ref.environmentId);
+}
 
 /** A Markdown link to an item, labeled with its ask. */
 export function formatBoardItemLink(deskSlug: string, item: Pick<BoardItem, "id" | "ask">): string {

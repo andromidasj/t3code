@@ -59,8 +59,8 @@ export function BoardKeysHelp() {
   const gt = useGT();
   const rows: ReadonlyArray<readonly [ReadonlyArray<string>, string]> = [
     [[homeShortcutLabel()], gt`Home`],
-    [["J", "↓"], gt`Next row, or next item while one is open`],
-    [["K", "↑"], gt`Previous row, or previous item while one is open`],
+    [["↓"], gt`Next row, or next item while one is open`],
+    [["↑"], gt`Previous row, or previous item while one is open`],
     [["Enter"], gt`Open the row`],
     [[boardOpenFullLabel()], gt`Open the thread, or an item's bot thread, full screen`],
     [["Esc"], gt`Close the item`],

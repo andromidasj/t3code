@@ -1,15 +1,31 @@
 import * as Schema from "effect/Schema";
+import { useSyncExternalStore } from "react";
 
-import { useLocalStorage } from "~/hooks/useLocalStorage";
+import {
+  readLocalStorageValue,
+  subscribeLocalStorageKey,
+  writeLocalStorageValue,
+} from "~/hooks/useLocalStorage";
 
-import { boardItemKey } from "./board.logic";
+import {
+  boardAskRevision,
+  boardItemKey,
+  isBoardAskRevision,
+  type RevisedBoardItem,
+} from "./board.logic";
 import type { BoardAnswerDestination } from "./boardAnswer.logic";
-import { useBoardData, type BoardData, type BoardItem } from "./boardData";
+import { readLatestBoardSnapshot, useBoardData, type BoardData, type BoardItem } from "./boardData";
 
 export interface BoardSentAnswer {
   readonly answer: string;
-  /** The item as it read when answered; a bot that rewrites it asks again. */
+  /** The ask, its domain and labels, so Closed can list it once it leaves the Board. */
+  readonly ask?: string | undefined;
+  readonly domain?: string | null | undefined;
+  readonly labels?: ReadonlyArray<string> | undefined;
+  /** The ask as it read when answered, in an older build's narrower form (boardAnswerFingerprint). */
   readonly fingerprint: string;
+  /** The ask's revision when answered (boardAskRevision); a bot that revises it asks again. */
+  readonly revision?: string | undefined;
   readonly sentAt: string;
   readonly environmentId: string;
   readonly threadId: string;
@@ -22,7 +38,11 @@ const SentAnswersSchema = Schema.Record(
   Schema.String,
   Schema.Struct({
     answer: Schema.String,
+    ask: Schema.optional(Schema.String),
+    domain: Schema.optional(Schema.NullOr(Schema.String)),
+    labels: Schema.optional(Schema.Array(Schema.String)),
     fingerprint: Schema.String,
+    revision: Schema.optional(Schema.String),
     sentAt: Schema.String,
     environmentId: Schema.String,
     threadId: Schema.String,
@@ -30,15 +50,82 @@ const SentAnswersSchema = Schema.Record(
 );
 const NO_SENT_ANSWERS: BoardSentAnswers = {};
 
-/** Answers sent from this Mac's Board, by item key; shared by every Board view. */
-export function useBoardSentAnswers() {
-  return useLocalStorage(SENT_ANSWERS_KEY, NO_SENT_ANSWERS, SentAnswersSchema);
+const NO_SUBSCRIPTION = () => () => {};
+const NOTHING_STORED = () => null;
+const readStoredText = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+const decodeStored = <T, E>(schema: Schema.Codec<T, E>, text: string | null, initial: T): T => {
+  if (text === null) return initial;
+  try {
+    return Schema.decodeSync(Schema.fromJsonString(schema))(text);
+  } catch {
+    return initial;
+  }
+};
+
+/**
+ * useLocalStorage that reads and subscribes only while `active`, so a chat with no Board ask
+ * open never decodes these records.
+ */
+function useStoredValue<T, E>(
+  active: boolean,
+  key: string,
+  initial: T,
+  schema: Schema.Codec<T, E>,
+): [T, (value: T | ((current: T) => T)) => void] {
+  const text = useSyncExternalStore(
+    active ? (onChange) => subscribeLocalStorageKey(key, onChange) : NO_SUBSCRIPTION,
+    active ? () => readStoredText(key) : NOTHING_STORED,
+    NOTHING_STORED,
+  );
+  return [
+    decodeStored(schema, text, initial),
+    (next) => writeLocalStorageValue(key, next, initial, schema),
+  ];
 }
 
-type AnsweredItem = Pick<BoardItem, "ask" | "summary" | "options" | "checked" | "status">;
+/** Answers sent from this Mac's Board, by item key; shared by every Board view. */
+export function useBoardSentAnswers(active = true) {
+  return useStoredValue(active, SENT_ANSWERS_KEY, NO_SENT_ANSWERS, SentAnswersSchema);
+}
 
+/** The same answers, read once, such as when the Inbox's composer checks its item. */
+export function readBoardSentAnswers(): BoardSentAnswers {
+  return readLocalStorageValue(SENT_ANSWERS_KEY, NO_SENT_ANSWERS, SentAnswersSchema);
+}
+
+type AnsweredItem = RevisedBoardItem & Pick<BoardItem, "checked">;
+
+/** What a sent answer keeps of its ask: how it read, and enough for Closed to list it later. */
+export const boardSentAsk = (item: RevisedBoardItem) => ({
+  ask: item.ask,
+  domain: item.domain,
+  labels: item.labels,
+  fingerprint: boardAnswerFingerprint(item),
+  revision: boardAskRevision(item),
+});
+
+/** The ask's words and choices, as older builds recorded an answer's ask and read marks still do. */
 export const boardAnswerFingerprint = (item: Pick<BoardItem, "ask" | "summary" | "options">) =>
   JSON.stringify([item.ask, item.summary, item.options.map((option) => option.label)]);
+
+/**
+ * The ask still reads as it did when answered. A bot working on the answer (or this Mac standing
+ * in for it, withAnswersFromHere) is what the answer asked for, so `working` isn't a revision.
+ */
+const readsAsAnswered = (item: AnsweredItem, entry: BoardSentAnswer) =>
+  entry.revision === undefined
+    ? entry.fingerprint === boardAnswerFingerprint(item)
+    : isBoardAskRevision(
+        entry.revision,
+        item.status === "working" ? { ...item, status: null } : item,
+      );
 
 const time = (value: string | null) => (value === null ? Number.NaN : Date.parse(value));
 
@@ -56,8 +143,27 @@ export function findBoardSentAnswer(
   item: AnsweredItem,
 ): BoardSentAnswer | null {
   const entry = sent[key];
-  if (entry === undefined || entry.fingerprint !== boardAnswerFingerprint(item)) return null;
+  if (entry === undefined || !readsAsAnswered(item, entry)) return null;
   return checkedSince(item, entry) && item.status !== "working" ? null : entry;
+}
+
+/** Records an answer that went out from this Mac, outside a component (the Inbox's composer). */
+export function rememberBoardSentAnswer(key: string, entry: BoardSentAnswer): void {
+  writeLocalStorageValue(
+    SENT_ANSWERS_KEY,
+    (current) => recordBoardSentAnswer(current, key, entry),
+    NO_SENT_ANSWERS,
+    SentAnswersSchema,
+  );
+}
+
+/** The answer this Mac sent last, or null before any. */
+export function latestBoardSentAnswer(sent: BoardSentAnswers): BoardSentAnswer | null {
+  let latest: BoardSentAnswer | null = null;
+  for (const entry of Object.values(sent)) {
+    if (latest === null || entry.sentAt > latest.sentAt) latest = entry;
+  }
+  return latest;
 }
 
 const KEPT_SENT_ANSWERS = 100;
@@ -105,13 +211,23 @@ export function withAnswersFromHere(
   return changed ? { ...data, desks } : data;
 }
 
-/** useBoardData with this Mac's answers laid over it, so every count and list agrees. */
+/**
+ * useBoardData with this Mac's answers laid over it, so every count and list agrees, and those
+ * answers as read for it (`sent`).
+ */
 export function useAnsweredBoardData(active = true) {
   const board = useBoardData(active);
-  const [sent] = useBoardSentAnswers();
+  const [sent] = useBoardSentAnswers(active);
   // The last read stands in for the clock: it moves every 30 seconds, plenty for a 2-hour expiry.
   const now = board.lastFetchedAt === null ? Number.NaN : Date.parse(board.lastFetchedAt);
-  return { ...board, data: withAnswersFromHere(board.data, sent, now) };
+  return { ...board, data: withAnswersFromHere(board.data, sent, now), sent };
+}
+
+/** useAnsweredBoardData as last read, for a check at send time outside React. */
+export function readAnsweredBoardData(): BoardData | null {
+  const board = readLatestBoardSnapshot();
+  const now = board.lastFetchedAt === null ? Number.NaN : Date.parse(board.lastFetchedAt);
+  return withAnswersFromHere(board.data, readBoardSentAnswers(), now);
 }
 
 const DestinationSchema = Schema.Union([
@@ -141,15 +257,36 @@ const AnswerRoutesSchema = Schema.Record(
 );
 const NO_ANSWER_ROUTES: Readonly<Record<string, BoardAnswerRoute>> = {};
 
+const routeFor = (
+  routes: Readonly<Record<string, BoardAnswerRoute>>,
+  key: string,
+  itemThread: string | null,
+) => {
+  const route = routes[key];
+  return route !== undefined && route.forThread === itemThread ? route.destination : null;
+};
+
+/** This Mac's pick for one item's answers, read once, such as when the Inbox opens the item. */
+export function readBoardAnswerRoute(
+  key: string,
+  itemThread: string | null,
+): BoardAnswerDestination | null {
+  return routeFor(
+    readLocalStorageValue(ANSWER_ROUTES_KEY, NO_ANSWER_ROUTES, AnswerRoutesSchema),
+    key,
+    itemThread,
+  );
+}
+
 /** Where this Mac sends one item's answers instead of the item's own thread. */
-export function useBoardAnswerRoute(key: string, itemThread: string | null) {
-  const [routes, setRoutes] = useLocalStorage(
+export function useBoardAnswerRoute(key: string, itemThread: string | null, active = true) {
+  const [routes, setRoutes] = useStoredValue(
+    active,
     ANSWER_ROUTES_KEY,
     NO_ANSWER_ROUTES,
     AnswerRoutesSchema,
   );
-  const route = routes[key];
-  const override = route !== undefined && route.forThread === itemThread ? route.destination : null;
+  const override = routeFor(routes, key, itemThread);
   const setOverride = (destination: BoardAnswerDestination | null) =>
     setRoutes((current) => {
       const next = { ...current };

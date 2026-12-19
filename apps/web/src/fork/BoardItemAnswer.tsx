@@ -1,20 +1,6 @@
 import { BoardExplain } from "./BoardExplain";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type ModelSelection,
-  type RuntimeMode,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import { EnvironmentId, ProjectId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { CheckIcon, ChevronDownIcon, PlusIcon, SendHorizontalIcon } from "lucide-react";
@@ -32,6 +18,7 @@ import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { Button } from "~/components/ui/button";
 import { Group, GroupSeparator } from "~/components/ui/group";
 import { Input } from "~/components/ui/input";
+import { Kbd } from "~/components/ui/kbd";
 import {
   Menu,
   MenuGroupLabel,
@@ -47,56 +34,50 @@ import { toastManager } from "~/components/ui/toast";
 import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { useComposerHandleContext } from "~/composerHandleContext";
 import { readLocalStorageValue, useLocalStorage } from "~/hooks/useLocalStorage";
-import { m } from "~/i18n/messages";
-import { isMacPlatform, newMessageId, newThreadId } from "~/lib/utils";
-import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
+import { isMacPlatform } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useShortcutModifierState } from "~/shortcutModifierState";
 import {
-  readProject,
   readThreadShell,
   useProject,
   useProjects,
   useThreadShell,
   useVisibleThreadShells,
 } from "~/state/entities";
-import {
-  readEnvironment,
-  readEnvironmentProviders,
-  useConnectedEnvironmentIds,
-  useEnvironments,
-} from "~/state/environments";
-import { threadEnvironment } from "~/state/threads";
-import { useOrchestrationCommand } from "~/state/use-orchestration-command";
-import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE } from "~/types";
+import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 
-import { findDeskThreadRef, matchDeskProjects, plainBoardText } from "./board.logic";
+import { matchDeskProjects } from "./board.logic";
 import {
   BOARD_FALLBACK_ENVIRONMENT,
   boardAnswerChoices,
   boardAnswerMessage,
   boardDestinationKey,
   boardItemAnswers,
-  fallbackDestination,
+  boardItemRouting,
   resolveBoardAnswerTarget,
   threadLinkDestination,
   type BoardAnswerChoice,
   type BoardAnswerDestination,
-  type BoardAnswerRouting,
 } from "./boardAnswer.logic";
+import { useSendBoardAnswer } from "./boardAnswerSend";
 import type { BoardDesk, BoardItem, BoardItemOption } from "./boardData";
 import {
-  boardAnswerFingerprint,
+  boardSentAsk,
   findBoardSentAnswer,
   recordBoardSentAnswer,
   useBoardAnswerRoute,
   useBoardSentAnswers,
 } from "./boardSentAnswers";
+import { useForkSettings } from "./forkSettings";
+import {
+  inboxAnswerLabel,
+  inboxAriaKeyShortcut,
+  inboxTakesBareDigits,
+} from "./inboxShortcuts.logic";
+import { inboxComposerItem } from "./inboxView";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
 
-// Read synchronously, so a double click or a held Enter can't start a second send.
-const sendingItems = new Set<string>();
 const REPLY_DRAFT_KEY = "t3code:fork:board-reply:";
 const ReplyDraft = Schema.NullOr(Schema.String);
 
@@ -105,31 +86,9 @@ export function hasBoardReplyDraft(itemKey: string): boolean {
   return readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft) !== null;
 }
 
-/** The model and permissions a new thread in the project starts with, as the New thread button picks them. */
-function newThreadDefaults(
-  environmentId: EnvironmentId,
-  projectId: ProjectId,
-): { modelSelection: ModelSelection; runtimeMode: RuntimeMode } | null {
-  const settings = readEnvironment(environmentId)?.serverConfig?.settings;
-  const project = readProject(scopeProjectRef(environmentId, projectId));
-  if (!settings) return null;
-  const providers = readEnvironmentProviders(environmentId) ?? [];
-  const resolved = resolveProjectSettings(settings, projectId, project ?? undefined).settings;
-  const defaultSelection =
-    resolved.defaultModelSelection ??
-    resolveProjectDefaultProviderModelSelection(providers, settings, projectId);
-  const resolution = resolveNewThreadModelSelection({
-    defaultSelection,
-    fallbackSelection: settings.fallbackModelSelection ?? null,
-    providers,
-    settings,
-    projectId,
-    now: Date.now(),
-  });
-  const modelSelection = resolution.fallback ? resolution.selection : defaultSelection;
-  return modelSelection
-    ? { modelSelection, runtimeMode: resolved.defaultRuntimeMode ?? DEFAULT_RUNTIME_MODE }
-    : null;
+/** hasBoardReplyDraft, kept current. */
+export function useHasBoardReplyDraft(itemKey: string): boolean {
+  return useLocalStorage(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft)[0] !== null;
 }
 
 /**
@@ -151,6 +110,14 @@ export function BoardItemAnswer(props: {
   /** Hides the buttons and reply field once an answer is on its way, leaving the status line. */
   collapseWhenSent?: boolean;
   optionsOnly?: boolean;
+  /** Just the answer buttons, for the Inbox's Latest ask bar. */
+  buttonsOnly?: boolean;
+  /** Labels the first nine buttons with their answer key, as the Inbox's item view binds them. */
+  numbered?: boolean;
+  /** Takes "Add to my message" instead of the open chat's draft, such as the Inbox's composer. */
+  onAddToDraft?: (answer: string) => boolean;
+  /** Runs after this Mac picks where the item's answers go. */
+  onPickDestination?: (destination: BoardAnswerDestination | null) => void;
 }) {
   const gt = useGT();
   const { item, itemKey } = props;
@@ -169,20 +136,19 @@ export function BoardItemAnswer(props: {
   const formRef = useRef<HTMLFormElement>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const sendAnswer = useSendBoardAnswer();
   const modifiers = useShortcutModifierState();
   const isMac = isMacPlatform(navigator.platform);
   const modifierHeld = isMac ? modifiers.metaKey : modifiers.ctrlKey;
+  const { inboxShortcuts } = useForkSettings();
 
   const answers = boardItemAnswers(item);
   const sent = findBoardSentAnswer(sentAnswers, itemKey, item);
-  const routing: BoardAnswerRouting = {
-    override,
-    itemThread: item.thread,
-    deskThread: props.desk.thread,
-    deskLiveThread: findDeskThreadRef(props.desk, projects, threads),
-    fallback: fallbackDestination(environments, projects, props.desk.environmentId),
-  };
+  const routing = boardItemRouting({ item, desk: props.desk }, override, {
+    environments,
+    projects,
+    threads,
+  });
   const target = resolveBoardAnswerTarget(routing);
   const defaultTarget = resolveBoardAnswerTarget({ ...routing, override: null });
   // Read when the menu opens, so recent threads don't reshuffle under the pointer.
@@ -195,85 +161,41 @@ export function BoardItemAnswer(props: {
       boardDestinationKey(destination) === boardDestinationKey(defaultTarget);
     setOverride(same ? null : destination);
     setError(null);
+    props.onPickDestination?.(destination);
   };
   const targetEnvironmentId =
     target.kind === "thread" || target.kind === "new"
       ? EnvironmentId.make(target.environmentId)
       : null;
   const connected = targetEnvironmentId !== null && connectedIds.includes(targetEnvironmentId);
-  const locked = sent !== null || pending !== null || !connected;
+  // A bot working on the item already has an answer; a second would race it.
+  const working = item.status === "working";
+  const locked = sent !== null || pending !== null || !connected || working;
   const linkEnvironmentId = props.markdownEnvironmentId ?? targetEnvironmentId;
 
   const send = async (answer: string) => {
     const text = answer.trim();
-    if (text === "" || locked || sendingItems.has(itemKey)) return;
-    if (target.kind !== "thread" && target.kind !== "new") return;
-    const environmentId = EnvironmentId.make(target.environmentId);
-    const createdAt = new Date().toISOString();
-    const message = {
-      messageId: newMessageId(),
-      role: "user" as const,
-      text: boardAnswerMessage(item.id, text),
-      attachments: [],
-    };
-    let threadId: ThreadId;
-    let input: Parameters<typeof startTurn>[0]["input"];
-    if (target.kind === "thread") {
-      threadId = ThreadId.make(target.threadId);
-      const shell = readThreadShell(scopeThreadRef(environmentId, threadId));
-      // The server keeps the thread's own model; these only matter to a thread it must restart.
-      // A busy thread takes the answer after its current turn instead of being steered.
-      input = {
-        threadId,
-        message,
-        runtimeMode: shell?.runtimeMode ?? DEFAULT_RUNTIME_MODE,
-        interactionMode: shell?.interactionMode ?? DEFAULT_INTERACTION_MODE,
-        createdAt,
-        dispatchMode: "queue",
-        resendUntilAnswered: true,
-      };
-    } else {
-      const projectId = ProjectId.make(target.projectId);
-      const defaults = newThreadDefaults(environmentId, projectId);
-      if (defaults === null) {
-        setError(gt`${{ project: target.projectTitle }} has no model to start a thread with.`);
-        return;
-      }
-      threadId = newThreadId();
-      input = {
-        threadId,
-        message,
-        modelSelection: defaults.modelSelection,
-        runtimeMode: defaults.runtimeMode,
-        interactionMode: DEFAULT_INTERACTION_MODE,
-        bootstrap: {
-          createThread: {
-            projectId,
-            title: plainBoardText(item.ask),
-            ...defaults,
-            interactionMode: DEFAULT_INTERACTION_MODE,
-            branch: null,
-            worktreePath: null,
-            createdAt,
-          },
-        },
-        createdAt,
-        resendUntilAnswered: true,
-      };
-    }
-    sendingItems.add(itemKey);
-    setPending(text);
-    setError(null);
-    const result = await startTurn({ environmentId, input }).finally(() => {
-      sendingItems.delete(itemKey);
-      setPending(null);
+    if (text === "" || locked) return;
+    const result = await sendAnswer({
+      itemKey,
+      item,
+      target,
+      text,
+      onStart: () => {
+        setPending(text);
+        setError(null);
+      },
     });
-    if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) {
-        const cause = squashAtomCommandFailure(result);
-        setError(thrownErrorMessage(cause, m) ?? gt`Couldn't send the answer.`);
-      }
-      return;
+    setPending(null);
+    switch (result.kind) {
+      case "skipped":
+        return;
+      case "no-model":
+        setError(gt`${{ project: result.projectTitle }} has no model to start a thread with.`);
+        return;
+      case "failed":
+        if (!result.interrupted) setError(result.message ?? gt`Couldn't send the answer.`);
+        return;
     }
     setReply("");
     const field = formRef.current;
@@ -283,10 +205,10 @@ export function BoardItemAnswer(props: {
     setSentAnswers((current) =>
       recordBoardSentAnswer(current, itemKey, {
         answer: text,
-        fingerprint: boardAnswerFingerprint(item),
-        sentAt: createdAt,
-        environmentId,
-        threadId,
+        ...boardSentAsk(item),
+        sentAt: result.sentAt,
+        environmentId: result.environmentId,
+        threadId: result.threadId,
       }),
     );
     props.onSent?.();
@@ -349,6 +271,9 @@ export function BoardItemAnswer(props: {
           <span>{gt`Sending "${{ answer: pending }}"…`}</span>
         </>
       );
+    }
+    if (working) {
+      return <span>{gt`The bot is working on your answer.`}</span>;
     }
     if (pasting) {
       return (
@@ -431,11 +356,14 @@ export function BoardItemAnswer(props: {
     }
   })();
 
-  const { onOpenDraft, panelThreadRef } = props;
-  const canDraft = onOpenDraft
-    ? target.kind === "thread" && connected
-    : composerRef !== null && panelThreadRef !== null;
+  const { onOpenDraft, panelThreadRef, onAddToDraft } = props;
+  const canDraft = onAddToDraft
+    ? true
+    : onOpenDraft
+      ? target.kind === "thread" && connected
+      : composerRef !== null && panelThreadRef !== null;
   const addToMessage = (answer: string) => {
+    if (onAddToDraft) return onAddToDraft(answer);
     const message = boardAnswerMessage(item.id, answer);
     const suffix = (prompt: string) =>
       prompt !== "" && !prompt.endsWith("\n") ? `\n${message}` : message;
@@ -449,13 +377,22 @@ export function BoardItemAnswer(props: {
       (targetRef === null ||
         (targetRef.environmentId === panelThreadRef.environmentId &&
           targetRef.threadId === panelThreadRef.threadId));
+    const inboxItem = openHere ? inboxComposerItem() : null;
+    if (inboxItem !== null && inboxItem !== itemKey) {
+      // The open chat's composer answers another Inbox item, which would send this line as its own.
+      toastManager.add({ type: "info", title: gt`Open this ask to answer it.` });
+      return false;
+    }
     if (openHere) {
       const composer = composerRef?.current;
       const context = composer?.getSendContext();
       if (
         context &&
         !context.answeringPendingUserInput &&
-        composer?.insertTextAtEnd(suffix(context.prompt))
+        // The Inbox item's own composer adds its `Board <id>:` when it sends.
+        (inboxItem === null
+          ? composer?.insertTextAtEnd(suffix(context.prompt))
+          : composer?.insertTextAtEnd(answer, { ensureLeadingBoundary: true }))
       ) {
         useRightPanelStore.getState().setMaximized(panelThreadRef, false);
         return true;
@@ -523,10 +460,16 @@ export function BoardItemAnswer(props: {
     );
   };
   const collapsed = props.collapseWhenSent === true && (sent !== null || pending !== null);
+  const bareDigitAnswers =
+    props.numbered === true && !locked && inboxTakesBareDigits(inboxShortcuts);
 
   return (
     <section aria-label={gt`Answer`} className="flex flex-col gap-2">
-      {!props.optionsOnly && connected && target.kind === "thread" && !collapsed ? (
+      {!props.optionsOnly &&
+      !props.buttonsOnly &&
+      connected &&
+      target.kind === "thread" &&
+      !collapsed ? (
         <div className="flex flex-wrap items-center gap-1">
           <BoardExplain
             key={JSON.stringify([itemKey, target.environmentId, target.threadId])}
@@ -537,15 +480,34 @@ export function BoardItemAnswer(props: {
         </div>
       ) : null}
       {answers.length === 0 || collapsed ? null : (
-        <div role="group" aria-label={gt`Answers`} className="flex flex-wrap gap-1.5">
-          {answers.map((option) => {
+        <div
+          role="group"
+          aria-label={gt`Answers`}
+          // The chat's type-to-focus leaves these digits to the answers, as for a pending question.
+          data-pending-user-input-options={
+            bareDigitAnswers ? Math.min(answers.length, 9) : undefined
+          }
+          className="flex flex-wrap gap-1.5"
+        >
+          {answers.map((option, index) => {
             const variant = option.recommended ? "default" : "outline";
+            const shortcut = props.numbered && index < 9 ? index + 1 : null;
+            const keyLabel =
+              shortcut === null
+                ? null
+                : inboxAnswerLabel(inboxShortcuts, shortcut, navigator.platform);
             const button = (
               <Button
                 key={option.label}
                 size="sm-multiline"
                 className="min-w-0 shrink wrap-anywhere"
                 variant={variant}
+                data-board-option={shortcut ?? undefined}
+                aria-keyshortcuts={
+                  shortcut === null
+                    ? undefined
+                    : inboxAriaKeyShortcut(inboxShortcuts, "answer", navigator.platform, shortcut)
+                }
                 // Not `disabled`: focus stays on the button that sent, so the Board's keys still work.
                 aria-disabled={locked || undefined}
                 aria-pressed={sent === null ? undefined : sent.answer === option.label}
@@ -560,13 +522,16 @@ export function BoardItemAnswer(props: {
                 {sent?.answer === option.label ? <CheckIcon /> : null}
                 {option.label}
                 {option.recommended ? <span className="sr-only">{gt`(recommended)`}</span> : null}
+                {keyLabel === null ? null : (
+                  <AnswerKeyHint filled={variant === "default"}>{keyLabel}</AnswerKeyHint>
+                )}
               </Button>
             );
             return withDraftMenu(button, option);
           })}
         </div>
       )}
-      {collapsed || props.optionsOnly ? null : (
+      {collapsed || props.optionsOnly || props.buttonsOnly ? null : (
         <form ref={formRef} className="flex gap-1.5" onSubmit={onSubmit}>
           <Input
             size="sm"
@@ -574,7 +539,7 @@ export function BoardItemAnswer(props: {
             value={reply}
             placeholder={gt`Reply…`}
             aria-label={gt`Reply`}
-            disabled={sent !== null || !connected}
+            disabled={sent !== null || !connected || working}
             readOnly={pending !== null}
             onChange={(event) => setReply(event.currentTarget.value)}
             onKeyDown={onReplyKeyDown}
@@ -597,9 +562,11 @@ export function BoardItemAnswer(props: {
           )}
         </form>
       )}
-      <p className="flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground text-xs">
-        {status}
-      </p>
+      {props.buttonsOnly ? null : (
+        <p className="flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground text-xs">
+          {status}
+        </p>
+      )}
     </section>
   );
 }
@@ -713,5 +680,27 @@ function AnswerChoiceLabel(props: { choice: BoardAnswerChoice; deskName: string 
         )}
       </span>
     </span>
+  );
+}
+
+/**
+ * An answer button's key. Kbd's muted text vanishes on the filled (recommended) button's primary
+ * fill, so that one takes the button's own foreground, dimmed.
+ */
+function AnswerKeyHint(props: { readonly filled: boolean; readonly children: string }) {
+  if (!props.filled) {
+    return (
+      <Kbd aria-hidden className="ms-0.5">
+        {props.children}
+      </Kbd>
+    );
+  }
+  return (
+    <kbd
+      aria-hidden
+      className="pointer-events-none ms-0.5 inline-flex h-5 min-w-5 select-none items-center justify-center rounded bg-primary-foreground/16 px-1 font-medium font-sans text-primary-foreground/85 text-xs"
+    >
+      {props.children}
+    </kbd>
   );
 }

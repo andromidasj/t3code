@@ -3,23 +3,14 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import {
-  ArrowLeftIcon,
-  CircleAlertIcon,
-  HourglassIcon,
-  Maximize2Icon,
-  PlugIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { ArrowLeftIcon, CircleAlertIcon, HourglassIcon, Maximize2Icon } from "lucide-react";
 import * as Schema from "effect/Schema";
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 
 import { Button } from "~/components/ui/button";
-import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { Spinner } from "~/components/ui/spinner";
 
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { usePrimarySettings } from "~/hooks/useSettings";
@@ -50,7 +41,6 @@ import {
 } from "./board.logic";
 import { sidebarBoardRules } from "./runningThreads.logic";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
-import type { BoardDataHandle } from "./boardData";
 import { BoardItemDetailPanel } from "./BoardItemDetailPanel";
 import { BoardKeysHelp, clickBoardRowFull, findBoardRow, moveBoardRowFocus } from "./boardKeys";
 import { useAnsweredBoardData } from "./boardSentAnswers";
@@ -62,7 +52,7 @@ import {
 } from "./boardKeys.logic";
 import { boardYieldsKeyTo } from "./boardPanel.logic";
 import { countFailedBoardJobs } from "./boardJobs";
-import { IconAction } from "./boardPanels";
+import { BoardRefreshStatus, IconAction } from "./boardPanels";
 import { openBoardPanel } from "./boardPanelStore";
 import {
   BoardGroupHeader,
@@ -253,20 +243,16 @@ export function BoardRightPanelTab(props: {
     } else if (key.type === "close") {
       backToList();
     } else {
-      // The arrows scroll the details.
-      if (key.arrow) return;
-      const nextKey = key.step === 1 ? itemStep?.nextKey : itemStep?.previousKey;
-      if (nextKey != null) showItem(nextKey);
+      // The arrows scroll the details; the stepper's buttons move between items.
+      return;
     }
     event.preventDefault();
     event.stopPropagation();
   };
 
-  // Claims j/k for the tab, so the chat's type-to-focus leaves them alone.
   const containerProps = {
     ref: containerRef,
     tabIndex: -1,
-    "aria-keyshortcuts": "J K",
     "data-testid": "board-right-panel-tab",
     "data-board-keys": true,
     onKeyDown,
@@ -516,7 +502,10 @@ export function BoardRightPanelTab(props: {
           ]}
         />
         <BoardKeysHelp />
-        <BoardTabStatus board={board} onConnect={() => void navigate({ to: "/settings/labs" })} />
+        <BoardRefreshStatus
+          board={board}
+          onConnect={() => void navigate({ to: "/settings/labs" })}
+        />
         <IconAction label={gt`Open full Board`} onClick={() => openFullBoard(null)}>
           <Maximize2Icon />
         </IconAction>
@@ -537,39 +526,5 @@ export function BoardRightPanelTab(props: {
         </div>
       </div>
     </div>
-  );
-}
-
-/** Refresh, with a warning while the board fails to load and a way to set one up. */
-function BoardTabStatus(props: { board: BoardDataHandle; onConnect: () => void }) {
-  const gt = useGT();
-  const { board } = props;
-  if (board.source === null) {
-    return (
-      <IconAction label={gt`Connect Board`} onClick={props.onConnect}>
-        <PlugIcon />
-      </IconAction>
-    );
-  }
-  let warning: ReactNode = null;
-  if (board.error !== null) {
-    warning = (
-      <Tooltip>
-        <TooltipTrigger render={<span className="flex size-6 items-center justify-center" />}>
-          <TriangleAlertIcon aria-label={gt`Board unavailable`} className="size-3.5 text-warning" />
-        </TooltipTrigger>
-        <TooltipPopup side="bottom" className="max-w-80 whitespace-pre-wrap break-all">
-          {board.error}
-        </TooltipPopup>
-      </Tooltip>
-    );
-  }
-  return (
-    <>
-      {warning}
-      <IconAction label={gt`Refresh bot board`} onClick={board.refresh}>
-        <RefreshIcon size="sm" refreshing={board.loading} />
-      </IconAction>
-    </>
   );
 }

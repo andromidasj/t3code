@@ -83,6 +83,19 @@ export interface BoardWorkRow {
   readonly unblocks: ReadonlyArray<string>;
 }
 
+/** An item a desk closed lately, as board.py lists it newest first (its last 7 days). */
+export interface BoardDoneItem {
+  readonly id: string;
+  readonly ask: string;
+  readonly summary: string;
+  readonly domain: string | null;
+  readonly labels: ReadonlyArray<string>;
+  /** The `t3-thread://` link of the thread that owned it. */
+  readonly thread: string | null;
+  /** When it closed (ISO). */
+  readonly closedAt: string;
+}
+
 export interface BoardTodayEvent {
   readonly t: string;
   readonly text: string;
@@ -130,6 +143,8 @@ export interface BoardDesk {
   readonly name: string;
   readonly slug: string;
   readonly items: ReadonlyArray<BoardItem>;
+  /** Empty from a board.py that predates it. */
+  readonly done: ReadonlyArray<BoardDoneItem>;
   readonly rows: ReadonlyArray<BoardWorkRow>;
   readonly today: ReadonlyArray<BoardTodayEvent>;
   readonly errors: ReadonlyArray<string>;
@@ -258,6 +273,22 @@ function parseRow(value: unknown): BoardWorkRow | null {
   };
 }
 
+function parseDone(value: unknown): BoardDoneItem | null {
+  if (!isRecord(value)) return null;
+  const id = text(value.id).trim();
+  const closedAt = text(value.closedAt);
+  if (id === "" || !Number.isFinite(Date.parse(closedAt))) return null;
+  return {
+    id,
+    ask: text(value.ask, id),
+    summary: text(value.summary).trim(),
+    domain: textOrNull(value.domain),
+    labels: texts(value.labels),
+    thread: textOrNull(text(value.thread).trim()),
+    closedAt,
+  };
+}
+
 function parseToday(value: unknown): BoardTodayEvent | null {
   if (!isRecord(value) || typeof value.t !== "string" || typeof value.text !== "string") {
     return null;
@@ -310,6 +341,7 @@ function parseDesk(value: unknown): BoardDesk | null {
     projects: list(value.projects).map(parseProjectPlan).filter(present),
     slug,
     items: list(value.items).map(parseItem).filter(present),
+    done: list(value.done).map(parseDone).filter(present),
     rows: list(value.rows).map(parseRow).filter(present),
     today: list(value.today).map(parseToday).filter(present),
     errors: texts(value.errors),
@@ -397,6 +429,8 @@ export interface BoardDataSnapshot {
    * BOARD_DISCOVERING until the first look, or null when no connected environment has one.
    */
   readonly source: string | null;
+  /** The environments in scope whose Boards haven't answered yet, so what they hold is unknown. */
+  readonly unanswered: ReadonlyArray<string>;
 }
 
 const EMPTY_SNAPSHOT: BoardDataSnapshot = {
@@ -406,7 +440,14 @@ const EMPTY_SNAPSHOT: BoardDataSnapshot = {
   loading: false,
   boards: [],
   source: null,
+  unanswered: [],
 };
+
+// The last snapshot any store published, for checks that run outside React (a detached send).
+let latestSnapshot: BoardDataSnapshot = EMPTY_SNAPSHOT;
+
+/** The Board as last read, whether or not anything shows it now. */
+export const readLatestBoardSnapshot = (): BoardDataSnapshot => latestSnapshot;
 
 const REFRESH_INTERVAL_MS = 30_000;
 const FIRST_LOAD_DELAY_MS = 300;
@@ -474,6 +515,7 @@ export function shareResult(
 export function __resetBoardDataForTests() {
   lastGood.clear();
   lastResults.clear();
+  latestSnapshot = EMPTY_SNAPSHOT;
 }
 
 /** One environment's Boards as of its latest answer. */
@@ -581,7 +623,7 @@ export async function loadBoards(
 export function boardSnapshot(
   scope: BoardScope,
   results: ReadonlyMap<string, EnvironmentBoards>,
-): Pick<BoardDataSnapshot, "data" | "error" | "boards" | "source"> {
+): Pick<BoardDataSnapshot, "data" | "error" | "boards" | "source" | "unanswered"> {
   const ordered = scope.environments.map((environment) => results.get(environment.environmentId));
   const answered = ordered.filter((result) => result !== undefined);
   const statuses = answered.flatMap((result) => result.statuses);
@@ -605,6 +647,9 @@ export function boardSnapshot(
     error: errors.length > 0 ? errors.join("\n") : null,
     boards: statuses,
     source,
+    unanswered: scope.environments
+      .filter((environment) => !results.has(environment.environmentId))
+      .map((environment) => environment.environmentId),
   };
 }
 
@@ -628,6 +673,7 @@ function createBoardDataStore(
 
   const publish = (patch: Partial<BoardDataSnapshot>) => {
     snapshot = { ...snapshot, ...patch };
+    latestSnapshot = snapshot;
     for (const listener of listeners) listener();
   };
 

@@ -8,7 +8,7 @@ import { parseBoardFile, useBoardEnvironment } from "./boardSource";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Navigate, useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
   ArrowLeftIcon,
@@ -39,7 +39,6 @@ import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { isElectron } from "~/env";
-import { usePrimarySettings } from "~/hooks/useSettings";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
@@ -48,7 +47,6 @@ import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelSto
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 import { primaryServerKeybindingsAtom } from "~/state/server";
-import { formatShortTimestamp } from "~/timestampFormat";
 
 import {
   boardForEnvironment,
@@ -97,7 +95,7 @@ import {
   BoardSection,
   BoardTagMenus,
   BoardThreadRow,
-  TodayRow,
+  BoardTodayRows,
   UrgencyBadge,
   UrgencyDot,
   boardGroupColor,
@@ -132,8 +130,27 @@ import {
   useBoardPanelStore,
 } from "./boardPanelStore";
 import { normalizeBoardUrl, useForkSettings } from "./forkSettings";
+import { INBOX_PATH, useInboxShown } from "./inboxView";
 
+/**
+ * The Board page. While the Space shows its Inbox, which stands in for the Board, every way here
+ * but Home lands on the matching Inbox place: an item open in the panel, else the tab its view
+ * maps to.
+ */
 export function BoardPage() {
+  const search = useSearch({ from: "/_chat/board" });
+  const inboxShown = useInboxShown();
+  const panel = useBoardPanelStore();
+  if (!inboxShown || search.boardView === "home") return <BoardPageView />;
+  if (panel.open && panel.selection?.kind === "item") {
+    return <Navigate to={INBOX_PATH} search={{ inboxFind: panel.selection.key }} replace />;
+  }
+  const view = search.boardView;
+  const inflight = view === "running" || view === "today" || view === "jobs";
+  return <Navigate to={INBOX_PATH} search={inflight ? { inboxTab: "inflight" } : {}} replace />;
+}
+
+function BoardPageView() {
   const gt = useGT();
   const navigate = useNavigate();
   const leaveBoard = useLeaveBoard();
@@ -145,7 +162,6 @@ export function BoardPage() {
   const projects = useProjects();
   const { environments } = useEnvironments();
   const connectedIds = useConnectedEnvironmentIds();
-  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const panel = useBoardPanelStore();
   const [savedGrouping, setGrouping] = useBoardGrouping();
@@ -354,8 +370,8 @@ export function BoardPage() {
     findBoardRow(list, key)?.focus();
   };
 
-  // j/k and the arrows: with an item open they step to the next or previous item; otherwise they
-  // move focus down the list for Enter to open. Arrows only from the list, so the details scroll.
+  // The arrows, from the list only so the details scroll: with an item open they step to the next
+  // or previous item; otherwise they move focus down the list for Enter to open.
   const onBoardKey = (event: KeyboardEvent) => {
     const list = listRef.current;
     const target = event.target instanceof Element ? event.target : null;
@@ -368,16 +384,14 @@ export function BoardPage() {
       if (clickBoardRowFull(event)) event.preventDefault();
       return;
     }
-    const fromList = region === list;
-    if (key.arrow && !fromList) return;
+    if (region !== list) return;
     event.preventDefault();
     if (panelOpen && itemStep !== null) {
       const nextKey = key.step === 1 ? itemStep.nextKey : itemStep.previousKey;
       if (nextKey === null) return;
       flushSync(() => openItem(nextKey));
       const row = findBoardRow(list, nextKey);
-      if (fromList) row?.focus();
-      else row?.scrollIntoView({ block: "nearest" });
+      row?.focus();
       return;
     }
     moveBoardRowFocus(list, key.step);
@@ -585,19 +599,16 @@ export function BoardPage() {
         count={today.length}
         empty={today.length === 0 ? gt`Nothing logged today yet.` : null}
       >
-        {(view === "home" ? today.slice(0, 4) : today).map((row) => (
-          <TodayRow
-            key={row.key}
-            row={row}
-            color={deskColors.get(row.desk.slug)}
-            showDesk={filterDesk === null}
-            time={formatShortTimestamp(row.event.t, timestampFormat)}
-            environmentId={mediaThreadFor(row.desk.slug, primaryConnectedId)?.environmentId ?? null}
-            mediaThreadRef={mediaThreadFor(row.desk.slug, primaryConnectedId)}
-            panelRef={linksRef}
-            onOpenFile={openFileIn(deskThreads.get(row.desk.slug))}
-          />
-        ))}
+        <BoardTodayRows
+          rows={view === "home" ? today.slice(0, 4) : today}
+          data={data}
+          showDesk={filterDesk === null}
+          threads={scopedThreads}
+          projects={projects}
+          fallbackEnvironmentId={primaryConnectedId}
+          panelRef={linksRef}
+          onOpenThread={openFullThread}
+        />
       </BoardSection>
     );
 

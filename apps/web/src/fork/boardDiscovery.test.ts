@@ -24,7 +24,7 @@ import {
   resolveBoardLinkDesk,
 } from "./boardDiscovery";
 import { boardForEnvironment, findBoardItem } from "./board.logic";
-import { formatBoardItemLink, matchComposerBoardItems } from "./boardLinks";
+import { formatBoardItemLink, matchComposerBoardItems, resolveBoardAsk } from "./boardLinks";
 
 const WORK = "env-work";
 const BOTS = "env-bots";
@@ -60,6 +60,7 @@ function desk(slug: string, items: BoardItem[], overrides: Partial<BoardDesk> = 
     name: slug,
     slug,
     items,
+    done: [],
     rows: [],
     today: [],
     errors: [],
@@ -204,6 +205,26 @@ describe("resolveBoardLinkDesk", () => {
     );
     expect(resolveBoardLinkDesk(merged, { deskSlug: "nobody", itemId: "x" }, WORK)).toBeNull();
     expect(resolveBoardLinkDesk(null, { deskSlug: "work", itemId: "x" }, WORK)).toBeNull();
+  });
+
+  it("resolves an Inbox link only once its own machine's Board answered, to that machine's ask", () => {
+    const link = { key: "work/cardData", environmentId: BOTS };
+    // The Mac answered first: its own work/cardData is not the bots' ask.
+    const macOnly = mergeBoards([mac], WORK);
+    expect(resolveBoardAsk({ data: macOnly, unanswered: [BOTS] }, link)).toBeUndefined();
+    expect(resolveBoardAsk({ data: merged, unanswered: [] }, link)).toBe("work@env-bots/cardData");
+    // The primary's own link resolves to its bare slug, whatever was guessed before it loaded.
+    expect(
+      resolveBoardAsk({ data: merged, unanswered: [BOTS] }, { ...link, environmentId: WORK }),
+    ).toBe("work/cardData");
+    // No machine: a merged key as is, once every machine answered.
+    const mergedKey = { key: "work@env-bots/cardData", environmentId: null };
+    expect(resolveBoardAsk({ data: macOnly, unanswered: [BOTS] }, mergedKey)).toBeUndefined();
+    expect(resolveBoardAsk({ data: merged, unanswered: [] }, mergedKey)).toBe(mergedKey.key);
+    // Nothing of that name on the link's machine.
+    expect(
+      resolveBoardAsk({ data: merged, unanswered: [] }, { key: "personal/x", environmentId: WORK }),
+    ).toBeNull();
   });
 
   it("writes composer links with the slug the desk's own board uses", () => {

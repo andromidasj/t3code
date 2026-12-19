@@ -215,6 +215,69 @@ export function opensFullThread(event: {
 /** A Board item's key in the URL and in lists: `<desk slug>/<item id>`. */
 export const boardItemKey = (deskSlug: string, itemId: string) => `${deskSlug}/${itemId}`;
 
+export type RevisedBoardItem = Pick<
+  BoardItem,
+  | "ask"
+  | "summary"
+  | "details"
+  | "body"
+  | "type"
+  | "labels"
+  | "domain"
+  | "options"
+  | "when"
+  | "startsAt"
+  | "unblocks"
+  | "reach"
+  | "banner"
+  | "status"
+  | "thread"
+  | "folds"
+>;
+
+const instant = (iso: string | null) => (iso === null ? null : Date.parse(iso));
+
+const revisionFields = (item: RevisedBoardItem) => [
+  item.ask,
+  item.summary,
+  item.details,
+  item.body,
+  item.type,
+  item.labels,
+  item.domain,
+  item.options.map((option) => [option.label, option.recommended]),
+  // With a start, the parser derives `when` from the clock, so it flips without the ask changing.
+  item.startsAt === null ? item.when : null,
+  instant(item.startsAt),
+  item.unblocks,
+  item.reach,
+  item.banner,
+  item.status,
+  item.thread,
+];
+
+// Marks revisions that count folds; records from builds before that carry the unmarked form.
+const FOLDS_REVISION_MARK = "v2:";
+
+/**
+ * The Board's revision of an ask: everything it shows of the ask and everything that ranks,
+ * places or routes it. An answer or a move made on one revision no longer stands on another.
+ */
+export const boardAskRevision = (item: RevisedBoardItem) => {
+  // Folds show only beside details.
+  const folds = item.details === null ? [] : item.folds.map((fold) => [fold.title, fold.text]);
+  return FOLDS_REVISION_MARK + JSON.stringify([...revisionFields(item), folds]);
+};
+
+/** The revision as builds before folds counted wrote it, to read the records they left. */
+export const legacyBoardAskRevision = (item: RevisedBoardItem) =>
+  JSON.stringify(revisionFields(item));
+
+/** A recorded revision is the ask's, read in the encoding it was written in. */
+export const isBoardAskRevision = (recorded: string, item: RevisedBoardItem) =>
+  recorded ===
+  (recorded.startsWith(FOLDS_REVISION_MARK) ? boardAskRevision : legacyBoardAskRevision)(item);
+
 export function parseBoardItemKey(key: string): { deskSlug: string; itemId: string } | null {
   const slash = key.indexOf("/");
   if (slash <= 0 || slash === key.length - 1) return null;
@@ -694,6 +757,30 @@ export function findDeskThreadRef(
     if (best === null || better(thread, best)) best = thread;
   }
   return best === null ? null : { environmentId: best.environmentId, threadId: best.id };
+}
+
+/**
+ * Where a Today row's links and media resolve: its desk's thread, else its desk's machine, with
+ * any of `threads` there to show its media in (none when it has none). A desk with no machine
+ * (an old per-client source) takes `fallbackEnvironmentId`. Never another machine's thread,
+ * whose environment would send the row's Board links to that machine's desk of the same name.
+ */
+export function boardTodayContext(
+  desk: Pick<BoardDesk, "environmentId">,
+  deskThread: BoardThreadRef | null,
+  threads: ReadonlyArray<Pick<BoardThreadInput, "environmentId" | "id">>,
+  fallbackEnvironmentId: string | null,
+): { readonly environmentId: string | null; readonly mediaThread: BoardThreadRef | null } {
+  if (deskThread !== null) {
+    return { environmentId: deskThread.environmentId, mediaThread: deskThread };
+  }
+  const environmentId = desk.environmentId ?? fallbackEnvironmentId;
+  const thread = threads.find((candidate) => candidate.environmentId === environmentId);
+  return {
+    environmentId,
+    mediaThread:
+      thread === undefined ? null : { environmentId: thread.environmentId, threadId: thread.id },
+  };
 }
 
 /**

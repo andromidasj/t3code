@@ -46,6 +46,12 @@ Then it installs the matching release as soon as one exists, so same-version rev
 reload a window in use. The Drommy fork sync builds `frontend-X.Y.Z-1` within hours of each
 upstream stable. Log: `~/Library/Logs/t3-frontend-update.log`.
 
+To try a branch before it has a release, run `fork/publish-frontend <name>` on the Mac. It builds
+this checkout and swaps the build into `~/.local/share/t3-frontends/<name>` in one rename
+(`--root` or `T3_FRONTENDS_DIR` moves it), then prints the folder's full path. Paste that path
+once into **View → Use Custom Frontend…**, which rejects `~`; later publishes reload it in place.
+Reselect `Current` to go back. The launch agent keeps updating `Current` meanwhile.
+
 4. In **Settings → Labs → Customizations → Board data source**, choose a project and enter
    a folder or `data.json` on its machine. Project-relative paths work too. Alternatively, select
    **Environment folder**, choose the machine, enter the absolute folder and click **Connect**.
@@ -253,16 +259,19 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      `Board <id>: <answer>` through the normal send, queued behind a running turn rather than
      steering it. Sending closes the item and puts focus back on its row in the list (the
      Board's panel closes; a thread's Board tab goes back to its list). Answers go to the item's
-     `thread`, else the desk's main thread (board.json's `thread`, then the thread Open in <bot>
-     finds), else a new thread titled with the ask in the Drommy project on `bots`. Change,
+     `thread`, else the desk's main thread (board.json's `thread`), else a new thread titled with
+     the ask in the desk's own project (the project at the desk's folder, else one whose folder or
+     title is the desk's name), else in the Drommy project on `bots`; a hub desk's busiest or
+     pinned thread is never picked for it. Change,
      beside "Answers go to", sends one item's answers elsewhere on this Mac (the desk's main
-     thread, a new thread in its project, any pinned thread, one of the 12 latest threads or a
-     pasted thread link) until the bot moves the item. The list is read when the menu opens and
+     thread, its project's pinned or latest thread, a new thread in its project, any pinned
+     thread, one of the 12 latest threads or a pasted thread link) until the bot moves the item. The list is read when the menu opens and
      holds still while it's open. A button's text is the answer, sent word for word. An item
-     takes one answer and then sits under In progress, out of every count, until the bot checks it again: a bot that
-     sets `status: working` keeps it there, one that clears it hands it back. Answers kept on
-     this Mac stop counting after 2 hours with no check. Tab and Enter work the buttons; Enter
-     sends the reply, Escape leaves it for J/K. **Add to my message** beside an answer or Send
+     takes one answer and then sits under In progress, out of every count, until the bot checks it again or changes it in any way (a new start time, say): a bot that
+     sets `status: working` keeps it there, one that clears it hands it back, and an item the bot
+     is working on takes no answer. Answers kept on this Mac stop counting on the Board after 2
+     hours with no check; the Inbox keeps them under In progress, where they turn Stuck. Tab and Enter work the buttons; Enter
+     sends the reply, Escape leaves it for the arrows. **Add to my message** beside an answer or Send
      appends to the current chat draft without sending. From the standalone Board it opens the
      draft in the existing answer thread instead. Holding ⌘ (Ctrl off macOS) turns Send into
      **Add**: ⌘-click or ⌘Enter in the reply adds it, and ⌘-click on an answer adds that answer.
@@ -270,17 +279,112 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      item opens a separate Side chat draft; it never submits an answer.
      An open item shows "3 of 12" with previous/next buttons, in the list's order and filter,
      in views that list items (Needs me, All); they stop at either end. Keys, on the Board
-     page and in the tab while focus is on the Board (never in a field): J/K or ↓/↑ move down
+     page and in the tab while focus is on the Board (never in a field): ↓/↑ move down
      the list, Enter opens, ⌘Enter opens the thread (an item's bot thread) full screen, Esc
-     closes the item. While an item is open, J/K go to the next/previous item. The keyboard
-     icon in the header lists them.
+     closes the item. While an item is open on the Board page, ↓/↑ from the list go to the
+     next/previous item; in the details they scroll. The keyboard icon in the header lists them.
+   - Inbox: under the Space's header, `Inbox n | Threads` switches the sidebar between the
+     Space's Inbox and its usual thread list (`⌘⇧\`, `Ctrl+Shift+\` off macOS); each Space keeps its own
+     choice on this Mac, Threads until switched, and search always lists threads. While a Space
+     shows its Inbox, the Inbox stands in for the Board: the sidebar has no Board row, and a
+     thread no Board tab (nor one in the right panel's + menu); a Board link (or a link card's
+     **Open in the Inbox**) opens its ask where the Inbox lists it, else Closed or the list;
+     ⌥⇧⌘B opens the Inbox's list; any way onto the Board page but Home lands on the matching
+     Inbox place (an item open in its panel as its ask, Running, Today and Jobs on In progress,
+     the rest on Needs you); and opening the app on the Board opens the Inbox (Home on launch
+     still opens Home). Threads keeps the Board as it was. Switching back
+     returns each view where it was left: Threads on its thread (while it exists), the Inbox on
+     its tab, or on its open ask while that tab still lists it. n counts Needs
+     you. The Inbox reads the Space's Board items ("asks"), as the Board does. Switching to it
+     with no ask open, or opening the app on it, shows the main panel's Inbox list (`/inbox`):
+     tabs **Needs you** (open, now or anytime, or past their start), **In progress**, a quieter
+     **Snoozed**, and **Closed** last after a divider (in the sidebar too), each
+     with its count as a chip, as are the filter chips' and sidebar's counts. In progress groups,
+     newest activity first: **Stuck** (red dot: a working ask nothing touched for 3 hours, a running or
+     waiting thread idle for 2 days), **Answered · bot acting** (`status: working`, or answered
+     from this Mac), **Running work** (the Space's running or waiting threads, one row per
+     top-level thread, its working lanes as "+N lanes") and **Waiting on others** (the Board's
+     work rows and what blocks them), then the Board's **Today** (what the bots logged today) and
+     **Scheduled jobs**, folded at the bottom (jobs open on their own while one fails). Closed lists the last 7 days, newest first: each desk's
+     `done` list, asks answered from this Mac that have left the Board since (for a desk whose
+     board.py has no `done` yet; an ask in both shows once, as done), and the Space's settled
+     threads. Snoozed lists this Mac's snoozes and start times still ahead, soonest first, each
+     "wakes Mon 9:00 AM", then the asks with "No wake time" (this Mac's parks, `when: later`, and
+     asks not ready yet, whose banner says why), oldest first. A link or a switch back to the
+     Parked tab of earlier builds opens Snoozed. Needs you lists `urgent` first, then now before
+     anytime, then what unblocks the most, then the oldest; that order also drives stepping and
+     auto-advance. It also lists **Replies** (threads you started or wrote in whose finished
+     reply you haven't opened) under its asks; a reply opens its thread as usual. A bot picker
+     (All bots or one desk, with the tab's counts, while the Space has more than one), domain chips
+     ("All" and one per domain, with the tab's counts) and a label menu filter every list and
+     count except threads, which have none of them, kept per Space on this Mac; while one is on,
+     the sidebar's counts read "n of m" with a filter mark. The header's refresh rereads the bot
+     board, and warns while it fails. An ask's row shows a
+     dot until you open the ask (again once it changes), a pen while it has an unsent answer, its
+     source (the ask's own `thread`, else its desk's name), the ask and its summary, its labels, priority bars (4: urgent or past its
+     start, 3: now, 2: unblocks others) and age. Its ⋯ menu (also
+     right-click), like the open ask's **Snooze** button, offers (while the ask could take
+     an answer: not on In progress) **Snooze ▸** (Later
+     today: 3 hours on; Tomorrow 9 AM; Monday 9 AM: the next Monday, a week out on a Monday; Pick
+     a date…; No wake time), **Wake now** and **Change time ▸** on a snoozed ask (Wake now and
+     Snooze ▸ without No wake time on one with none; a not-ready ask gets Snooze ▸ alone, as waking
+     can't make it ready), and opens the source thread. A snoozed row has Wake now beside it too.
+     Each sends `Board <id>: Snooze until
+     2026-12-21 9:00 AM` (Central Time), `Park` (No wake time) or `Unpark` (Wake now) the way an answer
+     goes, on a whole future minute, passing the answer's checks again as it sends (a date picked
+     after the ask changed or changed lists, or after you left its page, tab or Inbox, sends
+     nothing). It moves the ask at once and is kept on
+     this Mac once sent, until the Board changes the ask in any way (its recommendation, dependencies or a re-check included), an
+     answer goes out for it, or the snooze wakes; a send that fails puts the ask back with an
+     error. A thread row opens its thread. The sidebar lists the tabs with
+     counts, and, while an ask is open, the tab's asks to jump between.
+     An ask opens over the thread its answers go to (the Board's rule, with this Mac's Change
+     pick) with the conversation folded away: the ask, its domain, type and age, "from
+     <thread> ↗" (the ask's own thread, which it opens in Threads; else "from <desk>"), then its card with its summary, details,
+     folded History/Background/For sections and its answers, the recommended one filled, each
+     with its key 1–9. **Show full conversation** or ⌘G unfolds the thread's real history above the
+     card, in place; ⌘G folds it again. While the card's answers are scrolled away, a **Latest
+     ask** bar with them sits above the composer. The composer is the thread's own, on a draft of
+     the ask's own, and sends `Board <id>: <text>` the way the buttons do, queued behind a running
+     turn, attachments included; the thread keeps its model (the `↳ thread · model` line names
+     it). A banner on the composer reads "Answering: <ask> · in <thread>"; only its tooltip shows
+     the `Board <id>:` prefix, and the provider's predicted next prompt stays off there. An ask
+     without answer buttons says to type the answer. Under the full conversation the card sits
+     on its own tinted surface labelled **Your ask**. After an answer, "Sent to <thread> · Open"
+     shows above the ask the Inbox advanced to, in that Space only (until dismissed or Escape),
+     and on the answered ask; Open, or ⌘⌥O on the Inbox list or an open ask, opens that thread in
+     Threads, where a wrong answer can be stopped. The key opens the strip that shows it (the
+     newer of two), else the last answer's thread. An answered ask moves to In progress and the next one in its tab
+     opens, as it does when a snooze or wake moves the open ask out of its tab; one the
+     bot is working on, or whose answers now go elsewhere, takes no answer there. Keys: ↑/↓ and Enter
+     in the lists (the main list takes focus whenever it opens, on its last focused row, else its
+     first, unless a field, dialog or menu has it), ⌘1–⌘9 open the Nth ask of the tab shown, as
+     filtered (replies don't count, and a digit past the last ask does nothing), while the
+     Inbox list, its sidebar list or an ask shows (instead of the thread jumps, from the
+     composer too; elsewhere they stay the thread jumps), plain 1–9 answer while focus is outside a text field, ⌘G, ⌘⇧[ and ⌘⇧] step through the tab (instead
+     of thread.previous/next while the Inbox is shown), and Escape goes back to the list with
+     the ask's row focused (instead of stopping the thread). These keys act only on the shown
+     Inbox: they yield to Settings, dialogs, menus (the web context menu too), a focused
+     terminal, and any key a thread's pending question takes for its options; in the composer
+     only keys with ⌘, ⌃ or ⌥ act, plus Escape back, and in any other field, menu or list (Find
+     in thread, say) only those modifier keys act and Escape stays with the field.
+     Settings → Keybindings → Inbox
+     changes or clears each of these keys on this Mac (one key for all nine answers, one for
+     all nine asks: the modifiers recorded with any digit; keys saved while ⌘1–9 answered keep
+     their plain-digit answer key, cleared or not, and leave ⌘1–9 to the asks, unless the
+     answer key was changed from ⌘1–9: that one keeps answering), and names any app, Board, Space or panel-size shortcut
+     one shares; the hints show the current keys. An ask whose answers would start a new
+     thread, or have nowhere to go, opens as its card in the Inbox's main panel instead of over a
+     thread: the Board's answer form (its reply, "Answers go to a new thread in <project>" and
+     Change, where a thread picked reopens the ask over it), with the same checks, keys 1–9,
+     Escape back to the list and the next ask once answered.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a
      trailing `[t3-delivery: <mode>]` line on its prompt, which the agent reads and the app hides.
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;
      failures, approvals and questions still notify. Unmarked tasks notify as before.
-     The Board's Jobs view, and the Scheduled jobs strip at the bottom of All (open while a job
-     fails), list every connected environment's tasks, failed first, with Delivery, Run now and
-     Edit; the bot filter narrows them to that desk's projects.
+     The Board's Jobs view, and the Scheduled jobs strip at the bottom of All and of the Inbox's
+     In progress (open while a job fails), list every connected environment's tasks, failed first, with Delivery, Run now and
+     Edit; the bot filter (and the Inbox's bot picker) narrows them to that desk's projects.
    - Thread details limits for CLIProxyAPI threads (official since 0.1.12) come from Settings →
      Usage Providers; the hub's URL there must use the same host and port as the provider's base
      URL, or the pane says "Unavailable".
@@ -358,3 +462,5 @@ binding yields to the Board, which still closes the open item on Escape.
 | Board answer buttons and reply, sent to the item's thread   | none (fork-only)           | the Board patch is dropped              |
 | Keys that size the right panel to 2/3, 1/2 or 1/3           | none (fork-only)           | upstream ships panel size shortcuts     |
 | Board answer routing menu and In progress fold              | none (fork-only)           | the Board patch is dropped              |
+| Inbox per Space: main-panel list, ask view over its thread  | none (fork-only)           | the Board patch is dropped              |
+| Inbox stands in for the Board in Inbox view (Today, Jobs)   | none (fork-only)           | the Board patch is dropped              |

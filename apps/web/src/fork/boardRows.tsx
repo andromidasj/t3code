@@ -1,4 +1,5 @@
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import {
   ArrowUpRightIcon,
@@ -30,13 +31,19 @@ import * as Schema from "effect/Schema";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
+import { usePrimarySettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { formatShortTimestamp } from "~/timestampFormat";
 
 import {
   BOARD_GROUPINGS,
   NO_TAG_FILTER,
+  boardDeskColors,
   boardItemDomain,
   boardThreadKey,
+  boardTodayContext,
+  findDeskThreadRef,
   isBoardTagFilterActive,
   opensFullThread,
   plainBoardText,
@@ -46,12 +53,16 @@ import {
   type BoardItemRow,
   type BoardRow,
   type BoardTagFacets,
+  type BoardProjectInput,
   type BoardTagFilter,
   type BoardThreadInput,
+  type BoardThreadRef,
   type BoardTodayRow,
   type BoardUrgency,
 } from "./board.logic";
 import { boardStartLabel, DeskBadge } from "./boardBadges";
+import type { BoardData } from "./boardData";
+import { InboxCountChip } from "./InboxCountChip";
 import { IconAction } from "./boardPanels";
 
 export type ThreadOpener = (thread: BoardThreadInput, full: boolean) => void;
@@ -85,11 +96,14 @@ export function useBoardTagFilter() {
 
 export function BoardTagMenus({
   showCounts = true,
+  countChips = false,
   facets,
   filter,
   onChange,
 }: {
   showCounts?: boolean;
+  /** Counts as the Inbox's count chips. */
+  countChips?: boolean;
   facets: BoardTagFacets;
   filter: BoardTagFilter;
   onChange: (next: BoardTagFilter) => void;
@@ -159,7 +173,11 @@ export function BoardTagMenus({
                     <span className="size-2 rounded-full" style={{ background: o.color }} />
                   )}
                   {o.title}
-                  {showCounts && <MenuItemDetail>{o.count}</MenuItemDetail>}
+                  {showCounts && (
+                    <MenuItemDetail>
+                      {countChips ? <InboxCountChip count={o.count} /> : o.count}
+                    </MenuItemDetail>
+                  )}
                 </MenuCheckboxItem>
               ))}
             </MenuPopup>
@@ -183,6 +201,8 @@ interface BoardHeaderMenuOption<Value extends string> {
 export function BoardHeaderMenu<Value extends string>(props: {
   label: string;
   compact?: boolean;
+  /** Shows the pick as a filter that is on, as the tag menus do. */
+  active?: boolean;
   value: Value;
   options: ReadonlyArray<BoardHeaderMenuOption<Value>>;
   onChange: (value: Value) => void;
@@ -193,7 +213,12 @@ export function BoardHeaderMenu<Value extends string>(props: {
     <Menu>
       <MenuTrigger
         aria-label={`${props.label}: ${current.label}`}
-        render={<Button variant={props.compact ? "ghost" : "outline"} size="sm" />}
+        render={
+          <Button
+            variant={props.active ? "secondary" : props.compact ? "ghost" : "outline"}
+            size="sm"
+          />
+        }
         className="min-w-0 shrink-0"
       >
         {!props.compact && <span className="text-muted-foreground">{props.label}:</span>}
@@ -386,15 +411,7 @@ export function BoardItemListRow(props: BoardItemListRowProps) {
             )}
             {domain && <span>{domain.label}</span>}
             {(!props.brief || item.type !== "do") && (
-              <span>
-                {item.type === "send"
-                  ? gt({ context: "board item type" })`Send`
-                  : item.type === "decide"
-                    ? gt({ context: "board item type" })`Decide`
-                    : item.type === "do"
-                      ? gt({ context: "board item type" })`Do`
-                      : item.type}
-              </span>
+              <span>{boardItemTypeLabel(item.type, gt)}</span>
             )}
             {item.when === "now" ? (
               <span className="text-warning-foreground dark:text-board-decision">{gt({
@@ -460,6 +477,17 @@ function CheckedTime({ timestamp }: { timestamp: string }) {
   );
 }
 
+/** A Board item's type as the Board and the Inbox name it: Send, Decide or Do. */
+export function boardItemTypeLabel(type: string, gt: ReturnType<typeof useGT>): string {
+  return type === "send"
+    ? gt({ context: "board item type" })`Send`
+    : type === "decide"
+      ? gt({ context: "board item type" })`Decide`
+      : type === "do"
+        ? gt({ context: "board item type" })`Do`
+        : type;
+}
+
 export function boardGroupLabel(group: BoardItemGroup, gt: ReturnType<typeof useGT>): string {
   if (group.desk !== null) return group.desk.name;
   if (group.domain !== null) return group.domain.label;
@@ -469,11 +497,9 @@ export function boardGroupLabel(group: BoardItemGroup, gt: ReturnType<typeof use
     case "anytime":
       return gt({ context: "board item priority" })`Anytime`;
     case "send":
-      return gt({ context: "board item type" })`Send`;
     case "decide":
-      return gt({ context: "board item type" })`Decide`;
     case "do":
-      return gt({ context: "board item type" })`Do`;
+      return boardItemTypeLabel(group.id, gt);
     case null:
     case "":
       return gt({ context: "board items without a priority or type" })`Other`;
@@ -572,6 +598,68 @@ export function BoardItemFold(props: {
   );
 }
 
+/**
+ * The Board's Today rows, for the Board page and the Inbox's In progress: each with its desk's
+ * machine for its links and media (boardTodayContext), and its file links opening in its desk's
+ * thread.
+ */
+export function BoardTodayRows(props: {
+  readonly rows: ReadonlyArray<BoardTodayRow>;
+  readonly data: BoardData | null;
+  readonly showDesk: boolean;
+  /** The threads the page shows (the active Space's), for each desk's thread and its media. */
+  readonly threads: ReadonlyArray<BoardThreadInput>;
+  readonly projects: ReadonlyArray<BoardProjectInput>;
+  readonly fallbackEnvironmentId: string | null;
+  /** The panel entry that pull request links open in. */
+  readonly panelRef: ScopedThreadRef | null;
+  readonly onOpenThread: (ref: BoardThreadRef) => void;
+  /** False keeps a standalone ask link a link instead of an inline card that answers it. */
+  readonly boardItemCards?: boolean;
+}) {
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const deskColors = boardDeskColors(props.data);
+  const deskThreads = new Map<string, BoardThreadRef | null>();
+  const deskThreadOf = (row: BoardTodayRow) => {
+    if (!deskThreads.has(row.desk.slug)) {
+      deskThreads.set(row.desk.slug, findDeskThreadRef(row.desk, props.projects, props.threads));
+    }
+    return deskThreads.get(row.desk.slug) ?? null;
+  };
+  const scoped = (ref: BoardThreadRef) =>
+    scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId));
+  return props.rows.map((row) => {
+    const deskThread = deskThreadOf(row);
+    const { environmentId, mediaThread } = boardTodayContext(
+      row.desk,
+      deskThread,
+      props.threads,
+      props.fallbackEnvironmentId,
+    );
+    return (
+      <TodayRow
+        key={row.key}
+        row={row}
+        color={deskColors.get(row.desk.slug)}
+        showDesk={props.showDesk}
+        time={formatShortTimestamp(row.event.t, timestampFormat)}
+        environmentId={environmentId === null ? null : EnvironmentId.make(environmentId)}
+        mediaThreadRef={mediaThread === null ? null : scoped(mediaThread)}
+        panelRef={props.panelRef}
+        boardItemCards={props.boardItemCards}
+        onOpenFile={
+          deskThread === null
+            ? null
+            : (path, line) => {
+                useRightPanelStore.getState().openFile(scoped(deskThread), path, line);
+                props.onOpenThread(deskThread);
+              }
+        }
+      />
+    );
+  });
+}
+
 export function TodayRow(props: {
   row: BoardTodayRow;
   color: string | undefined;
@@ -583,6 +671,7 @@ export function TodayRow(props: {
   panelRef: ScopedThreadRef | null;
   /** Opens a file link in a thread's side panel; null leaves it to the default app. */
   onOpenFile: ((path: string, line: number | undefined) => void) | null;
+  boardItemCards?: boolean | undefined;
 }) {
   const { row } = props;
   return (
@@ -600,6 +689,7 @@ export function TodayRow(props: {
           mediaThreadRef={props.mediaThreadRef ?? undefined}
           pullRequestPanelRef={props.panelRef ?? undefined}
           onOpenFileInPanel={props.onOpenFile ?? undefined}
+          boardItemCards={props.boardItemCards}
         />
       </div>
     </div>

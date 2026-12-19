@@ -367,6 +367,47 @@ it("switches each Space between Inbox and Threads and keeps the choice per Space
 
 const focusedKey = () => (document.activeElement as HTMLElement | null)?.dataset.inboxKey;
 
+it("leaves ⌘1–9 to the thread while no Inbox list or ask shows", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await mainRow(/Thread reply/).click();
+  const replyPath = `/${ENVIRONMENT_ID}/${REPLY_THREAD.id}`;
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(replyPath));
+  // Registered after the Inbox's own capture listener, so it sees what that one did.
+  let prevented: boolean | null = null;
+  const listen = (event: KeyboardEvent) => {
+    if (event.code === "Digit1") prevented = event.defaultPrevented;
+  };
+  window.addEventListener("keydown", listen, { capture: true });
+  try {
+    await userEvent.click(itemEditor());
+    await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+    await vi.waitFor(() => expect(prevented).toBe(false));
+    expect(router.state.location.search).not.toHaveProperty("inboxItem");
+
+    // With the sidebar collapsed too.
+    await act(() => router.navigate({ to: replyPath }));
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector('[data-slot="sidebar"][data-state="collapsed"]'),
+      ).not.toBeNull(),
+    );
+    prevented = null;
+    await userEvent.click(itemEditor());
+    await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+    await vi.waitFor(() => expect(prevented).toBe(false));
+    expect(router.state.location.search).not.toHaveProperty("inboxItem");
+  } finally {
+    window.removeEventListener("keydown", listen, { capture: true });
+  }
+  // The sidebar's state outlives the mount; later tests need it open.
+  await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-slot="sidebar"][data-state="expanded"]')).not.toBeNull(),
+  );
+});
+
 it("puts focus on the Inbox list as it opens: its last focused row, else its first", async () => {
   await using env = await mountInbox();
   const { router } = env;

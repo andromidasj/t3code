@@ -2,7 +2,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/e
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { FilterIcon, InboxIcon } from "lucide-react";
-import { Fragment, useEffect } from "react";
+import { Fragment, useEffect, useRef } from "react";
 
 import {
   SidebarMenu,
@@ -16,6 +16,7 @@ import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { cn } from "~/lib/utils";
+import { isWorkspaceElementVisible } from "~/lib/workspaceFocus";
 import { readThreadShell } from "~/state/entities";
 
 import { boardItemDomain, isBoardTagFilterActive, plainBoardText } from "./board.logic";
@@ -191,6 +192,16 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
   );
 }
 
+/** The Inbox surface on screen that ask jumps act from: the main list, compact list or open ask. */
+function shownInboxSurface(compactList: HTMLElement | null): HTMLElement | null {
+  const surfaces = [
+    document.querySelector<HTMLElement>("[data-inbox-list]"),
+    compactList,
+    document.querySelector<HTMLElement>("[data-fork-inbox-card]"),
+  ];
+  return surfaces.find((node) => node !== null && isWorkspaceElementVisible(node)) ?? null;
+}
+
 /**
  * The sidebar beside the Inbox: links to the main list's tabs with their counts, and while an ask
  * is open, its tab's rows to jump between. Owns the keys that step through that tab.
@@ -211,6 +222,7 @@ export function InboxSidebarNav() {
   const { isMobile, setOpenMobile } = useSidebar();
   const { inboxShortcuts } = useForkSettings();
   const sequence = inboxSequence(model, tab);
+  const compactListRef = useRef<HTMLDivElement>(null);
   const routeThreadKey = routeThread === null ? null : scopedThreadKey(routeThread);
   const currentKey =
     routeItem ??
@@ -238,6 +250,7 @@ export function InboxSidebarNav() {
       jump !== null &&
       inboxKeyActs(event, "jumpToAsk", inboxShortcuts, {
         router,
+        surface: shownInboxSurface(compactListRef.current),
         pendingQuestion: inboxPendingQuestionShown(),
       })
     ) {
@@ -322,6 +335,7 @@ export function InboxSidebarNav() {
       </nav>
       {routeItem === null ? null : (
         <div
+          ref={compactListRef}
           role="list"
           aria-label={labels[tab]}
           onKeyDown={(event) => onInboxListKeyDown(event, inboxShortcuts, { router })}

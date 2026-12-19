@@ -512,6 +512,8 @@ export interface ChatComposerProps {
   activeThreadId: ThreadId | null;
   activeThread: Thread | undefined;
   activeThreadRuns: ReadonlyArray<OrchestrationV2Run>;
+  /** Fork: an Inbox ask's composer adds `Board <id>:` itself; a predicted prompt repeats it. */
+  hidePromptSuggestion?: boolean;
   readPromptHistory: () => ComposerPromptHistory;
   forceExpandedOnMobile: boolean;
   projectSelectionRequired: boolean;
@@ -741,6 +743,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeThreadId,
     activeThread,
     activeThreadRuns,
+    hidePromptSuggestion = false,
     readPromptHistory,
     forceExpandedOnMobile,
     projectSelectionRequired,
@@ -3199,6 +3202,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
   // Offered only where the default placeholder would show, so it never hides a pending question.
   const offeredPromptSuggestion =
+    !hidePromptSuggestion &&
     phase !== "running" &&
     !isSendBusy &&
     !freshSessionArmed &&

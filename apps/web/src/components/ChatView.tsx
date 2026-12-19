@@ -64,6 +64,7 @@ import {
   InboxItemCard,
   InboxItemComposerBar,
   InboxItemPane,
+  useForkInboxAnswerBanner,
   useForkInboxRoute,
 } from "~/fork/InboxItemView";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
@@ -3198,8 +3199,11 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
+  // Fork: what the composer's send does while it answers an Inbox ask.
+  const forkInboxAnswerBanner = useForkInboxAnswerBanner(forkInbox, routeThreadRef);
   const composerBannerItems = (() => {
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
+    const forkInboxItems = forkInboxAnswerBanner === null ? [] : [forkInboxAnswerBanner];
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
       draftDefaultModelSelection ??
@@ -3270,6 +3274,7 @@ export default function ChatView(props: ChatViewProps) {
       : [];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
+        ...forkInboxItems,
         ...feedbackBannerItems,
         ...fallbackItems,
         ...limitRecoveryItems,
@@ -3283,6 +3288,7 @@ export default function ChatView(props: ChatViewProps) {
       ];
     }
     return [
+      ...forkInboxItems,
       ...feedbackBannerItems,
       ...fallbackItems,
       ...limitRecoveryItems,
@@ -4559,6 +4565,8 @@ export default function ChatView(props: ChatViewProps) {
                                 activeThreadId={activeThreadId}
                                 activeThread={activeThread}
                                 activeThreadRuns={serverProjection?.runs ?? EMPTY_RUNS}
+                                // Fork: an Inbox ask's composer takes no predicted prompt.
+                                hidePromptSuggestion={forkInbox !== null}
                                 readPromptHistory={readPromptHistoryStable}
                                 forceExpandedOnMobile={
                                   forceExpandedMobileComposer && isDraftHeroState

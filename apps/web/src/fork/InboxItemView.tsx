@@ -6,6 +6,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   MessagesSquareIcon,
+  ReplyIcon,
 } from "lucide-react";
 import {
   Fragment,
@@ -18,9 +19,11 @@ import {
 import { create } from "zustand";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
+import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { queuedRunEditDraftId, type DraftId } from "~/composerDraftStore";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -36,6 +39,7 @@ import {
   rewriteBoardThreadLinks,
   type BoardItemRow,
 } from "./board.logic";
+import { boardAnswerMessage } from "./boardAnswer.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
@@ -530,7 +534,7 @@ export function InboxItemComposerBar(props: {
     };
   });
   return (
-    <div ref={barRef} data-fork-inbox-composer-bar className="relative flex flex-col gap-1 pb-1.5">
+    <div ref={barRef} data-fork-inbox-composer-bar className="relative flex flex-col pb-1.5">
       {/* Floats above the composer: growing it would re-follow the timeline to its end and
           bring the card, and so this bar's reason to show, straight back. */}
       {showBar ? (
@@ -565,7 +569,66 @@ export function InboxItemComposerBar(props: {
   );
 }
 
+/**
+ * The composer's banner while it answers the ask: what a send does, and where it goes. The ask's
+ * `Board <id>:` prefix shows only in its tooltip. Null while the ask takes no answer here.
+ */
+export function useForkInboxAnswerBanner(
+  inbox: ForkInboxRoute | null,
+  threadRef: ScopedThreadRef,
+): ComposerBannerStackItem | null {
+  const board = useAnsweredBoardData(inbox !== null);
+  const [sentAnswers] = useBoardSentAnswers();
+  const { environments } = useEnvironments();
+  const row = inbox === null ? null : findBoardItem(board.data, inbox.itemKey);
+  const [override] = useBoardAnswerRoute(row?.key ?? "", row?.item.thread ?? null);
+  const thread = useThreadShell(inbox === null ? null : threadRef);
+  if (row === null || findBoardSentAnswer(sentAnswers, row.key, row.item) !== null) return null;
+  if (inboxAnswerBlock(row, threadRef, environments, override) !== null) return null;
+  return {
+    id: "fork-inbox-answer",
+    variant: "info",
+    icon: <ReplyIcon />,
+    title: (
+      <InboxAnswerBannerTitle
+        ask={plainBoardText(row.item.ask)}
+        prefix={boardAnswerMessage(row.item.id, "").trimEnd()}
+        threadTitle={thread?.title ?? null}
+      />
+    ),
+  };
+}
+
+function InboxAnswerBannerTitle(props: {
+  readonly ask: string;
+  readonly prefix: string;
+  readonly threadTitle: string | null;
+}) {
+  const gt = useGT();
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span data-fork-inbox-answer-banner />}>
+        <span className="text-muted-foreground">
+          <T context="composer banner, followed by the ask the send answers">Answering:</T>
+        </span>{" "}
+        {props.ask}
+        {props.threadTitle === null ? null : (
+          <span className="font-normal text-muted-foreground">
+            {" · "}
+            {gt({ context: "where a composer answer goes, before a thread title" })`in ${{
+              thread: props.threadTitle,
+            }}`}
+          </span>
+        )}
+      </TooltipTrigger>
+      <TooltipPopup side="top" align="start">
+        {gt`Sends as “${{ prefix: props.prefix }}” and your text`}
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
+
 // Where the composer's answer goes: the thread keeps its own model, so this only names it. Its
 // own background, as the timeline scrolls under the composer overlay around the input surface.
 const ROUTE_CHIP_CLASS =
-  "flex min-w-0 max-w-full items-center gap-1 self-start rounded-md bg-background px-1.5 py-0.5 text-muted-foreground text-xs";
+  "mb-1 flex min-w-0 max-w-full items-center gap-1 self-start rounded-md bg-background px-1.5 py-0.5 text-muted-foreground text-xs";

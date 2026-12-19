@@ -290,7 +290,7 @@ import {
 } from "~/fork/useSidebarHierarchy";
 import { SpaceFrame } from "~/fork/SpaceFrame";
 import { SpaceGrid, SpaceHeader } from "~/fork/SpaceHeader";
-import { SpaceSwitcherStrip } from "~/fork/SpaceSwitcherStrip";
+import { SpaceDots } from "~/fork/SpaceDots";
 import type { LauncherEdges } from "~/fork/sidebarLineage";
 import { isSidePanelMenuId } from "~/fork/sidePanelLanes";
 import { useForkLaneSidePanel } from "~/fork/useForkLaneSidePanel";
@@ -4746,7 +4746,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       {forkInboxActive ? <InboxThreadsDock spaceId={forkInboxSpaceId} /> : null}
-      <SpaceSwitcherStrip spaces={forkSpaces} />
+      <SpaceDots spaces={forkSpaces} />
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );

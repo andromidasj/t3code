@@ -11,7 +11,7 @@ import { SPACE_FRAME_ATTRIBUTE, type ForkSidebarSpaces } from "./useSidebarSpace
 /**
  * Anchors the Space sidebar's sideways swipe gesture and Ctrl+1 to Ctrl+9 shortcuts.
  * Keeps the sidebar background native to the active T3 theme so selected rows stay legible;
- * the Space's color shows on its header badge and the bottom switcher pill.
+ * the Space's color shows on its header badge.
  */
 export function SpaceFrame(props: { readonly spaces: ForkSidebarSpaces }) {
   const { spaces } = props;

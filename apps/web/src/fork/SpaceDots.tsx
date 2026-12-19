@@ -1,0 +1,144 @@
+import { useGT } from "gt-react";
+import { useState } from "react";
+
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { cn, isMacPlatform } from "~/lib/utils";
+import { useProjects } from "~/state/entities";
+
+import { boardForSpace, countReadyBoardItems } from "./board.logic";
+import { useAnsweredBoardData } from "./boardSentAnswers";
+import { useInboxMode } from "./inboxView";
+import type { ForkSidebarSpaces, ForkSpacesView } from "./useSidebarSpaces";
+
+const FLASH_MS = 1100;
+
+/**
+ * Each Space's asks waiting on the user: threads waiting on them there and, in Inbox mode, the
+ * ready asks of the Space's desks, as its Board scoping reads them.
+ */
+function useSpacesWaiting(view: ForkSpacesView | null): ReadonlySet<string> {
+  const inboxMode = useInboxMode();
+  const board = useAnsweredBoardData(inboxMode && view !== null);
+  const projects = useProjects();
+  const waiting = new Set<string>();
+  if (view === null) return waiting;
+  const { resolved, stats, projects: spaceProjects } = view;
+  for (const space of resolved.spaces) {
+    if ((stats.get(space.id)?.needsCount ?? 0) > 0) {
+      waiting.add(space.id);
+      continue;
+    }
+    if (!inboxMode) continue;
+    const projectKeys = new Set(
+      (spaceProjects.groupsBySpace.get(space.id) ?? []).flatMap((group) =>
+        group.memberProjectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
+      ),
+    );
+    const scope = { projectKeys, isDefault: space.id === resolved.defaultSpace.id };
+    if (countReadyBoardItems(boardForSpace(board.data, projects, scope)) > 0) waiting.add(space.id);
+  }
+  return waiting;
+}
+
+/**
+ * The Spaces as a row of dots at the bottom of the sidebar, above its footer: the shown one
+ * filled, an amber mini-dot on each with asks waiting, and the shown Space's name flashing briefly
+ * as it changes. A lone Space has nothing to switch to, so the dots stay away; its header's •••
+ * edits, orders, adds and deletes Spaces.
+ */
+export function SpaceDots(props: { readonly spaces: ForkSidebarSpaces }) {
+  const gt = useGT();
+  const { spaces } = props;
+  const view = spaces.view;
+  const waiting = useSpacesWaiting(view);
+  const shownId = view?.shownSpace.id ?? null;
+  // The Space last shown, so a change (from anywhere: dots, keys, swipe, a route) flashes its name.
+  const [seenId, setSeenId] = useState(shownId);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  if (seenId !== shownId) {
+    setSeenId(shownId);
+    setFlashId(shownId);
+  }
+  const playFlash = useStableCallback((node: HTMLSpanElement | null) => {
+    if (node === null) return;
+    const animation = node.animate(
+      [
+        { opacity: 0, transform: "translateY(2px)" },
+        { opacity: 1, transform: "none", offset: 0.15 },
+        { opacity: 1, transform: "none", offset: 0.75 },
+        { opacity: 0, transform: "none" },
+      ],
+      { duration: FLASH_MS, easing: "ease-out", fill: "forwards" },
+    );
+    animation.onfinish = () => setFlashId(null);
+    return () => animation.cancel();
+  });
+  if (view === null || view.resolved.spaces.length <= 1) return null;
+  const { resolved, shownSpace } = view;
+  const showShortcuts = isMacPlatform(navigator.platform);
+  return (
+    <div
+      data-testid="space-dots"
+      className="relative flex h-7 shrink-0 items-center justify-center px-2"
+    >
+      {flashId === shownSpace.id ? (
+        <span
+          key={flashId}
+          ref={playFlash}
+          role="status"
+          data-testid="space-dots-name"
+          className="pointer-events-none absolute bottom-full left-1/2 max-w-[80%] -translate-x-1/2 truncate rounded-md border border-sidebar-border bg-sidebar px-2 py-0.5 font-medium text-sidebar-foreground text-xs opacity-0 shadow-xs"
+        >
+          {shownSpace.name}
+        </span>
+      ) : null}
+      <nav aria-label={gt`Spaces`} className="flex min-w-0 flex-wrap items-center justify-center">
+        {resolved.spaces.map((space, index) => {
+          const on = space.id === shownSpace.id;
+          const asks = waiting.has(space.id);
+          const label = asks ? gt`${{ space: space.name }}, asks waiting` : space.name;
+          return (
+            <Tooltip key={space.id}>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={label}
+                    aria-current={on ? "true" : undefined}
+                    data-testid={`space-dot-${space.id}`}
+                    data-dot={asks ? "needs" : undefined}
+                    onClick={() => spaces.switchTo(space.id)}
+                    className="group/dot relative flex size-6 cursor-pointer items-center justify-center rounded-md outline-none hover:bg-sidebar-row-hover focus-visible:bg-sidebar-row-active"
+                  />
+                }
+              >
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-1.5 rounded-full transition-colors duration-200",
+                    on
+                      ? "bg-sidebar-foreground"
+                      : "bg-sidebar-muted-foreground/35 group-hover/dot:bg-sidebar-muted-foreground",
+                  )}
+                />
+                {asks ? (
+                  <span
+                    aria-hidden
+                    data-testid="space-dot-asks"
+                    className="absolute top-1 right-1 size-1.5 rounded-full bg-warning ring-2 ring-sidebar"
+                  />
+                ) : null}
+              </TooltipTrigger>
+              <TooltipPopup side="top">
+                {showShortcuts && index < 9
+                  ? gt`${{ space: label }} (⌃${{ number: index + 1 }})`
+                  : label}
+              </TooltipPopup>
+            </Tooltip>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}

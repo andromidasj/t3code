@@ -22,7 +22,7 @@ import { useProjects, useQuietThreadShells } from "~/state/entities";
 import { makeThreadFixture } from "~/test-fixtures";
 import type { Project } from "~/types";
 
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
 import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./forkSettings";
 import { ForkSettingsSection } from "./ForkSettingsSection";
 import type { SidebarSpace } from "./spaces.logic";
@@ -191,8 +191,7 @@ async function renderSidebar(reveal = newReveal()) {
 const text = () => document.body.textContent ?? "";
 const shownSpace = () =>
   document.querySelector<HTMLElement>('[data-testid="space-header"]')?.textContent ?? "";
-const strip = (id: string) =>
-  document.querySelector<HTMLElement>(`[data-testid="space-strip-${id}"]`)!;
+const dot = (id: string) => document.querySelector<HTMLElement>(`[data-testid="space-dot-${id}"]`)!;
 const row = (entry: { readonly id: ThreadId }) =>
   document.querySelector<HTMLElement>(`[data-sidebar-row="${threadKey(entry)}"]`);
 const tiles = () =>
@@ -207,7 +206,7 @@ const contextMenu = (element: Element) =>
   element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 }));
 
 describe("Spaces sidebar", () => {
-  it("replaces the project menu and saved views with the Space, its grid and the strip", async () => {
+  it("replaces the project menu and saved views with the Space, its grid and the dots", async () => {
     using stack = new DisposableStack();
     await setup(stack);
     await using _screen = await renderSidebar();
@@ -223,16 +222,32 @@ describe("Spaces sidebar", () => {
     // An empty grid takes no room: the filter bar follows the header directly.
     expect(document.querySelector('[data-testid="space-grid"]')).toBeNull();
 
-    // The strip sits right above Settings, with Home selected and Work flagged as waiting.
-    const stripElement = page.getByTestId("space-strip").element();
-    expect(stripElement.nextElementSibling).toBe(page.getByTestId("chrome-footer").element());
-    expect(strip("home").getAttribute("aria-selected")).toBe("true");
-    expect(strip("work").dataset.dot).toBe("needs");
-    expect(strip("eye").dataset.dot).toBeUndefined();
+    // The dots sit right above Settings, Home's filled, Work's flagged as waiting, each a button
+    // named for its Space.
+    const dots = page.getByTestId("space-dots").element();
+    expect(dots.nextElementSibling).toBe(page.getByTestId("chrome-footer").element());
+    expect(dot("home").getAttribute("aria-current")).toBe("true");
+    expect(dot("eye").getAttribute("aria-current")).toBeNull();
+    expect(dot("work").dataset.dot).toBe("needs");
+    await expect
+      .element(
+        page
+          .getByRole("navigation", { name: "Spaces" })
+          .getByRole("button", { name: "Work, asks waiting" }),
+      )
+      .toBeVisible();
+    expect(dot("eye").dataset.dot).toBeUndefined();
+    await expect
+      .element(
+        page.getByRole("navigation", { name: "Spaces" }).getByRole("button", { name: "Eagle Eye" }),
+      )
+      .toBeVisible();
+    // No search down there.
+    expect(dots.querySelector("input, [role=searchbox]")).toBeNull();
     expect(page.getByTestId("space-tint").element().dataset.tint).toBe("indigo");
   });
 
-  it("switches from the strip, Ctrl+digit and a swipe, without moving the open chat", async () => {
+  it("switches from the dots, Ctrl+digit and a swipe, without moving the open chat", async () => {
     using stack = new DisposableStack();
     await setup(stack);
     stack.defer(() => vi.mocked(useThreadRouteTarget).mockRestore());
@@ -248,7 +263,7 @@ describe("Spaces sidebar", () => {
     await expect.element(page.getByText("Chief brief")).toBeInTheDocument();
 
     // The open thread's Space keeps showing after a switch away: no snapping back.
-    await userEvent.click(strip("eye"));
+    await userEvent.click(dot("eye"));
     await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
     await expect.element(page.getByText("Eagle main")).toBeInTheDocument();
     // A delegated lane follows its bot into the bot's Space.
@@ -329,7 +344,7 @@ describe("Spaces sidebar", () => {
     await vi.waitFor(() => expect(lastThreads()).toEqual({ home: threadKey(chiefBrief) }));
 
     // Eagle Eye has no thread to return to yet: the chat stays and the sidebar stays on Eagle Eye.
-    await userEvent.click(strip("eye"));
+    await userEvent.click(dot("eye"));
     await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
     expect(navigate).not.toHaveBeenCalled();
     await expect.element(page.getByText("Eagle main")).toBeInTheDocument();
@@ -348,7 +363,7 @@ describe("Spaces sidebar", () => {
     );
 
     // Switching back stays on Home even before the async route navigation commits.
-    await userEvent.click(strip("home"));
+    await userEvent.click(dot("home"));
     await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
     expect(readForkSettings().activeSpaceId).toBe("home");
     openRoute(chiefBrief);
@@ -379,33 +394,24 @@ describe("Spaces sidebar", () => {
       "t3code:fork:space-last-threads",
       JSON.stringify({ ...lastThreads(), home: threadKey(repoAsk) }),
     );
-    await userEvent.click(strip("home"));
+    await userEvent.click(dot("home"));
     await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("aligns the bottom Space pill evenly with the second and third icons at non-16px root font sizes", async () => {
+  it("flashes the Space's name above the dots as it changes, from anywhere", async () => {
     using stack = new DisposableStack();
-    const previousFontSize = document.documentElement.style.fontSize;
-    document.documentElement.style.fontSize = "13px";
-    stack.defer(() => {
-      document.documentElement.style.fontSize = previousFontSize;
-    });
     await setup(stack, { spaces: [HOME, EYE, WORK], activeSpaceId: "eye" });
     await using _screen = await renderSidebar();
     await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
-
-    const pill = page.getByTestId("space-strip-pill").element();
-    for (const id of ["home", "eye", "work"]) {
-      await userEvent.click(strip(id));
-      await vi.waitFor(() => {
-        expect(strip(id).getAttribute("aria-selected")).toBe("true");
-        const pillBox = pill.getBoundingClientRect();
-        const tabBox = strip(id).getBoundingClientRect();
-        expect(Math.abs(pillBox.left - tabBox.left)).toBeLessThan(0.75);
-        expect(Math.abs(pillBox.width - tabBox.width)).toBeLessThan(0.75);
-      });
-    }
+    const flash = () => page.getByTestId("space-dots-name");
+    // Not on the first show.
+    expect(flash().query()).toBeNull();
+    await userEvent.click(dot("work"));
+    await expect.element(flash()).toHaveTextContent("Work");
+    await vi.waitFor(() => expect(flash().query()).toBeNull(), { timeout: 3000 });
+    await act(() => updateForkSettings({ activeSpaceId: "home" }));
+    await expect.element(flash()).toHaveTextContent("Home");
   });
 
   it("follows a thread opened from elsewhere into its Space", async () => {
@@ -530,7 +536,7 @@ describe("Spaces sidebar", () => {
 
     // Deleting a Space returns its projects to the default.
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(strip("eye"));
+    await userEvent.click(dot("eye"));
     await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
     await userEvent.click(page.getByTestId("space-editor-trigger"));
     await expect.element(page.getByTestId("space-editor")).toBeVisible();
@@ -599,14 +605,14 @@ describe("Spaces sidebar", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("hides the strip while there is one Space and adds more from ••• and Settings", async () => {
+  it("hides the dots while there is one Space and adds more from ••• and Settings", async () => {
     using stack = new DisposableStack();
     await setup(stack, { spaces: [] });
     await using _screen = await renderSidebar();
-    // A Mac with no Spaces saved shows one Home Space with every project, and no strip.
+    // A Mac with no Spaces saved shows one Home Space with every project, and no dots.
     await expect.element(page.getByText("Eagle main")).toBeInTheDocument();
     expect(shownSpace()).toContain("Home");
-    expect(document.querySelector('[data-testid="space-strip"]')).toBeNull();
+    expect(document.querySelector('[data-testid="space-dots"]')).toBeNull();
 
     await userEvent.click(page.getByTestId("space-editor-trigger"));
     const editor = page.getByTestId("space-editor");
@@ -615,31 +621,30 @@ describe("Spaces sidebar", () => {
     // The editor stays open on the new Space, ready to name.
     await vi.waitFor(() => expect(shownSpace()).toContain("New Space"));
     await expect.element(editor.getByRole("textbox", { name: "Space name" })).toHaveFocus();
-    await expect.element(page.getByTestId("space-strip")).toBeInTheDocument();
+    await expect.element(page.getByTestId("space-dots")).toBeInTheDocument();
     const saved = readForkSettings();
     expect(saved.spaces.map((entry) => entry.name)).toEqual(["Home", "New Space"]);
     expect(saved.activeSpaceId).toBe(saved.spaces[1]!.id);
     // A new Space starts empty.
     expect(text()).not.toContain("Eagle main");
 
-    // The strip's + adds a third; deleting back to one hides the strip again.
+    // ••• adds a third; deleting back to one hides the dots again.
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() =>
       expect(document.querySelector('[data-testid="space-editor"]')).toBeNull(),
     );
-    await userEvent.click(page.getByTestId("space-strip-add"));
+    await userEvent.click(page.getByTestId("space-editor-trigger"));
+    await userEvent.click(editor.getByRole("button", { name: "New Space" }));
     await vi.waitFor(() => expect(readForkSettings().spaces).toHaveLength(3));
     await expect.element(editor).toBeVisible();
     await userEvent.click(editor.getByRole("button", { name: "Delete Space" }));
     await vi.waitFor(() => expect(readForkSettings().spaces).toHaveLength(2));
-    await expect.element(page.getByTestId("space-strip")).toBeInTheDocument();
+    await expect.element(page.getByTestId("space-dots")).toBeInTheDocument();
     await userEvent.click(page.getByTestId("space-editor-trigger"));
     await expect.element(editor).toBeVisible();
     await userEvent.click(editor.getByRole("button", { name: "Delete Space" }));
     await vi.waitFor(() => expect(readForkSettings().spaces).toHaveLength(1));
-    await vi.waitFor(() =>
-      expect(document.querySelector('[data-testid="space-strip"]')).toBeNull(),
-    );
+    await vi.waitFor(() => expect(document.querySelector('[data-testid="space-dots"]')).toBeNull());
     expect(shownSpace()).toContain("New Space");
   });
 

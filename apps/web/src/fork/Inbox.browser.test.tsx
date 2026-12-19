@@ -62,7 +62,7 @@ import {
   readBoardSentAnswers,
   rememberBoardSentAnswer,
 } from "./boardSentAnswers";
-import { DEFAULT_FORK_SETTINGS, updateForkSettings } from "./forkSettings";
+import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./forkSettings";
 import { DEFAULT_INBOX_SHORTCUTS, type InboxShortcuts } from "./inboxShortcuts.logic";
 import { useInboxUiStore } from "./inboxView";
 
@@ -438,6 +438,9 @@ const mainRow = (name: RegExp) =>
   mainList().getByRole("listitem").filter({ hasText: name }).getByRole("button").first();
 /** One of the open Inbox's places in the sidebar, which the main panel lists. */
 const tab = (name: RegExp) => sections().getByRole("button", { name });
+/** A Space's dot at the bottom of the sidebar. */
+const spaceDot = (name: RegExp) =>
+  page.getByRole("navigation", { name: "Spaces" }).getByRole("button", { name });
 const inboxSection = () => page.getByRole("button", { name: /^Inbox, / });
 const threadsSection = () => page.getByRole("button", { name: "Threads", exact: true });
 /** A control's text ending in its count chip. */
@@ -518,6 +521,26 @@ it("stacks Inbox and Threads under the Space, one open at a time, and keeps the 
     studio: "inbox",
     elsewhere: "threads",
   });
+});
+
+it("switches Spaces from their dots, flags a Space whose asks wait, and keeps Ctrl+1–9", async () => {
+  await using _env = await mountInbox({ view: "inbox" });
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  // Studio's desk has asks waiting; Elsewhere has none.
+  await expect.element(spaceDot(/^Studio, asks waiting$/)).toHaveAttribute("aria-current", "true");
+  await expect.element(spaceDot(/^Elsewhere$/)).not.toHaveAttribute("aria-current");
+  expect(page.getByTestId("space-dot-elsewhere").element().dataset.dot).toBeUndefined();
+  expect(page.getByTestId("space-dot-studio").element().dataset.dot).toBe("needs");
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await expect.element(spaceDot(/^Elsewhere$/)).toHaveAttribute("aria-current", "true");
+  await expect.element(page.getByTestId("space-dots-name")).toHaveTextContent("Elsewhere");
+  // Ctrl+1–9 still pick the Nth Space (on a Mac, where Ctrl+digit isn't a thread jump).
+  const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  onTestFinished(() => platform.mockRestore());
+  await userEvent.keyboard("{Control>}1{/Control}");
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("studio"));
+  await expect.element(spaceDot(/^Studio/)).toHaveAttribute("aria-current", "true");
 });
 
 /** Closes the Board tabs a test opens, which would otherwise sit beside later tests' threads. */
@@ -712,7 +735,7 @@ it("leaves a linked ask unread when the link lands in a Space that doesn't list 
   expect(copyUnread()).toBe(true);
 
   localStorage.removeItem("t3code:fork:space-last-threads");
-  await page.getByRole("tab", { name: /^Elsewhere/ }).click();
+  await spaceDot(/^Elsewhere/).click();
   await userEvent.keyboard(switchViewKey);
   await expect.element(sections()).toBeVisible();
   await tab(/^In progress/).click();
@@ -723,7 +746,7 @@ it("leaves a linked ask unread when the link lands in a Space that doesn't list 
   expect(router.state.location.pathname).toBe("/inbox");
   await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
 
-  await page.getByRole("tab", { name: /^Studio/ }).click();
+  await spaceDot(/^Studio/).click();
   await act(() => router.navigate({ to: "/inbox" }));
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
   expect(copyUnread()).toBe(true);
@@ -744,7 +767,7 @@ it("keeps a standalone linked ask in another Space's Today a link, not a card th
   });
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
   localStorage.removeItem("t3code:fork:space-last-threads");
-  await page.getByRole("tab", { name: /^Elsewhere/ }).click();
+  await spaceDot(/^Elsewhere/).click();
   await userEvent.keyboard(switchViewKey);
   await expect.element(sections()).toBeVisible();
   await tab(/^In progress/).click();
@@ -1545,7 +1568,7 @@ it("shows where the last answer went only on the ask it advanced to, in its Spac
 
   // Another Space's ask, opened without going Back, shows nothing of Studio's answer.
   localStorage.removeItem("t3code:fork:space-last-threads");
-  await page.getByRole("tab", { name: /^Elsewhere/ }).click();
+  await spaceDot(/^Elsewhere/).click();
   await userEvent.keyboard(switchViewKey);
   await compactList()
     .getByRole("button", { name: /Book travel/ })
@@ -1878,7 +1901,7 @@ it("shows a new-thread ask's card only while its Space shows the Inbox that list
 
   // Nor does Elsewhere, with no thread to return to, so the route stays, nor its Inbox.
   localStorage.removeItem("t3code:fork:space-last-threads");
-  await page.getByRole("tab", { name: /^Elsewhere/ }).click();
+  await spaceDot(/^Elsewhere/).click();
   await vi.waitFor(() => expect(card.query()).toBeNull());
   expect(router.state.location.search).toEqual({ inboxItem: "studio/copy" });
   await userEvent.keyboard(switchViewKey);
@@ -2004,7 +2027,7 @@ it("drops the item view once the Inbox is left by a Space switch or Back", async
 
   // A Space with no thread to return to keeps the route, and shows its Threads view.
   localStorage.removeItem("t3code:fork:space-last-threads");
-  await page.getByRole("tab", { name: /^Elsewhere/ }).click();
+  await spaceDot(/^Elsewhere/).click();
   await vi.waitFor(() => expect(pane()).toBeNull());
   expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" });
   await userEvent.click(itemEditor());
@@ -2018,7 +2041,7 @@ it("drops the item view once the Inbox is left by a Space switch or Back", async
   expect(sentBoardAnswers()).toEqual([]);
 
   // Back to a route that still names the item, after ⌘⇧\ left Studio's Inbox.
-  await page.getByRole("tab", { name: /^Studio/ }).click();
+  await spaceDot(/^Studio/).click();
   await compactList()
     .getByRole("button", { name: /Send the launch note\?/ })
     .click();
@@ -2352,7 +2375,7 @@ it("drops the item view in another Space's Inbox that doesn't list the item", as
 
   // A Space with no thread to return to keeps the route; its sidebar switches to its Inbox.
   localStorage.removeItem("t3code:fork:space-last-threads");
-  await page.getByRole("tab", { name: /^Elsewhere/ }).click();
+  await spaceDot(/^Elsewhere/).click();
   await userEvent.keyboard(switchViewKey);
   await expect.element(compactList()).toBeInTheDocument();
   expect(rowKeys(compactList())).toEqual([]);

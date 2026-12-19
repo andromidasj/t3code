@@ -7,7 +7,12 @@ import {
   writeLocalStorageValue,
 } from "~/hooks/useLocalStorage";
 
-import { boardAskRevision, boardItemKey, type RevisedBoardItem } from "./board.logic";
+import {
+  boardAskRevision,
+  boardItemKey,
+  isBoardAskRevision,
+  type RevisedBoardItem,
+} from "./board.logic";
 import type { BoardAnswerDestination } from "./boardAnswer.logic";
 import { readLatestBoardSnapshot, useBoardData, type BoardData, type BoardItem } from "./boardData";
 
@@ -117,8 +122,10 @@ export const boardAnswerFingerprint = (item: Pick<BoardItem, "ask" | "summary" |
 const readsAsAnswered = (item: AnsweredItem, entry: BoardSentAnswer) =>
   entry.revision === undefined
     ? entry.fingerprint === boardAnswerFingerprint(item)
-    : entry.revision ===
-      boardAskRevision(item.status === "working" ? { ...item, status: null } : item);
+    : isBoardAskRevision(
+        entry.revision,
+        item.status === "working" ? { ...item, status: null } : item,
+      );
 
 const time = (value: string | null) => (value === null ? Number.NaN : Date.parse(value));
 

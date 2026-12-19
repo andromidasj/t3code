@@ -193,8 +193,11 @@ describe("standingInboxMove", () => {
     expect(standsOn({ folds: [{ title: "Background", text: "Raised twice last month." }] })).toBe(
       false,
     );
-    // A Park stored before folds counted still stands on an ask that shows none.
-    expect(stands(record({ fingerprint: LEGACY_FINGERPRINT }))).toBe(true);
+    // A Park stored before folds counted still stands on the unchanged ask, folds and all.
+    const legacy = record({ fingerprint: LEGACY_FINGERPRINT });
+    expect(stands(legacy)).toBe(true);
+    expect(stands(legacy, { folds: folded.folds })).toBe(true);
+    expect(stands(legacy, { folds: folded.folds, ask: "Renew both domains?" })).toBe(false);
   });
 
   it("drops a move once an answer for the ask goes out after it", () => {

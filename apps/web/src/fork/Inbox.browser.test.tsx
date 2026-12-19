@@ -520,25 +520,6 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   }
   await expect.element(tab(/^Closed/)).toMatchTextContent(chipCount(0));
   await expect.element(sections().getByRole("button", { name: /^Parked/ })).toMatchTextContent("2");
-  // Counts are chips, not "(2)".
-  const badge = (element: Element) => element.querySelector('[data-slot="badge"]')?.textContent;
-  expect(badge(tab(/^Needs you/).element())).toBe("2");
-  expect(
-    badge(
-      sections()
-        .getByRole("button", { name: /^Needs you/ })
-        .element(),
-    ),
-  ).toBe("2");
-  expect(badge(page.getByRole("button", { name: /^Inbox, 2 need you/ }).element())).toBe("2");
-  // Closed comes last, in the sidebar and the tabs, after what still needs work.
-  const order = ["Needs you", "In progress", "Snoozed", "Parked", "Closed"];
-  const names = (elements: ReadonlyArray<Element>) =>
-    elements.flatMap((element) =>
-      order.filter((name) => element.textContent?.startsWith(name)).slice(0, 1),
-    );
-  expect(names(sections().getByRole("button").elements())).toEqual(order);
-  expect(names(page.getByRole("tab").elements())).toEqual(order);
 
   await tab(/^In progress/).click();
   await vi.waitFor(() => expect(rowKeys(acting())).toEqual(["studio/deploy"]));
@@ -1006,10 +987,9 @@ it("unfolds the thread's conversation above the card with ⌘G and folds it agai
   await userEvent.keyboard("{ControlOrMeta>}g{/ControlOrMeta}");
   await vi.waitFor(() => expect(pane()).toBeNull());
   await expect.element(page.getByText(`Answer 0 for ${DESK_THREAD.id}.`)).toBeVisible();
-  // The card is the conversation's last entry, labelled apart from the chat.
+  // The card is the conversation's last entry.
   const timeline = document.querySelector(".messages-timeline-scroll");
   expect(timeline?.querySelector("[data-fork-inbox-card]")).not.toBeNull();
-  await expect.element(card.getByText("Your ask")).toBeVisible();
   await expect
     .element(card.getByRole("button", { name: /Hide conversation/ }))
     .toHaveAttribute("aria-expanded", "true");

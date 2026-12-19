@@ -45,7 +45,12 @@ import {
   matchesInboxShortcut,
   type InboxShortcutId,
 } from "./inboxShortcuts.logic";
-import { inboxKeyActs, inboxPendingQuestionShown, onInboxListKeyDown } from "./inboxKeys";
+import {
+  inboxKeyActs,
+  inboxPendingQuestionShown,
+  onInboxListKeyDown,
+  pressedShortcut,
+} from "./inboxKeys";
 import {
   focusInboxList,
   INBOX_PATH,
@@ -268,18 +273,25 @@ export function InboxSidebarNav() {
       return;
     }
     // The app's thread.previous/next chords (Ctrl+Tab on desktop) step the rows the sidebar lists.
-    const id = matchesInboxShortcut(event, inboxShortcuts, "next", platform)
+    const inboxId = matchesInboxShortcut(event, inboxShortcuts, "next", platform)
       ? "next"
       : matchesInboxShortcut(event, inboxShortcuts, "previous", platform)
         ? "previous"
-        : threadTraversalDirectionFromCommand(
-            resolveShortcutCommand(event, keybindings, {
-              platform,
-              matchCommand: (candidate) => threadTraversalDirectionFromCommand(candidate) !== null,
-              readContext: () => threadShortcutContext(routeThread),
-            }),
-          );
-    if (id === null || !inboxKeyActs(event, id, inboxShortcuts, { router, surface })) return;
+        : null;
+    const id =
+      inboxId ??
+      threadTraversalDirectionFromCommand(
+        resolveShortcutCommand(event, keybindings, {
+          platform,
+          matchCommand: (candidate) => threadTraversalDirectionFromCommand(candidate) !== null,
+          readContext: () => threadShortcutContext(routeThread),
+        }),
+      );
+    // An app binding is gated on the key pressed: a bare letter bound to thread.next still types.
+    const pressed = inboxId === null ? pressedShortcut(event) : undefined;
+    if (id === null || !inboxKeyActs(event, id, inboxShortcuts, { router, surface }, pressed)) {
+      return;
+    }
     // Captured ahead of thread.previous/next, which keep these keys outside the Inbox.
     event.preventDefault();
     event.stopPropagation();

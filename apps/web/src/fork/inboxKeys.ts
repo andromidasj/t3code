@@ -1,4 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
+import type { KeybindingShortcut } from "@t3tools/contracts";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
@@ -8,6 +9,7 @@ import {
 } from "~/components/chat/ComposerPendingUserInputPanel";
 import { isContextMenuOpen } from "~/contextMenuFallback";
 import { isAppModalPage } from "~/components/sidebar/mainAppLocation";
+import { shortcutKeyFromEvent } from "~/keybindings";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { isWorkspaceElementVisible } from "~/lib/workspaceFocus";
@@ -41,14 +43,27 @@ const MENUS = '[role="menu"], [role="listbox"]';
 // Dialogs outside Base UI (the preview's Browser dialog) carry no open marker to look for.
 const DIALOGS = '[role="dialog"], [role="alertdialog"]';
 
-/** inboxKeyAllowed, read from the document at the moment `event` goes down. */
+/** The chord `event` presses, to gate a key the app's bindings resolved rather than the Inbox's. */
+export const pressedShortcut = (event: KeyboardEvent): KeybindingShortcut => ({
+  key: shortcutKeyFromEvent(event, navigator.platform),
+  metaKey: event.metaKey,
+  ctrlKey: event.ctrlKey,
+  shiftKey: event.shiftKey,
+  altKey: event.altKey,
+  modKey: false,
+});
+
+/**
+ * inboxKeyAllowed, read from the document at the moment `event` goes down, for `shortcut`: the
+ * action's Inbox key unless the caller passes the chord actually pressed.
+ */
 export function inboxKeyActs(
   event: KeyboardEvent,
   id: InboxShortcutId,
   shortcuts: InboxShortcuts,
   scope: InboxKeyScope,
+  shortcut = inboxShortcut(shortcuts, id),
 ): boolean {
-  const shortcut = inboxShortcut(shortcuts, id);
   if (shortcut === null) return false;
   // Thread Find closes on Escape from wherever focus is, after this capture handler.
   if (shortcut.key === "escape" && document.querySelector("[data-thread-find-bar]") !== null) {

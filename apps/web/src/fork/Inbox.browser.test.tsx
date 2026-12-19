@@ -16,6 +16,10 @@ import {
   type ProjectWriteFileInput,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import {
+  DEFAULT_RESOLVED_KEYBINDINGS,
+  compileResolvedKeybindingRule,
+} from "@t3tools/shared/keybindings";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -274,6 +278,8 @@ async function mountInbox(
     readonly settings?: Record<string, unknown>;
     /** The other project is a GitHub checkout, so a pull request link resolves without a thread. */
     readonly otherOnGitHub?: boolean;
+    /** The app's own keybindings, after T3's defaults. */
+    readonly keybindings?: ReadonlyArray<{ readonly key: string; readonly command: "thread.next" }>;
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -311,6 +317,14 @@ async function mountInbox(
       ...(options.holdCommand ? { holdCommand: options.holdCommand } : {}),
       ...(options.threadFind ? { threadFind: true } : {}),
       ...(options.settings ? { settings: options.settings } : {}),
+      ...(options.keybindings
+        ? {
+            keybindings: [
+              ...DEFAULT_RESOLVED_KEYBINDINGS,
+              ...options.keybindings.flatMap((rule) => compileResolvedKeybindingRule(rule) ?? []),
+            ],
+          }
+        : {}),
     }),
   );
   stack.use(
@@ -1589,6 +1603,34 @@ it("opens asks with ⌘1–9 from the composer, steps with ⌘⇧] and ↑/↓, 
 });
 
 const itemEditor = () => page.getByRole("textbox", { name: /^Message/ });
+
+it("types a bare letter bound to thread.next in an ask's composer instead of stepping", async () => {
+  await using env = await mountInbox({
+    view: "inbox",
+    keybindings: [{ key: "j", command: "thread.next" }],
+  });
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("j");
+  await expect.element(itemEditor()).toHaveTextContent("j");
+  expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+});
+
+it("steps on the app's modified thread.next key from the composer with Inbox Next on a bare letter", async () => {
+  await using env = await mountInbox({ view: "inbox", inboxShortcuts: { next: "n" } });
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}]{/Shift}{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+});
 const sentBoardAnswers = () =>
   messageDispatches().filter((command) => "text" in command && command.text.startsWith("Board "));
 

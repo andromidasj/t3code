@@ -69,17 +69,12 @@ import {
   rememberBoardSentAnswer,
   useAnsweredBoardData,
 } from "./boardSentAnswers";
-import {
-  readActiveSidebarView,
-  toggleInboxConversation,
-  useActiveSpaceViewKey,
-  useInboxUiStore,
-} from "./inboxView";
+import { toggleInboxConversation, useActiveSpaceViewKey, useInboxUiStore } from "./inboxView";
 import {
   inboxAnswerBlock,
   resolveInboxItemTarget,
   useBackToInboxList,
-  useInboxAdvance,
+  useInboxAdvanceWithNotice,
   useInboxAnswerBlock,
   useInboxModel,
   useMoveInboxAsk,
@@ -375,10 +370,20 @@ export function InboxAskPanel(props: { readonly itemKey: string }) {
   const { environments } = useEnvironments();
   const { inboxShortcuts } = useForkSettings();
   const openItem = useOpenInboxItem();
-  const advance = useInboxAdvance(useInboxModel(true));
+  const advanceWithNotice = useInboxAdvanceWithNotice(useInboxModel(true));
   const backToList = useBackToInboxList();
   const router = useRouter();
   const ref = useRef<HTMLElement>(null);
+  // Set while this card is mounted, so an answer that lands after it closed opens nothing.
+  const advanceRef = useRef<((answeredKey: string) => void) | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the answer form's send, which can finish after this card closed, what opens next while the card is still shown
+  useLayoutEffect(() => {
+    advanceRef.current = advanceWithNotice;
+    return () => {
+      advanceRef.current = null;
+    };
+  });
+  useOpenLastAnswerKey(useInboxSentStrips(itemKey).keyed, () => ref.current);
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return;
     const platform = navigator.platform;
@@ -442,14 +447,7 @@ export function InboxAskPanel(props: { readonly itemKey: string }) {
                 markdownEnvironmentId={environmentId}
                 panelThreadRef={null}
                 numbered
-                onSent={() => {
-                  const nextKey = advance(row.key);
-                  if (nextKey === null) return;
-                  const { spaceId } = readActiveSidebarView();
-                  useInboxUiStore.setState({
-                    sentNotice: { answeredKey: row.key, nextKey, spaceId },
-                  });
-                }}
+                onSent={() => advanceRef.current?.(row.key)}
                 onPickDestination={() => void openItem(row, { replace: true })}
               />
             </div>
@@ -674,7 +672,7 @@ export function InboxItemComposerBar(props: {
   const { itemKey } = props.inbox;
   const { row, sent, sentAnswers } = useInboxItem(itemKey);
   const cardVisible = useCardVisibility((state) => state.visible);
-  const advance = useInboxAdvance(useInboxModel(true));
+  const advanceWithNotice = useInboxAdvanceWithNotice(useInboxModel(true));
   const thread = useThreadShell(props.threadRef);
   const { environments } = useEnvironments();
   const { inboxShortcuts } = useForkSettings();
@@ -731,12 +729,7 @@ export function InboxItemComposerBar(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the composer's send and the card's buttons, which run outside React, the item they answer and what opens next
   useLayoutEffect(() => {
     sendRef.current = publish();
-    advanceRef.current = (answeredKey) => {
-      const nextKey = advance(answeredKey);
-      if (nextKey === null) return;
-      const { spaceId } = readActiveSidebarView();
-      useInboxUiStore.setState({ sentNotice: { answeredKey, nextKey, spaceId } });
-    };
+    advanceRef.current = advanceWithNotice;
     return () => {
       sendRef.current = null;
       advanceRef.current = null;

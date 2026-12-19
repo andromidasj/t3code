@@ -71,6 +71,7 @@ import {
   type InboxWorkEntry,
 } from "./inbox.logic";
 import { InboxAskPanel } from "./InboxItemView";
+import { useInboxItemScope } from "./InboxItemScope";
 import { InboxMoveMenuItems } from "./InboxMoveMenu";
 import { inboxWakeLabel } from "./inboxMoves.logic";
 import { Age, inboxThreadTitle, useInboxTabLabels } from "./InboxSidebar";
@@ -115,7 +116,7 @@ export function InboxPage() {
   const navigate = useNavigate();
   const labels = useInboxTabLabels();
   const { environments } = useEnvironments();
-  useOpenLastAnswerKey(null, () => undefined);
+  const askKey = useInboxItemScope(inboxItem ?? null);
   if (!boardEnabled) return <Navigate to="/" replace />;
 
   const facets = inboxFacets(all, tab, filter);
@@ -251,8 +252,8 @@ export function InboxPage() {
             // Not just between loads: an ask not found yet would land on the list for good.
             boardRead={board.data !== null || board.error !== null || board.source === null}
           />
-        ) : inboxItem !== undefined ? (
-          <InboxAskPanel key={inboxItem} itemKey={inboxItem} />
+        ) : askKey !== null ? (
+          <InboxAskPanel key={askKey} itemKey={askKey} />
         ) : (
           /* Keyed so the list opens afresh, and takes focus, on each tab. */
           <InboxMainList
@@ -356,6 +357,8 @@ function InboxMainList(props: {
   const router = useRouter();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);
   const moveAsk = useMoveInboxAsk(model);
+  // An open ask's card has its own, for the answer its "Sent to" strip names.
+  useOpenLastAnswerKey(null, () => undefined);
   const replies = tab === "needs" ? model.replies : [];
   const { inflight } = model;
   const groups: ReadonlyArray<{

@@ -343,6 +343,23 @@ export function useInboxAdvance(model: InboxModel) {
   };
 }
 
+/**
+ * useInboxAdvance once an ask is answered from its card, then the "Sent to" notice above the ask
+ * it opened. Bound to the Space the card showed in: an answer that lands after a switch to
+ * another Space, or to Threads, opens nothing there.
+ */
+export function useInboxAdvanceWithNotice(model: InboxModel) {
+  const advance = useInboxAdvance(model);
+  const spaceId = useActiveSpaceViewKey();
+  return (answeredKey: string): void => {
+    const shown = readActiveSidebarView();
+    if (shown.spaceId !== spaceId || shown.view !== "inbox") return;
+    const nextKey = advance(answeredKey);
+    if (nextKey === null) return;
+    useInboxUiStore.setState({ sentNotice: { answeredKey, nextKey, spaceId } });
+  };
+}
+
 /** Back to the main list from an open ask, on its tab, with that ask's row focused. */
 export function useBackToInboxList() {
   const navigate = useNavigate();

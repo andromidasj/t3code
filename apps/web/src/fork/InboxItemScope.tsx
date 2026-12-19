@@ -11,15 +11,22 @@ const ScopedInboxItemContext = createContext<string | null>(null);
  * and lists the item. Sits above the chat, so the Space's scoping never re-renders it.
  */
 export function ForkInboxItemScope(props: { readonly children: ReactNode }) {
-  const routeItem = useRouteInboxItem();
-  const inboxShown = useForkInboxActive(useActiveSpaceViewKey());
-  const itemKey = inboxShown ? routeItem : null;
-  const inSpace = useInboxItemInSpace(itemKey);
   return (
-    <ScopedInboxItemContext value={inSpace ? itemKey : null}>
+    <ScopedInboxItemContext value={useInboxItemScope(useRouteInboxItem())}>
       {props.children}
     </ScopedInboxItemContext>
   );
+}
+
+/**
+ * The ask a way in names, while the active Space shows its Inbox and lists it; else null, so
+ * nothing answers it from another Space or from Threads. The card over a thread and the card in
+ * the Inbox's main panel both take their ask through this.
+ */
+export function useInboxItemScope(itemKey: string | null): string | null {
+  const inboxShown = useForkInboxActive(useActiveSpaceViewKey());
+  const shownKey = inboxShown ? itemKey : null;
+  return useInboxItemInSpace(shownKey) ? shownKey : null;
 }
 
 /** The Inbox item to show over the app's chat, or null (see ForkInboxItemScope). */

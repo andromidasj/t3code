@@ -48,7 +48,12 @@ import {
 import { act, render } from "../../test/render";
 import { __resetBoardDataForTests, readLatestBoardSnapshot } from "./boardData";
 import { buildBoardJobs } from "./boardJobs";
-import { findBoardSentAnswer, readBoardSentAnswers } from "./boardSentAnswers";
+import {
+  boardSentAsk,
+  findBoardSentAnswer,
+  readBoardSentAnswers,
+  rememberBoardSentAnswer,
+} from "./boardSentAnswers";
 import { DEFAULT_FORK_SETTINGS, updateForkSettings } from "./forkSettings";
 import { DEFAULT_INBOX_SHORTCUTS, type InboxShortcuts } from "./inboxShortcuts.logic";
 import { useInboxUiStore } from "./inboxView";
@@ -1481,6 +1486,93 @@ it("opens an ask whose answers start a new thread as its card in the Inbox, neve
   }
   expect(sentBoardAnswers()).toEqual([]);
   expect(router.state.location.pathname).not.toBe("/board");
+});
+
+/** Routes the ask's answers to a new thread in render, as Change would on this Mac. */
+const routeToNewThread = (key: string) =>
+  localStorage.setItem(
+    "t3code:fork:board-answer-routes",
+    JSON.stringify({
+      [key]: {
+        destination: {
+          kind: "new",
+          environmentId: ENVIRONMENT_ID,
+          projectId: PROJECT_ID,
+          projectTitle: "render",
+        },
+        forThread: null,
+      },
+    }),
+  );
+
+it("shows a new-thread ask's card only while its Space shows the Inbox that lists it", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  routeToNewThread("studio/copy");
+  await mainRow(/Send the launch note\?/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  await expect.element(card.getByText("The draft is ready.")).toBeVisible();
+
+  // Studio's Threads view, reached by Back to the card's entry, takes no answer.
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(sections().query()).toBeNull());
+  await act(() => router.history.back());
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({ inboxItem: "studio/copy" }),
+  );
+  await vi.waitFor(() => expect(card.query()).toBeNull());
+  await expect.element(mainList()).toBeVisible();
+  await userEvent.keyboard(switchViewKey);
+  await expect.element(card.getByText("The draft is ready.")).toBeVisible();
+
+  // Nor does Elsewhere, with no thread to return to, so the route stays, nor its Inbox.
+  localStorage.removeItem("t3code:fork:space-last-threads");
+  await page.getByRole("tab", { name: /^Elsewhere/ }).click();
+  await vi.waitFor(() => expect(card.query()).toBeNull());
+  expect(router.state.location.search).toEqual({ inboxItem: "studio/copy" });
+  await userEvent.keyboard(switchViewKey);
+  await expect.element(sections()).toBeVisible();
+  await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
+  expect(card.query()).toBeNull();
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("1");
+  expect(sentBoardAnswers()).toEqual([]);
+});
+
+it("opens the thread of a new-thread card's own Sent to strip by key, not a later answer's", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  routeToNewThread("studio/copy");
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  const item = (id: string) =>
+    readLatestBoardSnapshot().data!.desks[0]!.items.find((entry) => entry.id === id)!;
+  const answered = (id: string, threadId: string, sentAt: string) =>
+    rememberBoardSentAnswer(`studio/${id}`, {
+      answer: "Yes",
+      ...boardSentAsk(item(id)),
+      sentAt,
+      environmentId: ENVIRONMENT_ID,
+      threadId,
+    });
+  answered("copy", OTHER_THREAD.id, "2026-12-18T18:00:00.000Z");
+  answered("budget", DESK_THREAD.id, "2026-12-18T19:00:00.000Z");
+
+  await tab(/^In progress/).click();
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  expect(router.state.location.pathname).toBe("/inbox");
+  const strip = page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("status")
+    .filter({ hasText: "Sent to" });
+  await expect.element(strip).toMatchTextContent(`Sent to Thread ${OTHER_THREAD.id}`);
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`),
+  );
 });
 
 it("brings back a new-thread ask's card on its tab after the switch to Threads and back", async () => {

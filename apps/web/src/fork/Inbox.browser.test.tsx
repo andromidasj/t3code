@@ -315,6 +315,8 @@ const rowKeys = (scope: ReturnType<typeof page.getByRole>) =>
 const mainRow = (name: RegExp) =>
   mainList().getByRole("listitem").filter({ hasText: name }).getByRole("button").first();
 const tab = (name: RegExp) => page.getByRole("tab", { name });
+/** A control's text ending in its count chip. */
+const chipCount = (count: number) => new RegExp(`\\D${count}$`);
 const messageDispatches = () =>
   dispatchedCommands().filter((command) => command.type === "message.dispatch");
 const insertText = (text: string) => cdp().send("Input.insertText", { text });
@@ -371,15 +373,26 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
     .element(page.getByRole("region", { name: "Replies" }).getByText(`Thread ${REPLY_THREAD.id}`))
     .toBeVisible();
   for (const [name, count] of [
-    [/^Needs you/, "(2)"],
-    [/^In progress/, "(1)"],
-    [/^Snoozed/, "(1)"],
-    [/^Parked/, "(2)"],
+    [/^Needs you/, chipCount(2)],
+    [/^In progress/, chipCount(1)],
+    [/^Snoozed/, chipCount(1)],
+    [/^Parked/, chipCount(2)],
   ] as const) {
     await expect.element(tab(name)).toMatchTextContent(count);
   }
-  await expect.element(tab(/^Closed/)).toMatchTextContent("(0)");
+  await expect.element(tab(/^Closed/)).toMatchTextContent(chipCount(0));
   await expect.element(sections().getByRole("button", { name: /^Parked/ })).toMatchTextContent("2");
+  // Counts are chips, not "(2)".
+  const badge = (element: Element) => element.querySelector('[data-slot="badge"]')?.textContent;
+  expect(badge(tab(/^Needs you/).element())).toBe("2");
+  expect(
+    badge(
+      sections()
+        .getByRole("button", { name: /^Needs you/ })
+        .element(),
+    ),
+  ).toBe("2");
+  expect(badge(page.getByRole("button", { name: /^Inbox, 2 need you/ }).element())).toBe("2");
   // Closed comes last, in the sidebar and the tabs, after what still needs work.
   const order = ["Needs you", "In progress", "Snoozed", "Parked", "Closed"];
   const names = (elements: ReadonlyArray<Element>) =>
@@ -423,7 +436,7 @@ it("filters by a domain chip, with per-tab counts everywhere, remembered per Spa
   await expect.element(chip(/^Ops/)).toHaveAttribute("aria-pressed", "true");
   await expect.element(chip(/^All/)).toHaveAttribute("aria-pressed", "false");
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget"]));
-  await expect.element(tab(/^Needs you/)).toMatchTextContent("(1)");
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
   // The sidebar says its counts are filtered, with the totals they leave out.
   await expect
     .element(page.getByRole("button", { name: "Inbox, 1 of 2 need you, filtered" }))
@@ -494,7 +507,7 @@ it("marks an ask read once opened, and shows its unsent answer until it is sent"
     expect(messageDispatches()).toMatchObject([{ text: "Board budget: Half an answer" }]),
   );
   await act(() => router.navigate({ to: "/inbox" }));
-  await expect.element(tab(/^Needs you/)).toMatchTextContent("(1)");
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
   await tab(/^In progress/).click();
   await vi.waitFor(() => expect(rowKeys(acting())).toContain("studio/budget"));
   expect(budget().getByRole("img", { name: "Unsent draft" }).query()).toBeNull();
@@ -1407,8 +1420,8 @@ it("snoozes an ask from its row's menu on Central Time, lists it in Snoozed at o
     ]),
   );
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget"]));
-  await expect.element(tab(/^Snoozed/)).toMatchTextContent("(2)");
-  await expect.element(tab(/^In progress/)).toMatchTextContent("(1)");
+  await expect.element(tab(/^Snoozed/)).toMatchTextContent(chipCount(2));
+  await expect.element(tab(/^In progress/)).toMatchTextContent(chipCount(1));
   await tab(/^Snoozed/).click();
   // Soonest first: this Mac's snooze, then the Board's own start time.
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/copy", "studio/renewal"]));
@@ -1431,7 +1444,7 @@ it("snoozes an ask from its row's menu on Central Time, lists it in Snoozed at o
     expect(sentBoardAnswers().at(-1)).toMatchObject({ text: "Board copy: Unpark" }),
   );
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/renewal"]));
-  await expect.element(tab(/^Needs you/)).toMatchTextContent("(2)");
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
 });
 
 it("parks the open ask from its card and opens the next, then unparks it from Parked", async () => {
@@ -1455,13 +1468,13 @@ it("parks the open ask from its card and opens the next, then unparks it from Pa
 
   await act(() => router.navigate({ to: "/inbox", search: { inboxTab: "parked" } }));
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/offsite"]));
-  await expect.element(tab(/^Needs you/)).toMatchTextContent("(1)");
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
   await moveFromRowMenu("How much budget should each request hold?", "Unpark");
   await vi.waitFor(() =>
     expect(sentBoardAnswers().at(-1)).toMatchObject({ text: "Board budget: Unpark" }),
   );
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/offsite"]));
-  await expect.element(tab(/^Needs you/)).toMatchTextContent("(2)");
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
 });
 
 it("puts a parked ask back and says why when its Park doesn't go out", async () => {
@@ -1475,13 +1488,13 @@ it("puts a parked ask back and says why when its Park doesn't go out", async () 
   // Moved while it goes out, never in progress, and not kept until it has gone: a reload
   // now shows the Board's own placement.
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget"]));
-  await expect.element(tab(/^Parked/)).toMatchTextContent("(3)");
-  await expect.element(tab(/^In progress/)).toMatchTextContent("(1)");
+  await expect.element(tab(/^Parked/)).toMatchTextContent(chipCount(3));
+  await expect.element(tab(/^In progress/)).toMatchTextContent(chipCount(1));
   expect(localStorage.getItem("t3code:fork:inbox-moves") ?? "").not.toContain("studio/copy");
   await rejectPendingCommand("The thread is gone.");
   await expect.element(page.getByText("Couldn't send the answer.")).toBeVisible();
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
-  await expect.element(tab(/^Parked/)).toMatchTextContent("(2)");
+  await expect.element(tab(/^Parked/)).toMatchTextContent(chipCount(2));
   expect(localStorage.getItem("t3code:fork:inbox-moves") ?? "").not.toContain("studio/copy");
 });
 
@@ -1698,19 +1711,19 @@ it("lists what is in progress by group: stuck first, answered asks, running work
   await expect
     .element(group("Waiting on others").getByRole("button", { name: /Ship the render fix/ }))
     .toMatchTextContent("Dana · blocked by W0");
-  await expect.element(tab(/^In progress/)).toMatchTextContent("(6)");
+  await expect.element(tab(/^In progress/)).toMatchTextContent(chipCount(6));
 
   // The Ops chip keeps Ops asks and work rows, and every thread.
   await page
     .getByRole("group", { name: "Filter by domain" })
     .getByRole("button", { name: /^Ops/ })
     .click();
-  await expect.element(tab(/^In progress/)).toMatchTextContent("(6)");
+  await expect.element(tab(/^In progress/)).toMatchTextContent(chipCount(6));
   await page
     .getByRole("group", { name: "Filter by domain" })
     .getByRole("button", { name: /^Money/ })
     .click();
-  await expect.element(tab(/^In progress/)).toMatchTextContent("(3)");
+  await expect.element(tab(/^In progress/)).toMatchTextContent(chipCount(3));
   await page.getByRole("button", { name: "Clear filter" }).click();
 
   await build.click();
@@ -1805,7 +1818,7 @@ it("lists what closed in the last week: the desks' done asks, answered asks that
       threadKey(SETTLED_THREAD),
     ]),
   );
-  await expect.element(tab(/^Closed/)).toMatchTextContent("(4)");
+  await expect.element(tab(/^Closed/)).toMatchTextContent(chipCount(4));
   await expect.element(mainRow(/Move hosting/)).toMatchTextContent("Moved to the new host.");
   await expect.element(mainRow(/Rotate the keys/)).toMatchTextContent("You answered: Rotate now");
   // The Money chip keeps Money's closed asks and the settled thread.

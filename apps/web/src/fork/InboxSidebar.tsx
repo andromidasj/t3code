@@ -19,6 +19,7 @@ import { cn } from "~/lib/utils";
 
 import { boardItemDomain, isBoardTagFilterActive, plainBoardText } from "./board.logic";
 import { boardItemTypeLabel } from "./boardRows";
+import { InboxCountChip, inboxCountLabel } from "./InboxCountChip";
 import { useForkSettings } from "./forkSettings";
 import {
   inboxSequence,
@@ -150,14 +151,14 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
           <InboxIcon className="size-3.5" />
           <T context="sidebar view that lists what needs the user">Inbox</T>
           {total !== null ? (
-            <span className="inline-flex items-center gap-1 text-muted-foreground tabular-nums">
-              <FilterIcon aria-hidden className="size-3" />
-              {count > 99 ? "99+" : count}
-            </span>
+            <InboxCountChip count={count} onAccent={view === "inbox"}>
+              <span className="inline-flex items-center gap-0.5">
+                <FilterIcon aria-hidden className="size-2.5" />
+                {inboxCountLabel(count)}
+              </span>
+            </InboxCountChip>
           ) : count > 0 ? (
-            <span className="text-muted-foreground tabular-nums">
-              ({count > 99 ? "99+" : count})
-            </span>
+            <InboxCountChip count={count} onAccent={view === "inbox"} />
           ) : null}
         </Toggle>
         <Toggle value="threads" className="flex-1">
@@ -267,15 +268,9 @@ export function InboxSidebarNav() {
                   >
                     <span className="min-w-0 flex-1 truncate">{labels[id]}</span>
                     {total === 0 ? null : (
-                      <span className="text-sidebar-muted-foreground text-xs tabular-nums">
-                        {filtered ? (
-                          <InboxCountOf count={count} total={total} />
-                        ) : count > 99 ? (
-                          "99+"
-                        ) : (
-                          count
-                        )}
-                      </span>
+                      <InboxCountChip count={count}>
+                        {filtered ? <InboxCountOf count={count} total={total} /> : undefined}
+                      </InboxCountChip>
                     )}
                   </SidebarMenuButton>
                 </SidebarMenuItem>
@@ -341,8 +336,8 @@ export function InboxSidebarNav() {
 /** "3 of 5": what the picks leave of a count. */
 function InboxCountOf(props: { count: number; total: number }) {
   const gt = useGT();
-  const cap = (value: number) => (value > 99 ? "99+" : String(value));
-  return <>{gt`${{ count: cap(props.count) }} of ${{ total: cap(props.total) }}`}</>;
+  const count = inboxCountLabel(props.count);
+  return <>{gt`${{ count }} of ${{ total: inboxCountLabel(props.total) }}`}</>;
 }
 
 function KeyHint(props: { label: string | null; children: React.ReactNode }) {

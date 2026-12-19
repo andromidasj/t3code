@@ -327,6 +327,8 @@ function InboxAskBody(props: {
   /** Where its links open; the thread it shows over, if any. */
   readonly environmentId: EnvironmentId | null;
   readonly threadRef: ScopedThreadRef | undefined;
+  /** Where its pull request links open without a thread; the thread's own panel otherwise. */
+  readonly pullRequestPanelRef?: ScopedThreadRef | null;
 }) {
   const { item } = props;
   const markdown = (text: string, inline = false) => (
@@ -336,6 +338,7 @@ function InboxAskBody(props: {
       cwd={undefined}
       environmentId={props.environmentId ?? undefined}
       threadRef={props.threadRef}
+      pullRequestPanelRef={props.pullRequestPanelRef ?? undefined}
     />
   );
   const details = item.details ?? item.body;
@@ -370,7 +373,11 @@ function InboxAskBody(props: {
  * (Change picks elsewhere, and a thread picked reopens the ask over it), sends through the same
  * checks, and opens the next ask in the tab. Owns its answer keys and Escape back to the list.
  */
-export function InboxAskPanel(props: { readonly itemKey: string }) {
+export function InboxAskPanel(props: {
+  readonly itemKey: string;
+  /** Where its pull request links open, beside the card (see InboxPage). */
+  readonly pullRequestPanelRef: ScopedThreadRef | null;
+}) {
   const gt = useGT();
   const { itemKey } = props;
   const { row, sentAnswers, loaded } = useInboxItem(itemKey);
@@ -445,7 +452,12 @@ export function InboxAskPanel(props: { readonly itemKey: string }) {
               <InboxCardMoves row={row} threadRef={null} sent={sentAnswers} />
             </div>
             <div className={CARD_CLASS}>
-              <InboxAskBody item={row.item} environmentId={environmentId} threadRef={undefined} />
+              <InboxAskBody
+                item={row.item}
+                environmentId={environmentId}
+                threadRef={undefined}
+                pullRequestPanelRef={props.pullRequestPanelRef}
+              />
               <BoardItemAnswer
                 key={row.key}
                 itemKey={row.key}

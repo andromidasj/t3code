@@ -2789,6 +2789,36 @@ it("tells a buttonless ask's card to finish the thread's question first, folded 
   expect(card.getByText("Type your answer below.", { exact: false }).query()).toBeNull();
 });
 
+it("advertises no answer key on the Board's buttons that the thread's question takes", async () => {
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [ASKING_THREAD],
+    board: {
+      ...BOARD,
+      desks: [
+        { ...BOARD.desks[0]!, thread: `t3-thread://v2/${ENVIRONMENT_ID}/${ASKING_THREAD.id}` },
+      ],
+    },
+  });
+  const { router } = env;
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect.element(page.getByText("Which region first?")).toBeVisible();
+  const pick = page.getByRole("article", { name: "Ask" }).getByRole("button", { name: /^Send it/ });
+  await expect.element(pick).toBeVisible();
+  expect(pick.element().getAttribute("aria-keyshortcuts")).toBeNull();
+  expect(pick.element().querySelector("kbd")).toBeNull();
+  // Its click still answers the ask.
+  await pick.click();
+  await vi.waitFor(() =>
+    expect(messageDispatches().map((command) => "text" in command && command.text)).toEqual([
+      "Board copy: Send it",
+    ]),
+  );
+});
+
 it("sends no answer from a card the maximized right panel hides", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

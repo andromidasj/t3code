@@ -174,6 +174,19 @@ export function inboxTakesBareDigits(shortcuts: InboxShortcuts): boolean {
   return shortcut !== null && !hasNonShiftModifier(shortcut) && !shortcut.shiftKey;
 }
 
+/**
+ * Whether a pending provider question takes the answer key's chords for its own options, as
+ * pendingQuestionShortcutDigit reads them: a bare digit, Option+digit, or Control+digit on macOS.
+ */
+export function questionTakesInboxAnswerKey(shortcuts: InboxShortcuts, platform: string): boolean {
+  const shortcut = inboxShortcut(shortcuts, "answer");
+  if (shortcut === null || shortcut.shiftKey) return false;
+  const mac = isMacPlatform(platform);
+  if (shortcut.metaKey || (shortcut.modKey && mac)) return false;
+  const ctrl = shortcut.ctrlKey || (shortcut.modKey && !mac);
+  return !ctrl || (mac && !shortcut.altKey);
+}
+
 /** What the Inbox key gate reads about the moment an action's key goes down. */
 export interface InboxKeyContext {
   /** The Inbox surface the handler belongs to is the shown one, with no Settings over it. */

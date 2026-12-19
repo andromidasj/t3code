@@ -73,6 +73,7 @@ import {
   inboxAnswerLabel,
   inboxAriaKeyShortcut,
   inboxTakesBareDigits,
+  questionTakesInboxAnswerKey,
 } from "./inboxShortcuts.logic";
 import { inboxComposerItem } from "./inboxView";
 
@@ -114,6 +115,8 @@ export function BoardItemAnswer(props: {
   buttonsOnly?: boolean;
   /** Labels the first nine buttons with their answer key, as the Inbox's item view binds them. */
   numbered?: boolean;
+  /** The thread shows a provider question, which may take the answer key from the buttons. */
+  pendingQuestion?: boolean;
   /** Takes "Add to my message" instead of the open chat's draft, such as the Inbox's composer. */
   onAddToDraft?: (answer: string) => boolean;
   /** Runs after this Mac picks where the item's answers go. */
@@ -462,6 +465,10 @@ export function BoardItemAnswer(props: {
   const collapsed = props.collapseWhenSent === true && (sent !== null || pending !== null);
   const bareDigitAnswers =
     props.numbered === true && !locked && inboxTakesBareDigits(inboxShortcuts);
+  // The Inbox key gate yields these chords to the question, so the buttons don't advertise them.
+  const keysShown = !(
+    props.pendingQuestion && questionTakesInboxAnswerKey(inboxShortcuts, navigator.platform)
+  );
 
   return (
     <section aria-label={gt`Answer`} className="flex flex-col gap-2">
@@ -492,10 +499,11 @@ export function BoardItemAnswer(props: {
           {answers.map((option, index) => {
             const variant = option.recommended ? "default" : "outline";
             const shortcut = props.numbered && index < 9 ? index + 1 : null;
+            const shownKey = keysShown ? shortcut : null;
             const keyLabel =
-              shortcut === null
+              shownKey === null
                 ? null
-                : inboxAnswerLabel(inboxShortcuts, shortcut, navigator.platform);
+                : inboxAnswerLabel(inboxShortcuts, shownKey, navigator.platform);
             const button = (
               <Button
                 key={option.label}
@@ -504,9 +512,9 @@ export function BoardItemAnswer(props: {
                 variant={variant}
                 data-board-option={shortcut ?? undefined}
                 aria-keyshortcuts={
-                  shortcut === null
+                  shownKey === null
                     ? undefined
-                    : inboxAriaKeyShortcut(inboxShortcuts, "answer", navigator.platform, shortcut)
+                    : inboxAriaKeyShortcut(inboxShortcuts, "answer", navigator.platform, shownKey)
                 }
                 // Not `disabled`: focus stays on the button that sent, so the Board's keys still work.
                 aria-disabled={locked || undefined}

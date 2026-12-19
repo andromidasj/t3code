@@ -664,6 +664,7 @@ function InboxAnswerButtons(props: {
         panelThreadRef={props.threadRef}
         optionsOnly={card}
         numbered={card}
+        pendingQuestion={props.pendingQuestion}
         buttonsOnly={!card}
         onAddToDraft={(answer) => {
           // The thread's own question owns the editor, so the line would become its answer.

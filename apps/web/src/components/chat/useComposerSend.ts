@@ -543,18 +543,15 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     if (!reserveBoardAnswer(answer.itemKey)) return;
-    try {
-      await sendComposerMessage(
-        answer,
-        e,
-        dispatchMode,
-        submissionIntent,
-        undefined,
-        detachedOverride,
-      );
-    } finally {
-      releaseBoardAnswer(answer.itemKey);
-    }
+    // A promise `finally`: React Compiler can't compile a `try`/`finally` block.
+    await sendComposerMessage(
+      answer,
+      e,
+      dispatchMode,
+      submissionIntent,
+      undefined,
+      detachedOverride,
+    ).finally(() => releaseBoardAnswer(answer.itemKey));
   };
 
   const sendComposerMessage = async (

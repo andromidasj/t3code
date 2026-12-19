@@ -14,7 +14,7 @@ export const INBOX_SHORTCUT_IDS = [
   "previous",
   "next",
   "answer",
-  "quickAnswer",
+  "jumpToAsk",
   "back",
   "listDown",
   "listUp",
@@ -24,19 +24,18 @@ export const INBOX_SHORTCUT_IDS = [
 
 export type InboxShortcutId = (typeof INBOX_SHORTCUT_IDS)[number];
 
-/** The actions that take all nine answers: their modifiers apply to every digit 1–9. */
-type InboxAnswerId = "answer" | "quickAnswer";
+/** The actions that take all nine digits: their modifiers apply to every digit 1–9. */
+export type InboxDigitId = "answer" | "jumpToAsk";
 
-const isAnswerId = (id: InboxShortcutId): id is InboxAnswerId =>
-  id === "answer" || id === "quickAnswer";
+const isDigitId = (id: InboxShortcutId): id is InboxDigitId =>
+  id === "answer" || id === "jumpToAsk";
 
 const hasNonShiftModifier = (shortcut: KeybindingShortcut) =>
   shortcut.metaKey || shortcut.ctrlKey || shortcut.altKey || shortcut.modKey;
 
 /**
  * T3 shortcut strings by Inbox action; an empty string leaves it unbound. `answer` and
- * `quickAnswer` are each one shortcut for all nine answers; `quickAnswer` acts only while focus
- * is outside a text field.
+ * `jumpToAsk` are each one shortcut for all nine digits.
  */
 export type InboxShortcuts = Readonly<Record<InboxShortcutId, string>>;
 
@@ -47,8 +46,8 @@ export const DEFAULT_INBOX_SHORTCUTS: InboxShortcuts = {
   switchView: "mod+shift+\\",
   previous: "mod+shift+[",
   next: "mod+shift+]",
-  answer: "mod+1",
-  quickAnswer: "1",
+  answer: "1",
+  jumpToAsk: "mod+1",
   back: "escape",
   listDown: "arrowdown",
   listUp: "arrowup",
@@ -56,19 +55,25 @@ export const DEFAULT_INBOX_SHORTCUTS: InboxShortcuts = {
   openLastAnswer: "mod+alt+o",
 };
 
-/** Whether a value can be the action's shortcut; an answer key takes any digit 1–9, kept as given. */
+/** Whether a value can be the action's shortcut; a digit key takes any digit 1–9, kept as given. */
 export function acceptsInboxShortcut(id: InboxShortcutId, value: string): boolean {
   const shortcut = parseKeybindingShortcut(value);
   if (shortcut === null) return false;
-  return !isAnswerId(id) || /^[1-9]$/.test(shortcut.key);
+  return !isDigitId(id) || /^[1-9]$/.test(shortcut.key);
 }
 
-/** Stored shortcuts that parse, else the default for that action; an empty string stays unbound. */
+/**
+ * Stored shortcuts that parse, else the default for that action; an empty string stays unbound.
+ * Settings saved while ⌘1–9 answered (they carry `quickAnswer`, its plain-digit twin) answer by
+ * that plain-digit key now, or by the default when it was cleared, leaving ⌘1–9 to open asks.
+ */
 export function normalizeInboxShortcuts(raw: unknown): InboxShortcuts {
   const record =
     typeof raw === "object" && raw !== null ? (raw as Readonly<Record<string, unknown>>) : {};
+  const stored = (id: InboxShortcutId) =>
+    id === "answer" && "quickAnswer" in record ? record.quickAnswer || undefined : record[id];
   const pick = (id: InboxShortcutId) => {
-    const value = record[id];
+    const value = stored(id);
     if (value === "") return "";
     return typeof value === "string" && acceptsInboxShortcut(id, value)
       ? value
@@ -77,22 +82,22 @@ export function normalizeInboxShortcuts(raw: unknown): InboxShortcuts {
   return Object.fromEntries(INBOX_SHORTCUT_IDS.map((id) => [id, pick(id)])) as InboxShortcuts;
 }
 
-/** The shortcut for an action; for an answer key, the one for `digit`. Null when unbound. */
+/** The shortcut for an action; for a digit key, the one for `digit`. Null when unbound. */
 export function inboxShortcut(
   shortcuts: InboxShortcuts,
   id: InboxShortcutId,
   digit = 1,
 ): KeybindingShortcut | null {
   const shortcut = parseKeybindingShortcut(shortcuts[id]);
-  if (shortcut === null || !isAnswerId(id)) return shortcut;
+  if (shortcut === null || !isDigitId(id)) return shortcut;
   return { ...shortcut, key: String(digit) };
 }
 
 const DIGITS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
-/** Every chord an action answers to: nine for an answer key, else one, none while unbound. */
+/** Every chord an action answers to: nine for a digit key, else one, none while unbound. */
 function inboxChords(shortcuts: InboxShortcuts, id: InboxShortcutId): KeybindingShortcut[] {
-  if (!isAnswerId(id)) {
+  if (!isDigitId(id)) {
     const shortcut = inboxShortcut(shortcuts, id);
     return shortcut === null ? [] : [shortcut];
   }
@@ -102,7 +107,7 @@ function inboxChords(shortcuts: InboxShortcuts, id: InboxShortcutId): Keybinding
 export function matchesInboxShortcut(
   event: ShortcutEventLike,
   shortcuts: InboxShortcuts,
-  id: Exclude<InboxShortcutId, InboxAnswerId>,
+  id: Exclude<InboxShortcutId, InboxDigitId>,
   platform: string,
 ): boolean {
   const shortcut = inboxShortcut(shortcuts, id);
@@ -110,14 +115,14 @@ export function matchesInboxShortcut(
 }
 
 /**
- * The answer (1–9) a key press picks, or null. Numpad digits count as the digit, but only while
- * they type one: with Num Lock off the same keys are End, Down and the like.
+ * The digit (1–9) a key press picks for a digit key, or null. Numpad digits count as the digit,
+ * but only while they type one: with Num Lock off the same keys are End, Down and the like.
  */
-export function inboxAnswerFromEvent(
+export function inboxDigitFromEvent(
   event: ShortcutEventLike,
   shortcuts: InboxShortcuts,
   platform: string,
-  id: InboxAnswerId = "answer",
+  id: InboxDigitId,
 ): number | null {
   const code = event.code ?? "";
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(code)?.[1];
@@ -140,12 +145,10 @@ export function inboxAnswerFromEvent(
   return matchesKeybindingShortcut(keyEvent, shortcut, platform) ? Number(digit) : null;
 }
 
-/** Whether an answer key is a plain digit, which typing would otherwise send to the composer. */
+/** Whether the answer key is a plain digit, which typing would otherwise send to the composer. */
 export function inboxTakesBareDigits(shortcuts: InboxShortcuts): boolean {
-  return (["answer", "quickAnswer"] as const).some((id) => {
-    const shortcut = inboxShortcut(shortcuts, id);
-    return shortcut !== null && !hasNonShiftModifier(shortcut) && !shortcut.shiftKey;
-  });
+  const shortcut = inboxShortcut(shortcuts, "answer");
+  return shortcut !== null && !hasNonShiftModifier(shortcut) && !shortcut.shiftKey;
 }
 
 /** What the Inbox key gate reads about the moment an action's key goes down. */
@@ -176,7 +179,6 @@ export function inboxKeyAllowed(
   if (!context.surfaceActive || context.inputOwned || context.terminalFocused) return false;
   if (context.questionKey) return false;
   if (context.focus === null) return true;
-  if (id === "quickAnswer") return false;
   const escape = shortcut.key === "escape";
   if (hasNonShiftModifier(shortcut)) return !(escape && context.focus === "field");
   return context.focus === "composer" && id === "back" && escape;
@@ -189,7 +191,7 @@ const ARROW_GLYPHS: Readonly<Record<string, string>> = {
   arrowright: "→",
 };
 
-/** How hints show an action's key, as T3 shows its own; an answer key reads ⌘1–9. Null when unbound. */
+/** How hints show an action's key, as T3 shows its own; a digit key reads ⌘1–9. Null when unbound. */
 export function inboxShortcutLabel(
   shortcuts: InboxShortcuts,
   id: InboxShortcutId,
@@ -198,7 +200,7 @@ export function inboxShortcutLabel(
   const shortcut = inboxShortcut(shortcuts, id);
   if (shortcut === null) return null;
   const label = shortcutGlyphLabel(shortcut, platform);
-  return isAnswerId(id) ? `${label}–9` : label;
+  return isDigitId(id) ? `${label}–9` : label;
 }
 
 /** T3's shortcut label with arrows as glyphs, as the Board's own key hints show them. */
@@ -209,7 +211,7 @@ export function shortcutGlyphLabel(shortcut: KeybindingShortcut, platform: strin
   );
 }
 
-/** The label for one answer's key, ⌘3 for the third. */
+/** The label for one answer's key, 3 for the third. */
 export function inboxAnswerLabel(shortcuts: InboxShortcuts, digit: number, platform: string) {
   const shortcut = inboxShortcut(shortcuts, "answer", digit);
   return shortcut === null ? null : formatShortcutLabel(shortcut, platform);
@@ -251,14 +253,14 @@ export function inboxAriaKeyShortcut(
   return shortcut === null ? undefined : ariaKeyShortcut(shortcut, platform);
 }
 
-/** Commands bound where the action yields: the answer keys leave an open model picker its own. */
+/** Commands bound where the action yields: the digit keys leave an open model picker its own. */
 const YIELDS_TO: Readonly<Record<InboxShortcutId, (command: string) => boolean>> = {
   conversation: () => false,
   switchView: () => false,
   previous: () => false,
   next: () => false,
   answer: (command) => command.startsWith("modelPicker.jump."),
-  quickAnswer: () => false,
+  jumpToAsk: (command) => command.startsWith("modelPicker.jump."),
   back: () => false,
   listDown: () => false,
   listUp: () => false,
@@ -273,7 +275,7 @@ const TAKES_OVER: Readonly<Record<InboxShortcutId, (command: string) => boolean>
   previous: (command) => command === "thread.previous" || command === "thread.next",
   next: (command) => command === "thread.previous" || command === "thread.next",
   answer: (command) => command.startsWith("thread.jump."),
-  quickAnswer: () => false,
+  jumpToAsk: (command) => command.startsWith("thread.jump."),
   back: (command) => command === "thread.stop",
   listDown: () => false,
   listUp: () => false,

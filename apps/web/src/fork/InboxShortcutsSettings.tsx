@@ -45,7 +45,7 @@ export function ForkInboxShortcutsSection(props: {
     previous: gt`Inbox: Previous Ask`,
     next: gt`Inbox: Next Ask`,
     answer: gt`Inbox: Answer 1–9`,
-    quickAnswer: gt`Inbox: Answer 1–9 Outside a Text Field`,
+    jumpToAsk: gt`Inbox: Open Ask 1–9`,
     back: gt`Inbox: Back to the List`,
     listDown: gt`Inbox: Move Down the List`,
     listUp: gt`Inbox: Move Up the List`,
@@ -114,7 +114,7 @@ export function ForkInboxShortcutsSection(props: {
             devicePreference
             title={labels[id]}
             description={
-              id === "answer" || id === "quickAnswer"
+              id === "answer" || id === "jumpToAsk"
                 ? gt`Record any digit; its modifiers apply to all nine.`
                 : undefined
             }

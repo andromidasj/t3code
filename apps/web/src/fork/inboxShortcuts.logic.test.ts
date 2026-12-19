@@ -6,10 +6,12 @@ import { formatShortcutLabel } from "~/keybindings";
 
 import {
   DEFAULT_INBOX_SHORTCUTS,
-  inboxAnswerFromEvent,
+  inboxAnswerLabel,
+  inboxDigitFromEvent,
   inboxKeyAllowed,
   inboxShortcut,
   inboxShortcutConflicts,
+  inboxShortcutLabel,
   normalizeInboxShortcuts,
   type InboxKeyContext,
   type InboxShortcutId,
@@ -47,7 +49,8 @@ const conflicts = (id: InboxShortcutId, shortcuts: InboxShortcuts = DEFAULT_INBO
 describe("inboxShortcutConflicts", () => {
   it("names what an Inbox key takes over apart from what it clashes with", () => {
     // The thread jumps it overlaps read as one; it yields to an open model picker.
-    expect(conflicts("answer")).toEqual({ clashes: [], takesOver: ["thread.jump.1–3"] });
+    expect(conflicts("jumpToAsk")).toEqual({ clashes: [], takesOver: ["thread.jump.1–3"] });
+    expect(conflicts("answer")).toEqual({ clashes: [], takesOver: [] });
     expect(conflicts("previous")).toEqual({ clashes: [], takesOver: ["thread.previous"] });
     // The Inbox yields its keys to a focused terminal, so a terminal-only binding is no clash.
     expect(conflicts("next")).toEqual({ clashes: [], takesOver: [] });
@@ -114,7 +117,7 @@ describe("inboxKeyAllowed", () => {
     expect(allowed("answer", "1", typing)).toBe(false);
     expect(allowed("answer", "shift+1", typing)).toBe(false);
     expect(allowed("next", "j", typing)).toBe(false);
-    expect(allowed("quickAnswer", "1", typing)).toBe(false);
+    expect(allowed("jumpToAsk", "mod+1", typing)).toBe(true);
     expect(allowed("back", "escape", typing)).toBe(true);
     expect(allowed("back", "b", typing)).toBe(false);
   });
@@ -130,7 +133,7 @@ describe("inboxKeyAllowed", () => {
   });
 
   it("leaves a key the thread's provider question takes to the question", () => {
-    expect(allowed("quickAnswer", "1", { questionKey: true })).toBe(false);
+    expect(allowed("answer", "1", { questionKey: true })).toBe(false);
     expect(allowed("answer", "alt+1", { questionKey: true, focus: "composer" })).toBe(false);
     expect(allowed("answer", "mod+1", { focus: "composer" })).toBe(true);
   });
@@ -143,13 +146,31 @@ describe("inboxShortcuts", () => {
     ).toEqual({ ...DEFAULT_INBOX_SHORTCUTS, conversation: "mod+y", switchView: "" });
   });
 
+  it("answers by the plain-digit key of settings saved while ⌘1–9 answered", () => {
+    const saved = { ...DEFAULT_INBOX_SHORTCUTS, answer: "mod+1" };
+    expect(normalizeInboxShortcuts({ ...saved, quickAnswer: "1" })).toEqual(
+      DEFAULT_INBOX_SHORTCUTS,
+    );
+    expect(normalizeInboxShortcuts({ ...saved, quickAnswer: "shift+2" }).answer).toBe("shift+2");
+    expect(normalizeInboxShortcuts({ ...saved, quickAnswer: "" }).answer).toBe("1");
+    // Saved since, ⌘1–9 answer only when chosen again.
+    expect(normalizeInboxShortcuts(saved).answer).toBe("mod+1");
+  });
+
+  it("shows plain digits on the answers and ⌘1–9 for opening asks", () => {
+    expect(inboxShortcutLabel(DEFAULT_INBOX_SHORTCUTS, "answer", MAC)).toBe("1–9");
+    expect(inboxAnswerLabel(DEFAULT_INBOX_SHORTCUTS, 3, MAC)).toBe("3");
+    expect(inboxShortcutLabel(DEFAULT_INBOX_SHORTCUTS, "jumpToAsk", MAC)).toBe("⌘1–9");
+  });
+
   it("answers by any digit with the answer key's modifiers, Numpad included", () => {
     const shortcuts = { ...DEFAULT_INBOX_SHORTCUTS, answer: "mod+shift+4" };
     const press = (code: string, key: string, shiftKey = true) =>
-      inboxAnswerFromEvent(
+      inboxDigitFromEvent(
         { code, key, metaKey: true, ctrlKey: false, shiftKey, altKey: false },
         shortcuts,
         MAC,
+        "answer",
       );
     expect(press("Digit7", "&")).toBe(7);
     expect(press("Numpad2", "2")).toBe(2);
@@ -159,11 +180,11 @@ describe("inboxShortcuts", () => {
 
   it("reads a keypad key as a digit only while it types one", () => {
     const press = (code: string, key: string) =>
-      inboxAnswerFromEvent(
+      inboxDigitFromEvent(
         { code, key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false },
         DEFAULT_INBOX_SHORTCUTS,
         MAC,
-        "quickAnswer",
+        "answer",
       );
     expect(press("Numpad2", "2")).toBe(2);
     // Num Lock off: the same keys navigate.
@@ -171,8 +192,8 @@ describe("inboxShortcuts", () => {
     expect(press("Numpad2", "ArrowDown")).toBeNull();
   });
 
-  it("builds every answer chord from the action's one shortcut", () => {
-    expect(inboxShortcut(DEFAULT_INBOX_SHORTCUTS, "answer", 7)).toMatchObject({
+  it("builds every digit chord from the action's one shortcut", () => {
+    expect(inboxShortcut(DEFAULT_INBOX_SHORTCUTS, "jumpToAsk", 7)).toMatchObject({
       key: "7",
       modKey: true,
     });

@@ -33,6 +33,10 @@ export interface InboxKeyScope {
   readonly pendingQuestion?: boolean;
 }
 
+/** Whether the open ask's thread shows a provider question (see InboxItemComposerBar). */
+export const inboxPendingQuestionShown = () =>
+  document.querySelector("[data-fork-inbox-composer-bar][data-pending-question]") !== null;
+
 const MENUS = '[role="menu"], [role="listbox"]';
 // Dialogs outside Base UI (the preview's Browser dialog) carry no open marker to look for.
 const DIALOGS = '[role="dialog"], [role="alertdialog"]';

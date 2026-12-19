@@ -299,7 +299,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      with no ask open, or opening the app on it, shows the main panel's Inbox list (`/inbox`):
      tabs **Needs you** (open, now or anytime, or past their start), **In progress**, a quieter
      **Snoozed**, and **Closed** last after a divider (in the sidebar too), each
-     with its count as a chip, as are the filter chips' and sidebar's counts. In progress groups,
+     with its count as a chip, as are the filter chips' and sidebar's counts. (The Needs you tab
+     is not upstream's Needs you thread status, a thread whose agent waits on something only you
+     can finish; that status shows on thread rows, which the Inbox's sidebar hides.) In progress groups,
      newest activity first: **Stuck** (red dot: a working ask nothing touched for 3 hours, a running or
      waiting thread idle for 2 days), **Answered · bot acting** (`status: working`, or answered
      from this Mac), **Running work** (the Space's running or waiting threads, one row per
@@ -361,9 +363,12 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      first, unless a field, dialog or menu has it), ⌘1–⌘9 open the Nth ask of the tab shown, as
      filtered (replies don't count, and a digit past the last ask does nothing), while the
      Inbox list, its sidebar list or an ask shows (instead of the thread jumps, from the
-     composer too; elsewhere they stay the thread jumps), plain 1–9 answer while focus is outside a text field, ⌘G, ⌘⇧[ and ⌘⇧] step through the tab (instead
-     of thread.previous/next while the Inbox is shown), and Escape goes back to the list with
-     the ask's row focused (instead of stopping the thread). These keys act only on the shown
+     composer too; elsewhere they stay the thread jumps), plain 1–9 answer while focus is outside a text field, ⌘G, ⌘⇧[ and ⌘⇧] step through the tab (as do
+     thread.previous/next's own keys, Ctrl+Tab and Ctrl+Shift+Tab on desktop, which step the
+     Inbox's rows instead of the hidden threads while the Inbox is shown), and Escape goes back
+     to the list with the ask's row focused. Escape in an ask never stops its thread's running
+     turn, so the stop button there shows no Escape hint; another key bound to thread.stop still
+     stops it. These keys act only on the shown
      Inbox: they yield to Settings, dialogs, menus (the web context menu too), a focused
      terminal, and any key a thread's pending question takes for its options; in the composer
      only keys with ⌘, ⌃ or ⌥ act, plus Escape back, and in any other field, menu or list (Find

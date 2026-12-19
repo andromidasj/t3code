@@ -1,6 +1,7 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
   NodeId,
+  ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
   RuntimeRequestId,
   TurnItemId,
@@ -13,6 +14,7 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -229,6 +231,8 @@ async function mountInbox(
     /** This device's answers sent from the Board, by ask key. */
     readonly sentAnswers?: Readonly<Record<string, unknown>>;
     readonly threadFind?: boolean;
+    /** The server's settings, over the fixtures' defaults. */
+    readonly settings?: Record<string, unknown>;
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -238,6 +242,7 @@ async function mountInbox(
       extraProjects: [{ id: OTHER_PROJECT, title: "Other" }],
       ...(options.holdCommand ? { holdCommand: options.holdCommand } : {}),
       ...(options.threadFind ? { threadFind: true } : {}),
+      ...(options.settings ? { settings: options.settings } : {}),
     }),
   );
   stack.use(declareBoard(() => options.board ?? BOARD));
@@ -598,6 +603,64 @@ it("answers with typed text and an image from the thread's composer, in a draft 
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
   );
 });
+
+it("says what the composer's send does in a banner, with the ask's prefix only in its tooltip", async () => {
+  // A desk thread of its own: an earlier Escape would have dismissed the shared one's suggestion.
+  const desk = threadWithHistory("suggest", 1);
+  const board = {
+    ...BOARD,
+    desks: [{ ...BOARD.desks[0]!, thread: `t3-thread://v2/${ENVIRONMENT_ID}/${desk.id}` }],
+  };
+  // The provider predicts the next prompt in the desk's style, `Board <id>: …`.
+  using _suggestion = answerRpc(ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion, () =>
+    Stream.make({ runId: desk.runs[0]!.id, text: "Board promoteDec17: Ship it" }).pipe(
+      Stream.concat(Stream.never),
+    ),
+  );
+  await using env = await mountInbox({
+    threads: [desk],
+    board,
+    settings: { promptSuggestionsEnabled: true },
+  });
+  const { router } = env;
+  // As a plain chat, the desk thread offers it.
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: desk.id },
+    }),
+  );
+  await expect.element(page.getByRole("button", { name: "Use suggested prompt" })).toBeVisible();
+
+  await page.getByRole("button", { name: /^Inbox, 2 need you/ }).click();
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await vi.waitFor(() =>
+    expect(answerBanner()?.textContent).toBe(
+      `Answering: Send the launch note? · in Thread ${desk.id}`,
+    ),
+  );
+  // No ask id anywhere: not in the banner, the composer, or a predicted prompt.
+  expect(page.getByRole("button", { name: "Use suggested prompt" }).query()).toBeNull();
+  expect(document.body.innerText).not.toMatch(/Board \w+:/);
+
+  await page.getByText("Answering:", { exact: true }).hover();
+  await expect.element(page.getByText("Sends as “Board copy:” and your text")).toBeVisible();
+
+  // Once answered, the next ask's banner takes over.
+  await page.getByRole("article", { name: "Ask" }).getByRole("button", { name: /^Hold/ }).click();
+  await vi.waitFor(() => expect(sentBoardAnswers()).toMatchObject([{ text: "Board copy: Hold" }]));
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  await vi.waitFor(() =>
+    expect(answerBanner()?.textContent).toMatch(/^Answering: How much budget/),
+  );
+});
+
+const answerBanner = () => document.querySelector<HTMLElement>("[data-fork-inbox-answer-banner]");
 
 it("unfolds the thread's conversation above the card with ⌘G and folds it again", async () => {
   await using _env = await mountInbox({ view: "inbox" });

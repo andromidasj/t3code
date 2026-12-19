@@ -52,6 +52,7 @@ import {
   type BoardUrgency,
 } from "./board.logic";
 import { boardStartLabel, DeskBadge } from "./boardBadges";
+import { InboxCountChip } from "./InboxCountChip";
 import { IconAction } from "./boardPanels";
 
 export type ThreadOpener = (thread: BoardThreadInput, full: boolean) => void;
@@ -85,11 +86,14 @@ export function useBoardTagFilter() {
 
 export function BoardTagMenus({
   showCounts = true,
+  countChips = false,
   facets,
   filter,
   onChange,
 }: {
   showCounts?: boolean;
+  /** Counts as the Inbox's count chips. */
+  countChips?: boolean;
   facets: BoardTagFacets;
   filter: BoardTagFilter;
   onChange: (next: BoardTagFilter) => void;
@@ -159,7 +163,11 @@ export function BoardTagMenus({
                     <span className="size-2 rounded-full" style={{ background: o.color }} />
                   )}
                   {o.title}
-                  {showCounts && <MenuItemDetail>{o.count}</MenuItemDetail>}
+                  {showCounts && (
+                    <MenuItemDetail>
+                      {countChips ? <InboxCountChip count={o.count} /> : o.count}
+                    </MenuItemDetail>
+                  )}
                 </MenuCheckboxItem>
               ))}
             </MenuPopup>

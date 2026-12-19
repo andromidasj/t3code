@@ -800,8 +800,8 @@ export function InboxItemComposerBar(props: {
   const onEscape = useStableCallback((event: KeyboardEvent) => {
     if (event.isComposing) return;
     if (!matchesInboxShortcut(event, inboxShortcuts, "back", navigator.platform)) return;
-    // ProseMirror prevents every Escape's default; the composer's own uses (closing a menu,
-    // cancelling a held send) also stop it, so one that reaches here is free.
+    // An editor handler may prevent an Escape's default; the composer's own uses (closing a
+    // menu, cancelling a held send) also stop it, so one that reaches here is free.
     const editorEscape =
       event.key === "Escape" &&
       event.target instanceof Element &&

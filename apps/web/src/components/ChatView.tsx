@@ -3461,6 +3461,8 @@ export default function ChatView(props: ChatViewProps) {
         queuedRunsControlRef.current?.editLatest(event.repeat) === true,
       "thread.stop": ({ event }) => {
         if (!canInterruptRunningThread) return false;
+        // Fork: Escape in an Inbox ask goes back to the list; it never stops the bot it waits on.
+        if (event.key === "Escape" && forkInbox !== null) return false;
         // Leave Escape to dictation while it runs.
         if (
           event.key === "Escape" &&
@@ -4572,8 +4574,8 @@ export default function ChatView(props: ChatViewProps) {
                                 activeThreadId={activeThreadId}
                                 activeThread={activeThread}
                                 activeThreadRuns={serverProjection?.runs ?? EMPTY_RUNS}
-                                // Fork: an Inbox ask's composer takes no predicted prompt.
-                                hidePromptSuggestion={forkInbox !== null}
+                                // Fork: an Inbox ask's composer takes no predicted prompt or Escape stop.
+                                forkInboxAsk={forkInbox !== null}
                                 readPromptHistory={readPromptHistoryStable}
                                 forceExpandedOnMobile={
                                   forceExpandedMobileComposer && isDraftHeroState

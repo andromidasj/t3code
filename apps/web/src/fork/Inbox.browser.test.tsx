@@ -259,6 +259,8 @@ async function mountInbox(
     readonly keepDevice?: boolean;
     /** More threads beside the desk's, the other project's and the unseen reply. */
     readonly threads?: ReadonlyArray<FakeThread>;
+    /** The desk's thread is mid-turn. */
+    readonly deskRunning?: boolean;
     /** The Board the environment serves; null declares none. */
     readonly board?: unknown;
     /** Spaces off: one Inbox for every project. */
@@ -275,8 +277,15 @@ async function mountInbox(
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
+  const desk: FakeThread = options.deskRunning
+    ? {
+        ...DESK_THREAD,
+        working: "running",
+        runs: [{ ...DESK_THREAD.runs[0]!, status: "running", completedAt: null }],
+      }
+    : DESK_THREAD;
   stack.use(
-    installFakeEnvironment([DESK_THREAD, OTHER_THREAD, REPLY_THREAD, ...(options.threads ?? [])], {
+    installFakeEnvironment([desk, OTHER_THREAD, REPLY_THREAD, ...(options.threads ?? [])], {
       acceptCommands: true,
       extraProjects: [
         {
@@ -1582,6 +1591,33 @@ it("opens asks with ⌘1–9 from the composer, steps with ⌘⇧] and ↑/↓, 
 const itemEditor = () => page.getByRole("textbox", { name: /^Message/ });
 const sentBoardAnswers = () =>
   messageDispatches().filter((command) => "text" in command && command.text.startsWith("Board "));
+
+it.each([
+  { back: undefined, backToList: true },
+  { back: "mod+shift+b", backToList: false },
+])(
+  "never stops an ask's running thread on Escape from its composer (Back $back)",
+  async ({ back, backToList }) => {
+    await using env = await mountInbox({
+      view: "inbox",
+      deskRunning: true,
+      ...(back === undefined ? {} : { inboxShortcuts: { back } }),
+    });
+    await mainRow(/How much budget/).click();
+    await vi.waitFor(() =>
+      expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+    );
+    await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+    await userEvent.click(itemEditor());
+    await userEvent.keyboard("{Escape}");
+    if (backToList) {
+      await vi.waitFor(() => expect(env.router.state.location.pathname).toBe("/inbox"));
+    }
+    const types = dispatchedCommands().map((command) => command.type);
+    expect(types).not.toContain("run.interrupt");
+    expect(types).not.toContain("thread.stop");
+  },
+);
 
 it("locks an item the bot is working on: no answer buttons, no composer send, no answer key", async () => {
   await using env = await mountInbox({ view: "inbox" });

@@ -512,8 +512,11 @@ export interface ChatComposerProps {
   activeThreadId: ThreadId | null;
   activeThread: Thread | undefined;
   activeThreadRuns: ReadonlyArray<OrchestrationV2Run>;
-  /** Fork: an Inbox ask's composer adds `Board <id>:` itself; a predicted prompt repeats it. */
-  hidePromptSuggestion?: boolean;
+  /**
+   * Fork: the composer answers an Inbox ask. It adds `Board <id>:` itself, so a predicted prompt
+   * would repeat it, and Escape goes back to the Inbox instead of stopping the turn.
+   */
+  forkInboxAsk?: boolean;
   readPromptHistory: () => ComposerPromptHistory;
   forceExpandedOnMobile: boolean;
   projectSelectionRequired: boolean;
@@ -743,7 +746,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeThreadId,
     activeThread,
     activeThreadRuns,
-    hidePromptSuggestion = false,
+    forkInboxAsk = false,
     readPromptHistory,
     forceExpandedOnMobile,
     projectSelectionRequired,
@@ -3202,7 +3205,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
   // Offered only where the default placeholder would show, so it never hides a pending question.
   const offeredPromptSuggestion =
-    !hidePromptSuggestion &&
+    !forkInboxAsk &&
     phase !== "running" &&
     !isSendBusy &&
     !freshSessionArmed &&
@@ -4853,11 +4856,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
     },
   );
-  const stopShortcutLabel = backgroundThread
-    ? null
-    : shortcutLabelForCommand(keybindings, "thread.stop", {
-        context: { composerEmpty: true, turnRunning: true },
-      });
+  const stopShortcutLabel =
+    backgroundThread || forkInboxAsk
+      ? null
+      : shortcutLabelForCommand(keybindings, "thread.stop", {
+          context: { composerEmpty: true, turnRunning: true },
+        });
   const composerForm = (
     <form
       ref={composerFormRef}

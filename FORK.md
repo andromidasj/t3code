@@ -105,7 +105,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
    - Settings → Labs → Customizations: whether the Board's row sits at the top of the sidebar
      (Pull requests, Issues and Usage stay in upstream's footer; hide them per device under
      Settings → General → Navigation entries), where this Mac's bot board lives (saved on this
-     Mac only) and whether the app opens on Home or the Board. The bot board is bot-desk `board.py`'s
+     Mac only) and whether the app opens on Home or the Board (with Spaces on, neither: each Space's
+     Inbox stands in for both; see Inbox below). The bot board is bot-desk `board.py`'s
      output: choose a project as above, or use a web address or a folder on this Mac with
      the fallback app. The latter also supports data embedded in `index.html`.
      "Collapse routine bot updates" (on by default) folds routine agent-to-agent turns (replies
@@ -195,13 +196,16 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      "Arc-style Spaces sidebar" (on by default) shows one Space at a time: its own projects
      (each project is in exactly one; new and unassigned ones land in the default Space),
      the threads delegated from them, and a grid of threads you pinned there (right-click a
-     thread: Pin to top grid). Switch with the strip above Settings (shown once there are two
-     Spaces; amber dot: something waits on you there; blue: unread), a two-finger sideways
-     swipe, or Ctrl+1 to Ctrl+9. Switching opens the thread last open in that Space (kept on this
+     thread: Pin to top grid; not in Inbox mode, which lists them with the rest and keeps the pins
+     for later). Switch with the dots above Settings (shown once there are two Spaces: the shown
+     one filled, an amber mini-dot where something waits on you, the Board's ready asks included
+     in Inbox mode; the Space's name flashes as it changes), a two-finger sideways swipe (one
+     Space per swipe, however long its momentum, until the wheel rests 180 ms; 40 px switches), or
+     Ctrl+1 to Ctrl+9. Switching opens the thread last open in that Space (kept on this
      Mac) while it is still live and still in it, else keeps the open chat; opening a thread from
      elsewhere shows its Space and becomes that Space's last thread. The ••• next to the Space's
-     name edits its name, icon, tint and projects and has New Space (so do the strip's + and
-     Settings, Labs, Customizations).
+     name edits its name, icon, tint, projects, order and default, deletes it, and has New Space
+     (so does Settings, Labs, Customizations).
      ⌘1–9 jump to the grid's tiles first (holding ⌘ numbers them), then on down
      the list. While on, it replaces the project menu and saved views.
      Spaces are saved on this Mac only.
@@ -220,7 +224,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      2/3, 1/2 or 1/3 of the space beside the sidebar: ⌘⌃⌥⇧4, 5 and 6 by default, numpad digits
      too. Click one to record another key; Backspace clears it. They do nothing while the panel
      is maximized, and the panel's own limits still apply (the chat keeps 360px).
-   - Home (⌥⇧⌘H) puts decisions first. Pick Personal or Work here or in Labs on each device.
+   - Home (⌥⇧⌘H; not in Inbox mode) puts decisions first. Pick Personal or Work here or in Labs on each device.
      The landscape follows the local clock through dawn, day, golden hour, dusk and night.
      The view menu stays beside Back. From a view opened through Home, Back returns to Home.
      The environment picker filters the connected data independently. The 1h and 24h views
@@ -236,7 +240,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Supporting work never counts as a blocker. Automatic links use a bundled on-device model.
      Set a domain, edit success criteria or exclude a match. Device edits stay local.
      Use **Copy milestone for bot** to share one.
-   - Board: lists and item details follow the chat width setting. Choose a view beside Back and a
+   - Board (not in Inbox mode): lists and item details follow the chat width setting. Choose a view beside Back and a
      grouping beside the Board filters. Needs me counts live threads
      waiting on you plus ready bot-desk items, the same number as the sidebar's Board button and
      the bot chips until a domain or label is picked (the sidebar keeps the whole board's count);
@@ -283,23 +287,25 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the list, Enter opens, ⌘Enter opens the thread (an item's bot thread) full screen, Esc
      closes the item. While an item is open on the Board page, ↓/↑ from the list go to the
      next/previous item; in the details they scroll. The keyboard icon in the header lists them.
-   - Inbox: under the Space's header, `Inbox n | Threads` switches the sidebar between the
-     Space's Inbox and its usual thread list (`⌘⇧\`, `Ctrl+Shift+\` off macOS); each Space keeps its own
-     choice on this Mac, Threads until switched, and search always lists threads. While a Space
-     shows its Inbox, the Inbox stands in for the Board: the sidebar has no Board row, and a
-     thread no Board tab (nor one in the right panel's + menu); a Board link (or a link card's
-     **Open in the Inbox**) opens its ask where the Inbox lists it, else Closed or the list;
-     ⌥⇧⌘B opens the Inbox's list; any way onto the Board page but Home lands on the matching
-     Inbox place (an item open in its panel as its ask, Running, Today and Jobs on In progress,
-     the rest on Needs you); and opening the app on the Board opens the Inbox (Home on launch
-     still opens Home). Threads keeps the Board as it was. Switching back
-     returns each view where it was left: Threads on its thread (while it exists), the Inbox on
+   - Inbox: Inbox mode is Spaces and the Board both on. Under the Space's header sit two
+     stacked sections, **Inbox** and **Threads**, one open at a time (`⌘⇧\`, `Ctrl+Shift+\` off
+     macOS, switches); each Space keeps its own choice on this Mac, Threads until switched, and
+     search always lists threads. Collapsed, the Inbox shows its Needs you count; open, it lists
+     its places (below) with their counts, and Threads waits at the bottom of the sidebar.
+     Threads is the Space's thread list, without the Pinned Grid. Inbox mode has no Home and no
+     Board, in either section: no rows, Board tab (nor one in the right panel's + menu), ⌥⇧⌘H or
+     ⌥⇧⌘B, launch page or palette entry. A Board link (or a link card's **Open in the Inbox**)
+     opens its ask where the Inbox lists it, else Closed or the list; any way onto the Board
+     page, Home included, lands on the matching Inbox place (an item open in its panel as its
+     ask, Running, Today and Jobs on In progress, the rest on Needs you) with the Inbox open.
+     With Spaces off there is no Inbox, and Home and the Board work as before. Switching back
+     returns each section where it was left: Threads on its thread (while it exists), the Inbox on
      its tab, or on its open ask while that tab still lists it. n counts Needs
      you. The Inbox reads the Space's Board items ("asks"), as the Board does. Switching to it
-     with no ask open, or opening the app on it, shows the main panel's Inbox list (`/inbox`):
-     tabs **Needs you** (open, now or anytime, or past their start), **In progress**, a quieter
-     **Snoozed**, and **Closed** last after a divider (in the sidebar too), each
-     with its count as a chip, as are the filter chips' and sidebar's counts. (The Needs you tab
+     with no ask open, or opening the app on it, shows the main panel's Inbox list (`/inbox`),
+     titled after the place the open Inbox picked: **Needs you** (open, now or anytime, or past
+     their start), **In progress**, **Snoozed**, and **Closed** last after a divider, each with
+     its count as a chip. (The Needs you tab
      is not upstream's Needs you thread status, a thread whose agent waits on something only you
      can finish; that status shows on thread rows, which the Inbox's sidebar hides.) In progress groups,
      newest activity first: **Stuck** (red dot: a working ask nothing touched for 3 hours, a running or
@@ -316,15 +322,18 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Parked tab of earlier builds opens Snoozed. Needs you lists `urgent` first, then now before
      anytime, then what unblocks the most, then the oldest; that order also drives stepping and
      auto-advance. It also lists **Replies** (threads you started or wrote in whose finished
-     reply you haven't opened) under its asks; a reply opens its thread as usual. A bot picker
-     (All bots or one desk, with the tab's counts, while the Space has more than one), domain chips
-     ("All" and one per domain, with the tab's counts) and a label menu filter every list and
+     reply you haven't opened) under its asks; a reply opens its thread as usual. One **Filter**
+     button, with how many picks are on, opens a menu: a bot picker (All bots or one desk, while
+     the Space has more than one), **Area** (each domain, with its dot) and **Labels** as
+     checkboxes, each with what it would list in the open place, and **Clear filter**; the picks
+     show as small pills beside the title, each removing its pick. They filter every list and
      count except threads, which have none of them, kept per Space on this Mac; while one is on,
      the sidebar's counts read "n of m" with a filter mark. The header's refresh rereads the bot
      board, and warns while it fails. An ask's row shows a
      dot until you open the ask (again once it changes), a pen while it has an unsent answer, its
      source (the ask's own `thread`, else its desk's name), the ask and its summary, its labels, priority bars (4: urgent or past its
-     start, 3: now, 2: unblocks others) and age. Its ⋯ menu (also
+     start, 3: now, 2: unblocks others) and age; on hover, Snooze, Open thread and ⋯ take the
+     place of its labels and age. A selected or focused row shows a plain background. Its ⋯ menu (also
      right-click), like the open ask's **Snooze** button, offers (while the ask could take
      an answer: not on In progress) **Snooze ▸** (Later
      today: 3 hours on; Tomorrow 9 AM; Monday 9 AM: the next Monday, a week out on a Monday; Pick
@@ -338,11 +347,12 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      nothing). It moves the ask at once and is kept on
      this Mac once sent, until the Board changes the ask in any way (its recommendation, dependencies or a re-check included), an
      answer goes out for it, or the snooze wakes; a send that fails puts the ask back with an
-     error. A thread row opens its thread. The sidebar lists the tabs with
-     counts, and, while an ask is open, the tab's asks to jump between.
+     error. A thread row opens its thread. While an ask is open, the open Inbox lists
+     its tab's asks to jump between under its places.
      An ask opens over the thread its answers go to (the Board's rule, with this Mac's Change
      pick) with the conversation folded away: the ask, its domain, type and age, "from
-     <thread> ↗" (the ask's own thread, which it opens in Threads; else "from <desk>"), then its card with its summary, details,
+     <thread> ↗" (the ask's own thread, which it opens in Threads; else "from <desk>"), **Snooze**, and ↑ and ↓ to the previous and next row of its tab (the step
+     keys' order, with their keys, off at either end), then its card with its summary, details,
      folded History/Background/For sections and its answers, the recommended one filled, each
      with its key 1–9. **Show full conversation** or ⌘G unfolds the thread's real history above the
      card, in place; ⌘G folds it again. While the card's answers are scrolled away, a **Latest
@@ -439,7 +449,7 @@ before showing its settings, the fork's included.
 | Scheduled jobs health on the Board (Jobs)                   | none (fork-only)           | the Board patch is dropped              |
 | Project scope follows delegated threads                     | none (fork-only)           | upstream scopes lanes with their parent |
 | Arc-style Spaces sidebar with pinned thread grids           | none (fork-only)           | upstream ships sidebar spaces           |
-| Spaces swipe-back, strip pill and slide polish              | none (fork-only)           | the Spaces patch is dropped             |
+| Spaces swipe-back and slide polish                          | none (fork-only)           | the Spaces patch is dropped             |
 | Keep bot turns with questions or new handoffs open          | none (fork-only)           | the folding patch is dropped            |
 | Projects & bots in `@` mentions; hide files                 | none (fork-only)           | upstream mentions projects with `@`     |
 | Keep sidebar background native under Spaces                 | none (fork-only)           | the Spaces patch is dropped             |
@@ -448,7 +458,7 @@ before showing its settings, the fork's included.
 | Only bot lanes nest under a parent                          | none (fork-only)           | the sidebar filter patch is dropped     |
 | Per-thread nest-under-parent placement override             | none (fork-only)           | the sidebar filter patch is dropped     |
 | ⌘1–9 start with the Space's Pinned Grid tiles               | none (fork-only)           | the Spaces patch is dropped             |
-| Hide the Space strip with one Space; New Space in •••       | none (fork-only)           | the Spaces patch is dropped             |
+| Hide the Space dots with one Space; New Space in •••        | none (fork-only)           | the Spaces patch is dropped             |
 | Running threads pill in the footer, by machine              | none (fork-only)           | upstream shows running threads          |
 | Native in-app image preview from Board items                | none (fork-only)           | the Board patch is dropped              |
 | Only fold explicitly routine bot turns & keep images        | none (fork-only)           | the folding patch is dropped            |
@@ -469,3 +479,5 @@ before showing its settings, the fork's included.
 | Board answer routing menu and In progress fold              | none (fork-only)           | the Board patch is dropped              |
 | Inbox per Space: main-panel list, ask view over its thread  | none (fork-only)           | the Board patch is dropped              |
 | Inbox stands in for the Board in Inbox view (Today, Jobs)   | none (fork-only)           | the Board patch is dropped              |
+| Inbox mode: stacked Inbox/Threads, no Home or Board         | none (fork-only)           | the Board patch is dropped              |
+| Space dots, one Space per swipe, Inbox Filter menu          | none (fork-only)           | the Spaces patch is dropped             |

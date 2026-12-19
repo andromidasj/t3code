@@ -192,7 +192,7 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
   );
 }
 
-/** The Inbox surface on screen that ask jumps act from: the main list, compact list or open ask. */
+/** The Inbox surface on screen that ask jumps and steps act from: the main list, compact list or open ask. */
 function shownInboxSurface(compactList: HTMLElement | null): HTMLElement | null {
   const surfaces = [
     document.querySelector<HTMLElement>("[data-inbox-list]"),
@@ -246,11 +246,12 @@ export function InboxSidebarNav() {
     if (event.defaultPrevented || event.repeat) return;
     const platform = navigator.platform;
     const jump = inboxDigitFromEvent(event, inboxShortcuts, platform, "jumpToAsk");
+    const surface = shownInboxSurface(compactListRef.current);
     if (
       jump !== null &&
       inboxKeyActs(event, "jumpToAsk", inboxShortcuts, {
         router,
-        surface: shownInboxSurface(compactListRef.current),
+        surface,
         pendingQuestion: inboxPendingQuestionShown(),
       })
     ) {
@@ -267,7 +268,7 @@ export function InboxSidebarNav() {
       : matchesInboxShortcut(event, inboxShortcuts, "previous", platform)
         ? "previous"
         : null;
-    if (id === null || !inboxKeyActs(event, id, inboxShortcuts, { router })) return;
+    if (id === null || !inboxKeyActs(event, id, inboxShortcuts, { router, surface })) return;
     // Captured ahead of thread.previous/next, which keep these keys outside the Inbox.
     event.preventDefault();
     event.stopPropagation();

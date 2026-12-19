@@ -19,7 +19,7 @@ import { cn } from "~/lib/utils";
 import { isWorkspaceElementVisible } from "~/lib/workspaceFocus";
 import { readThreadShell } from "~/state/entities";
 
-import { boardItemDomain, isBoardTagFilterActive, plainBoardText } from "./board.logic";
+import { boardItemDomain, plainBoardText } from "./board.logic";
 import { boardItemTypeLabel } from "./boardRows";
 import { InboxCountChip, inboxCountLabel } from "./InboxCountChip";
 import { useForkSettings } from "./forkSettings";
@@ -28,6 +28,7 @@ import {
   inboxTabCount,
   inboxTabItems,
   INBOX_TABS,
+  isInboxFilterActive,
   readInboxTab,
   stepInbox,
   type InboxEntry,
@@ -147,7 +148,7 @@ export function InboxViewSwitch(props: { readonly spaceId: string | null }) {
   if (!boardEnabled) return null;
   const count = model.needs.length;
   // The main list's picks narrow this count too; say so, with the total they hide from.
-  const total = isBoardTagFilterActive(filter) ? all.needs.length : null;
+  const total = isInboxFilterActive(filter) ? all.needs.length : null;
   return (
     <div data-fork-space-slide className="px-1 pt-1.5 pb-0.5 not-pointer-fine:pt-5">
       <ToggleGroup
@@ -207,7 +208,7 @@ function shownInboxSurface(compactList: HTMLElement | null): HTMLElement | null 
 export function InboxSidebarNav() {
   const gt = useGT();
   const { all, model, filter } = useInbox(true);
-  const filtered = isBoardTagFilterActive(filter);
+  const filtered = isInboxFilterActive(filter);
   const tab = useRouteInboxTab();
   const routeItem = useRouteInboxItem();
   const routeThread = useThreadRouteRef();

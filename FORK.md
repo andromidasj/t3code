@@ -308,10 +308,12 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Parked tab of earlier builds opens Snoozed. Needs you lists `urgent` first, then now before
      anytime, then what unblocks the most, then the oldest; that order also drives stepping and
      auto-advance. It also lists **Replies** (threads you started or wrote in whose finished
-     reply you haven't opened) under its asks; a reply opens its thread as usual. Domain chips
+     reply you haven't opened) under its asks; a reply opens its thread as usual. A bot picker
+     (All bots or one desk, with the tab's counts, while the Space has more than one), domain chips
      ("All" and one per domain, with the tab's counts) and a label menu filter every list and
-     count except threads, which have neither, kept per Space on this Mac; while one is on, the
-     sidebar's counts read "n of m" with a filter mark. An ask's row shows a
+     count except threads, which have none of them, kept per Space on this Mac; while one is on,
+     the sidebar's counts read "n of m" with a filter mark. The header's refresh rereads the bot
+     board, and warns while it fails. An ask's row shows a
      dot until you open the ask (again once it changes), a pen while it has an unsent answer, its
      source (the ask's own `thread`, else its desk's name), the ask and its summary, its labels, priority bars (4: urgent or past its
      start, 3: now, 2: unblocks others) and age. Its ⋯ menu (also

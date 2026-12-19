@@ -1,6 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
-import { MessageSquareIcon } from "lucide-react";
+import { MessageSquareIcon, PlugIcon, TriangleAlertIcon } from "lucide-react";
 import { useRightPanelSurfaceClose } from "~/hooks/useRightPanelSurfaceClose";
 import { useGT } from "gt-react";
 import type { MouseEvent, ReactNode } from "react";
@@ -11,6 +11,7 @@ import { PullRequestDetailPanel } from "~/components/pullRequest/PullRequestDeta
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { PullRequestMarkdownPanelContext } from "~/components/pullRequest/PullRequestMarkdown";
 import { Button } from "~/components/ui/button";
+import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { isElectron } from "~/env";
@@ -30,6 +31,7 @@ import {
   resolveBoardActiveTab,
   type BoardPanelSelection,
 } from "./boardPanel.logic";
+import type { BoardDataHandle } from "./boardData";
 import { chooseBoardTab, useBoardPanelStore } from "./boardPanelStore";
 
 export type BoardPullRequestSurface = Extract<RightPanelSurface, { kind: "pull-request" }>;
@@ -372,5 +374,42 @@ export function BoardSideThread(props: {
       parentPanel={parentPanel}
       onClose={props.onClose}
     />
+  );
+}
+
+/**
+ * The bot board's refresh, with a warning while it fails to load and a way to set one up, for the
+ * Board tab and the Inbox.
+ */
+export function BoardRefreshStatus(props: { board: BoardDataHandle; onConnect: () => void }) {
+  const gt = useGT();
+  const { board } = props;
+  if (board.source === null) {
+    return (
+      <IconAction label={gt`Connect Board`} onClick={props.onConnect}>
+        <PlugIcon />
+      </IconAction>
+    );
+  }
+  let warning: ReactNode = null;
+  if (board.error !== null) {
+    warning = (
+      <Tooltip>
+        <TooltipTrigger render={<span className="flex size-6 items-center justify-center" />}>
+          <TriangleAlertIcon aria-label={gt`Board unavailable`} className="size-3.5 text-warning" />
+        </TooltipTrigger>
+        <TooltipPopup side="bottom" className="max-w-80 whitespace-pre-wrap break-all">
+          {board.error}
+        </TooltipPopup>
+      </Tooltip>
+    );
+  }
+  return (
+    <>
+      {warning}
+      <IconAction label={gt`Refresh bot board`} onClick={board.refresh}>
+        <RefreshIcon size="sm" refreshing={board.loading} />
+      </IconAction>
+    </>
   );
 }

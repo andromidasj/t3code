@@ -554,10 +554,24 @@ export function inboxSequence(model: InboxModel, tab: InboxTab): ReadonlyArray<I
   return tab === "needs" ? [...model.needs, ...model.replies] : inboxTabItems(model, tab);
 }
 
-/** The model with only the rows the filter keeps; threads have no domain or labels and stay. */
-export function filterInbox(model: InboxModel, filter: BoardTagFilter): InboxModel {
-  if (!isBoardTagFilterActive(filter)) return model;
-  const passes = (entry: InboxTaggedEntry) => boardItemMatchesTags(entryTags(entry), filter);
+/** The Inbox's picks: domains and labels, and one desk (null for every desk). */
+export interface InboxFilter extends BoardTagFilter {
+  readonly desk: string | null;
+}
+
+export const NO_INBOX_FILTER: InboxFilter = { domains: [], labels: [], desk: null };
+
+export const isInboxFilterActive = (filter: InboxFilter): boolean =>
+  filter.desk !== null || isBoardTagFilterActive(filter);
+
+const passesInboxFilter = (entry: InboxTaggedEntry, filter: InboxFilter) =>
+  boardItemMatchesTags(entryTags(entry), filter) &&
+  (filter.desk === null || entryDesk(entry).slug === filter.desk);
+
+/** The model with only the rows the filter keeps; threads have no desk, domain or labels and stay. */
+export function filterInbox(model: InboxModel, filter: InboxFilter): InboxModel {
+  if (!isInboxFilterActive(filter)) return model;
+  const passes = (entry: InboxTaggedEntry) => passesInboxFilter(entry, filter);
   const keep = <T extends InboxTaggedEntry>(entries: ReadonlyArray<T>) => entries.filter(passes);
   return {
     needs: keep(model.needs),
@@ -575,14 +589,17 @@ export function filterInbox(model: InboxModel, filter: BoardTagFilter): InboxMod
 }
 
 export interface InboxFacets {
-  /** Every domain the Inbox's asks use, with how many of the tab's asks pass the label picks. */
+  /** Every desk the Inbox's rows come from, with how many of the tab's rows pass the other picks. */
+  readonly desks: ReadonlyArray<{ readonly desk: BoardDesk; readonly count: number }>;
+  /** Every domain the Inbox's asks use, with how many of the tab's asks pass the other picks. */
   readonly domains: ReadonlyArray<{ readonly domain: BoardDomain; readonly count: number }>;
-  /** Every label the Inbox's asks use, with how many of the tab's asks pass the domain picks. */
+  /** Every label the Inbox's asks use, with how many of the tab's asks pass the other picks. */
   readonly labels: ReadonlyArray<{ readonly label: string; readonly count: number }>;
 }
 
-/** The chips over a tab, read from the unfiltered model so a pick never hides its own chip. */
-export function inboxFacets(model: InboxModel, tab: InboxTab, filter: BoardTagFilter): InboxFacets {
+/** The picks over a tab, read from the unfiltered model so a pick never hides its own choice. */
+export function inboxFacets(model: InboxModel, tab: InboxTab, filter: InboxFilter): InboxFacets {
+  const desks = new Map<string, { desk: BoardDesk; count: number }>();
   const domains = new Map<string, { domain: BoardDomain; count: number }>();
   const labels = new Map<string, number>();
   const inTab = new Set(inboxTabTagged(model, tab));
@@ -590,32 +607,42 @@ export function inboxFacets(model: InboxModel, tab: InboxTab, filter: BoardTagFi
   for (const entry of every) {
     const tags = entryTags(entry);
     const counted = inTab.has(entry);
-    const domain = boardItemDomain(entryDesk(entry), tags);
+    // Each pick counts what the other picks leave.
+    const passesWithout = (cleared: Partial<InboxFilter>) =>
+      counted && passesInboxFilter(entry, { ...filter, ...cleared });
+    const desk = entryDesk(entry);
+    const deskFacet = desks.get(desk.slug) ?? { desk, count: 0 };
+    desks.set(desk.slug, { desk, count: deskFacet.count + Number(passesWithout({ desk: null })) });
+    const domain = boardItemDomain(desk, tags);
     if (domain !== null) {
       const facet = domains.get(domain.slug) ?? { domain, count: 0 };
-      const passes = boardItemMatchesTags(tags, { domains: [], labels: filter.labels });
-      domains.set(domain.slug, { domain, count: facet.count + Number(counted && passes) });
+      domains.set(domain.slug, {
+        domain,
+        count: facet.count + Number(passesWithout({ domains: [] })),
+      });
     }
-    const passes = boardItemMatchesTags(tags, { domains: filter.domains, labels: [] });
+    const passes = passesWithout({ labels: [] });
     for (const label of new Set(tags.labels)) {
-      labels.set(label, (labels.get(label) ?? 0) + Number(counted && passes));
+      labels.set(label, (labels.get(label) ?? 0) + Number(passes));
     }
   }
   return {
+    desks: [...desks.values()],
     domains: [...domains.values()],
     labels: [...labels].map(([label, count]) => ({ label, count })),
   };
 }
 
 /** The picks the Inbox still offers, so a stale pick can't hide every ask. */
-export function resolveInboxFilter(saved: BoardTagFilter, facets: InboxFacets): BoardTagFilter {
+export function resolveInboxFilter(saved: InboxFilter, facets: InboxFacets): InboxFilter {
   const domains = saved.domains.filter((slug) =>
     facets.domains.some((entry) => entry.domain.slug === slug),
   );
   const labels = saved.labels.filter((label) =>
     facets.labels.some((entry) => entry.label === label),
   );
-  return { domains, labels };
+  const desk = facets.desks.some((entry) => entry.desk.slug === saved.desk) ? saved.desk : null;
+  return { domains, labels, desk };
 }
 
 /**

@@ -11,7 +11,9 @@ import {
   buildInbox,
   compareInboxUrgency,
   EMPTY_INBOX,
+  filterInbox,
   inboxFacets,
+  isInboxFilterActive,
   inboxPriority,
   isStuckAsk,
   inboxAskTab,
@@ -87,48 +89,92 @@ describe("inboxPriority", () => {
 });
 
 describe("inboxFacets", () => {
-  const desk = {
-    slug: "desk",
-    domains: [
-      { slug: "ops", label: "Ops", color: "#1" },
-      { slug: "money", label: "Money", color: "#2" },
-    ],
-  } as unknown as BoardDesk;
-  const entry = (id: string, domain: string, labels: ReadonlyArray<string>): InboxItemEntry => ({
+  const domains = [
+    { slug: "ops", label: "Ops", color: "#1" },
+    { slug: "money", label: "Money", color: "#2" },
+  ];
+  const desk = { slug: "desk", domains } as unknown as BoardDesk;
+  const other = { slug: "other", domains } as unknown as BoardDesk;
+  const entry = (
+    id: string,
+    domain: string,
+    labels: ReadonlyArray<string>,
+    owner = desk,
+  ): InboxItemEntry => ({
     kind: "item",
-    key: `desk/${id}`,
-    row: { key: `desk/${id}`, desk, item: { id, domain, labels } as unknown as BoardItem },
+    key: `${owner.slug}/${id}`,
+    row: {
+      key: `${owner.slug}/${id}`,
+      desk: owner,
+      item: { id, domain, labels } as unknown as BoardItem,
+    },
     sent: null,
     at: null,
     wakeAt: null,
   });
   const model = {
     ...EMPTY_INBOX,
-    needs: [entry("a", "ops", ["urgent"]), entry("b", "money", []), entry("c", "ops", [])],
+    needs: [
+      entry("a", "ops", ["urgent"]),
+      entry("b", "money", []),
+      entry("c", "ops", []),
+      entry("e", "ops", [], other),
+    ],
     inflight: { ...EMPTY_INBOX.inflight, acting: [entry("d", "money", ["urgent"])] },
   };
+  const none = { domains: [], labels: [], desk: null };
 
-  it("counts the tab's asks per domain and label, each under the other's picks", () => {
-    expect(inboxFacets(model, "needs", { domains: [], labels: [] })).toEqual({
+  it("counts the tab's asks per desk, domain and label, each under the other picks", () => {
+    expect(inboxFacets(model, "needs", none)).toEqual({
+      desks: [
+        { desk, count: 3 },
+        { desk: other, count: 1 },
+      ],
       domains: [
-        { domain: desk.domains[0], count: 2 },
-        { domain: desk.domains[1], count: 1 },
+        { domain: domains[0], count: 3 },
+        { domain: domains[1], count: 1 },
       ],
       labels: [{ label: "urgent", count: 1 }],
     });
-    // The urgent pick narrows the domain counts; the Ops pick narrows the label counts.
-    expect(inboxFacets(model, "needs", { domains: ["money"], labels: ["urgent"] })).toEqual({
+    // The urgent pick narrows the domain counts; the Money pick narrows the label counts.
+    expect(
+      inboxFacets(model, "needs", { ...none, domains: ["money"], labels: ["urgent"] }),
+    ).toEqual({
+      desks: [
+        { desk, count: 0 },
+        { desk: other, count: 0 },
+      ],
       domains: [
-        { domain: desk.domains[0], count: 1 },
-        { domain: desk.domains[1], count: 0 },
+        { domain: domains[0], count: 1 },
+        { domain: domains[1], count: 0 },
+      ],
+      labels: [{ label: "urgent", count: 0 }],
+    });
+    // A desk pick narrows the domain and label counts, not the other desks'.
+    expect(inboxFacets(model, "needs", { ...none, desk: "other" })).toEqual({
+      desks: [
+        { desk, count: 3 },
+        { desk: other, count: 1 },
+      ],
+      domains: [
+        { domain: domains[0], count: 1 },
+        { domain: domains[1], count: 0 },
       ],
       labels: [{ label: "urgent", count: 0 }],
     });
     // Another tab keeps every chip, with its own counts.
-    expect(inboxFacets(model, "inflight", { domains: [], labels: [] }).domains).toEqual([
-      { domain: desk.domains[0], count: 0 },
-      { domain: desk.domains[1], count: 1 },
+    expect(inboxFacets(model, "inflight", none).domains).toEqual([
+      { domain: domains[0], count: 0 },
+      { domain: domains[1], count: 1 },
     ]);
+  });
+
+  it("keeps one desk's rows, and threads, under a desk pick", () => {
+    const filtered = filterInbox(model, { ...none, desk: "other" });
+    expect(filtered.needs.map((row) => row.key)).toEqual(["other/e"]);
+    expect(filtered.inflight.acting).toEqual([]);
+    expect(isInboxFilterActive({ ...none, desk: "other" })).toBe(true);
+    expect(isInboxFilterActive(none)).toBe(false);
   });
 });
 

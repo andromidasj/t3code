@@ -70,6 +70,7 @@ import {
   inboxTabSearch,
   readActiveSidebarView,
   rememberInboxOpened,
+  rememberInboxRoute,
   useActiveSpaceViewKey,
   useInboxFilter,
   useInboxUiStore,
@@ -298,14 +299,21 @@ export function useOpenLastAnswerKey(
   }, [onKeyDown]);
 }
 
-/** Opens a thread from the Inbox the normal way, with no item over it. */
+/**
+ * Opens a thread from the Inbox the normal way, with no item over it. The Inbox stays shown, so
+ * the tab it leaves is kept for the Inbox | Threads switch to come back to.
+ */
 export function useOpenInboxThread() {
   const navigate = useNavigate();
-  return (ref: { readonly environmentId: string; readonly threadId: string }) =>
-    navigate({
+  const router = useRouter();
+  const spaceId = useActiveSpaceViewKey();
+  return (ref: { readonly environmentId: string; readonly threadId: string }) => {
+    rememberInboxRoute(spaceId, router);
+    return navigate({
       to: "/$environmentId/$threadId",
       params: scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId)),
     });
+  };
 }
 
 /**

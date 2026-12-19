@@ -753,7 +753,8 @@ function InboxAskRow(props: {
         </span>
       </button>
       {isAsleep(place) ? (
-        <span className="flex shrink-0 items-start pt-2 pr-10">
+        // Clear of Open thread and ⋯, which show over this corner on hover.
+        <span className="flex shrink-0 items-start pt-2 pr-16">
           <Button size="xs" variant="outline" onClick={() => props.onMove({ kind: "unpark" })}>
             {gt`Wake now`}
           </Button>
@@ -761,7 +762,8 @@ function InboxAskRow(props: {
       ) : null}
       {hasActions ? (
         <span className="absolute top-1.5 right-2 flex items-center gap-0.5 opacity-0 group-hover/row:opacity-100 has-focus-visible:opacity-100 has-data-popup-open:opacity-100">
-          {place === null ? null : (
+          {/* A snoozed row's Wake now sits beside it; ⋯ changes its time. */}
+          {place === null || isAsleep(place) ? null : (
             <Menu>
               <MenuTrigger
                 data-inbox-row-action

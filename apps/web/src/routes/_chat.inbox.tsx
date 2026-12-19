@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { InboxPage } from "../fork/InboxPage";
-import { inboxTabSearchFromUrl } from "../fork/inboxView";
+import { inboxPageSearchFromUrl } from "../fork/inboxView";
 
 export const Route = createFileRoute("/_chat/inbox")({
-  validateSearch: inboxTabSearchFromUrl,
+  validateSearch: inboxPageSearchFromUrl,
   component: InboxPage,
 });

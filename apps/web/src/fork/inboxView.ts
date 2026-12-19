@@ -38,14 +38,34 @@ export interface InboxSearch extends InboxTabSearch {
 export const inboxTabSearch = (tab: InboxTab | undefined): InboxTabSearch =>
   tab === undefined || tab === "needs" ? {} : { inboxTab: tab };
 
-export function inboxTabSearchFromUrl(search: Record<string, unknown>): InboxTabSearch {
+function inboxTabSearchFromUrl(search: Record<string, unknown>): InboxTabSearch {
   return inboxTabSearch(readInboxTab(search.inboxTab));
 }
 
+const askKeyFromUrl = (key: unknown): string | null =>
+  typeof key === "string" && key.length > 0 && key.length <= 400 ? key : null;
+
 export function inboxSearchFromUrl(search: Record<string, unknown>): InboxSearch {
-  const key = search.inboxItem;
-  if (typeof key !== "string" || key.length === 0 || key.length > 400) return {};
-  return { inboxItem: key, ...inboxTabSearchFromUrl(search) };
+  const key = askKeyFromUrl(search.inboxItem);
+  return key === null ? {} : { inboxItem: key, ...inboxTabSearchFromUrl(search) };
+}
+
+/**
+ * The Inbox page's search: its tab, the ask its main panel shows (one whose answers start a new
+ * thread), or `inboxFind`, an ask to look up and open wherever the Inbox lists it.
+ */
+export interface InboxPageSearch extends InboxSearch {
+  readonly inboxFind?: string | undefined;
+}
+
+export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPageSearch {
+  const item = askKeyFromUrl(search.inboxItem);
+  const find = askKeyFromUrl(search.inboxFind);
+  return {
+    ...inboxTabSearchFromUrl(search),
+    ...(item === null ? {} : { inboxItem: item }),
+    ...(find === null ? {} : { inboxFind: find }),
+  };
 }
 
 /** The Inbox tab the route shows: the page's, or the open ask's. */

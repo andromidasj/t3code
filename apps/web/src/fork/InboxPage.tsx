@@ -1,6 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import { Navigate, useNavigate, useRouter } from "@tanstack/react-router";
+import { Navigate, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { EllipsisIcon, InboxIcon, SquarePenIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -52,8 +52,10 @@ import { useForkSettings } from "./forkSettings";
 import {
   filterInbox,
   inboxFacets,
+  inboxAskTab,
   inboxPriority,
   inboxTabCount,
+  inboxTabItems,
   INBOX_TABS,
   isInboxFilterActive,
   NO_INBOX_FILTER,
@@ -65,6 +67,7 @@ import {
   type InboxThreadEntry,
   type InboxWorkEntry,
 } from "./inbox.logic";
+import { InboxAskPanel } from "./InboxItemView";
 import { InboxMoveMenuItems, snoozedMovePlace, type InboxMovePlace } from "./InboxMoveMenu";
 import { inboxWakeLabel } from "./inboxMoves.logic";
 import { Age, inboxThreadTitle, useInboxTabLabels } from "./InboxSidebar";
@@ -100,6 +103,7 @@ export function InboxPage() {
   const gt = useGT();
   const { boardEnabled } = useForkSettings();
   const tab = useRouteInboxTab();
+  const { inboxItem, inboxFind } = useSearch({ from: "/_chat/inbox" });
   const { all, model, filter, setFilter, data } = useInbox(boardEnabled);
   const board = useBoardData(boardEnabled);
   const navigate = useNavigate();
@@ -234,22 +238,69 @@ export function InboxPage() {
             ) : null}
           </div>
         </div>
-        {/* Keyed so the list opens afresh, and takes focus, on each tab. */}
-        <InboxMainList
-          key={tab}
-          model={model}
-          tab={tab}
-          label={labels[tab]}
-          filtered={filtered}
-          boardRead={board.data !== null || !board.loading}
-          footer={
-            tab === "inflight" && board.source !== null ? (
-              <InboxBoardActivity data={data} desk={filter.desk} />
-            ) : null
-          }
-        />
+        {inboxFind !== undefined ? (
+          <InboxFindAsk
+            itemKey={inboxFind}
+            all={all}
+            boardRead={board.data !== null || !board.loading}
+          />
+        ) : inboxItem !== undefined ? (
+          <InboxAskPanel key={inboxItem} itemKey={inboxItem} />
+        ) : (
+          /* Keyed so the list opens afresh, and takes focus, on each tab. */
+          <InboxMainList
+            key={tab}
+            model={model}
+            tab={tab}
+            label={labels[tab]}
+            filtered={filtered}
+            boardRead={board.data !== null || !board.loading}
+            footer={
+              tab === "inflight" && board.source !== null ? (
+                <InboxBoardActivity data={data} desk={filter.desk} />
+              ) : null
+            }
+          />
+        )}
       </div>
     </SidebarInset>
+  );
+}
+
+/**
+ * Opens an ask where the Inbox lists it, for a way in that doesn't know its tab (a Board link): over
+ * its thread, or as its card here, in its tab; else on Closed when it closed lately, else the list.
+ */
+function InboxFindAsk(props: { itemKey: string; all: InboxModel; boardRead: boolean }) {
+  const gt = useGT();
+  const { environments } = useEnvironments();
+  if (!props.boardRead) {
+    return (
+      <p className="px-4 py-16 text-center text-muted-foreground text-sm">{gt`Loading the board…`}</p>
+    );
+  }
+  const place = inboxAskTab(props.all, props.itemKey);
+  const entry =
+    place === null
+      ? undefined
+      : inboxTabItems(props.all, place).find((candidate) => candidate.key === props.itemKey);
+  if (place === null || entry === undefined) {
+    const closed = props.all.closed.some((candidate) => candidate.key === props.itemKey);
+    return (
+      <Navigate to={INBOX_PATH} search={inboxTabSearch(closed ? "closed" : undefined)} replace />
+    );
+  }
+  const search = { inboxItem: entry.key, ...inboxTabSearch(place) };
+  const target = resolveInboxItemTarget(entry.row, environments);
+  return target.kind === "thread" ? (
+    <Navigate
+      to="/$environmentId/$threadId"
+      params={{ environmentId: target.environmentId, threadId: target.threadId }}
+      search={search}
+      replace
+    />
+  ) : (
+    <Navigate to={INBOX_PATH} search={search} replace />
   );
 }
 
@@ -631,7 +682,8 @@ const askOwnerThreadRef = (row: BoardItemRow) => scopedLinkRef(row.item.thread ?
 
 /**
  * Whether the ask has an unsent answer typed on this device: in its Inbox composer draft on the
- * thread it answers in (see useForkInboxRoute), or its Board reply when it opens on the Board.
+ * thread it answers in (see useForkInboxRoute), or the reply on its card in the main panel
+ * (InboxAskPanel) when its answers start a new thread.
  */
 function useInboxAskHasDraft(
   row: BoardItemRow,

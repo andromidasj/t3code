@@ -24,8 +24,6 @@ import {
 } from "./boardAnswer.logic";
 import { boardAnswerSending, useSendBoardAnswer } from "./boardAnswerSend";
 import type { BoardData } from "./boardData";
-import { BOARD_PATH } from "./boardNavigation";
-import { openBoardPanel } from "./boardPanelStore";
 import {
   findBoardSentAnswer,
   latestBoardSentAnswer,
@@ -224,8 +222,8 @@ export function useInboxAnswerBlock(
 /**
  * Opens a Board item as the Inbox shows it: over the thread its answers go to (the item's, else
  * its desk's), in the Inbox tab it was opened from. An item whose answers would start a new
- * thread, or have nowhere to go, opens on the Board, whose answer form starts that thread or says
- * why. Either way it counts as read.
+ * thread, or have nowhere to go, opens as its card in the Inbox's main panel, whose answer form
+ * starts that thread or says why. Either way it counts as read.
  */
 export function useOpenInboxItem() {
   const navigate = useNavigate();
@@ -241,20 +239,19 @@ export function useOpenInboxItem() {
     // The item view shows only beside the Inbox; a list reached by Back may sit beside Threads.
     if (view !== "inbox") setView("inbox");
     const target = resolveInboxItemTarget(row, environments);
+    const tab = options.tab ?? router.state.location.search.inboxTab;
+    const search = { inboxItem: row.key, ...inboxTabSearch(tab) };
+    const replace = options.replace ?? false;
     if (target.kind === "thread") {
-      const tab = options.tab ?? router.state.location.search.inboxTab;
       await navigate({
         to: "/$environmentId/$threadId",
         params: { environmentId: target.environmentId, threadId: target.threadId },
-        search: { inboxItem: row.key, ...inboxTabSearch(tab) },
-        replace: options.replace ?? false,
+        search,
+        replace,
       });
       return;
     }
-    // The Board is outside the Inbox, so the Inbox | Threads switch back needs the tab kept here.
-    rememberInboxRoute(spaceId, router);
-    openBoardPanel({ kind: "item", key: row.key });
-    await navigate({ to: BOARD_PATH });
+    await navigate({ to: INBOX_PATH, search, replace });
   };
 }
 

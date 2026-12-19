@@ -272,7 +272,7 @@ async function mountInbox(
     localStorage.removeItem("t3code:fork:board-answer-routes");
     localStorage.removeItem("t3code:fork:inbox-moves");
   });
-  useInboxUiStore.setState({ expandedKey: null, focusKey: null });
+  useInboxUiStore.setState({ expandedKey: null, focusKey: null, sentKey: null });
   updateForkSettings({
     boardEnabled: true,
     spacesEnabled: true,
@@ -661,6 +661,62 @@ it("says what the composer's send does in a banner, with the ask's prefix only i
 });
 
 const answerBanner = () => document.querySelector<HTMLElement>("[data-fork-inbox-answer-banner]");
+
+it("says where a button's answer went above the next ask, and opens that thread from it", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("button", { name: /^Use the maximum/ }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  const notice = card.getByRole("status").filter({ hasText: "Sent to" });
+  await expect.element(notice).toMatchTextContent(`Sent to Thread ${DESK_THREAD.id}`);
+  await expect.element(notice).toMatchTextContent("How much budget should each request hold?");
+
+  await notice.getByRole("button", { name: /^Open/ }).click();
+  await vi.waitFor(() => {
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
+    expect(router.state.location.search).not.toHaveProperty("inboxItem");
+  });
+  // In Threads, where the thread can be stopped.
+  await vi.waitFor(() => expect(sections().query()).toBeNull());
+});
+
+it("says where a typed answer went, on the next ask and on the answered one, and opens it by key", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await mainRow(/Send the launch note\?/).click();
+  await userEvent.click(itemEditor());
+  await insertText("Ship it");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  const card = page.getByRole("article", { name: "Ask" });
+  const notice = () => card.getByRole("status").filter({ hasText: "Sent to" });
+  await expect.element(notice()).toMatchTextContent("Send the launch note?");
+  // Dismissed, it stays away on this ask.
+  await notice().getByRole("button", { name: "Dismiss" }).click();
+  await vi.waitFor(() => expect(notice().query()).toBeNull());
+
+  // The answered ask, opened again from In progress, says where its answer went.
+  await act(() => router.navigate({ to: "/inbox", search: { inboxTab: "inflight" } }));
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect.element(notice()).toMatchTextContent(`Sent to Thread ${DESK_THREAD.id}`);
+
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
+  await vi.waitFor(() => {
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
+    expect(router.state.location.search).not.toHaveProperty("inboxItem");
+  });
+  await vi.waitFor(() => expect(sections().query()).toBeNull());
+});
 
 it("unfolds the thread's conversation above the card with ⌘G and folds it again", async () => {
   await using _env = await mountInbox({ view: "inbox" });

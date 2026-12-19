@@ -27,6 +27,7 @@ import { BOARD_PATH } from "./boardNavigation";
 import { openBoardPanel } from "./boardPanelStore";
 import {
   findBoardSentAnswer,
+  latestBoardSentAnswer,
   readAnsweredBoardData,
   readBoardAnswerRoute,
   readBoardSentAnswers,
@@ -236,6 +237,25 @@ export function useOpenInThreads() {
   };
 }
 
+/**
+ * Opens the thread this Mac's last answer went to in Threads, where a wrong answer can be
+ * stopped; says so when there is none.
+ */
+export function useOpenLastAnswerThread() {
+  const gt = useGT();
+  const openInThreads = useOpenInThreads();
+  return () => {
+    const latest = latestBoardSentAnswer(readBoardSentAnswers());
+    if (latest === null) {
+      toastManager.add({ type: "info", title: gt`No answer sent from this Mac yet.` });
+      return;
+    }
+    openInThreads(
+      scopeThreadRef(EnvironmentId.make(latest.environmentId), ThreadId.make(latest.threadId)),
+    );
+  };
+}
+
 /** Opens a thread from the Inbox the normal way, with no item over it. */
 export function useOpenInboxThread() {
   const navigate = useNavigate();
@@ -268,7 +288,7 @@ export function useBackToInboxList() {
   const router = useRouter();
   return () => {
     const { inboxItem, inboxTab } = router.state.location.search;
-    useInboxUiStore.setState({ focusKey: inboxItem ?? null });
+    useInboxUiStore.setState({ focusKey: inboxItem ?? null, sentKey: null });
     void navigate({ to: INBOX_PATH, search: inboxTabSearch(inboxTab) });
   };
 }

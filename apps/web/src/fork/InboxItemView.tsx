@@ -1,12 +1,15 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import {
   AlarmClockIcon,
   ArrowUpRightIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  CheckIcon,
   MessagesSquareIcon,
   ReplyIcon,
+  XIcon,
 } from "lucide-react";
 import {
   Fragment,
@@ -47,6 +50,7 @@ import { inboxAskPlace } from "./inbox.logic";
 import { useScopedInboxItem } from "./InboxItemScope";
 import { inboxKeyActs } from "./inboxKeys";
 import { InboxMoveMenuItems } from "./InboxMoveMenu";
+import { inboxThreadTitle } from "./InboxSidebar";
 import {
   inboxAnswerFromEvent,
   inboxAriaKeyShortcut,
@@ -57,6 +61,7 @@ import type { ForkBoardAnswer } from "./inboxAnswer";
 import {
   boardSentAsk,
   findBoardSentAnswer,
+  type BoardSentAnswer,
   readAnsweredBoardData,
   rememberBoardSentAnswer,
   useAnsweredBoardData,
@@ -226,6 +231,7 @@ export function InboxItemCard(props: {
       aria-label={gt`Ask`}
       className="chat-content-lane flex flex-col gap-3 py-4"
     >
+      <InboxSentNotices itemKey={itemKey} />
       <InboxItemHeader itemKey={itemKey} threadRef={props.threadRef} />
       <div className="flex flex-wrap gap-1">
         <InboxCardMoves row={row} threadRef={props.threadRef} />
@@ -272,6 +278,88 @@ export function InboxItemCard(props: {
         </div>
       </div>
     </article>
+  );
+}
+
+/**
+ * Where answers went, so a wrong one can be stopped in its thread: this ask's own once answered,
+ * and above it the ask just answered from here, until dismissed or Back to the list.
+ */
+function InboxSentNotices(props: { readonly itemKey: string }) {
+  const { sent } = useInboxItem(props.itemKey);
+  const [sentAnswers] = useBoardSentAnswers();
+  const sentKey = useInboxUiStore((state) => state.sentKey);
+  const previous = sentKey === null || sentKey === props.itemKey ? null : sentAnswers[sentKey];
+  return (
+    <>
+      {previous === undefined || previous === null ? null : (
+        <InboxSentNotice
+          entry={previous}
+          onDismiss={() => useInboxUiStore.setState({ sentKey: null })}
+        />
+      )}
+      {sent === null ? null : <InboxSentNotice entry={sent} />}
+    </>
+  );
+}
+
+/** "Sent to <thread> · Open", for an answer that went out from this Mac. */
+function InboxSentNotice(props: {
+  readonly entry: BoardSentAnswer;
+  readonly onDismiss?: () => void;
+}) {
+  const gt = useGT();
+  const { entry } = props;
+  const ref = scopeThreadRef(
+    EnvironmentId.make(entry.environmentId),
+    ThreadId.make(entry.threadId),
+  );
+  const thread = useThreadShell(ref);
+  const openInThreads = useOpenInThreads();
+  const { inboxShortcuts } = useForkSettings();
+  const keyLabel = inboxShortcutLabel(inboxShortcuts, "openLastAnswer", navigator.platform);
+  const title = thread === null ? gt`its thread` : inboxThreadTitle(thread.title, gt);
+  return (
+    <div
+      role="status"
+      data-fork-inbox-sent
+      className="flex min-w-0 items-center gap-1.5 rounded-lg border border-success/24 bg-success/8 py-1 ps-2.5 pe-1 text-xs dark:bg-success/16"
+    >
+      <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
+      <span className="min-w-0 truncate">{gt`Sent to ${{ thread: title }}`}</span>
+      <span aria-hidden className="text-muted-foreground">
+        ·
+      </span>
+      <Button
+        size="xs"
+        variant="ghost"
+        aria-keyshortcuts={inboxAriaKeyShortcut(
+          inboxShortcuts,
+          "openLastAnswer",
+          navigator.platform,
+        )}
+        onClick={() => openInThreads(ref)}
+      >
+        {gt({ context: "opens the thread an answer went to" })`Open`}
+        {keyLabel === null ? null : <Kbd>{keyLabel}</Kbd>}
+      </Button>
+      {entry.ask === undefined ? null : (
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">
+          {plainBoardText(entry.ask)}
+        </span>
+      )}
+      {props.onDismiss === undefined ? null : (
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          className="ms-auto"
+          aria-label={gt`Dismiss`}
+          onClick={props.onDismiss}
+        >
+          <XIcon />
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -455,7 +543,10 @@ export function InboxItemComposerBar(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the composer's send and the card's buttons, which run outside React, the item they answer and what opens next
   useLayoutEffect(() => {
     sendRef.current = publish();
-    advanceRef.current = advance;
+    advanceRef.current = (answeredKey) => {
+      useInboxUiStore.setState({ sentKey: answeredKey });
+      advance(answeredKey);
+    };
     return () => {
       sendRef.current = null;
       advanceRef.current = null;

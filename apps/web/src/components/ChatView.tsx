@@ -59,7 +59,7 @@ import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
-import { useAddBoardSurface, withoutBoardTab } from "~/fork/boardNavigation";
+import { boardTabHidden, useAddBoardSurface, withoutBoardTab } from "~/fork/boardNavigation";
 import {
   InboxItemCard,
   InboxItemComposerBar,
@@ -3005,6 +3005,7 @@ export default function ChatView(props: ChatViewProps) {
     gitCwd,
     activeProjectCwd,
     onDiffPanelOpen,
+    hiddenSurface: boardTabHidden(forkInboxShown),
   });
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
   const {

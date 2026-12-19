@@ -377,7 +377,12 @@ interface RightPanelStoreState {
   show: (ref: ScopedThreadRef) => void;
   close: (ref: ScopedThreadRef) => void;
   setMaximized: (ref: ScopedThreadRef, maximized: boolean) => void;
-  toggleVisibility: (ref: ScopedThreadRef, inPopout?: boolean) => void;
+  /** Fork: `hidden` names the tabs the panel doesn't show here, as `inPopout` does. */
+  toggleVisibility: (
+    ref: ScopedThreadRef,
+    inPopout?: boolean,
+    hidden?: (surface: RightPanelSurface) => boolean,
+  ) => void;
   setThreadPanelOpen: (
     ref: ScopedThreadRef,
     presentation: ThreadPanelPresentation,
@@ -1863,14 +1868,16 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return maximized ? { ...rest, maximized: true } : rest;
           }),
         ),
-      toggleVisibility: (ref, inPopout) =>
+      toggleVisibility: (ref, inPopout, hidden) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {
+            const isHidden = (surface: RightPanelSurface) =>
+              (inPopout === true && isConversationSurface(surface)) || hidden?.(surface) === true;
             // With only hidden tabs, explicitly opening the panel shows the launcher.
             if (
-              inPopout &&
+              (inPopout === true || hidden !== undefined) &&
               current.activeSurfaceId !== null &&
-              current.surfaces.every(isConversationSurface)
+              current.surfaces.every(isHidden)
             ) {
               const { maximized: _maximized, ...rest } = current;
               return { ...rest, isOpen: true, activeSurfaceId: null };
@@ -2094,14 +2101,19 @@ export function selectActiveRightPanelSurface(
   return selectSelectedRightPanelSurface(byThreadKey, ref);
 }
 
-/** The open panel's tab `step` places from the active one, wrapping; null without another tab. */
+/**
+ * The open panel's tab `step` places from the active one, wrapping; null without another tab.
+ * Fork: over the tabs `hidden` leaves, the first of them standing in for a hidden active one.
+ */
 export function selectAdjacentRightPanelSurface(
   byThreadKey: Record<string, ThreadRightPanelState>,
   ref: ScopedThreadRef | null | undefined,
   step: 1 | -1,
+  hidden?: (surface: RightPanelSurface) => boolean,
 ): RightPanelSurface | null {
-  const { surfaces } = selectThreadRightPanelState(byThreadKey, ref);
-  const active = selectActiveRightPanelSurface(byThreadKey, ref);
+  const surfaces = shownSurfaces(selectThreadRightPanelState(byThreadKey, ref), hidden);
+  const stored = selectActiveRightPanelSurface(byThreadKey, ref);
+  const active = stored !== null && hidden?.(stored) === true ? (surfaces[0] ?? null) : stored;
   if (active === null || surfaces.length < 2) return null;
   const index = surfaces.indexOf(active);
   return surfaces[(index + step + surfaces.length) % surfaces.length] ?? null;
@@ -2109,17 +2121,24 @@ export function selectAdjacentRightPanelSurface(
 
 /**
  * The open panel's tab at 1-based `position`, with 9 meaning the last tab like browser tabs;
- * null when the panel is closed or has no such tab.
+ * null when the panel is closed or has no such tab. Fork: counts only the tabs `hidden` leaves.
  */
 export function selectRightPanelSurfaceAt(
   byThreadKey: Record<string, ThreadRightPanelState>,
   ref: ScopedThreadRef | null | undefined,
   position: number,
+  hidden?: (surface: RightPanelSurface) => boolean,
 ): RightPanelSurface | null {
-  const { isOpen, surfaces } = selectThreadRightPanelState(byThreadKey, ref);
-  if (!isOpen) return null;
+  const state = selectThreadRightPanelState(byThreadKey, ref);
+  if (!state.isOpen) return null;
+  const surfaces = shownSurfaces(state, hidden);
   return (position === 9 ? surfaces.at(-1) : surfaces[position - 1]) ?? null;
 }
+
+const shownSurfaces = (
+  state: ThreadRightPanelState,
+  hidden: ((surface: RightPanelSurface) => boolean) | undefined,
+) => (hidden === undefined ? state.surfaces : state.surfaces.filter((surface) => !hidden(surface)));
 
 export function selectSelectedRightPanelSurface(
   byThreadKey: Record<string, ThreadRightPanelState>,

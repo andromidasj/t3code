@@ -338,9 +338,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the `Board <id>:` prefix, and the provider's predicted next prompt stays off there. An ask
      without answer buttons says to type the answer. Under the full conversation the card sits
      on its own tinted surface labelled **Your ask**. After an answer, "Sent to <thread> · Open"
-     shows above the next ask (until dismissed or Escape) and on the answered ask; Open, or
-     ⌘⌥O from anywhere in the Inbox, opens the last answer's thread in Threads, where a wrong
-     answer can be stopped. An answered ask moves to In progress and the next one in its tab
+     shows above the ask the Inbox advanced to, in that Space only (until dismissed or Escape),
+     and on the answered ask; Open, or ⌘⌥O on the Inbox list or an open ask, opens that thread in
+     Threads, where a wrong answer can be stopped. The key opens the strip that shows it (the
+     newer of two), else the last answer's thread. An answered ask moves to In progress and the next one in its tab
      opens, as it does when a snooze, park or unpark moves the open ask out of its tab; one the
      bot is working on, or whose answers now go elsewhere, takes no answer there. Keys: ↑/↓ and Enter
      in the lists (the main list takes focus whenever it opens, on its last focused row, else its

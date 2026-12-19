@@ -563,8 +563,9 @@ function InboxCompactRow(props: { entry: InboxEntry; current: boolean; onOpen: (
               aria-current={props.current ? "page" : undefined}
               onClick={props.onOpen}
               className={cn(
-                "flex w-full min-w-0 cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                props.current && "bg-sidebar-row-selected text-sidebar-foreground",
+                "flex w-full min-w-0 cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:bg-sidebar-row-hover",
+                props.current &&
+                  "bg-sidebar-row-selected text-sidebar-foreground focus-visible:bg-sidebar-row-active",
               )}
             />
           }

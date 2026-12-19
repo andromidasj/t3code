@@ -770,8 +770,9 @@ function StuckMark() {
   );
 }
 
+/** A row's whole highlight is its background: no ring, border or bar, focused or not. */
 const ROW_BUTTON_CLASS =
-  "flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+  "flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent";
 
 /** A top-level thread at work: running or waiting, its working lanes, and its last activity. */
 function InboxThreadRow(props: { entry: InboxThreadEntry; stuck: boolean; onOpen: () => void }) {

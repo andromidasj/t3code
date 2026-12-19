@@ -1290,6 +1290,35 @@ it("marks an ask read once opened, and shows its unsent answer until it is sent"
   expect(budget().getByRole("img", { name: "Unsent draft" }).query()).toBeNull();
 });
 
+/** Shows a row highlighted by its background alone: no ring, inset border, left bar or outline. */
+function expectPlainHighlight(element: Element) {
+  const style = getComputedStyle(element);
+  expect(style.boxShadow).toBe("none");
+  expect(style.borderLeftWidth).toBe("0px");
+  expect(style.outlineStyle === "none" || style.outlineWidth === "0px").toBe(true);
+  expect(getComputedStyle(element, "::before").content).toBe("none");
+  expect(style.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+}
+
+it("highlights a selected or focused row by its background alone, with no ring or left bar", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  // The main list's row focused from the keyboard.
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/budget"));
+  await userEvent.keyboard("{ArrowDown}");
+  expect(focusedKey()).toBe("studio/copy");
+  await vi.waitFor(() => expectPlainHighlight(document.activeElement!));
+  // The open place in the sidebar.
+  await vi.waitFor(() => expectPlainHighlight(tab(/^Needs you/).element()));
+  // The open ask's row in the sidebar's list.
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  const current = compactList().getByRole("button", { name: /Send the launch note/ });
+  await expect.element(current).toHaveAttribute("aria-current", "page");
+  await vi.waitFor(() => expectPlainHighlight(current.element()));
+});
+
 it("lists the open ask's tab in the sidebar to jump between asks", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

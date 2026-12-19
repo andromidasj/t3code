@@ -225,13 +225,8 @@ export function InboxItemCard(props: {
   const details = item.details ?? item.body;
   const folds = item.details === null ? [] : item.folds;
   const toggleLabel = inboxShortcutLabel(inboxShortcuts, "conversation", navigator.platform);
-  return (
-    <article
-      data-fork-inbox-card
-      aria-label={gt`Ask`}
-      className="chat-content-lane flex flex-col gap-3 py-4"
-    >
-      <InboxSentNotices itemKey={itemKey} />
+  const content = (
+    <>
       <InboxItemHeader itemKey={itemKey} threadRef={props.threadRef} />
       <div className="flex flex-wrap gap-1">
         <InboxCardMoves row={row} threadRef={props.threadRef} />
@@ -277,6 +272,30 @@ export function InboxItemCard(props: {
           />
         </div>
       </div>
+    </>
+  );
+  return (
+    <article
+      data-fork-inbox-card
+      aria-label={gt`Ask`}
+      className="chat-content-lane flex flex-col gap-3 py-4"
+    >
+      <InboxSentNotices itemKey={itemKey} />
+      {expanded ? (
+        // Under the conversation, its own surface keeps the ask from reading as a chat message.
+        <div className="flex flex-col gap-1.5">
+          <p className="px-1 font-medium text-2xs text-muted-foreground uppercase tracking-wide">
+            <T context="label above the user's open ask, under the thread's conversation">
+              Your ask
+            </T>
+          </p>
+          <div className="flex flex-col gap-3 rounded-2xl border border-primary/20 bg-primary/4 p-4 dark:bg-primary/8">
+            {content}
+          </div>
+        </div>
+      ) : (
+        content
+      )}
     </article>
   );
 }

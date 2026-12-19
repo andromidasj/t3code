@@ -753,9 +753,10 @@ it("unfolds the thread's conversation above the card with ⌘G and folds it agai
   await userEvent.keyboard("{ControlOrMeta>}g{/ControlOrMeta}");
   await vi.waitFor(() => expect(pane()).toBeNull());
   await expect.element(page.getByText(`Answer 0 for ${DESK_THREAD.id}.`)).toBeVisible();
-  // The card is the conversation's last entry.
+  // The card is the conversation's last entry, labelled apart from the chat.
   const timeline = document.querySelector(".messages-timeline-scroll");
   expect(timeline?.querySelector("[data-fork-inbox-card]")).not.toBeNull();
+  await expect.element(card.getByText("Your ask")).toBeVisible();
   await expect
     .element(card.getByRole("button", { name: /Hide conversation/ }))
     .toHaveAttribute("aria-expanded", "true");

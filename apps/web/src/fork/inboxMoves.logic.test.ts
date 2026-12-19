@@ -97,8 +97,30 @@ describe("standingInboxMove", () => {
     banner: null,
     status: null,
     thread: null,
+    folds: [],
     checked: "2026-12-18T10:00:00.000Z",
   };
+  // `item`'s fingerprint as builds before folds counted wrote it.
+  const LEGACY_FINGERPRINT = JSON.stringify([
+    JSON.stringify([
+      "Renew the domain?",
+      "",
+      "The card expires Friday.",
+      "",
+      "do",
+      [],
+      null,
+      [],
+      "now",
+      null,
+      [],
+      0,
+      null,
+      null,
+      null,
+    ]),
+    Date.parse("2026-12-18T10:00:00.000Z"),
+  ]);
   const record = (move: Partial<InboxMoveRecord> = {}): InboxMoveRecord =>
     ({
       kind: "park",
@@ -159,6 +181,20 @@ describe("standingInboxMove", () => {
     ).toBe(false);
     expect(standsOn({ unblocks: ["launch"], reach: 1 })).toBe(false);
     expect(standsOn({ reach: 1 })).toBe(false);
+  });
+
+  it("drops a Park once a folded section the card shows is rewritten", () => {
+    const folded = { ...item, folds: [{ title: "History", text: "Raised twice last month." }] };
+    const parked = { "desk/renew": { ...record(), fingerprint: inboxMoveFingerprint(folded) } };
+    const standsOn = (board: Partial<typeof item>) =>
+      standingInboxMove(parked, "desk/renew", { ...folded, ...board }, NOW) !== null;
+    expect(standsOn({})).toBe(true);
+    expect(standsOn({ folds: [{ title: "History", text: "New pricing terms" }] })).toBe(false);
+    expect(standsOn({ folds: [{ title: "Background", text: "Raised twice last month." }] })).toBe(
+      false,
+    );
+    // A Park stored before folds counted still stands on an ask that shows none.
+    expect(stands(record({ fingerprint: LEGACY_FINGERPRINT }))).toBe(true);
   });
 
   it("drops a move once an answer for the ask goes out after it", () => {

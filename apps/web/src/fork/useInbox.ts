@@ -28,6 +28,7 @@ import { openBoardPanel } from "./boardPanelStore";
 import {
   findBoardSentAnswer,
   latestBoardSentAnswer,
+  type BoardSentAnswer,
   readAnsweredBoardData,
   readBoardAnswerRoute,
   readBoardSentAnswers,
@@ -35,6 +36,8 @@ import {
   useBoardSentAnswers,
 } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
+import { inboxKeyActs } from "./inboxKeys";
+import { matchesInboxShortcut } from "./inboxShortcuts.logic";
 import {
   buildInbox,
   EMPTY_INBOX,
@@ -238,22 +241,39 @@ export function useOpenInThreads() {
 }
 
 /**
- * Opens the thread this Mac's last answer went to in Threads, where a wrong answer can be
- * stopped; says so when there is none.
+ * The last-answer key while the Inbox's list or an open ask (`surface`) shows: opens the thread
+ * of the "Sent to" strip that carries the key (`shown`), else of this Mac's last answer, in
+ * Threads, where a wrong answer can be stopped. Says so when there is none.
  */
-export function useOpenLastAnswerThread() {
+export function useOpenLastAnswerKey(
+  shown: BoardSentAnswer | null,
+  surface: () => HTMLElement | null | undefined,
+) {
   const gt = useGT();
+  const router = useRouter();
+  const { inboxShortcuts } = useForkSettings();
   const openInThreads = useOpenInThreads();
-  return () => {
-    const latest = latestBoardSentAnswer(readBoardSentAnswers());
-    if (latest === null) {
+  const onKeyDown = useStableCallback((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.repeat) return;
+    if (!matchesInboxShortcut(event, inboxShortcuts, "openLastAnswer", navigator.platform)) return;
+    const node = surface();
+    const scope = node === undefined ? { router } : { router, surface: node };
+    if (!inboxKeyActs(event, "openLastAnswer", inboxShortcuts, scope)) return;
+    event.preventDefault();
+    const entry = shown ?? latestBoardSentAnswer(readBoardSentAnswers());
+    if (entry === null) {
       toastManager.add({ type: "info", title: gt`No answer sent from this Mac yet.` });
       return;
     }
     openInThreads(
-      scopeThreadRef(EnvironmentId.make(latest.environmentId), ThreadId.make(latest.threadId)),
+      scopeThreadRef(EnvironmentId.make(entry.environmentId), ThreadId.make(entry.threadId)),
     );
-  };
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the window's last-answer key while the Inbox's list or an ask shows
+  useEffect(() => {
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
+  }, [onKeyDown]);
 }
 
 /** Opens a thread from the Inbox the normal way, with no item over it. */
@@ -268,17 +288,19 @@ export function useOpenInboxThread() {
 
 /**
  * Opens the ask after `answeredKey` in its tab once it is answered, reading the list as it stood
- * before the answer moved it. Stays put when it was the last one, or when the user has already
- * moved on from the answered ask.
+ * before the answer moved it, and returns its key. Stays put when it was the last one, or when
+ * the user has already moved on from the answered ask.
  */
 export function useInboxAdvance(model: InboxModel) {
   const openItem = useOpenInboxItem();
   const router = useRouter();
-  return (answeredKey: string) => {
+  return (answeredKey: string): string | null => {
     const { search } = router.state.location;
-    if (search.inboxItem !== answeredKey) return;
+    if (search.inboxItem !== answeredKey) return null;
     const next = nextInboxAsk(inboxTabItems(model, search.inboxTab ?? "needs"), answeredKey);
-    if (next !== null) void openItem(next.row);
+    if (next === null) return null;
+    void openItem(next.row);
+    return next.key;
   };
 }
 
@@ -288,7 +310,7 @@ export function useBackToInboxList() {
   const router = useRouter();
   return () => {
     const { inboxItem, inboxTab } = router.state.location.search;
-    useInboxUiStore.setState({ focusKey: inboxItem ?? null, sentKey: null });
+    useInboxUiStore.setState({ focusKey: inboxItem ?? null, sentNotice: null });
     void navigate({ to: INBOX_PATH, search: inboxTabSearch(inboxTab) });
   };
 }

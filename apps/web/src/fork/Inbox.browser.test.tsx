@@ -274,7 +274,7 @@ async function mountInbox(
     localStorage.removeItem("t3code:fork:board-answer-routes");
     localStorage.removeItem("t3code:fork:inbox-moves");
   });
-  useInboxUiStore.setState({ expandedKey: null, focusKey: null, sentKey: null });
+  useInboxUiStore.setState({ expandedKey: null, focusKey: null, sentNotice: null });
   updateForkSettings({
     boardEnabled: true,
     spacesEnabled: true,
@@ -870,6 +870,95 @@ it("says where a typed answer went, on the next ask and on the answered one, and
     expect(router.state.location.search).not.toHaveProperty("inboxItem");
   });
   await vi.waitFor(() => expect(sections().query()).toBeNull());
+});
+
+it("opens the thread of the Sent to strip that carries the key, not a later answer's", async () => {
+  const otherLink = `t3-thread://v2/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
+  const desk = BOARD.desks[0]!;
+  const items = desk.items.map((item) =>
+    item.id === "copy" ? { ...item, thread: otherLink } : item,
+  );
+  await using env = await mountInbox({
+    view: "inbox",
+    board: { ...BOARD, desks: [{ ...desk, items }] },
+  });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  const strips = () => card.getByRole("status").filter({ hasText: "Sent to" });
+  const keyed = () =>
+    strips()
+      .elements()
+      .filter((strip) => strip.querySelector("[aria-keyshortcuts]") !== null)
+      .map((strip) => strip.textContent);
+  await mainRow(/How much budget/).click();
+  await card.getByRole("button", { name: /^Use the maximum/ }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await card.getByRole("button", { name: /^Send it/ }).click();
+  await vi.waitFor(() =>
+    expect(sentBoardAnswers().map((command) => command.threadId)).toEqual([
+      DESK_THREAD.id,
+      OTHER_THREAD.id,
+    ]),
+  );
+  // Both strips show on the ask just answered; only the newer one, its own, carries the key.
+  await vi.waitFor(() => expect(strips().elements()).toHaveLength(2));
+  expect(keyed()).toEqual([expect.stringContaining(`Sent to Thread ${OTHER_THREAD.id}`)]);
+
+  // The earlier ask, opened again, shows only its own answer, and the key opens that thread.
+  await act(() => router.navigate({ to: "/inbox", search: { inboxTab: "inflight" } }));
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  await vi.waitFor(() =>
+    expect(keyed()).toEqual([expect.stringContaining(`Sent to Thread ${DESK_THREAD.id}`)]),
+  );
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
+  await vi.waitFor(() => {
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
+    expect(router.state.location.search).not.toHaveProperty("inboxItem");
+  });
+});
+
+it("shows where the last answer went only on the ask it advanced to, in its Space", async () => {
+  const travel = {
+    name: "Other",
+    slug: "other",
+    thread: DESK_LINK,
+    items: [{ id: "travel", type: "decide", ask: "Book travel?", when: "now", options: ["Yes"] }],
+    rows: [],
+    today: [],
+    errors: [],
+  };
+  await using env = await mountInbox({
+    view: "inbox",
+    board: { ...BOARD, desks: [...BOARD.desks, travel] },
+  });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  const strip = () => card.getByRole("status").filter({ hasText: "Sent to" });
+  await mainRow(/How much budget/).click();
+  await card.getByRole("button", { name: /^Use the maximum/ }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect.element(strip()).toMatchTextContent("How much budget should each request hold?");
+
+  // Another Space's ask, opened without going Back, shows nothing of Studio's answer.
+  localStorage.removeItem("t3code:fork:space-last-threads");
+  await page.getByRole("tab", { name: /^Elsewhere/ }).click();
+  await userEvent.keyboard(switchViewKey);
+  await compactList()
+    .getByRole("button", { name: /Book travel/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "other/travel" }),
+  );
+  await expect.element(card.getByRole("heading", { name: "Book travel?" })).toBeVisible();
+  expect(strip().query()).toBeNull();
 });
 
 it("shows an ask without answer buttons cleanly and takes its answer from the composer", async () => {

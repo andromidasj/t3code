@@ -53,22 +53,25 @@ import {
   filterInbox,
   inboxFacets,
   inboxAskTab,
+  inboxMovePlace,
   inboxPriority,
   inboxTabCount,
   inboxTabItems,
   INBOX_TABS,
+  isAsleep,
   isInboxFilterActive,
   NO_INBOX_FILTER,
   type InboxClosedEntry,
   type InboxItemEntry,
   type InboxModel,
+  type InboxMovePlace,
   type InboxReplyEntry,
   type InboxTab,
   type InboxThreadEntry,
   type InboxWorkEntry,
 } from "./inbox.logic";
 import { InboxAskPanel } from "./InboxItemView";
-import { InboxMoveMenuItems, snoozedMovePlace, type InboxMovePlace } from "./InboxMoveMenu";
+import { InboxMoveMenuItems } from "./InboxMoveMenu";
 import { inboxWakeLabel } from "./inboxMoves.logic";
 import { Age, inboxThreadTitle, useInboxTabLabels } from "./InboxSidebar";
 import { onInboxListKeyDown } from "./inboxKeys";
@@ -357,27 +360,23 @@ function InboxMainList(props: {
   const { inflight } = model;
   const groups: ReadonlyArray<{
     readonly id: string;
-    /** How its asks can move; null for rows that no longer move. */
-    readonly place: ((entry: InboxItemEntry) => InboxMovePlace) | null;
     /** Null for the tab's own rows, listed first. */
     readonly label: string | null;
     readonly entries: ReadonlyArray<InboxListEntry>;
     readonly stuck?: boolean;
   }> =
     tab === "closed"
-      ? [{ id: "closed", place: null, label: null, entries: model.closed }]
+      ? [{ id: "closed", label: null, entries: model.closed }]
       : tab === "inflight"
         ? [
             {
               id: "stuck",
-              place: null,
               label: gt({ context: "inbox group of work nothing has moved in a while" })`Stuck`,
               entries: inflight.stuck,
               stuck: true,
             },
             {
               id: "acting",
-              place: null,
               label: gt({
                 context: "inbox group of asks the user answered that a bot now works on",
               })`Answered · bot acting`,
@@ -385,29 +384,18 @@ function InboxMainList(props: {
             },
             {
               id: "running",
-              place: null,
               label: gt({ context: "inbox group of threads running or waiting" })`Running work`,
               entries: inflight.running,
             },
             {
               id: "others",
-              place: null,
               label: gt({
                 context: "inbox group of the Board's work rows, waiting on other people",
               })`Waiting on others`,
               entries: inflight.others,
             },
           ]
-        : tab === "snoozed"
-          ? [
-              {
-                id: tab,
-                place: (entry) => snoozedMovePlace(model, entry),
-                label: null,
-                entries: model.snoozed,
-              },
-            ]
-          : [{ id: tab, place: () => "needs", label: null, entries: model.needs }];
+        : [{ id: tab, label: null, entries: tab === "snoozed" ? model.snoozed : model.needs }];
   const shellTitles = new Map(
     shells.map((shell) => [
       scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id)),
@@ -431,11 +419,7 @@ function InboxMainList(props: {
         return "";
     }
   };
-  const row = (
-    entry: InboxListEntry,
-    place: ((entry: InboxItemEntry) => InboxMovePlace) | null,
-    stuck: boolean,
-  ) => {
+  const row = (entry: InboxListEntry, stuck: boolean) => {
     switch (entry.kind) {
       case "item":
         return (
@@ -444,8 +428,7 @@ function InboxMainList(props: {
             entry={entry}
             source={sourceOf(entry)}
             now={now}
-            place={place === null ? null : place(entry)}
-            wake={tab === "snoozed"}
+            place={inboxMovePlace(model, entry.key)}
             stuck={stuck}
             unread={isInboxAskUnread(opened, entry.key, entry.row.item)}
             environments={environments}
@@ -528,11 +511,11 @@ function InboxMainList(props: {
           {groups.map((group) =>
             group.entries.length === 0 ? null : group.label === null ? (
               <div key={group.id} role="list" aria-label={gt`Asks`} className="flex flex-col">
-                {group.entries.map((entry) => row(entry, group.place, false))}
+                {group.entries.map((entry) => row(entry, false))}
               </div>
             ) : (
               <InboxGroup key={group.id} label={group.label}>
-                {group.entries.map((entry) => row(entry, group.place, group.stuck === true))}
+                {group.entries.map((entry) => row(entry, group.stuck === true))}
               </InboxGroup>
             ),
           )}
@@ -719,9 +702,8 @@ function InboxAskRow(props: {
   /** Its own thread's title, else its desk's name (see InboxMainList). */
   source: string;
   now: number;
+  /** How it can move; null for a row that doesn't. */
   place: InboxMovePlace | null;
-  /** Shows when the ask wakes, or that it has no wake time. */
-  wake: boolean;
   stuck: boolean;
   unread: boolean;
   environments: Parameters<typeof resolveInboxItemTarget>[1];
@@ -738,6 +720,8 @@ function InboxAskRow(props: {
   const draft = useInboxAskHasDraft(row, resolveInboxItemTarget(row, props.environments, override));
   // Offered only while an answer from this row could go out (see useMoveInboxAsk).
   const place = props.place !== null && block === null ? props.place : null;
+  // Snoozed's rows say when they wake, or that they have no wake time.
+  const wake = props.place !== null && props.place !== "needs";
   const priority = inboxPriority(item, props.now);
   const sent = props.entry.sent;
   const detail =
@@ -802,14 +786,14 @@ function InboxAskRow(props: {
               {label}
             </Badge>
           ))}
-          {props.wake ? <WakeLabel at={props.entry.wakeAt} /> : null}
+          {wake ? <WakeLabel at={props.entry.wakeAt} /> : null}
           <PriorityBars level={priority} />
           <span className="w-10 text-right text-muted-foreground text-xs tabular-nums">
             {props.entry.at === null ? null : <Age at={props.entry.at} />}
           </span>
         </span>
       </button>
-      {place === "snoozed" || place === "noWakeTime" ? (
+      {isAsleep(place) ? (
         <span className="flex shrink-0 items-start pt-2 pr-10">
           <Button size="xs" variant="outline" onClick={() => props.onMove({ kind: "unpark" })}>
             {gt`Wake now`}

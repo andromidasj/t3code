@@ -48,10 +48,10 @@ import { BoardItemAnswer } from "./BoardItemAnswer";
 import type { BoardItem } from "./boardData";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
-import { inboxAskTab, inboxTabItems } from "./inbox.logic";
+import { inboxMovePlace, isAsleep } from "./inbox.logic";
 import { useScopedInboxItem } from "./InboxItemScope";
 import { inboxKeyActs } from "./inboxKeys";
-import { InboxMoveMenuItems, snoozedMovePlace } from "./InboxMoveMenu";
+import { InboxMoveMenuItems } from "./InboxMoveMenu";
 import { inboxThreadTitle } from "./InboxSidebar";
 import {
   inboxDigitFromEvent,
@@ -554,20 +554,13 @@ function InboxCardMoves(props: {
   const model = useInboxModel(true);
   const moveAsk = useMoveInboxAsk(model, props.threadRef);
   const { block } = useInboxAnswerBlock(props.row, props.threadRef, props.sent);
-  const entry = inboxTabItems(model, "snoozed").find(
-    (candidate) => candidate.key === props.row.key,
-  );
-  const tab = inboxAskTab(model, props.row.key);
-  const place =
-    entry !== undefined ? snoozedMovePlace(model, entry) : tab === "needs" ? "needs" : null;
+  const place = inboxMovePlace(model, props.row.key);
   if (place === null || block !== null) return null;
   return (
     <Menu>
       <MenuTrigger render={<Button size="xs" variant="ghost-muted" />}>
         <AlarmClockIcon />
-        {place === "snoozed" || place === "noWakeTime"
-          ? gt`Snoozed`
-          : gt({ context: "verb, opens a menu of times" })`Snooze`}
+        {isAsleep(place) ? gt`Snoozed` : gt({ context: "verb, opens a menu of times" })`Snooze`}
         <ChevronDownIcon />
       </MenuTrigger>
       <MenuPopup align="start">

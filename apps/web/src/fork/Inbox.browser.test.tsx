@@ -174,9 +174,12 @@ const BOARD = {
   ],
 };
 
-/** The fake environment declares one Board folder and serves `board`; null declares none. */
+/**
+ * The fake environment declares one Board folder and serves `board`, once `held` settles; null
+ * declares none.
+ */
 let boardFolders = 0;
-function declareBoard(board: () => unknown) {
+function declareBoard(board: () => unknown, held: Promise<void> = Promise.resolve()) {
   const folder = `/inbox-board-${(boardFolders += 1)}`;
   const read = answerRpc(WS_METHODS.projectsReadFile, (input: ProjectReadFileInput) => {
     const contents =
@@ -185,13 +188,16 @@ function declareBoard(board: () => unknown) {
         : input.cwd === folder && input.relativePath === "data.json"
           ? JSON.stringify(board())
           : null;
-    return Effect.succeed({
+    const result = {
       relativePath: input.relativePath,
       contents: contents ?? "",
       byteLength: contents?.length ?? 0,
       truncated: false,
       exists: contents !== null,
-    });
+    };
+    return input.relativePath === "data.json"
+      ? Effect.promise(() => held).pipe(Effect.as(result))
+      : Effect.succeed(result);
   });
   const write = answerRpc(WS_METHODS.projectsWriteFile, (input: ProjectWriteFileInput) =>
     Effect.succeed({ relativePath: input.relativePath }),
@@ -262,6 +268,8 @@ async function mountInbox(
     readonly board?: unknown;
     /** Spaces off: one Inbox for every project. */
     readonly noSpaces?: boolean;
+    /** Holds the Board's read until it settles. */
+    readonly boardHeld?: Promise<void>;
     /** This device's answers sent from the Board, by ask key. */
     readonly sentAnswers?: Readonly<Record<string, unknown>>;
     readonly threadFind?: boolean;
@@ -301,7 +309,9 @@ async function mountInbox(
       ...(options.settings ? { settings: options.settings } : {}),
     }),
   );
-  stack.use(declareBoard(() => (options.board === undefined ? BOARD : options.board)));
+  stack.use(
+    declareBoard(() => (options.board === undefined ? BOARD : options.board), options.boardHeld),
+  );
   stack.use(acceptAttachmentUploads());
   __resetBoardDataForTests();
   __setClientSettingsForTests({
@@ -489,6 +499,84 @@ it("takes Board links, the Board key and the Board page to the Inbox while it sh
   await page.getByRole("link", { name: "the budget" }).click();
   await expect.element(page.getByTestId("board-right-panel-tab")).toBeVisible();
   expect(router.state.location.pathname).toBe(linkerPath);
+});
+
+/** A thread whose last answer links `link` (Markdown). */
+function threadLinking(id: string, link: string): FakeThread {
+  const history = threadWithHistory(id, 1);
+  return {
+    ...history,
+    items: history.items.map((item) =>
+      item.type === "assistant_message" ? { ...item, text: `Check ${link} first.` } : item,
+    ),
+  };
+}
+
+it("opens a Board link clicked while the Board loads once its machine's Board is read", async () => {
+  let release = () => {};
+  const boardHeld = new Promise<void>((resolve) => (release = resolve));
+  const linker = threadLinking("linker", "[the launch note](t3-board://studio/copy)");
+  await using env = await mountInbox({ view: "inbox", threads: [linker], boardHeld });
+  const { router } = env;
+  await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${linker.id}` }));
+  await page.getByRole("link", { name: "the launch note" }).click();
+  await expect.element(page.getByText("Loading the board…")).toBeVisible();
+  release();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
+  );
+  expect(router.state.location.search).toEqual({ inboxItem: "studio/copy" });
+  // Opened, it counts as read.
+  await act(() => router.navigate({ to: "/inbox" }));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  const unread = () =>
+    rowKeys(mainAsks()).filter(
+      (key) => document.querySelector(`[data-inbox-key="${key}"] [data-inbox-unread]`) !== null,
+    );
+  expect(unread()).toEqual(["studio/budget"]);
+});
+
+it("leaves a linked ask unread when the link lands in a Space that doesn't list it", async () => {
+  // Elsewhere's bot logged a link to Studio's ask in its Today.
+  const other = {
+    name: "Other",
+    slug: "other",
+    items: [],
+    rows: [],
+    today: [
+      {
+        t: "2026-12-18T09:00:00-06:00",
+        text: "Asked about [the launch note](t3-board://studio/copy)",
+      },
+    ],
+    errors: [],
+  };
+  await using env = await mountInbox({
+    view: "inbox",
+    board: { ...BOARD, desks: [...BOARD.desks, other] },
+  });
+  const { router } = env;
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  const copyUnread = () =>
+    document.querySelector('[data-inbox-key="studio/copy"] [data-inbox-unread]') !== null;
+  expect(copyUnread()).toBe(true);
+
+  localStorage.removeItem("t3code:fork:space-last-threads");
+  await page.getByRole("tab", { name: /^Elsewhere/ }).click();
+  await userEvent.keyboard(switchViewKey);
+  await expect.element(sections()).toBeVisible();
+  await tab(/^In progress/).click();
+  const today = page.getByRole("region", { name: "Today" });
+  await today.getByRole("button", { name: "Today" }).click();
+  await today.getByRole("link", { name: "the launch note" }).click();
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({}));
+  expect(router.state.location.pathname).toBe("/inbox");
+  await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
+
+  await page.getByRole("tab", { name: /^Studio/ }).click();
+  await act(() => router.navigate({ to: "/inbox" }));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  expect(copyUnread()).toBe(true);
 });
 
 const focusedKey = () => (document.activeElement as HTMLElement | null)?.dataset.inboxKey;

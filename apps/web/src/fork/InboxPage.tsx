@@ -15,27 +15,25 @@ import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { queuedRunEditDraftId, useThreadHasUnsentDraft } from "~/composerDraftStore";
 import { isElectron } from "~/env";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
-import { usePrimarySettings } from "~/hooks/useSettings";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { useProjects, useQuietThreadShells, useVisibleThreadShells } from "~/state/entities";
 import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
-import { formatShortTimestamp } from "~/timestampFormat";
 
 import {
-  boardDeskColors,
   boardItemDomain,
   boardProjectKey,
   collectBoardToday,
   deskProjectKeys,
-  findDeskThreadRef,
   plainBoardText,
   type BoardItemRow,
 } from "./board.logic";
 import { boardThreadLinkRef } from "./boardAnswer.logic";
 import { useHasBoardReplyDraft } from "./BoardItemAnswer";
-import type { BoardData } from "./boardData";
+import type { BoardData, BoardDataSnapshot } from "./boardData";
+import { resolveBoardAsk, type BoardAskRef } from "./boardLinks";
 import { workCell, waitingOwner } from "./boardMap";
 import {
   BoardFoldSection,
@@ -51,20 +49,20 @@ import {
   boardPanelHostRef,
   useBoardPanelModel,
 } from "./boardPanels";
-import { BoardHeaderMenu, BoardTagMenus, TodayRow } from "./boardRows";
+import { BoardHeaderMenu, BoardTagMenus, BoardTodayRows } from "./boardRows";
 import { InboxCountChip } from "./InboxCountChip";
 import { useBoardData } from "./boardData";
 import { useBoardSentAnswers, type BoardSentAnswers } from "./boardSentAnswers";
+import { filterSpaceThreads } from "./spacesView.logic";
 import { useSpaceScope } from "./useSpaceScope";
 import { useForkSettings } from "./forkSettings";
 import {
   filterInbox,
+  findInboxAsk,
   inboxFacets,
-  inboxAskTab,
   inboxMovePlace,
   inboxPriority,
   inboxTabCount,
-  inboxTabItems,
   INBOX_TABS,
   isAsleep,
   isInboxFilterActive,
@@ -118,7 +116,7 @@ export function InboxPage() {
   const gt = useGT();
   const { boardEnabled } = useForkSettings();
   const tab = useRouteInboxTab();
-  const { inboxItem, inboxFind } = useSearch({ from: "/_chat/inbox" });
+  const { inboxItem, inboxFind, inboxFindIn } = useSearch({ from: "/_chat/inbox" });
   const { all, model, filter, setFilter, data } = useInbox(boardEnabled);
   const board = useBoardData(boardEnabled);
   const navigate = useNavigate();
@@ -258,10 +256,9 @@ export function InboxPage() {
           </div>
           {inboxFind !== undefined ? (
             <InboxFindAsk
-              itemKey={inboxFind}
+              find={{ key: inboxFind, environmentId: inboxFindIn ?? null }}
               all={all}
-              // Not just between loads: an ask not found yet would land on the list for good.
-              boardRead={board.data !== null || board.error !== null || board.source === null}
+              board={board}
             />
           ) : askKey !== null ? (
             <InboxAskPanel
@@ -337,39 +334,38 @@ function InboxPullRequestPanel(props: { hostRef: ScopedThreadRef }) {
 }
 
 /**
- * Opens an ask where the Inbox lists it, for a way in that doesn't know its tab (a Board link): over
- * its thread, or as its card here, in its tab; else on Closed when it closed lately, else the list.
+ * Opens an ask where the Inbox lists it, for a way in that doesn't know its tab (a Board link,
+ * the Board page): once the Board that holds it is read, the way a row opens it (it counts as
+ * read then), in its tab; else on Closed when it closed lately, else the list.
  */
-function InboxFindAsk(props: { itemKey: string; all: InboxModel; boardRead: boolean }) {
+function InboxFindAsk(props: {
+  find: BoardAskRef;
+  all: InboxModel;
+  board: Pick<BoardDataSnapshot, "data" | "unanswered">;
+}) {
   const gt = useGT();
-  const { environments } = useEnvironments();
-  if (!props.boardRead) {
-    return (
-      <p className="px-4 py-16 text-center text-muted-foreground text-sm">{gt`Loading the board…`}</p>
-    );
-  }
-  const place = inboxAskTab(props.all, props.itemKey);
-  const entry =
-    place === null
-      ? undefined
-      : inboxTabItems(props.all, place).find((candidate) => candidate.key === props.itemKey);
-  if (place === null || entry === undefined) {
-    const closed = props.all.closed.some((candidate) => candidate.key === props.itemKey);
-    return (
-      <Navigate to={INBOX_PATH} search={inboxTabSearch(closed ? "closed" : undefined)} replace />
-    );
-  }
-  const search = { inboxItem: entry.key, ...inboxTabSearch(place) };
-  const target = resolveInboxItemTarget(entry.row, environments);
-  return target.kind === "thread" ? (
-    <Navigate
-      to="/$environmentId/$threadId"
-      params={{ environmentId: target.environmentId, threadId: target.threadId }}
-      search={search}
-      replace
-    />
-  ) : (
-    <Navigate to={INBOX_PATH} search={search} replace />
+  const navigate = useNavigate();
+  const openItem = useOpenInboxItem();
+  const key = resolveBoardAsk(props.board, props.find);
+  const open = useStableCallback((resolved: string | null) => {
+    const found = resolved === null ? null : findInboxAsk(props.all, resolved);
+    if (found !== null) {
+      void openItem(found.entry.row, { tab: found.tab, replace: true });
+      return;
+    }
+    const closed = props.all.closed.some((candidate) => candidate.key === resolved);
+    void navigate({
+      to: INBOX_PATH,
+      search: inboxTabSearch(closed ? "closed" : undefined),
+      replace: true,
+    });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- navigates once the Board that holds the ask has answered, through the same open a row uses
+  useEffect(() => {
+    if (key !== undefined) open(key);
+  }, [key, open]);
+  return (
+    <p className="px-4 py-16 text-center text-muted-foreground text-sm">{gt`Loading the board…`}</p>
   );
 }
 
@@ -630,7 +626,6 @@ function InboxBoardActivity(props: {
   const threads = useVisibleThreadShells();
   const space = useSpaceScope(threads);
   const connectedIds = useConnectedEnvironmentIds();
-  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const openThread = useOpenInboxThread();
   const { data } = props;
   const desk = data?.desks.find((entry) => entry.slug === props.desk) ?? null;
@@ -648,8 +643,6 @@ function InboxBoardActivity(props: {
   const jobsSection = <BoardScheduledJobsSection rows={jobs.rows} collapsible />;
   if (!props.today) return jobsSection;
   const today = collectBoardToday(data, props.desk);
-  const deskColors = boardDeskColors(data);
-  const anyThread = threads.find((thread) => thread.environmentId === connectedIds[0]);
   return (
     <>
       <BoardFoldSection
@@ -662,39 +655,16 @@ function InboxBoardActivity(props: {
           <p className="px-3 text-muted-foreground text-sm">{gt`Nothing logged today yet.`}</p>
         ) : (
           <div className="flex flex-col">
-            {today.map((row) => {
-              const found = findDeskThreadRef(row.desk, projects, threads);
-              // Its desk's thread, else any here, so its images open in the app's own preview.
-              const media =
-                found !== null
-                  ? scopeThreadRef(
-                      EnvironmentId.make(found.environmentId),
-                      ThreadId.make(found.threadId),
-                    )
-                  : anyThread === undefined
-                    ? null
-                    : scopeThreadRef(anyThread.environmentId, anyThread.id);
-              return (
-                <TodayRow
-                  key={row.key}
-                  row={row}
-                  color={deskColors.get(row.desk.slug)}
-                  showDesk={desk === null}
-                  time={formatShortTimestamp(row.event.t, timestampFormat)}
-                  environmentId={media?.environmentId ?? null}
-                  mediaThreadRef={media}
-                  panelRef={props.pullRequestPanelRef}
-                  onOpenFile={
-                    found === null || media === null
-                      ? null
-                      : (path, line) => {
-                          useRightPanelStore.getState().openFile(media, path, line);
-                          void openThread(found);
-                        }
-                  }
-                />
-              );
-            })}
+            <BoardTodayRows
+              rows={today}
+              data={data}
+              showDesk={desk === null}
+              threads={filterSpaceThreads(space, threads)}
+              projects={projects}
+              fallbackEnvironmentId={connectedIds[0] ?? null}
+              panelRef={props.pullRequestPanelRef}
+              onOpenThread={(ref) => void openThread(ref)}
+            />
           </div>
         )}
       </BoardFoldSection>

@@ -424,11 +424,14 @@ export function InboxAskPanel(props: {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [onKeyDown]);
+  // Its desk's machine, where its links were written, whatever its answers go to.
   const target = row === null ? null : resolveInboxItemTarget(row, environments);
   const environmentId =
-    target !== null && (target.kind === "thread" || target.kind === "new")
-      ? EnvironmentId.make(target.environmentId)
-      : null;
+    row?.desk.environmentId != null
+      ? EnvironmentId.make(row.desk.environmentId)
+      : target !== null && (target.kind === "thread" || target.kind === "new")
+        ? EnvironmentId.make(target.environmentId)
+        : null;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-4">
       <article

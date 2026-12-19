@@ -151,6 +151,20 @@ export function readActiveSidebarView(): {
   return { spaceId, view: views[sidebarViewKey(spaceId)] ?? "threads" };
 }
 
+/**
+ * Whether the active Space's sidebar shows its Inbox, which stands in for the Board there: no
+ * Board row, tab or page, and every way to the Board leads to the Inbox instead.
+ */
+export function useInboxShown(): boolean {
+  const settings = useForkSettings();
+  const [view] = useSidebarView(activeSpaceViewKey(settings));
+  return settings.boardEnabled && view === "inbox";
+}
+
+/** useInboxShown, read now, for a handler outside React. */
+export const readInboxShown = (): boolean =>
+  readForkSettings().boardEnabled && readActiveSidebarView().view === "inbox";
+
 // ChatView's composer stack names the Inbox item its composer answers.
 const INBOX_COMPOSER_ATTRIBUTE = "data-fork-inbox-route";
 

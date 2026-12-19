@@ -363,6 +363,35 @@ it("switches each Space between Inbox and Threads and keeps the choice per Space
   });
 });
 
+it("hides the Board's sidebar row and right panel tab while the Space shows its Inbox", async () => {
+  await using env = await mountInbox();
+  const { router } = env;
+  const otherPath = `/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
+  const otherRef = { environmentId: ENVIRONMENT_ID, threadId: OTHER_THREAD.id };
+  // The sidebar's row; the panel's own tab is named "Board" alone.
+  const boardRow = () => page.getByRole("button", { name: /^Board, \d+ need you$/ });
+  const boardTab = () => page.getByTestId("board-right-panel-tab");
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
+  // Threads keeps both.
+  await expect.element(boardRow()).toBeVisible();
+  await act(() => useRightPanelStore.getState().openBoard(otherRef));
+  await expect.element(boardTab()).toBeVisible();
+
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await vi.waitFor(() => expect(boardRow().query()).toBeNull());
+  // A thread's Board tab stays hidden there.
+  await act(() => router.navigate({ to: otherPath }));
+  await expect.element(page.getByRole("textbox", { name: /^Message/ })).toBeVisible();
+  expect(boardTab().query()).toBeNull();
+  expect(boardRow().query()).toBeNull();
+
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(sections().query()).toBeNull());
+  await expect.element(boardRow()).toBeVisible();
+  await expect.element(boardTab()).toBeVisible();
+});
+
 const focusedKey = () => (document.activeElement as HTMLElement | null)?.dataset.inboxKey;
 
 it("leaves ⌘1–9 to the thread while no Inbox list or ask shows", async () => {

@@ -59,7 +59,7 @@ import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
-import { useAddBoardSurface } from "~/fork/boardNavigation";
+import { useAddBoardSurface, withoutBoardTab } from "~/fork/boardNavigation";
 import {
   InboxItemCard,
   InboxItemComposerBar,
@@ -67,6 +67,7 @@ import {
   useForkInboxAnswerBanner,
   useForkInboxRoute,
 } from "~/fork/InboxItemView";
+import { useInboxShown } from "~/fork/inboxView";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
 import {
   filterNonRolledBackSubagentShells,
@@ -1381,9 +1382,12 @@ export default function ChatView(props: ChatViewProps) {
   const storedRightPanelState = useRightPanelStore((state) =>
     selectThreadRightPanelState(state.byThreadKey, activeThreadRef),
   );
-  const rightPanelState = poppedOut
-    ? withoutConversationSurfaces(storedRightPanelState)
-    : storedRightPanelState;
+  // Fork: a Space showing its Inbox has no Board tab.
+  const forkInboxShown = useInboxShown();
+  const rightPanelState = withoutBoardTab(
+    poppedOut ? withoutConversationSurfaces(storedRightPanelState) : storedRightPanelState,
+    forkInboxShown,
+  );
   const shouldUsePlanSidebarSheet = prefersPlanSidebarSheet && rightPanelState.maximized !== true;
   const activeRightPanelSurface = rightPanelState.isOpen
     ? (rightPanelState.surfaces.find((surface) => surface.id === rightPanelState.activeSurfaceId) ??
@@ -1417,10 +1421,12 @@ export default function ChatView(props: ChatViewProps) {
     shouldUsePlanSidebarSheet && rightPanelPresent && rightPanelOpen;
   const rightPanelControlsAtRoot = rightPanelPresent && !shouldUsePlanSidebarSheet;
   // What the panel draws, which outlives `rightPanelState` while the panel animates closed.
-  const renderedRightPanelState =
+  const renderedRightPanelState = withoutBoardTab(
     rightPanelPresence.value !== null && poppedOut
       ? withoutConversationSurfaces(rightPanelPresence.value)
-      : rightPanelPresence.value;
+      : rightPanelPresence.value,
+    forkInboxShown,
+  );
   const renderedRightPanelSurfaces = renderedRightPanelState?.surfaces ?? [];
   const renderedRightPanelSurface =
     renderedRightPanelSurfaces.find(

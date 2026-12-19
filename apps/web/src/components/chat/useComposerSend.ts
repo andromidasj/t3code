@@ -435,10 +435,24 @@ export function useComposerSend(input: ComposerSendInput) {
   });
   const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
   const clearComposerDraftContent = useComposerDraftStore((store) => store.clearComposerContent);
+  const composerDraftKey = composerTargetKey(composerDraftTarget);
+  const shownDraftKeyRef = useRef<string | null>(composerDraftKey);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the mounted composer's draft to a ref that an async send checks before touching the editor
+  useLayoutEffect(() => {
+    shownDraftKeyRef.current = composerDraftKey;
+    return () => {
+      shownDraftKeyRef.current = null;
+    };
+  }, [composerDraftKey]);
+  // Fork: a thread's chat and the Inbox asks answered in it share its route, each with a
+  // draft of its own, so the editor and its refs are a send's only while they show its draft.
+  const composerShowsDraft = () =>
+    currentRouteThreadKeyRef.current === routeThreadKey &&
+    shownDraftKeyRef.current === composerDraftKey;
   const sendToMultipleModels = useMultipleModelSend({
     environmentId,
     routeThreadKey,
-    currentRouteThreadKeyRef,
+    composerShowsDraft,
     draftId,
     composerDraftTarget,
     composerRef,
@@ -570,11 +584,6 @@ export function useComposerSend(input: ComposerSendInput) {
       ? detachedOverride.sendContext
       : composerRef.current?.getSendContext();
     const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
-    // Fork: Inbox asks answered in one thread share its route, each with a draft of its own.
-    const composerShowsSentDraft = () =>
-      isCurrentRouteThread() &&
-      (forkBoardAnswer === null ||
-        forkBoardAnswerRef?.current?.itemKey === forkBoardAnswer.itemKey);
     // `/side` beats an open question and a plan follow-up, which would send the text to main.
     const sideChatCommand =
       sendCtx && !directAnnotation && !queuedRunEdit.isEditing && !forkBoardAnswer
@@ -788,7 +797,7 @@ export function useComposerSend(input: ComposerSendInput) {
       // Cleared at send, like a regular message, so nothing in it can change or vanish mid-start.
       if (sendsDraft) {
         clearComposerDraftContent(composerDraftTarget);
-        if (currentRouteThreadKeyRef.current === routeThreadKey) {
+        if (composerShowsDraft()) {
           promptRef.current = "";
           composerRef.current?.resetCursorState();
         }
@@ -839,7 +848,7 @@ export function useComposerSend(input: ComposerSendInput) {
         for (const image of snapshot.images) {
           if (image.previewUrl.startsWith("blob:")) URL.revokeObjectURL(image.previewUrl);
         }
-        if (!startedOk && currentRouteThreadKeyRef.current === routeThreadKey) {
+        if (!startedOk && composerShowsDraft()) {
           const prompt =
             useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt ??
             promptAtSend;
@@ -849,7 +858,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
       // Answering a question, the composer shows the answer, which lives apart from this draft.
-      if (startedOk && currentRouteThreadKeyRef.current === routeThreadKey) {
+      if (startedOk && composerShowsDraft()) {
         if (!sendCtx.answeringPendingUserInput && promptRef.current === promptAtSend) {
           setComposerDraftPrompt(composerDraftTarget, "");
           promptRef.current = "";
@@ -1024,7 +1033,7 @@ export function useComposerSend(input: ComposerSendInput) {
             clearComposerDraftContent(composerDraftTarget);
             // The reply waits in the bar for the next message.
             if (replyTo) useComposerDraftStore.getState().setReplyTo(composerDraftTarget, replyTo);
-            if (currentRouteThreadKeyRef.current === routeThreadKey) {
+            if (composerShowsDraft()) {
               promptRef.current = "";
               composerRef.current?.resetCursorState();
             }
@@ -1066,7 +1075,7 @@ export function useComposerSend(input: ComposerSendInput) {
     if (freshSessionAvailable && composerHoldsOnlyText && isClearComposerCommand(trimmed)) {
       armFreshSession(routeThreadKey);
       clearComposerDraftContent(composerDraftTarget);
-      if (currentRouteThreadKeyRef.current === routeThreadKey) {
+      if (composerShowsDraft()) {
         promptRef.current = "";
         composerRef.current?.resetCursorState();
       }
@@ -1479,7 +1488,7 @@ export function useComposerSend(input: ComposerSendInput) {
         if (
           sent &&
           !draftChangedSinceSend() &&
-          currentRouteThreadKeyRef.current === routeThreadKey &&
+          composerShowsDraft() &&
           useComposerDraftStore.getState().getComposerDraft(composerDraftTarget) ===
             draftBeforeDecline
         ) {
@@ -1625,7 +1634,7 @@ export function useComposerSend(input: ComposerSendInput) {
     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
     clearComposerDraftContent(composerDraftTarget);
     // The prompt ref and cursor belong to the thread on screen, which may no longer be this one.
-    if (composerShowsSentDraft()) {
+    if (composerShowsDraft()) {
       promptRef.current = "";
       composerRef.current?.resetCursorState();
     }
@@ -1997,7 +2006,7 @@ export function useComposerSend(input: ComposerSendInput) {
         );
       } else {
         const retryComposerImages = restoreComposerDraft(composerDraftTarget, sendSnapshot);
-        if (composerShowsSentDraft()) {
+        if (composerShowsDraft()) {
           promptRef.current = sendSnapshot.draftText;
           composerImagesRef.current = retryComposerImages;
           composerFilesRef.current = composerFilesSnapshot;

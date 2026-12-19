@@ -49,7 +49,8 @@ import type { useLocalDispatchState } from "./useLocalDispatchState";
 interface MultipleModelSendInput {
   readonly environmentId: EnvironmentId;
   readonly routeThreadKey: string;
-  readonly currentRouteThreadKeyRef: { readonly current: string | null };
+  /** The composer on screen still shows this draft (same thread route, same draft). */
+  readonly composerShowsDraft: () => boolean;
   readonly draftId: DraftId | null;
   readonly composerDraftTarget: ComposerThreadTarget;
   readonly composerRef: ComposerHandleRef;
@@ -70,7 +71,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
   const {
     environmentId,
     routeThreadKey,
-    currentRouteThreadKeyRef,
+    composerShowsDraft,
     draftId,
     composerDraftTarget,
     composerRef,
@@ -143,7 +144,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       );
       const title = deriveComposerSendTitle(sendSnapshot);
       clearComposerDraftContent(composerDraftTarget);
-      if (currentRouteThreadKeyRef.current === routeThreadKey) {
+      if (composerShowsDraft()) {
         promptRef.current = "";
         composerRef.current?.resetCursorState();
       }
@@ -153,7 +154,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         .getComposerDraft(composerDraftTarget);
       const submittedSelections = appAtomRegistry.get(fanoutSelectionsAtom);
       canRestoreDraft = () =>
-        currentRouteThreadKeyRef.current === routeThreadKey &&
+        composerShowsDraft() &&
         isCurrentSend() &&
         useComposerDraftStore.getState().getComposerDraft(composerDraftTarget) ===
           clearedDraftSnapshot &&
@@ -263,7 +264,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       appAtomRegistry.set(fanoutSelectionsAtom, failedSelections);
       if (clearedDraft) {
         restoreComposerDraft(composerDraftTarget, sendSnapshot);
-        if (composerRef.current && currentRouteThreadKeyRef.current === routeThreadKey) {
+        if (composerRef.current && composerShowsDraft()) {
           promptRef.current = sendSnapshot.draftText;
           composerRef.current.resetCursorState({
             cursor: collapseExpandedComposerCursor(

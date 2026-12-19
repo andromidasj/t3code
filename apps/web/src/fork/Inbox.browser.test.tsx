@@ -1279,6 +1279,48 @@ it("puts a failed answer back in its own ask's draft, never in the ask opened me
   );
 });
 
+it("puts a failed chat message back in its thread's draft, never in an ask opened over it", async () => {
+  await using env = await mountInbox({
+    view: "inbox",
+    holdCommand: (command) => "text" in command && command.text === "Plain thread instructions",
+  });
+  const { router } = env;
+  await mainRow(/Send the launch note/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  // Threads, with no thread left there before, shows the desk thread the ask was open over.
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(sections().query()).toBeNull());
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
+  );
+  await userEvent.click(itemEditor());
+  await insertText("Plain thread instructions");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await userEvent.click(itemEditor());
+  await insertText("Launch approved");
+  await rejectPendingCommand("The thread is busy.");
+  await expect.element(page.getByText(/The thread is busy/).first()).toBeVisible();
+  await expect.element(itemEditor()).toHaveTextContent("Launch approved");
+  expect(readComposerDraftPrompt({ environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id })).toBe(
+    "Plain thread instructions",
+  );
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(messageDispatches().map((command) => "text" in command && command.text)).toEqual([
+      "Plain thread instructions",
+      "Board copy: Launch approved",
+    ]),
+  );
+});
+
 it("sends nothing when the ask goes to the bot while its answer's image uploads", async () => {
   const board = structuredClone(BOARD);
   await using env = await mountInbox({ view: "inbox", board });

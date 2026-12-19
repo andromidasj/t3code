@@ -231,6 +231,8 @@ export function InboxItemCard(props: {
   readonly composerRef: InboxComposerRef;
   /** The thread waits on an approval whose controls only its conversation shows. */
   readonly pendingApproval?: boolean;
+  /** The thread shows a provider question, which owns the composer and its digit keys. */
+  readonly pendingQuestion: boolean;
 }) {
   const gt = useGT();
   const { itemKey } = props.inbox;
@@ -301,6 +303,7 @@ export function InboxItemCard(props: {
             inbox={props.inbox}
             threadRef={props.threadRef}
             composerRef={props.composerRef}
+            pendingQuestion={props.pendingQuestion}
           />
         </div>
       </div>
@@ -620,6 +623,7 @@ function InboxAnswerButtons(props: {
   readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
   readonly composerRef: InboxComposerRef;
+  readonly pendingQuestion: boolean;
 }) {
   const gt = useGT();
   const openItem = useOpenInboxItem();
@@ -646,7 +650,9 @@ function InboxAnswerButtons(props: {
     <>
       {card && buttonless && block === null ? (
         <p className="text-muted-foreground text-sm">
-          {gt`This ask has no answer buttons. Type your answer below.`}
+          {props.pendingQuestion
+            ? gt`This ask has no answer buttons. Finish the thread's question first.`
+            : gt`This ask has no answer buttons. Type your answer below.`}
         </p>
       ) : null}
       <BoardItemAnswer
@@ -692,6 +698,7 @@ export function InboxItemPane(props: {
   readonly composerRef: InboxComposerRef;
   readonly bottomInset: number;
   readonly pendingApproval: boolean;
+  readonly pendingQuestion: boolean;
 }) {
   return (
     <div
@@ -704,6 +711,7 @@ export function InboxItemPane(props: {
         threadRef={props.threadRef}
         composerRef={props.composerRef}
         pendingApproval={props.pendingApproval}
+        pendingQuestion={props.pendingQuestion}
       />
     </div>
   );
@@ -891,6 +899,7 @@ export function InboxItemComposerBar(props: {
             inbox={props.inbox}
             threadRef={props.threadRef}
             composerRef={props.composerRef}
+            pendingQuestion={props.pendingQuestion}
           />
         </div>
       ) : null}

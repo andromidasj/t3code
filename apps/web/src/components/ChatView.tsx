@@ -4376,6 +4376,7 @@ export default function ChatView(props: ChatViewProps) {
                           inbox={forkInbox}
                           threadRef={routeThreadRef}
                           composerRef={composerRef}
+                          pendingQuestion={pendingUserInputs.length > 0}
                         />
                       </>
                     ) : (
@@ -4449,6 +4450,7 @@ export default function ChatView(props: ChatViewProps) {
                   composerRef={composerRef}
                   bottomInset={composerReservedHeight}
                   pendingApproval={activePendingApproval !== null}
+                  pendingQuestion={pendingUserInputs.length > 0}
                 />
               ) : null}
               {showScrollToBottom && !isThreadFindActive && (

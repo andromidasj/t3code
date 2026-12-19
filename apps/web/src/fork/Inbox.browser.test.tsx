@@ -2745,6 +2745,50 @@ it("offers an approval's feedback nowhere in an Inbox ask's composer, and answer
   );
 });
 
+const CUSTOM_ANSWER_ASKING_THREAD: FakeThread = {
+  ...ASKING_THREAD,
+  items: ASKING_THREAD.items.map((item) =>
+    item.type === "user_input_request"
+      ? {
+          ...item,
+          questions: item.questions.map((question) => ({ ...question, allowCustomAnswer: true })),
+        }
+      : item,
+  ),
+};
+
+it("tells a buttonless ask's card to finish the thread's question first, folded or not", async () => {
+  const desk = BOARD.desks[0]!;
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [CUSTOM_ANSWER_ASKING_THREAD],
+    board: {
+      ...BOARD,
+      desks: [
+        {
+          ...desk,
+          thread: `t3-thread://v2/${ENVIRONMENT_ID}/${CUSTOM_ANSWER_ASKING_THREAD.id}`,
+          items: desk.items.map((item) => (item.id === "copy" ? { ...item, options: [] } : item)),
+        },
+      ],
+    },
+  });
+  const { router } = env;
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect.element(page.getByText("Which region first?")).toBeVisible();
+  const card = page.getByRole("article", { name: "Ask" });
+  const finishFirst = card.getByText("Finish the thread's question first.", { exact: false });
+  await expect.element(finishFirst).toBeVisible();
+  expect(card.getByText("Type your answer below.", { exact: false }).query()).toBeNull();
+  await card.getByRole("button", { name: /^Show full conversation/ }).click();
+  await expect.element(card.getByRole("button", { name: /^Hide conversation/ })).toBeVisible();
+  await expect.element(finishFirst).toBeVisible();
+  expect(card.getByText("Type your answer below.", { exact: false }).query()).toBeNull();
+});
+
 it("sends no answer from a card the maximized right panel hides", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

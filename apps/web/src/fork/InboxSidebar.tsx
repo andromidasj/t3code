@@ -283,6 +283,7 @@ export function InboxSidebarNav() {
             const count = inboxTabCount(model, id);
             const total = filtered ? inboxTabCount(all, id) : count;
             const closed = id === "closed";
+            const active = tab === id && (onInboxPage || routeItem !== null);
             return (
               <Fragment key={id}>
                 {closed ? (
@@ -291,13 +292,13 @@ export function InboxSidebarNav() {
                 <SidebarMenuItem>
                   <SidebarMenuButton
                     size={closed ? "sm" : "default"}
-                    isActive={tab === id && (onInboxPage || routeItem !== null)}
+                    isActive={active}
                     aria-current={onInboxPage && tab === id ? "page" : undefined}
                     onClick={() => void openTab(id)}
                   >
                     <span className="min-w-0 flex-1 truncate">{labels[id]}</span>
                     {total === 0 ? null : (
-                      <InboxCountChip count={count}>
+                      <InboxCountChip count={count} onAccent={active}>
                         {filtered ? <InboxCountOf count={count} total={total} /> : undefined}
                       </InboxCountChip>
                     )}

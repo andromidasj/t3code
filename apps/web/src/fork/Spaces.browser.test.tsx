@@ -26,7 +26,9 @@ import { render } from "../../test/render";
 import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./forkSettings";
 import { ForkSettingsSection } from "./ForkSettingsSection";
 import type { SidebarSpace } from "./spaces.logic";
+import { SWIPE_IDLE_RESET_MS } from "./spaceSwipe.logic";
 
+/* oxlint-disable t3code/no-mock-soup-in-tests -- the Sidebar suites' harness: the sidebar alone, over fixed projects, threads and routes */
 vi.mock("../state/entities", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
@@ -140,8 +142,10 @@ async function setup(
   const previousSettings = getClientSettings();
   stack.defer(() => __setClientSettingsForTests(previousSettings));
   __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  // The Board off: these Spaces keep their Pinned Grid, which Inbox mode drops.
   updateForkSettings({
     spacesEnabled: true,
+    boardEnabled: false,
     sidebarHierarchyEnabled: true,
     spaces: spaces.spaces,
     defaultSpaceId: spaces.spaces[0]?.id ?? null,
@@ -256,55 +260,41 @@ describe("Spaces sidebar", () => {
     await vi.waitFor(() => expect(shownSpace()).toContain("Work"));
     await expect.element(page.getByText("Repo asks")).toBeInTheDocument();
 
-    // One sideways flick moves one Space, however long its momentum tail.
-    // Dispatch on a real thread row inside the ScrollArea viewport so positive translateX
-    // during a swipe back exercises the horizontal overflow path.
+    // One sideways gesture moves one Space, however long its momentum tail; the next one starts
+    // once the wheel has been quiet.
     let now = 1000;
     const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
     stack.defer(() => nowSpy.mockRestore());
-    const rowInWork = row(repoAsk)!;
-    for (let index = 0; index < 12; index += 1) {
-      now += 16;
-      rowInWork.dispatchEvent(
-        new WheelEvent("wheel", { deltaX: -20, deltaY: 1, bubbles: true, cancelable: true }),
-      );
-    }
+    // Dispatched on a real thread row inside the ScrollArea viewport, so positive translateX
+    // during a swipe back exercises the horizontal overflow path.
+    const swipe = (target: HTMLElement, deltas: ReadonlyArray<number>) => {
+      for (const deltaX of deltas) {
+        now += 16;
+        target.dispatchEvent(
+          new WheelEvent("wheel", { deltaX, deltaY: 0, bubbles: true, cancelable: true }),
+        );
+      }
+    };
+    const quiet = () => {
+      now += SWIPE_IDLE_RESET_MS + 1;
+    };
+    swipe(
+      row(repoAsk)!,
+      Array.from({ length: 12 }, () => -20),
+    );
     await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
-    // Swiping forward and back over the scrollable list works in both directions, even right
-    // after reversing direction past the brief bounce guard.
-    const rowInEye = row(eagleMain)!;
-    now += 120;
-    for (let index = 0; index < 5; index += 1) {
-      now += 16;
-      rowInEye.dispatchEvent(
-        new WheelEvent("wheel", { deltaX: 20, deltaY: 0, bubbles: true, cancelable: true }),
-      );
-    }
+    quiet();
+    swipe(row(eagleMain)!, [20, 20, 20, 20, 20]);
     await vi.waitFor(() => expect(shownSpace()).toContain("Work"));
-    const rowInWorkAgain = row(repoAsk)!;
-    now += 120;
-    for (let index = 0; index < 5; index += 1) {
-      now += 16;
-      rowInWorkAgain.dispatchEvent(
-        new WheelEvent("wheel", { deltaX: -20, deltaY: 0, bubbles: true, cancelable: true }),
-      );
-    }
+    quiet();
+    swipe(row(repoAsk)!, [-20, -20, -20, -20, -20]);
     await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
-    // Continuing in the same direction after momentum decays switches one more Space over to Home.
-    const rowInEyeAgain = row(eagleMain)!;
-    for (const dx of [-12, -6, -2]) {
-      now += 16;
-      rowInEyeAgain.dispatchEvent(
-        new WheelEvent("wheel", { deltaX: dx, deltaY: 0, bubbles: true, cancelable: true }),
-      );
-    }
-    now += 60;
-    for (let index = 0; index < 3; index += 1) {
-      now += 16;
-      rowInEyeAgain.dispatchEvent(
-        new WheelEvent("wheel", { deltaX: -25, deltaY: 0, bubbles: true, cancelable: true }),
-      );
-    }
+    // A tail that decays and pushes again is still the same gesture: no second switch.
+    const rowInEye = row(eagleMain)!;
+    swipe(rowInEye, [-12, -6, -2, -25, -25, -25]);
+    expect(shownSpace()).toContain("Eagle Eye");
+    quiet();
+    swipe(rowInEye, [-25, -25, -25]);
     await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
     // A vertical scroll does not switch.
     row(chiefBrief)!.dispatchEvent(new WheelEvent("wheel", { deltaY: 80, bubbles: true }));

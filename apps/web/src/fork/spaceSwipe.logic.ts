@@ -1,50 +1,27 @@
-/** Horizontal travel, in pixels, that switches the Space. */
-const SWIPE_THRESHOLD = 55;
-/** A switch ignores the trackpad's same-direction momentum tail until quiet this long. */
-export const SWIPE_QUIET_MS = 140;
-/** Brief guard against trackpad lift bounce before allowing an immediate new or reverse swipe. */
-export const SWIPE_REVERSE_GUARD_MS = 90;
-/** A pause this long starts a new gesture. */
-const SWIPE_RESET_MS = 220;
-/** Minimum pixel jump above a decaying momentum tail that signals a fresh same-direction flick. */
-const SWIPE_REIMPULSE_MIN_PX = 10;
-const SWIPE_REIMPULSE_RATIO = 2;
+/** Sideways travel, in pixels, that switches the Space; tune on a real trackpad. */
+export const SWIPE_THRESHOLD_PX = 40;
+/**
+ * A wheel quiet this long ends the gesture, its momentum tail included, so the next wheel starts
+ * a new one; tune on a real trackpad.
+ */
+export const SWIPE_IDLE_RESET_MS = 180;
 
+/** One sideways gesture so far. */
 export interface SpaceSwipeState {
-  travel: number;
-  lastAt: number;
-  /** While set, decaying same-direction wheel events extend the quiet window instead of moving. */
-  coolingUntil: number;
-  /** Peak |dx| seen before momentum starts decaying; decay must occur before re-impulse unlocks. */
-  coolingPeakAbsDx: number;
-  /** Smallest |dx| seen after decay began, so a fresh flick breaks out of a long momentum tail. */
-  coolingMinAbsDx: number;
-  coolingDecayed: boolean;
-  lastSwitchAt: number;
-  lastSwitchDirection: -1 | 1 | null;
+  /** Travel since the gesture began, until it switches. */
+  readonly travel: number;
+  /** When its last wheel came, for the quiet that ends it. */
+  readonly lastAt: number;
+  /** It already switched: the rest of it, trackpad inertia included, moves nothing. */
+  readonly spent: boolean;
 }
 
-export function createSpaceSwipeState(): SpaceSwipeState {
-  return {
-    travel: 0,
-    lastAt: Number.NEGATIVE_INFINITY,
-    coolingUntil: Number.NEGATIVE_INFINITY,
-    coolingPeakAbsDx: 0,
-    coolingMinAbsDx: Number.POSITIVE_INFINITY,
-    coolingDecayed: false,
-    lastSwitchAt: Number.NEGATIVE_INFINITY,
-    lastSwitchDirection: null,
-  };
-}
-
-/** Ends post-switch cooldown immediately (e.g. when a new trackpad scroll gesture begins). */
-export function resetSpaceSwipeCooldown(state: SpaceSwipeState): void {
-  state.coolingUntil = Number.NEGATIVE_INFINITY;
-  state.coolingPeakAbsDx = 0;
-  state.coolingMinAbsDx = Number.POSITIVE_INFINITY;
-  state.coolingDecayed = false;
-  state.travel = 0;
-}
+/** No gesture under way; also where a new physical gesture (Electron's scroll begin) starts. */
+export const SPACE_SWIPE_IDLE: SpaceSwipeState = {
+  travel: 0,
+  lastAt: Number.NEGATIVE_INFINITY,
+  spent: false,
+};
 
 /** The wheel's travel in pixels; line-mode wheels report lines. */
 export function wheelPixels(event: Pick<WheelEvent, "deltaX" | "deltaY" | "deltaMode">): {
@@ -60,7 +37,7 @@ export function isHorizontalSwipe(dx: number, dy: number): boolean {
 }
 
 export type SpaceSwipeStep =
-  | { readonly kind: "cooling" }
+  | { readonly kind: "ignore" }
   | { readonly kind: "drag"; readonly offset: number }
   | { readonly kind: "switch"; readonly direction: -1 | 1 };
 
@@ -70,8 +47,9 @@ function edgeOffset(absTravel: number, maxOffset = 24): number {
 }
 
 /**
- * One horizontal wheel event. Travel past the threshold switches once toward a Space that
- * exists; short of it, or at either end, the content follows the fingers with resistance.
+ * One sideways wheel event: one Space per gesture, however long its tail. Travel past the
+ * threshold toward a Space that exists switches once; the rest of the gesture is ignored until
+ * the wheel goes quiet. Short of it, or at either end, the content follows with resistance.
  */
 export function stepSpaceSwipe(
   state: SpaceSwipeState,
@@ -79,63 +57,29 @@ export function stepSpaceSwipe(
     readonly dx: number;
     readonly now: number;
     readonly canGo: (direction: -1 | 1) => boolean;
-    readonly deltaMode?: number;
   },
-): SpaceSwipeStep {
-  const absDx = Math.abs(input.dx);
-  if (input.now < state.coolingUntil) {
-    const incomingDirection: -1 | 1 | 0 = input.dx > 0 ? 1 : input.dx < 0 ? -1 : 0;
-    const pastGuard = input.now - state.lastSwitchAt >= SWIPE_REVERSE_GUARD_MS;
-    const isReverse =
-      incomingDirection !== 0 &&
-      state.lastSwitchDirection !== null &&
-      incomingDirection !== state.lastSwitchDirection &&
-      pastGuard;
-    const isReimpulse =
-      incomingDirection !== 0 &&
-      pastGuard &&
-      state.coolingDecayed &&
-      absDx >= SWIPE_REIMPULSE_MIN_PX &&
-      absDx >= state.coolingMinAbsDx * SWIPE_REIMPULSE_RATIO;
-    const isLineWheel = incomingDirection !== 0 && input.deltaMode === 1 && pastGuard;
-    if (!isReverse && !isReimpulse && !isLineWheel) {
-      if (absDx > 0) {
-        if (!state.coolingDecayed) {
-          if (absDx >= state.coolingPeakAbsDx) {
-            state.coolingPeakAbsDx = absDx;
-          } else if (absDx <= state.coolingPeakAbsDx * 0.7) {
-            state.coolingDecayed = true;
-            state.coolingMinAbsDx = absDx;
-          }
-        } else {
-          state.coolingMinAbsDx = Math.min(state.coolingMinAbsDx, absDx);
-        }
-      }
-      state.coolingUntil = input.now + SWIPE_QUIET_MS;
-      return { kind: "cooling" };
-    }
-    resetSpaceSwipeCooldown(state);
+): { readonly state: SpaceSwipeState; readonly step: SpaceSwipeStep } {
+  const fresh = input.now - state.lastAt > SWIPE_IDLE_RESET_MS;
+  if (state.spent && !fresh) {
+    return { state: { ...state, lastAt: input.now }, step: { kind: "ignore" } };
   }
-  if (input.now - state.lastAt > SWIPE_RESET_MS) state.travel = 0;
-  state.lastAt = input.now;
-  state.travel += input.dx;
-  if (state.travel === 0) return { kind: "drag", offset: 0 };
-  const direction: -1 | 1 = state.travel > 0 ? 1 : -1;
-  const atEdge = !input.canGo(direction);
-  if (!atEdge && Math.abs(state.travel) >= SWIPE_THRESHOLD) {
-    state.travel = 0;
-    state.coolingUntil = input.now + SWIPE_QUIET_MS;
-    state.coolingPeakAbsDx = absDx;
-    state.coolingMinAbsDx = Number.POSITIVE_INFINITY;
-    state.coolingDecayed = false;
-    state.lastSwitchAt = input.now;
-    state.lastSwitchDirection = direction;
-    return { kind: "switch", direction };
+  const travel = (fresh ? 0 : state.travel) + input.dx;
+  const next = { travel, lastAt: input.now, spent: false };
+  if (travel === 0) return { state: next, step: { kind: "drag", offset: 0 } };
+  const direction: -1 | 1 = travel > 0 ? 1 : -1;
+  if (!input.canGo(direction)) {
+    return {
+      state: next,
+      step: { kind: "drag", offset: -direction * edgeOffset(Math.abs(travel)) },
+    };
   }
-  return {
-    kind: "drag",
-    offset: atEdge ? -direction * edgeOffset(Math.abs(state.travel)) : -state.travel * 0.55,
-  };
+  if (Math.abs(travel) >= SWIPE_THRESHOLD_PX) {
+    return {
+      state: { travel: 0, lastAt: input.now, spent: true },
+      step: { kind: "switch", direction },
+    };
+  }
+  return { state: next, step: { kind: "drag", offset: -travel * 0.55 } };
 }
 
 /** The wheel is over something that scrolls sideways itself, not the sidebar's vertical list. */

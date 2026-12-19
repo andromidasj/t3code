@@ -1,17 +1,45 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  createSpaceSwipeState,
   isHorizontalSwipe,
-  resetSpaceSwipeCooldown,
+  SPACE_SWIPE_IDLE,
   spaceShortcutIndex,
   stepSpaceSwipe,
-  SWIPE_QUIET_MS,
-  SWIPE_REVERSE_GUARD_MS,
+  SWIPE_IDLE_RESET_MS,
+  SWIPE_THRESHOLD_PX,
   wheelPixels,
+  type SpaceSwipeStep,
 } from "./spaceSwipe.logic";
 
 const always = () => true;
+
+/** Feeds wheel events `[dx, ms since the last]` through the reducer and lists what each did. */
+function replay(
+  events: ReadonlyArray<readonly [dx: number, gap: number]>,
+  canGo: (direction: -1 | 1) => boolean = always,
+): SpaceSwipeStep[] {
+  let state = SPACE_SWIPE_IDLE;
+  let now = 1000;
+  return events.map(([dx, gap]) => {
+    now += gap;
+    const result = stepSpaceSwipe(state, { dx, now, canGo });
+    state = result.state;
+    return result.step;
+  });
+}
+
+const switches = (steps: ReadonlyArray<SpaceSwipeStep>) =>
+  steps.flatMap((step) => (step.kind === "switch" ? [step.direction] : []));
+
+/** A macOS flick: a fast push, then an inertia tail decaying over about a second. */
+const flick = (sign: 1 | -1): Array<readonly [number, number]> => [
+  [sign * 18, 16],
+  [sign * 30, 16],
+  [sign * 34, 16],
+  ...[28, 22, 18, 14, 11, 9, 7, 6, 5, 4, 3, 3, 2, 2, 1, 1, 1, 1, 1, 1].map(
+    (dx) => [sign * dx, 16] as const,
+  ),
+];
 
 describe("Space swipe", () => {
   it("counts only clearly sideways wheels, in pixels", () => {
@@ -21,120 +49,66 @@ describe("Space swipe", () => {
     expect(wheelPixels({ deltaX: 2, deltaY: 1, deltaMode: 0 })).toEqual({ dx: 2, dy: 1 });
   });
 
-  it("follows the fingers, switches once past the threshold, then ignores the momentum tail", () => {
-    const state = createSpaceSwipeState();
-    expect(stepSpaceSwipe(state, { dx: 20, now: 0, canGo: always })).toEqual({
-      kind: "drag",
-      offset: -11,
-    });
-    expect(stepSpaceSwipe(state, { dx: 20, now: 16, canGo: always }).kind).toBe("drag");
-    expect(stepSpaceSwipe(state, { dx: 20, now: 32, canGo: always })).toEqual({
-      kind: "switch",
-      direction: 1,
-    });
-    // A long flick's tail keeps arriving: one switch, not two.
-    let now = 32;
-    for (let index = 0; index < 30; index += 1) {
-      now += 16;
-      expect(stepSpaceSwipe(state, { dx: 40, now, canGo: always }).kind).toBe("cooling");
-    }
-    // Quiet long enough, a new gesture can switch again, the other way too.
-    now += SWIPE_QUIET_MS + 1;
-    expect(stepSpaceSwipe(state, { dx: -60, now, canGo: always })).toEqual({
-      kind: "switch",
-      direction: -1,
-    });
+  it("switches once per flick and ignores its whole inertia tail, renewed pushes included", () => {
+    const steps = replay([
+      ...flick(1),
+      // Inertia that swells again mid-tail, as a second push of the same gesture can.
+      [12, 16],
+      [30, 16],
+      [40, 16],
+      ...flick(1).slice(3),
+    ]);
+    expect(switches(steps)).toEqual([1]);
+    const at = steps.findIndex((step) => step.kind === "switch");
+    expect(steps.slice(0, at).every((step) => step.kind === "drag")).toBe(true);
+    expect(steps.slice(at + 1).every((step) => step.kind === "ignore")).toBe(true);
   });
 
-  it("allows an immediate reverse swipe after the bounce guard without waiting out full cooldown", () => {
-    const state = createSpaceSwipeState();
-    expect(stepSpaceSwipe(state, { dx: 60, now: 0, canGo: always })).toEqual({
-      kind: "switch",
-      direction: 1,
-    });
-    // Right after switching, opposite-direction bounce is still ignored.
-    expect(stepSpaceSwipe(state, { dx: -60, now: 20, canGo: always }).kind).toBe("cooling");
-    // Past the short bounce guard, an intentional swipe back breaks cooldown immediately.
-    expect(
-      stepSpaceSwipe(state, { dx: -60, now: SWIPE_REVERSE_GUARD_MS + 20, canGo: always }),
-    ).toEqual({
-      kind: "switch",
-      direction: -1,
-    });
+  it("follows a slow swipe until it travels the threshold, then switches once", () => {
+    const steps = replay(Array.from({ length: 40 }, () => [3, 30] as const));
+    expect(switches(steps)).toEqual([1]);
+    const at = steps.findIndex((step) => step.kind === "switch");
+    // 3 px a step reaches 40 px on the 14th.
+    expect(at).toBe(Math.ceil(SWIPE_THRESHOLD_PX / 3) - 1);
+    expect(steps[0]).toEqual({ kind: "drag", offset: -3 * 0.55 });
+    expect(steps.slice(at + 1).every((step) => step.kind === "ignore")).toBe(true);
+  });
+
+  it("switches again for a second swipe once the wheel went quiet, either way", () => {
+    const quiet = SWIPE_IDLE_RESET_MS + 1;
+    const second = (sign: 1 | -1) => {
+      const [first, ...rest] = flick(sign);
+      return [[first![0], quiet] as const, ...rest];
+    };
+    expect(switches(replay([...flick(1), ...second(1), ...second(-1)]))).toEqual([1, 1, -1]);
+    // Without the quiet, the second swipe is still the first one's tail.
+    expect(switches(replay([...flick(1), ...flick(1), ...flick(-1)]))).toEqual([1]);
+  });
+
+  it("starts a gesture over after a pause short of the threshold", () => {
+    const steps = replay([
+      [30, 16],
+      [30, SWIPE_IDLE_RESET_MS + 1],
+    ]);
+    expect(steps.map((step) => step.kind)).toEqual(["drag", "drag"]);
   });
 
   it("resists smoothly at either end instead of switching", () => {
-    const state = createSpaceSwipeState();
-    const first = stepSpaceSwipe(state, { dx: 40, now: 0, canGo: () => false });
-    const deeper = stepSpaceSwipe(state, { dx: 200, now: 16, canGo: () => false });
-    expect(first.kind).toBe("drag");
-    expect(deeper.kind).toBe("drag");
-    if (first.kind === "drag" && deeper.kind === "drag") {
+    const steps = replay(
+      [
+        [40, 16],
+        [200, 16],
+      ],
+      () => false,
+    );
+    const [first, deeper] = steps;
+    expect(first?.kind).toBe("drag");
+    expect(deeper?.kind).toBe("drag");
+    if (first?.kind === "drag" && deeper?.kind === "drag") {
       expect(first.offset).toBeLessThan(0);
       expect(deeper.offset).toBeLessThan(first.offset);
       expect(deeper.offset).toBeGreaterThan(-24);
     }
-  });
-
-  it("starts over after a pause", () => {
-    const state = createSpaceSwipeState();
-    stepSpaceSwipe(state, { dx: 40, now: 0, canGo: always });
-    expect(stepSpaceSwipe(state, { dx: 40, now: 500, canGo: always }).kind).toBe("drag");
-  });
-
-  it("allows a second same-direction flick once momentum decays and re-accelerates", () => {
-    const state = createSpaceSwipeState();
-    expect(stepSpaceSwipe(state, { dx: 60, now: 0, canGo: always })).toEqual({
-      kind: "switch",
-      direction: 1,
-    });
-    // Decaying momentum tail stays ignored.
-    let now = 0;
-    for (const dx of [30, 20, 14, 9, 6, 4, 2, 1]) {
-      now += 16;
-      expect(stepSpaceSwipe(state, { dx, now, canGo: always }).kind).toBe("cooling");
-    }
-    // A new same-direction flick breaks out of the decaying tail without waiting for silence.
-    now += 16;
-    expect(stepSpaceSwipe(state, { dx: 25, now, canGo: always }).kind).toBe("drag");
-    now += 16;
-    expect(stepSpaceSwipe(state, { dx: 35, now, canGo: always })).toEqual({
-      kind: "switch",
-      direction: 1,
-    });
-  });
-
-  it("allows consecutive same-direction line-mode mouse wheel ticks after the bounce guard", () => {
-    const state = createSpaceSwipeState();
-    expect(stepSpaceSwipe(state, { dx: 64, now: 0, canGo: always, deltaMode: 1 })).toEqual({
-      kind: "switch",
-      direction: 1,
-    });
-    expect(
-      stepSpaceSwipe(state, {
-        dx: 64,
-        now: SWIPE_REVERSE_GUARD_MS + 10,
-        canGo: always,
-        deltaMode: 1,
-      }),
-    ).toEqual({
-      kind: "switch",
-      direction: 1,
-    });
-  });
-
-  it("breaks cooldown immediately when a new trackpad scroll gesture begins", () => {
-    const state = createSpaceSwipeState();
-    expect(stepSpaceSwipe(state, { dx: 60, now: 0, canGo: always })).toEqual({
-      kind: "switch",
-      direction: 1,
-    });
-    expect(stepSpaceSwipe(state, { dx: 40, now: 16, canGo: always }).kind).toBe("cooling");
-    resetSpaceSwipeCooldown(state);
-    expect(stepSpaceSwipe(state, { dx: 60, now: 32, canGo: always })).toEqual({
-      kind: "switch",
-      direction: 1,
-    });
   });
 });
 

@@ -3,16 +3,15 @@ import { useEffect } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 
 import {
-  createSpaceSwipeState,
   isHorizontalSwipe,
-  resetSpaceSwipeCooldown,
   scrollsHorizontally,
+  SPACE_SWIPE_IDLE,
   stepSpaceSwipe,
+  SWIPE_IDLE_RESET_MS,
   wheelPixels,
 } from "./spaceSwipe.logic";
 
 const SLIDE_SELECTOR = "[data-fork-space-slide]";
-const RELEASE_MS = 140;
 const SPRING_BACK_MS = 180;
 
 function cancelSlideAnimations(frame: HTMLElement) {
@@ -40,8 +39,8 @@ function clearSlideStyles(frame: HTMLElement) {
 }
 
 /**
- * Two-finger horizontal swipes on the sidebar switch Spaces, one per flick. The content follows
- * the fingers until the switch, and springs back when the gesture stops short.
+ * Two-finger horizontal swipes on the sidebar switch Spaces, one per gesture (stepSpaceSwipe). The
+ * content follows the fingers until the switch, and springs back when the gesture stops short.
  */
 export function useSpaceSwipe(
   frame: HTMLElement | null,
@@ -57,15 +56,16 @@ export function useSpaceSwipe(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps a non-passive wheel listener on the sidebar while Spaces can switch, so a sideways swipe never scrolls or navigates back
   useEffect(() => {
     if (frame === null || !enabled) return;
-    const state = createSpaceSwipeState();
+    let state = SPACE_SWIPE_IDLE;
     let releaseTimer: ReturnType<typeof setTimeout> | undefined;
     let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
     let dragging = false;
-    const resetCooldown = () => resetSpaceSwipeCooldown(state);
-    // Chromium fires these on each new trackpad/Magic Mouse gesture, so lifting fingers and
-    // swiping again in the same direction immediately ends the previous gesture's momentum block.
-    const unsubscribeScrollBegin = window.desktopBridge?.onTrackpadScrollBegin(resetCooldown);
-    const unsubscribeScrollEnd = window.desktopBridge?.onTrackpadScrollEnd(resetCooldown);
+    // Chromium fires this as fingers touch down for a new trackpad gesture, so a second swipe
+    // needn't wait out the first one's quiet. Momentum follows fingers lifting, so lifting (scroll
+    // end) must not start a gesture.
+    const unsubscribeScrollBegin = window.desktopBridge?.onTrackpadScrollBegin(() => {
+      state = SPACE_SWIPE_IDLE;
+    });
     const onWheel = (event: WheelEvent) => {
       const { dx, dy } = wheelPixels(event);
       if (!isHorizontalSwipe(dx, dy)) return;
@@ -78,15 +78,12 @@ export function useSpaceSwipe(
         return;
       }
       event.preventDefault();
-      const step = stepSpaceSwipe(state, {
-        dx,
-        now: performance.now(),
-        canGo,
-        deltaMode: event.deltaMode,
-      });
+      const result = stepSpaceSwipe(state, { dx, now: performance.now(), canGo });
+      state = result.state;
+      const { step } = result;
       clearTimeout(releaseTimer);
       clearTimeout(cleanupTimer);
-      if (step.kind === "cooling") return;
+      if (step.kind === "ignore") return;
       if (step.kind === "switch") {
         dragging = false;
         clearSlideStyles(frame);
@@ -98,19 +95,18 @@ export function useSpaceSwipe(
         cancelSlideAnimations(frame);
       }
       setSlideOffset(frame, step.offset, false);
+      // The gesture ends with the quiet that resets its travel.
       releaseTimer = setTimeout(() => {
         dragging = false;
-        state.travel = 0;
         setSlideOffset(frame, 0, true);
         cleanupTimer = setTimeout(() => clearSlideStyles(frame), SPRING_BACK_MS + 20);
-      }, RELEASE_MS);
+      }, SWIPE_IDLE_RESET_MS);
     };
     frame.addEventListener("wheel", onWheel, { passive: false });
     return () => {
       clearTimeout(releaseTimer);
       clearTimeout(cleanupTimer);
       unsubscribeScrollBegin?.();
-      unsubscribeScrollEnd?.();
       frame.removeEventListener("wheel", onWheel);
       clearSlideStyles(frame);
     };

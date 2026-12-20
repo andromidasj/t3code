@@ -1,4 +1,4 @@
-import { createMemoryHistory } from "@tanstack/react-router";
+import { createMemoryHistory, type AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   NodeId,
@@ -68,7 +68,7 @@ import {
 } from "./boardSentAnswers";
 import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./forkSettings";
 import { DEFAULT_INBOX_SHORTCUTS, type InboxShortcuts } from "./inboxShortcuts.logic";
-import { useInboxUiStore } from "./inboxView";
+import { readActiveSpaceViewKey, startSentNoticeTracking, useInboxUiStore } from "./inboxView";
 
 // The socket is the only fake layer; see test/appScenarios.renders.tsx.
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Board suites' harness: a fake driver for the environment's socket
@@ -1960,6 +1960,18 @@ it("opens an answered ask's own answer by key, not a later answer's", async () =
     ]),
   );
 
+  // Answered last, with nothing left to open: no bar names the earlier send, and the key opens
+  // the answer that just went out.
+  await vi.waitFor(() =>
+    expect(card.getByRole("status").filter({ hasText: "Sent to" }).query()).toBeNull(),
+  );
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
+  await vi.waitFor(() => {
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`);
+    expect(router.state.location.search).not.toHaveProperty("inboxItem");
+  });
+
   // The earlier ask, opened again, has no bar; the key opens its own answer's thread.
   await act(() => router.navigate({ to: "/inbox", search: { inboxTab: "running" } }));
   await mainRow(/How much budget/).click();
@@ -1974,6 +1986,44 @@ it("opens an answered ask's own answer by key, not a later answer's", async () =
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
     expect(router.state.location.search).not.toHaveProperty("inboxItem");
   });
+});
+
+it("drops a Sent bar whose advance another page beat, so a later visit to its ask shows none", () => {
+  const resolved: Array<() => void> = [];
+  const router = {
+    state: {
+      location: { href: "/e/desk?inboxItem=studio/budget", search: { inboxItem: "studio/budget" } },
+    },
+    subscribe: (_event: string, listener: () => void) => {
+      resolved.push(listener);
+      return () => {};
+    },
+  };
+  const go = (href: string, search: Record<string, string>) => {
+    router.state.location = { href, search: search as typeof router.state.location.search };
+    for (const listener of resolved) listener();
+  };
+  const stop = startSentNoticeTracking(router as unknown as AnyRouter);
+  onTestFinished(() => {
+    stop();
+    useInboxUiStore.setState({ sentNotice: null });
+  });
+  const notice = {
+    answeredKey: "studio/budget",
+    nextKey: "studio/copy",
+    spaceId: readActiveSpaceViewKey(),
+    href: null,
+  };
+  useInboxUiStore.setState({ sentNotice: notice });
+
+  // A settings change while still on the answered ask leaves the advance pending.
+  updateForkSettings({ inboxShortcuts: { ...readForkSettings().inboxShortcuts } });
+  expect(useInboxUiStore.getState().sentNotice).toEqual(notice);
+  // The list resolves first: the advance lost, and its bar goes with it.
+  go("/inbox", {});
+  expect(useInboxUiStore.getState().sentNotice).toBeNull();
+  go("/e/desk?inboxItem=studio/copy", { inboxItem: "studio/copy" });
+  expect(useInboxUiStore.getState().sentNotice).toBeNull();
 });
 
 it("shows where the last answer went only on the ask it advanced to, in its Space", async () => {

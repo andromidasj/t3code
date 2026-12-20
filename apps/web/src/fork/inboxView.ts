@@ -265,10 +265,11 @@ export const useInboxUiStore = create<InboxUiState>(() => ({
 
 /**
  * Ends the "Sent to" bar once the app leaves the page the advance landed on, for any other page
- * or Space, so it never shows again; it first takes the page as the advance lands.
+ * or Space, so it never shows again; it first takes the page as the advance lands, and goes if
+ * another page lands first.
  */
 export function startSentNoticeTracking(router: AnyRouter): () => void {
-  const check = () => {
+  const check = (routeResolved: boolean) => {
     const notice = useInboxUiStore.getState().sentNotice;
     if (notice === null) return;
     const { href, search } = router.state.location;
@@ -277,13 +278,15 @@ export function startSentNoticeTracking(router: AnyRouter): () => void {
     } else if (notice.href === null) {
       if (search.inboxItem === notice.nextKey) {
         useInboxUiStore.setState({ sentNotice: { ...notice, href } });
+      } else if (routeResolved) {
+        useInboxUiStore.setState({ sentNotice: null });
       }
     } else if (href !== notice.href) {
       useInboxUiStore.setState({ sentNotice: null });
     }
   };
-  const stopRoute = router.subscribe("onResolved", check);
-  const stopSettings = subscribeForkSettings(check);
+  const stopRoute = router.subscribe("onResolved", () => check(true));
+  const stopSettings = subscribeForkSettings(() => check(false));
   return () => {
     stopRoute();
     stopSettings();

@@ -168,18 +168,22 @@ function useMarkInboxAskRead(row: BoardItemRow | null) {
 }
 
 /**
- * The "Sent to" bar the open ask shows, so a wrong answer can be stopped in its thread: the ask
- * answered just before, right after the Inbox advanced here from it (sentNotice). `keyed` is the
- * answer the last-answer key opens: the bar's, else this ask's own, else (null) the last one.
+ * The answer the open ask's "Sent to" bar names, so a wrong answer can be stopped in its thread:
+ * the ask answered just before, right after the Inbox advanced here from it (sentNotice).
  */
-function useInboxSentStrips(itemKey: string) {
-  const { sent, sentAnswers } = useInboxItem(itemKey);
+function useSentBarAnswer(itemKey: string): BoardSentAnswer | null {
+  const { sentAnswers } = useInboxItem(itemKey);
   const notice = useInboxUiStore((state) => state.sentNotice);
-  const previous =
-    notice !== null && notice.href !== null && notice.nextKey === itemKey
-      ? (sentAnswers[notice.answeredKey] ?? null)
-      : null;
-  return { previous, keyed: previous ?? sent };
+  return notice !== null && notice.href !== null && notice.nextKey === itemKey
+    ? (sentAnswers[notice.answeredKey] ?? null)
+    : null;
+}
+
+/** The answer the last-answer key opens: the newer of the bar's and this ask's own, else (null) the last one. */
+function useKeyedAnswer(itemKey: string): BoardSentAnswer | null {
+  const { sent } = useInboxItem(itemKey);
+  const previous = useSentBarAnswer(itemKey);
+  return previous !== null && (sent === null || previous.sentAt > sent.sentAt) ? previous : sent;
 }
 
 /** Whether the card's answer buttons are on screen, which hides the Latest ask bar. */
@@ -260,6 +264,7 @@ export function InboxItemCard(props: {
   const gt = useGT();
   const { itemKey } = props.inbox;
   const { row, sentAnswers, loaded } = useInboxItem(itemKey);
+  const sentBar = useSentBarAnswer(itemKey);
   useMarkInboxAskRead(row);
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
   const { inboxShortcuts } = useForkSettings();
@@ -340,7 +345,7 @@ export function InboxItemCard(props: {
       aria-label={gt`Ask`}
       className="chat-content-lane flex flex-col gap-3 py-4"
     >
-      <InboxSentNotices itemKey={itemKey} />
+      {sentBar === null ? null : <InboxSentBar entry={sentBar} />}
       {expanded ? (
         // Under the conversation, its own surface keeps the ask from reading as a chat message.
         <div className="flex flex-col gap-1.5">
@@ -428,6 +433,7 @@ export function InboxAskPanel(props: {
   const gt = useGT();
   const { itemKey } = props;
   const { row, sent, sentAnswers, loaded } = useInboxItem(itemKey);
+  const sentBar = useSentBarAnswer(itemKey);
   useMarkInboxAskRead(row);
   const { environments } = useEnvironments();
   const { inboxShortcuts } = useForkSettings();
@@ -445,7 +451,7 @@ export function InboxAskPanel(props: {
       advanceRef.current = null;
     };
   });
-  useOpenLastAnswerKey(useInboxSentStrips(itemKey).keyed, () => ref.current);
+  useOpenLastAnswerKey(useKeyedAnswer(itemKey), () => ref.current);
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return;
     const platform = navigator.platform;
@@ -498,7 +504,7 @@ export function InboxAskPanel(props: {
           </p>
         ) : (
           <>
-            <InboxSentNotices itemKey={itemKey} />
+            {sentBar === null ? null : <InboxSentBar entry={sentBar} />}
             <InboxItemHeader itemKey={itemKey} />
             <div className="flex flex-wrap gap-1">
               <InboxCardMoves row={row} threadRef={null} sent={sentAnswers} />
@@ -539,14 +545,11 @@ const SENT_BAR_MS = 8_000;
 
 const endSentBar = () => useInboxUiStore.setState({ sentNotice: null });
 
-/** The open ask's "Sent to" bar (useInboxSentStrips), for SENT_BAR_MS or until dismissed. */
-function InboxSentNotices(props: { readonly itemKey: string }) {
-  const { previous } = useInboxSentStrips(props.itemKey);
-  return previous === null ? null : <InboxSentNotice entry={previous} />;
-}
-
-/** "Sent to <thread> · Open", for the answer that just went out from this Mac. */
-function InboxSentNotice(props: { readonly entry: BoardSentAnswer }) {
+/**
+ * "Sent to <thread> · Open" over the open ask (useSentBarAnswer), for the answer that just went
+ * out from this Mac, for SENT_BAR_MS or until dismissed.
+ */
+function InboxSentBar(props: { readonly entry: BoardSentAnswer }) {
   const gt = useGT();
   const { entry } = props;
   const [hovered, setHovered] = useState(false);
@@ -925,7 +928,7 @@ export function InboxItemComposerBar(props: {
   });
 
   const barRef = useRef<HTMLDivElement>(null);
-  useOpenLastAnswerKey(useInboxSentStrips(itemKey).keyed, () => barRef.current);
+  useOpenLastAnswerKey(useKeyedAnswer(itemKey), () => barRef.current);
   const keyScope = () => ({
     router,
     surface: barRef.current,

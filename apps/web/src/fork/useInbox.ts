@@ -403,6 +403,9 @@ export function useInboxAdvanceWithNotice(model: InboxModel) {
   const spaceId = useActiveSpaceViewKey();
   return (answeredKey: string): void => {
     if (readActiveSpaceViewKey() !== spaceId || !readInboxShown(router)) return;
+    if (router.state.location.search.inboxItem !== answeredKey) return;
+    // The bar on this ask names the send before; this one replaces it, even with nothing next.
+    useInboxUiStore.setState({ sentNotice: null });
     advance(answeredKey, (nextKey) =>
       useInboxUiStore.setState({ sentNotice: { answeredKey, nextKey, spaceId, href: null } }),
     );

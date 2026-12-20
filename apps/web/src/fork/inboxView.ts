@@ -195,7 +195,7 @@ export const isInboxMode = (settings: Pick<ForkSettings, "spacesEnabled" | "boar
 
 export const useInboxMode = (): boolean => isInboxMode(useForkSettings());
 
-export const readInboxMode = (): boolean => isInboxMode(readForkSettings());
+const readInboxMode = (): boolean => isInboxMode(readForkSettings());
 
 /** The Board's own pages, Home included: the Board on, outside Inbox mode. */
 export const isBoardPagesMode = (

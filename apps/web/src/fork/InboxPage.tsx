@@ -677,10 +677,11 @@ function InboxAskRow(props: {
   const ask = plainBoardText(item.ask);
   // Snooze, Open thread and ⋯ stand in for the labels and age on hover.
   const hasActions = place !== null || openOwner !== null;
+  // Too narrow for the ask beside them, the labels and age wrap below it, then Wake now.
   return (
     <div
       role="listitem"
-      className="group/row relative flex [contain-intrinsic-size:auto_4rem] [content-visibility:auto]"
+      className="group/row relative flex flex-wrap [contain-intrinsic-size:auto_4rem] [content-visibility:auto]"
       onContextMenu={(event) => {
         if (place === null && openOwner === null) return;
         event.preventDefault();
@@ -692,7 +693,7 @@ function InboxAskRow(props: {
         data-inbox-row
         data-inbox-key={props.entry.key}
         onClick={props.onOpen}
-        className={ROW_BUTTON_CLASS}
+        className={cn(ROW_BUTTON_CLASS, "grow basis-64 flex-wrap")}
       >
         <span className="flex w-3 shrink-0 flex-col items-center gap-1.5 pt-1.5">
           {props.stuck ? <StuckMark /> : null}
@@ -711,7 +712,7 @@ function InboxAskRow(props: {
           <SourceDot color={domain?.color ?? null} />
           <span className="truncate">{props.source}</span>
         </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex min-w-0 grow basis-40 flex-col gap-0.5">
           <span className="flex items-center gap-1.5 text-muted-foreground text-xs @2xl/inbox:hidden">
             <SourceDot color={domain?.color ?? null} />
             <span className="truncate">{props.source}</span>
@@ -727,7 +728,7 @@ function InboxAskRow(props: {
         <span
           data-inbox-row-meta
           className={cn(
-            "flex shrink-0 items-center justify-end gap-2 pt-0.5",
+            "ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 pt-0.5",
             hasActions &&
               "min-w-20 group-hover/row:invisible group-has-data-popup-open/row:invisible group-has-[[data-inbox-row-action]:focus-visible]/row:invisible",
           )}
@@ -746,7 +747,7 @@ function InboxAskRow(props: {
       </button>
       {isAsleep(place) ? (
         // Clear of Open thread and ⋯, which show over this corner on hover.
-        <span className="flex shrink-0 items-start pt-2 pr-16">
+        <span className="ml-auto flex shrink-0 items-start pt-2 pr-16 pb-2">
           <Button size="xs" variant="outline" onClick={() => props.onMove({ kind: "unpark" })}>
             {gt`Wake now`}
           </Button>

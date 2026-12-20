@@ -1456,6 +1456,45 @@ it("swaps a row's labels and age for Snooze, Open thread and ⋯ on hover", asyn
   await userEvent.keyboard("{Escape}");
 });
 
+it("keeps a snoozed row's ask readable at phone width, its labels, wake time and Wake now below it", async () => {
+  const desk = BOARD.desks[0]!;
+  await using env = await mountInbox({
+    view: "inbox",
+    board: {
+      ...BOARD,
+      desks: [
+        {
+          ...desk,
+          items: desk.items.map((item) =>
+            item.id === "copy" ? { ...item, labels: ["urgent", "billing"] } : item,
+          ),
+        },
+      ],
+    },
+  });
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/copy", "studio/budget"]));
+  await moveFromRowMenu("Send the launch note?", "Snooze", "Tomorrow 9 AM");
+  await vi.waitFor(() => expect(sentBoardAnswers()).toHaveLength(1));
+  await page.viewport(360, 800);
+  onTestFinished(() => page.viewport(1400, 900));
+  await act(() => env.router.navigate({ to: "/inbox", search: { inboxTab: "snoozed" } }));
+  const item = mainList()
+    .getByRole("listitem")
+    .filter({ hasText: /Send the launch note/ });
+  await expect.element(item.getByRole("button", { name: "Wake now" })).toBeVisible();
+  await expect.element(item).toMatchTextContent(/wakes Tomorrow 9:00\sAM/);
+  // The widest copy: a wide row shows the source in a column of its own instead.
+  const width = (text: string) =>
+    Math.max(
+      ...item
+        .getByText(text, { exact: true })
+        .elements()
+        .map((element) => element.getBoundingClientRect().width),
+    );
+  expect(width("Send the launch note?")).toBeGreaterThan(120);
+  expect(width("Studio")).toBeGreaterThan(30);
+});
+
 it("lists the open ask's tab in the sidebar to jump between asks", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

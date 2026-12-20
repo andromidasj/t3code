@@ -93,7 +93,7 @@ export function useRouteInboxTab(): InboxTab {
  * Whether a location shows one of the Inbox's places: its list in the main panel, or an ask,
  * over a thread or alone. Any other place is Threads'.
  */
-export const isInboxLocation = (location: {
+const isInboxLocation = (location: {
   readonly pathname: string;
   readonly search: { readonly inboxItem?: unknown };
 }): boolean => location.pathname === INBOX_PATH || typeof location.search.inboxItem === "string";

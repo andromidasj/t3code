@@ -6,13 +6,13 @@ export const SWIPE_THRESHOLD_PX = 40;
  */
 export const SWIPE_IDLE_RESET_MS = 180;
 /** A spent gesture's tail has begun to decay once a wheel drops to this share of its peak. */
-export const SWIPE_DECAY_RATIO = 0.6;
+const SWIPE_DECAY_RATIO = 0.6;
 /**
  * Once the tail decays, a wheel at least this many pixels and this many times above its low is
  * fingers pushing again: inertia only shrinks, give or take a pixel of noise.
  */
-export const SWIPE_RISE_PX = 4;
-export const SWIPE_RISE_RATIO = 1.5;
+const SWIPE_RISE_PX = 4;
+const SWIPE_RISE_RATIO = 1.5;
 /** Sideways travel toward a Space that doesn't exist that plays the edge bounce. */
 export const EDGE_BOUNCE_PX = 12;
 

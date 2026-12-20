@@ -87,6 +87,56 @@ describe("Space swipe", () => {
     const end = [15, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((dx) => [dx, 16] as const);
     expect(switches(replay([...start, [18, 16], [16, 16], ...end]))).toEqual([1]);
     expect(switches(replay([...start, [34, 32], ...end]))).toEqual([1]);
+    for (const events of [merged, [...start, [34, 32] as const, ...end]]) {
+      expect(replay(events, () => false).filter((step) => step.kind === "bounce")).toHaveLength(1);
+    }
+  });
+
+  it("takes a tail with one late wheel or a few pixels of rounding for the tail", () => {
+    const decay: number[] = [];
+    for (let dx = 28; Math.floor(dx) >= 1; dx *= 0.93) decay.push(Math.floor(dx));
+    const smooth = [6, 12, 20, 28, 32, 30, ...decay];
+    const at = (deltas: ReadonlyArray<number>, late = -1, by = 0) =>
+      deltas.map(
+        (dx, index) =>
+          [
+            dx,
+            index === 0 ? 8 : 8 + (index === late ? by : 0) - (index === late + 1 ? by : 0),
+          ] as const,
+      );
+    const rounded = [...smooth];
+    rounded.splice(rounded.indexOf(4), 4, 3, 5, 5, 2);
+    for (const events of [at(smooth), at(rounded)]) {
+      expect(switches(replay(events))).toEqual([1]);
+      expect(replay(events, () => false).filter((step) => step.kind === "bounce")).toHaveLength(1);
+    }
+    for (let late = 1; late < smooth.length; late += 1) {
+      for (const by of [6, -6]) {
+        expect(switches(replay(at(smooth, late, by)))).toEqual([1]);
+        expect(
+          replay(at(smooth, late, by), () => false).filter((step) => step.kind === "bounce"),
+        ).toHaveLength(1);
+      }
+    }
+    // A second push 248 ms in still switches again.
+    expect(switches(replay(at([...smooth.slice(0, 31), ...smooth])))).toEqual([1, 1]);
+  });
+
+  it("never switches twice for a decaying tail with seeded pixel and timing jitter", () => {
+    const decay: number[] = [];
+    for (let dx = 28; Math.floor(dx) >= 1; dx *= 0.93) decay.push(Math.floor(dx));
+    const smooth = [6, 12, 20, 28, 32, 30, ...decay];
+    for (let seed = 1; seed <= 300; seed += 1) {
+      let value = seed;
+      const random = () => (value = (value * 16807) % 2147483647) / 2147483647;
+      const jitter = (spread: number) => Math.round((random() * 2 - 1) * spread);
+      const events = smooth.map((dx) => [Math.max(0, dx + jitter(1)), 8 + jitter(6)] as const);
+      expect(switches(replay(events)), `seed ${seed}`).toEqual([1]);
+      expect(
+        replay(events, () => false).filter((step) => step.kind === "bounce"),
+        `seed ${seed}`,
+      ).toHaveLength(1);
+    }
   });
 
   it("takes jitter in an inertia tail for the tail, not a new swipe", () => {

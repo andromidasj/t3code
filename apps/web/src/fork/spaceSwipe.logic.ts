@@ -8,15 +8,18 @@ export const SWIPE_IDLE_RESET_MS = 180;
 /** A spent gesture's tail has begun to decay once its speed drops to this share of its peak. */
 const SWIPE_DECAY_RATIO = 0.6;
 /**
- * Once the tail decays, two wheels in a row at least this much faster (px/ms, 4 px a 16 ms
+ * A tail's speed is its travel over at least this long a stretch of wheels, not one wheel's gap:
+ * Chromium merges queued wheels when the main thread is busy, and one wheel's timing or a pixel
+ * of rounding can be off, but neither moves a few frames' total.
+ */
+const SWIPE_WINDOW_MS = 40;
+/**
+ * Once the tail decays, two stretches in a row at least this much faster (px/ms, 4 px a 16 ms
  * frame) and this many times faster than its slowest are fingers pushing again: inertia only
- * slows, give or take a pixel of noise. Speed, not travel, because Chromium merges queued wheels
- * into one when the main thread is busy; two in a row, because one wheel's timing can be off.
+ * slows.
  */
 const SWIPE_RISE_SPEED = 0.25;
 const SWIPE_RISE_RATIO = 1.5;
-/** A wheel's travel counts over at least a 120 Hz frame, so near-simultaneous wheels can't spike. */
-const SWIPE_MIN_GAP_MS = 8;
 /** A reverse wheel this many pixels against the spent gesture is a new push at once. */
 const SWIPE_REVERSE_PX = 4;
 /** Sideways travel toward a Space that doesn't exist that plays the edge bounce. */
@@ -30,11 +33,14 @@ export interface SpaceSwipeState {
   readonly lastAt: number;
   /** The way it switched or bounced, after which its tail moves nothing; null until then. */
   readonly spent: -1 | 1 | null;
-  /** The spent gesture's fastest wheel (px/ms), until its tail decays. */
+  /** The spent gesture's fastest stretch (px/ms), until its tail decays. */
   readonly peak: number;
-  /** The slowest wheel (px/ms) since the tail decayed; Infinity until it has. */
+  /** The slowest stretch (px/ms) since the tail decayed; Infinity until it has. */
   readonly low: number;
-  /** A wheel's travel that rose out of the decayed tail, until the next confirms it; else 0. */
+  /** The current stretch's travel along the spent way, and when it began. */
+  readonly stretch: number;
+  readonly stretchFrom: number;
+  /** A stretch's travel that rose out of the decayed tail, until the next confirms it; else 0. */
   readonly rise: number;
 }
 
@@ -45,6 +51,8 @@ export const SPACE_SWIPE_IDLE: SpaceSwipeState = {
   spent: null,
   peak: 0,
   low: Number.POSITIVE_INFINITY,
+  stretch: 0,
+  stretchFrom: Number.NEGATIVE_INFINITY,
   rise: 0,
 };
 
@@ -95,27 +103,18 @@ export function touchSpaceSwipe(state: SpaceSwipeState, now: number): SpaceSwipe
     : { ...state, lastAt: now };
 }
 
-/** The wheel's speed along its travel, in px/ms since the wheel before it. */
-const wheelSpeed = (state: SpaceSwipeState, along: number, now: number) =>
-  along / Math.max(now - state.lastAt, SWIPE_MIN_GAP_MS);
-
-const spentAt = (
-  state: SpaceSwipeState,
-  direction: -1 | 1,
-  dx: number,
-  now: number,
-): SpaceSwipeState => ({
+const spentAt = (direction: -1 | 1, now: number): SpaceSwipeState => ({
   ...SPACE_SWIPE_IDLE,
   lastAt: now,
   spent: direction,
-  peak: wheelSpeed(state, Math.abs(dx), now),
+  stretchFrom: now,
 });
 
 /**
  * A spent gesture's wheel: its tail (spent) or fingers pushing again (the state a new gesture
- * starts from, carrying the push's travel so far). Inertia keeps its direction and slows; a wheel
- * the other way, or two in a row well faster than the tail's slowest once it decayed, is a new
- * push.
+ * starts from, carrying the push's travel before this wheel). Inertia keeps its direction and
+ * slows; a wheel the other way, or two stretches in a row well faster than the tail's slowest
+ * once it decayed, is a new push.
  */
 function readTail(
   state: SpaceSwipeState & { readonly spent: -1 | 1 },
@@ -124,18 +123,24 @@ function readTail(
 ): SpaceSwipeState {
   const along = dx * state.spent;
   if (along <= -SWIPE_REVERSE_PX) return { ...SPACE_SWIPE_IDLE, lastAt: now };
-  if (along <= 0) return { ...state, lastAt: now, rise: 0 };
-  const speed = wheelSpeed(state, along, now);
+  const stretch = state.stretch + Math.max(along, 0);
+  const elapsed = now - state.stretchFrom;
+  if (elapsed < SWIPE_WINDOW_MS) return { ...state, lastAt: now, stretch };
+  const speed = stretch / elapsed;
+  const next = { ...state, lastAt: now, stretch: 0, stretchFrom: now };
   if (state.low === Number.POSITIVE_INFINITY) {
-    const decayed = speed <= state.peak * SWIPE_DECAY_RATIO;
-    return decayed
-      ? { ...state, lastAt: now, low: speed }
-      : { ...state, lastAt: now, peak: Math.max(state.peak, speed) };
+    return speed <= state.peak * SWIPE_DECAY_RATIO
+      ? { ...next, low: speed }
+      : { ...next, peak: Math.max(state.peak, speed) };
   }
   const rising = speed >= state.low + SWIPE_RISE_SPEED && speed >= state.low * SWIPE_RISE_RATIO;
-  if (!rising) return { ...state, lastAt: now, low: Math.min(state.low, speed), rise: 0 };
-  if (state.rise === 0) return { ...state, lastAt: now, rise: dx };
-  return { ...SPACE_SWIPE_IDLE, lastAt: now, travel: state.rise };
+  if (!rising) return { ...next, low: Math.min(state.low, speed), rise: 0 };
+  if (state.rise === 0) return { ...next, rise: stretch };
+  return {
+    ...SPACE_SWIPE_IDLE,
+    lastAt: now,
+    travel: (state.rise + state.stretch) * state.spent,
+  };
 }
 
 /**
@@ -169,14 +174,14 @@ export function stepSpaceSwipe(
     // Short of the bounce the content rests, so a drag that reversed past the end lets go.
     return Math.abs(travel) >= EDGE_BOUNCE_PX
       ? {
-          state: spentAt(state, direction, input.dx, input.now),
+          state: spentAt(direction, input.now),
           step: { kind: "bounce", direction },
         }
       : { state: next, step: { kind: "drag", offset: 0 } };
   }
   if (Math.abs(travel) >= SWIPE_THRESHOLD_PX) {
     return {
-      state: spentAt(state, direction, input.dx, input.now),
+      state: spentAt(direction, input.now),
       step: { kind: "switch", direction },
     };
   }

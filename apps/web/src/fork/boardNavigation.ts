@@ -13,8 +13,7 @@ import { resolveThreadRouteRef } from "~/threadRoutes";
 import { boardViewSearch } from "./board.logic";
 import { closeBoardPanel } from "./boardPanelStore";
 import { useBoardEnvironment } from "./boardSource";
-import { useForkSettings } from "./forkSettings";
-import { INBOX_PATH, readInboxMode, useInboxMode } from "./inboxView";
+import { useBoardPagesMode } from "./inboxView";
 
 export const BOARD_PATH = "/board";
 
@@ -60,18 +59,13 @@ function routeThreadRefOf(router: AnyRouter): ScopedThreadRef | null {
 
 /**
  * The Board button and shortcut: on a thread, the Board tab beside it opens or closes; on the
- * Board, back to where it came from; anywhere else, the Board page. In Inbox mode, the Inbox's
- * list instead.
+ * Board, back to where it came from; anywhere else, the Board page.
  */
 export function useToggleBoard(router: AnyRouter) {
   const navigate = useNavigate();
   const leaveBoard = useLeaveBoard();
   const open = useBoardDestination();
   return () => {
-    if (readInboxMode()) {
-      if (router.state.location.pathname !== INBOX_PATH) void navigate({ to: INBOX_PATH });
-      return;
-    }
     if (router.state.location.pathname === BOARD_PATH) {
       if (router.state.location.search.boardView === "home") void open("all");
       else void leaveBoard();
@@ -88,9 +82,8 @@ export function useToggleBoard(router: AnyRouter) {
  * in Inbox mode.
  */
 export function useAddBoardSurface(threadRef: ScopedThreadRef | null): (() => void) | undefined {
-  const { boardEnabled } = useForkSettings();
-  const inboxMode = useInboxMode();
-  if (!boardEnabled || inboxMode || threadRef === null) return undefined;
+  const boardPages = useBoardPagesMode();
+  if (!boardPages || threadRef === null) return undefined;
   return () => useRightPanelStore.getState().openBoard(threadRef);
 }
 

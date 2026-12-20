@@ -197,6 +197,15 @@ export const useInboxMode = (): boolean => isInboxMode(useForkSettings());
 
 export const readInboxMode = (): boolean => isInboxMode(readForkSettings());
 
+/** The Board's own pages, Home included: the Board on, outside Inbox mode. */
+export const isBoardPagesMode = (
+  settings: Pick<ForkSettings, "spacesEnabled" | "boardEnabled">,
+): boolean => settings.boardEnabled && !isInboxMode(settings);
+
+export const useBoardPagesMode = (): boolean => isBoardPagesMode(useForkSettings());
+
+export const readBoardPagesMode = (): boolean => isBoardPagesMode(readForkSettings());
+
 /** Whether the active Space's sidebar has its Inbox section open, in Inbox mode. */
 export function useInboxShown(): boolean {
   const settings = useForkSettings();

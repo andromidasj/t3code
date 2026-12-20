@@ -18,8 +18,7 @@ import { boardForSpace, countNeedsMe, countReadyBoardItems } from "./board.logic
 import { useBoardDestination, useToggleBoard } from "./boardNavigation";
 import { boardShortcutLabel, homeShortcutLabel } from "./boardShortcut";
 import { useAnsweredBoardData } from "./boardSentAnswers";
-import { useForkSettings } from "./forkSettings";
-import { useInboxMode } from "./inboxView";
+import { useBoardPagesMode } from "./inboxView";
 import { filterSpaceThreads } from "./spacesView.logic";
 import { useSpaceScope } from "./useSpaceScope";
 
@@ -29,15 +28,14 @@ import { useSpaceScope } from "./useSpaceScope";
  * upstream's footer, under its Navigation entries setting.
  */
 export function SidebarPagesNav() {
-  const { boardEnabled } = useForkSettings();
-  const inboxMode = useInboxMode();
+  const boardPages = useBoardPagesMode();
   const gt = useGT();
   const open = useBoardDestination();
   const { isMobile, setOpenMobile } = useSidebar();
   const view = useLocation({
     select: (l) => (l.pathname === "/board" ? l.search.boardView : null),
   });
-  if (!boardEnabled || inboxMode) return null;
+  if (!boardPages) return null;
   return (
     <SidebarMenu className="mt-1 not-pointer-fine:mt-2.5 [&_button:enabled]:cursor-pointer">
       <SidebarMenuItem>

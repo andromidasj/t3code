@@ -26,7 +26,7 @@ import {
 import { ShortcutRecorder } from "./ShortcutRecorder";
 import { removeSidebarFilterPreset, renameSidebarFilterPreset } from "./sidebarHierarchy";
 import { resolveSpaces } from "./spaces.logic";
-import { isInboxMode } from "./inboxView";
+import { isBoardPagesMode, isInboxMode } from "./inboxView";
 
 /** Settings this fork adds, saved on this Mac only. Shown under Settings, Labs. */
 export function ForkSettingsSection() {
@@ -34,6 +34,7 @@ export function ForkSettingsSection() {
   const settings = useForkSettings();
   const [homeOnLaunch, setHomeOnLaunch] = useHomeOnLaunch();
   const inboxMode = isInboxMode(settings);
+  const boardPages = isBoardPagesMode(settings);
   const boardUrlInvalid =
     settings.boardUrl.trim() !== "" && normalizeBoardUrl(settings.boardUrl) === null;
   const spaceCount = resolveSpaces({
@@ -106,7 +107,7 @@ export function ForkSettingsSection() {
         }
         control={
           <div className="flex items-center gap-3">
-            {settings.openBoardOnLaunch && settings.boardEnabled && !inboxMode && (
+            {settings.openBoardOnLaunch && boardPages && (
               <BoardHeaderMenu
                 label={gt({ context: "board view menu" })`View`}
                 value={homeOnLaunch ? "home" : "board"}
@@ -119,7 +120,7 @@ export function ForkSettingsSection() {
             )}
             <Switch
               checked={settings.openBoardOnLaunch && !inboxMode}
-              disabled={!settings.boardEnabled || inboxMode}
+              disabled={!boardPages}
               onCheckedChange={(checked) =>
                 updateForkSettings({ openBoardOnLaunch: Boolean(checked) })
               }

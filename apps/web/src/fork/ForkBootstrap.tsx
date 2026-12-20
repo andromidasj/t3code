@@ -11,7 +11,7 @@ import {
 } from "./boardNavigation";
 import { isBoardShortcut, isHomeShortcut } from "./boardShortcut";
 import { readForkSettings } from "./forkSettings";
-import { readInboxMode } from "./inboxView";
+import { isBoardPagesMode, readBoardPagesMode } from "./inboxView";
 import { SettleWhenDone } from "./SettleWhenDoneWatcher";
 import { useComposerProjectMentionRegistrySync } from "./useComposerProjectMentions";
 
@@ -42,7 +42,7 @@ export function ForkBootstrap() {
     if (launchHandled) return;
     launchHandled = true;
     const settings = readForkSettings();
-    if (!settings.boardEnabled || !settings.openBoardOnLaunch || readInboxMode()) return;
+    if (!isBoardPagesMode(settings) || !settings.openBoardOnLaunch) return;
     if (router.state.location.pathname !== "/") return;
     void navigate({
       to: BOARD_PATH,
@@ -58,7 +58,7 @@ export function ForkBootstrap() {
     const mac = isMacPlatform(navigator.platform);
     const home = isHomeShortcut(event, mac);
     if (!home && !isBoardShortcut(event, mac)) return;
-    if (!readForkSettings().boardEnabled || readInboxMode()) return;
+    if (!readBoardPagesMode()) return;
     event.preventDefault();
     event.stopPropagation();
     if (home) void open("home");

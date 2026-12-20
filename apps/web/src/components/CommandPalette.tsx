@@ -1,6 +1,6 @@
 import { useBoardDestination } from "~/fork/boardNavigation";
 import { useForkSettings } from "~/fork/forkSettings";
-import { isInboxMode } from "~/fork/inboxView";
+import { isBoardPagesMode } from "~/fork/inboxView";
 import { HouseIcon } from "lucide-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -490,7 +490,7 @@ function OpenCommandPaletteDialog(props: {
 }) {
   const forkSettings = useForkSettings();
   // Fork: Inbox mode has no Home.
-  const forkHomeShown = forkSettings.boardEnabled && !isInboxMode(forkSettings);
+  const forkHomeShown = isBoardPagesMode(forkSettings);
   const openBoardDestination = useBoardDestination();
   const gt = useGT();
   const messages = useMessages();

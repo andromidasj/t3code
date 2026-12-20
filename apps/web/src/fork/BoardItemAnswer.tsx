@@ -179,6 +179,7 @@ export function BoardItemAnswer(props: {
   const send = async (answer: string) => {
     const text = answer.trim();
     if (text === "" || locked) return;
+    const draft = savedReply;
     const result = await sendAnswer({
       itemKey,
       item,
@@ -200,7 +201,8 @@ export function BoardItemAnswer(props: {
         if (!result.interrupted) setError(result.message ?? gt`Couldn't send the answer.`);
         return;
     }
-    setReply("");
+    // Text typed since, after the ask was opened again while this went out, stays a draft.
+    saveReply((current) => (current === draft ? null : current));
     const field = formRef.current;
     if (field?.contains(document.activeElement)) {
       field.closest<HTMLElement>(BOARD_KEYS_REGION)?.focus();

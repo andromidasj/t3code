@@ -9,9 +9,11 @@ import {
   RuntimeRequestId,
   ScheduledTaskId,
   SourceControlProviderKind,
+  ThreadId,
   TurnItemId,
   WS_METHODS,
   type OrchestrationV2Command,
+  type OrchestrationV2ThreadLaunchInput,
   type ScheduledTask,
   type ProjectReadFileInput,
   type ProjectWriteFileInput,
@@ -48,6 +50,7 @@ import {
   answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
+  projectionOf,
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
@@ -2299,6 +2302,59 @@ it("puts a failed answer back in its own ask's draft, never in the ask opened me
       "Board copy: Launch approved",
     ]),
   );
+});
+
+it("keeps a new-thread reply typed after reopening its ask while the first one went out", async () => {
+  const draftKey = "t3code:fork:board-reply:studio/copy";
+  onTestFinished(() => localStorage.removeItem(draftKey));
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  // The new thread's launch, held until the test lets it succeed.
+  let launch = () => {};
+  const held = new Promise<void>((resolve) => (launch = resolve));
+  const launches: string[] = [];
+  using _launch = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    (input: OrchestrationV2ThreadLaunchInput) => {
+      launches.push(input.initialMessage?.text ?? "");
+      const threadId = input.threadId ?? ThreadId.make("launched");
+      return Effect.promise(() => held).pipe(
+        Effect.as({
+          threadId,
+          projection: projectionOf({ id: threadId, title: input.title, runs: [], items: [] }),
+          resumed: false,
+        }),
+      );
+    },
+  );
+  routeToNewThread("studio/copy");
+  const open = (key: string) =>
+    vi.waitFor(() => expect(router.state.location.search).toMatchObject({ inboxItem: key }));
+  const reply = () =>
+    page.getByRole("article", { name: "Ask" }).getByRole("textbox", { name: "Reply" });
+  await mainRow(/Send the launch note\?/).click();
+  await open("studio/copy");
+  await reply().fill("First reply");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launches).toEqual(["Board copy: First reply"]));
+
+  // Away and back while it goes out: a fresh card, whose reply takes new text.
+  await compactList()
+    .getByRole("button", { name: /How much budget/ })
+    .click();
+  await open("studio/budget");
+  await compactList()
+    .getByRole("button", { name: /Send the launch note/ })
+    .click();
+  await open("studio/copy");
+  await reply().fill("Second thoughts");
+  launch();
+  await vi.waitFor(() =>
+    expect(
+      JSON.parse(localStorage.getItem("t3code:fork:board-sent-answers") ?? "{}"),
+    ).toHaveProperty(["studio/copy"]),
+  );
+  expect(JSON.parse(localStorage.getItem(draftKey) ?? "null")).toBe("Second thoughts");
 });
 
 it("puts a failed chat message back in its thread's draft, never in an ask opened over it", async () => {

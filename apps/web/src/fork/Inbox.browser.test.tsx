@@ -2575,6 +2575,26 @@ it("drops the item view once a Space switch leaves the Inbox that lists it", asy
   expect(sentBoardAnswers()).toEqual([]);
 });
 
+it("gives a chat back its thread keys once the ask open over it leaves the Board", async () => {
+  const board = structuredClone(BOARD);
+  await using env = await mountInbox({ view: "inbox", board });
+  const { router } = env;
+  const pane = () => document.querySelector("[data-fork-inbox-pane]");
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() => expect(pane()).not.toBeNull());
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
+
+  // The desk closes it: the card goes, and the chat under it is a plain chat again.
+  board.desks[0]!.items = board.desks[0]!.items.filter((item) => item.id !== "copy");
+  await refreshBoard();
+  await vi.waitFor(() => expect(pane()).toBeNull());
+  expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" });
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}]]{/Shift}{/ControlOrMeta}");
+  await vi.waitFor(() => expect(onThreads(router)).toBe(true));
+  expect(router.state.location.pathname).not.toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
+});
+
 it("claims Escape in the item view even while sidebar search hides the list", async () => {
   await using _env = await mountInbox({ view: "inbox" });
   await mainRow(/How much budget/).click();

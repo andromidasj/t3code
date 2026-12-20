@@ -83,7 +83,7 @@ import {
 } from "./inbox.logic";
 import { InboxFilterMenu, InboxFilterPills } from "./InboxFilterMenu";
 import { InboxAskPanel } from "./InboxItemView";
-import { useInboxItemScope } from "./InboxItemScope";
+import { useInboxItemScope, useInboxShown } from "./InboxItemScope";
 import { InboxMoveMenuItems, InboxSnoozeTimes } from "./InboxMoveMenu";
 import { inboxWakeLabel } from "./inboxMoves.logic";
 import { Age, inboxThreadTitle, useInboxTabLabels } from "./InboxSidebar";
@@ -93,7 +93,6 @@ import {
   isInboxAskUnread,
   useInboxOpened,
   useInboxMode,
-  useInboxShown,
   useInboxUiStore,
   useRouteInboxTab,
   inboxTabSearch,

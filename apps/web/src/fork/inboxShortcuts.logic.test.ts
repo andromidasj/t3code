@@ -7,6 +7,7 @@ import { formatShortcutLabel } from "~/keybindings";
 import {
   DEFAULT_INBOX_SHORTCUTS,
   inboxAnswerLabel,
+  inboxDigitChordLabels,
   inboxDigitFromEvent,
   inboxKeyAllowed,
   inboxShortcut,
@@ -208,6 +209,22 @@ describe("inboxShortcuts", () => {
     // Num Lock off: the same keys navigate.
     expect(press("Numpad1", "End")).toBeNull();
     expect(press("Numpad2", "ArrowDown")).toBeNull();
+  });
+
+  it("names the digit chords the shown Inbox takes, for hints to leave out", () => {
+    const label = (key: string) => formatShortcutLabel(parseKeybindingShortcut(key)!, MAC);
+    const claimed = inboxDigitChordLabels(DEFAULT_INBOX_SHORTCUTS, MAC);
+    for (const digit of [1, 5, 9]) expect(claimed.has(label(`mod+${digit}`))).toBe(true);
+    // Remapped to Control, the Inbox leaves ⌘1–9 to the thread jumps.
+    const remapped = inboxDigitChordLabels(
+      { ...DEFAULT_INBOX_SHORTCUTS, jumpToAsk: "ctrl+1" },
+      MAC,
+    );
+    expect(remapped.has(label("mod+1"))).toBe(false);
+    expect(remapped.has(label("ctrl+1"))).toBe(true);
+    expect(
+      inboxDigitChordLabels({ ...DEFAULT_INBOX_SHORTCUTS, jumpToAsk: "" }, MAC).has(label("mod+1")),
+    ).toBe(false);
   });
 
   it("builds every digit chord from the action's one shortcut", () => {

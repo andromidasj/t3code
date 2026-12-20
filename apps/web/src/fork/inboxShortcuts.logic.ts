@@ -247,6 +247,21 @@ export function shortcutGlyphLabel(shortcut: KeybindingShortcut, platform: strin
   );
 }
 
+/**
+ * How hints show the digit chords the shown Inbox takes (an ask's answers, the Nth ask), so the
+ * thread rows beside it don't advertise them as jumps.
+ */
+export function inboxDigitChordLabels(shortcuts: InboxShortcuts, platform: string): Set<string> {
+  const labels = new Set<string>();
+  for (const id of ["answer", "jumpToAsk"] as const) {
+    for (let digit = 1; digit <= 9; digit += 1) {
+      const shortcut = inboxShortcut(shortcuts, id, digit);
+      if (shortcut !== null) labels.add(formatShortcutLabel(shortcut, platform));
+    }
+  }
+  return labels;
+}
+
 /** The label for one answer's key, 3 for the third. */
 export function inboxAnswerLabel(shortcuts: InboxShortcuts, digit: number, platform: string) {
   const shortcut = inboxShortcut(shortcuts, "answer", digit);

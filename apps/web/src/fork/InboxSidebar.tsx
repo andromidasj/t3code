@@ -31,13 +31,13 @@ import {
   readSidebarViewRoute,
   useActiveSpaceViewKey,
   useInboxMode,
-  useInboxShown,
   useLastSidebarView,
   useRouteInboxItem,
   useRouteInboxTab,
   type SidebarView,
 } from "./inboxView";
 import type { SpaceScope } from "./spacesView.logic";
+import { useInboxShown } from "./InboxItemScope";
 import { useInbox, useOpenInboxItem } from "./useInbox";
 
 export function useInboxTabLabels(): Readonly<Record<InboxTab, string>> {

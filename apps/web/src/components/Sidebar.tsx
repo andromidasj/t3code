@@ -273,7 +273,9 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarPagesNav } from "~/fork/SidebarPagesNav";
 import { InboxSections } from "~/fork/InboxSidebar";
-import { useInboxShown } from "~/fork/inboxView";
+import { useForkSettings } from "~/fork/forkSettings";
+import { useInboxShown } from "~/fork/InboxItemScope";
+import { inboxDigitChordLabels } from "~/fork/inboxShortcuts.logic";
 import { SidebarFilterBar } from "~/fork/SidebarFilterBar";
 import { useForkSidebarNesting } from "~/fork/useForkSidebarNesting";
 import { adjacentRowKey, resolveListedRouteKey } from "~/fork/hybridThreads.logic";
@@ -1323,6 +1325,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Fork: the shown Space's Inbox tree sits above its threads; an Inbox place owns the step keys.
   const forkInboxSpaceId = forkSpaces.view?.shownSpace.id ?? null;
   const forkInboxActive = useInboxShown() && showThreadList;
+  const forkInboxShortcuts = useForkSettings().inboxShortcuts;
   const allThreads = useQuietThreadShells(isSearchingThreads);
   const threads =
     excludedEnvironmentIds.size === 0
@@ -1763,13 +1766,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
 
+  // Fork: no hint for a jump whose chord the shown Inbox takes for its own asks.
+  const forkInboxDigitLabels = forkInboxActive
+    ? inboxDigitChordLabels(forkInboxShortcuts, navigator.platform)
+    : null;
   const jumpLabelByKey = (() => {
     const mapping = new Map<string, string>();
     for (const [index, rowKey] of orderedRowKeys.entries()) {
       const jumpCommand = threadJumpCommandForIndex(index);
       if (!jumpCommand) break;
       const label = shortcutLabelForCommand(keybindings, jumpCommand);
-      if (label) mapping.set(rowKey, label);
+      if (label && !forkInboxDigitLabels?.has(label)) mapping.set(rowKey, label);
     }
     return mapping;
   })();

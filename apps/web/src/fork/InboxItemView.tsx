@@ -61,7 +61,7 @@ import {
   isInboxAskInProgress,
   stepInbox,
 } from "./inbox.logic";
-import { useScopedInboxItem } from "./InboxItemScope";
+import { useInboxShown, useScopedInboxItem } from "./InboxItemScope";
 import { inboxKeyActs } from "./inboxKeys";
 import { InboxMoveMenuItems } from "./InboxMoveMenu";
 import { inboxThreadTitle } from "./InboxSidebar";
@@ -85,7 +85,6 @@ import {
 import {
   rememberInboxOpened,
   toggleInboxConversation,
-  useInboxShown,
   useInboxUiStore,
   useRouteInboxTab,
 } from "./inboxView";

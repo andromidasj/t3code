@@ -211,14 +211,7 @@ export const useBoardPagesMode = (): boolean => isBoardPagesMode(useForkSettings
 
 export const readBoardPagesMode = (): boolean => isBoardPagesMode(readForkSettings());
 
-/** Whether the route shows one of the Inbox's places (isInboxLocation), in Inbox mode. */
-export function useInboxShown(): boolean {
-  const inboxMode = useInboxMode();
-  const onInboxPlace = useLocation({ select: isInboxLocation });
-  return inboxMode && onInboxPlace;
-}
-
-/** useInboxShown, read now, for a handler outside React. */
+/** Whether the route shows one of the Inbox's places (isInboxLocation), read now, in Inbox mode. */
 export const readInboxShown = (router: Pick<AnyRouter, "state">): boolean =>
   readInboxMode() && isInboxLocation(router.state.location);
 

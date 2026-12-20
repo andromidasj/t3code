@@ -81,7 +81,7 @@ import {
 import { InboxFilterMenu, InboxFilterPills } from "./InboxFilterMenu";
 import { InboxAskPanel } from "./InboxItemView";
 import { useInboxItemScope } from "./InboxItemScope";
-import { InboxMoveMenuItems } from "./InboxMoveMenu";
+import { InboxMoveMenuItems, InboxSnoozeTimes } from "./InboxMoveMenu";
 import { inboxWakeLabel } from "./inboxMoves.logic";
 import { Age, inboxThreadTitle, useInboxTabLabels } from "./InboxSidebar";
 import { onInboxListKeyDown } from "./inboxKeys";
@@ -766,7 +766,7 @@ function InboxAskRow(props: {
                 <AlarmClockIcon />
               </MenuTrigger>
               <MenuPopup align="end">
-                <InboxMoveMenuItems flat place={place} onMove={props.onMove} />
+                <InboxSnoozeTimes place={place} onMove={props.onMove} />
               </MenuPopup>
             </Menu>
           )}

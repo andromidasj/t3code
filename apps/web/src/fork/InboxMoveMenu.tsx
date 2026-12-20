@@ -20,8 +20,6 @@ import type { InboxMoveChoice } from "./useInbox";
 export function InboxMoveMenuItems(props: {
   readonly place: InboxMovePlace;
   readonly onMove: (move: InboxMoveChoice) => void;
-  /** The times right in the menu (a row's Snooze button), not under Snooze ▸. */
-  readonly flat?: boolean;
 }) {
   const gt = useGT();
   const { place, onMove } = props;
@@ -33,29 +31,23 @@ export function InboxMoveMenuItems(props: {
           {gt`Wake now`}
         </MenuItem>
       ) : null}
-      {props.flat ? (
-        <>
-          {isAsleep(place) ? <MenuSeparator /> : null}
+      <MenuSub>
+        <MenuSubTrigger>
+          <AlarmClockIcon />
+          {place === "snoozed"
+            ? gt`Change time`
+            : gt({ context: "verb, opens a menu of times" })`Snooze`}
+        </MenuSubTrigger>
+        <MenuSubPopup>
           <InboxSnoozeTimes place={place} onMove={onMove} />
-        </>
-      ) : (
-        <MenuSub>
-          <MenuSubTrigger>
-            <AlarmClockIcon />
-            {place === "snoozed"
-              ? gt`Change time`
-              : gt({ context: "verb, opens a menu of times" })`Snooze`}
-          </MenuSubTrigger>
-          <MenuSubPopup>
-            <InboxSnoozeTimes place={place} onMove={onMove} />
-          </MenuSubPopup>
-        </MenuSub>
-      )}
+        </MenuSubPopup>
+      </MenuSub>
     </>
   );
 }
 
-function InboxSnoozeTimes(props: {
+/** The snooze times, then No wake time: under Snooze ▸, or right in a row's Snooze menu. */
+export function InboxSnoozeTimes(props: {
   readonly place: InboxMovePlace;
   readonly onMove: (move: InboxMoveChoice) => void;
 }) {

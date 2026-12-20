@@ -279,7 +279,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      takes one answer and then sits under In progress, out of every count, until the bot checks it again or changes it in any way (a new start time, say): a bot that
      sets `status: working` keeps it there, one that clears it hands it back, and an item the bot
      is working on takes no answer. Answers kept on this Mac stop counting on the Board after 2
-     hours with no check; the Inbox keeps them under In progress, where they turn Stuck. Tab and Enter work the buttons; Enter
+     hours with no check; the Inbox keeps them under Running, where they turn Stuck. Tab and Enter work the buttons; Enter
      sends the reply, Escape leaves it for the arrows. **Add to my message** beside an answer or Send
      appends to the current chat draft without sending. From the standalone Board it opens the
      draft in the existing answer thread instead. Holding ⌘ (Ctrl off macOS) turns Send into
@@ -294,11 +294,11 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      next/previous item; in the details they scroll. The keyboard icon in the header lists them.
    - Inbox: Inbox mode is Spaces and the Board both on, so it needs Spaces: with Spaces off there
      is no Inbox, and Home and the Board return (this Mac keeps Spaces on). Under the Space's
-     header the sidebar is one fixed tree that never changes shape: **Inbox** with its Needs you
-     count, its places **Needs you**, **In progress** and **Snoozed** (each with its count) hanging
-     off a 1px rail with an elbow into each, then **Threads** and the Space's thread list, its
-     native rows as ever, filling the rest and scrolling; search lists threads in place of the
-     tree. A place opens its list in the main panel, a thread its chat. `⌘⇧\` (`Ctrl+Shift+\` off
+     header the sidebar is one flat list that never changes shape: the Inbox's places **Needs
+     you** (its count amber while it holds any), **Running** (a still green dot while it holds
+     any) and **Snoozed**, each with its count, a divider, then **Threads** and the Space's thread
+     list, its native rows as ever, filling the rest and scrolling; search lists threads in place
+     of the places. Running was In progress; links and places kept from earlier builds open it. A place opens its list in the main panel, a thread its chat. `⌘⇧\` (`Ctrl+Shift+\` off
      macOS) switches between the Space's last Inbox place and its last thread, as the route last
      showed them on this Mac, and "/" opens on whichever it showed last. Threads has no Pinned
      Grid. Inbox mode has no Home and no
@@ -306,20 +306,21 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      ⌥⇧⌘B, launch page or palette entry. A Board link (or a link card's **Open in the Inbox**)
      opens its ask where the Inbox lists it, else Recently closed or the list; any way onto the Board
      page, Home included, lands on the matching Inbox place (an item open in its panel as its
-     ask, Running, Today and Jobs on In progress, the rest on Needs you).
+     ask, Running, Today and Jobs on Running, the rest on Needs you).
      Switching back returns each where it was left: Threads on its thread (while it exists and the
      Space lists it; with none, from the list, a new thread in the Space's project, as its
      new-thread button picks it; from an ask, its thread as a plain chat), the Inbox on its tab, or
      on its open ask while that tab still lists it. The Inbox reads the Space's Board items
      ("asks"), as the Board does. The main panel's Inbox list (`/inbox`) is titled after the place
-     picked: **Needs you** (open, now or anytime, or past their start), **In progress** or
+     picked: **Needs you** (open, now or anytime, or past their start), **Running** or
      **Snoozed**; each list ends in a small **Recently closed** link to the last 7 days' closed
      asks, read-only. (The Needs you tab is not upstream's Needs you thread status, a thread whose
-     agent waits on something only you can finish; that status shows on thread rows.) In progress groups,
-     newest activity first: **Stuck** (red dot: a working ask nothing touched for 3 hours, a running or
-     waiting thread idle for 2 days), **Answered · bot acting** (`status: working`, or answered
-     from this Mac), **Running work** (the Space's running or waiting threads, one row per
-     top-level thread, its working lanes as "+N lanes") and **Waiting on others** (the Board's
+     agent waits on something only you can finish; that status shows on thread rows.) Running
+     lists the asks a bot acts on (`status: working`, or answered from this Mac) as compact cards,
+     "Working on your answer: <ask> · <thread>" with its age, Stuck ones first (red dot: nothing
+     touched it for 3 hours), newest activity first; then **Running work** (the Space's running
+     or waiting threads, one row per top-level thread, its working lanes as "+N lanes", a thread
+     idle for 2 days first and Stuck) and **Waiting on others** (the Board's
      work rows and what blocks them), then the Board's **Today** (what the bots logged today) and
      **Scheduled jobs**, folded at the bottom (jobs open on their own while one fails). Recently closed lists the last 7 days, newest first: each desk's
      `done` list, asks answered from this Mac that have left the Board since (for a desk whose
@@ -343,7 +344,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      start, 3: now, 2: unblocks others) and age; on hover, Snooze, Open thread and ⋯ take the
      place of its labels and age. A selected or focused row shows a plain background. Its ⋯ menu (also
      right-click), like the open ask's **Snooze** button, offers (while the ask could take
-     an answer: not on In progress) **Snooze ▸** (Later
+     an answer: not on Running) **Snooze ▸** (Later
      today: 3 hours on; Tomorrow 9 AM; Monday 9 AM: the next Monday, a week out on a Monday; Pick
      a date…; No wake time), **Wake now** and **Change time ▸** on a snoozed ask (Wake now and
      Snooze ▸ without No wake time on one with none; a not-ready ask gets Snooze ▸ alone, as waking
@@ -374,9 +375,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Open" bar shows above the ask the Inbox advanced to, for 8 seconds (held while hovered or
      focused) or until anything else opens, another Space included, and never again; Open, or ⌘⌥O on the Inbox list or an open ask, opens that thread in
      Threads, where a wrong answer can be stopped. The key opens the bar's answer, else the open
-     ask's own, else the last answer's thread. An answered ask moves to In progress and the next one in its tab
+     ask's own, else the last answer's thread. An answered ask moves to Running and the next one in its tab
      opens, as it does when a snooze or wake moves the open ask out of its tab; one whose answers
-     now go elsewhere takes no answer there. An In progress ask opens over the thread its answer
+     now go elsewhere takes no answer there. A Running ask opens over the thread its answer
      went to (or alone in the main panel with none), conversation unfolded so the bot's work
      shows (fold it with ⌘G as usual), with `Sent "<answer>" to <thread>` and "The bot is working
      on your answer." in place of its answers, which take nothing while that answer stands. Keys: ↑/↓ and Enter
@@ -409,7 +410,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;
      failures, approvals and questions still notify. Unmarked tasks notify as before.
      The Board's Jobs view, and the Scheduled jobs strip at the bottom of All and of the Inbox's
-     In progress (open while a job fails), list every connected environment's tasks, failed first, with Delivery, Run now and
+     Running (open while a job fails), list every connected environment's tasks, failed first, with Delivery, Run now and
      Edit; the bot filter (and the Inbox's bot picker) narrows them to that desk's projects.
    - Thread details limits for CLIProxyAPI threads (official since 0.1.12) come from Settings →
      Usage Providers; the hub's URL there must use the same host and port as the provider's base
@@ -490,5 +491,5 @@ before showing its settings, the fork's included.
 | Board answer routing menu and In progress fold              | none (fork-only)           | the Board patch is dropped              |
 | Inbox per Space: main-panel list, ask view over its thread  | none (fork-only)           | the Board patch is dropped              |
 | Inbox stands in for the Board in Inbox view (Today, Jobs)   | none (fork-only)           | the Board patch is dropped              |
-| Inbox mode: fixed Inbox tree over Threads, no Home or Board | none (fork-only)           | the Board patch is dropped              |
+| Inbox mode: flat places over Threads, no Home or Board      | none (fork-only)           | the Board patch is dropped              |
 | Space dots, one Space per swipe, Inbox Filter menu          | none (fork-only)           | the Spaces patch is dropped             |

@@ -48,24 +48,3 @@
 [data-chat-canvas] [data-scroll-to-end] {
   margin-bottom: var(--fork-inbox-ask-lift, 0px);
 }
-
-/*
- * A sidebar section's body revealing downward as it opens (Inbox mode's Inbox and Threads), once
- * each time it shows; no fill, so no clip lingers on the list after.
- */
-@media (prefers-reduced-motion: no-preference) {
-  [data-fork-section-reveal] {
-    animation: fork-section-reveal 220ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-}
-
-@keyframes fork-section-reveal {
-  from {
-    clip-path: inset(0 0 100% 0);
-    opacity: 0.4;
-  }
-  to {
-    clip-path: inset(0 0 0 0);
-    opacity: 1;
-  }
-}

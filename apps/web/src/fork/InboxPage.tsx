@@ -4,6 +4,7 @@ import { Navigate, useNavigate, useRouter, useSearch } from "@tanstack/react-rou
 import { useGT } from "gt-react";
 import {
   AlarmClockIcon,
+  ArchiveIcon,
   ArrowUpRightIcon,
   EllipsisIcon,
   FilterIcon,
@@ -99,6 +100,7 @@ import {
   resolveInboxItemTarget,
   useInbox,
   useInboxAnswerBlock,
+  useInboxStepKeys,
   useMoveInboxAsk,
   useOpenInThreads,
   type InboxMoveChoice,
@@ -120,6 +122,7 @@ export function InboxPage() {
   const tab = useRouteInboxTab();
   const { inboxItem, inboxFind, inboxFindIn } = useSearch({ from: "/_chat/inbox" });
   const { all, model, filter, setFilter, data } = useInbox(inboxMode);
+  useInboxStepKeys(model);
   const board = useBoardData(inboxMode);
   const navigate = useNavigate();
   const labels = useInboxTabLabels();
@@ -485,6 +488,11 @@ function InboxMainList(props: {
           )}
         </div>
       )}
+      {tab === "closed" ? null : (
+        <div className="mx-auto flex w-full max-w-5xl px-2 pt-1">
+          <InboxRecentlyClosedLink count={model.closed.length} />
+        </div>
+      )}
       {props.footer === null ? null : (
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 pt-2 pb-6">
           {props.footer}
@@ -570,6 +578,24 @@ function InboxGroup(props: { label: string; children: React.ReactNode }) {
         {props.children}
       </div>
     </section>
+  );
+}
+
+/** After a list's rows: what closed in the last 7 days, listed in the main panel. */
+function InboxRecentlyClosedLink(props: { count: number }) {
+  const gt = useGT();
+  const openInboxPlace = useOpenInboxPlace();
+  return (
+    <button
+      type="button"
+      data-inbox-recently-closed
+      onClick={() => void openInboxPlace(inboxTabSearch("closed"))}
+      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-muted-foreground text-xs outline-none transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground"
+    >
+      <ArchiveIcon aria-hidden className="size-3.5" />
+      {gt({ context: "link to the asks closed in the last 7 days" })`Recently closed`}
+      {props.count === 0 ? null : <span className="tabular-nums">{props.count}</span>}
+    </button>
   );
 }
 

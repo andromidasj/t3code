@@ -89,6 +89,7 @@ import {
   useInboxAdvanceWithNotice,
   useInboxAnswerBlock,
   useInboxModel,
+  useInboxStepKeys,
   useMoveInboxAsk,
   useOpenInboxEntry,
   useOpenInboxItem,
@@ -635,8 +636,9 @@ function InboxCardMoves(props: {
 }
 
 /**
- * ↑ and ↓ beside Snooze: one step through the ask's tab, exactly as its step keys take it
- * (stepInbox over inboxSequence), with those keys as hints; off where they open nothing.
+ * Where the ask sits in its tab ("2 of 5"), and ↑ and ↓ beside Snooze: one step through the tab,
+ * exactly as its step keys take it (stepInbox over inboxSequence), with those keys as hints; off
+ * where they open nothing.
  */
 function InboxAskSteps(props: { readonly itemKey: string }) {
   const gt = useGT();
@@ -653,8 +655,16 @@ function InboxAskSteps(props: { readonly itemKey: string }) {
     { id: "previous", entry: target(-1), icon: <ArrowUpIcon /> },
     { id: "next", entry: target(1), icon: <ArrowDownIcon /> },
   ] as const;
+  const position = sequence.findIndex((entry) => entry.key === props.itemKey) + 1;
   return (
     <span className="inline-flex items-center gap-0.5">
+      {position === 0 ? null : (
+        <span data-inbox-ask-position className="px-1.5 text-muted-foreground text-xs tabular-nums">
+          {gt({ context: "an open ask's place in its list" })`${{ position }} of ${{
+            count: sequence.length,
+          }}`}
+        </span>
+      )}
       {steps.map(({ id, entry, icon }) => {
         const label = inboxShortcutLabel(inboxShortcuts, id, navigator.platform);
         return (
@@ -786,8 +796,8 @@ export function InboxItemPane(props: {
 
 /**
  * Above the composer: the Latest ask bar while the card's answers are scrolled away. Owns the
- * item view's keys (answers, conversation, back to the list) and hands the composer the item to
- * answer.
+ * item view's keys (answers, conversation, steps and jumps, back to the list) and hands the
+ * composer the item to answer.
  */
 export function InboxItemComposerBar(props: {
   readonly inbox: ForkInboxRoute;
@@ -800,7 +810,9 @@ export function InboxItemComposerBar(props: {
   const { itemKey } = props.inbox;
   const { row, sent, sentAnswers } = useInboxItem(itemKey);
   const cardVisible = useCardVisibility((state) => state.visible);
-  const advanceWithNotice = useInboxAdvanceWithNotice(useInboxModel(true));
+  const model = useInboxModel(true);
+  const advanceWithNotice = useInboxAdvanceWithNotice(model);
+  useInboxStepKeys(model);
   const thread = useThreadShell(props.threadRef);
   const { environments } = useEnvironments();
   const { inboxShortcuts } = useForkSettings();

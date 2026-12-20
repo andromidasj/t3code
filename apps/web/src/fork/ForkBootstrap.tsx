@@ -11,7 +11,7 @@ import {
 } from "./boardNavigation";
 import { isBoardShortcut, isHomeShortcut } from "./boardShortcut";
 import { readForkSettings } from "./forkSettings";
-import { isBoardPagesMode, readBoardPagesMode } from "./inboxView";
+import { isBoardPagesMode, readBoardPagesMode, startSidebarViewTracking } from "./inboxView";
 import { SettleWhenDone } from "./SettleWhenDoneWatcher";
 import { useComposerProjectMentionRegistrySync } from "./useComposerProjectMentions";
 
@@ -21,7 +21,7 @@ let launchHandled = false;
 /**
  * Fork behavior that needs the router: the Board and Home shortcuts, opening the Board (or Home)
  * on launch (none of them in Inbox mode, which has neither), remembering where the Board's Back
- * button returns to, the project names `@` mentions chip, and background lanes that settle once
+ * button returns to and each Space's last Inbox place and thread, the project names `@` mentions chip, and background lanes that settle once
  * they finish.
  */
 export function ForkBootstrap() {
@@ -35,6 +35,8 @@ export function ForkBootstrap() {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to router navigation to remember the Board's return page
   useEffect(() => startBoardReturnTracking(router), [router]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to router navigation to keep each Space's last Inbox place and thread for the Inbox | Threads switch
+  useEffect(() => startSidebarViewTracking(router), [router]);
 
   // A layout effect, so it runs before the index page's own effect starts a draft thread there.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- redirects the first landing on "/" to the Board when this Mac asks for it

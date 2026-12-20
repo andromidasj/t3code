@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
+import { useLocation, type AnyRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 
@@ -13,7 +13,6 @@ import { isContextMenuOpen } from "~/contextMenuFallback";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { resolveThreadRouteRef } from "~/threadRoutes";
 
-import { BOARD_PATH } from "./boardNavigation";
 import { boardAnswerFingerprint } from "./boardSentAnswers";
 import type { BoardItem } from "./boardData";
 import { readForkSettings, useForkSettings, type ForkSettings } from "./forkSettings";
@@ -85,6 +84,15 @@ export function useRouteInboxTab(): InboxTab {
   return useLocation({ select: locationInboxTab });
 }
 
+/**
+ * Whether a location shows one of the Inbox's places: its list in the main panel, or an ask,
+ * over a thread or alone. Any other place is Threads'.
+ */
+export const isInboxLocation = (location: {
+  readonly pathname: string;
+  readonly search: { readonly inboxItem?: unknown };
+}): boolean => location.pathname === INBOX_PATH || typeof location.search.inboxItem === "string";
+
 const VIEW_KEY = "t3code:fork:sidebar-view";
 const ViewsSchema = Schema.Record(Schema.String, Schema.Literals(["inbox", "threads"]));
 const NO_VIEWS: Readonly<Record<string, SidebarView>> = {};
@@ -92,25 +100,10 @@ const NO_VIEWS: Readonly<Record<string, SidebarView>> = {};
 /** The key a view is kept under: the shown Space, or one key while Spaces are off. */
 const sidebarViewKey = (spaceId: string | null) => spaceId ?? "";
 
-/**
- * Inbox or Threads for each Space, kept on this device. Threads until the user switches. Leaving
- * a view keeps where it was (see SidebarViewRoute), for the switch back to restore.
- */
-export function useSidebarView(spaceId: string | null) {
+/** The section each Space last showed on this device, Threads until it showed its Inbox. */
+export function useLastSidebarView(spaceId: string | null): SidebarView {
   const [views] = useLocalStorage(VIEW_KEY, NO_VIEWS, ViewsSchema);
-  const router = useRouter();
-  const key = sidebarViewKey(spaceId);
-  const view: SidebarView = views[key] ?? "threads";
-  const setView = (next: SidebarView) => {
-    if (next !== view) rememberViewRoute(key, view, router);
-    writeLocalStorageValue(
-      VIEW_KEY,
-      (current) => ({ ...current, [key]: next }),
-      NO_VIEWS,
-      ViewsSchema,
-    );
-  };
-  return [view, setView] as const;
+  return views[sidebarViewKey(spaceId)] ?? "threads";
 }
 
 const VIEW_ROUTES_KEY = "t3code:fork:sidebar-view-routes";
@@ -124,34 +117,48 @@ export type SidebarViewRoute = typeof ViewRouteSchema.Type;
 const ViewRoutesSchema = Schema.Record(Schema.String, ViewRouteSchema);
 const NO_VIEW_ROUTES: Readonly<Record<string, SidebarViewRoute>> = {};
 
-/** Where the view being left is now, from the route: Threads' thread, the Inbox's tab and ask. */
-function rememberViewRoute(key: string, leaving: SidebarView, router: Pick<AnyRouter, "state">) {
-  const { pathname, search } = router.state.location;
-  const tab = readInboxTab(search.inboxTab) ?? "needs";
-  const item = typeof search.inboxItem === "string" ? search.inboxItem : null;
-  let route: SidebarViewRoute;
-  if (leaving === "threads") {
-    // On an Inbox place or the Board's redirect to one, Threads' place is already gone from the
-    // route: the one kept before it left (useOpenInboxPlace) stays.
-    if (pathname === INBOX_PATH || pathname === BOARD_PATH) return;
-    const ref = resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
-    route = { thread: ref === null || item !== null ? null : scopedThreadKey(ref) };
-  } else if (pathname === INBOX_PATH || item !== null) {
-    route = { inbox: { tab, item } };
-  } else {
-    return;
+/** The place the router shows now, as the section it belongs to; null for a page of neither. */
+function routePlace(router: Pick<AnyRouter, "state">): {
+  readonly view: SidebarView;
+  readonly route: SidebarViewRoute;
+} | null {
+  const { location } = router.state;
+  const { pathname, search } = location;
+  if (isInboxLocation(location)) {
+    const tab = readInboxTab(search.inboxTab) ?? "needs";
+    const item = typeof search.inboxItem === "string" ? search.inboxItem : null;
+    return { view: "inbox", route: { inbox: { tab, item } } };
   }
-  writeLocalStorageValue(
-    VIEW_ROUTES_KEY,
-    (current) => ({ ...current, [key]: { ...current[key], ...route } }),
-    NO_VIEW_ROUTES,
-    ViewRoutesSchema,
-  );
+  const ref = resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
+  if (ref !== null) return { view: "threads", route: { thread: scopedThreadKey(ref) } };
+  return pathname.startsWith("/draft/") ? { view: "threads", route: { thread: null } } : null;
 }
 
-/** Keeps where the Space's Inbox is (its tab, its open ask) as it leaves for a plain thread. */
-export function rememberInboxRoute(spaceId: string | null, router: Pick<AnyRouter, "state">) {
-  rememberViewRoute(sidebarViewKey(spaceId), "inbox", router);
+/**
+ * Keeps, for the active Space, the section the route shows and where in it: Threads' thread, the
+ * Inbox's tab and ask. The Inbox | Threads switch comes back to them, and "/" to the section.
+ */
+export function startSidebarViewTracking(router: AnyRouter): () => void {
+  const record = () => {
+    if (!readInboxMode()) return;
+    const place = routePlace(router);
+    if (place === null) return;
+    const key = sidebarViewKey(activeSpaceViewKey(readForkSettings()));
+    writeLocalStorageValue(
+      VIEW_KEY,
+      (current) => (current[key] === place.view ? current : { ...current, [key]: place.view }),
+      NO_VIEWS,
+      ViewsSchema,
+    );
+    writeLocalStorageValue(
+      VIEW_ROUTES_KEY,
+      (current) => ({ ...current, [key]: { ...current[key], ...place.route } }),
+      NO_VIEW_ROUTES,
+      ViewRoutesSchema,
+    );
+  };
+  record();
+  return router.subscribe("onResolved", record);
 }
 
 /** Where each view of the Space was last left on this device. */
@@ -175,15 +182,8 @@ const activeSpaceViewKey = (settings: ForkSettings): string | null =>
 /** The active Space's id, the key its sidebar view is kept under; null while Spaces are off. */
 export const useActiveSpaceViewKey = (): string | null => activeSpaceViewKey(useForkSettings());
 
-/** The active Space and its sidebar view as stored now, for a check outside React. */
-export function readActiveSidebarView(): {
-  readonly spaceId: string | null;
-  readonly view: SidebarView;
-} {
-  const spaceId = activeSpaceViewKey(readForkSettings());
-  const views = readLocalStorageValue(VIEW_KEY, NO_VIEWS, ViewsSchema);
-  return { spaceId, view: views[sidebarViewKey(spaceId)] ?? "threads" };
-}
+/** The active Space's id, read now, for a check outside React. */
+export const readActiveSpaceViewKey = (): string | null => activeSpaceViewKey(readForkSettings());
 
 /**
  * Inbox mode: Spaces and the Board are both on, so each Space has its Inbox and Threads, and the
@@ -206,16 +206,16 @@ export const useBoardPagesMode = (): boolean => isBoardPagesMode(useForkSettings
 
 export const readBoardPagesMode = (): boolean => isBoardPagesMode(readForkSettings());
 
-/** Whether the active Space's sidebar has its Inbox section open, in Inbox mode. */
+/** Whether the route shows one of the Inbox's places (isInboxLocation), in Inbox mode. */
 export function useInboxShown(): boolean {
-  const settings = useForkSettings();
-  const [view] = useSidebarView(activeSpaceViewKey(settings));
-  return isInboxMode(settings) && view === "inbox";
+  const inboxMode = useInboxMode();
+  const onInboxPlace = useLocation({ select: isInboxLocation });
+  return inboxMode && onInboxPlace;
 }
 
 /** useInboxShown, read now, for a handler outside React. */
-export const readInboxShown = (): boolean =>
-  readInboxMode() && readActiveSidebarView().view === "inbox";
+export const readInboxShown = (router: Pick<AnyRouter, "state">): boolean =>
+  readInboxMode() && isInboxLocation(router.state.location);
 
 // ChatView's composer stack names the Inbox item its composer answers.
 const INBOX_COMPOSER_ATTRIBUTE = "data-fork-inbox-route";

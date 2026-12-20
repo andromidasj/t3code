@@ -28,16 +28,16 @@ import {
   usePrimaryEnvironment,
 } from "../state/environments";
 import { expectsPrimaryEnvironment, useEnvironmentShellHasSnapshot } from "../state/shell";
-import { useForkInboxActive } from "../fork/InboxSidebar";
-import { INBOX_PATH, useActiveSpaceViewKey } from "../fork/inboxView";
+import { useForkInboxHome } from "../fork/InboxSidebar";
+import { INBOX_PATH } from "../fork/inboxView";
 
 const PRIMARY_STARTUP_TIMEOUT_MS = 5_000;
 
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const { environments, isReady } = useEnvironments();
-  // Fork: a Space showing its Inbox lands on the Inbox's main list.
-  const forkInboxActive = useForkInboxActive(useActiveSpaceViewKey());
+  // Fork: a Space last showing its Inbox lands on the Inbox's main list.
+  const forkInboxActive = useForkInboxHome();
 
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;

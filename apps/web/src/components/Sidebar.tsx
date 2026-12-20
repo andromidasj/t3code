@@ -272,13 +272,8 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarPagesNav } from "~/fork/SidebarPagesNav";
-import {
-  InboxSections,
-  InboxSidebarNav,
-  InboxThreadsDock,
-  useForkInboxActive,
-} from "~/fork/InboxSidebar";
-import { useInboxMode } from "~/fork/inboxView";
+import { InboxSections } from "~/fork/InboxSidebar";
+import { useInboxShown } from "~/fork/inboxView";
 import { SidebarFilterBar } from "~/fork/SidebarFilterBar";
 import { useForkSidebarNesting } from "~/fork/useForkSidebarNesting";
 import { adjacentRowKey, resolveListedRouteKey } from "~/fork/hybridThreads.logic";
@@ -1325,10 +1320,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
-  // Fork: the shown Space lists its Inbox instead of its threads; search still lists threads.
+  // Fork: the shown Space's Inbox tree sits above its threads; an Inbox place owns the step keys.
   const forkInboxSpaceId = forkSpaces.view?.shownSpace.id ?? null;
-  const forkInboxMode = useInboxMode();
-  const forkInboxActive = useForkInboxActive(forkInboxSpaceId) && showThreadList;
+  const forkInboxActive = useInboxShown() && showThreadList;
   const allThreads = useQuietThreadShells(isSearchingThreads);
   const threads =
     excludedEnvironmentIds.size === 0
@@ -3931,8 +3925,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         className={cn(
           "min-h-full",
           forkSpaces.enabled && "overflow-x-clip",
-          // Fork: the open Inbox fits the sidebar, so its ask list scrolls above the key legend.
-          forkInboxActive && "h-full",
           // dnd-kit scrolls by the labels that open above the lifted row; a short list must have that room.
           dragState !== null &&
             !isContextDrag &&
@@ -3998,36 +3990,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               hidden={!showThreadList}
               onNewThread={handleNewThreadClick}
             />
-            <div className={forkInboxActive ? "hidden" : "contents"}>
-              <SidebarPagesNav />
-              <SpaceGrid
-                spaces={forkSpaces}
-                providerEntriesByEnvironment={providerEntriesByEnvironment}
-                environmentLabelById={environmentLabelById}
-                showEnvironments={showProjectEnvironments}
-                jumpLabelByKey={showJumpHints ? jumpLabelByKey : null}
-                onOpenThread={navigateToThread}
-                onNewThread={startThreadInProjectFolder}
-                nesting={forkNesting.grid}
-              />
-              <SidebarFilterBar
-                hidden={isSearchingThreads}
-                projectScopeKeys={projectScopeKeys}
-                onProjectScopeChange={setProjectScopeKeys}
-              />
-              {forkNesting.strip}
-            </div>
+            <SidebarPagesNav />
+            <SpaceGrid
+              spaces={forkSpaces}
+              providerEntriesByEnvironment={providerEntriesByEnvironment}
+              environmentLabelById={environmentLabelById}
+              showEnvironments={showProjectEnvironments}
+              jumpLabelByKey={showJumpHints ? jumpLabelByKey : null}
+              onOpenThread={navigateToThread}
+              onNewThread={startThreadInProjectFolder}
+              nesting={forkNesting.grid}
+            />
+            <SidebarFilterBar
+              hidden={isSearchingThreads}
+              projectScopeKeys={projectScopeKeys}
+              onProjectScopeChange={setProjectScopeKeys}
+            />
+            {forkNesting.strip}
           </SidebarGroup>
         }
       >
-        {forkInboxActive ? <InboxSidebarNav /> : null}
-        <SidebarGroup
-          className={cn("flex-1", forkInboxActive && "hidden")}
-          role="presentation"
-          data-fork-space-slide
-          // Fork: Threads reveals as its section opens.
-          data-fork-section-reveal={forkInboxMode && showThreadList ? "" : undefined}
-        >
+        <SidebarGroup className="flex-1" role="presentation" data-fork-space-slide>
           {showRecentSearches ? (
             <>
               <ul
@@ -4751,9 +4734,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
-      {forkInboxActive ? (
-        <InboxThreadsDock spaceId={forkInboxSpaceId} onNewThread={handleNewThreadClick} />
-      ) : null}
       <SpaceDots spaces={forkSpaces} />
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>

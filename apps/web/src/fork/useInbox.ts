@@ -1,17 +1,23 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
+import { threadShortcutContext } from "~/components/Sidebar.logic";
 import { toastManager } from "~/components/ui/toast";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
+import { resolveShortcutCommand, threadTraversalDirectionFromCommand } from "~/keybindings";
+import { isWorkspaceElementVisible } from "~/lib/workspaceFocus";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readProjects, useProjects, useQuietThreadShells } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { environmentThreadShells } from "~/state/threads";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useUiStateStore } from "~/uiStateStore";
 
 import { boardForSpace, findBoardItem, type BoardItemRow } from "./board.logic";
@@ -36,8 +42,8 @@ import {
   type BoardSentAnswers,
 } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
-import { inboxKeyActs } from "./inboxKeys";
-import { matchesInboxShortcut } from "./inboxShortcuts.logic";
+import { inboxKeyActs, inboxPendingQuestionShown, pressedShortcut } from "./inboxKeys";
+import { inboxDigitFromEvent, matchesInboxShortcut } from "./inboxShortcuts.logic";
 import {
   buildInbox,
   EMPTY_INBOX,
@@ -45,9 +51,11 @@ import {
   inboxAskTab,
   filterInbox,
   inboxFacets,
+  inboxSequence,
   inboxTabItems,
   nextInboxAsk,
   resolveInboxFilter,
+  stepInbox,
   type InboxEntry,
   type InboxModel,
   type InboxTab,
@@ -69,13 +77,13 @@ import {
   INBOX_PATH,
   inboxTabSearch,
   locationInboxTab,
-  readActiveSidebarView,
+  readActiveSpaceViewKey,
   readInboxShown,
-  rememberInboxRoute,
   useActiveSpaceViewKey,
   useInboxFilter,
   useInboxUiStore,
-  useSidebarView,
+  useRouteInboxItem,
+  useRouteInboxTab,
   type InboxPageSearch,
 } from "./inboxView";
 import { filterSpaceThreads, type SpaceScope } from "./spacesView.logic";
@@ -234,14 +242,10 @@ export function useOpenInboxItem() {
   const navigate = useNavigate();
   const router = useRouter();
   const { environments } = useEnvironments();
-  const spaceId = useActiveSpaceViewKey();
-  const [view, setView] = useSidebarView(spaceId);
   return async (
     row: BoardItemRow,
     options: { readonly replace?: boolean; readonly tab?: InboxTab } = {},
   ) => {
-    // The item view shows only beside the Inbox; a list reached by Back may sit beside Threads.
-    if (view !== "inbox") setView("inbox");
     const tab = options.tab ?? locationInboxTab(router.state.location);
     const location = inboxItemLocation(row, environments, tab);
     const replace = options.replace ?? false;
@@ -283,17 +287,11 @@ function inboxItemLocation(
   };
 }
 
-/**
- * Opens the Space's Inbox section, then goes to an Inbox place: the Threads place it leaves is
- * kept while the route still shows it, for the switch back.
- */
+/** Goes to an Inbox place in the main panel. */
 export function useOpenInboxPlace() {
   const navigate = useNavigate();
-  const [, setView] = useSidebarView(useActiveSpaceViewKey());
-  return (search: InboxPageSearch, options: { readonly replace?: boolean } = {}) => {
-    setView("inbox");
-    return navigate({ to: INBOX_PATH, search, replace: options.replace ?? false });
-  };
+  return (search: InboxPageSearch, options: { readonly replace?: boolean } = {}) =>
+    navigate({ to: INBOX_PATH, search, replace: options.replace ?? false });
 }
 
 /** Opens one of the Inbox's rows: an ask in `tab`, or a reply's thread. */
@@ -306,12 +304,10 @@ export function useOpenInboxEntry() {
       : openThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id });
 }
 
-/** Opens a thread full screen in the Threads view, leaving the Inbox for this Space. */
+/** Opens a thread as a plain chat, leaving the Inbox's place. */
 export function useOpenInThreads() {
   const navigate = useNavigate();
-  const [, setView] = useSidebarView(useActiveSpaceViewKey());
   return (ref: ScopedThreadRef) => {
-    setView("threads");
     void navigate({
       to: "/$environmentId/$threadId",
       params: { environmentId: ref.environmentId, threadId: ref.threadId },
@@ -355,16 +351,10 @@ export function useOpenLastAnswerKey(
   }, [onKeyDown]);
 }
 
-/**
- * Opens a thread from the Inbox the normal way, with no item over it. The Inbox stays shown, so
- * the tab it leaves is kept for the Inbox | Threads switch to come back to.
- */
+/** Opens a thread from the Inbox the normal way, with no item over it. */
 export function useOpenInboxThread() {
   const navigate = useNavigate();
-  const router = useRouter();
-  const spaceId = useActiveSpaceViewKey();
   return (ref: { readonly environmentId: string; readonly threadId: string }) => {
-    rememberInboxRoute(spaceId, router);
     return navigate({
       to: "/$environmentId/$threadId",
       params: scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId)),
@@ -400,18 +390,18 @@ function useInboxAdvance(model: InboxModel) {
  */
 export function useInboxAdvanceWithNotice(model: InboxModel) {
   const advance = useInboxAdvance(model);
+  const router = useRouter();
   const spaceId = useActiveSpaceViewKey();
   return (answeredKey: string): void => {
-    const shown = readActiveSidebarView();
-    if (shown.spaceId !== spaceId || shown.view !== "inbox") return;
+    if (readActiveSpaceViewKey() !== spaceId || !readInboxShown(router)) return;
     const nextKey = advance(answeredKey);
     if (nextKey === null) return;
     useInboxUiStore.setState({ sentNotice: { answeredKey, nextKey, spaceId } });
   };
 }
 
-const cardStillShown = (spaceId: string | null) =>
-  readInboxShown() && readActiveSidebarView().spaceId === spaceId;
+const cardStillShown = (router: Pick<AnyRouter, "state">, spaceId: string | null) =>
+  readInboxShown(router) && readActiveSpaceViewKey() === spaceId;
 
 /** Back to the main list from an open ask, on its tab, with that ask's row focused. */
 export function useBackToInboxList() {
@@ -438,8 +428,8 @@ export type InboxMoveChoice =
 
 /**
  * Snoozes, parks or unparks an ask from a list row or the open `card`: an answer that passes
- * inboxAnswerBlock, beside the Inbox, when offered and when sent. A pick that outlives where it
- * was made (page, tab, Space, view, revision, list, destination) sends nothing. Once sent, only a
+ * inboxAnswerBlock, on an Inbox place, when offered and when sent. A pick that outlives where it
+ * was made (page, tab, Space, revision, list, destination) sends nothing. Once sent, only a
  * card still shown opens the next ask.
  */
 export function useMoveInboxAsk(
@@ -465,13 +455,11 @@ export function useMoveInboxAsk(
   const currentModel = useStableCallback(() => model);
   const origin = (key: string) => {
     const { location } = router.state;
-    const sidebar = readActiveSidebarView();
     return JSON.stringify([
       location.pathname,
       location.search.inboxItem,
       locationInboxTab(location),
-      sidebar.spaceId,
-      sidebar.view,
+      readActiveSpaceViewKey(),
       inboxAskPlace(currentModel(), key),
     ]);
   };
@@ -499,7 +487,7 @@ export function useMoveInboxAsk(
       target === null ||
       (target.kind !== "thread" && target.kind !== "new") ||
       block !== null ||
-      !readInboxShown() ||
+      !readInboxShown(router) ||
       origin(latest.key) !== from ||
       inboxMoveFingerprint(latest.item) !== fingerprint ||
       destination(latest) !== routedTo
@@ -532,7 +520,7 @@ export function useMoveInboxAsk(
     });
     settle(result.kind === "sent");
     if (result.kind === "sent") {
-      if (leavesTab && card !== null && mounted.current && cardStillShown(spaceId)) {
+      if (leavesTab && card !== null && mounted.current && cardStillShown(router, spaceId)) {
         advance(latest.key);
       }
       return;
@@ -549,4 +537,80 @@ export function useMoveInboxAsk(
             : (result.message ?? undefined),
     });
   };
+}
+
+/** The Inbox surface on screen that ask jumps and steps act from: the main list or an open ask. */
+function shownInboxSurface(): HTMLElement | null {
+  const surfaces = [
+    document.querySelector<HTMLElement>("[data-inbox-list]"),
+    document.querySelector<HTMLElement>("[data-fork-inbox-card]"),
+  ];
+  return surfaces.find((node) => node !== null && isWorkspaceElementVisible(node)) ?? null;
+}
+
+/**
+ * The keys that step through the shown tab's rows (previous and next, and the app's own
+ * thread.previous/next) and jump to its Nth ask, while its list or one of its asks is in the main
+ * panel. Ahead of upstream's thread jumps and steps, which keep these keys everywhere else.
+ */
+export function useInboxStepKeys(model: InboxModel) {
+  const tab = useRouteInboxTab();
+  const currentKey = useRouteInboxItem();
+  const routeThread = useThreadRouteRef();
+  const openEntry = useOpenInboxEntry();
+  const router = useRouter();
+  const { inboxShortcuts } = useForkSettings();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const sequence = inboxSequence(model, tab);
+  const onStepKey = useStableCallback((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.repeat) return;
+    const platform = navigator.platform;
+    const jump = inboxDigitFromEvent(event, inboxShortcuts, platform, "jumpToAsk");
+    const surface = shownInboxSurface();
+    if (
+      jump !== null &&
+      inboxKeyActs(event, "jumpToAsk", inboxShortcuts, {
+        router,
+        surface,
+        pendingQuestion: inboxPendingQuestionShown(),
+      })
+    ) {
+      // A digit past the tab's last ask opens nothing.
+      event.preventDefault();
+      event.stopPropagation();
+      const entry = inboxTabItems(model, tab)[jump - 1];
+      if (entry !== undefined) void openEntry(entry, tab);
+      return;
+    }
+    // The app's thread.previous/next chords (Ctrl+Tab on desktop) step the rows the tab lists.
+    const inboxId = matchesInboxShortcut(event, inboxShortcuts, "next", platform)
+      ? "next"
+      : matchesInboxShortcut(event, inboxShortcuts, "previous", platform)
+        ? "previous"
+        : null;
+    const id =
+      inboxId ??
+      threadTraversalDirectionFromCommand(
+        resolveShortcutCommand(event, keybindings, {
+          platform,
+          matchCommand: (candidate) => threadTraversalDirectionFromCommand(candidate) !== null,
+          readContext: () => threadShortcutContext(routeThread),
+        }),
+      );
+    // An app binding is gated on the key pressed: a bare letter bound to thread.next still types.
+    const pressed = inboxId === null ? pressedShortcut(event) : undefined;
+    if (id === null || !inboxKeyActs(event, id, inboxShortcuts, { router, surface }, pressed)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const nextKey = stepInbox(sequence, currentKey, id === "next" ? 1 : -1);
+    const entry = sequence.find((candidate) => candidate.key === nextKey);
+    if (entry !== undefined) void openEntry(entry, tab);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the Inbox's previous/next and ask-jump keys on the window, ahead of upstream's thread.previous/next and thread.jump, while an Inbox place shows
+  useEffect(() => {
+    window.addEventListener("keydown", onStepKey, { capture: true });
+    return () => window.removeEventListener("keydown", onStepKey, { capture: true });
+  }, [onStepKey]);
 }

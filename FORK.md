@@ -302,8 +302,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      ask, Running, Today and Jobs on In progress, the rest on Needs you) with the Inbox open.
      With Spaces off there is no Inbox, and Home and the Board work as before. Switching back
      returns each section where it was left: Threads on its thread (while it exists and the Space
-     lists it; a Board link, Home or the Board page keeps the chat it left), the Inbox on its tab,
-     or on its open ask while that tab still lists it. n counts Needs
+     lists it; a Board link, Home or the Board page keeps the chat it left; with none, from the
+     list, a new thread in the Space's project, as its new-thread button picks it), the Inbox on
+     its tab, or on its open ask while that tab still lists it. n counts Needs
      you. The Inbox reads the Space's Board items ("asks"), as the Board does. Switching to it
      with no ask open, or opening the app on it, shows the main panel's Inbox list (`/inbox`),
      titled after the place the open Inbox picked: **Needs you** (open, now or anytime, or past

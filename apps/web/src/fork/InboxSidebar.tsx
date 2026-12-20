@@ -91,12 +91,17 @@ export function useForkInboxActive(spaceId: string | null): boolean {
 }
 
 /**
- * The Space's open section, Inbox or Threads, kept per Space on this device, and the switch
- * between them. Each comes back where it was left (see SidebarViewRoute): the Inbox's tab or the
- * ask it still lists, Threads' thread while it exists and the Space lists it. Else leaving the
- * Inbox shows an open ask's thread as a plain chat, or keeps the plain thread on screen.
+ * The Space's open section, Inbox or Threads, kept per Space on this device, and the switch.
+ * Each comes back where it was left (SidebarViewRoute): the Inbox's tab or listed ask, Threads'
+ * thread while it exists in the Space. Else Threads shows an open ask's thread as a plain chat,
+ * keeps a plain thread, or from the list starts the Space's new thread.
  */
-function useSidebarSection(spaceId: string | null, model: InboxModel, space: SpaceScope | null) {
+function useSidebarSection(
+  spaceId: string | null,
+  model: InboxModel,
+  space: SpaceScope | null,
+  onNewThread: () => void,
+) {
   const [view, setView] = useSidebarView(spaceId);
   const routeItem = useRouteInboxItem();
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
@@ -130,8 +135,9 @@ function useSidebarSection(spaceId: string | null, model: InboxModel, space: Spa
       });
       return;
     }
+    // The app's own new thread could pick another Space's project; the Space's new thread can't.
     if (onInboxPage) {
-      void navigate({ to: "/" });
+      onNewThread();
       return;
     }
     // A plain thread the Inbox opened (a reply) stays on screen.
@@ -155,13 +161,15 @@ export function InboxSections(props: {
   readonly spaceId: string | null;
   /** While search lists threads, the sections step aside; the key still switches. */
   readonly hidden: boolean;
+  /** The sidebar's new thread, in the Space's own project: Threads' place with none to return to. */
+  readonly onNewThread: () => void;
 }) {
   const gt = useGT();
   const { inboxShortcuts } = useForkSettings();
   const inboxMode = useInboxMode();
   const router = useRouter();
   const { all, model, filter, space } = useInbox(inboxMode);
-  const { view, choose } = useSidebarSection(props.spaceId, model, space);
+  const { view, choose } = useSidebarSection(props.spaceId, model, space, props.onNewThread);
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
     if (!matchesInboxShortcut(event, inboxShortcuts, "switchView", navigator.platform)) return;
@@ -225,11 +233,15 @@ export function InboxSections(props: {
 }
 
 /** Threads, collapsed at the bottom of the sidebar while the Inbox is open above it. */
-export function InboxThreadsDock(props: { readonly spaceId: string | null }) {
+export function InboxThreadsDock(props: {
+  readonly spaceId: string | null;
+  /** As InboxSections takes it. */
+  readonly onNewThread: () => void;
+}) {
   const { inboxShortcuts } = useForkSettings();
   // Leaving for Threads reads no ask, only what the Space lists.
   const space = useSpaceScope(useQuietThreadShells());
-  const { choose } = useSidebarSection(props.spaceId, EMPTY_INBOX, space);
+  const { choose } = useSidebarSection(props.spaceId, EMPTY_INBOX, space, props.onNewThread);
   return (
     <div data-fork-space-slide className="shrink-0 border-sidebar-border border-t px-1 py-1">
       <SidebarSectionButton

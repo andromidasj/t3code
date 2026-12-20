@@ -36,6 +36,7 @@ import { AppRoot } from "~/AppRoot";
 // Routes load lazily; their first transform would eat the test's timeout.
 import "~/components/ChatView";
 import {
+  DraftId,
   queuedRunEditDraftId,
   readComposerDraftPrompt,
   useComposerDraftStore,
@@ -311,6 +312,8 @@ async function mountInbox(
     readonly settings?: Record<string, unknown>;
     /** The other project is a GitHub checkout, so a pull request link resolves without a thread. */
     readonly otherOnGitHub?: boolean;
+    /** The other project last changed before any thread moved, so render is the one used last. */
+    readonly otherIdle?: boolean;
     /** The app's own keybindings, after T3's defaults. */
     readonly keybindings?: ReadonlyArray<{ readonly key: string; readonly command: "thread.next" }>;
   } = {},
@@ -330,6 +333,7 @@ async function mountInbox(
         {
           id: OTHER_PROJECT,
           title: "Other",
+          ...(options.otherIdle ? { updatedAt: "2026-01-01T00:00:00.000Z" } : {}),
           ...(options.otherOnGitHub
             ? {
                 repositoryIdentity: {
@@ -969,7 +973,8 @@ it("brings each view back where it was left: Threads' thread, the Inbox's tab or
 });
 
 it("brings Threads back to a thread only while its Space lists it, staying in the Space", async () => {
-  await using env = await mountInbox();
+  // Studio's project is the one used last, which the app's own new thread would pick.
+  await using env = await mountInbox({ otherIdle: true });
   const { router } = env;
   const otherPath = `/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
   await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
@@ -981,10 +986,16 @@ it("brings Threads back to a thread only while its Space lists it, staying in th
   await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
 
-  // Studio's chat isn't Elsewhere's to come back to: a new thread starts there instead.
+  // Studio's chat isn't Elsewhere's to come back to: a new thread starts in Elsewhere's own
+  // project instead, though Studio's is the one used last.
   await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() => expect(sections().query()).toBeNull());
   await vi.waitFor(() => expect(router.state.location.pathname).toMatch(/^\/draft\//));
+  const draftId = DraftId.make(router.state.location.pathname.slice("/draft/".length));
+  expect(useComposerDraftStore.getState().getDraftSession(draftId)).toMatchObject({
+    environmentId: ENVIRONMENT_ID,
+    projectId: OTHER_PROJECT,
+  });
   await expect.element(spaceDot(/^Elsewhere/)).toHaveAttribute("aria-current", "true");
   expect(readForkSettings().activeSpaceId).toBe("elsewhere");
 });

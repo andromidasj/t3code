@@ -3991,7 +3991,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onClearSearch={clearThreadSearch}
             />
             <SpaceHeader spaces={forkSpaces} showEnvironments={showProjectEnvironments} />
-            <InboxSections spaceId={forkInboxSpaceId} hidden={!showThreadList} />
+            <InboxSections
+              spaceId={forkInboxSpaceId}
+              hidden={!showThreadList}
+              onNewThread={handleNewThreadClick}
+            />
             <div className={forkInboxActive ? "hidden" : "contents"}>
               <SidebarPagesNav />
               <SpaceGrid
@@ -4745,7 +4749,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
-      {forkInboxActive ? <InboxThreadsDock spaceId={forkInboxSpaceId} /> : null}
+      {forkInboxActive ? (
+        <InboxThreadsDock spaceId={forkInboxSpaceId} onNewThread={handleNewThreadClick} />
+      ) : null}
       <SpaceDots spaces={forkSpaces} />
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>

@@ -8,7 +8,7 @@ import { parseBoardFile, useBoardEnvironment } from "./boardSource";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Navigate, useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
   ArrowLeftIcon,
@@ -130,8 +130,7 @@ import {
   useBoardPanelStore,
 } from "./boardPanelStore";
 import { normalizeBoardUrl, useForkSettings } from "./forkSettings";
-import { useInboxMode, type InboxPageSearch } from "./inboxView";
-import { useOpenInboxPlace } from "./useInbox";
+import { INBOX_PATH, useInboxMode } from "./inboxView";
 
 /**
  * The Board page, Home included. In Inbox mode, which has neither, every way here lands on the
@@ -144,22 +143,11 @@ export function BoardPage() {
   const panel = useBoardPanelStore();
   if (!inboxMode) return <BoardPageView />;
   if (panel.open && panel.selection?.kind === "item") {
-    return <InboxPlaceRedirect search={{ inboxFind: panel.selection.key }} />;
+    return <Navigate to={INBOX_PATH} search={{ inboxFind: panel.selection.key }} replace />;
   }
   const view = search.boardView;
   const running = view === "running" || view === "today" || view === "jobs";
-  return <InboxPlaceRedirect search={running ? { inboxTab: "running" } : {}} />;
-}
-
-/** Replaces the route with an Inbox place and opens the Space's Inbox section beside it. */
-function InboxPlaceRedirect(props: { readonly search: InboxPageSearch }) {
-  const openInboxPlace = useOpenInboxPlace();
-  const redirect = useEffectEvent(() => {
-    void openInboxPlace(props.search, { replace: true });
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a redirect, as Navigate is, that also opens the Inbox section the place belongs to
-  useEffect(() => redirect(), []);
-  return null;
+  return <Navigate to={INBOX_PATH} search={running ? { inboxTab: "running" } : {}} replace />;
 }
 
 function BoardPageView() {

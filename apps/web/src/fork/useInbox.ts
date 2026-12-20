@@ -85,7 +85,6 @@ import {
   useInboxUiStore,
   useRouteInboxItem,
   useRouteInboxTab,
-  type InboxPageSearch,
 } from "./inboxView";
 import { filterSpaceThreads, type SpaceScope } from "./spacesView.logic";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
@@ -206,9 +205,9 @@ export function inboxAnswerBlock(
     readonly ownSend?: boolean;
   },
 ): InboxAnswerBlock | null {
-  const sent = context.sent ?? readBoardSentAnswers();
-  if (findBoardSentAnswer(sent, row.key, row.item) !== null) return "answered";
-  if (row.item.status === "working") return "working";
+  const standing = findBoardSentAnswer(context.sent ?? readBoardSentAnswers(), row.key, row.item);
+  // Running's own rule, so an ask Running lists never offers answers here.
+  if (isInboxAskInProgress(row.item, standing)) return standing !== null ? "answered" : "working";
   if (context.ownSend !== true && boardAnswerSending(row.key)) return "sending";
   const target = resolveInboxItemTarget(row, context.environments, context.override);
   const reachable =
@@ -296,32 +295,24 @@ function inboxItemLocation(
   };
 }
 
-/** Goes to an Inbox place in the main panel. */
-export function useOpenInboxPlace() {
-  const navigate = useNavigate();
-  return (search: InboxPageSearch, options: { readonly replace?: boolean } = {}) =>
-    navigate({ to: INBOX_PATH, search, replace: options.replace ?? false });
-}
-
 /** Opens one of the Inbox's rows: an ask in `tab`, or a reply's thread. */
 export function useOpenInboxEntry() {
   const openItem = useOpenInboxItem();
-  const openThread = useOpenInboxThread();
+  const openThread = useOpenThread();
   return (entry: InboxEntry, tab: InboxTab) =>
     entry.kind === "item"
       ? openItem(entry.row, { tab })
       : openThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id });
 }
 
-/** Opens a thread as a plain chat, leaving the Inbox's place. */
-export function useOpenInThreads() {
+/** Opens a thread as a plain chat, with no ask over it. */
+export function useOpenThread() {
   const navigate = useNavigate();
-  return (ref: ScopedThreadRef) => {
-    void navigate({
+  return (ref: { readonly environmentId: string; readonly threadId: string }) =>
+    navigate({
       to: "/$environmentId/$threadId",
       params: { environmentId: ref.environmentId, threadId: ref.threadId },
     });
-  };
 }
 
 /**
@@ -336,7 +327,7 @@ export function useOpenLastAnswerKey(
   const gt = useGT();
   const router = useRouter();
   const { inboxShortcuts } = useForkSettings();
-  const openInThreads = useOpenInThreads();
+  const openThread = useOpenThread();
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
     if (!matchesInboxShortcut(event, inboxShortcuts, "openLastAnswer", navigator.platform)) return;
@@ -349,26 +340,13 @@ export function useOpenLastAnswerKey(
       toastManager.add({ type: "info", title: gt`No answer sent from this Mac yet.` });
       return;
     }
-    openInThreads(
-      scopeThreadRef(EnvironmentId.make(entry.environmentId), ThreadId.make(entry.threadId)),
-    );
+    void openThread(entry);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the window's last-answer key while the Inbox's list or an ask shows
   useEffect(() => {
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
   }, [onKeyDown]);
-}
-
-/** Opens a thread from the Inbox the normal way, with no item over it. */
-export function useOpenInboxThread() {
-  const navigate = useNavigate();
-  return (ref: { readonly environmentId: string; readonly threadId: string }) => {
-    return navigate({
-      to: "/$environmentId/$threadId",
-      params: scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId)),
-    });
-  };
 }
 
 /**

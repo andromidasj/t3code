@@ -90,6 +90,7 @@ import { Age, inboxThreadTitle, useInboxTabLabels } from "./InboxSidebar";
 import { onInboxListKeyDown } from "./inboxKeys";
 import {
   focusInboxList,
+  INBOX_PATH,
   isInboxAskUnread,
   useInboxOpened,
   useInboxMode,
@@ -103,11 +104,9 @@ import {
   useInboxAnswerBlock,
   useInboxStepKeys,
   useMoveInboxAsk,
-  useOpenInThreads,
+  useOpenThread,
   type InboxMoveChoice,
   useOpenInboxItem,
-  useOpenInboxPlace,
-  useOpenInboxThread,
   useOpenLastAnswerKey,
 } from "./useInbox";
 
@@ -258,7 +257,7 @@ function InboxFindAsk(props: {
 }) {
   const gt = useGT();
   const openItem = useOpenInboxItem();
-  const openInboxPlace = useOpenInboxPlace();
+  const navigate = useNavigate();
   const key = resolveBoardAsk(props.board, props.find);
   const open = useStableCallback((resolved: string | null) => {
     const found = resolved === null ? null : findInboxAsk(props.all, resolved);
@@ -267,7 +266,11 @@ function InboxFindAsk(props: {
       return;
     }
     const closed = props.all.closed.some((candidate) => candidate.key === resolved);
-    void openInboxPlace(inboxTabSearch(closed ? "closed" : undefined), { replace: true });
+    void navigate({
+      to: INBOX_PATH,
+      search: inboxTabSearch(closed ? "closed" : undefined),
+      replace: true,
+    });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- navigates once the Board that holds the ask has answered, through the same open a row uses
   useEffect(() => {
@@ -291,7 +294,7 @@ function InboxMainList(props: {
   const gt = useGT();
   const { tab, model } = props;
   const openItem = useOpenInboxItem();
-  const openThread = useOpenInboxThread();
+  const openThread = useOpenThread();
   const opened = useInboxOpened();
   const { environments } = useEnvironments();
   const [sentAnswers] = useBoardSentAnswers();
@@ -534,7 +537,7 @@ function InboxBoardActivity(props: {
   const threads = useVisibleThreadShells();
   const space = useSpaceScope(threads);
   const connectedIds = useConnectedEnvironmentIds();
-  const openThread = useOpenInboxThread();
+  const openThread = useOpenThread();
   const { data } = props;
   const desk = data?.desks.find((entry) => entry.slug === props.desk) ?? null;
   const projectNames = new Map(
@@ -600,12 +603,12 @@ function InboxGroup(props: { label: string; children: React.ReactNode }) {
 /** After a list's rows: what closed in the last 7 days, listed in the main panel. */
 function InboxRecentlyClosedLink(props: { count: number }) {
   const gt = useGT();
-  const openInboxPlace = useOpenInboxPlace();
+  const navigate = useNavigate();
   return (
     <button
       type="button"
       data-inbox-recently-closed
-      onClick={() => void openInboxPlace(inboxTabSearch("closed"))}
+      onClick={() => void navigate({ to: INBOX_PATH, search: inboxTabSearch("closed") })}
       className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-muted-foreground text-xs outline-none transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground"
     >
       <ArchiveIcon aria-hidden className="size-3.5" />
@@ -714,8 +717,8 @@ function InboxAskRow(props: {
         ? item.banner
         : plainBoardText(item.summary);
   const [menuOpen, setMenuOpen] = useState(false);
-  const openInThreads = useOpenInThreads();
-  const openOwner = ownerRef === null ? null : () => openInThreads(ownerRef);
+  const openThread = useOpenThread();
+  const openOwner = ownerRef === null ? null : () => void openThread(ownerRef);
   const ask = plainBoardText(item.ask);
   // Snooze, Open thread and ⋯ stand in for the labels and age on hover.
   const hasActions = place !== null || openOwner !== null;

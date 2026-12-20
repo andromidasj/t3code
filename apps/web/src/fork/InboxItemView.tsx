@@ -99,7 +99,7 @@ import {
   useMoveInboxAsk,
   useOpenInboxEntry,
   useOpenInboxItem,
-  useOpenInThreads,
+  useOpenThread,
   useOpenLastAnswerKey,
 } from "./useInbox";
 
@@ -206,7 +206,7 @@ function InboxItemHeader(props: { readonly itemKey: string }) {
       ? null
       : scopeThreadRef(EnvironmentId.make(link.environmentId), ThreadId.make(link.threadId));
   const thread = useThreadShell(ownRef);
-  const openInThreads = useOpenInThreads();
+  const openThread = useOpenThread();
   if (row === null) return null;
   const domain = boardItemDomain(row.desk, row.item);
   const meta: Array<{ readonly key: string; readonly node: ReactNode }> = [];
@@ -228,7 +228,7 @@ function InboxItemHeader(props: { readonly itemKey: string }) {
           <button
             type="button"
             className="inline-flex min-w-0 cursor-pointer items-center gap-0.5 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-            onClick={() => openInThreads(ownRef)}
+            onClick={() => void openThread(ownRef)}
           >
             <span className="truncate">
               <T context="inbox item header, followed by a thread title">from</T> {thread.title}
@@ -570,7 +570,7 @@ function InboxSentBar(props: { readonly entry: BoardSentAnswer }) {
     ThreadId.make(entry.threadId),
   );
   const thread = useThreadShell(ref);
-  const openInThreads = useOpenInThreads();
+  const openThread = useOpenThread();
   const { inboxShortcuts } = useForkSettings();
   const keyLabel = inboxShortcutLabel(inboxShortcuts, "openLastAnswer", navigator.platform);
   const title = thread === null ? gt`its thread` : inboxThreadTitle(thread.title, gt);
@@ -601,7 +601,7 @@ function InboxSentBar(props: { readonly entry: BoardSentAnswer }) {
           "openLastAnswer",
           navigator.platform,
         )}
-        onClick={() => openInThreads(ref)}
+        onClick={() => void openThread(ref)}
       >
         {gt({ context: "opens the thread an answer went to" })`Open`}
         {keyLabel === null ? null : <Kbd>{keyLabel}</Kbd>}

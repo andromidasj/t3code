@@ -71,7 +71,6 @@ import {
   locationInboxTab,
   readActiveSidebarView,
   readInboxShown,
-  rememberInboxOpened,
   rememberInboxRoute,
   useActiveSpaceViewKey,
   useInboxFilter,
@@ -81,6 +80,7 @@ import {
 } from "./inboxView";
 import { filterSpaceThreads, type SpaceScope } from "./spacesView.logic";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
+import { keepSpaceForRoute } from "./useSidebarSpaces";
 import { useSpaceScope } from "./useSpaceScope";
 
 /**
@@ -226,10 +226,9 @@ export function useInboxAnswerBlock(
 }
 
 /**
- * Opens a Board item as the Inbox shows it: over the thread its answers go to (the item's, else
- * its desk's), in the Inbox tab it was opened from. An item whose answers would start a new
- * thread, or have nowhere to go, opens as its card in the Inbox's main panel, whose answer form
- * starts that thread or says why. Either way it counts as read.
+ * Opens a Board item in its tab over the thread its answers go to, in this Space even when the
+ * thread is another's; with no thread, as its card in the Inbox's main panel, whose form starts
+ * one or says why. It counts as read once its card shows (InboxItemView).
  */
 export function useOpenInboxItem() {
   const navigate = useNavigate();
@@ -241,12 +240,19 @@ export function useOpenInboxItem() {
     row: BoardItemRow,
     options: { readonly replace?: boolean; readonly tab?: InboxTab } = {},
   ) => {
-    rememberInboxOpened(row.key, row.item);
     // The item view shows only beside the Inbox; a list reached by Back may sit beside Threads.
     if (view !== "inbox") setView("inbox");
     const tab = options.tab ?? locationInboxTab(router.state.location);
     const location = inboxItemLocation(row, environments, tab);
     const replace = options.replace ?? false;
+    if (location.params !== null) {
+      keepSpaceForRoute(
+        scopeThreadRef(
+          EnvironmentId.make(location.params.environmentId),
+          ThreadId.make(location.params.threadId),
+        ),
+      );
+    }
     await (location.params === null
       ? navigate({ to: INBOX_PATH, search: location.search, replace })
       : navigate({

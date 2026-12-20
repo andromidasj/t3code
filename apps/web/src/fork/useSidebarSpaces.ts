@@ -78,6 +78,17 @@ export function isSpaceGridMenuId(value: string): value is typeof GRID_MENU_ID {
 const followedRouteKeys = new WeakMap<SidebarRouteReveal, string>();
 // Target of an in-flight Space switch navigation, so the old route doesn't snap back before commit.
 const pendingRouteKeys = new WeakMap<SidebarRouteReveal, string>();
+// A thread opened from outside the sidebar on purpose, which the shown Space keeps beside it.
+const keptRouteKeys = new Set<string>();
+
+/**
+ * Opens `ref` next without the sidebar following it into its own Space: an Inbox ask shows
+ * over the thread its answers go to, which may be another Space's, in the Space that lists it.
+ */
+export function keepSpaceForRoute(ref: ScopedThreadRef): void {
+  keptRouteKeys.clear();
+  keptRouteKeys.add(scopedThreadKey(ref));
+}
 
 export interface ForkSidebarSpaces {
   readonly enabled: boolean;
@@ -182,6 +193,8 @@ export function useSidebarSpaces(input: {
     input.routeThreadRef === null
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(input.routeThreadRef, threads));
+  const routeKept =
+    input.routeThreadRef !== null && keptRouteKeys.has(scopedThreadKey(input.routeThreadRef));
   // Inbox mode has no Pinned Grid: its threads list as any other, and its pins wait for it.
   const gridOn = !isInboxMode(settings);
   const view = enabled
@@ -193,7 +206,8 @@ export function useSidebarSpaces(input: {
         routeChanged:
           routeThreadKey !== null &&
           followedRouteKeys.get(routeReveal) !== routeThreadKey &&
-          pendingRouteKeys.get(routeReveal) !== routeThreadKey,
+          pendingRouteKeys.get(routeReveal) !== routeThreadKey &&
+          !routeKept,
         routeDraftProject: input.routeDraftProject,
         ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
         now: `${nowMinute}:00.000Z`,
@@ -212,9 +226,10 @@ export function useSidebarSpaces(input: {
     if (routeInGrid) completeSidebarRouteReveal(routeReveal);
     // A thread whose project has not loaded yet is followed once it has.
     if (!routeOwnerKnown) return;
-    if (pendingRouteKeys.get(routeReveal) === routeThreadKey) {
+    if (pendingRouteKeys.get(routeReveal) === routeThreadKey || routeKept) {
       pendingRouteKeys.delete(routeReveal);
       followedRouteKeys.set(routeReveal, routeThreadKey);
+      keptRouteKeys.clear();
       return;
     }
     if (followedRouteKeys.get(routeReveal) !== routeThreadKey) {
@@ -229,7 +244,7 @@ export function useSidebarSpaces(input: {
         activeSpaceId: next.activeSpaceId,
       });
     }
-  }, [enabled, routeInGrid, routeOwnerKnown, routeReveal, routeSpaceId, routeThreadKey]);
+  }, [enabled, routeInGrid, routeKept, routeOwnerKnown, routeReveal, routeSpaceId, routeThreadKey]);
 
   const shownSpaceIdForRoute = view?.shownSpace.id ?? null;
   const routeInShownSpace =

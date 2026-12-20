@@ -354,7 +354,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      error. A thread row opens its thread. While an ask is open, the open Inbox lists
      its tab's asks to jump between under its places.
      An ask opens over the thread its answers go to (the Board's rule, with this Mac's Change
-     pick) with the conversation folded away: the ask, its domain, type and age, "from
+     pick), in the Space that lists it even when that thread is another Space's, and counts as
+     read once its card shows, with the conversation folded away: the ask, its domain, type and age, "from
      <thread> ↗" (the ask's own thread, which it opens in Threads; else "from <desk>"), **Snooze**, and ↑ and ↓ to the previous and next row of its tab (exactly
      as the step keys go, with their keys, off where they open nothing), then its card with its summary, details,
      folded History/Background/For sections and its answers, the recommended one filled, each

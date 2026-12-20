@@ -65,6 +65,7 @@ import {
 } from "./inboxShortcuts.logic";
 import type { ForkBoardAnswer } from "./inboxAnswer";
 import {
+  boardAnswerFingerprint,
   boardSentAsk,
   findBoardSentAnswer,
   type BoardSentAnswer,
@@ -74,6 +75,7 @@ import {
   useAnsweredBoardData,
 } from "./boardSentAnswers";
 import {
+  rememberInboxOpened,
   toggleInboxConversation,
   useActiveSpaceViewKey,
   useInboxShown,
@@ -143,6 +145,18 @@ function useInboxItem(itemKey: string | null) {
   const row = itemKey === null ? null : findBoardItem(board.data, itemKey);
   const sent = row === null ? null : findBoardSentAnswer(board.sent, row.key, row.item);
   return { row, sent, sentAnswers: board.sent, loaded: board.data !== null };
+}
+
+/** Marks the ask a card shows as read on this device, as it reads now. */
+function useMarkInboxAskRead(row: BoardItemRow | null) {
+  const fingerprint = row === null ? null : boardAnswerFingerprint(row.item);
+  const markRead = useStableCallback(() => {
+    if (row !== null) rememberInboxOpened(row.key, row.item);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an ask counts as read once its card is on screen, not when a way in asked for it
+  useEffect(() => {
+    if (fingerprint !== null) markRead();
+  }, [fingerprint, markRead]);
 }
 
 /**
@@ -241,6 +255,7 @@ export function InboxItemCard(props: {
   const gt = useGT();
   const { itemKey } = props.inbox;
   const { row, sentAnswers, loaded } = useInboxItem(itemKey);
+  useMarkInboxAskRead(row);
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
   const { inboxShortcuts } = useForkSettings();
   // Whether the answer buttons are on screen, for the Latest ask bar above the composer.
@@ -408,6 +423,7 @@ export function InboxAskPanel(props: {
   const gt = useGT();
   const { itemKey } = props;
   const { row, sentAnswers, loaded } = useInboxItem(itemKey);
+  useMarkInboxAskRead(row);
   const { environments } = useEnvironments();
   const { inboxShortcuts } = useForkSettings();
   const openItem = useOpenInboxItem();

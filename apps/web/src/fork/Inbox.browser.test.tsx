@@ -758,6 +758,47 @@ it("opens a Board link clicked while the Board loads once its machine's Board is
   expect(unread()).toEqual(["studio/budget"]);
 });
 
+it("opens an ask over another Space's chat in the Space that lists it, read once its card shows", async () => {
+  const elsewhereChat: FakeThread = {
+    ...threadWithHistory("elsewhere-chat", 1),
+    projectId: OTHER_PROJECT,
+  };
+  const desk = BOARD.desks[0]!;
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [elsewhereChat],
+    board: {
+      ...BOARD,
+      desks: [
+        {
+          ...desk,
+          items: desk.items.map((item) =>
+            item.id === "copy"
+              ? { ...item, thread: `t3-thread://v2/${ENVIRONMENT_ID}/${elsewhereChat.id}` }
+              : item,
+          ),
+        },
+      ],
+    },
+  });
+  const { router } = env;
+  const copyUnread = () =>
+    document.querySelector('[data-inbox-key="studio/copy"] [data-inbox-unread]') !== null;
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  expect(copyUnread()).toBe(true);
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${elsewhereChat.id}`),
+  );
+  expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" });
+  await expect.element(page.getByRole("article", { name: "Ask" }), { timeout: 5000 }).toBeVisible();
+  await expect.element(spaceDot(/^Studio/)).toHaveAttribute("aria-current", "true");
+  expect(readForkSettings().activeSpaceId).toBe("studio");
+  await act(() => router.navigate({ to: "/inbox" }));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  expect(copyUnread()).toBe(false);
+});
+
 it("leaves a linked ask unread when the link lands in a Space that doesn't list it", async () => {
   // Elsewhere's bot logged a link to Studio's ask in its Today.
   const other = {

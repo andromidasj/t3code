@@ -3931,6 +3931,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         className={cn(
           "min-h-full",
           forkSpaces.enabled && "overflow-x-clip",
+          // Fork: the open Inbox fits the sidebar, so its ask list scrolls above the key legend.
+          forkInboxActive && "h-full",
           // dnd-kit scrolls by the labels that open above the lifted row; a short list must have that room.
           dragState !== null &&
             !isContextDrag &&

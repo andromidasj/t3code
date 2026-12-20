@@ -677,11 +677,24 @@ function InboxAskRow(props: {
   const ask = plainBoardText(item.ask);
   // Snooze, Open thread and ⋯ stand in for the labels and age on hover.
   const hasActions = place !== null || openOwner !== null;
-  // Too narrow for the ask beside them, the labels and age wrap below it, then Wake now.
+  const asleep = isAsleep(place);
+  const labels = item.labels.map((label) => (
+    <Badge key={label} size="sm" variant={label === "urgent" ? "error" : "outline"}>
+      {label}
+    </Badge>
+  ));
+  const wakeNow = (
+    <Button size="xs" variant="outline" onClick={() => props.onMove({ kind: "unpark" })}>
+      {gt`Wake now`}
+    </Button>
+  );
+  // The row is one box: its button covers it (after:inset-0) and it carries the highlight, so
+  // Wake now, outside the button, sits inside both. The wake time sits under the ask with Wake
+  // now and the labels when narrow, beside the source when medium, and before the bars when wide.
   return (
     <div
       role="listitem"
-      className="group/row relative flex flex-wrap [contain-intrinsic-size:auto_4rem] [content-visibility:auto]"
+      className="group/row relative flex flex-wrap rounded-lg transition-colors [contain-intrinsic-size:auto_4rem] [content-visibility:auto] hover:not-has-[[data-inbox-row]:focus-visible]:bg-accent/50 has-[[data-inbox-row]:focus-visible]:bg-accent"
       onContextMenu={(event) => {
         if (place === null && openOwner === null) return;
         event.preventDefault();
@@ -693,7 +706,7 @@ function InboxAskRow(props: {
         data-inbox-row
         data-inbox-key={props.entry.key}
         onClick={props.onOpen}
-        className={cn(ROW_BUTTON_CLASS, "grow basis-64 flex-wrap")}
+        className="flex min-w-0 flex-1 items-start gap-3 px-3 py-2.5 text-left outline-none after:absolute after:inset-0 after:rounded-lg"
       >
         <span className="flex w-3 shrink-0 flex-col items-center gap-1.5 pt-1.5">
           {props.stuck ? <StuckMark /> : null}
@@ -712,10 +725,25 @@ function InboxAskRow(props: {
           <SourceDot color={domain?.color ?? null} />
           <span className="truncate">{props.source}</span>
         </span>
-        <span className="flex min-w-0 grow basis-40 flex-col gap-0.5">
-          <span className="flex items-center gap-1.5 text-muted-foreground text-xs @2xl/inbox:hidden">
-            <SourceDot color={domain?.color ?? null} />
-            <span className="truncate">{props.source}</span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span
+            className={cn(
+              "flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs",
+              wake ? "@4xl/inbox:hidden" : "@2xl/inbox:hidden",
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-1.5 @2xl/inbox:hidden">
+              <SourceDot color={domain?.color ?? null} />
+              <span className="truncate">{props.source}</span>
+            </span>
+            {wake ? (
+              <span className="hidden min-w-0 items-center gap-1.5 @md/inbox:flex">
+                <span aria-hidden className="@2xl/inbox:hidden">
+                  ·
+                </span>
+                <WakeLabel at={props.entry.wakeAt} />
+              </span>
+            ) : null}
           </span>
           <span className="line-clamp-2 text-sm leading-snug">
             <span className={cn("text-foreground", props.unread ? "font-semibold" : "font-medium")}>
@@ -728,29 +756,45 @@ function InboxAskRow(props: {
         <span
           data-inbox-row-meta
           className={cn(
-            "ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 pt-0.5",
+            "flex shrink-0 items-center justify-end gap-2 pt-0.5",
             hasActions &&
               "min-w-20 group-hover/row:invisible group-has-data-popup-open/row:invisible group-has-[[data-inbox-row-action]:focus-visible]/row:invisible",
           )}
         >
-          {item.labels.map((label) => (
-            <Badge key={label} size="sm" variant={label === "urgent" ? "error" : "outline"}>
-              {label}
-            </Badge>
-          ))}
-          {wake ? <WakeLabel at={props.entry.wakeAt} /> : null}
+          {labels.length === 0 ? null : (
+            <span className="hidden items-center gap-2 @md/inbox:flex">{labels}</span>
+          )}
+          {wake ? (
+            <span className="hidden @4xl/inbox:flex">
+              <WakeLabel at={props.entry.wakeAt} />
+            </span>
+          ) : null}
           <PriorityBars level={priority} />
           <span className="w-14 whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums">
             {props.entry.at === null ? null : <Age at={props.entry.at} />}
           </span>
         </span>
       </button>
-      {isAsleep(place) ? (
-        // Clear of Open thread and ⋯, which show over this corner on hover.
-        <span className="ml-auto flex shrink-0 items-start pt-2 pr-16 pb-2">
-          <Button size="xs" variant="outline" onClick={() => props.onMove({ kind: "unpark" })}>
-            {gt`Wake now`}
-          </Button>
+      {wake ? (
+        // One slot on every Snoozed row, so their columns line up; clear of Open thread and ⋯,
+        // which show over this corner on hover.
+        <span className="relative hidden shrink-0 items-start pt-2 pr-16 @md/inbox:flex">
+          {asleep ? (
+            wakeNow
+          ) : (
+            <span aria-hidden className="invisible">
+              <Button size="xs" variant="outline" tabIndex={-1}>
+                {gt`Wake now`}
+              </Button>
+            </span>
+          )}
+        </span>
+      ) : null}
+      {wake || labels.length > 0 ? (
+        <span className="relative flex basis-full flex-wrap items-center gap-2 pr-3 pb-2.5 pl-9 @md/inbox:hidden">
+          {asleep ? wakeNow : null}
+          {wake ? <WakeLabel at={props.entry.wakeAt} /> : null}
+          {labels}
         </span>
       ) : null}
       {hasActions ? (

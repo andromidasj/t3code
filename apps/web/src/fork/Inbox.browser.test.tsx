@@ -1373,7 +1373,11 @@ it("highlights a selected or focused row by its background alone, with no ring o
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/budget"));
   await userEvent.keyboard("{ArrowDown}");
   expect(focusedKey()).toBe("studio/copy");
-  await vi.waitFor(() => expectPlainHighlight(document.activeElement!));
+  // Its whole row is the box, Wake now included, so the row carries the highlight.
+  expect(getComputedStyle(document.activeElement!).boxShadow).toBe("none");
+  await vi.waitFor(() =>
+    expectPlainHighlight(document.activeElement!.closest('[role="listitem"]')!),
+  );
   // The open place in the sidebar.
   await vi.waitFor(() => expectPlainHighlight(tab(/^Needs you/).element()));
   // The open ask's row in the sidebar's list.

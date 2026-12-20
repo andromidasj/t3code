@@ -3091,6 +3091,33 @@ it("leaves Ctrl+digit in the provider question's answer box to the question, not
   expect(sentBoardAnswers()).toEqual([]);
 });
 
+it("leaves Ctrl+digit to an open dialog or menu, not the Space keys, and switches Space outside them", async () => {
+  const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  onTestFinished(() => platform.mockRestore());
+  await using _env = await mountInbox({ view: "inbox" });
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  // The snooze picker, focus on its Cancel.
+  await moveFromRowMenu("Send the launch note?", "Snooze", "Pick a date…");
+  const dialog = page.getByRole("dialog", { name: "Custom snooze" });
+  await expect.element(dialog).toBeVisible();
+  (dialog.getByRole("button", { name: "Cancel" }).element() as HTMLElement).focus();
+  await userEvent.keyboard("{Control>}2{/Control}");
+  expect(readForkSettings().activeSpaceId).toBe("studio");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await vi.waitFor(() => expect(dialog.query()).toBeNull());
+  // A row's open ⋯ menu.
+  await mainList().getByRole("button", { name: "More for Send the launch note?" }).click();
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  await userEvent.keyboard("{Control>}2{/Control}");
+  expect(readForkSettings().activeSpaceId).toBe("studio");
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(page.getByRole("menu").query()).toBeNull());
+  // Outside them the key still switches.
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("{Control>}2{/Control}");
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+});
+
 it("adds no Board option to the editor while the thread's own question owns it", async () => {
   const thread: FakeThread = {
     ...ASKING_THREAD,

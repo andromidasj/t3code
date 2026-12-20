@@ -54,6 +54,31 @@ export const pressedShortcut = (event: KeyboardEvent): KeybindingShortcut => ({
 });
 
 /**
+ * Whether something over the app has the keyboard as `event` goes down: a dialog, the Board's
+ * overlay, the command palette, model picker, context menu, stash drawer, a keybinding recorder
+ * or a confirmation (which then claims the key).
+ */
+export function inboxInputOwned(event: KeyboardEvent): boolean {
+  // The stash drawer keeps focus in the editor, so its being open is what counts.
+  // blockConfirmationShortcut runs last: inside a confirmation it also claims the key.
+  return (
+    boardOverlayOpen(document) ||
+    isCommandPaletteOpen() ||
+    isModelPickerOpen() ||
+    isContextMenuOpen() ||
+    (event.target instanceof Element && event.target.closest(DIALOGS) !== null) ||
+    document.querySelector("[data-composer-stash-drawer]") !== null ||
+    isInsideKeybindingCapture(event.target) ||
+    blockConfirmationShortcut(event)
+  );
+}
+
+/** inboxInputOwned, or focus in an open menu or list box. */
+export const overlayOwnsKey = (event: KeyboardEvent): boolean =>
+  inboxInputOwned(event) ||
+  (event.target instanceof Element && event.target.closest(MENUS) !== null);
+
+/**
  * inboxKeyAllowed, read from the document at the moment `event` goes down, for `shortcut`: the
  * action's Inbox key unless the caller passes the chord actually pressed.
  */
@@ -75,17 +100,7 @@ export function inboxKeyActs(
     (surface === undefined || (surface !== null && isWorkspaceElementVisible(surface)));
   return inboxKeyAllowed(id, shortcut, {
     surfaceActive,
-    // The stash drawer keeps focus in the editor, so its being open is what counts.
-    // blockConfirmationShortcut runs last: inside a confirmation it also claims the key.
-    inputOwned:
-      boardOverlayOpen(document) ||
-      isCommandPaletteOpen() ||
-      isModelPickerOpen() ||
-      isContextMenuOpen() ||
-      (event.target instanceof Element && event.target.closest(DIALOGS) !== null) ||
-      document.querySelector("[data-composer-stash-drawer]") !== null ||
-      isInsideKeybindingCapture(event.target) ||
-      blockConfirmationShortcut(event),
+    inputOwned: inboxInputOwned(event),
     terminalFocused: isTerminalFocused(),
     focus: isComposerEditorElement(event.target)
       ? "composer"

@@ -4,6 +4,7 @@ import { pendingQuestionShortcutDigit } from "~/components/chat/ComposerPendingU
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isMacPlatform } from "~/lib/utils";
 
+import { overlayOwnsKey } from "./inboxKeys";
 import { neighborSpaceId } from "./spaces.logic";
 import { spaceShortcutIndex } from "./spaceSwipe.logic";
 import { useSpaceSwipe } from "./useSpaceSwipe";
@@ -41,7 +42,7 @@ export function SpaceFrame(props: { readonly spaces: ForkSidebarSpaces }) {
     onSwitch: switchBy,
   });
   const onShortcut = useStableCallback((event: KeyboardEvent) => {
-    if (questionTakesKey(event)) return;
+    if (event.defaultPrevented || questionTakesKey(event) || overlayOwnsKey(event)) return;
     const index = spaceShortcutIndex(event);
     const space = index === null ? undefined : view?.resolved.spaces[index];
     if (space === undefined) return;

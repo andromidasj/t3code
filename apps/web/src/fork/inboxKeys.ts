@@ -58,7 +58,7 @@ export const pressedShortcut = (event: KeyboardEvent): KeybindingShortcut => ({
  * overlay, the command palette, model picker, context menu, stash drawer, a keybinding recorder
  * or a confirmation (which then claims the key).
  */
-export function inboxInputOwned(event: KeyboardEvent): boolean {
+function inboxInputOwned(event: KeyboardEvent): boolean {
   // The stash drawer keeps focus in the editor, so its being open is what counts.
   // blockConfirmationShortcut runs last: inside a confirmation it also claims the key.
   return (

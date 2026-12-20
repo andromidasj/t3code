@@ -19,6 +19,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -84,7 +85,6 @@ import {
 import {
   rememberInboxOpened,
   toggleInboxConversation,
-  useActiveSpaceViewKey,
   useInboxShown,
   useInboxUiStore,
   useRouteInboxTab,
@@ -168,21 +168,18 @@ function useMarkInboxAskRead(row: BoardItemRow | null) {
 }
 
 /**
- * The "Sent to" strips the open ask shows, so a wrong answer can be stopped in its thread: the
- * ask answered just before, while this is the ask the Inbox advanced to in this Space, and this
- * ask's own answer. `keyed` is the newer of them, which the last-answer key opens.
+ * The "Sent to" bar the open ask shows, so a wrong answer can be stopped in its thread: the ask
+ * answered just before, right after the Inbox advanced here from it (sentNotice). `keyed` is the
+ * answer the last-answer key opens: the bar's, else this ask's own, else (null) the last one.
  */
 function useInboxSentStrips(itemKey: string) {
   const { sent, sentAnswers } = useInboxItem(itemKey);
   const notice = useInboxUiStore((state) => state.sentNotice);
-  const spaceId = useActiveSpaceViewKey();
   const previous =
-    notice !== null && notice.nextKey === itemKey && notice.spaceId === spaceId
+    notice !== null && notice.href !== null && notice.nextKey === itemKey
       ? (sentAnswers[notice.answeredKey] ?? null)
       : null;
-  const keyed =
-    previous !== null && (sent === null || previous.sentAt > sent.sentAt) ? previous : sent;
-  return { previous, sent, keyed };
+  return { previous, keyed: previous ?? sent };
 }
 
 /** Whether the card's answer buttons are on screen, which hides the Latest ask bar. */
@@ -537,32 +534,35 @@ export function InboxAskPanel(props: {
   );
 }
 
-/** The open ask's "Sent to" strips (useInboxSentStrips), the ask just answered until dismissed. */
+/** How long the "Sent to" bar stays, not counting while it's hovered or focused. */
+const SENT_BAR_MS = 8_000;
+
+const endSentBar = () => useInboxUiStore.setState({ sentNotice: null });
+
+/** The open ask's "Sent to" bar (useInboxSentStrips), for SENT_BAR_MS or until dismissed. */
 function InboxSentNotices(props: { readonly itemKey: string }) {
-  const { previous, sent, keyed } = useInboxSentStrips(props.itemKey);
-  return (
-    <>
-      {previous === null ? null : (
-        <InboxSentNotice
-          entry={previous}
-          showKey={keyed === previous}
-          onDismiss={() => useInboxUiStore.setState({ sentNotice: null })}
-        />
-      )}
-      {sent === null ? null : <InboxSentNotice entry={sent} showKey={keyed === sent} />}
-    </>
-  );
+  const { previous } = useInboxSentStrips(props.itemKey);
+  return previous === null ? null : <InboxSentNotice entry={previous} />;
 }
 
-/** "Sent to <thread> · Open", for an answer that went out from this Mac. */
-function InboxSentNotice(props: {
-  readonly entry: BoardSentAnswer;
-  /** The last-answer key opens this strip's thread, so it shows the key. */
-  readonly showKey: boolean;
-  readonly onDismiss?: () => void;
-}) {
+/** "Sent to <thread> · Open", for the answer that just went out from this Mac. */
+function InboxSentNotice(props: { readonly entry: BoardSentAnswer }) {
   const gt = useGT();
   const { entry } = props;
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const remaining = useRef(SENT_BAR_MS);
+  const paused = hovered || focused;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one timer for the bar's time on screen, held while it is hovered or focused
+  useEffect(() => {
+    if (paused) return;
+    const started = performance.now();
+    const timer = setTimeout(endSentBar, remaining.current);
+    return () => {
+      clearTimeout(timer);
+      remaining.current -= performance.now() - started;
+    };
+  }, [paused]);
   const ref = scopeThreadRef(
     EnvironmentId.make(entry.environmentId),
     ThreadId.make(entry.threadId),
@@ -570,14 +570,18 @@ function InboxSentNotice(props: {
   const thread = useThreadShell(ref);
   const openInThreads = useOpenInThreads();
   const { inboxShortcuts } = useForkSettings();
-  const keyLabel = props.showKey
-    ? inboxShortcutLabel(inboxShortcuts, "openLastAnswer", navigator.platform)
-    : null;
+  const keyLabel = inboxShortcutLabel(inboxShortcuts, "openLastAnswer", navigator.platform);
   const title = thread === null ? gt`its thread` : inboxThreadTitle(thread.title, gt);
   return (
     <div
       role="status"
       data-fork-inbox-sent
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+      }}
       className="flex min-w-0 items-center gap-1.5 rounded-lg border border-success/24 bg-success/8 py-1 ps-2.5 pe-1 text-xs dark:bg-success/16"
     >
       <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
@@ -588,11 +592,11 @@ function InboxSentNotice(props: {
       <Button
         size="xs"
         variant="ghost"
-        aria-keyshortcuts={
-          props.showKey
-            ? inboxAriaKeyShortcut(inboxShortcuts, "openLastAnswer", navigator.platform)
-            : undefined
-        }
+        aria-keyshortcuts={inboxAriaKeyShortcut(
+          inboxShortcuts,
+          "openLastAnswer",
+          navigator.platform,
+        )}
         onClick={() => openInThreads(ref)}
       >
         {gt({ context: "opens the thread an answer went to" })`Open`}
@@ -603,17 +607,15 @@ function InboxSentNotice(props: {
           {plainBoardText(entry.ask)}
         </span>
       )}
-      {props.onDismiss === undefined ? null : (
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          className="ms-auto"
-          aria-label={gt`Dismiss`}
-          onClick={props.onDismiss}
-        >
-          <XIcon />
-        </Button>
-      )}
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        className="ms-auto"
+        aria-label={gt`Dismiss`}
+        onClick={endSentBar}
+      >
+        <XIcon />
+      </Button>
     </div>
   );
 }

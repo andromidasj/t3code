@@ -373,22 +373,22 @@ export function useOpenInboxThread() {
 
 /**
  * Opens the ask after `answeredKey` in its tab once it is answered, reading the list as it stood
- * before the answer moved it, and returns its key. Stays put when it was the last one, or when
- * the user has already moved on from the answered ask.
+ * before the answer moved it, with `beforeOpen` told its key first. Stays put when it was the last
+ * one, or when the user has already moved on from the answered ask.
  */
 function useInboxAdvance(model: InboxModel) {
   const openItem = useOpenInboxItem();
   const router = useRouter();
-  return (answeredKey: string): string | null => {
+  return (answeredKey: string, beforeOpen?: (nextKey: string) => void): void => {
     const { search } = router.state.location;
-    if (search.inboxItem !== answeredKey) return null;
+    if (search.inboxItem !== answeredKey) return;
     const next = nextInboxAsk(
       inboxTabItems(model, locationInboxTab(router.state.location)),
       answeredKey,
     );
-    if (next === null) return null;
+    if (next === null) return;
+    beforeOpen?.(next.key);
     void openItem(next.row);
-    return next.key;
   };
 }
 
@@ -403,9 +403,9 @@ export function useInboxAdvanceWithNotice(model: InboxModel) {
   const spaceId = useActiveSpaceViewKey();
   return (answeredKey: string): void => {
     if (readActiveSpaceViewKey() !== spaceId || !readInboxShown(router)) return;
-    const nextKey = advance(answeredKey);
-    if (nextKey === null) return;
-    useInboxUiStore.setState({ sentNotice: { answeredKey, nextKey, spaceId } });
+    advance(answeredKey, (nextKey) =>
+      useInboxUiStore.setState({ sentNotice: { answeredKey, nextKey, spaceId, href: null } }),
+    );
   };
 }
 

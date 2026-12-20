@@ -57,7 +57,7 @@ import {
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
-import { act, render } from "../../test/render";
+import { act, fakeTimers, render } from "../../test/render";
 import { __resetBoardDataForTests, readLatestBoardSnapshot } from "./boardData";
 import { buildBoardJobs } from "./boardJobs";
 import {
@@ -1806,41 +1806,84 @@ it("says where a button's answer went above the next ask, and opens that thread 
   await vi.waitFor(() => expect(onThreads(router)).toBe(true));
 });
 
-it("says where a typed answer went, on the next ask and on the answered one, and opens it by key", async () => {
+it("shows the Sent to bar only right after its send: never on another ask, nor again on any", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  const bar = () => document.querySelector("[data-fork-inbox-sent]");
+  const open = (key: string) =>
+    vi.waitFor(() => expect(router.state.location.search).toMatchObject({ inboxItem: key }));
   await mainRow(/Send the launch note\?/).click();
   await userEvent.click(itemEditor());
   await insertText("Ship it");
   await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() =>
-    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
-  );
-  const card = page.getByRole("article", { name: "Ask" });
-  const notice = () => card.getByRole("status").filter({ hasText: "Sent to" });
-  await expect.element(notice()).toMatchTextContent("Send the launch note?");
-  // Dismissed, it stays away on this ask.
-  await notice().getByRole("button", { name: "Dismiss" }).click();
-  await vi.waitFor(() => expect(notice().query()).toBeNull());
+  await open("studio/budget");
+  await expect
+    .element(card.getByRole("status").filter({ hasText: "Sent to" }))
+    .toMatchTextContent("Send the launch note?");
 
-  // The answered ask, opened again from In progress, says where its answer went.
+  // Another ask, opened from here, shows no bar, and neither does the one it showed on, again.
+  await openFromList(router, /How much budget/);
+  await act(() => router.navigate({ to: "/inbox", search: { inboxTab: "snoozed" } }));
+  await mainRow(/Plan the offsite/).click();
+  await open("studio/offsite");
+  await expect.element(card.getByRole("heading", { name: "Plan the offsite" })).toBeVisible();
+  expect(bar()).toBeNull();
+  await act(() => router.navigate({ to: "/inbox" }));
+  await mainRow(/How much budget/).click();
+  await open("studio/budget");
+  await expect
+    .element(card.getByText("Reserve enough for the largest expected request."))
+    .toBeVisible();
+  expect(bar()).toBeNull();
+
+  // The answered ask, opened again from In progress, keeps its plain record of where it went.
   await act(() => router.navigate({ to: "/inbox", search: { inboxTab: "inflight" } }));
   await mainRow(/Send the launch note\?/).click();
-  await vi.waitFor(() =>
-    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
-  );
-  await expect.element(notice()).toMatchTextContent(`Sent to Thread ${DESK_THREAD.id}`);
-
+  await open("studio/copy");
+  await expect.element(card).toMatchTextContent(/Sent "Ship it" to/);
+  expect(bar()).toBeNull();
+  // The last-answer key opens that ask's own answer there.
   await userEvent.click(itemEditor());
   await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
   await vi.waitFor(() => {
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
     expect(router.state.location.search).not.toHaveProperty("inboxItem");
   });
-  await vi.waitFor(() => expect(onThreads(router)).toBe(true));
 });
 
-it("opens the thread of the Sent to strip that carries the key, not a later answer's", async () => {
+it("hides the Sent to bar after its time on screen, held while hovered, and the key still opens its thread", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  // The test's clock, running on with real time, so the app works as usual meanwhile.
+  using _timers = fakeTimers({ shouldAdvanceTime: true });
+  const card = page.getByRole("article", { name: "Ask" });
+  const bar = card.getByRole("status").filter({ hasText: "Sent to" });
+  await mainRow(/How much budget/).click();
+  await card.getByRole("button", { name: /^Use the maximum/ }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect.element(bar).toMatchTextContent("How much budget should each request hold?");
+  await userEvent.hover(bar);
+  await act(() => vi.advanceTimersByTime(30_000));
+  await expect.element(bar).toBeVisible();
+  await userEvent.hover(card.getByRole("heading", { name: "Send the launch note?" }));
+  await act(() => vi.advanceTimersByTime(4_000));
+  await expect.element(bar).toBeVisible();
+  await act(() => vi.advanceTimersByTime(4_000));
+  await vi.waitFor(() => expect(bar.query()).toBeNull());
+
+  // Gone, it leaves the last-answer key working: it opens the last answer's thread.
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
+  await vi.waitFor(() => {
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
+    expect(router.state.location.search).not.toHaveProperty("inboxItem");
+  });
+});
+
+it("opens an answered ask's own answer by key, not a later answer's", async () => {
   const otherLink = `t3-thread://v2/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
   const desk = BOARD.desks[0]!;
   const items = desk.items.map((item) =>
@@ -1852,12 +1895,6 @@ it("opens the thread of the Sent to strip that carries the key, not a later answ
   });
   const { router } = env;
   const card = page.getByRole("article", { name: "Ask" });
-  const strips = () => card.getByRole("status").filter({ hasText: "Sent to" });
-  const keyed = () =>
-    strips()
-      .elements()
-      .filter((strip) => strip.querySelector("[aria-keyshortcuts]") !== null)
-      .map((strip) => strip.textContent);
   await mainRow(/How much budget/).click();
   await card.getByRole("button", { name: /^Use the maximum/ }).click();
   await vi.waitFor(() =>
@@ -1870,19 +1907,15 @@ it("opens the thread of the Sent to strip that carries the key, not a later answ
       OTHER_THREAD.id,
     ]),
   );
-  // Both strips show on the ask just answered; only the newer one, its own, carries the key.
-  await vi.waitFor(() => expect(strips().elements()).toHaveLength(2));
-  expect(keyed()).toEqual([expect.stringContaining(`Sent to Thread ${OTHER_THREAD.id}`)]);
 
-  // The earlier ask, opened again, shows only its own answer, and the key opens that thread.
+  // The earlier ask, opened again, has no bar; the key opens its own answer's thread.
   await act(() => router.navigate({ to: "/inbox", search: { inboxTab: "inflight" } }));
   await mainRow(/How much budget/).click();
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
   );
-  await vi.waitFor(() =>
-    expect(keyed()).toEqual([expect.stringContaining(`Sent to Thread ${DESK_THREAD.id}`)]),
-  );
+  await expect.element(card).toMatchTextContent(/Sent "Use the maximum" to/);
+  expect(document.querySelector("[data-fork-inbox-sent]")).toBeNull();
   await userEvent.click(itemEditor());
   await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
   await vi.waitFor(() => {
@@ -2313,7 +2346,7 @@ it("shows a new-thread ask's card only in the Space whose Inbox lists it", async
   expect(sentBoardAnswers()).toEqual([]);
 });
 
-it("opens the thread of a new-thread card's own Sent to strip by key, not a later answer's", async () => {
+it("opens a new-thread ask's own answer by key once answered, not a later answer's", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
   routeToNewThread("studio/copy");
@@ -2338,11 +2371,10 @@ it("opens the thread of a new-thread card's own Sent to strip by key, not a late
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
   expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`);
-  const strip = page
-    .getByRole("article", { name: "Ask" })
-    .getByRole("status")
-    .filter({ hasText: "Sent to" });
-  await expect.element(strip).toMatchTextContent(`Sent to Thread ${OTHER_THREAD.id}`);
+  await expect
+    .element(page.getByRole("article", { name: "Ask" }))
+    .toMatchTextContent(/Sent "Yes" to/);
+  expect(document.querySelector("[data-fork-inbox-sent]")).toBeNull();
   (document.activeElement as HTMLElement | null)?.blur();
   await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
   await vi.waitFor(() => expect(onThreads(router)).toBe(true));

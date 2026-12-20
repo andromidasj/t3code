@@ -285,7 +285,7 @@ function getSnapshot(): ForkSettings {
   return cachedSettings;
 }
 
-function subscribe(onChange: () => void): () => void {
+export function subscribeForkSettings(onChange: () => void): () => void {
   listeners.add(onChange);
   // Another window of the app writing the same key.
   const onStorage = (event: StorageEvent) => {
@@ -299,5 +299,5 @@ function subscribe(onChange: () => void): () => void {
 }
 
 export function useForkSettings(): ForkSettings {
-  return useSyncExternalStore(subscribe, getSnapshot, () => DEFAULT_FORK_SETTINGS);
+  return useSyncExternalStore(subscribeForkSettings, getSnapshot, () => DEFAULT_FORK_SETTINGS);
 }

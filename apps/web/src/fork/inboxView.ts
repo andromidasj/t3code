@@ -15,7 +15,12 @@ import { resolveThreadRouteRef } from "~/threadRoutes";
 
 import { boardAnswerFingerprint } from "./boardSentAnswers";
 import type { BoardItem } from "./boardData";
-import { readForkSettings, useForkSettings, type ForkSettings } from "./forkSettings";
+import {
+  readForkSettings,
+  subscribeForkSettings,
+  useForkSettings,
+  type ForkSettings,
+} from "./forkSettings";
 import { NO_INBOX_FILTER, readInboxTab, type InboxFilter, type InboxTab } from "./inbox.logic";
 import { resolveSpaces } from "./spaces.logic";
 
@@ -240,12 +245,14 @@ interface InboxUiState {
   /** The row the main list focuses when it next shows: the last one focused there, or the ask
    * Escape came back from. */
   readonly focusKey: string | null;
-  /** The ask just answered from the item view, whose "Sent to" shows above the ask it advanced
-   * to, in the Space it was answered in. */
+  /** The ask just answered from the item view, whose "Sent to" bar shows above the ask it advanced
+   * to, in the Space it was answered in, until it times out or the app leaves that page. */
   readonly sentNotice: {
     readonly answeredKey: string;
     readonly nextKey: string;
     readonly spaceId: string | null;
+    /** The page it shows on, once the advance lands there; null until then. */
+    readonly href: string | null;
   } | null;
 }
 
@@ -255,6 +262,33 @@ export const useInboxUiStore = create<InboxUiState>(() => ({
   focusKey: null,
   sentNotice: null,
 }));
+
+/**
+ * Ends the "Sent to" bar once the app leaves the page the advance landed on, for any other page
+ * or Space, so it never shows again; it first takes the page as the advance lands.
+ */
+export function startSentNoticeTracking(router: AnyRouter): () => void {
+  const check = () => {
+    const notice = useInboxUiStore.getState().sentNotice;
+    if (notice === null) return;
+    const { href, search } = router.state.location;
+    if (readActiveSpaceViewKey() !== notice.spaceId) {
+      useInboxUiStore.setState({ sentNotice: null });
+    } else if (notice.href === null) {
+      if (search.inboxItem === notice.nextKey) {
+        useInboxUiStore.setState({ sentNotice: { ...notice, href } });
+      }
+    } else if (href !== notice.href) {
+      useInboxUiStore.setState({ sentNotice: null });
+    }
+  };
+  const stopRoute = router.subscribe("onResolved", check);
+  const stopSettings = subscribeForkSettings(check);
+  return () => {
+    stopRoute();
+    stopSettings();
+  };
+}
 
 export function toggleInboxConversation(itemKey: string): void {
   useInboxUiStore.setState((state) => ({

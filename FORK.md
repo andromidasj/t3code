@@ -373,7 +373,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      without answer buttons says to type the answer. Under the full conversation the card sits
      on its own tinted surface labelled **Your ask**. Right after an answer, a "Sent to <thread> ·
      Open" bar shows above the ask the Inbox advanced to, for 8 seconds (held while hovered or
-     focused) or until anything else opens, another Space included, and never again; Open, or ⌘⌥O on the Inbox list or an open ask, opens that thread in
+     focused) or until anything else opens, another Space included, or another answer or move goes out, and never again; Open, or ⌘⌥O on the Inbox list or an open ask, opens that thread in
      Threads, where a wrong answer can be stopped. The key opens the bar's answer, else the open
      ask's own, else the last answer's thread. An answered ask moves to Running and the next one in its tab
      opens, as it does when a snooze or wake moves the open ask out of its tab; one whose answers

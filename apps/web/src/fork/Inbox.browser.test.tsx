@@ -68,7 +68,8 @@ import {
 } from "./boardSentAnswers";
 import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./forkSettings";
 import { DEFAULT_INBOX_SHORTCUTS, type InboxShortcuts } from "./inboxShortcuts.logic";
-import { readActiveSpaceViewKey, startSentNoticeTracking, useInboxUiStore } from "./inboxView";
+import { useInboxUiStore } from "./inboxUiStore";
+import { readActiveSpaceViewKey, startSentNoticeTracking } from "./inboxView";
 
 // The socket is the only fake layer; see test/appScenarios.renders.tsx.
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Board suites' harness: a fake driver for the environment's socket
@@ -1986,6 +1987,88 @@ it("opens an answered ask's own answer by key, not a later answer's", async () =
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
     expect(router.state.location.search).not.toHaveProperty("inboxItem");
   });
+});
+
+/** Mounts with Copy answered in `copyThread`, then answers Budget, which opens Copy under its bar. */
+async function answerBudgetIntoCopy(copyThread: FakeThread) {
+  const desk = BOARD.desks[0]!;
+  const copyLink = `t3-thread://v2/${ENVIRONMENT_ID}/${copyThread.id}`;
+  const items = desk.items.map((item) =>
+    item.id === "copy" ? { ...item, thread: copyLink } : item,
+  );
+  const env = await mountInbox({
+    view: "inbox",
+    threads: copyThread === OTHER_THREAD ? [] : [copyThread],
+    board: { ...BOARD, desks: [{ ...desk, items }] },
+  });
+  const card = page.getByRole("article", { name: "Ask" });
+  await mainRow(/How much budget/).click();
+  await card.getByRole("button", { name: /^Use the maximum/ }).click();
+  await vi.waitFor(() =>
+    expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect
+    .element(card.getByRole("status").filter({ hasText: "Sent to" }))
+    .toMatchTextContent("How much budget should each request hold?");
+  return env;
+}
+
+it("retires the Sent to bar when the open ask is answered from a link card in its conversation", async () => {
+  const history = threadWithHistory("linker", 1);
+  const linker: FakeThread = {
+    ...history,
+    items: history.items.map((item) =>
+      item.type === "assistant_message"
+        ? { ...item, text: "[Launch note](t3-board://studio/copy)" }
+        : item,
+    ),
+  };
+  await using env = await answerBudgetIntoCopy(linker);
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  await page.getByRole("button", { name: /^Show full conversation/ }).click();
+  const linkCard = () => document.querySelector(`[data-fork-board-card="studio/copy"]`);
+  await vi.waitFor(() => expect(linkCard()).not.toBeNull());
+  const inline = () => page.elementLocator(linkCard()!);
+  await inline().getByRole("button", { name: "Send the launch note?" }).click();
+  await inline()
+    .getByRole("button", { name: /^Send it/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(sentBoardAnswers().map((command) => command.threadId)).toEqual([
+      DESK_THREAD.id,
+      linker.id,
+    ]),
+  );
+
+  // The bar named Budget's send; the newer answer retires it, and the key opens that answer.
+  await vi.waitFor(() =>
+    expect(card.getByRole("status").filter({ hasText: "Sent to" }).query()).toBeNull(),
+  );
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
+  await vi.waitFor(() => {
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${linker.id}`);
+    expect(router.state.location.search).not.toHaveProperty("inboxItem");
+  });
+});
+
+it("retires the Sent to bar when the last ask is snoozed, with nothing left to open", async () => {
+  await using env = await answerBudgetIntoCopy(OTHER_THREAD);
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("button", { name: /^Snooze/ }).click();
+  await page.getByRole("menuitem", { name: "Snooze", exact: true }).click();
+  await page.getByRole("menuitem", { name: "No wake time", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(sentBoardAnswers()).toMatchObject([
+      { threadId: DESK_THREAD.id },
+      { threadId: OTHER_THREAD.id, text: "Board copy: Park" },
+    ]),
+  );
+  await vi.waitFor(() =>
+    expect(card.getByRole("status").filter({ hasText: "Sent to" }).query()).toBeNull(),
+  );
+  expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/copy" });
 });
 
 it("drops a Sent bar whose advance another page beat, so a later visit to its ask shows none", () => {

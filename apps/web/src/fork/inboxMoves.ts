@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { requestCustomSnooze } from "~/components/customSnoozeDialogStore";
 import { useLocalStorage, writeLocalStorageValue } from "~/hooks/useLocalStorage";
 
+import { retireSentNotice } from "./inboxUiStore";
 import {
   inboxSnoozeInstant,
   inboxSnoozeTimes,
@@ -52,7 +53,10 @@ export function useInboxMoveRecords(): {
 export function holdInboxMove(key: string, record: InboxMoveRecord): (sent: boolean) => void {
   usePendingMoves.setState((state) => ({ moves: { ...state.moves, [key]: record } }));
   return (sent) => {
-    if (sent) writeInboxMoves((current) => recordInboxMove(current, key, record));
+    if (sent) {
+      retireSentNotice();
+      writeInboxMoves((current) => recordInboxMove(current, key, record));
+    }
     usePendingMoves.setState((state) => {
       const rest = { ...state.moves };
       delete rest[key];

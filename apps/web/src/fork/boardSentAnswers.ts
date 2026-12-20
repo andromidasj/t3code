@@ -15,6 +15,7 @@ import {
 } from "./board.logic";
 import type { BoardAnswerDestination } from "./boardAnswer.logic";
 import { readLatestBoardSnapshot, useBoardData, type BoardData, type BoardItem } from "./boardData";
+import { retireSentNotice } from "./inboxUiStore";
 
 export interface BoardSentAnswer {
   readonly answer: string;
@@ -92,7 +93,16 @@ function useStoredValue<T, E>(
 
 /** Answers sent from this Mac's Board, by item key; shared by every Board view. */
 export function useBoardSentAnswers(active = true) {
-  return useStoredValue(active, SENT_ANSWERS_KEY, NO_SENT_ANSWERS, SentAnswersSchema);
+  const [sent] = useStoredValue(active, SENT_ANSWERS_KEY, NO_SENT_ANSWERS, SentAnswersSchema);
+  return [sent, writeBoardSentAnswers] as const;
+}
+
+/** Every write records a new answer, which retires the "Sent to" bar naming an earlier one. */
+function writeBoardSentAnswers(
+  update: BoardSentAnswers | ((current: BoardSentAnswers) => BoardSentAnswers),
+): void {
+  retireSentNotice();
+  writeLocalStorageValue(SENT_ANSWERS_KEY, update, NO_SENT_ANSWERS, SentAnswersSchema);
 }
 
 /** The same answers, read once, such as when the Inbox's composer checks its item. */
@@ -149,12 +159,7 @@ export function findBoardSentAnswer(
 
 /** Records an answer that went out from this Mac, outside a component (the Inbox's composer). */
 export function rememberBoardSentAnswer(key: string, entry: BoardSentAnswer): void {
-  writeLocalStorageValue(
-    SENT_ANSWERS_KEY,
-    (current) => recordBoardSentAnswer(current, key, entry),
-    NO_SENT_ANSWERS,
-    SentAnswersSchema,
-  );
+  writeBoardSentAnswers((current) => recordBoardSentAnswer(current, key, entry));
 }
 
 /** The answer this Mac sent last, or null before any. */

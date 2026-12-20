@@ -94,10 +94,10 @@ import {
   isInboxAskUnread,
   useInboxOpened,
   useInboxMode,
-  useInboxUiStore,
   useRouteInboxTab,
   inboxTabSearch,
 } from "./inboxView";
+import { useInboxUiStore } from "./inboxUiStore";
 import {
   resolveInboxItemTarget,
   useInbox,

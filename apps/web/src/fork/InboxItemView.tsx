@@ -82,12 +82,8 @@ import {
   rememberBoardSentAnswer,
   useAnsweredBoardData,
 } from "./boardSentAnswers";
-import {
-  rememberInboxOpened,
-  toggleInboxConversation,
-  useInboxUiStore,
-  useRouteInboxTab,
-} from "./inboxView";
+import { rememberInboxOpened, toggleInboxConversation, useRouteInboxTab } from "./inboxView";
+import { useInboxUiStore } from "./inboxUiStore";
 import {
   inboxAnswerBlock,
   resolveInboxItemTarget,

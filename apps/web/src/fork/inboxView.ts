@@ -1,7 +1,6 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useLocation, type AnyRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { create } from "zustand";
 
 import {
   readLocalStorageValue,
@@ -22,6 +21,7 @@ import {
   type ForkSettings,
 } from "./forkSettings";
 import { NO_INBOX_FILTER, readInboxTab, type InboxFilter, type InboxTab } from "./inbox.logic";
+import { useInboxUiStore } from "./inboxUiStore";
 import { resolveSpaces } from "./spaces.logic";
 
 export type SidebarView = "inbox" | "threads";
@@ -231,30 +231,6 @@ export function inboxComposerItem(): string | null {
 export function useRouteInboxItem(): string | null {
   return useLocation({ select: (location) => location.search.inboxItem ?? null });
 }
-
-interface InboxUiState {
-  /** The item whose full conversation shows above its card; any other item opens collapsed. */
-  readonly expandedKey: string | null;
-  /** The row the main list focuses when it next shows: the last one focused there, or the ask
-   * Escape came back from. */
-  readonly focusKey: string | null;
-  /** The ask just answered from the item view, whose "Sent to" bar shows above the ask it advanced
-   * to, in the Space it was answered in, until it times out or the app leaves that page. */
-  readonly sentNotice: {
-    readonly answeredKey: string;
-    readonly nextKey: string;
-    readonly spaceId: string | null;
-    /** The page it shows on, once the advance lands there; null until then. */
-    readonly href: string | null;
-  } | null;
-}
-
-/** Session state: what the Inbox has unfolded, and where the list's focus returns. */
-export const useInboxUiStore = create<InboxUiState>(() => ({
-  expandedKey: null,
-  focusKey: null,
-  sentNotice: null,
-}));
 
 /**
  * Ends the "Sent to" bar once the app leaves the page the advance landed on, for any other page

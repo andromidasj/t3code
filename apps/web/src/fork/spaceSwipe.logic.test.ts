@@ -72,6 +72,23 @@ describe("Space swipe", () => {
     expect(switches(replay([...beforeSecond, ...flick(-1)]))).toEqual([1, -1]);
   });
 
+  it("takes tail wheels that arrive merged for the tail, not a new swipe", () => {
+    // Chromium sums queued wheels into one when the main thread is busy, as after a switch.
+    const decay: number[] = [];
+    for (let dx = 28; Math.floor(dx) >= 1; dx *= 0.93) decay.push(Math.floor(dx));
+    const smooth = [6, 12, 20, 28, 32, 30, ...decay].map((dx) => [dx, 8] as const);
+    const pair = decay.indexOf(12);
+    expect(decay.slice(pair, pair + 2)).toEqual([12, 11]);
+    const merged = [...smooth.slice(0, 6 + pair), [23, 16] as const, ...smooth.slice(6 + pair + 2)];
+    expect(switches(replay(smooth))).toEqual([1]);
+    expect(switches(replay(merged))).toEqual([1]);
+    // Two tail samples batched as one: the same travel over the same time.
+    const start = [18, 30, 34, 31, 28, 25, 22, 20].map((dx) => [dx, 16] as const);
+    const end = [15, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((dx) => [dx, 16] as const);
+    expect(switches(replay([...start, [18, 16], [16, 16], ...end]))).toEqual([1]);
+    expect(switches(replay([...start, [34, 32], ...end]))).toEqual([1]);
+  });
+
   it("takes jitter in an inertia tail for the tail, not a new swipe", () => {
     const jittery = [34, 30, 22, 16, 12, 9, 11, 8, 6, 9, 5, 4, 6, 3, 5, 2, 3, 1, 2, 1, -1, 1];
     const steps = replay([[20, 16], [30, 16], ...jittery.map((dx) => [dx, 16] as const)]);
@@ -137,6 +154,30 @@ describe("Space swipe", () => {
     expect(frames.at(-1)).toEqual({ offset: 0, at: 1 });
     expect(Math.max(...frames.map((frame) => Math.abs(frame.offset)))).toBeLessThanOrEqual(8);
     expect(frames.find((frame) => frame.offset !== 0)?.offset).toBeGreaterThan(0);
+    // A short drag that reverses past the end comes back to rest.
+    const toNext = (direction: -1 | 1) => direction === 1;
+    expect(
+      replay(
+        [
+          [8, 16],
+          [8, 16],
+          [-22, 16],
+        ],
+        toNext,
+      ).at(-1),
+    ).toEqual({
+      kind: "drag",
+      offset: 0,
+    });
+    expect(
+      replay(
+        [
+          [26, 16],
+          [-32, 16],
+        ],
+        toNext,
+      ).at(-1),
+    ).toEqual({ kind: "drag", offset: 0 });
     // A second swipe bounces again, at once.
     expect(
       replay([...flick(-1).slice(0, 12), ...flick(-1)], () => false).filter(

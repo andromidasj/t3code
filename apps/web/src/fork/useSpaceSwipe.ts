@@ -97,7 +97,8 @@ export function useSpaceSwipe(
     };
     const onWheel = (event: WheelEvent) => {
       const { dx, dy } = wheelPixels(event);
-      const now = performance.now();
+      // When the wheel happened, not when a busy main thread got to it.
+      const now = event.timeStamp;
       // Only defer to an inner horizontal scroller before a Space drag starts; once dragging,
       // our own translateX must never abort the gesture.
       if (
@@ -121,6 +122,8 @@ export function useSpaceSwipe(
       if (step.kind === "ignore") return;
       if (step.kind === "bounce") {
         dragging = false;
+        // A bounce, like a switch, is the gesture's whole effect: no Back or Forward when it ends.
+        claimHistorySwipe();
         cancelSlideAnimations(frame);
         clearSlideStyles(frame);
         playEdgeBounce(frame, step.direction);
@@ -129,12 +132,12 @@ export function useSpaceSwipe(
       if (step.kind === "switch") {
         dragging = false;
         clearSlideStyles(frame);
-        // The swipe is this gesture's whole effect: no Back or Forward when it ends.
         claimHistorySwipe();
         onSwitch(step.direction);
         return;
       }
       if (!dragging) {
+        if (step.offset === 0) return;
         dragging = true;
         cancelSlideAnimations(frame);
       }

@@ -40,9 +40,16 @@ it.each([
 );
 
 /** A sidebar whose sideways swipe switches Spaces, as SpaceFrame wires it. */
-function SpaceSwipeArea(props: { readonly onSwitch: (direction: -1 | 1) => void }) {
+function SpaceSwipeArea(props: {
+  readonly onSwitch: (direction: -1 | 1) => void;
+  readonly canGo?: (direction: -1 | 1) => boolean;
+}) {
   const [frame, setFrame] = useState<HTMLElement | null>(null);
-  useSpaceSwipe(frame, { enabled: true, canGo: () => true, onSwitch: props.onSwitch });
+  useSpaceSwipe(frame, {
+    enabled: true,
+    canGo: props.canGo ?? (() => true),
+    onSwitch: props.onSwitch,
+  });
   return <div ref={setFrame} data-testid="space-swipe" style={{ width: 200, height: 20 }} />;
 }
 
@@ -64,3 +71,33 @@ it("goes neither back nor forward for a swipe that switched the Space", async ()
   expect(onSwitch.mock.calls).toEqual([[-1]]);
   expect(navigateHistory).not.toHaveBeenCalled();
 });
+
+it.each([false, true])(
+  "goes neither back nor forward for a swipe that bounced past the first Space (reduced motion %s)",
+  async (reduced) => {
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    using navigateHistory = historyWithBack();
+    const matchMedia = window.matchMedia.bind(window);
+    using _motion = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query) =>
+        query.includes("reduced-motion")
+          ? ({ matches: reduced } as MediaQueryList)
+          : matchMedia(query),
+      );
+    updateForkSettings({ disableHistorySwipeNavigation: false });
+    const onSwitch = vi.fn();
+    await using screen = await render(
+      <>
+        <ForkHistorySwipeNavigation />
+        <SpaceSwipeArea onSwitch={onSwitch} canGo={(direction) => direction === 1} />
+      </>,
+    );
+    const area = screen.container.querySelector('[data-testid="space-swipe"]')!;
+
+    swipe(area, [-40, -40, -40, 0]);
+
+    expect(onSwitch).not.toHaveBeenCalled();
+    expect(navigateHistory).not.toHaveBeenCalled();
+  },
+);

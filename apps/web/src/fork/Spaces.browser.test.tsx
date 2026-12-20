@@ -278,16 +278,14 @@ describe("Spaces sidebar", () => {
     // One sideways gesture moves one Space, however long its momentum tail; the next one starts
     // as fingers push again, or once the wheel has been quiet.
     let now = 1000;
-    const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
-    stack.defer(() => nowSpy.mockRestore());
     // Dispatched on a real thread row inside the ScrollArea viewport, so positive translateX
     // during a swipe back exercises the horizontal overflow path.
     const swipe = (target: HTMLElement, deltas: ReadonlyArray<number>, deltaY = 0) => {
       for (const deltaX of deltas) {
         now += 16;
-        target.dispatchEvent(
-          new WheelEvent("wheel", { deltaX, deltaY, bubbles: true, cancelable: true }),
-        );
+        const event = new WheelEvent("wheel", { deltaX, deltaY, bubbles: true, cancelable: true });
+        Object.defineProperty(event, "timeStamp", { value: now });
+        target.dispatchEvent(event);
       }
     };
     const quiet = () => {

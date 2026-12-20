@@ -5,14 +5,20 @@ export const SWIPE_THRESHOLD_PX = 40;
  * during the tail starts the next gesture sooner (see stepSpaceSwipe).
  */
 export const SWIPE_IDLE_RESET_MS = 180;
-/** A spent gesture's tail has begun to decay once a wheel drops to this share of its peak. */
+/** A spent gesture's tail has begun to decay once its speed drops to this share of its peak. */
 const SWIPE_DECAY_RATIO = 0.6;
 /**
- * Once the tail decays, a wheel at least this many pixels and this many times above its low is
- * fingers pushing again: inertia only shrinks, give or take a pixel of noise.
+ * Once the tail decays, two wheels in a row at least this much faster (px/ms, 4 px a 16 ms
+ * frame) and this many times faster than its slowest are fingers pushing again: inertia only
+ * slows, give or take a pixel of noise. Speed, not travel, because Chromium merges queued wheels
+ * into one when the main thread is busy; two in a row, because one wheel's timing can be off.
  */
-const SWIPE_RISE_PX = 4;
+const SWIPE_RISE_SPEED = 0.25;
 const SWIPE_RISE_RATIO = 1.5;
+/** A wheel's travel counts over at least a 120 Hz frame, so near-simultaneous wheels can't spike. */
+const SWIPE_MIN_GAP_MS = 8;
+/** A reverse wheel this many pixels against the spent gesture is a new push at once. */
+const SWIPE_REVERSE_PX = 4;
 /** Sideways travel toward a Space that doesn't exist that plays the edge bounce. */
 export const EDGE_BOUNCE_PX = 12;
 
@@ -24,10 +30,12 @@ export interface SpaceSwipeState {
   readonly lastAt: number;
   /** The way it switched or bounced, after which its tail moves nothing; null until then. */
   readonly spent: -1 | 1 | null;
-  /** The spent gesture's largest wheel, until its tail decays. */
+  /** The spent gesture's fastest wheel (px/ms), until its tail decays. */
   readonly peak: number;
-  /** The smallest wheel since the tail decayed; Infinity until it has. */
+  /** The slowest wheel (px/ms) since the tail decayed; Infinity until it has. */
   readonly low: number;
+  /** A wheel's travel that rose out of the decayed tail, until the next confirms it; else 0. */
+  readonly rise: number;
 }
 
 /** No gesture under way; also where a new physical gesture (Electron's scroll begin) starts. */
@@ -37,6 +45,7 @@ export const SPACE_SWIPE_IDLE: SpaceSwipeState = {
   spent: null,
   peak: 0,
   low: Number.POSITIVE_INFINITY,
+  rise: 0,
 };
 
 /** The wheel's travel in pixels; line-mode wheels report lines. */
@@ -86,17 +95,27 @@ export function touchSpaceSwipe(state: SpaceSwipeState, now: number): SpaceSwipe
     : { ...state, lastAt: now };
 }
 
-const spentAt = (direction: -1 | 1, dx: number, now: number): SpaceSwipeState => ({
+/** The wheel's speed along its travel, in px/ms since the wheel before it. */
+const wheelSpeed = (state: SpaceSwipeState, along: number, now: number) =>
+  along / Math.max(now - state.lastAt, SWIPE_MIN_GAP_MS);
+
+const spentAt = (
+  state: SpaceSwipeState,
+  direction: -1 | 1,
+  dx: number,
+  now: number,
+): SpaceSwipeState => ({
   ...SPACE_SWIPE_IDLE,
   lastAt: now,
   spent: direction,
-  peak: Math.abs(dx),
+  peak: wheelSpeed(state, Math.abs(dx), now),
 });
 
 /**
- * A spent gesture's wheel: its tail (null) or fingers pushing again (the state a new gesture
- * starts from). Inertia keeps its direction and decays; a wheel the other way, or one rising
- * well above the tail's low once it decayed, is a new push.
+ * A spent gesture's wheel: its tail (spent) or fingers pushing again (the state a new gesture
+ * starts from, carrying the push's travel so far). Inertia keeps its direction and slows; a wheel
+ * the other way, or two in a row well faster than the tail's slowest once it decayed, is a new
+ * push.
  */
 function readTail(
   state: SpaceSwipeState & { readonly spent: -1 | 1 },
@@ -104,18 +123,19 @@ function readTail(
   now: number,
 ): SpaceSwipeState {
   const along = dx * state.spent;
-  if (along <= -SWIPE_RISE_PX) return { ...SPACE_SWIPE_IDLE, lastAt: now };
-  if (along <= 0) return { ...state, lastAt: now };
+  if (along <= -SWIPE_REVERSE_PX) return { ...SPACE_SWIPE_IDLE, lastAt: now };
+  if (along <= 0) return { ...state, lastAt: now, rise: 0 };
+  const speed = wheelSpeed(state, along, now);
   if (state.low === Number.POSITIVE_INFINITY) {
-    const decayed = along <= state.peak * SWIPE_DECAY_RATIO;
+    const decayed = speed <= state.peak * SWIPE_DECAY_RATIO;
     return decayed
-      ? { ...state, lastAt: now, low: along }
-      : { ...state, lastAt: now, peak: Math.max(state.peak, along) };
+      ? { ...state, lastAt: now, low: speed }
+      : { ...state, lastAt: now, peak: Math.max(state.peak, speed) };
   }
-  const rising = along >= state.low + SWIPE_RISE_PX && along >= state.low * SWIPE_RISE_RATIO;
-  return rising
-    ? { ...SPACE_SWIPE_IDLE, lastAt: now }
-    : { ...state, lastAt: now, low: Math.min(state.low, along) };
+  const rising = speed >= state.low + SWIPE_RISE_SPEED && speed >= state.low * SWIPE_RISE_RATIO;
+  if (!rising) return { ...state, lastAt: now, low: Math.min(state.low, speed), rise: 0 };
+  if (state.rise === 0) return { ...state, lastAt: now, rise: dx };
+  return { ...SPACE_SWIPE_IDLE, lastAt: now, travel: state.rise };
 }
 
 /**
@@ -146,13 +166,17 @@ export function stepSpaceSwipe(
   if (travel === 0) return { state: next, step: { kind: "drag", offset: 0 } };
   const direction: -1 | 1 = travel > 0 ? 1 : -1;
   if (!input.canGo(direction)) {
+    // Short of the bounce the content rests, so a drag that reversed past the end lets go.
     return Math.abs(travel) >= EDGE_BOUNCE_PX
-      ? { state: spentAt(direction, input.dx, input.now), step: { kind: "bounce", direction } }
-      : { state: next, step: { kind: "ignore" } };
+      ? {
+          state: spentAt(state, direction, input.dx, input.now),
+          step: { kind: "bounce", direction },
+        }
+      : { state: next, step: { kind: "drag", offset: 0 } };
   }
   if (Math.abs(travel) >= SWIPE_THRESHOLD_PX) {
     return {
-      state: spentAt(direction, input.dx, input.now),
+      state: spentAt(state, direction, input.dx, input.now),
       step: { kind: "switch", direction },
     };
   }

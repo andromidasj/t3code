@@ -379,18 +379,13 @@ export function useSidebarSpaces(input: {
           sidePanel,
           gt`Open in side panel`,
         );
-        if (shownSpace === null || !gridOn) {
-          return api.contextMenu.show(
-            items.filter((item) => shownSpace === null || item.id !== PROJECT_FILTER_MENU_ID),
-            position,
-            source,
-            options,
-          );
-        }
+        if (shownSpace === null) return api.contextMenu.show(items, position, source, options);
+        const listed = items.filter((item) => item.id !== PROJECT_FILTER_MENU_ID);
+        if (!gridOn) return api.contextMenu.show(listed, position, source, options);
         const inGrid = shownSpace.gridThreadKeys.includes(threadKey);
         return api.contextMenu.show<(typeof items)[number]["id"] | typeof GRID_MENU_ID>(
           [
-            ...items.filter((item) => item.id !== PROJECT_FILTER_MENU_ID),
+            ...listed,
             {
               id: GRID_MENU_ID,
               label: inGrid ? gt`Remove from top grid` : gt`Pin to top grid`,

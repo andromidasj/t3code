@@ -2,7 +2,7 @@
 export const SWIPE_THRESHOLD_PX = 40;
 /**
  * A wheel quiet this long ends the gesture, its momentum tail included, so the next wheel starts
- * a new one; tune on a real trackpad.
+ * a new one. Any wheel, sideways or not, keeps it going; tune on a real trackpad.
  */
 export const SWIPE_IDLE_RESET_MS = 180;
 
@@ -37,6 +37,8 @@ export function isHorizontalSwipe(dx: number, dy: number): boolean {
 }
 
 export type SpaceSwipeStep =
+  /** Not a sideways wheel: the list scrolls as usual. */
+  | { readonly kind: "scroll" }
   | { readonly kind: "ignore" }
   | { readonly kind: "drag"; readonly offset: number }
   | { readonly kind: "switch"; readonly direction: -1 | 1 };
@@ -46,20 +48,38 @@ function edgeOffset(absTravel: number, maxOffset = 24): number {
   return (maxOffset * absTravel) / (absTravel + maxOffset * 2.5);
 }
 
+const isQuietSince = (state: SpaceSwipeState, now: number) =>
+  now - state.lastAt > SWIPE_IDLE_RESET_MS;
+
 /**
- * One sideways wheel event: one Space per gesture, however long its tail. Travel past the
+ * A wheel the swipe doesn't take (one a scroller inside the sidebar takes): it keeps a gesture
+ * under way going, and after a quiet starts a new one from nothing.
+ */
+export function touchSpaceSwipe(state: SpaceSwipeState, now: number): SpaceSwipeState {
+  return isQuietSince(state, now)
+    ? { ...SPACE_SWIPE_IDLE, lastAt: now }
+    : { ...state, lastAt: now };
+}
+
+/**
+ * One wheel event: one Space per gesture, however long its tail. Sideways travel past the
  * threshold toward a Space that exists switches once; the rest of the gesture is ignored until
- * the wheel goes quiet. Short of it, or at either end, the content follows with resistance.
+ * the wheel goes quiet, its drift up or down included. Short of it, or at either end, the content
+ * follows with resistance.
  */
 export function stepSpaceSwipe(
   state: SpaceSwipeState,
   input: {
     readonly dx: number;
+    readonly dy: number;
     readonly now: number;
     readonly canGo: (direction: -1 | 1) => boolean;
   },
 ): { readonly state: SpaceSwipeState; readonly step: SpaceSwipeStep } {
-  const fresh = input.now - state.lastAt > SWIPE_IDLE_RESET_MS;
+  if (!isHorizontalSwipe(input.dx, input.dy)) {
+    return { state: touchSpaceSwipe(state, input.now), step: { kind: "scroll" } };
+  }
+  const fresh = isQuietSince(state, input.now);
   if (state.spent && !fresh) {
     return { state: { ...state, lastAt: input.now }, step: { kind: "ignore" } };
   }

@@ -13,16 +13,18 @@ import {
 
 const always = () => true;
 
-/** Feeds wheel events `[dx, ms since the last]` through the reducer and lists what each did. */
+/**
+ * Feeds wheel events `[dx, ms since the last, dy]` through the reducer and lists what each did.
+ */
 function replay(
-  events: ReadonlyArray<readonly [dx: number, gap: number]>,
+  events: ReadonlyArray<readonly [dx: number, gap: number, dy?: number]>,
   canGo: (direction: -1 | 1) => boolean = always,
 ): SpaceSwipeStep[] {
   let state = SPACE_SWIPE_IDLE;
   let now = 1000;
-  return events.map(([dx, gap]) => {
+  return events.map(([dx, gap, dy = 0]) => {
     now += gap;
-    const result = stepSpaceSwipe(state, { dx, now, canGo });
+    const result = stepSpaceSwipe(state, { dx, dy, now, canGo });
     state = result.state;
     return result.step;
   });
@@ -62,6 +64,21 @@ describe("Space swipe", () => {
     const at = steps.findIndex((step) => step.kind === "switch");
     expect(steps.slice(0, at).every((step) => step.kind === "drag")).toBe(true);
     expect(steps.slice(at + 1).every((step) => step.kind === "ignore")).toBe(true);
+  });
+
+  it("keeps a switched gesture going through its drift up or down, which still scrolls", () => {
+    const drift = Array.from({ length: 14 }, () => [1, 16, 5] as const);
+    const steps = replay([[42, 16], ...drift, [42, 16]]);
+    expect(switches(steps)).toEqual([1]);
+    expect(steps.slice(1, -1).every((step) => step.kind === "scroll")).toBe(true);
+    expect(steps.at(-1)).toEqual({ kind: "ignore" });
+    // A vertical scroll after the quiet starts nothing: the next push is a new gesture.
+    const later = replay([
+      [42, 16],
+      [0, SWIPE_IDLE_RESET_MS + 1, 30],
+      [42, 16],
+    ]);
+    expect(switches(later)).toEqual([1, 1]);
   });
 
   it("follows a slow swipe until it travels the threshold, then switches once", () => {

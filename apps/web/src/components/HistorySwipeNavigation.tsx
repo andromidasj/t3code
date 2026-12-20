@@ -109,6 +109,14 @@ export function isMomentumTail(deltas: readonly number[]): boolean {
   );
 }
 
+// Fork: lets a control that acted on the swipe (the sidebar's Space swipe) drop it.
+let claimSwipe: (() => void) | null = null;
+
+/** Fork: the swipe under way navigates nowhere when it ends; another control acted on it. */
+export function claimHistorySwipe(): void {
+  claimSwipe?.();
+}
+
 /**
  * Two-finger horizontal trackpad swipes go back and forward, like a browser.
  * macOS only: on Windows and Linux a mouse tilt wheel is indistinguishable from a trackpad swipe.
@@ -138,6 +146,11 @@ export function HistorySwipeNavigation() {
       if (gesture?.kind === "tracking") release();
       gesture = null;
     });
+    claimSwipe = () => {
+      if (gesture === null) return;
+      if (gesture.kind === "tracking") hideIndicator();
+      gesture = { kind: "ignored" };
+    };
     const onWheel = (event: WheelEvent) => {
       if (event.shiftKey) {
         if (gesture?.kind === "tracking") hideIndicator();
@@ -180,6 +193,7 @@ export function HistorySwipeNavigation() {
     };
     window.addEventListener("wheel", onWheel, { capture: true, passive: true });
     return () => {
+      claimSwipe = null;
       unsubscribeScrollBegin?.();
       unsubscribeScrollEnd?.();
       window.removeEventListener("wheel", onWheel, { capture: true });

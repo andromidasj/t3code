@@ -282,11 +282,11 @@ describe("Spaces sidebar", () => {
     stack.defer(() => nowSpy.mockRestore());
     // Dispatched on a real thread row inside the ScrollArea viewport, so positive translateX
     // during a swipe back exercises the horizontal overflow path.
-    const swipe = (target: HTMLElement, deltas: ReadonlyArray<number>) => {
+    const swipe = (target: HTMLElement, deltas: ReadonlyArray<number>, deltaY = 0) => {
       for (const deltaX of deltas) {
         now += 16;
         target.dispatchEvent(
-          new WheelEvent("wheel", { deltaX, deltaY: 0, bubbles: true, cancelable: true }),
+          new WheelEvent("wheel", { deltaX, deltaY, bubbles: true, cancelable: true }),
         );
       }
     };
@@ -310,6 +310,20 @@ describe("Spaces sidebar", () => {
     expect(shownSpace()).toContain("Eagle Eye");
     quiet();
     swipe(rowInEye, [-25, -25, -25]);
+    await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
+    // Drifting up or down mid-gesture keeps it the same gesture too.
+    quiet();
+    swipe(row(chiefBrief)!, [42]);
+    await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
+    swipe(
+      row(eagleMain)!,
+      Array.from({ length: 14 }, () => 1),
+      5,
+    );
+    swipe(row(eagleMain)!, [42]);
+    expect(readForkSettings().activeSpaceId).toBe("eye");
+    quiet();
+    swipe(row(eagleMain)!, [-42]);
     await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
     // A vertical scroll does not switch.
     row(chiefBrief)!.dispatchEvent(new WheelEvent("wheel", { deltaY: 80, bubbles: true }));

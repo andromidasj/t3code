@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 
+import { claimHistorySwipe } from "~/components/HistorySwipeNavigation";
 import { useStableCallback } from "~/hooks/useStableCallback";
 
 import {
@@ -8,6 +9,7 @@ import {
   SPACE_SWIPE_IDLE,
   stepSpaceSwipe,
   SWIPE_IDLE_RESET_MS,
+  touchSpaceSwipe,
   wheelPixels,
 } from "./spaceSwipe.logic";
 
@@ -66,27 +68,44 @@ export function useSpaceSwipe(
     const unsubscribeScrollBegin = window.desktopBridge?.onTrackpadScrollBegin(() => {
       state = SPACE_SWIPE_IDLE;
     });
+    // The gesture ends with the quiet that resets its travel.
+    const releaseOnQuiet = () => {
+      clearTimeout(releaseTimer);
+      releaseTimer = setTimeout(() => {
+        dragging = false;
+        setSlideOffset(frame, 0, true);
+        cleanupTimer = setTimeout(() => clearSlideStyles(frame), SPRING_BACK_MS + 20);
+      }, SWIPE_IDLE_RESET_MS);
+    };
     const onWheel = (event: WheelEvent) => {
       const { dx, dy } = wheelPixels(event);
-      if (!isHorizontalSwipe(dx, dy)) return;
+      const now = performance.now();
       // Only defer to an inner horizontal scroller before a Space drag starts; once dragging,
       // our own translateX must never abort the gesture.
       if (
+        isHorizontalSwipe(dx, dy) &&
         !dragging &&
         scrollsHorizontally(event.target instanceof Element ? event.target : null, frame)
       ) {
+        state = touchSpaceSwipe(state, now);
+        return;
+      }
+      const result = stepSpaceSwipe(state, { dx, dy, now, canGo });
+      state = result.state;
+      const { step } = result;
+      if (step.kind === "scroll") {
+        if (dragging) releaseOnQuiet();
         return;
       }
       event.preventDefault();
-      const result = stepSpaceSwipe(state, { dx, now: performance.now(), canGo });
-      state = result.state;
-      const { step } = result;
       clearTimeout(releaseTimer);
       clearTimeout(cleanupTimer);
       if (step.kind === "ignore") return;
       if (step.kind === "switch") {
         dragging = false;
         clearSlideStyles(frame);
+        // The swipe is this gesture's whole effect: no Back or Forward when it ends.
+        claimHistorySwipe();
         onSwitch(step.direction);
         return;
       }
@@ -95,12 +114,7 @@ export function useSpaceSwipe(
         cancelSlideAnimations(frame);
       }
       setSlideOffset(frame, step.offset, false);
-      // The gesture ends with the quiet that resets its travel.
-      releaseTimer = setTimeout(() => {
-        dragging = false;
-        setSlideOffset(frame, 0, true);
-        cleanupTimer = setTimeout(() => clearSlideStyles(frame), SPRING_BACK_MS + 20);
-      }, SWIPE_IDLE_RESET_MS);
+      releaseOnQuiet();
     };
     frame.addEventListener("wheel", onWheel, { passive: false });
     return () => {

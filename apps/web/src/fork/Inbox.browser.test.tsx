@@ -1796,6 +1796,20 @@ it("says where a button's answer went above the next ask, and opens that thread 
   const notice = card.getByRole("status").filter({ hasText: "Sent to" });
   await expect.element(notice).toMatchTextContent(`Sent to Thread ${DESK_THREAD.id}`);
   await expect.element(notice).toMatchTextContent("How much budget should each request hold?");
+  // Its buttons' corners and Open's keycap are concentric with it, evenly inset top and bottom.
+  const radius = (element: Element) => Number.parseFloat(getComputedStyle(element).borderRadius);
+  const bar = notice.element();
+  const open = notice.getByRole("button", { name: /^Open/ }).element();
+  const inset = 1 + Number.parseFloat(getComputedStyle(bar).paddingTop);
+  expect(radius(open)).toBe(radius(bar) - inset);
+  expect(radius(notice.getByRole("button", { name: "Dismiss" }).element())).toBe(radius(open));
+  const keycap = open.querySelector("[data-slot=kbd]")!;
+  expect(radius(keycap)).toBe(
+    radius(open) -
+      (open.getBoundingClientRect().height - keycap.getBoundingClientRect().height) / 2,
+  );
+  const [barBox, openBox] = [bar.getBoundingClientRect(), open.getBoundingClientRect()];
+  expect(openBox.top - barBox.top).toBeCloseTo(barBox.bottom - openBox.bottom, 1);
 
   await notice.getByRole("button", { name: /^Open/ }).click();
   await vi.waitFor(() => {

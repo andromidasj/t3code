@@ -582,7 +582,9 @@ function InboxSentNotice(props: { readonly entry: BoardSentAnswer }) {
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
-      className="flex min-w-0 items-center gap-1.5 rounded-lg border border-success/24 bg-success/8 py-1 ps-2.5 pe-1 text-xs dark:bg-success/16"
+      // Its buttons and keycap keep corners concentric with it: its radius less the 1px border
+      // and 4px padding between them, and the keycap's less its 2px inset in the button.
+      className="flex min-w-0 items-center gap-1.5 rounded-xl border border-success/24 bg-success/8 py-1 ps-2.5 pe-1 text-xs [--control-radius:calc(var(--radius-xl)-5px)] [--keycap-radius:calc(var(--control-radius)-2px)] dark:bg-success/16 [&_[data-slot=kbd]]:rounded-(--keycap-radius)"
     >
       <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
       <span className="min-w-0 truncate">{gt`Sent to ${{ thread: title }}`}</span>

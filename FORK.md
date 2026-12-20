@@ -198,9 +198,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the threads delegated from them, and a grid of threads you pinned there (right-click a
      thread: Pin to top grid; not in Inbox mode, which lists them with the rest and keeps the pins
      for later). Switch with the dots above Settings (shown once there are two Spaces: the shown
-     one filled, an amber mini-dot where something waits on you, the Board's ready asks included
-     in Inbox mode; the Space's name flashes as it changes), a two-finger sideways swipe (one
-     Space per swipe, however long its momentum, until the wheel rests 180 ms; 40 px switches), or
+     one filled, an amber mini-dot where something waits on you, in Inbox mode whatever its
+     Inbox lists under Needs you, filters aside; the Space's name flashes as it changes), a
+     two-finger sideways swipe (one Space per swipe, however long its momentum or its drift up or
+     down, until the wheel rests 180 ms; 40 px switches), or
      Ctrl+1 to Ctrl+9. Switching opens the thread last open in that Space (kept on this
      Mac) while it is still live and still in it, else keeps the open chat; opening a thread from
      elsewhere shows its Space and becomes that Space's last thread. The ••• next to the Space's
@@ -219,7 +220,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      that menu and skips their search; threads, machines and models stay.
      "Disable swipe-to-navigate back/forward" (on by default) stops two-finger sideways swipes
      from going back or forward and showing the arrow; the shortcuts and header arrows still
-     work, and swipes still switch Spaces.
+     work, and swipes still switch Spaces. Either way, a swipe that switched the Space never also
+     goes back or forward.
      "Right panel size keys" set the open right panel (thread, Board, pull requests, issues) to
      2/3, 1/2 or 1/3 of the space beside the sidebar: ⌘⌃⌥⇧4, 5 and 6 by default, numpad digits
      too. Click one to record another key; Backspace clears it. They do nothing while the panel
@@ -299,8 +301,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      page, Home included, lands on the matching Inbox place (an item open in its panel as its
      ask, Running, Today and Jobs on In progress, the rest on Needs you) with the Inbox open.
      With Spaces off there is no Inbox, and Home and the Board work as before. Switching back
-     returns each section where it was left: Threads on its thread (while it exists), the Inbox on
-     its tab, or on its open ask while that tab still lists it. n counts Needs
+     returns each section where it was left: Threads on its thread (while it exists and the Space
+     lists it; a Board link, Home or the Board page keeps the chat it left), the Inbox on its tab,
+     or on its open ask while that tab still lists it. n counts Needs
      you. The Inbox reads the Space's Board items ("asks"), as the Board does. Switching to it
      with no ask open, or opening the app on it, shows the main panel's Inbox list (`/inbox`),
      titled after the place the open Inbox picked: **Needs you** (open, now or anytime, or past
@@ -351,8 +354,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      its tab's asks to jump between under its places.
      An ask opens over the thread its answers go to (the Board's rule, with this Mac's Change
      pick) with the conversation folded away: the ask, its domain, type and age, "from
-     <thread> ↗" (the ask's own thread, which it opens in Threads; else "from <desk>"), **Snooze**, and ↑ and ↓ to the previous and next row of its tab (the step
-     keys' order, with their keys, off at either end), then its card with its summary, details,
+     <thread> ↗" (the ask's own thread, which it opens in Threads; else "from <desk>"), **Snooze**, and ↑ and ↓ to the previous and next row of its tab (exactly
+     as the step keys go, with their keys, off where they open nothing), then its card with its summary, details,
      folded History/Background/For sections and its answers, the recommended one filled, each
      with its key 1–9. **Show full conversation** or ⌘G unfolds the thread's real history above the
      card, in place; ⌘G folds it again. While the card's answers are scrolled away, a **Latest

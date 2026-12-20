@@ -18,6 +18,7 @@ import {
   isStuckAsk,
   inboxAskTab,
   isStuckWork,
+  readInboxTab,
   type InboxItemEntry,
 } from "./inbox.logic";
 import { inboxMoveFingerprint, type InboxMoveRecords } from "./inboxMoves.logic";
@@ -47,6 +48,16 @@ const item = (
 
 const order = (items: ReadonlyArray<ReturnType<typeof item>>) =>
   items.toSorted((a, b) => compareInboxUrgency(a, b, NOW)).map((entry) => entry.id);
+
+describe("readInboxTab", () => {
+  it("reads earlier builds' tab names as the tabs that list them now", () => {
+    expect(readInboxTab("inflight")).toBe("running");
+    expect(readInboxTab("parked")).toBe("snoozed");
+    expect(readInboxTab("running")).toBe("running");
+    expect(readInboxTab("toString")).toBeUndefined();
+    expect(readInboxTab(undefined)).toBeUndefined();
+  });
+});
 
 describe("compareInboxUrgency", () => {
   it("puts urgent first, then now before anytime, then what unblocks most, then the oldest", () => {
@@ -163,7 +174,7 @@ describe("inboxFacets", () => {
       labels: [{ label: "urgent", count: 0 }],
     });
     // Another tab keeps every chip, with its own counts.
-    expect(inboxFacets(model, "inflight", none).domains).toEqual([
+    expect(inboxFacets(model, "running", none).domains).toEqual([
       { domain: domains[0], count: 0 },
       { domain: domains[1], count: 1 },
     ]);
@@ -249,7 +260,7 @@ describe("buildInbox", () => {
   it("lists an ask answered after its move in progress, not where the move put it", () => {
     expect(tabAt("2026-12-18T15:03:00.000Z", {}).tab).toBe("snoozed");
     expect(tabAt("2026-12-18T15:03:00.000Z", unpark).tab).toBe("needs");
-    expect(tabAt("2026-12-18T15:03:00.000Z", unpark, answered).tab).toBe("inflight");
+    expect(tabAt("2026-12-18T15:03:00.000Z", unpark, answered).tab).toBe("running");
   });
 
   it("lists Snoozed by wake time, then the asks with none (parked, later, not ready) oldest first", () => {
@@ -312,8 +323,8 @@ describe("buildInbox", () => {
   });
 
   it("keeps an answer that still locks the ask in progress past two hours, then calls it stuck", () => {
-    expect(tabAt("2026-12-18T17:30:00.000Z", {}, answered)).toEqual({ tab: "inflight", stuck: 0 });
-    expect(tabAt("2026-12-18T18:05:00.000Z", {}, answered)).toEqual({ tab: "inflight", stuck: 1 });
+    expect(tabAt("2026-12-18T17:30:00.000Z", {}, answered)).toEqual({ tab: "running", stuck: 0 });
+    expect(tabAt("2026-12-18T18:05:00.000Z", {}, answered)).toEqual({ tab: "running", stuck: 1 });
   });
 
   it("lets go of an answer once the desk applies it, even with a check stamped in the answer's minute", () => {
@@ -345,9 +356,9 @@ describe("buildInbox", () => {
       fingerprint: boardAnswerFingerprint(errand),
     };
     const fromThisBuild = { "studio/copy": { ...snooze, ...boardSentAsk(errand) } };
-    expect(tabOn(errand, fromThisBuild)).toBe("inflight");
+    expect(tabOn(errand, fromThisBuild)).toBe("running");
     expect(tabOn(applied, fromThisBuild)).toBe("snoozed");
     // An older build's receipt keeps its own rule: it holds until a check after the answer.
-    expect(tabOn(applied, { "studio/copy": snooze })).toBe("inflight");
+    expect(tabOn(applied, { "studio/copy": snooze })).toBe("running");
   });
 });

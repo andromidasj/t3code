@@ -147,8 +147,8 @@ export function BoardPage() {
     return <InboxPlaceRedirect search={{ inboxFind: panel.selection.key }} />;
   }
   const view = search.boardView;
-  const inflight = view === "running" || view === "today" || view === "jobs";
-  return <InboxPlaceRedirect search={inflight ? { inboxTab: "inflight" } : {}} />;
+  const running = view === "running" || view === "today" || view === "jobs";
+  return <InboxPlaceRedirect search={running ? { inboxTab: "running" } : {}} />;
 }
 
 /** Replaces the route with an Inbox place and opens the Space's Inbox section beside it. */

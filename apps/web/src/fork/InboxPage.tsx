@@ -67,6 +67,7 @@ import { useForkSettings } from "./forkSettings";
 import {
   findInboxAsk,
   inboxMovePlace,
+  inboxRunningEntries,
   inboxPriority,
   isAsleep,
   isInboxFilterActive,
@@ -75,6 +76,7 @@ import {
   type InboxModel,
   type InboxMovePlace,
   type InboxReplyEntry,
+  type InboxRunningEntry,
   type InboxTab,
   type InboxThreadEntry,
   type InboxWorkEntry,
@@ -188,7 +190,7 @@ export function InboxPage() {
               filtered={filtered}
               boardRead={board.data !== null || !board.loading}
               footer={
-                tab === "inflight" ? (
+                tab === "running" ? (
                   <InboxBoardActivity
                     data={data}
                     desk={filter.desk}
@@ -284,7 +286,7 @@ function InboxMainList(props: {
   filtered: boolean;
   /** The Board has been read, so its asks lead the list rather than arriving under its replies. */
   boardRead: boolean;
-  /** Below the tab's rows, such as In progress's Today and Scheduled jobs. */
+  /** Below the tab's rows, such as Running's Today and Scheduled jobs. */
   footer: React.ReactNode;
 }) {
   const gt = useGT();
@@ -304,34 +306,25 @@ function InboxMainList(props: {
   useOpenLastAnswerKey(null, () => undefined);
   const replies = tab === "needs" ? model.replies : [];
   const { inflight } = model;
+  const stuckKeys = new Set(inflight.stuck.map((entry) => entry.key));
   const groups: ReadonlyArray<{
     readonly id: string;
     /** Null for the tab's own rows, listed first. */
     readonly label: string | null;
     readonly entries: ReadonlyArray<InboxListEntry>;
-    readonly stuck?: boolean;
   }> =
     tab === "closed"
       ? [{ id: "closed", label: null, entries: model.closed }]
-      : tab === "inflight"
+      : tab === "running"
         ? [
+            { id: "running", label: null, entries: inboxRunningEntries(model) },
             {
-              id: "stuck",
-              label: gt({ context: "inbox group of work nothing has moved in a while" })`Stuck`,
-              entries: inflight.stuck,
-              stuck: true,
-            },
-            {
-              id: "acting",
-              label: gt({
-                context: "inbox group of asks the user answered that a bot now works on",
-              })`Answered · bot acting`,
-              entries: inflight.acting,
-            },
-            {
-              id: "running",
+              id: "work",
               label: gt({ context: "inbox group of threads running or waiting" })`Running work`,
-              entries: inflight.running,
+              entries: [
+                ...inflight.stuck.filter((entry) => entry.kind === "thread"),
+                ...inflight.running,
+              ],
             },
             {
               id: "others",
@@ -349,6 +342,18 @@ function InboxMainList(props: {
     ]),
   );
   const settled = gt({ context: "a settled thread" })`Settled`;
+  // Where a Running ask's answer went, else where it came from (its own thread, else its desk).
+  const runningThreadTitle = (entry: InboxItemEntry) =>
+    (entry.sent === null
+      ? undefined
+      : shellTitles.get(
+          scopedThreadKey(
+            scopeThreadRef(
+              EnvironmentId.make(entry.sent.environmentId),
+              ThreadId.make(entry.sent.threadId),
+            ),
+          ),
+        )) ?? sourceOf(entry);
   const sourceOf = (entry: InboxListEntry): string => {
     switch (entry.kind) {
       case "item": {
@@ -365,10 +370,19 @@ function InboxMainList(props: {
         return "";
     }
   };
-  const row = (entry: InboxListEntry, stuck: boolean) => {
+  const row = (entry: InboxListEntry) => {
+    const stuck = stuckKeys.has(entry.key);
     switch (entry.kind) {
       case "item":
-        return (
+        return tab === "running" ? (
+          <InboxRunningCard
+            key={entry.key}
+            entry={entry}
+            stuck={stuck}
+            thread={runningThreadTitle(entry)}
+            onOpen={() => void openItem(entry.row, { tab })}
+          />
+        ) : (
           <InboxAskRow
             key={entry.key}
             entry={entry}
@@ -457,12 +471,17 @@ function InboxMainList(props: {
         >
           {groups.map((group) =>
             group.entries.length === 0 ? null : group.label === null ? (
-              <div key={group.id} role="list" aria-label={gt`Asks`} className="flex flex-col">
-                {group.entries.map((entry) => row(entry, false))}
+              <div
+                key={group.id}
+                role="list"
+                aria-label={gt`Asks`}
+                className={cn("flex flex-col", tab === "running" && "gap-1.5")}
+              >
+                {group.entries.map(row)}
               </div>
             ) : (
               <InboxGroup key={group.id} label={group.label}>
-                {group.entries.map((entry) => row(entry, group.stuck === true))}
+                {group.entries.map(row)}
               </InboxGroup>
             ),
           )}
@@ -605,7 +624,7 @@ function InboxEmpty(props: { tab: InboxTab; filtered: boolean }) {
     ? gt`No asks here match this filter.`
     : {
         needs: gt`Nothing needs you here.`,
-        inflight: gt`Nothing in progress here.`,
+        running: gt`Nothing running here.`,
         closed: gt`Nothing closed in the last 7 days.`,
         snoozed: gt`No snoozed asks.`,
       }[props.tab];
@@ -873,6 +892,62 @@ function InboxAskRow(props: {
       ) : null}
     </div>
   );
+}
+
+const RUNNING_CARD_CLASS =
+  "flex w-full min-w-0 items-start gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent";
+
+/**
+ * One of Running's cards. Answered asks a bot is acting on are its only kind for now; another
+ * (InboxRunningEntry) gets a case here. It opens the ask, as a row does.
+ */
+function InboxRunningCard(props: {
+  entry: InboxRunningEntry;
+  stuck: boolean;
+  /** Where its answer went (see InboxMainList). */
+  thread: string;
+  onOpen: () => void;
+}) {
+  const gt = useGT();
+  const { entry } = props;
+  switch (entry.kind) {
+    case "item":
+      return (
+        <div role="listitem" className="flex">
+          <button
+            type="button"
+            data-inbox-row
+            data-inbox-key={entry.key}
+            onClick={props.onOpen}
+            className={RUNNING_CARD_CLASS}
+          >
+            <span className="flex w-3 shrink-0 justify-center pt-1.5">
+              {props.stuck ? (
+                <StuckMark />
+              ) : (
+                <span aria-hidden className="size-1.5 rounded-full bg-success" />
+              )}
+            </span>
+            <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
+              <span className="text-muted-foreground">
+                {gt({
+                  context: "a Running card, before the ask a bot works on",
+                })`Working on your answer:`}{" "}
+              </span>
+              <span className="font-medium text-foreground">
+                {plainBoardText(entry.row.item.ask)}
+              </span>
+              {props.thread === "" ? null : (
+                <span className="text-muted-foreground"> · {props.thread}</span>
+              )}
+            </span>
+            <span className="w-14 shrink-0 whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
+              {entry.at === null ? null : <Age at={entry.at} />}
+            </span>
+          </button>
+        </div>
+      );
+  }
 }
 
 function StuckMark() {

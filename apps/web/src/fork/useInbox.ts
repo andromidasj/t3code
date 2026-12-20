@@ -236,7 +236,7 @@ export function useInboxAnswerBlock(
 
 /**
  * Opens a Board item in its tab where inboxItemLocation puts it, in this Space even when that
- * thread is another's; one In progress with its conversation unfolded, to show what the bot does
+ * thread is another's; one Running with its conversation unfolded, to show what the bot does
  * with the answer. It counts as read once its card shows (InboxItemView).
  */
 export function useOpenInboxItem() {

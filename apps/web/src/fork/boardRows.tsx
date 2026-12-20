@@ -599,7 +599,7 @@ export function BoardItemFold(props: {
 }
 
 /**
- * The Board's Today rows, for the Board page and the Inbox's In progress: each with its desk's
+ * The Board's Today rows, for the Board page and the Inbox's Running: each with its desk's
  * machine for its links and media (boardTodayContext), and its file links opening in its desk's
  * thread.
  */

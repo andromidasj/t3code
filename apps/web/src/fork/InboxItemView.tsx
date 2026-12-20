@@ -706,7 +706,7 @@ function InboxAskSteps(props: { readonly itemKey: string }) {
 
 /**
  * The item's answer buttons, for the card (numbered, with where answers go) and the Latest ask
- * bar. An item In progress, or whose answers now go elsewhere, takes none here.
+ * bar. An item Running lists, or whose answers now go elsewhere, takes none here.
  */
 function InboxAnswerButtons(props: {
   readonly variant: "card" | "bar";
@@ -777,7 +777,7 @@ function InboxAnswerButtons(props: {
 }
 
 /**
- * An ask In progress, in place of its answers: the answer this Mac sent, where it went (the
+ * An ask Running lists, in place of its answers: the answer this Mac sent, where it went (the
  * Board's own status line, its record), and that the bot is on it.
  */
 function InboxAskProgress(props: {

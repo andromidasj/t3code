@@ -39,21 +39,28 @@ import {
 } from "./sidebarLineage";
 
 /** The Inbox's tabs, in header order. */
-export const INBOX_TABS = ["needs", "inflight", "snoozed", "closed"] as const;
+export const INBOX_TABS = ["needs", "running", "snoozed", "closed"] as const;
 export type InboxTab = (typeof INBOX_TABS)[number];
 
 const isInboxTab = (value: unknown): value is InboxTab =>
   typeof value === "string" && (INBOX_TABS as ReadonlyArray<string>).includes(value);
 
-/** A tab read from a URL or this device's storage; Parked's asks now list under Snoozed. */
+/** Tabs earlier builds wrote to URLs and this device's storage, by the tab that lists them now. */
+const RENAMED_TABS: Readonly<Record<string, InboxTab>> = { parked: "snoozed", inflight: "running" };
+
+/** A tab read from a URL or this device's storage, earlier builds' names included. */
 export const readInboxTab = (value: unknown): InboxTab | undefined =>
-  value === "parked" ? "snoozed" : isInboxTab(value) ? value : undefined;
+  typeof value === "string" && Object.hasOwn(RENAMED_TABS, value)
+    ? RENAMED_TABS[value]
+    : isInboxTab(value)
+      ? value
+      : undefined;
 
 export interface InboxItemEntry {
   readonly kind: "item";
   readonly key: string;
   readonly row: BoardItemRow;
-  /** The answer sent from this Mac while it still stands, for an In flight row. */
+  /** The answer sent from this Mac while it still stands, for a Running card. */
   readonly sent: BoardSentAnswer | null;
   /** When the row last changed: the answer going out, else the bot's last check. */
   readonly at: string | null;
@@ -121,7 +128,7 @@ export interface InboxSettledEntry {
 
 export type InboxClosedEntry = InboxClosedAsk | InboxSettledEntry;
 
-/** What the In progress tab lists, in its order. Each group is newest activity first. */
+/** What the Running tab lists, in its order. Each group is newest activity first. */
 export interface InboxInflight {
   /** Working asks the bot hasn't looked at for 3 hours, and work idle for 2 days. */
   readonly stuck: ReadonlyArray<InboxProgressEntry>;
@@ -333,7 +340,7 @@ function inboxClosed(
   return [...asks.values(), ...settled].toSorted((a, b) => time(b.at) - time(a.at));
 }
 
-/** An ask In progress lists: an answer from this Mac still stands, or the bot works on it. */
+/** An ask Running lists: an answer from this Mac still stands, or the bot works on it. */
 export const isInboxAskInProgress = (
   item: Pick<BoardItem, "status">,
   sent: BoardSentAnswer | null,
@@ -426,7 +433,7 @@ export function buildInbox(input: {
   const notReady: InboxItemEntry[] = [];
   for (const row of [...lists.ready, ...lists.inProgress, ...lists.later, ...lists.notReady]) {
     const listed = entry(row);
-    // An answer that still locks the ask (findBoardSentAnswer) is in progress, whatever moved it.
+    // An answer that still locks the ask (findBoardSentAnswer) lists under Running, whatever moved it.
     if (isInboxAskInProgress(row.item, listed.sent)) {
       acting.push(listed);
       continue;
@@ -486,12 +493,22 @@ export function inboxTabItems(model: InboxModel, tab: InboxTab): ReadonlyArray<I
   switch (tab) {
     case "closed":
       return [];
-    case "inflight":
+    case "running":
       return [...model.inflight.stuck.filter(isItem), ...model.inflight.acting];
     default:
       return model[tab];
   }
 }
+
+/**
+ * A card Running lists: an answered ask a bot is acting on, the one kind so far. Another kind
+ * (scheduled work, say) joins this union and inboxRunningEntries.
+ */
+export type InboxRunningEntry = InboxItemEntry;
+
+/** Running's cards, in the order its steps take them: stuck asks first, then newest activity. */
+export const inboxRunningEntries = (model: InboxModel): ReadonlyArray<InboxRunningEntry> =>
+  inboxTabItems(model, "running");
 
 /** A row the domain and label picks apply to. */
 type InboxTaggedEntry = InboxItemEntry | InboxWorkEntry | InboxClosedAsk;
@@ -511,7 +528,7 @@ const isClosedAsk = (entry: InboxClosedEntry): entry is InboxClosedAsk => entry.
 /** The rows of a tab the picks apply to: every row but threads. */
 function inboxTabTagged(model: InboxModel, tab: InboxTab): ReadonlyArray<InboxTaggedEntry> {
   switch (tab) {
-    case "inflight":
+    case "running":
       return [...inboxTabItems(model, tab), ...model.inflight.others];
     case "closed":
       return model.closed.filter(isClosedAsk);
@@ -548,7 +565,7 @@ export function inboxAskPlace(model: InboxModel, key: string): InboxAskTab | "no
 
 /**
  * Where an ask is listed, which decides how it can move: Needs you, Snoozed's asks with a wake
- * time and without one, and its not-ready ones, which waking can't bring back. In progress asks
+ * time and without one, and its not-ready ones, which waking can't bring back. Running asks
  * have an answer standing, so they don't move (null), nor do asks the Inbox doesn't list.
  */
 export type InboxMovePlace = "needs" | "snoozed" | "noWakeTime" | "notReady";
@@ -568,7 +585,7 @@ export const isAsleep = (place: InboxMovePlace | null): boolean =>
 export function inboxTabCount(model: InboxModel, tab: InboxTab): number {
   const { inflight } = model;
   switch (tab) {
-    case "inflight":
+    case "running":
       return (
         inflight.stuck.length +
         inflight.acting.length +

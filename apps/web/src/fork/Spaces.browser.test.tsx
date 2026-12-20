@@ -302,8 +302,8 @@ describe("Spaces sidebar", () => {
     quiet();
     swipe(row(repoAsk)!, [-20, -20, -20, -20, -20]);
     await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
-    // A push that rises out of the decaying tail is the next swipe: it switches again at once.
-    swipe(row(eagleMain)!, [-12, -6, -2, -25, -25, -25]);
+    // A push that rises out of the decaying tail for two of its stretches is the next swipe.
+    swipe(row(eagleMain)!, [-12, -6, -2, -25, -25, -25, -25, -25, -25]);
     await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
     // Drifting up or down mid-gesture keeps it the same gesture too.
     quiet();

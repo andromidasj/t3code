@@ -285,7 +285,7 @@ function InboxMainList(props: {
   filtered: boolean;
   /** The Board has been read, so its asks lead the list rather than arriving under its replies. */
   boardRead: boolean;
-  /** Below the tab's rows, such as Running's Today and Scheduled jobs. */
+  /** Below the tab's rows and above Recently closed, such as Running's Today and Scheduled jobs. */
   footer: React.ReactNode;
 }) {
   const gt = useGT();
@@ -506,14 +506,12 @@ function InboxMainList(props: {
           )}
         </div>
       )}
-      {tab === "closed" ? null : (
-        <div className="mx-auto flex w-full max-w-5xl px-2 pt-1">
-          <InboxRecentlyClosedLink count={model.closed.length} />
-        </div>
-      )}
       {props.footer === null ? null : (
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 pt-2 pb-6">
-          {props.footer}
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 pt-2">{props.footer}</div>
+      )}
+      {tab === "closed" ? null : (
+        <div className="mx-auto flex w-full max-w-5xl px-2 pt-1 pb-6">
+          <InboxRecentlyClosedLink count={model.closed.length} />
         </div>
       )}
     </div>

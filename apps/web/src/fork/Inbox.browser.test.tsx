@@ -3989,6 +3989,13 @@ it("folds the Board's Today and Scheduled jobs at the bottom of Running, by the 
     .element(jobs.getByRole("button", { name: "Scheduled jobs" }))
     .toHaveAttribute("aria-expanded", "false");
   expect(page.getByText("Shipped the fix").query()).toBeNull();
+  // The Recently closed link ends the list, after them.
+  const closedLink = mainList()
+    .getByRole("button", { name: /^Recently closed/ })
+    .element();
+  expect(
+    jobs.element().compareDocumentPosition(closedLink) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   await today.getByRole("button", { name: "Today" }).click();
   await expect.element(page.getByText("Shipped the fix")).toBeVisible();
   await expect.element(page.getByText("Paid the rent")).toBeVisible();

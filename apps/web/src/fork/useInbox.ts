@@ -47,6 +47,7 @@ import { inboxDigitFromEvent, matchesInboxShortcut } from "./inboxShortcuts.logi
 import {
   buildInbox,
   EMPTY_INBOX,
+  isInboxAskInProgress,
   inboxAskPlace,
   inboxAskTab,
   filterInbox,
@@ -234,9 +235,9 @@ export function useInboxAnswerBlock(
 }
 
 /**
- * Opens a Board item in its tab over the thread its answers go to, in this Space even when the
- * thread is another's; with no thread, as its card in the Inbox's main panel, whose form starts
- * one or says why. It counts as read once its card shows (InboxItemView).
+ * Opens a Board item in its tab where inboxItemLocation puts it, in this Space even when that
+ * thread is another's; one In progress with its conversation unfolded, to show what the bot does
+ * with the answer. It counts as read once its card shows (InboxItemView).
  */
 export function useOpenInboxItem() {
   const navigate = useNavigate();
@@ -247,8 +248,12 @@ export function useOpenInboxItem() {
     options: { readonly replace?: boolean; readonly tab?: InboxTab } = {},
   ) => {
     const tab = options.tab ?? locationInboxTab(router.state.location);
-    const location = inboxItemLocation(row, environments, tab);
+    const sent = findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item);
+    const location = inboxItemLocation(row, environments, tab, sent);
     const replace = options.replace ?? false;
+    if (isInboxAskInProgress(row.item, sent)) {
+      useInboxUiStore.setState({ expandedKey: row.key });
+    }
     if (location.params !== null) {
       keepSpaceForRoute(
         scopeThreadRef(
@@ -269,20 +274,24 @@ export function useOpenInboxItem() {
 }
 
 /**
- * Where an ask opens in its tab: over the thread its answers go to (`params`), else, with no
- * thread to sit on, as its card in the Inbox's main panel (null `params`).
+ * Where an ask opens in its tab: over the thread its standing answer went to, else the one its
+ * answers go to (`params`), else, with no thread to sit on, as its card in the Inbox's main panel
+ * (null `params`).
  */
 function inboxItemLocation(
   row: BoardItemRow,
   environments: Parameters<typeof resolveInboxItemTarget>[1],
   tab: InboxTab,
+  sent: BoardSentAnswer | null,
 ) {
   const target = resolveInboxItemTarget(row, environments);
   return {
     params:
-      target.kind === "thread"
-        ? { environmentId: target.environmentId, threadId: target.threadId }
-        : null,
+      sent !== null
+        ? { environmentId: sent.environmentId, threadId: sent.threadId }
+        : target.kind === "thread"
+          ? { environmentId: target.environmentId, threadId: target.threadId }
+          : null,
     search: { inboxItem: row.key, ...inboxTabSearch(tab) },
   };
 }

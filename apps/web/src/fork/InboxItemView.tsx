@@ -6,6 +6,7 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   ArrowUpRightIcon,
+  BotIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CheckIcon,
@@ -52,7 +53,13 @@ import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import type { BoardItem } from "./boardData";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
-import { inboxMovePlace, inboxSequence, isAsleep, stepInbox } from "./inbox.logic";
+import {
+  inboxMovePlace,
+  inboxSequence,
+  isAsleep,
+  isInboxAskInProgress,
+  stepInbox,
+} from "./inbox.logic";
 import { useScopedInboxItem } from "./InboxItemScope";
 import { inboxKeyActs } from "./inboxKeys";
 import { InboxMoveMenuItems } from "./InboxMoveMenu";
@@ -423,7 +430,7 @@ export function InboxAskPanel(props: {
 }) {
   const gt = useGT();
   const { itemKey } = props;
-  const { row, sentAnswers, loaded } = useInboxItem(itemKey);
+  const { row, sent, sentAnswers, loaded } = useInboxItem(itemKey);
   useMarkInboxAskRead(row);
   const { environments } = useEnvironments();
   const { inboxShortcuts } = useForkSettings();
@@ -470,6 +477,7 @@ export function InboxAskPanel(props: {
   }, [onKeyDown]);
   // Its desk's machine, where its links were written, whatever its answers go to.
   const target = row === null ? null : resolveInboxItemTarget(row, environments);
+  const inProgress = row !== null && isInboxAskInProgress(row.item, sent);
   const environmentId =
     row?.desk.environmentId != null
       ? EnvironmentId.make(row.desk.environmentId)
@@ -506,17 +514,21 @@ export function InboxAskPanel(props: {
                 threadRef={undefined}
                 pullRequestPanelRef={props.pullRequestPanelRef}
               />
-              <BoardItemAnswer
-                key={row.key}
-                itemKey={row.key}
-                item={row.item}
-                desk={row.desk}
-                markdownEnvironmentId={environmentId}
-                panelThreadRef={null}
-                numbered
-                onSent={() => advanceRef.current?.(row.key)}
-                onPickDestination={() => void openItem(row, { replace: true })}
-              />
+              {inProgress ? (
+                <InboxAskProgress row={row} panelThreadRef={null} />
+              ) : (
+                <BoardItemAnswer
+                  key={row.key}
+                  itemKey={row.key}
+                  item={row.item}
+                  desk={row.desk}
+                  markdownEnvironmentId={environmentId}
+                  panelThreadRef={null}
+                  numbered
+                  onSent={() => advanceRef.current?.(row.key)}
+                  onPickDestination={() => void openItem(row, { replace: true })}
+                />
+              )}
             </div>
           </>
         )}
@@ -690,7 +702,7 @@ function InboxAskSteps(props: { readonly itemKey: string }) {
 
 /**
  * The item's answer buttons, for the card (numbered, with where answers go) and the Latest ask
- * bar. An item the bot is working on, or whose answers now go elsewhere, takes none here.
+ * bar. An item In progress, or whose answers now go elsewhere, takes none here.
  */
 function InboxAnswerButtons(props: {
   readonly variant: "card" | "bar";
@@ -705,10 +717,10 @@ function InboxAnswerButtons(props: {
   const openItem = useOpenInboxItem();
   const { row } = props;
   const { block } = useInboxAnswerBlock(row, props.threadRef, props.sent);
-  if (block === "working") {
-    return (
-      <p className="text-muted-foreground text-xs">{gt`The bot is working on your answer.`}</p>
-    );
+  if (block === "answered" || block === "working") {
+    return props.variant === "card" ? (
+      <InboxAskProgress row={row} panelThreadRef={props.threadRef} />
+    ) : null;
   }
   if (block === "moved") {
     return (
@@ -757,6 +769,38 @@ function InboxAnswerButtons(props: {
         {...(card ? { onPickDestination: () => void openItem(row, { replace: true }) } : {})}
       />
     </>
+  );
+}
+
+/**
+ * An ask In progress, in place of its answers: the answer this Mac sent, where it went (the
+ * Board's own status line, its record), and that the bot is on it.
+ */
+function InboxAskProgress(props: {
+  readonly row: BoardItemRow;
+  readonly panelThreadRef: ScopedThreadRef | null;
+}) {
+  const gt = useGT();
+  const { row } = props;
+  const { sent } = useInboxItem(row.key);
+  return (
+    <div data-inbox-ask-progress className="flex flex-col gap-1.5">
+      {sent === null ? null : (
+        <BoardItemAnswer
+          key={row.key}
+          itemKey={row.key}
+          item={row.item}
+          desk={row.desk}
+          markdownEnvironmentId={props.panelThreadRef?.environmentId ?? null}
+          panelThreadRef={props.panelThreadRef}
+          collapseWhenSent
+        />
+      )}
+      <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
+        <BotIcon aria-hidden className="size-3.5 shrink-0" />
+        {gt`The bot is working on your answer.`}
+      </p>
+    </div>
   );
 }
 

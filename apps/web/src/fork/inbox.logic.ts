@@ -333,6 +333,12 @@ function inboxClosed(
   return [...asks.values(), ...settled].toSorted((a, b) => time(b.at) - time(a.at));
 }
 
+/** An ask In progress lists: an answer from this Mac still stands, or the bot works on it. */
+export const isInboxAskInProgress = (
+  item: Pick<BoardItem, "status">,
+  sent: BoardSentAnswer | null,
+): boolean => sent !== null || item.status === "working";
+
 const isUrgent = (item: Pick<BoardItem, "labels">) => item.labels.includes("urgent");
 
 const hasStarted = (item: Pick<BoardItem, "startsAt">, now: number) =>
@@ -421,7 +427,7 @@ export function buildInbox(input: {
   for (const row of [...lists.ready, ...lists.inProgress, ...lists.later, ...lists.notReady]) {
     const listed = entry(row);
     // An answer that still locks the ask (findBoardSentAnswer) is in progress, whatever moved it.
-    if (listed.sent !== null || row.item.status === "working") {
+    if (isInboxAskInProgress(row.item, listed.sent)) {
       acting.push(listed);
       continue;
     }

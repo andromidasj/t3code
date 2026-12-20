@@ -2147,6 +2147,78 @@ it("locks an item the bot is working on: no answer buttons, no composer send, no
   expect(messageDispatches()).toEqual([]);
 });
 
+it("opens an In progress ask over its thread unfolded, with its answer and the bot's status in place of answers, stepping in the list's order", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  const pane = () => document.querySelector("[data-fork-inbox-pane]");
+  const position = () => card.element().querySelector("[data-inbox-ask-position]")?.textContent;
+  const open = (key: string) =>
+    vi.waitFor(() =>
+      expect(router.state.location.search).toEqual({ inboxItem: key, inboxTab: "inflight" }),
+    );
+  await mainRow(/How much budget/).click();
+  await card.getByRole("button", { name: /^Use the maximum/ }).click();
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await tab(/^In progress/).click();
+  await vi.waitFor(() => expect(rowKeys(acting())).toEqual(["studio/budget", "studio/deploy"]));
+
+  await mainRow(/How much budget/).click();
+  await open("studio/budget");
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
+  // Its conversation unfolds above it, to show what the bot does with the answer.
+  await vi.waitFor(() => expect(pane()).toBeNull());
+  await expect.element(page.getByText(`Answer 0 for ${DESK_THREAD.id}.`)).toBeVisible();
+  const toggle = card.getByRole("button", { name: /(Hide|Show full) conversation/ });
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+  // What went out and the bot's status stand in for its answers, which take nothing more.
+  await expect.element(card).toMatchTextContent(/Sent "Use the maximum" to/);
+  await expect.element(card.getByText("The bot is working on your answer.")).toBeVisible();
+  expect(card.getByRole("group", { name: "Answers" }).query()).toBeNull();
+  expect(card.getByRole("button", { name: /^Snooze/ }).query()).toBeNull();
+  await vi.waitFor(() => expect(position()).toBe("1 of 2"));
+  // Folding it stays the user's choice.
+  await toggle.click();
+  await vi.waitFor(() => expect(pane()).not.toBeNull());
+
+  // ↓ and the step keys go through In progress in its list's order, each one unfolded.
+  await card.getByRole("button", { name: "Next ask", exact: true }).click();
+  await open("studio/deploy");
+  await vi.waitFor(() => expect(pane()).toBeNull());
+  await vi.waitFor(() => expect(position()).toBe("2 of 2"));
+  await expect.element(card.getByRole("button", { name: "Next ask", exact: true })).toBeDisabled();
+  await expect.element(card.getByText("The bot is working on your answer.")).toBeVisible();
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}[[{/Shift}{/ControlOrMeta}");
+  await open("studio/budget");
+  await vi.waitFor(() => expect(position()).toBe("1 of 2"));
+  expect(messageDispatches()).toHaveLength(1);
+});
+
+it("opens an In progress ask with no thread as its card alone in the Inbox, with no answer controls", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  routeToNewThread("studio/deploy");
+  await tab(/^In progress/).click();
+  await mainRow(/Deploy the fix\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      inboxItem: "studio/deploy",
+      inboxTab: "inflight",
+    }),
+  );
+  expect(router.state.location.pathname).toBe("/inbox");
+  const card = page.getByRole("article", { name: "Ask" });
+  await expect.element(card.getByText("The bot is working on your answer.")).toBeVisible();
+  expect(card.getByRole("textbox", { name: "Reply" }).query()).toBeNull();
+  expect(card.getByRole("group", { name: "Answers" }).query()).toBeNull();
+  await vi.waitFor(() =>
+    expect(card.element().querySelector("[data-inbox-ask-position]")?.textContent).toBe("1 of 1"),
+  );
+});
+
 it("opens an ask whose answers start a new thread as its card in the Inbox, never the Board", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
@@ -2259,12 +2331,13 @@ it("opens the thread of a new-thread card's own Sent to strip by key, not a late
   answered("copy", OTHER_THREAD.id, "2026-12-18T18:00:00.000Z");
   answered("budget", DESK_THREAD.id, "2026-12-18T19:00:00.000Z");
 
+  // Answered, it opens over the thread its answer went to, though its answers start new ones.
   await tab(/^In progress/).click();
   await mainRow(/Send the launch note\?/).click();
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
-  expect(router.state.location.pathname).toBe("/inbox");
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`);
   const strip = page
     .getByRole("article", { name: "Ask" })
     .getByRole("status")
@@ -2272,9 +2345,8 @@ it("opens the thread of a new-thread card's own Sent to strip by key, not a late
   await expect.element(strip).toMatchTextContent(`Sent to Thread ${OTHER_THREAD.id}`);
   (document.activeElement as HTMLElement | null)?.blur();
   await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
-  await vi.waitFor(() =>
-    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`),
-  );
+  await vi.waitFor(() => expect(onThreads(router)).toBe(true));
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`);
 });
 
 it("warns that an ask isn't ready on its card, over its thread and as a new-thread card", async () => {

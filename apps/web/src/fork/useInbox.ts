@@ -48,6 +48,7 @@ import {
   inboxTabItems,
   nextInboxAsk,
   resolveInboxFilter,
+  type InboxEntry,
   type InboxModel,
   type InboxTab,
 } from "./inbox.logic";
@@ -76,8 +77,9 @@ import {
   useInboxFilter,
   useInboxUiStore,
   useSidebarView,
+  type InboxPageSearch,
 } from "./inboxView";
-import { filterSpaceThreads } from "./spacesView.logic";
+import { filterSpaceThreads, type SpaceScope } from "./spacesView.logic";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 import { useSpaceScope } from "./useSpaceScope";
 
@@ -88,6 +90,7 @@ import { useSpaceScope } from "./useSpaceScope";
 function useUnfilteredInboxModel(active: boolean): {
   readonly model: InboxModel;
   readonly data: BoardData | null;
+  readonly space: SpaceScope | null;
 } {
   const board = useAnsweredBoardData(active);
   const { sent } = board;
@@ -104,7 +107,7 @@ function useUnfilteredInboxModel(active: boolean): {
   useEffect(() => {
     if (retired !== "") forgetInboxMoves(retired.split("\n"));
   }, [retired]);
-  if (!active) return { model: EMPTY_INBOX, data: null };
+  if (!active) return { model: EMPTY_INBOX, data: null, space };
   const model = buildInbox({
     data,
     sent,
@@ -117,18 +120,19 @@ function useUnfilteredInboxModel(active: boolean): {
       launchedLanes: readForkLauncherEdges(threads),
     },
   });
-  return { model, data };
+  return { model, data, space };
 }
 
 /**
  * The shown Space's Inbox with its desk, domain and label picks applied, as every list and count
- * shows it; `all` is the Inbox before the picks, for their chips, and `data` the Space's Board.
+ * shows it; `all` is the Inbox before the picks, for their chips, `data` the Space's Board and
+ * `space` what the Space holds (null with Spaces off or one Space).
  */
 export function useInbox(active: boolean) {
-  const { model: all, data } = useUnfilteredInboxModel(active);
+  const { model: all, data, space } = useUnfilteredInboxModel(active);
   const [saved, setFilter] = useInboxFilter(useActiveSpaceViewKey());
   const filter = resolveInboxFilter(saved, inboxFacets(all, "needs", saved), data?.desks ?? []);
-  return { all, model: filterInbox(all, filter), filter, setFilter, data };
+  return { all, model: filterInbox(all, filter), filter, setFilter, data, space };
 }
 
 /** The shown Space's Inbox as its lists show it (see useInbox). */
@@ -271,6 +275,29 @@ function inboxItemLocation(
         : null,
     search: { inboxItem: row.key, ...inboxTabSearch(tab) },
   };
+}
+
+/**
+ * Opens the Space's Inbox section, then goes to an Inbox place: the Threads place it leaves is
+ * kept while the route still shows it, for the switch back.
+ */
+export function useOpenInboxPlace() {
+  const navigate = useNavigate();
+  const [, setView] = useSidebarView(useActiveSpaceViewKey());
+  return (search: InboxPageSearch, options: { readonly replace?: boolean } = {}) => {
+    setView("inbox");
+    return navigate({ to: INBOX_PATH, search, replace: options.replace ?? false });
+  };
+}
+
+/** Opens one of the Inbox's rows: an ask in `tab`, or a reply's thread. */
+export function useOpenInboxEntry() {
+  const openItem = useOpenInboxItem();
+  const openThread = useOpenInboxThread();
+  return (entry: InboxEntry, tab: InboxTab) =>
+    entry.kind === "item"
+      ? openItem(entry.row, { tab })
+      : openThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id });
 }
 
 /** Opens a thread full screen in the Threads view, leaving the Inbox for this Space. */

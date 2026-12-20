@@ -52,7 +52,7 @@ import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import type { BoardItem } from "./boardData";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
-import { inboxMovePlace, inboxSequence, isAsleep } from "./inbox.logic";
+import { inboxMovePlace, inboxSequence, isAsleep, stepInbox } from "./inbox.logic";
 import { useScopedInboxItem } from "./InboxItemScope";
 import { inboxKeyActs } from "./inboxKeys";
 import { InboxMoveMenuItems } from "./InboxMoveMenu";
@@ -88,8 +88,8 @@ import {
   useInboxAnswerBlock,
   useInboxModel,
   useMoveInboxAsk,
+  useOpenInboxEntry,
   useOpenInboxItem,
-  useOpenInboxThread,
   useOpenInThreads,
   useOpenLastAnswerKey,
 } from "./useInbox";
@@ -619,21 +619,23 @@ function InboxCardMoves(props: {
 }
 
 /**
- * ↑ and ↓ beside Snooze: the previous and next row of the ask's tab, in the order its step keys
- * take (inboxSequence), with those keys as hints; off at either end.
+ * ↑ and ↓ beside Snooze: one step through the ask's tab, exactly as its step keys take it
+ * (stepInbox over inboxSequence), with those keys as hints; off where they open nothing.
  */
 function InboxAskSteps(props: { readonly itemKey: string }) {
   const gt = useGT();
   const model = useInboxModel(true);
   const tab = useRouteInboxTab();
   const { inboxShortcuts } = useForkSettings();
-  const openItem = useOpenInboxItem();
-  const openThread = useOpenInboxThread();
+  const openEntry = useOpenInboxEntry();
   const sequence = inboxSequence(model, tab);
-  const index = sequence.findIndex((entry) => entry.key === props.itemKey);
+  const target = (step: 1 | -1) => {
+    const key = stepInbox(sequence, props.itemKey, step);
+    return sequence.find((entry) => entry.key === key);
+  };
   const steps = [
-    { id: "previous", entry: index > 0 ? sequence[index - 1] : undefined, icon: <ArrowUpIcon /> },
-    { id: "next", entry: index < 0 ? undefined : sequence[index + 1], icon: <ArrowDownIcon /> },
+    { id: "previous", entry: target(-1), icon: <ArrowUpIcon /> },
+    { id: "next", entry: target(1), icon: <ArrowDownIcon /> },
   ] as const;
   return (
     <span className="inline-flex items-center gap-0.5">
@@ -648,13 +650,7 @@ function InboxAskSteps(props: { readonly itemKey: string }) {
             aria-label={id === "previous" ? gt`Previous ask` : gt`Next ask`}
             aria-keyshortcuts={inboxAriaKeyShortcut(inboxShortcuts, id, navigator.platform)}
             onClick={() => {
-              if (entry === undefined) return;
-              if (entry.kind === "item") void openItem(entry.row, { tab });
-              else
-                void openThread({
-                  environmentId: entry.thread.environmentId,
-                  threadId: entry.thread.id,
-                });
+              if (entry !== undefined) void openEntry(entry, tab);
             }}
           >
             {icon}

@@ -14,7 +14,7 @@ import { threadShortcutContext } from "~/components/Sidebar.logic";
 import { resolveShortcutCommand, threadTraversalDirectionFromCommand } from "~/keybindings";
 import { cn } from "~/lib/utils";
 import { isWorkspaceElementVisible } from "~/lib/workspaceFocus";
-import { readThreadShell } from "~/state/entities";
+import { readThreadShell, useQuietThreadShells } from "~/state/entities";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import { boardItemDomain, plainBoardText } from "./board.logic";
@@ -59,7 +59,9 @@ import {
   useSidebarView,
   type SidebarView,
 } from "./inboxView";
-import { useInbox, useOpenInboxItem, useOpenInboxThread } from "./useInbox";
+import type { SpaceScope } from "./spacesView.logic";
+import { useInbox, useOpenInboxEntry, useOpenInboxItem } from "./useInbox";
+import { useSpaceScope } from "./useSpaceScope";
 
 export function useInboxTabLabels(): Readonly<Record<InboxTab, string>> {
   const gt = useGT();
@@ -91,10 +93,10 @@ export function useForkInboxActive(spaceId: string | null): boolean {
 /**
  * The Space's open section, Inbox or Threads, kept per Space on this device, and the switch
  * between them. Each comes back where it was left (see SidebarViewRoute): the Inbox's tab or the
- * ask it still lists, Threads' thread while it exists. Else leaving the Inbox shows an open ask's
- * thread as a plain chat, or keeps the plain thread on screen.
+ * ask it still lists, Threads' thread while it exists and the Space lists it. Else leaving the
+ * Inbox shows an open ask's thread as a plain chat, or keeps the plain thread on screen.
  */
-function useSidebarSection(spaceId: string | null, model: InboxModel) {
+function useSidebarSection(spaceId: string | null, model: InboxModel, space: SpaceScope | null) {
   const [view, setView] = useSidebarView(spaceId);
   const routeItem = useRouteInboxItem();
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
@@ -115,7 +117,11 @@ function useSidebarSection(spaceId: string | null, model: InboxModel) {
       void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab) });
       return;
     }
-    const threadRef = left.thread ? parseScopedThreadKey(left.thread) : null;
+    // Another Space's thread would take the sidebar along to that Space.
+    const threadRef =
+      left.thread && (space === null || space.threadKeys.has(left.thread))
+        ? parseScopedThreadKey(left.thread)
+        : null;
     const thread = threadRef === null ? null : readThreadShell(threadRef);
     if (threadRef !== null && thread && !thread.deletedAt && !thread.archivedAt) {
       void navigate({
@@ -154,8 +160,8 @@ export function InboxSections(props: {
   const { inboxShortcuts } = useForkSettings();
   const inboxMode = useInboxMode();
   const router = useRouter();
-  const { all, model, filter } = useInbox(inboxMode);
-  const { view, choose } = useSidebarSection(props.spaceId, model);
+  const { all, model, filter, space } = useInbox(inboxMode);
+  const { view, choose } = useSidebarSection(props.spaceId, model, space);
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
     if (!matchesInboxShortcut(event, inboxShortcuts, "switchView", navigator.platform)) return;
@@ -221,8 +227,9 @@ export function InboxSections(props: {
 /** Threads, collapsed at the bottom of the sidebar while the Inbox is open above it. */
 export function InboxThreadsDock(props: { readonly spaceId: string | null }) {
   const { inboxShortcuts } = useForkSettings();
-  // Leaving for Threads reads no ask.
-  const { choose } = useSidebarSection(props.spaceId, EMPTY_INBOX);
+  // Leaving for Threads reads no ask, only what the Space lists.
+  const space = useSpaceScope(useQuietThreadShells());
+  const { choose } = useSidebarSection(props.spaceId, EMPTY_INBOX, space);
   return (
     <div data-fork-space-slide className="shrink-0 border-sidebar-border border-t px-1 py-1">
       <SidebarSectionButton
@@ -376,8 +383,7 @@ export function InboxSidebarNav() {
   const tab = useRouteInboxTab();
   const routeItem = useRouteInboxItem();
   const routeThread = useThreadRouteRef();
-  const openItem = useOpenInboxItem();
-  const openThread = useOpenInboxThread();
+  const openEntry = useOpenInboxEntry();
   const router = useRouter();
   const labels = useInboxTabLabels();
   const { isMobile, setOpenMobile } = useSidebar();
@@ -394,8 +400,7 @@ export function InboxSidebarNav() {
 
   const open = (entry: InboxEntry) => {
     if (isMobile) setOpenMobile(false);
-    if (entry.kind === "item") void openItem(entry.row, { tab });
-    else void openThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id });
+    void openEntry(entry, tab);
   };
 
   const onStepKey = useStableCallback((event: KeyboardEvent) => {

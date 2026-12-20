@@ -13,6 +13,7 @@ import { isContextMenuOpen } from "~/contextMenuFallback";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { resolveThreadRouteRef } from "~/threadRoutes";
 
+import { BOARD_PATH } from "./boardNavigation";
 import { boardAnswerFingerprint } from "./boardSentAnswers";
 import type { BoardItem } from "./boardData";
 import { readForkSettings, useForkSettings, type ForkSettings } from "./forkSettings";
@@ -130,6 +131,9 @@ function rememberViewRoute(key: string, leaving: SidebarView, router: Pick<AnyRo
   const item = typeof search.inboxItem === "string" ? search.inboxItem : null;
   let route: SidebarViewRoute;
   if (leaving === "threads") {
+    // On an Inbox place or the Board's redirect to one, Threads' place is already gone from the
+    // route: the one kept before it left (useOpenInboxPlace) stays.
+    if (pathname === INBOX_PATH || pathname === BOARD_PATH) return;
     const ref = resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
     route = { thread: ref === null || item !== null ? null : scopedThreadKey(ref) };
   } else if (pathname === INBOX_PATH || item !== null) {

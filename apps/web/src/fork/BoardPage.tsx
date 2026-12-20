@@ -130,13 +130,8 @@ import {
   useBoardPanelStore,
 } from "./boardPanelStore";
 import { normalizeBoardUrl, useForkSettings } from "./forkSettings";
-import {
-  INBOX_PATH,
-  useActiveSpaceViewKey,
-  useInboxMode,
-  useSidebarView,
-  type InboxPageSearch,
-} from "./inboxView";
+import { useInboxMode, type InboxPageSearch } from "./inboxView";
+import { useOpenInboxPlace } from "./useInbox";
 
 /**
  * The Board page, Home included. In Inbox mode, which has neither, every way here lands on the
@@ -158,11 +153,9 @@ export function BoardPage() {
 
 /** Replaces the route with an Inbox place and opens the Space's Inbox section beside it. */
 function InboxPlaceRedirect(props: { readonly search: InboxPageSearch }) {
-  const navigate = useNavigate();
-  const [, setView] = useSidebarView(useActiveSpaceViewKey());
+  const openInboxPlace = useOpenInboxPlace();
   const redirect = useEffectEvent(() => {
-    setView("inbox");
-    void navigate({ to: INBOX_PATH, search: props.search, replace: true });
+    void openInboxPlace(props.search, { replace: true });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a redirect, as Navigate is, that also opens the Inbox section the place belongs to
   useEffect(() => redirect(), []);

@@ -33,7 +33,8 @@ import { IconAction } from "./boardPanels";
 import { openBoardPanel } from "./boardPanelStore";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
-import { INBOX_PATH, useInboxMode } from "./inboxView";
+import { useInboxMode } from "./inboxView";
+import { useOpenInboxPlace } from "./useInbox";
 
 /**
  * The merged Board's key for a link as the Board shows it now (boardLinkKey). A link from a
@@ -65,14 +66,12 @@ function useOpenBoardItem(
 ) {
   const navigate = useNavigate();
   const inboxMode = useInboxMode();
+  const openInboxPlace = useOpenInboxPlace();
   return (key: string) => {
     if (inboxMode) {
-      void navigate({
-        to: INBOX_PATH,
-        search: {
-          inboxFind: boardLinkItemKey(target),
-          ...(environmentId ? { inboxFindIn: environmentId } : {}),
-        },
+      void openInboxPlace({
+        inboxFind: boardLinkItemKey(target),
+        ...(environmentId ? { inboxFindIn: environmentId } : {}),
       });
       return;
     }

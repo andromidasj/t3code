@@ -87,15 +87,12 @@ import { Age, inboxThreadTitle, useInboxTabLabels } from "./InboxSidebar";
 import { onInboxListKeyDown } from "./inboxKeys";
 import {
   focusInboxList,
-  INBOX_PATH,
   isInboxAskUnread,
   useInboxOpened,
-  useActiveSpaceViewKey,
   useInboxMode,
   useInboxShown,
   useInboxUiStore,
   useRouteInboxTab,
-  useSidebarView,
   inboxTabSearch,
 } from "./inboxView";
 import {
@@ -106,6 +103,7 @@ import {
   useOpenInThreads,
   type InboxMoveChoice,
   useOpenInboxItem,
+  useOpenInboxPlace,
   useOpenInboxThread,
   useOpenLastAnswerKey,
 } from "./useInbox";
@@ -255,9 +253,8 @@ function InboxFindAsk(props: {
   board: Pick<BoardDataSnapshot, "data" | "unanswered">;
 }) {
   const gt = useGT();
-  const navigate = useNavigate();
   const openItem = useOpenInboxItem();
-  const [, setView] = useSidebarView(useActiveSpaceViewKey());
+  const openInboxPlace = useOpenInboxPlace();
   const key = resolveBoardAsk(props.board, props.find);
   const open = useStableCallback((resolved: string | null) => {
     const found = resolved === null ? null : findInboxAsk(props.all, resolved);
@@ -265,13 +262,8 @@ function InboxFindAsk(props: {
       void openItem(found.entry.row, { tab: found.tab, replace: true });
       return;
     }
-    setView("inbox");
     const closed = props.all.closed.some((candidate) => candidate.key === resolved);
-    void navigate({
-      to: INBOX_PATH,
-      search: inboxTabSearch(closed ? "closed" : undefined),
-      replace: true,
-    });
+    void openInboxPlace(inboxTabSearch(closed ? "closed" : undefined), { replace: true });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- navigates once the Board that holds the ask has answered, through the same open a row uses
   useEffect(() => {

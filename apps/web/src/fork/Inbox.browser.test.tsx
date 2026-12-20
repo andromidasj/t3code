@@ -698,15 +698,21 @@ it("takes Board links, Home and the Board page to the Inbox from either section"
   await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
   await expect.element(sections()).toBeVisible();
   expect(page.getByTestId("board-right-panel-tab").query()).toBeNull();
-
-  // Home lands on Needs you, opening the Inbox from Threads.
+  // Threads comes back on the chat the link was clicked in.
   await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() => expect(sections().query()).toBeNull());
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(linkerPath));
+
+  // Home lands on Needs you, opening the Inbox from Threads, which still comes back on its chat.
   await act(() => router.navigate({ to: "/board", search: { boardView: "home" } }));
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   expect(router.state.location.search).toEqual({});
   await expect.element(sections()).toBeVisible();
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(linkerPath));
+  await userEvent.keyboard(switchViewKey);
+  await expect.element(sections()).toBeVisible();
   // The Board page itself lands on the matching tab: its Jobs on In progress.
   await act(() => router.navigate({ to: "/board", search: { boardView: "jobs" } }));
   await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "inflight" }));
@@ -960,6 +966,27 @@ it("brings each view back where it was left: Threads' thread, the Inbox's tab or
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
+});
+
+it("brings Threads back to a thread only while its Space lists it, staying in the Space", async () => {
+  await using env = await mountInbox();
+  const { router } = env;
+  const otherPath = `/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
+  // Elsewhere, never visited, keeps Studio's chat on screen; its Inbox opens from there.
+  localStorage.removeItem("t3code:fork:space-last-threads");
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  expect(router.state.location.pathname).toBe(otherPath);
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+
+  // Studio's chat isn't Elsewhere's to come back to: a new thread starts there instead.
+  await userEvent.keyboard(switchViewKey);
+  await vi.waitFor(() => expect(sections().query()).toBeNull());
+  await vi.waitFor(() => expect(router.state.location.pathname).toMatch(/^\/draft\//));
+  await expect.element(spaceDot(/^Elsewhere/)).toHaveAttribute("aria-current", "true");
+  expect(readForkSettings().activeSpaceId).toBe("elsewhere");
 });
 
 it("brings each view back after the Inbox opened a reply: Threads' thread, the tab left", async () => {
@@ -1380,6 +1407,33 @@ it("steps to the previous and next ask from ↑ and ↓ beside Snooze, in the st
   await step("Previous ask").click();
   await open("studio/offsite");
   expect(router.state.location.search).toMatchObject({ inboxTab: "snoozed" });
+
+  // An ask its tab no longer lists (filtered out here) steps in as the keys do: ↓ to the first
+  // row, ↑ to the last, its reply.
+  await act(() => router.navigate({ to: "/inbox" }));
+  await pickFilter(/^Ops/, "menuitemcheckbox");
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget"]));
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id },
+      search: { inboxItem: "studio/copy" },
+    }),
+  );
+  await expect.element(step("Next ask")).toBeEnabled();
+  await step("Next ask").click();
+  await open("studio/budget");
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id },
+      search: { inboxItem: "studio/copy" },
+    }),
+  );
+  await step("Previous ask").click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${REPLY_THREAD.id}`),
+  );
 });
 
 it("swaps a row's labels and age for Snooze, Open thread and ⋯ on hover", async () => {

@@ -201,7 +201,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      one filled, an amber mini-dot where something waits on you, in Inbox mode whatever its
      Inbox lists under Needs you, filters aside; the Space's name flashes as it changes), a
      two-finger sideways swipe (one Space per swipe, however long its momentum or its drift up or
-     down, until the wheel rests 180 ms; 40 px switches), or
+     down; 40 px switches. A push that rises out of the last swipe's decaying momentum, 4 px and
+     1.5× above its low once it has fallen to 60% of its peak, or one the other way, is the next
+     swipe and switches again at once; otherwise the wheel resting 180 ms ends the swipe. Past the
+     first or last Space the sidebar nudges 6 px and springs straight back), or
      Ctrl+1 to Ctrl+9. Switching opens the thread last open in that Space (kept on this
      Mac) while it is still live and still in it, else keeps the open chat; opening a thread from
      elsewhere shows its Space and becomes that Space's last thread. The ••• next to the Space's
@@ -289,35 +292,36 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the list, Enter opens, ⌘Enter opens the thread (an item's bot thread) full screen, Esc
      closes the item. While an item is open on the Board page, ↓/↑ from the list go to the
      next/previous item; in the details they scroll. The keyboard icon in the header lists them.
-   - Inbox: Inbox mode is Spaces and the Board both on. Under the Space's header sit two
-     stacked sections, **Inbox** and **Threads**, one open at a time (`⌘⇧\`, `Ctrl+Shift+\` off
-     macOS, switches); each Space keeps its own choice on this Mac, Threads until switched, and
-     search always lists threads. Collapsed, the Inbox shows its Needs you count; open, it lists
-     its places (below) with their counts, and Threads waits at the bottom of the sidebar.
-     Threads is the Space's thread list, without the Pinned Grid. Inbox mode has no Home and no
+   - Inbox: Inbox mode is Spaces and the Board both on, so it needs Spaces: with Spaces off there
+     is no Inbox, and Home and the Board return (this Mac keeps Spaces on). Under the Space's
+     header the sidebar is one fixed tree that never changes shape: **Inbox** with its Needs you
+     count, its places **Needs you**, **In progress** and **Snoozed** (each with its count) hanging
+     off a 1px rail with an elbow into each, then **Threads** and the Space's thread list, its
+     native rows as ever, filling the rest and scrolling; search lists threads in place of the
+     tree. A place opens its list in the main panel, a thread its chat. `⌘⇧\` (`Ctrl+Shift+\` off
+     macOS) switches between the Space's last Inbox place and its last thread, as the route last
+     showed them on this Mac, and "/" opens on whichever it showed last. Threads has no Pinned
+     Grid. Inbox mode has no Home and no
      Board, in either section: no rows, Board tab (nor one in the right panel's + menu), ⌥⇧⌘H or
      ⌥⇧⌘B, launch page or palette entry. A Board link (or a link card's **Open in the Inbox**)
-     opens its ask where the Inbox lists it, else Closed or the list; any way onto the Board
+     opens its ask where the Inbox lists it, else Recently closed or the list; any way onto the Board
      page, Home included, lands on the matching Inbox place (an item open in its panel as its
-     ask, Running, Today and Jobs on In progress, the rest on Needs you) with the Inbox open.
-     With Spaces off there is no Inbox, and Home and the Board work as before. Switching back
-     returns each section where it was left: Threads on its thread (while it exists and the Space
-     lists it; a Board link, Home or the Board page keeps the chat it left; with none, from the
-     list, a new thread in the Space's project, as its new-thread button picks it), the Inbox on
-     its tab, or on its open ask while that tab still lists it. n counts Needs
-     you. The Inbox reads the Space's Board items ("asks"), as the Board does. Switching to it
-     with no ask open, or opening the app on it, shows the main panel's Inbox list (`/inbox`),
-     titled after the place the open Inbox picked: **Needs you** (open, now or anytime, or past
-     their start), **In progress**, **Snoozed**, and **Closed** last after a divider, each with
-     its count as a chip. (The Needs you tab
-     is not upstream's Needs you thread status, a thread whose agent waits on something only you
-     can finish; that status shows on thread rows, which the Inbox's sidebar hides.) In progress groups,
+     ask, Running, Today and Jobs on In progress, the rest on Needs you).
+     Switching back returns each where it was left: Threads on its thread (while it exists and the
+     Space lists it; with none, from the list, a new thread in the Space's project, as its
+     new-thread button picks it; from an ask, its thread as a plain chat), the Inbox on its tab, or
+     on its open ask while that tab still lists it. The Inbox reads the Space's Board items
+     ("asks"), as the Board does. The main panel's Inbox list (`/inbox`) is titled after the place
+     picked: **Needs you** (open, now or anytime, or past their start), **In progress** or
+     **Snoozed**; each list ends in a small **Recently closed** link to the last 7 days' closed
+     asks, read-only. (The Needs you tab is not upstream's Needs you thread status, a thread whose
+     agent waits on something only you can finish; that status shows on thread rows.) In progress groups,
      newest activity first: **Stuck** (red dot: a working ask nothing touched for 3 hours, a running or
      waiting thread idle for 2 days), **Answered · bot acting** (`status: working`, or answered
      from this Mac), **Running work** (the Space's running or waiting threads, one row per
      top-level thread, its working lanes as "+N lanes") and **Waiting on others** (the Board's
      work rows and what blocks them), then the Board's **Today** (what the bots logged today) and
-     **Scheduled jobs**, folded at the bottom (jobs open on their own while one fails). Closed lists the last 7 days, newest first: each desk's
+     **Scheduled jobs**, folded at the bottom (jobs open on their own while one fails). Recently closed lists the last 7 days, newest first: each desk's
      `done` list, asks answered from this Mac that have left the Board since (for a desk whose
      board.py has no `done` yet; an ask in both shows once, as done), and the Space's settled
      threads. Snoozed lists this Mac's snoozes and start times still ahead, soonest first, each
@@ -351,12 +355,11 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      nothing). It moves the ask at once and is kept on
      this Mac once sent, until the Board changes the ask in any way (its recommendation, dependencies or a re-check included), an
      answer goes out for it, or the snooze wakes; a send that fails puts the ask back with an
-     error. A thread row opens its thread. While an ask is open, the open Inbox lists
-     its tab's asks to jump between under its places.
-     An ask opens over the thread its answers go to (the Board's rule, with this Mac's Change
+     error. A thread row opens its thread.
+     An ask opens alone in the main panel, over the thread its answers go to (the Board's rule, with this Mac's Change
      pick), in the Space that lists it even when that thread is another Space's, and counts as
      read once its card shows, with the conversation folded away: the ask, its domain, type and age, "from
-     <thread> ↗" (the ask's own thread, which it opens in Threads; else "from <desk>"), **Snooze**, and ↑ and ↓ to the previous and next row of its tab (exactly
+     <thread> ↗" (the ask's own thread, which it opens in Threads; else "from <desk>"), **Snooze**, where it sits in its tab ("2 of 5"), and ↑ and ↓ to the previous and next row of its tab (exactly
      as the step keys go, with their keys, off where they open nothing), then its card with its summary, details,
      folded History/Background/For sections and its answers, the recommended one filled, each
      with its key 1–9. **Show full conversation** or ⌘G unfolds the thread's real history above the
@@ -367,20 +370,23 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      it). A banner on the composer reads "Answering: <ask> · in <thread>"; only its tooltip shows
      the `Board <id>:` prefix, and the provider's predicted next prompt stays off there. An ask
      without answer buttons says to type the answer. Under the full conversation the card sits
-     on its own tinted surface labelled **Your ask**. After an answer, "Sent to <thread> · Open"
-     shows above the ask the Inbox advanced to, in that Space only (until dismissed or Escape),
-     and on the answered ask; Open, or ⌘⌥O on the Inbox list or an open ask, opens that thread in
-     Threads, where a wrong answer can be stopped. The key opens the strip that shows it (the
-     newer of two), else the last answer's thread. An answered ask moves to In progress and the next one in its tab
-     opens, as it does when a snooze or wake moves the open ask out of its tab; one the
-     bot is working on, or whose answers now go elsewhere, takes no answer there. Keys: ↑/↓ and Enter
+     on its own tinted surface labelled **Your ask**. Right after an answer, a "Sent to <thread> ·
+     Open" bar shows above the ask the Inbox advanced to, for 8 seconds (held while hovered or
+     focused) or until anything else opens, another Space included, and never again; Open, or ⌘⌥O on the Inbox list or an open ask, opens that thread in
+     Threads, where a wrong answer can be stopped. The key opens the bar's answer, else the open
+     ask's own, else the last answer's thread. An answered ask moves to In progress and the next one in its tab
+     opens, as it does when a snooze or wake moves the open ask out of its tab; one whose answers
+     now go elsewhere takes no answer there. An In progress ask opens over the thread its answer
+     went to (or alone in the main panel with none), conversation unfolded so the bot's work
+     shows (fold it with ⌘G as usual), with `Sent "<answer>" to <thread>` and "The bot is working
+     on your answer." in place of its answers, which take nothing while that answer stands. Keys: ↑/↓ and Enter
      in the lists (the main list takes focus whenever it opens, on its last focused row, else its
      first, unless a field, dialog or menu has it), ⌘1–⌘9 open the Nth ask of the tab shown, as
      filtered (replies don't count, and a digit past the last ask does nothing), while the
-     Inbox list, its sidebar list or an ask shows (instead of the thread jumps, from the
+     Inbox list or an ask shows (instead of the thread jumps, from the
      composer too; elsewhere they stay the thread jumps), plain 1–9 answer while focus is outside a text field, ⌘G, ⌘⇧[ and ⌘⇧] step through the tab (as do
      thread.previous/next's own keys, Ctrl+Tab and Ctrl+Shift+Tab on desktop, which step the
-     Inbox's rows instead of the hidden threads while the Inbox is shown), and Escape goes back
+     Inbox's rows instead of the threads while an Inbox list or ask shows), and Escape goes back
      to the list with the ask's row focused. Escape in an ask never stops its thread's running
      turn, so the stop button there shows no Escape hint; another key bound to thread.stop still
      stops it. These keys act only on the shown
@@ -393,7 +399,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      all nine asks: the modifiers recorded with any digit; keys saved while ⌘1–9 answered keep
      their plain-digit answer key, cleared or not, and leave ⌘1–9 to the asks, unless the
      answer key was changed from ⌘1–9: that one keeps answering), and names any app, Board, Space or panel-size shortcut
-     one shares; the hints show the current keys. An ask whose answers would start a new
+     one shares; the buttons' hints show the current keys (the sidebar has no key legend). An ask whose answers would start a new
      thread, or have nowhere to go, opens as its card in the Inbox's main panel instead of over a
      thread: the Board's answer form (its reply, "Answers go to a new thread in <project>" and
      Change, where a thread picked reopens the ask over it), with the same checks, keys 1–9,
@@ -484,5 +490,5 @@ before showing its settings, the fork's included.
 | Board answer routing menu and In progress fold              | none (fork-only)           | the Board patch is dropped              |
 | Inbox per Space: main-panel list, ask view over its thread  | none (fork-only)           | the Board patch is dropped              |
 | Inbox stands in for the Board in Inbox view (Today, Jobs)   | none (fork-only)           | the Board patch is dropped              |
-| Inbox mode: stacked Inbox/Threads, no Home or Board         | none (fork-only)           | the Board patch is dropped              |
+| Inbox mode: fixed Inbox tree over Threads, no Home or Board | none (fork-only)           | the Board patch is dropped              |
 | Space dots, one Space per swipe, Inbox Filter menu          | none (fork-only)           | the Spaces patch is dropped             |

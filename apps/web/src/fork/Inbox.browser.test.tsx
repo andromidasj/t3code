@@ -2450,6 +2450,40 @@ it("keeps a new-thread reply typed after reopening its ask while the first one w
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null")).toBe("Second thoughts");
 });
 
+it("keeps a new-thread ask's unsent reply when one of its answer buttons goes out instead", async () => {
+  const draftKey = "t3code:fork:board-reply:studio/copy";
+  onTestFinished(() => localStorage.removeItem(draftKey));
+  await using env = await mountInbox({ view: "inbox" });
+  const launches: string[] = [];
+  using _launch = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    (input: OrchestrationV2ThreadLaunchInput) => {
+      launches.push(input.initialMessage?.text ?? "");
+      const threadId = input.threadId ?? ThreadId.make("launched");
+      return Effect.succeed({
+        threadId,
+        projection: projectionOf({ id: threadId, title: input.title, runs: [], items: [] }),
+        resumed: false,
+      });
+    },
+  );
+  routeToNewThread("studio/copy");
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("textbox", { name: "Reply" }).fill("Check first");
+  await card.getByRole("button", { name: /^Hold/ }).click();
+  await vi.waitFor(() => expect(launches).toEqual(["Board copy: Hold"]));
+  await vi.waitFor(() =>
+    expect(
+      JSON.parse(localStorage.getItem("t3code:fork:board-sent-answers") ?? "{}"),
+    ).toHaveProperty(["studio/copy"]),
+  );
+  expect(JSON.parse(localStorage.getItem(draftKey) ?? "null")).toBe("Check first");
+});
+
 it("puts a failed chat message back in its thread's draft, never in an ask opened over it", async () => {
   await using env = await mountInbox({
     view: "inbox",

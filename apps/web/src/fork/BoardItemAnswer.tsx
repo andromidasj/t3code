@@ -176,10 +176,10 @@ export function BoardItemAnswer(props: {
   const locked = sent !== null || pending !== null || !connected || working;
   const linkEnvironmentId = props.markdownEnvironmentId ?? targetEnvironmentId;
 
-  const send = async (answer: string) => {
+  /** Sends `answer`; `fromReply` when it is the Reply field's text, which goes once it is sent. */
+  const send = async (answer: string, fromReply = false) => {
     const text = answer.trim();
     if (text === "" || locked) return;
-    const draft = savedReply;
     const result = await sendAnswer({
       itemKey,
       item,
@@ -202,7 +202,7 @@ export function BoardItemAnswer(props: {
         return;
     }
     // Text typed since, after the ask was opened again while this went out, stays a draft.
-    saveReply((current) => (current === draft ? null : current));
+    if (fromReply) saveReply((current) => (current === answer ? null : current));
     const field = formRef.current;
     if (field?.contains(document.activeElement)) {
       field.closest<HTMLElement>(BOARD_KEYS_REGION)?.focus();
@@ -221,7 +221,7 @@ export function BoardItemAnswer(props: {
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void send(reply);
+    void send(reply, true);
   };
   // Escape leaves the field for the item, where J/K and Escape work again.
   const onReplyKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {

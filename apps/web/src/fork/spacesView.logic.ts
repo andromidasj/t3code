@@ -46,6 +46,16 @@ export interface SpaceProjectIndex<G extends SpacesGroup> {
   readonly groupByRefKey: ReadonlyMap<string, G>;
 }
 
+/** `environmentId:projectId` of every open project in the Space, as boardForSpace matches them. */
+export function spaceProjectKeys(
+  projects: Pick<SpaceProjectIndex<SpacesGroup>, "spaceByRefKey">,
+  spaceId: string,
+): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const [key, owner] of projects.spaceByRefKey) if (owner === spaceId) keys.add(key);
+  return keys;
+}
+
 function indexSpaceProjects<G extends SpacesGroup>(
   resolved: ResolvedSpaces,
   groups: ReadonlyArray<G>,
@@ -301,10 +311,12 @@ export function resolveSpaceScope<T extends SpacesThread, G extends SpacesGroup>
       threadKeys.add(key);
     }
   }
-  const projectKeys = new Set<string>();
-  for (const [key, spaceId] of projects.spaceByRefKey)
-    if (spaceId === space.id) projectKeys.add(key);
-  return { space, threadKeys, projectKeys, isDefault: space.id === resolved.defaultSpace.id };
+  return {
+    space,
+    threadKeys,
+    projectKeys: spaceProjectKeys(projects, space.id),
+    isDefault: space.id === resolved.defaultSpace.id,
+  };
 }
 
 /** The threads a Space lists, or all of them without a scope. */

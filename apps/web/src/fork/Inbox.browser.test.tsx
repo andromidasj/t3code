@@ -553,6 +553,32 @@ it("switches Spaces from their dots, flags a Space whose asks wait, and keeps Ct
   await expect.element(spaceDot(/^Studio/)).toHaveAttribute("aria-current", "true");
 });
 
+it("flags a Space's dot by what its Inbox lists under Needs you, this Mac's moves included", async () => {
+  const desk = BOARD.desks[0]!;
+  await using _env = await mountInbox({
+    view: "inbox",
+    board: {
+      ...BOARD,
+      desks: [
+        { ...desk, items: desk.items.filter((item) => ["budget", "offsite"].includes(item.id)) },
+      ],
+    },
+  });
+  const flagged = () => page.getByTestId("space-dot-studio").element().dataset.dot;
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget"]));
+  expect(flagged()).toBe("needs");
+  // Its only ask in Needs you, parked: nothing waits there.
+  await moveFromRowMenu("How much budget should each request hold?", "Snooze", "No wake time");
+  await vi.waitFor(() => expect(sentBoardAnswers()).toHaveLength(1));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual([]));
+  await vi.waitFor(() => expect(flagged()).toBeUndefined());
+  // A later ask woken here waits again.
+  await tab(/^Snoozed/).click();
+  await moveFromRowMenu("Plan the offsite", "Wake now");
+  await vi.waitFor(() => expect(sentBoardAnswers()).toHaveLength(2));
+  await vi.waitFor(() => expect(flagged()).toBe("needs"));
+});
+
 /** Closes the Board tabs a test opens, which would otherwise sit beside later tests' threads. */
 const closeBoardTabsAfter = () =>
   onTestFinished(() => {

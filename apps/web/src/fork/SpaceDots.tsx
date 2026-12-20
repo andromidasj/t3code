@@ -2,25 +2,32 @@ import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { useProjects } from "~/state/entities";
 
-import { boardForSpace, countReadyBoardItems } from "./board.logic";
+import { boardForSpace } from "./board.logic";
 import { useAnsweredBoardData } from "./boardSentAnswers";
+import { buildInbox } from "./inbox.logic";
+import { useInboxMoveRecords } from "./inboxMoves";
 import { useInboxMode } from "./inboxView";
+import { spaceProjectKeys } from "./spacesView.logic";
 import type { ForkSidebarSpaces, ForkSpacesView } from "./useSidebarSpaces";
 
 const FLASH_MS = 1100;
+const NO_VISITS: Readonly<Record<string, string>> = {};
 
 /**
  * Each Space's asks waiting on the user: threads waiting on them there and, in Inbox mode, the
- * ready asks of the Space's desks, as its Board scoping reads them.
+ * asks its Inbox lists under Needs you before any picks, this Mac's moves and the clock included.
  */
 function useSpacesWaiting(view: ForkSpacesView | null): ReadonlySet<string> {
   const inboxMode = useInboxMode();
   const board = useAnsweredBoardData(inboxMode && view !== null);
   const projects = useProjects();
+  const moves = useInboxMoveRecords();
+  const now = `${useNowMinute()}:00.000Z`;
   const waiting = new Set<string>();
   if (view === null) return waiting;
   const { resolved, stats, projects: spaceProjects } = view;
@@ -30,13 +37,18 @@ function useSpacesWaiting(view: ForkSpacesView | null): ReadonlySet<string> {
       continue;
     }
     if (!inboxMode) continue;
-    const projectKeys = new Set(
-      (spaceProjects.groupsBySpace.get(space.id) ?? []).flatMap((group) =>
-        group.memberProjectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
-      ),
-    );
-    const scope = { projectKeys, isDefault: space.id === resolved.defaultSpace.id };
-    if (countReadyBoardItems(boardForSpace(board.data, projects, scope)) > 0) waiting.add(space.id);
+    const scope = {
+      projectKeys: spaceProjectKeys(spaceProjects, space.id),
+      isDefault: space.id === resolved.defaultSpace.id,
+    };
+    const inbox = buildInbox({
+      data: boardForSpace(board.data, projects, scope),
+      sent: board.sent,
+      moves: moves.shown,
+      threads: [],
+      rules: { now, localLastVisitedAt: NO_VISITS },
+    });
+    if (inbox.needs.length > 0) waiting.add(space.id);
   }
   return waiting;
 }

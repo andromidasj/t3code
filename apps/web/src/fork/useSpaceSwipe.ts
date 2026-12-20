@@ -4,6 +4,7 @@ import { claimHistorySwipe } from "~/components/HistorySwipeNavigation";
 import { useStableCallback } from "~/hooks/useStableCallback";
 
 import {
+  edgeBounceFrames,
   isHorizontalSwipe,
   scrollsHorizontally,
   SPACE_SWIPE_IDLE,
@@ -15,6 +16,7 @@ import {
 
 const SLIDE_SELECTOR = "[data-fork-space-slide]";
 const SPRING_BACK_MS = 180;
+const EDGE_BOUNCE_MS = 260;
 
 function cancelSlideAnimations(frame: HTMLElement) {
   for (const element of frame.querySelectorAll<HTMLElement>(SLIDE_SELECTOR)) {
@@ -40,9 +42,25 @@ function clearSlideStyles(frame: HTMLElement) {
   }
 }
 
+/** One nudge out and back, on its own clock, so the gesture's tail can't hold it out. */
+function playEdgeBounce(frame: HTMLElement, direction: -1 | 1) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const keyframes = edgeBounceFrames(direction).map((point) => ({
+    transform: point.offset === 0 ? "none" : `translateX(${point.offset}px)`,
+    offset: point.at,
+  }));
+  for (const element of frame.querySelectorAll<HTMLElement>(SLIDE_SELECTOR)) {
+    element.animate(keyframes, {
+      duration: EDGE_BOUNCE_MS,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+    });
+  }
+}
+
 /**
  * Two-finger horizontal swipes on the sidebar switch Spaces, one per gesture (stepSpaceSwipe). The
- * content follows the fingers until the switch, and springs back when the gesture stops short.
+ * content follows the fingers until the switch, springs back when the gesture stops short, and
+ * bounces once past the first or last Space.
  */
 export function useSpaceSwipe(
   frame: HTMLElement | null,
@@ -101,6 +119,13 @@ export function useSpaceSwipe(
       clearTimeout(releaseTimer);
       clearTimeout(cleanupTimer);
       if (step.kind === "ignore") return;
+      if (step.kind === "bounce") {
+        dragging = false;
+        cancelSlideAnimations(frame);
+        clearSlideStyles(frame);
+        playEdgeBounce(frame, step.direction);
+        return;
+      }
       if (step.kind === "switch") {
         dragging = false;
         clearSlideStyles(frame);

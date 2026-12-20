@@ -1,10 +1,20 @@
 /** Sideways travel, in pixels, that switches the Space; tune on a real trackpad. */
 export const SWIPE_THRESHOLD_PX = 40;
 /**
- * A wheel quiet this long ends the gesture, its momentum tail included, so the next wheel starts
- * a new one. Any wheel, sideways or not, keeps it going; tune on a real trackpad.
+ * A wheel quiet this long ends the gesture, its momentum tail included. A backstop: a fresh push
+ * during the tail starts the next gesture sooner (see stepSpaceSwipe).
  */
 export const SWIPE_IDLE_RESET_MS = 180;
+/** A spent gesture's tail has begun to decay once a wheel drops to this share of its peak. */
+export const SWIPE_DECAY_RATIO = 0.6;
+/**
+ * Once the tail decays, a wheel at least this many pixels and this many times above its low is
+ * fingers pushing again: inertia only shrinks, give or take a pixel of noise.
+ */
+export const SWIPE_RISE_PX = 4;
+export const SWIPE_RISE_RATIO = 1.5;
+/** Sideways travel toward a Space that doesn't exist that plays the edge bounce. */
+export const EDGE_BOUNCE_PX = 12;
 
 /** One sideways gesture so far. */
 export interface SpaceSwipeState {
@@ -12,15 +22,21 @@ export interface SpaceSwipeState {
   readonly travel: number;
   /** When its last wheel came, for the quiet that ends it. */
   readonly lastAt: number;
-  /** It already switched: the rest of it, trackpad inertia included, moves nothing. */
-  readonly spent: boolean;
+  /** The way it switched or bounced, after which its tail moves nothing; null until then. */
+  readonly spent: -1 | 1 | null;
+  /** The spent gesture's largest wheel, until its tail decays. */
+  readonly peak: number;
+  /** The smallest wheel since the tail decayed; Infinity until it has. */
+  readonly low: number;
 }
 
 /** No gesture under way; also where a new physical gesture (Electron's scroll begin) starts. */
 export const SPACE_SWIPE_IDLE: SpaceSwipeState = {
   travel: 0,
   lastAt: Number.NEGATIVE_INFINITY,
-  spent: false,
+  spent: null,
+  peak: 0,
+  low: Number.POSITIVE_INFINITY,
 };
 
 /** The wheel's travel in pixels; line-mode wheels report lines. */
@@ -41,11 +57,20 @@ export type SpaceSwipeStep =
   | { readonly kind: "scroll" }
   | { readonly kind: "ignore" }
   | { readonly kind: "drag"; readonly offset: number }
-  | { readonly kind: "switch"; readonly direction: -1 | 1 };
+  | { readonly kind: "switch"; readonly direction: -1 | 1 }
+  /** Toward a Space that doesn't exist: one short nudge that springs back (edgeBounceFrames). */
+  | { readonly kind: "bounce"; readonly direction: -1 | 1 };
 
-/** Smooth asymptotic rubber-band offset at the ends so resistance never kinks. */
-function edgeOffset(absTravel: number, maxOffset = 24): number {
-  return (maxOffset * absTravel) / (absTravel + maxOffset * 2.5);
+/** The edge bounce's offsets in pixels, as keyframes: a few pixels out, then back to rest. */
+export function edgeBounceFrames(direction: -1 | 1): ReadonlyArray<{
+  readonly offset: number;
+  readonly at: number;
+}> {
+  return [
+    { offset: 0, at: 0 },
+    { offset: -direction * 6, at: 0.3 },
+    { offset: 0, at: 1 },
+  ];
 }
 
 const isQuietSince = (state: SpaceSwipeState, now: number) =>
@@ -61,11 +86,43 @@ export function touchSpaceSwipe(state: SpaceSwipeState, now: number): SpaceSwipe
     : { ...state, lastAt: now };
 }
 
+const spentAt = (direction: -1 | 1, dx: number, now: number): SpaceSwipeState => ({
+  ...SPACE_SWIPE_IDLE,
+  lastAt: now,
+  spent: direction,
+  peak: Math.abs(dx),
+});
+
 /**
- * One wheel event: one Space per gesture, however long its tail. Sideways travel past the
- * threshold toward a Space that exists switches once; the rest of the gesture is ignored until
- * the wheel goes quiet, its drift up or down included. Short of it, or at either end, the content
- * follows with resistance.
+ * A spent gesture's wheel: its tail (null) or fingers pushing again (the state a new gesture
+ * starts from). Inertia keeps its direction and decays; a wheel the other way, or one rising
+ * well above the tail's low once it decayed, is a new push.
+ */
+function readTail(
+  state: SpaceSwipeState & { readonly spent: -1 | 1 },
+  dx: number,
+  now: number,
+): SpaceSwipeState {
+  const along = dx * state.spent;
+  if (along <= -SWIPE_RISE_PX) return { ...SPACE_SWIPE_IDLE, lastAt: now };
+  if (along <= 0) return { ...state, lastAt: now };
+  if (state.low === Number.POSITIVE_INFINITY) {
+    const decayed = along <= state.peak * SWIPE_DECAY_RATIO;
+    return decayed
+      ? { ...state, lastAt: now, low: along }
+      : { ...state, lastAt: now, peak: Math.max(state.peak, along) };
+  }
+  const rising = along >= state.low + SWIPE_RISE_PX && along >= state.low * SWIPE_RISE_RATIO;
+  return rising
+    ? { ...SPACE_SWIPE_IDLE, lastAt: now }
+    : { ...state, lastAt: now, low: Math.min(state.low, along) };
+}
+
+/**
+ * One wheel event: one Space per gesture. Sideways travel past the threshold toward a Space that
+ * exists switches once; the rest of the gesture, its inertia and drift up or down included, is
+ * ignored until fingers push again or the wheel goes quiet. Short of it the content follows with
+ * resistance. Toward a Space that doesn't exist nothing moves until the travel plays one bounce.
  */
 export function stepSpaceSwipe(
   state: SpaceSwipeState,
@@ -79,23 +136,23 @@ export function stepSpaceSwipe(
   if (!isHorizontalSwipe(input.dx, input.dy)) {
     return { state: touchSpaceSwipe(state, input.now), step: { kind: "scroll" } };
   }
-  const fresh = isQuietSince(state, input.now);
-  if (state.spent && !fresh) {
-    return { state: { ...state, lastAt: input.now }, step: { kind: "ignore" } };
+  let current = isQuietSince(state, input.now) ? SPACE_SWIPE_IDLE : state;
+  if (current.spent !== null) {
+    current = readTail({ ...current, spent: current.spent }, input.dx, input.now);
+    if (current.spent !== null) return { state: current, step: { kind: "ignore" } };
   }
-  const travel = (fresh ? 0 : state.travel) + input.dx;
-  const next = { travel, lastAt: input.now, spent: false };
+  const travel = current.travel + input.dx;
+  const next: SpaceSwipeState = { ...SPACE_SWIPE_IDLE, travel, lastAt: input.now };
   if (travel === 0) return { state: next, step: { kind: "drag", offset: 0 } };
   const direction: -1 | 1 = travel > 0 ? 1 : -1;
   if (!input.canGo(direction)) {
-    return {
-      state: next,
-      step: { kind: "drag", offset: -direction * edgeOffset(Math.abs(travel)) },
-    };
+    return Math.abs(travel) >= EDGE_BOUNCE_PX
+      ? { state: spentAt(direction, input.dx, input.now), step: { kind: "bounce", direction } }
+      : { state: next, step: { kind: "ignore" } };
   }
   if (Math.abs(travel) >= SWIPE_THRESHOLD_PX) {
     return {
-      state: { travel: 0, lastAt: input.now, spent: true },
+      state: spentAt(direction, input.dx, input.now),
       step: { kind: "switch", direction },
     };
   }

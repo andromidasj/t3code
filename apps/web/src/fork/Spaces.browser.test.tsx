@@ -276,7 +276,7 @@ describe("Spaces sidebar", () => {
     await expect.element(page.getByText("Repo asks")).toBeInTheDocument();
 
     // One sideways gesture moves one Space, however long its momentum tail; the next one starts
-    // once the wheel has been quiet.
+    // as fingers push again, or once the wheel has been quiet.
     let now = 1000;
     const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
     stack.defer(() => nowSpy.mockRestore());
@@ -304,12 +304,8 @@ describe("Spaces sidebar", () => {
     quiet();
     swipe(row(repoAsk)!, [-20, -20, -20, -20, -20]);
     await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
-    // A tail that decays and pushes again is still the same gesture: no second switch.
-    const rowInEye = row(eagleMain)!;
-    swipe(rowInEye, [-12, -6, -2, -25, -25, -25]);
-    expect(shownSpace()).toContain("Eagle Eye");
-    quiet();
-    swipe(rowInEye, [-25, -25, -25]);
+    // A push that rises out of the decaying tail is the next swipe: it switches again at once.
+    swipe(row(eagleMain)!, [-12, -6, -2, -25, -25, -25]);
     await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
     // Drifting up or down mid-gesture keeps it the same gesture too.
     quiet();

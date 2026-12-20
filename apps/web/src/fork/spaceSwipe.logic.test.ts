@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  EDGE_BOUNCE_PX,
+  edgeBounceFrames,
   isHorizontalSwipe,
   SPACE_SWIPE_IDLE,
   spaceShortcutIndex,
@@ -51,19 +53,30 @@ describe("Space swipe", () => {
     expect(wheelPixels({ deltaX: 2, deltaY: 1, deltaMode: 0 })).toEqual({ dx: 2, dy: 1 });
   });
 
-  it("switches once per flick and ignores its whole inertia tail, renewed pushes included", () => {
-    const steps = replay([
-      ...flick(1),
-      // Inertia that swells again mid-tail, as a second push of the same gesture can.
-      [12, 16],
-      [30, 16],
-      [40, 16],
-      ...flick(1).slice(3),
-    ]);
+  it("switches once per flick and ignores its whole inertia tail", () => {
+    const steps = replay(flick(1));
     expect(switches(steps)).toEqual([1]);
     const at = steps.findIndex((step) => step.kind === "switch");
     expect(steps.slice(0, at).every((step) => step.kind === "drag")).toBe(true);
     expect(steps.slice(at + 1).every((step) => step.kind === "ignore")).toBe(true);
+  });
+
+  it("switches again for a second swipe that starts during the first one's inertia", () => {
+    // 250 ms after the first began, its tail is a few pixels a frame.
+    const first = flick(1);
+    const elapsed = (events: ReadonlyArray<readonly [number, number]>) =>
+      events.reduce((sum, [, gap]) => sum + gap, 0);
+    const beforeSecond = first.filter((_, index) => elapsed(first.slice(0, index + 1)) <= 250);
+    expect(switches(replay([...beforeSecond, ...flick(1)]))).toEqual([1, 1]);
+    // Either way, with no quiet between them.
+    expect(switches(replay([...beforeSecond, ...flick(-1)]))).toEqual([1, -1]);
+  });
+
+  it("takes jitter in an inertia tail for the tail, not a new swipe", () => {
+    const jittery = [34, 30, 22, 16, 12, 9, 11, 8, 6, 9, 5, 4, 6, 3, 5, 2, 3, 1, 2, 1, -1, 1];
+    const steps = replay([[20, 16], [30, 16], ...jittery.map((dx) => [dx, 16] as const)]);
+    expect(switches(steps)).toEqual([1]);
+    expect(steps.slice(2).every((step) => step.kind === "ignore")).toBe(true);
   });
 
   it("keeps a switched gesture going through its drift up or down, which still scrolls", () => {
@@ -98,8 +111,6 @@ describe("Space swipe", () => {
       return [[first![0], quiet] as const, ...rest];
     };
     expect(switches(replay([...flick(1), ...second(1), ...second(-1)]))).toEqual([1, 1, -1]);
-    // Without the quiet, the second swipe is still the first one's tail.
-    expect(switches(replay([...flick(1), ...flick(1), ...flick(-1)]))).toEqual([1]);
   });
 
   it("starts a gesture over after a pause short of the threshold", () => {
@@ -110,22 +121,28 @@ describe("Space swipe", () => {
     expect(steps.map((step) => step.kind)).toEqual(["drag", "drag"]);
   });
 
-  it("resists smoothly at either end instead of switching", () => {
-    const steps = replay(
-      [
-        [40, 16],
-        [200, 16],
-      ],
-      () => false,
-    );
-    const [first, deeper] = steps;
-    expect(first?.kind).toBe("drag");
-    expect(deeper?.kind).toBe("drag");
-    if (first?.kind === "drag" && deeper?.kind === "drag") {
-      expect(first.offset).toBeLessThan(0);
-      expect(deeper.offset).toBeLessThan(first.offset);
-      expect(deeper.offset).toBeGreaterThan(-24);
-    }
+  it("bounces once at either end, moving nothing else and coming back to rest", () => {
+    const steps = replay(flick(-1), () => false);
+    expect(steps.filter((step) => step.kind === "bounce")).toEqual([
+      { kind: "bounce", direction: -1 },
+    ]);
+    // Short of the bounce, and for the rest of the gesture, nothing moves.
+    expect(steps.every((step) => step.kind === "bounce" || step.kind === "ignore")).toBe(true);
+    // The flick's first wheel already travels past EDGE_BOUNCE_PX.
+    expect(Math.abs(flick(-1)[0]![0])).toBeGreaterThanOrEqual(EDGE_BOUNCE_PX);
+    expect(steps[0]).toEqual({ kind: "bounce", direction: -1 });
+    // A few pixels out, against the swipe, and back to zero offset.
+    const frames = edgeBounceFrames(-1);
+    expect(frames.at(0)).toEqual({ offset: 0, at: 0 });
+    expect(frames.at(-1)).toEqual({ offset: 0, at: 1 });
+    expect(Math.max(...frames.map((frame) => Math.abs(frame.offset)))).toBeLessThanOrEqual(8);
+    expect(frames.find((frame) => frame.offset !== 0)?.offset).toBeGreaterThan(0);
+    // A second swipe bounces again, at once.
+    expect(
+      replay([...flick(-1).slice(0, 12), ...flick(-1)], () => false).filter(
+        (step) => step.kind === "bounce",
+      ),
+    ).toHaveLength(2);
   });
 });
 

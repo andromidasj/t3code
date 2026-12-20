@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { pendingQuestionShortcutDigit } from "~/components/chat/ComposerPendingUserInputPanel";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isMacPlatform } from "~/lib/utils";
 
@@ -7,6 +8,11 @@ import { neighborSpaceId } from "./spaces.logic";
 import { spaceShortcutIndex } from "./spaceSwipe.logic";
 import { useSpaceSwipe } from "./useSpaceSwipe";
 import { SPACE_FRAME_ATTRIBUTE, type ForkSidebarSpaces } from "./useSidebarSpaces";
+
+/** A provider question shows, and its answer box takes the chord (Ctrl+digit on macOS). */
+const questionTakesKey = (event: KeyboardEvent) =>
+  document.querySelector("[data-pending-user-input-toggle]") !== null &&
+  pendingQuestionShortcutDigit(event) !== null;
 
 /**
  * Anchors the Space sidebar's sideways swipe gesture and Ctrl+1 to Ctrl+9 shortcuts.
@@ -35,6 +41,7 @@ export function SpaceFrame(props: { readonly spaces: ForkSidebarSpaces }) {
     onSwitch: switchBy,
   });
   const onShortcut = useStableCallback((event: KeyboardEvent) => {
+    if (questionTakesKey(event)) return;
     const index = spaceShortcutIndex(event);
     const space = index === null ? undefined : view?.resolved.spaces[index];
     if (space === undefined) return;

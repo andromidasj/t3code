@@ -2869,6 +2869,30 @@ it("leaves a remapped Option+digit answer key to the provider question's answer 
   expect(sentBoardAnswers()).toEqual([]);
 });
 
+it("leaves Ctrl+digit in the provider question's answer box to the question, not the Space keys", async () => {
+  const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  onTestFinished(() => platform.mockRestore());
+  const askingLink = `t3-thread://v2/${ENVIRONMENT_ID}/${CUSTOM_ANSWER_ASKING_THREAD.id}`;
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [CUSTOM_ANSWER_ASKING_THREAD],
+    board: { ...BOARD, desks: [{ ...BOARD.desks[0]!, thread: askingLink }] },
+  });
+  const { router } = env;
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect.element(page.getByText("Which region first?")).toBeVisible();
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{Control>}2{/Control}");
+  await expect
+    .element(page.getByRole("button", { name: /West/ }).first())
+    .toHaveAttribute("aria-pressed", "true");
+  expect(readForkSettings().activeSpaceId).toBe("studio");
+  expect(sentBoardAnswers()).toEqual([]);
+});
+
 it("adds no Board option to the editor while the thread's own question owns it", async () => {
   const thread: FakeThread = {
     ...ASKING_THREAD,

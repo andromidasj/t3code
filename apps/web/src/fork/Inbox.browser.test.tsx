@@ -497,6 +497,28 @@ it("keeps one tree under the Space, the Inbox with its places above Threads' lis
   await expect.element(threadsSection()).toBeVisible();
   expect(inboxSection().element().getAttribute("aria-expanded")).toBeNull();
   expect(threadsSection().element().getAttribute("aria-expanded")).toBeNull();
+  // The places hang off a 1px rail under the Inbox's icon, an elbow into each (└ for the last),
+  // and a selected place's background starts after its elbow.
+  const branches = [...sections().element().querySelectorAll<HTMLElement>("li[data-tree-branch]")];
+  expect(branches.map((branch) => branch.dataset.treeBranch)).toEqual(["middle", "middle", "last"]);
+  for (const branch of branches) {
+    expect(getComputedStyle(branch, "::before").width).toBe("1px");
+    expect(getComputedStyle(branch, "::after").height).toBe("1px");
+    expect(getComputedStyle(branch, "::after").backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+  }
+  const icon = inboxSection().element().querySelector("svg")!.getBoundingClientRect();
+  const rail = branches[0]!.getBoundingClientRect().left + 15;
+  expect(Math.abs(icon.left + icon.width / 2 - (rail + 0.5))).toBeLessThanOrEqual(1);
+  const elbow = Number.parseFloat(getComputedStyle(branches[0]!, "::after").width);
+  expect(
+    tab(/^Needs you/)
+      .element()
+      .getBoundingClientRect().left,
+  ).toBeGreaterThanOrEqual(rail + elbow);
+  // The last place's rail stops at its elbow; the others run on to the next.
+  expect(Number.parseFloat(getComputedStyle(branches[2]!, "::before").height)).toBeLessThan(
+    branches[2]!.getBoundingClientRect().height,
+  );
   // Closed isn't a place here: the main panel's lists end in a link to it.
   expect(
     sections()

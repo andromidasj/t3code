@@ -254,19 +254,24 @@ function InboxSectionRows(props: {
   return (
     <nav aria-label={gt`Inbox sections`}>
       <ul className="flex flex-col gap-px pb-1">
-        {SIDEBAR_TABS.map((id) => {
+        {SIDEBAR_TABS.map((id, index) => {
           const count = inboxTabCount(model, id);
           const total = filtered ? inboxTabCount(all, id) : count;
           const active = shown && tab === id;
+          const last = index === SIDEBAR_TABS.length - 1;
           return (
-            <li key={id}>
+            <li
+              key={id}
+              data-tree-branch={last ? "last" : "middle"}
+              className={cn(TREE_BRANCH_CLASS, last ? "before:h-3.5" : "before:-bottom-px")}
+            >
               <button
                 type="button"
                 aria-current={active ? "page" : undefined}
                 onClick={() => void openTab(id)}
                 className={cn(
                   SECTION_ROW_CLASS,
-                  "h-7 ps-8 pe-2 text-sm",
+                  "ms-6 h-7 w-auto flex-1 ps-2 pe-2 text-sm",
                   active
                     ? "bg-sidebar-row-selected font-medium text-sidebar-foreground focus-visible:bg-sidebar-row-active"
                     : "text-sidebar-muted-foreground",
@@ -301,6 +306,13 @@ function InboxSectionRows(props: {
     </nav>
   );
 }
+
+/**
+ * A place's tree connector: a rail down from under the Inbox's icon, centered on it, and an elbow
+ * into the row (├, └ for the last); the selected row's background starts after it.
+ */
+const TREE_BRANCH_CLASS =
+  "relative flex before:pointer-events-none before:absolute before:start-[15px] before:top-0 before:w-px before:bg-sidebar-border first:before:-top-1.5 after:pointer-events-none after:absolute after:start-[15px] after:top-[13px] after:h-px after:w-2 after:bg-sidebar-border";
 
 /** The places the sidebar lists under the Inbox; Closed opens from the main panel's list. */
 const SIDEBAR_TABS = INBOX_TABS.filter((tab) => tab !== "closed");

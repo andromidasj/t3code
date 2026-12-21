@@ -360,7 +360,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      while it searches counts and steps within the results ("1 of 2"), and Escape from it comes
      back to them; Escape in the list clears and closes the search. ⌘F acts only while an Inbox
      list or ask is in front: over a thread, an ask's ⌘F opens its Inbox list's search, not Find
-     in thread, and a plain thread keeps its own Find. The header's refresh rereads the bot
+     in thread, until Show full conversation puts the thread in front; a plain thread keeps its
+     own Find. The header's refresh rereads the bot
      board, and warns while it fails. An ask's row shows a
      dot until you open the ask (again once it changes), a pen while it has an unsent answer, its
      source (the ask's own `thread`, else its desk's name), the ask and its summary, its labels, priority bars (4: urgent or past its

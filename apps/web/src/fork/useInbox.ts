@@ -577,8 +577,12 @@ export function useInboxStepKeys(model: InboxModel) {
     const platform = navigator.platform;
     const jump = inboxDigitFromEvent(event, inboxShortcuts, platform, "jumpToAsk");
     const surface = shownInboxSurface();
-    // Ahead of chat.find: an ask over a thread searches its Inbox list, not the thread.
+    // Ahead of chat.find: an ask over a thread searches its Inbox list, not the thread, unless
+    // its full conversation is shown, which puts the thread in front.
+    const conversationShown =
+      currentKey !== null && useInboxUiStore.getState().expandedKey === currentKey;
     if (
+      !conversationShown &&
       matchesInboxShortcut(event, inboxShortcuts, "searchList", platform) &&
       inboxKeyActs(event, "searchList", inboxShortcuts, {
         router,

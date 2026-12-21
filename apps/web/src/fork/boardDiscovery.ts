@@ -8,16 +8,22 @@ import { boardFilePrefix, parseBoardFile } from "./boardSource";
  */
 export const BOARD_DECLARATION_PATH = "~/.t3/board.json";
 
-/** The absolute Board folders a declaration names, in its order, each once. */
-export function parseBoardDeclaration(text: string): string[] {
+/**
+ * The absolute Board folders a declaration names, in its order, each once; "unreadable" for
+ * invalid JSON or a top level that isn't a declaration, a failed read rather than no Boards.
+ */
+export function parseBoardDeclaration(text: string): string[] | "unreadable" {
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    return [];
+    return "unreadable";
   }
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return "unreadable";
   const record = value as Record<string, unknown>;
+  if ("boards" in record ? !Array.isArray(record.boards) : !("folder" in record)) {
+    return "unreadable";
+  }
   const entries = Array.isArray(record.boards) ? record.boards : [record];
   const folders = entries.flatMap((entry) => {
     if (typeof entry !== "object" || entry === null) return [];

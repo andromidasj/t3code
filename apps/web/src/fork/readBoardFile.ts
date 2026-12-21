@@ -64,10 +64,12 @@ export async function readBoardFile(file: BoardFile): Promise<string> {
 }
 
 /**
- * The Board folders an environment declares, [] when it declares none, or null when it can't
- * be asked (no file access, or the read failed).
+ * The Board folders an environment declares, [] when it declares none, "unreadable" when its
+ * declaration can't be parsed, or null when it can't be asked (no file access, or the read failed).
  */
-export async function readBoardDeclaration(environmentId: string): Promise<string[] | null> {
+export async function readBoardDeclaration(
+  environmentId: string,
+): Promise<string[] | "unreadable" | null> {
   const id = EnvironmentId.make(environmentId);
   if (!readEnvironmentScope(id, AuthFilesystemReadScope)) return null;
   const result = await executeAtomQuery(

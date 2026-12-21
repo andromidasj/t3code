@@ -531,8 +531,11 @@ export interface EnvironmentBoards {
 }
 
 export interface BoardReads {
-  /** The folders an environment declares, [] for none, null when it can't be asked. */
-  readonly declaration: (environmentId: string) => Promise<readonly string[] | null>;
+  /**
+   * The folders an environment declares, [] for none, "unreadable" when its declaration can't be
+   * parsed, null when it can't be asked.
+   */
+  readonly declaration: (environmentId: string) => Promise<readonly string[] | "unreadable" | null>;
   readonly board: (source: string, projectKey: string) => Promise<ReadResult>;
 }
 
@@ -550,13 +553,17 @@ async function loadEnvironment(
 ): Promise<EnvironmentBoards> {
   const { environmentId, label } = environment;
   const folders = await reads.declaration(environmentId);
-  if (folders === null) {
+  if (folders === null || folders === "unreadable") {
     const m = await getMessages();
+    const error =
+      folders === null
+        ? m(msg("Couldn't ask this environment for its Board."))
+        : m(msg("Its Board declaration, ~/.t3/board.json, can't be read. Check its JSON."));
     return {
       known: previous?.known ?? false,
       boards: previous?.boards ?? [],
       statuses: previous?.statuses ?? [],
-      errors: [`${label}: ${m(msg("Couldn't ask this environment for its Board."))}`],
+      errors: [`${label}: ${error}`],
     };
   }
   const entries =

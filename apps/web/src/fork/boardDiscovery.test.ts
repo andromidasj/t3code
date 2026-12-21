@@ -96,8 +96,20 @@ describe("parseBoardDeclaration", () => {
         JSON.stringify({ boards: [{ folder: "relative/.board" }, { folder: "/" }, 3, null, {}] }),
       ),
     ).toEqual([]);
-    expect(parseBoardDeclaration("not json")).toEqual([]);
-    expect(parseBoardDeclaration("[]")).toEqual([]);
+    expect(parseBoardDeclaration('{"version":1,"boards":[]}')).toEqual([]);
+  });
+
+  it("takes invalid JSON or a top level that isn't a declaration for unreadable (r2 #6)", () => {
+    for (const text of [
+      "not json",
+      '{"version":1,"boards":[{"folder":"/srv/board"},]}',
+      "[]",
+      "null",
+      "{}",
+      '{"boards":{"folder":"/srv/board"}}',
+    ]) {
+      expect(parseBoardDeclaration(text)).toBe("unreadable");
+    }
   });
 });
 
@@ -371,6 +383,41 @@ describe("loading each environment's Boards", () => {
     expect(state()).toBe("open");
     await loadBoards(plain, results, reads, () => {});
     expect(state()).toBe("gone");
+  });
+
+  it("takes an unreadable declaration for a failed read, never for no Boards (r2 #6)", async () => {
+    const valid = JSON.stringify({ version: 1, boards: [{ folder: "/home/me/.board" }] });
+    const trailingComma = valid.replace("}]", "},]");
+    const results = new Map<string, EnvironmentBoards>();
+    // null: bots has no declaration file.
+    const load = (text: string | null) =>
+      loadBoards(
+        scope,
+        results,
+        {
+          ...reading({}),
+          declaration: async (environmentId) =>
+            environmentId === BOTS
+              ? text === null
+                ? []
+                : parseBoardDeclaration(text)
+              : ["/Users/me/hub/.board"],
+        },
+        () => {},
+      );
+    const read = () => [slugs(results), boardSnapshot(scope, results).failed];
+    await load(trailingComma);
+    expect(read()).toEqual([["work"], [BOTS]]);
+    expect(boardSnapshot(scope, results).error).toMatch(/^bots: .*board\.json/);
+    await load(valid);
+    expect(read()).toEqual([["work", "personal@env-bots"], []]);
+    // Its last Boards stay listed while the declaration can't be read.
+    await load(trailingComma);
+    expect(read()).toEqual([["work", "personal@env-bots"], [BOTS]]);
+    await load(null);
+    expect(read()).toEqual([["work"], []]);
+    await load(JSON.stringify({ version: 1, boards: [] }));
+    expect(read()).toEqual([["work"], []]);
   });
 
   it("names no metric source while the primary hasn't said which Boards it has", async () => {

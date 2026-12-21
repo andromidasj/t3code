@@ -137,9 +137,11 @@ function PendingLinkRequest(props: {
   return (
     <div
       data-v2-item-type={item.type}
-      // Fork: the Inbox puts this request's card in front by its id, the card's own.
+      // Fork: the Inbox puts this request's card in front by its id, the card's own, focusing the
+      // card itself, never one of its answers.
       data-request-id={item.id}
-      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
+      tabIndex={-1}
+      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4 outline-none"
     >
       <div className="flex min-w-0 flex-col gap-1">
         <p className="text-sm font-medium text-foreground">

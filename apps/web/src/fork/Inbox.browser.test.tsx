@@ -6250,6 +6250,110 @@ const requestRow = (thread: FakeThread) =>
     `[data-inbox-request][data-inbox-key="${requestKey(thread)}"]`,
   );
 
+/** A thread whose pending approval offers Allow once before Deny, as Kiro's and Antigravity's do. */
+function threadWithApprovalCard(name: string, extra: Partial<FakeThread> = {}): FakeThread {
+  const thread = threadAskingApproval(name, extra);
+  const requestId = thread.pendingRuntimeRequest!.id;
+  const nodeId = NodeId.make(`${name}-node`);
+  return {
+    ...thread,
+    items: [
+      ...thread.items,
+      {
+        id: TurnItemId.make(`turn-item:runtime-request:${requestId}`),
+        threadId: thread.id,
+        runId: null,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        status: "waiting",
+        title: null,
+        startedAt: REQUEST_AT,
+        completedAt: null,
+        updatedAt: REQUEST_AT,
+        type: "approval_request",
+        requestId,
+        requestKind: "command",
+        prompt: "Run the migration",
+        options: [
+          { decision: "accept", label: "Allow once" },
+          { decision: "decline", label: "Deny" },
+        ],
+      },
+    ],
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        status: "pending",
+        responseCapability: { type: "live", providerSessionId: ProviderSessionId.make("session") },
+        createdAt: REQUEST_AT,
+        resolvedAt: null,
+      },
+    ],
+  };
+}
+const approvalCard = () =>
+  document.querySelector<HTMLElement>('[role="group"][data-v2-item-type="approval_request"]');
+const runtimeResponses = () =>
+  dispatchedCommands().filter((command) => command.type === "runtime-request.respond");
+/** Presses Enter as a held key does: down, a repeat while held, up. */
+const pressEnter = (type: "keyDown" | "keyUp", autoRepeat = false) =>
+  cdp().send("Input.dispatchKeyEvent", {
+    type,
+    key: "Enter",
+    code: "Enter",
+    windowsVirtualKeyCode: 13,
+    nativeVirtualKeyCode: 13,
+    autoRepeat,
+    ...(type === "keyDown" ? { text: "\r" } : {}),
+  });
+
+it("opens an approval to its card, never its Allow once, so holding Enter on the row decides nothing (x1 #1)", async () => {
+  const approving = threadWithApprovalCard("allow-first", { title: "Migrate" });
+  await using env = await mountInbox({ view: "inbox", threads: [approving] });
+  const { router } = env;
+  await vi.waitFor(() => expect(requestRow(approving)).not.toBeNull());
+  requestRow(approving)!.focus();
+  await pressEnter("keyDown");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxRequest: requestKey(approving) }),
+  );
+  await vi.waitFor(() => expect(approvalCard()).not.toBeNull());
+  await vi.waitFor(() => expect(document.activeElement).toBe(approvalCard()));
+  await pressEnter("keyDown", true);
+  await pressEnter("keyUp");
+  await expect.element(page.getByRole("button", { name: "Allow once" })).toBeVisible();
+  expect(runtimeResponses()).toEqual([]);
+});
+
+it("leaves focus in the composer when the request's card arrives after typing began (x1 #1)", async () => {
+  let release = () => {};
+  const detailHeld = new Promise<void>((resolve) => (release = resolve));
+  const approving = threadWithApprovalCard("allow-late", { title: "Migrate later", detailHeld });
+  await using env = await mountInbox({ view: "inbox", threads: [approving] });
+  const { router } = env;
+  await vi.waitFor(() => expect(requestRow(approving)).not.toBeNull());
+  requestRow(approving)!.click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxRequest: requestKey(approving) }),
+  );
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("why ");
+  release();
+  await vi.waitFor(() => expect(approvalCard()).not.toBeNull(), { timeout: 5000 });
+  await userEvent.keyboard("now");
+  await expect.element(itemEditor()).toHaveTextContent("why now");
+  expect(itemEditor().element().contains(document.activeElement)).toBe(true);
+  expect(runtimeResponses()).toEqual([]);
+});
+
 /** ASKING_THREAD with its shell waiting on its provider question. */
 const threadAskingQuestion = (extra: Partial<FakeThread> = {}): FakeThread => ({
   ...ASKING_THREAD,

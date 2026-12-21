@@ -45,9 +45,11 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
       role="group"
       aria-label={m(label)}
       data-v2-item-type="approval_request"
-      // Fork: the Inbox puts this request's card in front by its id.
+      // Fork: the Inbox puts this request's card in front by its id, focusing the card itself,
+      // never one of its answers.
       data-request-id={approval.requestId}
-      className="my-1.5 flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/60 bg-card p-3 text-xs"
+      tabIndex={-1}
+      className="my-1.5 flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/60 bg-card p-3 text-xs outline-none"
     >
       <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
         <div className="flex min-w-0 flex-1 items-start gap-2">

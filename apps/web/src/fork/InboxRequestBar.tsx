@@ -53,25 +53,29 @@ const CARD_WAIT_MS = 5000;
 let listedRequest: { readonly key: string; readonly rows: ReadonlyArray<InboxEntry> } | null = null;
 
 /**
- * Scrolls the request's own pending card into view and focuses it, once its thread shows it: in
- * the timeline, or the composer's question. Pending cards carry their request's id.
+ * Scrolls the request's own pending card (by its id) into view once its thread shows it, and
+ * focuses its field, else the card or question toggle: never an answer a held key would press.
+ * A card coming after a key or pointer press leaves focus there; the composer's autofocus doesn't.
  */
 function revealRequestCard(requestId: string): () => void {
   const selector = `[data-request-id="${CSS.escape(requestId)}"]`;
+  let moved = false;
   const reveal = () => {
     const card = document.querySelector<HTMLElement>(selector);
     if (card === null) return false;
     card.scrollIntoView({ block: "center" });
-    const target =
-      card.matches("button") || card.matches("[data-pending-user-input-toggle]")
-        ? card
-        : (card.querySelector<HTMLElement>("input, textarea") ??
-          card.querySelector<HTMLElement>("button:not([disabled])") ??
-          card);
+    if (moved) return true;
+    const target = card.matches("[data-pending-user-input-toggle]")
+      ? card
+      : (card.querySelector<HTMLElement>("input:not([type=hidden]), textarea") ?? card);
     target.focus({ preventScroll: true });
     return true;
   };
   if (reveal()) return () => {};
+  // A held key's repeats are the press that opened the request, not a new one.
+  const onPress = (event: Event) => {
+    if (!(event instanceof KeyboardEvent && event.repeat)) moved = true;
+  };
   const observer = new MutationObserver(() => {
     if (reveal()) stop();
   });
@@ -79,7 +83,11 @@ function revealRequestCard(requestId: string): () => void {
   const stop = () => {
     observer.disconnect();
     window.clearTimeout(timer);
+    window.removeEventListener("keydown", onPress, true);
+    window.removeEventListener("pointerdown", onPress, true);
   };
+  window.addEventListener("keydown", onPress, true);
+  window.addEventListener("pointerdown", onPress, true);
   observer.observe(document.body, { childList: true, subtree: true });
   return stop;
 }

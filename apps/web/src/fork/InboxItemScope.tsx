@@ -9,6 +9,7 @@ import {
   inboxTabSearch,
   useInboxMode,
   useRouteInboxItem,
+  useRouteInboxRequest,
   useRouteInboxTab,
 } from "./inboxView";
 import { useInboxItemInSpace, useInboxModel } from "./useInbox";
@@ -68,13 +69,14 @@ export function useInboxItemScope(itemKey: string | null): string | null {
 export const useScopedInboxItem = (): string | null => use(ScopedInboxItemContext);
 
 /**
- * Whether the Inbox owns the route, in Inbox mode: its list in the main panel, or an ask whose card
- * shows (or is loading) over a thread. A thread whose ask the Space doesn't list, or that left the
+ * Whether the Inbox owns the route, in Inbox mode: its list in the main panel, an ask whose card
+ * shows (or is loading) over a thread, or a thread's request Needs you opened. A thread whose ask the Space doesn't list, or that left the
  * Board, is a plain chat: the sidebar, thread keys and the view switch are Threads'.
  */
 export function useInboxShown(): boolean {
   const inboxMode = useInboxMode();
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
   const askShown = useInboxItemScope(useRouteInboxItem()) !== null;
-  return inboxMode && (onInboxPage || askShown);
+  const requestShown = useRouteInboxRequest() !== null;
+  return inboxMode && (onInboxPage || askShown || requestShown);
 }

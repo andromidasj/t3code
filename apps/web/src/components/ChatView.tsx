@@ -68,7 +68,8 @@ import {
   useForkInboxRoute,
   withInboxAskTimeline,
 } from "~/fork/InboxItemView";
-import { useInboxMode } from "~/fork/inboxView";
+import { InboxRequestBar } from "~/fork/InboxRequestBar";
+import { useInboxMode, useRouteInboxRequest } from "~/fork/inboxView";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
 import {
   filterNonRolledBackSubagentShells,
@@ -685,6 +686,8 @@ export default function ChatView(props: ChatViewProps) {
     routeKind,
     routeThreadRef,
   });
+  // Fork: a thread request Needs you opened on this thread.
+  const forkInboxRequest = useRouteInboxRequest() !== null && !embedded && !poppedOut;
   const baseComposerDraftTarget: ScopedThreadRef | DraftId =
     forkInbox?.draftTarget ?? (routeKind === "server" ? routeThreadRef : props.draftId);
   const draftThread = useComposerDraftStore((store) =>
@@ -3463,7 +3466,7 @@ export default function ChatView(props: ChatViewProps) {
       "thread.stop": ({ event }) => {
         if (!canInterruptRunningThread) return false;
         // Fork: Escape in an Inbox ask goes back to the list; it never stops the bot it waits on.
-        if (event.key === "Escape" && forkInbox !== null) return false;
+        if (event.key === "Escape" && (forkInbox !== null || forkInboxRequest)) return false;
         // Leave Escape to dictation while it runs.
         if (
           event.key === "Escape" &&
@@ -4305,6 +4308,7 @@ export default function ChatView(props: ChatViewProps) {
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
             />
+            {forkInboxRequest ? <InboxRequestBar /> : null}
             <div
               {...conversationArea}
               className="relative flex min-h-0 flex-1 flex-col bg-background"

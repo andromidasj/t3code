@@ -34,9 +34,13 @@ export interface InboxTabSearch {
   readonly inboxTab?: InboxTab | undefined;
 }
 
-/** The thread route's search: the Inbox ask shown over the thread, by its item key. */
+/**
+ * The thread route's search: the Inbox ask shown over the thread, by its item key, or the
+ * thread's own pending request Needs you opened (`inboxRequest`, the thread's key).
+ */
 export interface InboxSearch extends InboxTabSearch {
   readonly inboxItem?: string | undefined;
+  readonly inboxRequest?: string | undefined;
 }
 
 /** The search that shows a tab; Needs you, the default, stays out of the URL. */
@@ -52,7 +56,9 @@ const askKeyFromUrl = (key: unknown): string | null =>
 
 export function inboxSearchFromUrl(search: Record<string, unknown>): InboxSearch {
   const key = askKeyFromUrl(search.inboxItem);
-  return key === null ? {} : { inboxItem: key, ...inboxTabSearchFromUrl(search) };
+  if (key !== null) return { inboxItem: key, ...inboxTabSearchFromUrl(search) };
+  const request = askKeyFromUrl(search.inboxRequest);
+  return request === null ? {} : { inboxRequest: request };
 }
 
 /**
@@ -99,8 +105,11 @@ export function useRouteInboxTab(): InboxTab {
  */
 const isInboxLocation = (location: {
   readonly pathname: string;
-  readonly search: { readonly inboxItem?: unknown };
-}): boolean => location.pathname === INBOX_PATH || typeof location.search.inboxItem === "string";
+  readonly search: { readonly inboxItem?: unknown; readonly inboxRequest?: unknown };
+}): boolean =>
+  location.pathname === INBOX_PATH ||
+  typeof location.search.inboxItem === "string" ||
+  typeof location.search.inboxRequest === "string";
 
 const VIEW_KEY = "t3code:fork:sidebar-view";
 const ViewsSchema = Schema.Record(Schema.String, Schema.Literals(["inbox", "threads"]));
@@ -149,7 +158,13 @@ function routePlace(router: Pick<AnyRouter, "state">): {
   const { pathname, search } = location;
   if (isInboxLocation(location)) {
     const tab = readInboxTab(search.inboxTab) ?? "needs";
-    const item = typeof search.inboxItem === "string" ? search.inboxItem : null;
+    // A thread request is Needs you's, kept as its open item.
+    const item =
+      typeof search.inboxItem === "string"
+        ? search.inboxItem
+        : typeof search.inboxRequest === "string"
+          ? search.inboxRequest
+          : null;
     const closed =
       tab === "closed" && item === null && typeof search.inboxClosed === "string"
         ? search.inboxClosed
@@ -323,6 +338,11 @@ export function inboxComposerItem(): string | null {
 /** The route's Inbox item key, or null when no item is shown over the thread. */
 export function useRouteInboxItem(): string | null {
   return useLocation({ select: (location) => location.search.inboxItem ?? null });
+}
+
+/** The thread request the route opened from Needs you (its thread's key), or null. */
+export function useRouteInboxRequest(): string | null {
+  return useLocation({ select: (location) => location.search.inboxRequest ?? null });
 }
 
 /**

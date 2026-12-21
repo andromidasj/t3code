@@ -12,11 +12,12 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 import { readThreadShell } from "~/state/entities";
 
-import { boardAskState } from "./board.logic";
+import { boardAskState, parseBoardItemKey } from "./board.logic";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { InboxCountChip } from "./InboxCountChip";
 import { useForkSettings } from "./forkSettings";
 import {
+  findInboxRequest,
   inboxTabCount,
   inboxTabItems,
   INBOX_TABS,
@@ -42,13 +43,14 @@ import {
   useInboxMode,
   useLastSidebarView,
   useRouteInboxItem,
+  useRouteInboxRequest,
   useRouteInboxTab,
   type SidebarView,
 } from "./inboxView";
 import type { SpaceScope } from "./spacesView.logic";
 import { useInboxShown } from "./InboxItemScope";
 import { useInboxUiStore } from "./inboxUiStore";
-import { useInbox, useOpenInboxItem } from "./useInbox";
+import { useInbox, useOpenInboxItem, useOpenInboxRequest } from "./useInbox";
 
 export function useInboxTabLabels(): Readonly<Record<InboxTab, string>> {
   const gt = useGT();
@@ -91,10 +93,12 @@ function useSidebarSection(
 ) {
   const shown = useInboxShown();
   const routeItem = useRouteInboxItem();
+  const routeRequest = useRouteInboxRequest();
   const routeThread = useThreadRouteRef();
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
   const navigate = useNavigate();
   const openItem = useOpenInboxItem();
+  const openRequest = useOpenInboxRequest();
   const board = useAnsweredBoardData(useInboxMode());
   const router = useRouter();
   // The tab's list where its open ask closed or left it puts focus near it (focusInboxList). A
@@ -106,6 +110,12 @@ function useSidebarSection(
     const tab = readInboxTab(left.inbox?.tab) ?? "needs";
     const key = left.inbox?.item ?? null;
     const ask = inboxTabItems(model, tab).find((entry) => entry.key === key);
+    // A thread request is Needs you's while its thread still waits; else the list.
+    const request = tab === "needs" && key !== null ? findInboxRequest(model, key) : null;
+    if (request !== null) {
+      void openRequest(request, { replace });
+      return null;
+    }
     if (spaceSwitch) {
       armInboxScroll(spaceId, inboxScrollPlace(ask === undefined ? { tab } : { item: ask.key }));
     }
@@ -113,7 +123,11 @@ function useSidebarSection(
       void openItem(ask.row, { tab, replace });
       return null;
     }
-    if (key !== null && boardAskState(board, key) === "unknown") {
+    if (
+      key !== null &&
+      parseBoardItemKey(key) !== null &&
+      boardAskState(board, key) === "unknown"
+    ) {
       void navigate({
         to: INBOX_PATH,
         search: { ...inboxTabSearch(tab), inboxItem: key },
@@ -205,13 +219,18 @@ function useSidebarSection(
       return;
     }
     // The app's own new thread could pick another Space's project; the Space's new thread can't.
-    if (onInboxPage || routeItem === null) {
+    if (onInboxPage || (routeItem === null && routeRequest === null)) {
       onNewThread();
       return;
     }
     void navigate({
       to: ".",
-      search: (previous) => ({ ...previous, inboxItem: undefined, inboxTab: undefined }),
+      search: (previous) => ({
+        ...previous,
+        inboxItem: undefined,
+        inboxRequest: undefined,
+        inboxTab: undefined,
+      }),
       replace: true,
     });
   });

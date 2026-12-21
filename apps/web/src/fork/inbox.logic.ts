@@ -72,7 +72,26 @@ export interface InboxReplyEntry {
   readonly at: string | null;
 }
 
-export type InboxEntry = InboxItemEntry | InboxReplyEntry;
+/**
+ * What a thread waiting on the user asks for: a secret or a machine link (cards only the user can
+ * answer), an approval, a provider question, a plan to review, or work only the user can finish.
+ */
+export type InboxRequestKind = "secret" | "link" | "approval" | "question" | "plan" | "action";
+
+/** A thread of the Space waiting on the user's own answer, live from its shell, not the Board. */
+export interface InboxRequestEntry {
+  readonly kind: "request";
+  /** The thread's key (sidebarThreadKey). */
+  readonly key: string;
+  readonly thread: EnvironmentThreadShell;
+  readonly request: InboxRequestKind;
+  /** The card's own title (a secret's label, an approval's prompt, the question), once read. */
+  readonly title: string | null;
+  /** When it started waiting; null when the shell doesn't say. */
+  readonly at: string | null;
+}
+
+export type InboxEntry = InboxItemEntry | InboxReplyEntry | InboxRequestEntry;
 
 /** An ask that left the Board lately: closed by its desk, or answered here and gone since. */
 export interface InboxClosedAsk {
@@ -126,6 +145,8 @@ const NO_INFLIGHT: InboxInflight = { stuck: [], acting: [] };
 export interface InboxModel {
   /** In compareInboxUrgency's order. */
   readonly needs: ReadonlyArray<InboxItemEntry>;
+  /** The Space's threads waiting on the user, which Needs you lists among its asks (inboxNeedsRows). */
+  readonly requests: ReadonlyArray<InboxRequestEntry>;
   readonly replies: ReadonlyArray<InboxReplyEntry>;
   readonly inflight: InboxInflight;
   /**
@@ -141,6 +162,7 @@ export interface InboxModel {
 
 export const EMPTY_INBOX: InboxModel = {
   needs: [],
+  requests: [],
   replies: [],
   inflight: NO_INFLIGHT,
   snoozed: [],
@@ -185,6 +207,44 @@ function isUnseenReply(thread: EnvironmentThreadShell, rules: InboxThreadRules):
     ),
   });
 }
+
+/**
+ * What a thread's own pending request asks of the user, as the sidebar's Input and Approval
+ * badges read it; null with none. A roll-up of a subagent's request (pendingSubagentRequest)
+ * doesn't count: the subagent lists its own. Provider-native subagents ask on their parent.
+ */
+export function inboxThreadRequest(
+  thread: EnvironmentThreadShell,
+): { readonly kind: InboxRequestKind; readonly at: string | null } | null {
+  if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
+  if (thread.settledOverride === "settled") return null;
+  const { source } = thread;
+  if (source.lineage.relationshipToParent === "subagent" && source.creationSource === "provider") {
+    return null;
+  }
+  const pending = source.pendingRuntimeRequest;
+  const pendingAt = pending === null ? null : DateTime.formatIso(pending.createdAt);
+  if (thread.hasPendingApprovals) return { kind: "approval", at: pendingAt };
+  if (pending?.kind === "user_input") {
+    return { kind: pending.userOnly === true ? "secret" : "question", at: pendingAt };
+  }
+  if (thread.hasPendingUserInput) return { kind: "action", at: thread.pendingUserInputAt ?? null };
+  const planReady =
+    thread.interactionMode === "plan" &&
+    thread.hasActionableProposedPlan &&
+    !isThreadRunning(thread);
+  return planReady ? { kind: "plan", at: thread.latestRun?.completedAt ?? null } : null;
+}
+
+/** A pending request's card as read from its thread (useInboxRequestCards). */
+export interface InboxRequestCard {
+  readonly kind: InboxRequestKind;
+  readonly title: string | null;
+}
+
+/** Where a request's card is kept: by its environment and request id. */
+export const inboxRequestCardKey = (environmentId: string, requestId: string) =>
+  `${environmentId}:${requestId}`;
 
 const ASK_STUCK_MS = 3 * 60 * 60 * 1000;
 
@@ -462,6 +522,29 @@ export function compareInboxUrgency(a: UrgencyFields, b: UrgencyFields, now: num
   );
 }
 
+/** A thread request sorts as an ask for now with nothing else to weigh, by how long it waited. */
+const requestUrgency = (entry: InboxRequestEntry): UrgencyFields => ({
+  labels: [],
+  when: "now",
+  startsAt: null,
+  unblocks: [],
+  reach: 0,
+  checked: entry.at,
+});
+
+/** Needs you's rows above its replies: its asks and thread requests, in compareInboxUrgency's order. */
+export function inboxNeedsRows(
+  model: Pick<InboxModel, "needs" | "requests">,
+  now: number,
+): ReadonlyArray<InboxItemEntry | InboxRequestEntry> {
+  if (model.requests.length === 0) return model.needs;
+  const urgency = (entry: InboxItemEntry | InboxRequestEntry) =>
+    entry.kind === "item" ? entry.row.item : requestUrgency(entry);
+  return [...model.needs, ...model.requests].toSorted((a, b) =>
+    compareInboxUrgency(urgency(a), urgency(b), now),
+  );
+}
+
 export type InboxPriority = 1 | 2 | 3 | 4;
 
 /** A row's bars: urgent or past its start 4, `now` 3, unblocking others 2, else 1. */
@@ -488,6 +571,8 @@ export function buildInbox(input: {
   /** The Space's threads. */
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly rules: InboxThreadRules;
+  /** The cards of the threads' pending requests read so far, by inboxRequestCardKey. */
+  readonly requestCards?: ReadonlyMap<string, InboxRequestCard>;
 }): InboxModel {
   const lists = rankBoardItems(input.data);
   const now = time(input.rules.now);
@@ -534,10 +619,32 @@ export function buildInbox(input: {
       at: thread.latestRun?.completedAt ?? null,
     }))
     .toSorted((a, b) => time(b.at) - time(a.at));
+  const requests = input.threads.flatMap((thread): InboxRequestEntry[] => {
+    const request = inboxThreadRequest(thread);
+    if (request === null) return [];
+    const pendingId = thread.source.pendingRuntimeRequest?.id;
+    const card =
+      pendingId === undefined
+        ? undefined
+        : input.requestCards?.get(inboxRequestCardKey(thread.environmentId, pendingId));
+    return [
+      {
+        kind: "request",
+        key: sidebarThreadKey(thread),
+        thread,
+        request: card?.kind ?? request.kind,
+        title: card?.title ?? null,
+        at: request.at,
+      },
+    ];
+  });
   const newestFirst = (entries: ReadonlyArray<InboxItemEntry>) =>
     entries.toSorted((a, b) => time(b.at) - time(a.at));
   return {
     needs: needs.toSorted((a, b) => compareInboxUrgency(a.row.item, b.row.item, now)),
+    requests: requests.toSorted((a, b) =>
+      compareInboxUrgency(requestUrgency(a), requestUrgency(b), now),
+    ),
     replies,
     inflight: {
       stuck: newestFirst(acting.filter((entry) => isStuckAsk(entry, now))),
@@ -632,15 +739,29 @@ export function inboxMovePlace(model: InboxModel, key: string): InboxMovePlace |
 export const isAsleep = (place: InboxMovePlace | null): boolean =>
   place === "snoozed" || place === "noWakeTime";
 
-/** How many rows a tab lists; Needs you counts its asks, not its replies. */
+/** How many rows a tab lists; Needs you counts its asks and thread requests, not its replies. */
 export function inboxTabCount(model: InboxModel, tab: InboxTab): number {
-  return tab === "closed" ? model.closed.length : inboxTabItems(model, tab).length;
+  if (tab === "closed") return model.closed.length;
+  return inboxTabItems(model, tab).length + (tab === "needs" ? model.requests.length : 0);
 }
 
-/** The rows a tab lists, top to bottom: Needs you lists its replies after its asks. */
-export function inboxSequence(model: InboxModel, tab: InboxTab): ReadonlyArray<InboxEntry> {
-  return tab === "needs" ? [...model.needs, ...model.replies] : inboxTabItems(model, tab);
+/**
+ * The rows a tab lists, top to bottom: Needs you lists its thread requests among its asks and its
+ * replies after them.
+ */
+export function inboxSequence(
+  model: InboxModel,
+  tab: InboxTab,
+  now: number = Date.now(),
+): ReadonlyArray<InboxEntry> {
+  return tab === "needs"
+    ? [...inboxNeedsRows(model, now), ...model.replies]
+    : inboxTabItems(model, tab);
 }
+
+/** The thread request Needs you lists by its key, or null. */
+export const findInboxRequest = (model: InboxModel, key: string): InboxRequestEntry | null =>
+  model.requests.find((entry) => entry.key === key) ?? null;
 
 /** The Inbox's picks: domains and labels, and one desk (null for every desk). */
 export interface InboxFilter extends BoardTagFilter {
@@ -656,13 +777,17 @@ const passesInboxFilter = (entry: InboxTaggedEntry, filter: InboxFilter) =>
   boardItemMatchesTags(entryTags(entry), filter) &&
   (filter.desk === null || entryDesk(entry).slug === filter.desk);
 
-/** The model with only the rows the filter keeps; threads have no desk, domain or labels and stay. */
+/**
+ * The model with only the rows the filter keeps; threads (replies, requests, settled) have no
+ * desk, domain or labels and stay.
+ */
 export function filterInbox(model: InboxModel, filter: InboxFilter): InboxModel {
   if (!isInboxFilterActive(filter)) return model;
   const passes = (entry: InboxTaggedEntry) => passesInboxFilter(entry, filter);
   const keep = <T extends InboxTaggedEntry>(entries: ReadonlyArray<T>) => entries.filter(passes);
   return {
     needs: keep(model.needs),
+    requests: model.requests,
     replies: model.replies,
     inflight: { stuck: keep(model.inflight.stuck), acting: keep(model.inflight.acting) },
     snoozed: keep(model.snoozed),
@@ -707,6 +832,7 @@ export function searchInbox(
       return {
         ...model,
         needs: model.needs.filter(item),
+        requests: model.requests.filter((entry) => hit([entry.thread.title, entry.title])),
         replies: model.replies.filter((entry) => hit([entry.thread.title])),
       };
     case "running":

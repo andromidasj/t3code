@@ -50,6 +50,7 @@ import {
   isAsleep,
   isInboxFilterActive,
   inboxClosedDay,
+  inboxNeedsRows,
   isClosedAsk,
   type InboxClosedAsk,
   type InboxClosedEntry,
@@ -58,6 +59,7 @@ import {
   type InboxModel,
   type InboxMovePlace,
   type InboxReplyEntry,
+  type InboxRequestEntry,
   type InboxRunningEntry,
   type InboxTab,
 } from "./inbox.logic";
@@ -79,6 +81,7 @@ import {
   useOpenClosedAsk,
 } from "./InboxClosedAsk";
 import { InboxAskPanel, useAnswerableAskKey } from "./InboxItemView";
+import { useInboxRequestLabels } from "./InboxRequestBar";
 import { InboxRightPanel, useInboxPanelRef } from "./InboxRightPanel";
 import { useInboxItemScope, useInboxShown } from "./InboxItemScope";
 import { InboxMoveMenuItems, InboxSnoozeTimes } from "./InboxMoveMenu";
@@ -107,12 +110,13 @@ import {
   useMoveInboxAsk,
   useSearchedInboxModel,
   useOpenThread,
+  useOpenInboxRequest,
   type InboxMoveChoice,
   useOpenInboxItem,
   useOpenLastAnswerKey,
 } from "./useInbox";
 
-type InboxListEntry = InboxItemEntry | InboxClosedEntry;
+type InboxListEntry = InboxItemEntry | InboxRequestEntry | InboxClosedEntry;
 
 /**
  * The Space's Inbox in the main panel: the place its sidebar section opened (InboxSections) as
@@ -319,7 +323,13 @@ function InboxMainList(props: {
         }))
       : tab === "running"
         ? [{ id: "running", label: null, entries: inboxRunningEntries(model) }]
-        : [{ id: tab, label: null, entries: tab === "snoozed" ? model.snoozed : model.needs }];
+        : [
+            {
+              id: tab,
+              label: null,
+              entries: tab === "snoozed" ? model.snoozed : inboxNeedsRows(model, now),
+            },
+          ];
   const shellTitles = new Map(
     shells.map((shell) => [
       scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id)),
@@ -327,6 +337,16 @@ function InboxMainList(props: {
     ]),
   );
   const settled = gt({ context: "a settled thread" })`Settled`;
+  const requestLabels = useInboxRequestLabels();
+  const openRequest = useOpenInboxRequest();
+  const machineOf = (environmentId: string) =>
+    environments.find((environment) => environment.environmentId === environmentId)?.label ?? "";
+  // The threads waiting on the user: a Running ask whose thread is one waits on them, not the bot.
+  const waitingThreads = new Set(model.requests.map((entry) => entry.key));
+  const runningThreadKey = (entry: InboxItemEntry) => {
+    const ref = entry.sent ?? askThreadRef(entry.row);
+    return ref === null ? "" : `${ref.environmentId}:${ref.threadId}`;
+  };
   // Where a Running ask's answer went, else where it came from (its own thread, else its desk).
   const runningThreadTitle = (entry: InboxItemEntry) =>
     (entry.sent === null
@@ -341,6 +361,8 @@ function InboxMainList(props: {
         )) ?? sourceOf(entry);
   const sourceOf = (entry: InboxListEntry): string => {
     switch (entry.kind) {
+      case "request":
+        return machineOf(entry.thread.environmentId);
       case "item": {
         const own = askThreadRef(entry.row);
         return (own && shellTitles.get(scopedThreadKey(own))) ?? entry.row.desk.name;
@@ -354,6 +376,16 @@ function InboxMainList(props: {
   const row = (entry: InboxListEntry) => {
     const stuck = stuckKeys.has(entry.key);
     switch (entry.kind) {
+      case "request":
+        return (
+          <InboxRequestRow
+            key={entry.key}
+            entry={entry}
+            machine={sourceOf(entry)}
+            labels={requestLabels}
+            onOpen={() => void openRequest(entry)}
+          />
+        );
       case "item":
         return tab === "running" ? (
           <InboxRunningCard
@@ -361,6 +393,7 @@ function InboxMainList(props: {
             entry={entry}
             stuck={stuck}
             thread={runningThreadTitle(entry)}
+            waiting={waitingThreads.has(runningThreadKey(entry))}
             onOpen={() => void openItem(entry.row, { tab })}
           />
         ) : (
@@ -938,6 +971,8 @@ function InboxRunningCard(props: {
   stuck: boolean;
   /** Where its answer went (see InboxMainList). */
   thread: string;
+  /** That thread waits on the user's own answer (Needs you lists its request). */
+  waiting: boolean;
   onOpen: () => void;
 }) {
   const gt = useGT();
@@ -957,14 +992,25 @@ function InboxRunningCard(props: {
               {props.stuck ? (
                 <StuckMark />
               ) : (
-                <span aria-hidden className="size-1.5 rounded-full bg-success" />
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    props.waiting ? "bg-warning" : "bg-success",
+                  )}
+                />
               )}
             </span>
             <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
               <span className="text-muted-foreground">
-                {gt({
-                  context: "a Running card, before the ask a bot works on",
-                })`Working on your answer:`}{" "}
+                {props.waiting
+                  ? gt({
+                      context:
+                        "a Running card whose thread waits on the user, before the ask it works on",
+                    })`Waiting on you:`
+                  : gt({
+                      context: "a Running card, before the ask a bot works on",
+                    })`Working on your answer:`}{" "}
               </span>
               <span className="font-medium text-foreground">
                 <SearchHighlight text={plainBoardText(entry.row.item.ask)} />
@@ -1114,6 +1160,56 @@ function InboxReplyRow(props: { entry: InboxReplyEntry; onOpen: () => void }) {
         </span>
         <span className="w-14 shrink-0 whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
           {props.entry.at === null ? null : <Age at={props.entry.at} />}
+        </span>
+      </button>
+    </div>
+  );
+}
+
+/**
+ * A thread waiting on the user, among Needs you's asks: its title, what it asks for and the
+ * card's own title, its machine and how long it has waited.
+ */
+function InboxRequestRow(props: {
+  entry: InboxRequestEntry;
+  machine: string;
+  labels: Readonly<Record<InboxRequestEntry["request"], string>>;
+  onOpen: () => void;
+}) {
+  const gt = useGT();
+  const { entry } = props;
+  const detail = [props.labels[entry.request], entry.title]
+    .filter((part) => part !== null)
+    .join(": ");
+  return (
+    <div role="listitem" className="flex">
+      <button
+        type="button"
+        data-inbox-row
+        data-inbox-key={entry.key}
+        data-inbox-request={entry.request}
+        onClick={props.onOpen}
+        className={ROW_BUTTON_CLASS}
+      >
+        <span className="flex w-3 shrink-0 justify-center pt-1.5">
+          <span aria-hidden className="size-2 rounded-full bg-warning" />
+        </span>
+        <span className="hidden w-(--inbox-source-width) shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
+          <span className="truncate">
+            <SearchHighlight text={props.machine} />
+          </span>
+        </span>
+        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
+          <span className="font-medium">
+            <SearchHighlight text={inboxThreadTitle(entry.thread.title, gt)} />
+          </span>
+          <span className="text-muted-foreground">
+            {" "}
+            <SearchHighlight text={detail} />
+          </span>
+        </span>
+        <span className="w-14 shrink-0 whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
+          {entry.at === null ? null : <Age at={entry.at} />}
         </span>
       </button>
     </div>

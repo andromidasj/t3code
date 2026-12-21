@@ -271,6 +271,8 @@ export interface FakeThread {
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
+  /** The request its shell says it waits on, as the sidebar's Input and Approval badges read it. */
+  readonly pendingRuntimeRequest?: OrchestrationV2ThreadShell["pendingRuntimeRequest"];
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -337,7 +339,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
     status: thread.working ?? (latest ? "completed" : "idle"),
     ...(thread.working ? { latestRunStartedAt: activeAt, latestRunCompletedAt: null } : {}),
-    pendingRuntimeRequest: null,
+    pendingRuntimeRequest: thread.pendingRuntimeRequest ?? null,
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
     hasActionableProposedPlan: false,
@@ -555,6 +557,16 @@ const handlers: Record<string, (input: never) => unknown> = {
       ? detail
       : Stream.unwrap(Effect.promise(() => held).pipe(Effect.as(detail)));
   },
+  [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input: {
+    readonly threadId: ThreadId;
+    readonly itemId: TurnItemId;
+  }) =>
+    Effect.succeed({
+      item:
+        threads
+          .find((candidate) => candidate.id === input.threadId)
+          ?.items.find((item) => item.id === input.itemId) ?? null,
+    }),
   [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input: { readonly threadId: ThreadId }) => {
     const rootOf = (thread: FakeThread) => parentOf(thread) ?? thread.id;
     const requested = threads.find((candidate) => candidate.id === input.threadId);
@@ -737,6 +749,21 @@ export async function acceptPendingCommand(): Promise<void> {
 /** Commands the app dispatched to the environment, oldest first. */
 export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
   return dispatched;
+}
+
+/** Replaces the thread of the same id and sends its new shell, as the server does on a change. */
+export function updateFakeThread(thread: FakeThread): void {
+  threads = threads.map((candidate) => (candidate.id === thread.id ? thread : candidate));
+  if (shellSubscriber === null) return;
+  sequence += 1;
+  Effect.runSync(
+    Queue.offer(shellSubscriber, {
+      kind: "thread.updated",
+      sequence,
+      location: "active",
+      thread: shellOf(thread),
+    }),
+  );
 }
 
 /** Answers one RPC method with `handler` until disposed. */

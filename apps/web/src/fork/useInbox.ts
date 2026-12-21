@@ -60,6 +60,7 @@ import {
   stepInbox,
   type InboxEntry,
   type InboxModel,
+  type InboxRequestEntry,
   type InboxTab,
 } from "./inbox.logic";
 import {
@@ -84,8 +85,10 @@ import {
   useActiveSpaceViewKey,
   useInboxFilter,
   useRouteInboxItem,
+  useRouteInboxRequest,
   useRouteInboxTab,
 } from "./inboxView";
+import { useInboxRequestCards } from "./inboxRequests";
 import { useInboxUiStore } from "./inboxUiStore";
 import { openInboxSearch, useInboxSearch } from "./inboxSearch";
 import { filterSpaceThreads, type SpaceScope } from "./spacesView.logic";
@@ -117,13 +120,16 @@ function useUnfilteredInboxModel(active: boolean): {
   useEffect(() => {
     if (retired !== "") forgetInboxMoves(retired.split("\n"));
   }, [retired]);
+  const spaceThreads = filterSpaceThreads(space, threads);
+  const requestCards = useInboxRequestCards(active ? spaceThreads : NO_THREADS);
   if (!active) return { model: EMPTY_INBOX, data: null, space };
   const model = buildInbox({
     data,
     reads: board,
     sent,
     moves: moves.shown,
-    threads: filterSpaceThreads(space, threads),
+    threads: spaceThreads,
+    requestCards,
     rules: {
       now,
       localLastVisitedAt,
@@ -315,14 +321,34 @@ function inboxItemLocation(
   };
 }
 
-/** Opens one of the Inbox's rows: an ask in `tab`, or a reply's thread. */
+/**
+ * Opens a thread request from Needs you: its thread in the main panel, inside the Inbox, which
+ * puts its card in front (InboxRequestBar).
+ */
+export function useOpenInboxRequest() {
+  const navigate = useNavigate();
+  return (entry: InboxRequestEntry, options: { readonly replace?: boolean } = {}) => {
+    keepSpaceForRoute(scopeThreadRef(entry.thread.environmentId, entry.thread.id));
+    return navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: entry.thread.environmentId, threadId: entry.thread.id },
+      search: { inboxRequest: entry.key },
+      replace: options.replace ?? false,
+    });
+  };
+}
+
+/** Opens one of the Inbox's rows: an ask in `tab`, a thread request, or a reply's thread. */
 export function useOpenInboxEntry() {
   const openItem = useOpenInboxItem();
+  const openRequest = useOpenInboxRequest();
   const openThread = useOpenThread();
   return (entry: InboxEntry, tab: InboxTab) =>
     entry.kind === "item"
       ? openItem(entry.row, { tab })
-      : openThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id });
+      : entry.kind === "request"
+        ? openRequest(entry)
+        : openThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id });
 }
 
 /** Opens a thread as a plain chat, with no ask over it. */
@@ -542,11 +568,15 @@ export function useMoveInboxAsk(
   };
 }
 
-/** The Inbox surface on screen that ask jumps and steps act from: the main list or an open ask. */
+/**
+ * The Inbox surface on screen that ask jumps and steps act from: the main list, an open ask, or
+ * an open thread request's bar.
+ */
 function shownInboxSurface(): HTMLElement | null {
   const surfaces = [
     document.querySelector<HTMLElement>("[data-inbox-list]"),
     document.querySelector<HTMLElement>("[data-fork-inbox-card]"),
+    document.querySelector<HTMLElement>("[data-inbox-request-bar]"),
   ];
   return surfaces.find((node) => node !== null && isWorkspaceElementVisible(node)) ?? null;
 }
@@ -558,7 +588,9 @@ function shownInboxSurface(): HTMLElement | null {
  */
 export function useInboxStepKeys(model: InboxModel) {
   const tab = useRouteInboxTab();
-  const currentKey = useRouteInboxItem();
+  const routeItem = useRouteInboxItem();
+  const routeRequest = useRouteInboxRequest();
+  const currentKey = routeItem ?? routeRequest;
   const routeThread = useThreadRouteRef();
   const openEntry = useOpenInboxEntry();
   const router = useRouter();
@@ -571,11 +603,12 @@ export function useInboxStepKeys(model: InboxModel) {
     const jump = inboxDigitFromEvent(event, inboxShortcuts, platform, "jumpToAsk");
     const surface = shownInboxSurface();
     // Ahead of chat.find: an ask over a thread searches its Inbox list, not the thread, unless
-    // its full conversation is shown, which puts the thread in front. A card alone has none.
+    // its full conversation is shown, which puts the thread in front, as a thread request does.
+    // A card alone has none.
     const conversationShown =
       routeThread !== null &&
-      currentKey !== null &&
-      useInboxUiStore.getState().expandedKey === currentKey;
+      (routeRequest !== null ||
+        (routeItem !== null && useInboxUiStore.getState().expandedKey === routeItem));
     if (
       !conversationShown &&
       matchesInboxShortcut(event, inboxShortcuts, "searchList", platform) &&

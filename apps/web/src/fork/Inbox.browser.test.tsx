@@ -57,6 +57,7 @@ import {
   projectionOf,
   rejectPendingCommand,
   threadWithHistory,
+  updateFakeThread,
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
@@ -5981,6 +5982,161 @@ it("brings a Space back on the closed ask it had open (r1 #14)", async () => {
     }),
   );
   await expect.element(closedCard().getByRole("heading", { name: "Move hosting?" })).toBeVisible();
+});
+
+const REQUEST_AT = DateTime.makeUnsafe("2026-03-17T19:13:00.000Z");
+/** A thread waiting on a secret only the user can enter: its card and its shell's request. */
+function threadAskingForSecret(name: string, label: string, extra: Partial<FakeThread> = {}) {
+  const thread = threadWithHistory(name, 1);
+  const id = `${name}-secret`;
+  return {
+    ...thread,
+    ...extra,
+    items: [
+      ...thread.items,
+      {
+        id: TurnItemId.make(id),
+        threadId: thread.id,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        status: "waiting",
+        title: null,
+        startedAt: REQUEST_AT,
+        completedAt: null,
+        updatedAt: REQUEST_AT,
+        type: "secret_request",
+        label,
+        reason: "To deploy the fix.",
+        secretStatus: "pending",
+      },
+    ],
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make(id),
+      kind: "user_input",
+      createdAt: REQUEST_AT,
+      userOnly: true,
+    },
+  } satisfies FakeThread;
+}
+/** A thread waiting on the user's approval of a command. */
+const threadAskingApproval = (name: string, extra: Partial<FakeThread> = {}): FakeThread => ({
+  ...threadWithHistory(name, 1),
+  ...extra,
+  pendingRuntimeRequest: {
+    id: RuntimeRequestId.make(`${name}-approval`),
+    kind: "command",
+    createdAt: REQUEST_AT,
+  },
+});
+const requestRow = (thread: FakeThread) =>
+  document.querySelector<HTMLElement>(
+    `[data-inbox-request][data-inbox-key="${threadKey(thread)}"]`,
+  );
+
+it("lists a thread waiting on a secret in Needs you without an ask, opens it to its card, and moves on once it's entered", async () => {
+  const secret = threadAskingForSecret("vault", "Deploy token", { title: "Ship the fix" });
+  await using env = await mountInbox({ view: "inbox", threads: [secret] });
+  const { router } = env;
+  // Its own row among the asks, counted with them: the thread, what it asks for, the card's title.
+  await vi.waitFor(() => expect(requestRow(secret)).not.toBeNull());
+  await expect
+    .element(page.elementLocator(requestRow(secret)!))
+    .toMatchTextContent(/Ship the fix Asking for a secret: Deploy token/);
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(3));
+  // Search finds it by the card's title as well as the thread's.
+  await userEvent.keyboard(searchKey);
+  await insertText("deploy token");
+  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual([threadKey(secret)]));
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(requestRow(secret)).not.toBeNull());
+
+  // Opening it shows the thread in the Inbox's flow with its card in front.
+  requestRow(secret)!.click();
+  await vi.waitFor(() => {
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${secret.id}`);
+    expect(router.state.location.search).toMatchObject({ inboxRequest: threadKey(secret) });
+  });
+  const bar = page.getByRole("region", { name: "Waiting on you" });
+  await expect.element(bar).toMatchTextContent(/Asking for a secret\s*Deploy token/);
+  // Its place among Needs you's rows, its replies too, as an open ask shows it.
+  await expect.element(bar).toMatchTextContent(/1 of 4/);
+  const card = () => document.querySelector('form[data-v2-item-type="secret_request"]');
+  await vi.waitFor(() => expect(card()?.contains(document.activeElement)).toBe(true));
+  // Escape goes back to Needs you's list.
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+
+  // Entered anywhere, it leaves the list, and the Inbox opens Needs you's next row.
+  requestRow(secret)!.click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxRequest: threadKey(secret) }),
+  );
+  updateFakeThread({ ...secret, pendingRuntimeRequest: null });
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
+  await vi.waitFor(() => {
+    expect(router.state.location.search.inboxRequest).toBeUndefined();
+    expect(router.state.location.search.inboxItem).toMatch(/^studio\//);
+  });
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
+});
+
+it("reads Waiting on you on a Running ask whose thread waits on the user, listing its request once in Needs you", async () => {
+  const waiting = threadAskingApproval("approving", { title: "Deploy lane", working: "running" });
+  const link = `t3-thread://v2/${ENVIRONMENT_ID}/${waiting.id}`;
+  const board = structuredClone(BOARD);
+  const deploy = board.desks[0]!.items.find((item) => item.id === "deploy")!;
+  Object.assign(deploy, { thread: link });
+  await using env = await mountInbox({ view: "inbox", threads: [waiting], board });
+  const { router } = env;
+  await vi.waitFor(() => expect(requestRow(waiting)).not.toBeNull());
+  await expect
+    .element(page.elementLocator(requestRow(waiting)!))
+    .toMatchTextContent(/Deploy lane Needs approval/);
+  expect(document.querySelectorAll(`[data-inbox-key="${threadKey(waiting)}"]`)).toHaveLength(1);
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(3));
+
+  await tab(/^Running/).click();
+  await expect
+    .element(acting().getByRole("button", { name: /Deploy the fix\?/ }))
+    .toMatchTextContent(/^Waiting on you: Deploy the fix\?/);
+  await acting()
+    .getByRole("button", { name: /Deploy the fix\?/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/deploy" }),
+  );
+  await expect
+    .element(page.getByText(/^Waiting on you: its thread needs your answer/))
+    .toBeVisible();
+  expect(page.getByText("The bot is working on your answer.").query()).toBeNull();
+});
+
+it("lists a delegated lane's approval in its root thread's Space, and a request in another Space only there", async () => {
+  const lane = threadAskingApproval("lane-approve", {
+    title: "Approve the deploy",
+    delegatedTaskOf: DESK_THREAD.id,
+    working: "waiting",
+  });
+  const elsewhere = threadAskingForSecret("elsewhere-vault", "Billing key", {
+    title: "Pay the bill",
+    projectId: OTHER_PROJECT,
+  });
+  await using _env = await mountInbox({ view: "inbox", threads: [lane, elsewhere] });
+  await vi.waitFor(() => expect(requestRow(lane)).not.toBeNull());
+  expect(requestRow(elsewhere)).toBeNull();
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(3));
+
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await vi.waitFor(() => expect(requestRow(elsewhere)).not.toBeNull());
+  expect(requestRow(lane)).toBeNull();
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
 });
 
 // Last: turning Spaces off leaves the Board's shared reads in a state later mounts trip on.

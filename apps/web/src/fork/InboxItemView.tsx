@@ -704,7 +704,7 @@ function InboxCardMoves(props: {
  * exactly as its step keys take it (stepInbox over inboxSequence), with those keys as hints; off
  * where they open nothing.
  */
-function InboxAskSteps(props: { readonly itemKey: string }) {
+export function InboxAskSteps(props: { readonly itemKey: string }) {
   const gt = useGT();
   const model = useSearchedInboxModel(useInboxModel(true));
   const tab = useRouteInboxTab();
@@ -830,7 +830,8 @@ function InboxAnswerButtons(props: {
 
 /**
  * An ask Running lists, in place of its answers: the answer this Mac sent, where it went (the
- * Board's own status line, its record), and that the bot is on it.
+ * Board's own status line, its record), and that the bot is on it, or that its thread waits on
+ * the user (Needs you lists that request).
  */
 function InboxAskProgress(props: {
   readonly row: BoardItemRow;
@@ -839,6 +840,13 @@ function InboxAskProgress(props: {
   const gt = useGT();
   const { row } = props;
   const { sent } = useInboxItem(row.key);
+  const requests = useInboxModel(true).requests;
+  const { panelThreadRef } = props;
+  const waiting =
+    panelThreadRef !== null &&
+    requests.some(
+      (entry) => entry.key === `${panelThreadRef.environmentId}:${panelThreadRef.threadId}`,
+    );
   return (
     <div data-inbox-ask-progress className="flex flex-col gap-1.5">
       {sent === null ? null : (
@@ -854,7 +862,9 @@ function InboxAskProgress(props: {
       )}
       <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
         <BotIcon aria-hidden className="size-3.5 shrink-0" />
-        {gt`The bot is working on your answer.`}
+        {waiting
+          ? gt`Waiting on you: its thread needs your answer first.`
+          : gt`The bot is working on your answer.`}
       </p>
     </div>
   );

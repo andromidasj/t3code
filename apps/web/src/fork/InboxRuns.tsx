@@ -23,18 +23,21 @@ import {
 } from "./inboxRuns.logic";
 import { SearchHighlight } from "./inboxSearch";
 import { Age } from "./InboxSidebar";
+import { countSplitOpen } from "./inboxUiStore";
 import { INBOX_PATH, inboxTabSearch } from "./inboxView";
 import { heldThreadShell, useOpenInboxEntry, useOpenThread } from "./useInbox";
 
 /** Opens a run's job view in the main panel, or Running's list with none. */
 export function useOpenInboxRun() {
   const navigate = useNavigate();
-  return (key: string | null, replace = false) =>
+  return (key: string | null, replace = false) => {
+    if (key !== null) countSplitOpen();
     void navigate({
       to: INBOX_PATH,
       search: { ...inboxTabSearch("running"), ...(key === null ? {} : { inboxRun: key }) },
       replace,
     });
+  };
 }
 
 export const STATE_DOT: Readonly<Record<BoardRunState, string>> = {
@@ -133,7 +136,12 @@ function RunNote(props: { run: BoardRun }) {
  * A Running card for an open run: its title and project, state, step bar, the step it's on, its
  * last event and how long ago, and its note as an alert strip. It opens the job view.
  */
-export function InboxRunCard(props: { entry: InboxRunEntry; onOpen: () => void }) {
+export function InboxRunCard(props: {
+  entry: InboxRunEntry;
+  /** The Split layout has it open beside the list. */
+  shown: boolean;
+  onOpen: () => void;
+}) {
   const gt = useGT();
   const { run } = props.entry;
   const current = runCurrentStep(run);
@@ -153,8 +161,9 @@ export function InboxRunCard(props: { entry: InboxRunEntry; onOpen: () => void }
         data-inbox-row
         data-inbox-key={props.entry.key}
         data-inbox-run={run.state}
+        aria-current={props.shown || undefined}
         onClick={props.onOpen}
-        className="flex w-full min-w-0 flex-col gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent"
+        className="flex w-full min-w-0 flex-col gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent not-focus-visible:aria-[current=true]:bg-primary/8"
       >
         <span className="flex w-full min-w-0 items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate text-sm">

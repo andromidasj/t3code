@@ -178,7 +178,10 @@ export function shouldEscapeCloseBoardPanel(
   return isFreeBoardKey(event, target) && target?.closest(OPEN_LAYERS) == null;
 }
 
-/** Whether a dialog, popover or menu is open anywhere in the document. */
-export function boardOverlayOpen(root: Pick<Document, "querySelector">): boolean {
-  return root.querySelector(OPEN_LAYERS) !== null;
+/** Whether a dialog, popover or menu other than `except` is open anywhere in the document. */
+export function boardOverlayOpen(
+  root: Pick<Document, "querySelectorAll">,
+  except: Element | null = null,
+): boolean {
+  return [...root.querySelectorAll(OPEN_LAYERS)].some((layer) => layer !== except);
 }

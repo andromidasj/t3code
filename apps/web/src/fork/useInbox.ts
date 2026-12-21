@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import { useEffect, useLayoutEffect, useRef } from "react";
@@ -84,19 +84,23 @@ import {
   type InboxMove,
 } from "./inboxMoves.logic";
 import {
+  focusOpenInboxRow,
   INBOX_PATH,
+  INBOX_SPLIT_PANE,
   inboxTabSearch,
   locationInboxTab,
   readActiveSpaceViewKey,
   readInboxShown,
+  readInboxSplit,
   useActiveSpaceViewKey,
   useInboxFilter,
+  useInboxSplit,
   useRouteInboxItem,
   useRouteInboxRequest,
   useRouteInboxTab,
 } from "./inboxView";
 import { useInboxRequestCards, useInboxRequestThread } from "./inboxRequests";
-import { useInboxUiStore } from "./inboxUiStore";
+import { countSplitOpen, useInboxUiStore } from "./inboxUiStore";
 import { openInboxSearch, useInboxSearch } from "./inboxSearch";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import { filterSpaceRequestThreads, filterSpaceThreads, type SpaceScope } from "./spacesView.logic";
@@ -330,7 +334,8 @@ export function useInboxAnswerBlock(
 /**
  * Opens a Board item in its tab where inboxItemLocation puts it, in this Space even when that
  * thread is another's; one Running with its conversation unfolded, to show what the bot does
- * with the answer. It counts as read once its card shows (InboxItemView).
+ * with the answer. It counts as read once its card shows (InboxItemView). The Split layout opens
+ * every ask beside its list (InboxSplitPanel).
  */
 export function useOpenInboxItem() {
   const navigate = useNavigate();
@@ -346,6 +351,11 @@ export function useOpenInboxItem() {
     const replace = options.replace ?? false;
     if (isInboxAskInProgress(row.item, sent)) {
       useInboxUiStore.setState({ expandedKey: row.key });
+    }
+    if (readInboxSplit()) {
+      countSplitOpen();
+      await navigate({ to: INBOX_PATH, search: location.search, replace });
+      return;
     }
     if (location.params !== null) {
       keepSpaceForRoute(
@@ -384,7 +394,7 @@ function inboxItemLocation(
 }
 
 /** The thread an ask opens over: the one its standing answer went to, else its answers' own. */
-function inboxItemThread(
+export function inboxItemThread(
   row: BoardItemRow,
   environments: Parameters<typeof resolveInboxItemTarget>[1],
   sent: BoardSentAnswer | null,
@@ -411,11 +421,19 @@ export function inboxAskThreadWaits(
 
 /**
  * Opens a thread request from Needs you: its thread in the main panel, inside the Inbox, which
- * puts its card in front (InboxRequestBar).
+ * puts its card in front (InboxRequestBar), or beside the list in the Split layout.
  */
 export function useOpenInboxRequest() {
   const navigate = useNavigate();
   return (entry: InboxRequestEntry, options: { readonly replace?: boolean } = {}) => {
+    if (readInboxSplit()) {
+      countSplitOpen();
+      return navigate({
+        to: INBOX_PATH,
+        search: { inboxRequest: entry.key },
+        replace: options.replace ?? false,
+      });
+    }
     keepSpaceForRoute(scopeThreadRef(entry.thread.environmentId, entry.thread.id));
     return navigate({
       to: "/$environmentId/$threadId",
@@ -544,11 +562,15 @@ export function useInboxAdvanceWithNotice(model: InboxModel) {
 const cardStillShown = (router: Pick<AnyRouter, "state">, spaceId: string | null) =>
   readInboxShown(router) && readActiveSpaceViewKey() === spaceId;
 
-/** Back to the main list from an open ask, on its tab, with that ask's row focused. */
+/**
+ * Back to the main list from an open ask, on its tab, with that ask's row focused. In the Split
+ * layout, where the list is beside it, focus goes to the row first, and from the list it closes.
+ */
 export function useBackToInboxList() {
   const navigate = useNavigate();
   const router = useRouter();
   return () => {
+    if (readInboxSplit() && focusOpenInboxRow()) return;
     const { location } = router.state;
     // The open ask is its tab's selection already (InboxAskSteps), so the list focuses its row.
     useInboxUiStore.setState({ sentNotice: null });
@@ -680,9 +702,15 @@ function shownInboxSurface(): HTMLElement | null {
     document.querySelector<HTMLElement>("[data-inbox-list]"),
     document.querySelector<HTMLElement>("[data-fork-inbox-card]"),
     document.querySelector<HTMLElement>("[data-inbox-request-bar]"),
+    document.querySelector<HTMLElement>(INBOX_SPLIT_PANE),
   ];
   return surfaces.find((node) => node !== null && isWorkspaceElementVisible(node)) ?? null;
 }
+
+/** Whether the Split layout's panel shows a thread's chat, and the list beside it isn't in use. */
+const splitChatHasKeys = (event: KeyboardEvent) =>
+  document.querySelector(`${INBOX_SPLIT_PANE} [data-chat-canvas]`) !== null &&
+  !(event.target instanceof Element && event.target.closest("[data-inbox-list]") !== null);
 
 /**
  * The keys that step through the shown tab's rows (previous and next, and the app's own
@@ -693,7 +721,12 @@ export function useInboxStepKeys(model: InboxModel) {
   const tab = useRouteInboxTab();
   const routeItem = useRouteInboxItem();
   const routeRequest = useRouteInboxRequest();
-  const currentKey = routeItem ?? routeRequest;
+  const split = useInboxSplit();
+  // The Split layout's panels step beside their list: a job as one of Running's rows, Recently
+  // closed's by its own keys (useInboxSequenceKeys), whose rows this tab's sequence lacks.
+  const routeRun = useLocation({ select: (location) => location.search.inboxRun ?? null });
+  const closedOpen = useLocation({ select: (location) => location.search.inboxClosed != null });
+  const currentKey = routeItem ?? routeRequest ?? (split && tab === "running" ? routeRun : null);
   const routeThread = useThreadRouteRef();
   const openEntry = useOpenInboxEntry();
   const router = useRouter();
@@ -709,7 +742,7 @@ export function useInboxStepKeys(model: InboxModel) {
     // its full conversation is shown, which puts the thread in front, as a thread request does.
     // A card alone has none.
     const conversationShown =
-      routeThread !== null &&
+      (routeThread !== null || splitChatHasKeys(event)) &&
       (routeRequest !== null ||
         (routeItem !== null && useInboxUiStore.getState().expandedKey === routeItem));
     if (
@@ -748,6 +781,7 @@ export function useInboxStepKeys(model: InboxModel) {
           readContext: () => threadShortcutContext(routeThread),
         }),
       );
+    if (split && closedOpen && tab === "closed") return;
     // An app binding is gated on the key pressed: a bare letter bound to thread.next still types.
     const pressed = inboxId === null ? pressedShortcut(event) : undefined;
     if (id === null || !inboxKeyActs(event, id, inboxShortcuts, { router, surface }, pressed)) {

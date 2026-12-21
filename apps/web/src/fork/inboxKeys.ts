@@ -24,7 +24,7 @@ import {
   type InboxShortcutId,
   type InboxShortcuts,
 } from "./inboxShortcuts.logic";
-import { focusInboxEdge, INBOX_SEARCH_INPUT, moveInboxFocus } from "./inboxView";
+import { focusInboxEdge, INBOX_SEARCH_INPUT, INBOX_SPLIT_PANE, moveInboxFocus } from "./inboxView";
 
 /** Where an Inbox key handler lives, for the gate (see inboxKeyAllowed). */
 export interface InboxKeyScope {
@@ -62,14 +62,17 @@ export const pressedShortcut = (event: KeyboardEvent): KeybindingShortcut => ({
  * or a confirmation (which then claims the key).
  */
 function inboxInputOwned(event: KeyboardEvent): boolean {
+  // On a narrow window the Split layout's panel is a dialog over its list, whose keys are its ask's.
+  const splitSheet = document.querySelector(INBOX_SPLIT_PANE)?.closest(DIALOGS) ?? null;
+  const dialog = event.target instanceof Element ? event.target.closest(DIALOGS) : null;
   // The stash drawer keeps focus in the editor, so its being open is what counts.
   // blockConfirmationShortcut runs last: inside a confirmation it also claims the key.
   return (
-    boardOverlayOpen(document) ||
+    boardOverlayOpen(document, splitSheet) ||
     isCommandPaletteOpen() ||
     isModelPickerOpen() ||
     isContextMenuOpen() ||
-    (event.target instanceof Element && event.target.closest(DIALOGS) !== null) ||
+    (dialog !== null && dialog !== splitSheet) ||
     document.querySelector("[data-composer-stash-drawer]") !== null ||
     isInsideKeybindingCapture(event.target) ||
     blockConfirmationShortcut(event)
@@ -93,6 +96,14 @@ export function inboxKeyActs(
   shortcut = inboxShortcut(shortcuts, id),
 ): boolean {
   if (shortcut === null) return false;
+  // Beside its list, an open ask leaves the answer digits alone while another row is highlighted.
+  if (
+    id === "answer" &&
+    event.target instanceof Element &&
+    event.target.closest('[data-inbox-list] [data-inbox-row]:not([aria-current="true"])') !== null
+  ) {
+    return false;
+  }
   // Thread Find closes on Escape from wherever focus is, after this capture handler.
   if (shortcut.key === "escape" && document.querySelector("[data-thread-find-bar]") !== null) {
     return false;

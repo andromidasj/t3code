@@ -156,8 +156,20 @@ export function useInboxPanelRef(): ScopedThreadRef | null {
   return primary === undefined ? null : boardPanelHostRef(primary, INBOX_LINKS);
 }
 
-/** A quoted file selection as one line of a reply: its lines, then where they are. */
-function replyQuote(path: string, selection: ReadOnlySourceQuoteSelection) {
+/**
+ * A selection quoted from an ask's file tab as one line of its reply: its lines, then where they
+ * are, by its path in the folder the tab reads from.
+ */
+export function inboxFileQuote(
+  surface: Extract<RightPanelSurface, { kind: "file" }>,
+  filePath: string,
+  selection: ReadOnlySourceQuoteSelection,
+) {
+  const root = surface.owner?.root;
+  const path =
+    root !== undefined && filePath.startsWith(`${root}/`)
+      ? filePath.slice(root.length + 1)
+      : filePath;
   const { diff, rangeLabel } = buildFileReviewComment({
     id: "",
     text: "",
@@ -240,7 +252,6 @@ export function InboxRightPanel(props: { hostRef: ScopedThreadRef; replyTo: stri
           );
         }
         if (surface?.kind === "file") {
-          const root = surface.owner?.root;
           return (
             <InboxFileTab
               hostRef={hostRef}
@@ -251,15 +262,7 @@ export function InboxRightPanel(props: { hostRef: ScopedThreadRef; replyTo: stri
                 replyTo === null
                   ? null
                   : (path, selection) =>
-                      appendBoardReplyDraft(
-                        replyTo,
-                        replyQuote(
-                          root !== undefined && path.startsWith(`${root}/`)
-                            ? path.slice(root.length + 1)
-                            : path,
-                          selection,
-                        ),
-                      )
+                      appendBoardReplyDraft(replyTo, inboxFileQuote(surface, path, selection))
               }
             />
           );

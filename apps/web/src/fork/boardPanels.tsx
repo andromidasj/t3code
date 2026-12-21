@@ -319,7 +319,7 @@ function BoardPanelTab(props: {
   );
 }
 
-function BoardPullRequestTab(props: {
+export function BoardPullRequestTab(props: {
   surface: BoardPullRequestSurface;
   hostRef: ScopedThreadRef;
 }) {

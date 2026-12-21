@@ -12,7 +12,7 @@ import {
   SearchIcon,
   SquarePenIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { draftPenClassName } from "~/components/sidebar/SidebarThreadRow";
 import { Badge } from "~/components/ui/badge";
@@ -32,17 +32,22 @@ import { cn } from "~/lib/utils";
 import { useQuietThreadShells } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 
-import { boardItemDomain, plainBoardText, type BoardItemRow } from "./board.logic";
+import { boardItemDomain, findBoardItem, plainBoardText, type BoardItemRow } from "./board.logic";
 import { boardThreadLinkRef } from "./boardAnswer.logic";
 import { useHasBoardReplyDraft } from "./BoardItemAnswer";
 import type { BoardDataSnapshot } from "./boardData";
 import { resolveBoardAsk, type BoardAskRef } from "./boardLinks";
 import { BoardRefreshStatus } from "./boardPanels";
 import { useBoardData } from "./boardData";
-import { useBoardSentAnswers, type BoardSentAnswers } from "./boardSentAnswers";
+import {
+  useAnsweredBoardData,
+  useBoardSentAnswers,
+  type BoardSentAnswers,
+} from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
 import {
   findInboxAsk,
+  findInboxRequest,
   inboxMovePlace,
   inboxRunningEntries,
   inboxPriority,
@@ -73,7 +78,7 @@ import {
   useInboxSearch,
 } from "./inboxSearch";
 import { inboxAriaKeyShortcut, inboxShortcutLabel } from "./inboxShortcuts.logic";
-import { inboxSearchKey, setInboxSearch } from "./inboxUiStore";
+import { inboxSearchKey, setInboxSearch, useInboxUiStore } from "./inboxUiStore";
 import {
   ClosedStateLabel,
   InboxClosedAskPanel,
@@ -82,7 +87,9 @@ import {
 } from "./InboxClosedAsk";
 import { InboxAskPanel, useAnswerableAskKey } from "./InboxItemView";
 import { InboxRequestMore, useInboxRequestLabels } from "./InboxRequestBar";
-import { retryInboxRequestCards } from "./inboxRequests";
+import { retryInboxRequestCards, useInboxRequestThreadRef } from "./inboxRequests";
+import { InboxSplit, type InboxSplitSelection } from "./InboxSplit";
+import { InboxSplitTitlebarControls, useInboxSplitToggleKeys } from "./InboxSplitPanel";
 import { InboxRightPanel, useInboxPanelRef } from "./InboxRightPanel";
 import { InboxProjectCard } from "./InboxProjects";
 import {
@@ -114,6 +121,7 @@ import {
   useActiveSpaceViewKey,
   useInboxOpened,
   useInboxMode,
+  useInboxSplit,
   useRouteInboxTab,
   inboxTabSearch,
 } from "./inboxView";
@@ -148,12 +156,15 @@ type InboxListEntry =
 /**
  * The Space's Inbox in the main panel: the place its sidebar section opened (InboxSections) as
  * the title, with its bot, domain and label picks as pills beside it and in the Filter menu, and
- * its asks, or the card of one whose answers start a new thread (InboxAskPanel).
+ * its asks, or the card of one whose answers start a new thread (InboxAskPanel). In the Split layout
+ * the list stays, and whatever it opens shows in the right panel beside it (InboxSplit).
  */
 export function InboxPage() {
+  const gt = useGT();
   const inboxMode = useInboxMode();
+  const split = useInboxSplit();
   const tab = useRouteInboxTab();
-  const { inboxItem, inboxFind, inboxFindIn, inboxClosed, inboxRun } = useSearch({
+  const { inboxItem, inboxRequest, inboxFind, inboxFindIn, inboxClosed, inboxRun } = useSearch({
     from: "/_chat/inbox",
   });
   const { all, model: picked, filter, setFilter, data } = useInbox(inboxMode);
@@ -168,6 +179,18 @@ export function InboxPage() {
   const replyTo = useAnswerableAskKey(askKey);
   const panelRef = useInboxPanelRef();
   const spaceKey = useActiveSpaceViewKey();
+  const place = inboxSearchKey(spaceKey, tab);
+  const answered = useAnsweredBoardData(inboxMode);
+  const askRow = askKey === null ? null : findBoardItem(answered.data, askKey);
+  const requestThreadRef = useInboxRequestThreadRef();
+  const [layoutElement, setLayoutElement] = useState<HTMLElement | null>(null);
+  const maximized = useInboxUiStore((state) => state.splitMaximized);
+  useOpenSplitItemInFull({ enabled: !split, all, askRow, requestKey: inboxRequest ?? null, tab });
+  const closeSplit = () => {
+    useInboxUiStore.setState({ sentNotice: null });
+    void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab) });
+  };
+  const reopenSplit = useReopenSplit(all, tab, place);
   if (!inboxMode) return <Navigate to="/" replace />;
 
   // Every desk of the Space's Board, so one with only Today or jobs can be picked too.
@@ -177,15 +200,93 @@ export function InboxPage() {
   const endedRun = inboxClosed === undefined ? null : findEndedRun(all, inboxClosed);
   // The rows Recently closed opens in its main panel: its asks and runs, not its threads.
   const closedSequence = model.closed.filter((entry) => entry.kind !== "settled");
+  const closedAsk =
+    inboxClosed === undefined
+      ? null
+      : (all.closed.find(
+          (entry): entry is InboxClosedAsk => isClosedAsk(entry) && entry.key === inboxClosed,
+        ) ?? null);
+  // What Running and Recently closed open, in the list's place or beside it.
+  let detail: Extract<InboxSplitSelection, { readonly content: ReactNode }> | null = null;
+  if (tab === "running" && inboxRun !== undefined) {
+    const entry = all.runs.find((candidate) => candidate.key === inboxRun) ?? null;
+    const ended = findEndedRun(all, endedRunKey(inboxRun));
+    detail = {
+      kind: "run",
+      key: inboxRun,
+      title: entry?.run.title ?? ended?.title ?? gt({ context: "a long AI job" })`Job`,
+      environmentId: (entry ?? ended)?.desk.environmentId ?? null,
+      content: (
+        <InboxRunPanel
+          key={inboxRun}
+          entry={entry}
+          ended={ended}
+          sequence={inboxRunningEntries(model)}
+          state={boardRunState(board, inboxRun)}
+          pending={pending}
+          onRetry={board.refresh}
+        />
+      ),
+    };
+  } else if (tab === "closed" && inboxClosed !== undefined) {
+    detail = {
+      kind: "closed",
+      key: inboxClosed,
+      title:
+        endedRun?.title ?? (closedAsk === null ? gt`Closed ask` : plainBoardText(closedAsk.ask)),
+      environmentId: (endedRun ?? closedAsk)?.desk.environmentId ?? null,
+      content:
+        endedRun !== null ? (
+          <InboxEndedRunPanel key={inboxClosed} entry={endedRun} sequence={closedSequence} />
+        ) : (
+          <InboxClosedAskPanel
+            key={inboxClosed}
+            entry={closedAsk}
+            sequence={closedSequence}
+            pending={pending}
+          />
+        ),
+    };
+  }
+  const selection: InboxSplitSelection | null =
+    !split || inboxFind !== undefined
+      ? null
+      : askKey !== null
+        ? askRow === null
+          ? null
+          : { kind: "ask", key: askKey, row: askRow }
+        : inboxRequest !== undefined
+          ? requestThreadRef === null
+            ? null
+            : { kind: "request", key: inboxRequest, threadRef: requestThreadRef }
+          : detail;
+  const splitOpen = selection !== null;
+  const maximizedAway = splitOpen && maximized;
+  // Projects' own links open in the page's panel, which has the toggle and its keys there.
+  const pagePanel = !split || (tab === "projects" && !splitOpen);
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none [&_button:enabled]:cursor-pointer">
-      <div className="relative flex min-h-0 flex-1">
+      <div ref={setLayoutElement} className="relative flex min-h-0 flex-1">
+        <InboxSplitToggleKeys
+          enabled={!pagePanel}
+          open={splitOpen}
+          toggle={splitOpen ? closeSplit : reopenSplit}
+        />
         <div
           data-inbox-main
-          className="@container/inbox flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+          inert={maximizedAway}
+          data-chat-column-maximized-away={maximizedAway || undefined}
+          className={cn(
+            "@container/inbox flex min-h-0 min-w-0 flex-col bg-background",
+            maximizedAway ? "w-0 flex-none overflow-hidden" : "flex-1",
+          )}
         >
-          <WorkspacePageHeader electron={isElectron} className="border-border/60 border-b">
+          <WorkspacePageHeader
+            electron={isElectron}
+            reserveNativeControls={isElectron && !splitOpen}
+            className="border-border/60 border-b"
+          >
             <div className="flex min-w-0 flex-1 items-center gap-2 [-webkit-app-region:no-drag]">
               <h1 className="flex min-w-0 shrink-0 items-center gap-2 font-semibold text-sm">
                 <InboxIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -212,6 +313,17 @@ export function InboxPage() {
                 board={board}
                 onConnect={() => void navigate({ to: "/settings/labs" })}
               />
+              {pagePanel || splitOpen ? null : (
+                <>
+                  {/* In the header, where a no-drag button beats the drag region under it. */}
+                  <span aria-hidden className="w-7 shrink-0 sm:w-6" />
+                  <InboxSplitTitlebarControls
+                    open={false}
+                    available={reopenSplit !== null}
+                    onToggle={() => reopenSplit?.()}
+                  />
+                </>
+              )}
             </div>
           </WorkspacePageHeader>
           {inboxFind !== undefined ? (
@@ -220,36 +332,15 @@ export function InboxPage() {
               all={all}
               board={board}
             />
-          ) : askKey !== null ? (
+          ) : !split && askKey !== null ? (
             <InboxAskPanel key={askKey} itemKey={askKey} panelRef={panelRef} />
-          ) : tab === "running" && inboxRun !== undefined ? (
-            <InboxRunPanel
-              key={inboxRun}
-              entry={all.runs.find((entry) => entry.key === inboxRun) ?? null}
-              ended={findEndedRun(all, endedRunKey(inboxRun))}
-              sequence={inboxRunningEntries(model)}
-              state={boardRunState(board, inboxRun)}
-              pending={pending}
-              onRetry={board.refresh}
-            />
-          ) : tab === "closed" && inboxClosed !== undefined && endedRun !== null ? (
-            <InboxEndedRunPanel key={inboxClosed} entry={endedRun} sequence={closedSequence} />
-          ) : tab === "closed" && inboxClosed !== undefined ? (
-            <InboxClosedAskPanel
-              key={inboxClosed}
-              entry={
-                all.closed.find(
-                  (entry): entry is InboxClosedAsk =>
-                    isClosedAsk(entry) && entry.key === inboxClosed,
-                ) ?? null
-              }
-              sequence={closedSequence}
-              pending={pending}
-            />
+          ) : !split && detail !== null ? (
+            detail.content
           ) : (
             /* Keyed so the list opens afresh, and takes focus, on each tab and in each Space. */
             <InboxMainList
-              key={`${spaceKey ?? ""}:${tab}`}
+              key={place}
+              openKey={selection?.key ?? null}
               model={model}
               tab={tab}
               label={labels[tab]}
@@ -261,10 +352,80 @@ export function InboxPage() {
             />
           )}
         </div>
-        {panelRef === null ? null : <InboxRightPanel hostRef={panelRef} replyTo={replyTo} />}
+        {selection === null ? null : (
+          <InboxSplit
+            selection={selection}
+            place={place}
+            layoutElement={layoutElement}
+            onClose={closeSplit}
+          />
+        )}
+        {panelRef === null || !pagePanel ? null : (
+          <InboxRightPanel hostRef={panelRef} replyTo={replyTo} />
+        )}
       </div>
     </SidebarInset>
   );
+}
+
+/** The Split layout's toggle keys, listened for only while the page shows its list. */
+function InboxSplitToggleKeys(props: Parameters<typeof useInboxSplitToggleKeys>[0]) {
+  useInboxSplitToggleKeys(props);
+  return null;
+}
+
+/**
+ * Opens what the Split layout's closed panel last showed on this tab (`place`), the way its row
+ * does; null once this tab no longer lists it.
+ */
+function useReopenSplit(all: InboxModel, tab: InboxTab, place: string): (() => void) | null {
+  const last = useInboxUiStore((state) => state.splitLast);
+  const openItem = useOpenInboxItem();
+  const openRequest = useOpenInboxRequest();
+  const openRun = useOpenInboxRun();
+  const openClosed = useOpenClosedAsk();
+  if (last === null || last.place !== place) return null;
+  const { key } = last;
+  const ask = findInboxAsk(all, key);
+  if (ask !== null && ask.tab === tab) return () => void openItem(ask.entry.row, { tab });
+  const request = tab === "needs" ? findInboxRequest(all, key) : null;
+  if (request !== null) return () => void openRequest(request);
+  if (tab === "running" && all.runs.some((entry) => entry.key === key)) return () => openRun(key);
+  const closed = tab === "closed" && all.closed.some((entry) => entry.key === key);
+  return closed ? () => openClosed(key) : null;
+}
+
+/**
+ * Picking the Full layout with an ask or a request open in Split, or going Back to one: the list's
+ * route names it, so it opens where Full shows it, over its thread.
+ */
+function useOpenSplitItemInFull(input: {
+  readonly enabled: boolean;
+  readonly all: InboxModel;
+  readonly askRow: BoardItemRow | null;
+  readonly requestKey: string | null;
+  readonly tab: InboxTab;
+}) {
+  const { enabled, askRow, requestKey, tab } = input;
+  const openItem = useOpenInboxItem();
+  const openRequest = useOpenInboxRequest();
+  const splitItems = useInboxUiStore((state) => state.splitItems);
+  const request = requestKey === null ? null : findInboxRequest(input.all, requestKey);
+  const key = !enabled
+    ? null
+    : askRow !== null
+      ? splitItems.has(askRow.key)
+        ? askRow.key
+        : null
+      : (request?.key ?? null);
+  const open = useStableCallback(() => {
+    if (askRow !== null) void openItem(askRow, { tab, replace: true });
+    else if (request !== null) void openRequest(request, { replace: true });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- replaces a route the Split layout made with Full's own, once per item it names
+  useEffect(() => {
+    if (key !== null) open();
+  }, [key, open]);
 }
 
 /**
@@ -309,6 +470,8 @@ function InboxFindAsk(props: {
 }
 
 function InboxMainList(props: {
+  /** What the Split layout shows beside the list, whose row is marked; else null. */
+  openKey: string | null;
   model: InboxModel;
   tab: InboxTab;
   label: string;
@@ -326,7 +489,7 @@ function InboxMainList(props: {
   search: string | null;
 }) {
   const gt = useGT();
-  const { tab, model } = props;
+  const { tab, model, openKey } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each visit to Needs you reads again the thread requests' cards not read yet from their environments
   useEffect(() => {
     if (tab === "needs") retryInboxRequestCards();
@@ -350,7 +513,8 @@ function InboxMainList(props: {
   const openClosed = useOpenClosedAsk();
   const inboxShown = useInboxShown();
   // An open ask's card has its own, for the answer its "Sent to" strip names.
-  useOpenLastAnswerKey(null, () => undefined);
+  const askOpen = openKey !== null && findInboxAsk(model, openKey) !== null;
+  useOpenLastAnswerKey(null, () => (askOpen ? null : undefined));
   const replies = tab === "needs" ? model.replies : [];
   const stuckKeys = new Set(model.inflight.stuck.map((entry) => entry.key));
   const closedDays = {
@@ -433,11 +597,19 @@ function InboxMainList(props: {
             entry={entry}
             machine={sourceOf(entry)}
             labels={requestLabels}
+            shown={entry.key === openKey}
             onOpen={() => void openRequest(entry)}
           />
         );
       case "run":
-        return <InboxRunCard key={entry.key} entry={entry} onOpen={() => openRun(entry.key)} />;
+        return (
+          <InboxRunCard
+            key={entry.key}
+            entry={entry}
+            shown={entry.key === openKey}
+            onOpen={() => openRun(entry.key)}
+          />
+        );
       case "project":
         return <InboxProjectCard key={entry.key} entry={entry} source={sourceOf(entry)} />;
       case "ended":
@@ -451,6 +623,7 @@ function InboxMainList(props: {
             detail=""
             at={entry.at}
             state={<EndedRunLabel status={entry.status} />}
+            shown={entry.key === openKey}
             onOpen={() => openClosed(entry.key)}
           />
         );
@@ -463,6 +636,7 @@ function InboxMainList(props: {
             thread={runningThreadTitle(entry)}
             // Its thread waits on the user, not the bot.
             waiting={inboxAskThreadWaits(shells, entry.row, environments, entry.sent)}
+            shown={entry.key === openKey}
             onOpen={() => void openItem(entry.row, { tab })}
           />
         ) : (
@@ -477,6 +651,7 @@ function InboxMainList(props: {
             unread={isInboxAskUnread(opened, entry.key, entry.row.item)}
             environments={environments}
             sentAnswers={sentAnswers}
+            shown={entry.key === openKey}
             onOpen={() => void openItem(entry.row, { tab })}
             onMove={(move) => void moveAsk(entry.row, move)}
           />
@@ -487,6 +662,7 @@ function InboxMainList(props: {
             key={entry.key}
             entry={entry}
             source={sourceOf(entry)}
+            shown={entry.key === openKey}
             onOpen={() => openClosed(entry.key)}
           />
         );
@@ -519,14 +695,25 @@ function InboxMainList(props: {
     !props.pending;
   const listRef = useRef<HTMLDivElement>(null);
   const ready = props.boardRead && !empty;
+  const focusList = useStableCallback((list: HTMLElement, keepScroll: boolean) => {
+    // Beside an open ask the list leaves focus to it.
+    if (openKey === null) focusInboxList(list, keepScroll);
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves DOM focus onto the list as it opens, or as its rows first load, so its keys work without a click; after a Space switch, at the list's scroll then
   useEffect(() => {
     const list = listRef.current;
     if (!ready || list === null) return;
     const top = takeInboxScroll(inboxScrollPlace({ tab }));
     if (top !== null) list.scrollTop = top;
-    focusInboxList(list, top !== null);
-  }, [ready, tab]);
+    focusList(list, top !== null);
+  }, [focusList, ready, tab]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the row of what the Split layout shows in sight as it steps, answers or comes back to another
+  useEffect(() => {
+    if (openKey === null || !ready) return;
+    listRef.current
+      ?.querySelector('[data-inbox-row][aria-current="true"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }, [openKey, ready]);
   // Counted, not measured: `ch` sizes the column to the longest source, so rows stay cheap.
   const sourceChars = Math.max(
     0,
@@ -821,6 +1008,8 @@ function InboxAskRow(props: {
   unread: boolean;
   environments: Parameters<typeof resolveInboxItemTarget>[1];
   sentAnswers: BoardSentAnswers;
+  /** The Split layout has it open beside the list. */
+  shown: boolean;
   onOpen: () => void;
   /** False beside Threads, where a list reached by Back offers no moves. */
   movable: boolean;
@@ -868,7 +1057,12 @@ function InboxAskRow(props: {
   return (
     <div
       role="listitem"
-      className="group/row relative flex flex-wrap rounded-lg transition-colors [contain-intrinsic-size:auto_4rem] [content-visibility:auto] hover:not-has-[[data-inbox-row]:focus-visible]:bg-accent/50 has-[[data-inbox-row]:focus-visible]:bg-accent"
+      className={cn(
+        "group/row relative flex flex-wrap rounded-lg transition-colors [contain-intrinsic-size:auto_4rem] [content-visibility:auto] has-[[data-inbox-row]:focus-visible]:bg-accent",
+        props.shown
+          ? "not-has-[[data-inbox-row]:focus-visible]:bg-primary/8 dark:not-has-[[data-inbox-row]:focus-visible]:bg-primary/20"
+          : "hover:not-has-[[data-inbox-row]:focus-visible]:bg-accent/50",
+      )}
       onContextMenu={(event) => {
         if (place === null && openOwner === null) return;
         event.preventDefault();
@@ -879,6 +1073,7 @@ function InboxAskRow(props: {
         type="button"
         data-inbox-row
         data-inbox-key={props.entry.key}
+        aria-current={props.shown || undefined}
         onClick={props.onOpen}
         className="flex min-w-0 flex-1 items-start gap-3 px-3 py-2.5 text-left outline-none after:absolute after:inset-0 after:rounded-lg"
       >
@@ -1039,7 +1234,7 @@ function InboxAskRow(props: {
 }
 
 const RUNNING_CARD_CLASS =
-  "flex w-full min-w-0 items-start gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent";
+  "flex w-full min-w-0 items-start gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent not-focus-visible:aria-[current=true]:bg-primary/8 dark:not-focus-visible:aria-[current=true]:bg-primary/20";
 
 /** One of Running's cards for an answered ask a bot is acting on. It opens the ask, as a row does. */
 function InboxRunningCard(props: {
@@ -1049,6 +1244,7 @@ function InboxRunningCard(props: {
   thread: string;
   /** That thread waits on the user's own answer (Needs you lists its request). */
   waiting: boolean;
+  shown: boolean;
   onOpen: () => void;
 }) {
   const gt = useGT();
@@ -1059,6 +1255,7 @@ function InboxRunningCard(props: {
         type="button"
         data-inbox-row
         data-inbox-key={entry.key}
+        aria-current={props.shown || undefined}
         onClick={props.onOpen}
         className={RUNNING_CARD_CLASS}
       >
@@ -1112,12 +1309,17 @@ function StuckMark() {
   );
 }
 
-/** A row's whole highlight is its background: no ring, border or bar, focused or not. */
+/** A row's whole highlight is its background: no ring, border or bar, focused, open or neither. */
 const ROW_BUTTON_CLASS =
-  "flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent";
+  "flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent not-focus-visible:aria-[current=true]:bg-primary/8 dark:not-focus-visible:aria-[current=true]:bg-primary/20";
 
 /** A closed ask's row: what was answered, and where it stands (ClosedStateLabel). */
-function InboxClosedAskRow(props: { entry: InboxClosedAsk; source: string; onOpen: () => void }) {
+function InboxClosedAskRow(props: {
+  entry: InboxClosedAsk;
+  source: string;
+  shown: boolean;
+  onOpen: () => void;
+}) {
   const gt = useGT();
   const { entry } = props;
   const state = useClosedAskState(entry);
@@ -1135,6 +1337,7 @@ function InboxClosedAskRow(props: { entry: InboxClosedAsk; source: string; onOpe
       detail={detail}
       at={entry.at}
       state={<ClosedStateLabel state={state} />}
+      shown={props.shown}
       onOpen={props.onOpen}
     />
   );
@@ -1151,6 +1354,7 @@ function InboxSettledRow(props: { entry: InboxSettledEntry; source: string; onOp
       detail=""
       at={props.entry.at}
       state={null}
+      shown={false}
       onOpen={props.onOpen}
     />
   );
@@ -1164,6 +1368,7 @@ function InboxClosedRowFrame(props: {
   detail: string;
   at: string;
   state: React.ReactNode;
+  shown: boolean;
   onOpen: () => void;
 }) {
   return (
@@ -1175,6 +1380,7 @@ function InboxClosedRowFrame(props: {
         type="button"
         data-inbox-row
         data-inbox-key={props.entryKey}
+        aria-current={props.shown || undefined}
         onClick={props.onOpen}
         className={ROW_BUTTON_CLASS}
       >
@@ -1244,6 +1450,7 @@ function InboxRequestRow(props: {
   entry: InboxRequestEntry;
   machine: string;
   labels: Readonly<Record<InboxRequestEntry["request"], string>>;
+  shown: boolean;
   onOpen: () => void;
 }) {
   const gt = useGT();
@@ -1258,6 +1465,7 @@ function InboxRequestRow(props: {
         data-inbox-row
         data-inbox-key={entry.key}
         data-inbox-request={entry.request}
+        aria-current={props.shown || undefined}
         onClick={props.onOpen}
         className={ROW_BUTTON_CLASS}
       >

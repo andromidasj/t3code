@@ -13,6 +13,7 @@ import {
   inboxTabSearch,
   locationInboxTab,
   readActiveSpaceViewKey,
+  readInboxSplit,
   useActiveSpaceViewKey,
 } from "./inboxView";
 
@@ -27,7 +28,8 @@ let focusOnMount = false;
 
 /**
  * Opens the shown tab's search at the top of its list and focuses it: from the list, from an
- * open ask (over a thread or alone) or a closed one, which go back to their list for it.
+ * open ask (over a thread or alone) or a closed one, which go back to their list for it (the
+ * Split layout's is beside them).
  */
 export function openInboxSearch(router: Pick<AnyRouter, "state" | "navigate">): void {
   const { location } = router.state;
@@ -35,11 +37,15 @@ export function openInboxSearch(router: Pick<AnyRouter, "state" | "navigate">): 
   const key = inboxSearchKey(readActiveSpaceViewKey(), tab);
   if (useInboxUiStore.getState().searches[key] === undefined) setInboxSearch(key, "");
   const input = document.querySelector<HTMLInputElement>(INBOX_SEARCH_INPUT);
+  // The Split layout's list shows beside what is open, unless the panel covers it.
+  const split = readInboxSplit();
+  if (split) useInboxUiStore.setState({ splitMaximized: false });
   const onList =
     location.pathname === INBOX_PATH &&
-    location.search.inboxItem === undefined &&
-    location.search.inboxClosed === undefined &&
-    location.search.inboxRun === undefined;
+    (split ||
+      (location.search.inboxItem === undefined &&
+        location.search.inboxClosed === undefined &&
+        location.search.inboxRun === undefined));
   if (onList && input !== null) {
     input.focus();
     input.select();

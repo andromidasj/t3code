@@ -49,18 +49,22 @@ import {
   inboxTabSearch,
   readActiveSpaceViewKey,
   rememberInboxFocus,
+  useInboxSplit,
 } from "./inboxView";
+import { countSplitOpen } from "./inboxUiStore";
 import { useOpenThread } from "./useInbox";
 
 /** Opens a closed ask in the main panel, or Recently closed's list with none. */
 export function useOpenClosedAsk() {
   const navigate = useNavigate();
-  return (key: string | null, replace = false) =>
+  return (key: string | null, replace = false) => {
+    if (key !== null) countSplitOpen();
     void navigate({
       to: INBOX_PATH,
       search: { ...inboxTabSearch("closed"), ...(key === null ? {} : { inboxClosed: key }) },
       replace,
     });
+  };
 }
 
 const closedRef = (thread: { readonly environmentId: string; readonly threadId: string } | null) =>
@@ -104,7 +108,7 @@ const INBOX_MAIN_COLUMN = "[data-inbox-main]";
  * An open panel's place in its tab's list and its document keys: ↑↓ and Previous/Next step
  * through `sequence` with `open` (from outside it, Next opens its first row), Escape goes back to
  * the list, and the open row is kept as the tab's selection, where the list puts focus once the
- * panel closes.
+ * panel closes. In the Split layout ↑↓ are the list's beside it, and the panel has Escape.
  */
 export function useInboxSequenceKeys<T extends { readonly key: string }>(props: {
   readonly tab: InboxTab;
@@ -116,6 +120,7 @@ export function useInboxSequenceKeys<T extends { readonly key: string }>(props: 
 }) {
   const { tab, entryKey, sequence, ref } = props;
   const router = useRouter();
+  const split = useInboxSplit();
   const { inboxShortcuts } = useForkSettings();
   const index = entryKey === null ? -1 : sequence.findIndex((entry) => entry.key === entryKey);
   const step = (by: 1 | -1): T | null => sequence[index + by] ?? null;
@@ -138,7 +143,7 @@ export function useInboxSequenceKeys<T extends { readonly key: string }>(props: 
     );
     if (
       move !== undefined &&
-      (inMain || move === "previous" || move === "next") &&
+      ((inMain && !split) || move === "previous" || move === "next") &&
       inboxKeyActs(event, move, inboxShortcuts, scope)
     ) {
       event.preventDefault();
@@ -149,6 +154,7 @@ export function useInboxSequenceKeys<T extends { readonly key: string }>(props: 
     }
     if (
       inMain &&
+      !split &&
       matchesInboxShortcut(event, inboxShortcuts, "back", platform) &&
       inboxKeyActs(event, "back", inboxShortcuts, scope)
     ) {
@@ -174,9 +180,20 @@ export function InboxSequenceSteps<T extends { readonly key: string }>(props: {
   readonly nextLabel: string;
 }) {
   const { inboxShortcuts } = useForkSettings();
+  const split = useInboxSplit();
   const steps = [
-    { id: "previous", target: props.step(-1), icon: <ArrowUpIcon />, key: "listUp" },
-    { id: "next", target: props.step(1), icon: <ArrowDownIcon />, key: "listDown" },
+    {
+      id: "previous",
+      target: props.step(-1),
+      icon: <ArrowUpIcon />,
+      key: split ? "previous" : "listUp",
+    },
+    {
+      id: "next",
+      target: props.step(1),
+      icon: <ArrowDownIcon />,
+      key: split ? "next" : "listDown",
+    },
   ] as const;
   return (
     <span className="inline-flex items-center gap-0.5">

@@ -155,8 +155,15 @@ function useSidebarSection(
     }
     openInboxPlace(true, true);
   }, [openInboxPlace, returning, router, waitedState]);
+  // A chat whose ask's Board hasn't said (a read failed or not yet answered) may still be the
+  // ask's: it keeps the Inbox's place until that Board says the ask is gone or another Space's.
   const staleThread =
-    !shown && routeItem !== null && routeThread !== null ? scopedThreadKey(routeThread) : null;
+    !shown &&
+    routeItem !== null &&
+    routeThread !== null &&
+    boardAskState(board, routeItem) !== "unknown"
+      ? scopedThreadKey(routeThread)
+      : null;
   const staleListed = staleThread !== null && (space === null || space.threadKeys.has(staleThread));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stores a chat whose ask left the Inbox under it as Threads' place, which the route tracking took for the Inbox's
   useEffect(() => {

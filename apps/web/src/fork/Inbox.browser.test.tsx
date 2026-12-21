@@ -2514,6 +2514,29 @@ it("keeps an open ask whose Board's read fails, and opens it once the read goes 
   await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
   expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
   expect(router.state.location.search).toEqual(route);
+
+  // Its Board dropping again while the ask is open (as a machine does), then read again, leaves
+  // no plain chat as the Space's place: a switch away and back comes back on the ask.
+  failing = true;
+  __resetBoardDataForTests();
+  await refreshBoard();
+  await vi.waitFor(() => expect(page.getByRole("article", { name: "Ask" }).query()).toBeNull());
+  failing = false;
+  await refreshBoard();
+  await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await spaceDot(/^Studio/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("studio"));
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
+  );
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
 });
 
 it("leaves Running's thread a plain chat once its last ask leaves the Board", async () => {

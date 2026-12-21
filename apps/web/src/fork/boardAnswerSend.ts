@@ -76,6 +76,7 @@ export type BoardAnswerSendResult =
       readonly environmentId: EnvironmentId;
       readonly threadId: ThreadId;
       readonly sentAt: string;
+      readonly messageId: string;
     }
   /** Another answer for the item is still going out, or it has nowhere to go. */
   | { readonly kind: "skipped" }
@@ -169,6 +170,12 @@ export function useSendBoardAnswer() {
           : (thrownErrorMessage(squashAtomCommandFailure(result), messages) ?? null),
       };
     }
-    return { kind: "sent", environmentId, threadId, sentAt: createdAt };
+    return {
+      kind: "sent",
+      environmentId,
+      threadId,
+      sentAt: createdAt,
+      messageId: message.messageId,
+    };
   };
 }

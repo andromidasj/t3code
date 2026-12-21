@@ -1055,6 +1055,7 @@ export function InboxItemComposerBar(props: {
               sentAt: answer.sentAt,
               environmentId: answer.environmentId,
               threadId: answer.threadId,
+              messageId: answer.messageId,
             });
             // Through the mounted item view, so a send that lands after it closed opens nothing.
             props.inbox.advanceRef.current?.(row.key);

@@ -20,6 +20,7 @@ export interface ForkBoardAnswer {
     readonly threadId: string;
     readonly answer: string;
     readonly sentAt: string;
+    readonly messageId: string;
   }) => void;
 }
 

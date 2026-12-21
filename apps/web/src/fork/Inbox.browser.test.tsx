@@ -5537,7 +5537,8 @@ function mountClosed(threads: ReadonlyArray<FakeThread> = [ANSWERED_THREAD]) {
     sentAnswers: {
       "lab/rotate": {
         ...sentAnswer("Rotate the keys?", "Rotate now", "2099-01-01T12:00:00.000Z"),
-        threadId: ANSWERED_THREAD.id,
+        threadId: threads[0]!.id,
+        messageId: "answered-user-1",
       },
     },
   });
@@ -5605,12 +5606,20 @@ it("labels an ask the bot closed with no answer, and says when the answer has no
 });
 
 it("shows a closed ask's answer in its thread, scrolled to that message and highlighted", async () => {
-  await using env = await mountClosed();
+  // A cold thread: its history comes after the card opens and the button is pressed.
+  let release = () => {};
+  const detailHeld = new Promise<void>((resolve) => (release = resolve));
+  const cold = { ...ANSWERED_THREAD, id: ThreadId.make("answered-cold"), detailHeld };
+  await using env = await mountClosed([cold]);
   const { router } = env;
   await openClosedAsk(router, /Rotate the keys/);
+  const next = closedCard().getByRole("region", { name: "What happened next" });
+  await expect.element(next).toMatchTextContent("Loading…");
+  expect(next.element().textContent).not.toContain("No reply yet");
   await closedCard().getByRole("button", { name: "Show in thread" }).click();
+  release();
   await vi.waitFor(() =>
-    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${ANSWERED_THREAD.id}`),
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${cold.id}`),
   );
   expect(router.state.location.hash).toMatch(/^assistant-citation=/);
   await vi.waitFor(() => {

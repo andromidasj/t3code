@@ -1878,11 +1878,13 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        // Fork: an Inbox answer's receipt keeps its message, which Show in thread opens.
         forkBoardAnswer?.onSent({
           environmentId,
           threadId: threadIdForSend,
           answer: messageTextForSend,
           sentAt: dispatchedAt,
+          messageId: messageIdForSend,
         });
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({

@@ -43,6 +43,7 @@ function useSpacesWaiting(view: ForkSpacesView | null): ReadonlySet<string> {
     };
     const inbox = buildInbox({
       data: boardForSpace(board.data, projects, scope),
+      reads: board,
       sent: board.sent,
       moves: moves.shown,
       threads: [],

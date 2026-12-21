@@ -1,12 +1,13 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import * as DateTime from "effect/DateTime";
 
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 
 import {
+  boardAskState,
   boardItemDomain,
   boardItemMatchesTags,
-  findBoardItem,
   isBoardTagFilterActive,
   parseBoardItemKey,
   plainBoardText,
@@ -14,10 +15,11 @@ import {
   type BoardItemRow,
   type BoardTagFilter,
 } from "./board.logic";
-import { boardThreadLinkRef } from "./boardAnswer.logic";
-import type { BoardData, BoardDesk, BoardDomain, BoardItem } from "./boardData";
+import { boardAnswerMessage, boardThreadLinkRef } from "./boardAnswer.logic";
+import type { BoardData, BoardDataSnapshot, BoardDesk, BoardDomain, BoardItem } from "./boardData";
 import {
   findBoardSentAnswer,
+  isBoardSentAnswerFor,
   type BoardSentAnswer,
   type BoardSentAnswers,
 } from "./boardSentAnswers";
@@ -91,12 +93,14 @@ export interface InboxClosedAsk {
   readonly at: string;
 }
 
-/** What this Mac answered a closed ask, when, and the thread the answer went to. */
+/** What this Mac answered a closed ask, when, and the thread and message it went out as. */
 export interface InboxClosedAnswer {
   readonly text: string;
   readonly at: string;
   readonly environmentId: string;
   readonly threadId: string;
+  /** Null for an answer an older build sent. */
+  readonly messageId: string | null;
 }
 
 /** One of the Space's own threads, settled lately. */
@@ -190,14 +194,18 @@ export const isStuckAsk = (entry: Pick<InboxItemEntry, "at">, now: number) =>
 
 const CLOSED_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** Which environments' Board reads failed or haven't answered, so their asks' absence proves nothing. */
+export type InboxBoardReads = Pick<BoardDataSnapshot, "failed" | "unanswered">;
+
 /**
  * What finished in the Space in the last 7 days, newest first: each desk's `done` list, asks
  * answered from this Mac that have left the Board since (the record a desk without `done` has),
  * and the Space's own threads settled in that time. An ask both closed and answered is listed
- * once, as its desk closed it.
+ * once, as its desk closed it, with the answer only when it was for that question.
  */
 function inboxClosed(
   data: BoardData | null,
+  reads: InboxBoardReads,
   sent: BoardSentAnswers,
   threads: ReadonlyArray<EnvironmentThreadShell>,
   rules: InboxThreadRules,
@@ -210,6 +218,7 @@ function inboxClosed(
     for (const done of desk.done) {
       const key = `${desk.slug}/${done.id}`;
       if (!recent(done.closedAt) || asks.has(key)) continue;
+      // A done row lasts its 7 days with its answer, however long before the close it went out.
       const answer = sent[key];
       asks.set(key, {
         kind: "closed",
@@ -217,7 +226,10 @@ function inboxClosed(
         desk,
         ask: done.ask,
         summary: done.summary,
-        answer: answer === undefined || !recent(answer.sentAt) ? null : closedAnswer(answer),
+        answer:
+          answer === undefined || !isBoardSentAnswerFor(answer, done.ask)
+            ? null
+            : closedAnswer(answer),
         deskClosed: true,
         domain: done.domain,
         labels: done.labels,
@@ -229,7 +241,8 @@ function inboxClosed(
   for (const [key, answer] of Object.entries(sent)) {
     const desk = desks.get(parseBoardItemKey(key)?.deskSlug ?? "");
     if (desk === undefined || answer.ask === undefined || asks.has(key)) continue;
-    if (!recent(answer.sentAt) || findBoardItem(data, key) !== null) continue;
+    // Only a desk read in full shows the ask gone (boardAskState).
+    if (!recent(answer.sentAt) || boardAskState({ data, ...reads }, key) !== "gone") continue;
     asks.set(key, {
       kind: "closed",
       key,
@@ -262,6 +275,7 @@ const closedAnswer = (sent: BoardSentAnswer): InboxClosedAnswer => ({
   at: sent.sentAt,
   environmentId: sent.environmentId,
   threadId: sent.threadId,
+  messageId: sent.messageId ?? null,
 });
 
 /** The thread a closed ask's answer went to, else the one it was worked in. */
@@ -280,8 +294,9 @@ export function inboxClosedDay(at: string, now: Date): InboxClosedDay {
 }
 
 /**
- * Where a closed ask stands: closed by the bot with no answer from here, the answer's thread
- * still running, no run finished in it since the answer, or done.
+ * Where a closed ask's row says it stands, without its thread's history: closed by the bot with
+ * no answer from here, the answer's thread still running, a run there finished after the answer,
+ * or no reply. The desk closing it isn't a reply, nor is a run that failed or was stopped.
  */
 export type InboxClosedState = "bot" | "going" | "noReply" | "done";
 
@@ -291,9 +306,12 @@ export function inboxClosedState(
 ): InboxClosedState {
   if (entry.answer === null) return "bot";
   if (thread !== null && isThreadRunning(thread)) return "going";
-  if (entry.deskClosed || thread === null) return "done";
-  const completed = thread.latestRun?.completedAt ?? null;
-  return completed !== null && time(completed) >= time(entry.answer.at) ? "done" : "noReply";
+  const run = thread?.latestRun ?? null;
+  return run?.status === "completed" &&
+    run.completedAt !== null &&
+    time(run.completedAt) >= time(entry.answer.at)
+    ? "done"
+    : "noReply";
 }
 
 type ExchangeItem =
@@ -301,6 +319,8 @@ type ExchangeItem =
       readonly type: "user_message" | "assistant_message";
       readonly messageId: string;
       readonly text: string;
+      readonly startedAt?: DateTime.Utc | null;
+      readonly updatedAt?: DateTime.Utc;
     }
   | { readonly type: string };
 
@@ -309,23 +329,52 @@ const isMessage = (
   type: "user_message" | "assistant_message",
 ): item is Extract<ExchangeItem, { readonly messageId: string }> => item.type === type;
 
+const messageAt = (item: Extract<ExchangeItem, { readonly messageId: string }>) => {
+  const at = item.startedAt ?? item.updatedAt;
+  return at === undefined ? null : DateTime.formatIso(at);
+};
+
+/** The server stamps the message; this Mac stamped the receipt, maybe a little ahead of it. */
+const CLOCK_SLACK_MS = 60 * 1000;
+
+/** `Board <id>:` messages the Inbox sends that move or reopen an ask rather than answer it. */
+const isBoardCommand = (rest: string) =>
+  rest === "Reopen" || rest === "Park" || rest === "Unpark" || rest.startsWith("Snooze until ");
+
 /**
- * The answer to an ask in its thread, `Board <id>: …` (the latest one), and the first reply
- * after it; null for either the loaded history doesn't hold.
+ * The answer to an ask in its thread and the first reply after it; null for either the loaded
+ * history doesn't hold. With this Mac's receipt (`answer`): its message, else (an older build's)
+ * the latest message of its text sent from its time on. Without one: the latest `Board <id>:`
+ * message that answers rather than moves or reopens it.
  */
 export function closedAskExchange(
   items: ReadonlyArray<{ readonly item: ExchangeItem }>,
   itemId: string,
+  answer: Pick<InboxClosedAnswer, "text" | "at" | "messageId"> | null,
 ): {
-  readonly answer: { readonly messageId: string; readonly text: string } | null;
+  readonly answer: {
+    readonly messageId: string;
+    readonly text: string;
+    readonly at: string | null;
+  } | null;
   readonly reply: string | null;
 } {
   const prefix = `Board ${itemId}:`;
-  const index = items.findLastIndex(
-    ({ item }) => isMessage(item, "user_message") && item.text.startsWith(prefix),
-  );
-  const answer = items[index]?.item;
-  if (answer === undefined || !isMessage(answer, "user_message")) {
+  const sentText = answer === null ? null : boardAnswerMessage(itemId, answer.text);
+  const isAnswer = (item: ExchangeItem) => {
+    if (!isMessage(item, "user_message")) return false;
+    if (answer?.messageId != null) return item.messageId === answer.messageId;
+    if (answer !== null) {
+      const at = messageAt(item);
+      return (
+        item.text === sentText && (at === null || time(at) >= time(answer.at) - CLOCK_SLACK_MS)
+      );
+    }
+    return item.text.startsWith(prefix) && !isBoardCommand(item.text.slice(prefix.length).trim());
+  };
+  const index = items.findLastIndex(({ item }) => isAnswer(item));
+  const found = items[index]?.item;
+  if (found === undefined || !isMessage(found, "user_message")) {
     return { answer: null, reply: null };
   }
   const reply = items
@@ -333,7 +382,7 @@ export function closedAskExchange(
     .map(({ item }) => item)
     .find((item) => isMessage(item, "assistant_message") && item.text.trim() !== "");
   return {
-    answer: { messageId: answer.messageId, text: answer.text },
+    answer: { messageId: found.messageId, text: found.text, at: messageAt(found) },
     reply: reply !== undefined && isMessage(reply, "assistant_message") ? reply.text : null,
   };
 }
@@ -404,6 +453,7 @@ export function inboxPriority(
  */
 export function buildInbox(input: {
   readonly data: BoardData | null;
+  readonly reads: InboxBoardReads;
   readonly sent: BoardSentAnswers;
   readonly moves: InboxMoveRecords;
   /** The Space's threads. */
@@ -466,7 +516,7 @@ export function buildInbox(input: {
     },
     snoozed: [...snoozed, ...notReady].toSorted(compareSnoozed),
     notReady,
-    closed: inboxClosed(input.data, input.sent, input.threads, input.rules),
+    closed: inboxClosed(input.data, input.reads, input.sent, input.threads, input.rules),
   };
 }
 
@@ -501,7 +551,8 @@ const entryTags = (entry: InboxTaggedEntry): Pick<BoardItem, "domain" | "labels"
 const entryDesk = (entry: InboxTaggedEntry) =>
   entry.kind === "item" ? entry.row.desk : entry.desk;
 
-const isClosedAsk = (entry: InboxClosedEntry): entry is InboxClosedAsk => entry.kind === "closed";
+export const isClosedAsk = (entry: InboxClosedEntry): entry is InboxClosedAsk =>
+  entry.kind === "closed";
 
 /** The rows of a tab the picks apply to: every row but threads. */
 function inboxTabTagged(model: InboxModel, tab: InboxTab): ReadonlyArray<InboxTaggedEntry> {

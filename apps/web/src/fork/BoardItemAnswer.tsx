@@ -214,6 +214,7 @@ export function BoardItemAnswer(props: {
         sentAt: result.sentAt,
         environmentId: result.environmentId,
         threadId: result.threadId,
+        messageId: result.messageId,
       }),
     );
     props.onSent?.();

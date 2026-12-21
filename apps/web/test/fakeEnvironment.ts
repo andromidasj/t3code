@@ -243,6 +243,8 @@ export interface FakeThread {
   readonly woke?: true;
   /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
   readonly deleted?: true;
+  /** Holds its detail's snapshot until this settles, as a cold remote thread's comes late. */
+  readonly detailHeld?: Promise<void>;
   /** Makes its latest run finish after the last visit, so its reply reads as unseen. */
   readonly unseenReply?: true;
   /** Makes its latest run still open: generating, or waiting on another thread. */
@@ -528,7 +530,7 @@ const handlers: Record<string, (input: never) => unknown> = {
   [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: { readonly threadId: ThreadId }) => {
     const thread = threads.find((candidate) => candidate.id === input.threadId);
     if (!thread) return Stream.never;
-    return subscribe<OrchestrationV2ThreadStreamItem>(
+    const detail = subscribe<OrchestrationV2ThreadStreamItem>(
       [
         { kind: "snapshot", snapshotSequence: sequence, projection: projectionOf(thread) },
         { kind: "synchronized" },
@@ -542,6 +544,10 @@ const handlers: Record<string, (input: never) => unknown> = {
         };
       },
     );
+    const held = thread.detailHeld;
+    return held === undefined
+      ? detail
+      : Stream.unwrap(Effect.promise(() => held).pipe(Effect.as(detail)));
   },
   [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input: { readonly threadId: ThreadId }) => {
     const rootOf = (thread: FakeThread) => parentOf(thread) ?? thread.id;

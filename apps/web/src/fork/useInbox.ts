@@ -120,6 +120,7 @@ function useUnfilteredInboxModel(active: boolean): {
   if (!active) return { model: EMPTY_INBOX, data: null, space };
   const model = buildInbox({
     data,
+    reads: board,
     sent,
     moves: moves.shown,
     threads: filterSpaceThreads(space, threads),

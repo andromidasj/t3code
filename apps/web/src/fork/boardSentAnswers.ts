@@ -30,6 +30,10 @@ export interface BoardSentAnswer {
   readonly sentAt: string;
   readonly environmentId: string;
   readonly threadId: string;
+  /** The message the answer went out as; older builds didn't keep it. */
+  readonly messageId?: string | undefined;
+  /** A Reopen sent since: the answer no longer holds its ask, but Closed still shows it. */
+  readonly reopenedAt?: string | undefined;
 }
 
 export type BoardSentAnswers = Readonly<Record<string, BoardSentAnswer>>;
@@ -47,6 +51,8 @@ const SentAnswersSchema = Schema.Record(
     sentAt: Schema.String,
     environmentId: Schema.String,
     threadId: Schema.String,
+    messageId: Schema.optional(Schema.String),
+    reopenedAt: Schema.optional(Schema.String),
   }),
 );
 const NO_SENT_ANSWERS: BoardSentAnswers = {};
@@ -125,6 +131,21 @@ export const boardSentAsk = (item: RevisedBoardItem) => ({
 export const boardAnswerFingerprint = (item: Pick<BoardItem, "ask" | "summary" | "options">) =>
   JSON.stringify([item.ask, item.summary, item.options.map((option) => option.label)]);
 
+/** The ask an answer was for, from its snapshot, else an older build's fingerprint. */
+function answeredAsk(entry: BoardSentAnswer): string | null {
+  if (entry.ask !== undefined) return entry.ask;
+  try {
+    const [ask] = JSON.parse(entry.fingerprint) as ReadonlyArray<unknown>;
+    return typeof ask === "string" ? ask : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The answer was for this question, which a bot may since have rewritten in place. */
+export const isBoardSentAnswerFor = (entry: BoardSentAnswer, ask: string): boolean =>
+  answeredAsk(entry) === ask;
+
 /**
  * The ask still reads as it did when answered. A bot working on the answer (or this Mac standing
  * in for it, withAnswersFromHere) is what the answer asked for, so `working` isn't a revision.
@@ -153,13 +174,25 @@ export function findBoardSentAnswer(
   item: AnsweredItem,
 ): BoardSentAnswer | null {
   const entry = sent[key];
-  if (entry === undefined || !readsAsAnswered(item, entry)) return null;
+  if (entry === undefined || entry.reopenedAt !== undefined || !readsAsAnswered(item, entry)) {
+    return null;
+  }
   return checkedSince(item, entry) && item.status !== "working" ? null : entry;
 }
 
 /** Records an answer that went out from this Mac, outside a component (the Inbox's composer). */
 export function rememberBoardSentAnswer(key: string, entry: BoardSentAnswer): void {
   writeBoardSentAnswers((current) => recordBoardSentAnswer(current, key, entry));
+}
+
+/** A Reopen went out for the ask this answer closed, so the answer stops holding it. */
+export function retireBoardSentAnswer(key: string, sentAt: string, reopenedAt: string): void {
+  writeBoardSentAnswers((current) => {
+    const entry = current[key];
+    return entry === undefined || entry.sentAt !== sentAt
+      ? current
+      : { ...current, [key]: { ...entry, reopenedAt } };
+  });
 }
 
 /** The answer this Mac sent last, or null before any. */

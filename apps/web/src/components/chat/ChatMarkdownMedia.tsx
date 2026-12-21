@@ -414,6 +414,8 @@ export function assetMediaActionsSource(input: {
   readonly downloadable?: boolean | undefined;
   /** The file may not exist yet: keep only actions that do not read it. */
   readonly pending?: boolean | undefined;
+  /** Fork: opens the file over the resource's own thread panel; null offers no viewer. */
+  readonly onOpenFile?: ((path: string) => void) | null | undefined;
 }): MediaActionSource {
   const { environmentId, resource } = input;
   const path =
@@ -438,12 +440,15 @@ export function assetMediaActionsSource(input: {
     ...(reference ? { reference } : {}),
     ...(relativePath &&
     !input.pending &&
+    input.onOpenFile !== null &&
     (resource._tag === "media-file" || resource._tag === "workspace-file")
       ? {
           onOpenFile: () =>
-            useRightPanelStore
-              .getState()
-              .openFile({ environmentId, threadId: resource.threadId }, relativePath),
+            input.onOpenFile
+              ? input.onOpenFile(relativePath)
+              : useRightPanelStore
+                  .getState()
+                  .openFile({ environmentId, threadId: resource.threadId }, relativePath),
         }
       : {}),
   };
@@ -472,6 +477,8 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   readonly fallbackSrc?: string | undefined;
   readonly workspaceRoot?: string | undefined;
   readonly workspaceMutationId?: string | null | undefined;
+  /** Fork: see `assetMediaActionsSource`. */
+  readonly onOpenFile?: ((path: string) => void) | null | undefined;
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
 }) {
   const gt = useGT();
@@ -530,6 +537,7 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
     originalUrl: props.originalUrl,
     downloadable: fallbackSrc === undefined,
     pending: props.pending,
+    onOpenFile: props.onOpenFile,
   });
 
   if (props.kind === "video") {

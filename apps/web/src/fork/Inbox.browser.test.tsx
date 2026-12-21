@@ -4326,6 +4326,46 @@ it("opens a file an ask over its thread links in the thread's panel, read on its
   expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
 });
 
+it("views an ask's image from its desk's folder in the ask's own panel, and never loads this computer's copy (followup f#1, f#3)", async () => {
+  closeBoardTabsAfter();
+  await using _env = await mountInbox({
+    view: "inbox",
+    board: boardWithLinkedAsk("![before](/desks/studio/open/shots/before.png)"),
+  });
+  const resources: unknown[] = [];
+  using _assets = answerRpc(WS_METHODS.assetsCreateUrl, (input: { resource: unknown }) => {
+    resources.push(input.resource);
+    return Effect.succeed({ relativeUrl: "/icon-192x192.png", expiresAt: 0 });
+  });
+  await mainRow(/How much budget/).click();
+  const image = page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: "Preview before" });
+  await expect.element(image).toBeVisible();
+  expect(resources).toContainEqual({
+    _tag: "media-file",
+    threadId: DESK_THREAD.id,
+    path: "/desks/studio/open/shots/before.png",
+    hostOnly: true,
+  });
+  await image.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Open in file viewer" }).click();
+  await vi.waitFor(() =>
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, {
+        environmentId: ENVIRONMENT_ID,
+        threadId: DESK_THREAD.id,
+      }).surfaces,
+    ).toContainEqual(
+      expect.objectContaining({
+        kind: "file",
+        relativePath: "/desks/studio/open/shots/before.png",
+        owner: { environmentId: ENVIRONMENT_ID, root: "/desks/studio" },
+      }),
+    ),
+  );
+});
+
 it("opens an ask's images as one gallery across its details and folds", async () => {
   const studio = boardWithLinkedAsk("Two takes:\n\n![first take](shots/first.png)");
   const desk = studio.desks[0]!;

@@ -818,21 +818,6 @@ export function boardTodayContext(
 }
 
 /**
- * The thread an ask's media loads through: its desk's (boardTodayContext), else the caller's own
- * thread (undefined) when that is on the desk's machine or the machine is unknown, else null: the
- * desk's machine is known and has no thread here, so the media never loads from another machine.
- */
-export function askMediaThread(
-  context: ReturnType<typeof boardTodayContext>,
-  shownThreadEnvironmentId: string | null,
-): BoardThreadRef | null | undefined {
-  if (context.mediaThread !== null) return context.mediaThread;
-  return context.environmentId === null || shownThreadEnvironmentId === context.environmentId
-    ? undefined
-    : null;
-}
-
-/**
  * The thread an item's file links open in: the item's own thread when this client lists it,
  * else its desk's. Its environment is the machine that holds the item's files.
  */

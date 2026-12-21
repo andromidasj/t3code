@@ -285,11 +285,13 @@ interface ChatMarkdownProps {
    */
   agentDirectories?: (() => ReadonlyArray<AgentDirectoryGroup>) | undefined;
   threadRef?: ScopedThreadRef | undefined;
+  /** Fork: real thread used only for loading and previewing local media without opening files in its panel. */
+  mediaThreadRef?: ScopedThreadRef | undefined;
   /**
-   * Fork: real thread used only for loading and previewing local media without opening files in
-   * its panel, over `threadRef`'s; null when the media's machine has none, so it never loads there.
+   * Fork: the machine that holds this text's files, such as a Board ask's desk. Everything done
+   * with a file happens there, or is hidden: never on `threadRef`'s machine or this computer.
    */
-  mediaThreadRef?: ScopedThreadRef | null | undefined;
+  filesEnvironmentId?: EnvironmentId | undefined;
   pullRequestPanelRef?: ScopedThreadRef | undefined;
   /** Fork: opens file links in a side panel, such as a Board item's; over `threadRef`'s own. */
   onOpenFileInPanel?: ((path: string, line: number | undefined) => void) | undefined;
@@ -777,6 +779,7 @@ function useChatMarkdownState(
     agentDirectories,
     threadRef,
     mediaThreadRef,
+    filesEnvironmentId,
     pullRequestPanelRef,
     onOpenFileInPanel,
     boardItemCards: boardItemCardsProp = true,
@@ -807,13 +810,18 @@ function useChatMarkdownState(
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const markdownRef = useRef<HTMLElement>(null);
   const mediaRequestId = useRef(0);
-  const mediaRef = mediaThreadRef === undefined ? threadRef : (mediaThreadRef ?? undefined);
+  const mediaRef = [mediaThreadRef, threadRef].find(
+    (ref) =>
+      ref !== undefined &&
+      (filesEnvironmentId === undefined || ref.environmentId === filesEnvironmentId),
+  );
   const mediaScopeKey = [
     threadRef?.environmentId,
     threadRef?.threadId,
     mediaRef?.environmentId,
     mediaRef?.threadId,
     explicitEnvironmentId,
+    filesEnvironmentId,
     cwd,
     imageBaseDir,
   ].join("\u0000");
@@ -858,15 +866,23 @@ function useChatMarkdownState(
   const pullRequestLinking = usePullRequestLinking(threadRef?.environmentId);
   const environmentId =
     threadRef?.environmentId ?? mediaRef?.environmentId ?? explicitEnvironmentId ?? null;
-  const mediaEnvironmentId = mediaRef?.environmentId ?? environmentId;
-  const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const fileEnvironmentId = filesEnvironmentId ?? environmentId;
+  // The thread whose panel, diff and browser can show this text's files.
+  const fileThreadRef = threadRef?.environmentId === fileEnvironmentId ? threadRef : undefined;
+  const canOperateHost = useEnvironmentScope(fileEnvironmentId, AuthOrchestrationOperateScope);
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
-  const isClientHost = useAtomValue(clientHostEnvironmentAtom(environmentId));
-  const remoteOpen = useRemoteOpenResolution(environmentId);
-  const downloadFile = useFileDownload(environmentId);
+  const isClientHost = useAtomValue(clientHostEnvironmentAtom(fileEnvironmentId));
+  const remoteOpen = useRemoteOpenResolution(fileEnvironmentId);
+  const downloadFile = useFileDownload(fileEnvironmentId);
   const canUseShellActions =
     canOperateHost &&
-    canUseMarkdownFileShellActions(environmentId, remoteOpen.state.mode, remoteOpen.isResolved);
+    canUseMarkdownFileShellActions(fileEnvironmentId, remoteOpen.state.mode, remoteOpen.isResolved);
+  const openMediaFile = onOpenFileInPanel
+    ? (path: string) =>
+        onOpenFileInPanel(cwd ? resolveWorkspaceFilePath(path, cwd) : path, undefined)
+    : fileThreadRef
+      ? (path: string) => useRightPanelStore.getState().openFile(fileThreadRef, path)
+      : undefined;
   const openMarkdownMedia = (
     source: string,
     resolveFilePath?: () => Promise<string>,
@@ -879,16 +895,15 @@ function useChatMarkdownState(
         resolvedFilePath: await resolveFilePath?.(),
         cwd,
         threadRef: mediaRef,
+        hostOnly: filesEnvironmentId !== undefined,
         // Read the connection on click; reconnect replaces it, and subscriptions would refresh every markdown
         // context.
         httpBaseUrl:
-          mediaEnvironmentId === null
+          fileEnvironmentId === null
             ? undefined
-            : readPreparedConnection(mediaEnvironmentId)?.httpBaseUrl,
+            : readPreparedConnection(fileEnvironmentId)?.httpBaseUrl,
         createAssetUrl,
-        onOpenFile: threadRef
-          ? (path) => useRightPanelStore.getState().openFile(threadRef, path)
-          : undefined,
+        onOpenFile: openMediaFile,
       });
     void resolvePreview().then(
       (preview) => {
@@ -909,10 +924,10 @@ function useChatMarkdownState(
         if (
           isAssetNotFoundError(error) &&
           error.resource._tag === "media-file" &&
-          mediaEnvironmentId !== null
+          fileEnvironmentId !== null
         ) {
           // The connection may resolve while the media lookup is pending.
-          const target = readPreparedConnection(mediaEnvironmentId)?.target ?? null;
+          const target = readPreparedConnection(fileEnvironmentId)?.target ?? null;
           if (
             target !== null &&
             resolveRemoteOpenState({
@@ -936,18 +951,13 @@ function useChatMarkdownState(
       },
     );
   };
-  const {
-    pullRequestsEnabled,
-    issuesEnabled,
-    availableEditors,
-    revealInFileManager,
-    isMacOS,
-    serverBrowser,
-    windowsDrivePaths,
-    homeDirectory,
-  } = useAtomValue(markdownServerConfigFieldsAtom(environmentId));
+  const { pullRequestsEnabled, issuesEnabled, serverBrowser } = useAtomValue(
+    markdownServerConfigFieldsAtom(environmentId),
+  );
+  const { availableEditors, revealInFileManager, isMacOS, windowsDrivePaths, homeDirectory } =
+    useAtomValue(markdownServerConfigFieldsAtom(fileEnvironmentId));
   const canPreviewFiles =
-    threadRef !== undefined &&
+    fileThreadRef !== undefined &&
     canOperatePreview &&
     (isPreviewSupportedInRuntime() || serverBrowser);
   const revealInFileManagerLabel =
@@ -982,19 +992,19 @@ function useChatMarkdownState(
     ).data ?? undefined;
   const [preferredEditor] = usePreferredEditor(availableEditors);
   const preferredEditorMenuLabel = openInEditorMenuLabel(preferredEditor, messages);
-  const openInPreferredEditor = useOpenInPreferredEditor(environmentId, availableEditors, cwd);
+  const openInPreferredEditor = useOpenInPreferredEditor(fileEnvironmentId, availableEditors, cwd);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, {
     reportFailure: false,
   });
   const revealFileInFileManager = (filePath: string) => {
-    if (environmentId === null) {
+    if (fileEnvironmentId === null) {
       return Promise.resolve(
         AsyncResult.failure<void, PreferredEditorEnvironmentRequiredError>(
           Cause.fail(new PreferredEditorEnvironmentRequiredError({ targetPath: filePath })),
         ),
       );
     }
-    if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+    if (!readEnvironmentScope(fileEnvironmentId, AuthOrchestrationOperateScope)) {
       return Promise.resolve(
         AsyncResult.failure<void, Error>(
           Cause.fail(new Error(gt`This connection cannot reveal files on this environment.`)),
@@ -1002,7 +1012,7 @@ function useChatMarkdownState(
       );
     }
     return openInEditor({
-      environmentId,
+      environmentId: fileEnvironmentId,
       input: { cwd: filePath, editor: "file-manager", reveal: true },
     });
   };
@@ -1101,8 +1111,10 @@ function useChatMarkdownState(
     });
   };
   const openMarkdownFileInPreview = (path: string) => {
-    const preparedConnection = threadRef ? readPreparedConnection(threadRef.environmentId) : null;
-    if (!threadRef || !canOperatePreview || preparedConnection === null) {
+    const preparedConnection = fileThreadRef
+      ? readPreparedConnection(fileThreadRef.environmentId)
+      : null;
+    if (!fileThreadRef || !canOperatePreview || preparedConnection === null) {
       return Promise.resolve(
         AsyncResult.failure<void, BrowserPreviewUnavailableError>(
           Cause.fail(
@@ -1114,7 +1126,7 @@ function useChatMarkdownState(
       );
     }
     return openFileInPreview({
-      threadRef,
+      threadRef: fileThreadRef,
       filePath: path,
       workspaceRoot: cwd,
       httpBaseUrl: preparedConnection.httpBaseUrl,
@@ -1127,8 +1139,8 @@ function useChatMarkdownState(
     if (
       !workspaceRelativePath ||
       !cwd ||
-      environmentId === null ||
-      !readEnvironmentScope(environmentId, AuthFilesystemReadScope)
+      fileEnvironmentId === null ||
+      !readEnvironmentScope(fileEnvironmentId, AuthFilesystemReadScope)
     ) {
       return null;
     }
@@ -1140,7 +1152,7 @@ function useChatMarkdownState(
     // path. A path with a folder opens as written whenever it exists.
     if (!basenameLookup) {
       const metadata = await getFilesystemMetadata({
-        environmentId,
+        environmentId: fileEnvironmentId,
         input: { paths: [resolveWorkspaceFilePath(exactPath, cwd)] },
       });
       if (metadata._tag !== "Success" || metadata.value.entries[0] !== null) return null;
@@ -1149,7 +1161,7 @@ function useChatMarkdownState(
       const rootQuery = workspaceLinkLookupQuery(workspaceRelativePath, root);
       if (rootQuery === null) return { root, entries: [] };
       const result = await searchProjectEntries({
-        environmentId,
+        environmentId: fileEnvironmentId,
         input: {
           cwd: root,
           query: rootQuery,
@@ -1162,9 +1174,9 @@ function useChatMarkdownState(
     const own = await searchRoot(cwd);
     const ownMatch = pickWorkspaceLinkMatch(workspaceRelativePath, cwd, own.entries);
     if (ownMatch !== null) return ownMatch;
-    const threadProjectId = threadRef ? readThreadShell(threadRef)?.projectId : undefined;
+    const threadProjectId = fileThreadRef ? readThreadShell(fileThreadRef)?.projectId : undefined;
     const otherRoots = projects.flatMap((project) =>
-      project.environmentId === environmentId &&
+      project.environmentId === fileEnvironmentId &&
       project.id !== threadProjectId &&
       project.workspaceRoot !== cwd
         ? [project.workspaceRoot]
@@ -1177,7 +1189,7 @@ function useChatMarkdownState(
     // Another project's file never replaces a thread-local file the search missed.
     if (basenameLookup) {
       const metadata = await getFilesystemMetadata({
-        environmentId,
+        environmentId: fileEnvironmentId,
         input: { paths: [resolveWorkspaceFilePath(workspaceRelativePath, cwd)] },
       });
       if (metadata._tag !== "Success" || metadata.value.entries[0] !== null) return null;
@@ -1200,7 +1212,10 @@ function useChatMarkdownState(
     );
     const literalFile = async (roots: ReadonlyArray<string>) => {
       const paths = roots.map((root) => resolveWorkspaceFilePath(exactPath, root));
-      const metadata = await getFilesystemMetadata({ environmentId, input: { paths } });
+      const metadata = await getFilesystemMetadata({
+        environmentId: fileEnvironmentId,
+        input: { paths },
+      });
       if (metadata._tag !== "Success") return null;
       return paths.find((_, index) => metadata.value.entries[index]?.kind === "file") ?? null;
     };
@@ -1214,7 +1229,7 @@ function useChatMarkdownState(
     return (
       shell?.worktreePath ??
       projects.find(
-        (project) => project.environmentId === environmentId && project.id === shell?.projectId,
+        (project) => project.environmentId === fileEnvironmentId && project.id === shell?.projectId,
       )?.workspaceRoot
     );
   };
@@ -1271,9 +1286,11 @@ function useChatMarkdownState(
   // reads it, so it counts when exactly one changed file ends with it; a path must match exactly.
   const resolveOpenInDiff = (fileLinkMeta: MarkdownFileLinkMeta) => {
     const linkPath = fileLinkMeta.workspaceRelativePath;
-    if (!threadRef || linkPath === null || !cwd || cwd !== threadPanelRoot(threadRef)) return null;
-    if (scopedThreadKey(rightPanelHostRef(threadRef)) !== scopedThreadKey(threadRef)) return null;
-    for (const summary of readThreadCheckpointSummaries(threadRef).toReversed()) {
+    if (!fileThreadRef || linkPath === null || !cwd || cwd !== threadPanelRoot(fileThreadRef))
+      return null;
+    if (scopedThreadKey(rightPanelHostRef(fileThreadRef)) !== scopedThreadKey(fileThreadRef))
+      return null;
+    for (const summary of readThreadCheckpointSummaries(fileThreadRef).toReversed()) {
       const paths = new Set([
         ...summary.files.map((file) => file.path),
         ...(summary.repositories ?? []).flatMap(({ relativePath, files }) =>
@@ -1294,8 +1311,8 @@ function useChatMarkdownState(
       const [path] = found;
       if (found.length === 1 && path !== undefined && (path === linkPath || !truncated)) {
         return () => {
-          useDiffPanelStore.getState().selectTurn(threadRef, summary.runId, path);
-          useRightPanelStore.getState().open(threadRef, "diff");
+          useDiffPanelStore.getState().selectTurn(fileThreadRef, summary.runId, path);
+          useRightPanelStore.getState().open(fileThreadRef, "diff");
         };
       }
       // Never fall back to an older turn past an ambiguous or incomplete one.
@@ -1320,7 +1337,7 @@ function useChatMarkdownState(
       });
     const isAppBundle = isMacOS && fileLinkMeta.filePath.endsWith(".app");
     const canOpenApp =
-      environmentId !== null &&
+      fileEnvironmentId !== null &&
       isAppBundle &&
       isClientHost &&
       canOperateHost &&
@@ -1336,7 +1353,7 @@ function useChatMarkdownState(
 
     return (
       <MarkdownFileLink
-        environmentId={environmentId}
+        environmentId={fileEnvironmentId}
         href={fileLinkMeta.targetPath}
         targetPath={fileLinkMeta.targetPath}
         iconPath={
@@ -1364,7 +1381,7 @@ function useChatMarkdownState(
           canOpenApp
             ? async () =>
                 openInEditor({
-                  environmentId,
+                  environmentId: fileEnvironmentId,
                   input: { cwd: (await resolveHostPath()).absolutePath, editor: "file-manager" },
                 })
             : canUseShellActions
@@ -1382,7 +1399,7 @@ function useChatMarkdownState(
         }
         onOpenInPanel={
           onOpenFileInPanel ??
-          (threadRef ? (path) => openFileInPanel(fileLinkMeta, path) : undefined)
+          (fileThreadRef ? (path) => openFileInPanel(fileLinkMeta, path) : undefined)
         }
         resolveOpenInDiff={() => resolveOpenInDiff(fileLinkMeta)}
         onOpenMedia={
@@ -1463,6 +1480,8 @@ function useChatMarkdownState(
     skills,
     threadRef,
     mediaRef,
+    filesEnvironmentId,
+    openMediaFile,
     updateThreadPullRequestLink,
     windowsDrivePaths,
   };
@@ -2116,8 +2135,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
       homeDirectory,
       imageBaseDir,
       mediaSizes,
-      threadRef,
       mediaRef,
+      filesEnvironmentId,
+      openMediaFile,
       workspaceMutationId,
       renderContextReference,
       fileLinkChip,
@@ -2166,10 +2186,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
                   _tag: "media-file" as const,
                   threadId: mediaRef.threadId,
                   path: filePath,
+                  ...(filesEnvironmentId === undefined ? {} : { hostOnly: true as const }),
                 },
-                ...(threadRef
-                  ? { onOpen: () => useRightPanelStore.getState().openFile(threadRef, filePath) }
-                  : {}),
+                ...(openMediaFile ? { onOpen: () => openMediaFile(filePath) } : {}),
                 workspaceMutationId,
               }
             : imageSource._tag === "Direct"
@@ -2294,8 +2313,11 @@ const CHAT_MARKDOWN_COMPONENTS = {
             _tag: "media-file",
             threadId: mediaRef.threadId,
             path: imageSource.path,
-            ...(imageSource.relative ? { hostOnly: true as const } : {}),
+            ...(imageSource.relative || filesEnvironmentId !== undefined
+              ? { hostOnly: true as const }
+              : {}),
           }}
+          onOpenFile={openMediaFile ?? null}
           alt={altText}
           kind={kind}
           copyMarkdown={copyMarkdown}

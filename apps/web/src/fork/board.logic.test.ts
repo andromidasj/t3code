@@ -21,7 +21,6 @@ import {
   findBoardItemById,
   boardItemThreadRef,
   findDeskThreadRef,
-  askMediaThread,
   boardTodayContext,
   matchDeskProjects,
   opensFullThread,
@@ -1308,25 +1307,6 @@ describe("findDeskThreadRef", () => {
     });
     // An old per-client source's desk has no machine of its own.
     expect(boardTodayContext({}, null, [mainThread], ENV).environmentId).toBe(ENV);
-  });
-
-  it("loads an ask's media on its desk's machine, never through a thread on another", () => {
-    const remoteDesk = { environmentId: OTHER_ENV };
-    const mainThread = thread("main-thread");
-    const remoteThread = thread("remote-thread", { environmentId: OTHER_ENV });
-    // The ask shows over a thread on this machine while its desk is on the other one.
-    expect(
-      askMediaThread(boardTodayContext(remoteDesk, null, [mainThread, remoteThread], ENV), ENV),
-    ).toEqual({
-      environmentId: OTHER_ENV,
-      threadId: "remote-thread",
-    });
-    expect(askMediaThread(boardTodayContext(remoteDesk, null, [mainThread], ENV), ENV)).toBeNull();
-    expect(askMediaThread(boardTodayContext(remoteDesk, null, [], ENV), null)).toBeNull();
-    // On the desk's machine, or with no machine known, the thread it shows over serves.
-    const local = boardTodayContext({ environmentId: ENV }, null, [], ENV);
-    expect(askMediaThread(local, ENV)).toBeUndefined();
-    expect(askMediaThread(boardTodayContext({}, null, [], null), ENV)).toBeUndefined();
   });
 });
 

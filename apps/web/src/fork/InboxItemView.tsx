@@ -45,7 +45,6 @@ import { useRouter } from "@tanstack/react-router";
 
 import {
   boardAskRevision,
-  askMediaThread,
   boardItemDomain,
   boardTodayContext,
   findBoardItem,
@@ -394,26 +393,6 @@ const CARD_CLASS =
  * items (relative `.md` links to them included), in its thread's right panel, else the Inbox
  * page's.
  */
-/** The thread an ask's images load through (askMediaThread). */
-function useAskMediaThreadRef(
-  desk: BoardItemRow["desk"],
-  environmentId: EnvironmentId | null,
-  threadRef: ScopedThreadRef | undefined,
-): ScopedThreadRef | null | undefined {
-  const projects = useProjects();
-  const threads = useQuietThreadShells();
-  const context = boardTodayContext(
-    desk,
-    findDeskThreadRef(desk, projects, threads),
-    threads,
-    environmentId,
-  );
-  const media = askMediaThread(context, threadRef?.environmentId ?? null);
-  return media == null
-    ? media
-    : scopeThreadRef(EnvironmentId.make(media.environmentId), ThreadId.make(media.threadId));
-}
-
 function InboxAskBody(props: {
   readonly row: BoardItemRow;
   /** Where its links open; the thread it shows over, if any. */
@@ -438,15 +417,23 @@ function InboxAskBody(props: {
       }
     },
   };
-  // Read on the desk's own machine, in whichever panel hosts the ask, even when its answers go
-  // to a thread on another machine.
-  const deskEnvironment = desk.environmentId ?? props.environmentId;
+  // Its files are the desk's, on the desk's own machine in whichever panel hosts the ask, even when
+  // its answers go to a thread on another machine.
+  const projects = useProjects();
+  const threads = useQuietThreadShells();
+  const { environmentId: deskEnvironment, mediaThread } = boardTodayContext(
+    desk,
+    findDeskThreadRef(desk, projects, threads),
+    threads,
+    props.environmentId,
+  );
+  const filesEnvironmentId =
+    deskEnvironment === null ? undefined : EnvironmentId.make(deskEnvironment);
   const onOpenFile =
-    panelRef === null || folder === null || !deskEnvironment
+    panelRef === null || folder === null || filesEnvironmentId === undefined
       ? undefined
       : (path: string, line: number | undefined) =>
-          openInboxFile(panelRef, EnvironmentId.make(deskEnvironment), folder, path, line);
-  const mediaThreadRef = useAskMediaThreadRef(desk, props.environmentId, props.threadRef);
+          openInboxFile(panelRef, filesEnvironmentId, folder, path, line);
   const markdown = (text: string, inline = false) => (
     <ChatMarkdown
       inline={inline}
@@ -454,7 +441,15 @@ function InboxAskBody(props: {
       cwd={folder ?? undefined}
       environmentId={props.environmentId ?? undefined}
       threadRef={props.threadRef}
-      mediaThreadRef={mediaThreadRef}
+      filesEnvironmentId={filesEnvironmentId}
+      mediaThreadRef={
+        mediaThread === null
+          ? undefined
+          : scopeThreadRef(
+              EnvironmentId.make(mediaThread.environmentId),
+              ThreadId.make(mediaThread.threadId),
+            )
+      }
       pullRequestPanelRef={props.panelRef ?? undefined}
       onOpenFileInPanel={onOpenFile}
       // A linked ask stays a link: an inline card would answer it outside this Space's Inbox.

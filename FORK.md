@@ -530,7 +530,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      there; ⌘⌥O still opens that answer's thread. An ask's links open beside it in the right
      panel, over a thread in the thread's own and alone in the Inbox page's (the Board's links
      entry), which ⌥⌘B and the size keys work and which stays open from ask to ask: files from
-     its item's folder on its desk's machine, pull requests, and its desk's items, including the
+     its item's folder on its desk's machine (whatever is done with one, its images' loading,
+     previews, downloads, the editor and **Open in file viewer** included, happens on that machine
+     or isn't offered), pull requests, and its desk's items, including the
      relative links board.py writes (`<id>-<slug>.md` for an open item, `done/<id>-<slug>.md` for
      a done one): a done item opens read-only, an open one with **Open as ask**, and a relative
      `.md` link to no item stays plain text.

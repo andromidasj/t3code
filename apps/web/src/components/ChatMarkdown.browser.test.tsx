@@ -5,7 +5,7 @@ import { AsyncResult } from "effect/reactivity";
 import { type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../test/render";
 import "../index.css";
@@ -134,9 +134,13 @@ vi.mock(import("../state/entities"), async (original) => {
     }) as never,
   };
 });
+const remoteEnvironments = vi.hoisted(() => new Set<string>());
 vi.mock(import("../remoteOpen"), async (original) => ({
   ...(await original()),
-  useRemoteOpenResolution: () => ({ state: { mode: "local-exec" }, isResolved: true }) as never,
+  useRemoteOpenResolution: ((environmentId: string) => ({
+    state: { mode: remoteEnvironments.has(environmentId) ? "remote-unavailable" : "local-exec" },
+    isResolved: true,
+  })) as never,
 }));
 const { renderDiagram } = vi.hoisted(() => ({
   renderDiagram: vi.fn<(source: string) => Promise<string> | undefined>(),
@@ -885,6 +889,95 @@ describe("ChatMarkdown media previews", () => {
         input: { resource: expect.objectContaining({ path: "/agent/shot.png" }) },
       }),
     );
+  });
+});
+
+describe("ChatMarkdown files of another machine's desk", () => {
+  const desk = EnvironmentId.make("media");
+  const folder = "/desks/studio/open";
+  // An ask on the desk's machine, shown over the thread on this one that takes its answers.
+  const ask = {
+    cwd: folder,
+    threadRef: {
+      environmentId: EnvironmentId.make("workspace"),
+      threadId: ThreadId.make("answers"),
+    },
+    mediaThreadRef: { environmentId: desk, threadId: ThreadId.make("desk-thread") },
+    filesEnvironmentId: desk,
+  };
+  const chooseFromMenu = async (element: Element, choice: string) => {
+    contextMenuChoice.value = choice;
+    await act(async () =>
+      element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+    );
+  };
+
+  it("previews and views a desk's image on its machine, never this computer's copy (followup f#1, f#3)", async () => {
+    setup();
+    const onOpenFileInPanel = vi.fn();
+    workspaceSearch.mockImplementation(async ({ input }: { input: { resource?: unknown } }) =>
+      AsyncResult.success(
+        input.resource === undefined
+          ? { entries: [] }
+          : { relativeUrl: `${window.location.origin}/icon-192x192.png`, expiresAt: 0 },
+      ),
+    );
+    await using screen = await renderText(`[Shot](${folder}/shots/first.png)`, {
+      ...ask,
+      onOpenFileInPanel,
+    });
+    await chooseFromMenu(screen.container.querySelector("a")!, "preview-media");
+    const shown = page.getByRole("dialog").getByRole("img", { name: "first.png" });
+    await expect.element(shown).toBeVisible();
+    expect(workspaceSearch).toHaveBeenCalledWith({
+      environmentId: desk,
+      input: {
+        resource: {
+          _tag: "media-file",
+          threadId: "desk-thread",
+          path: `${folder}/shots/first.png`,
+          hostOnly: true,
+        },
+      },
+    });
+    await chooseFromMenu(shown.element(), "open-file");
+    await vi.waitFor(() =>
+      expect(onOpenFileInPanel).toHaveBeenCalledExactlyOnceWith(
+        `${folder}/shots/first.png`,
+        undefined,
+      ),
+    );
+  });
+
+  it("searches and downloads a desk's file on its machine, and offers nothing it can't do there (followup f#2)", async () => {
+    setup();
+    remoteEnvironments.add(desk);
+    using _remote = { [Symbol.dispose]: () => remoteEnvironments.clear() };
+    using openFile = vi.spyOn(useRightPanelStore.getState(), "openFile");
+    // The desk's machine has no thread here to load media through.
+    const { mediaThreadRef: _, ...noThread } = ask;
+    {
+      await using screen = await renderText("[proof](first.png)", noThread);
+      await chooseFromMenu(screen.getByText("proof").element(), "download");
+      await vi.waitFor(() =>
+        expect(workspaceSearch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            input: {
+              resource: expect.objectContaining({ path: `${folder}/first.png` }),
+            },
+          }),
+        ),
+      );
+      const asked = [...workspaceSearch.mock.calls, ...filesystemMetadata.mock.calls];
+      expect(new Set(asked.map(([target]) => target.environmentId))).toEqual(new Set([desk]));
+    }
+    // No editor here for its path, and no panel of this machine's thread.
+    for (const text of ["`/tmp/first.png`", "`/tmp/notes.txt`"]) {
+      await using screen = await renderText(text, noThread);
+      await expect.element(screen.getByRole("button", { name: /^File options for/ })).toBeVisible();
+      expect(screen.container.querySelector("a")).toBeNull();
+    }
+    expect(openFile).not.toHaveBeenCalled();
   });
 });
 

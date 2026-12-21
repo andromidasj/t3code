@@ -37,6 +37,7 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  TurnItemId,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
@@ -5174,7 +5175,7 @@ describe("OrchestratorMcpService thread stop", () => {
             clientRequestId: "queue-follow-up",
           });
           yield* worker.drain();
-          assert.equal(sent.status, "queued");
+          assert.include(sent, { status: "queued" });
           const cancelled = yield* service.cancelTask(owner, {
             taskId: task.id,
             clientRequestId: "cancel-task",
@@ -5188,6 +5189,285 @@ describe("OrchestratorMcpService thread stop", () => {
           );
           assert.equal(childAfter.runs.find((run) => run.id === sent.runId)?.status, "cancelled");
           assert.isFalse(Orchestrator.threadHasUnfinishedWork(childAfter));
+        }).pipe(Effect.provide(layerTest));
+      }),
+  );
+});
+
+describe("OrchestratorMcpService send to a thread waiting on a question", () => {
+  it("answers a question only with a choice it names, or text where custom answers are allowed", () => {
+    const fixed = {
+      allowCustomAnswer: false,
+      options: [
+        { label: "Blue", description: "Blue", value: "blue" },
+        { label: '" blue "', description: "Spaced", value: " blue " },
+      ],
+    };
+    for (const [question, message, answer] of [
+      [{ options: [] }, " blue ", " blue "],
+      [fixed, "Blue", "blue"],
+      // Provider values that differ only in whitespace stay distinct.
+      [fixed, " blue ", " blue "],
+      [{ ...fixed, multiSelect: true }, "blue", ["blue"]],
+      [{ ...fixed, multiSelect: true, allowCustomAnswer: true }, "Blue", ["blue"]],
+      [{ options: [] }, "  ", null],
+      [fixed, "red", null],
+      [fixed, "blue ", null],
+      [{ ...fixed, multiSelect: true, minSelections: 2 }, "blue", null],
+      [{ ...fixed, multiSelect: true, minSelections: 2, allowCustomAnswer: true }, "blue", null],
+    ] as const) {
+      assert.deepStrictEqual<unknown>(
+        OrchestratorMcpService.messageAnswer(question, message),
+        answer,
+      );
+    }
+    for (const [message, answer] of [
+      ["request-1: Green", "Green"],
+      ["Green request-1", "Green"],
+      ["Re request-1 : Green", "Re Green"],
+      ["Green", "Green"],
+    ] as const) {
+      assert.strictEqual(OrchestratorMcpService.withoutRequestId(message, "request-1"), answer);
+    }
+  });
+
+  const driver = ProviderDriverKind.make("codex");
+  const instanceId = ProviderInstanceId.make("codex");
+  const modelSelection = { instanceId, model: "gpt-5.4" };
+  const client: McpInvocationScope = {
+    environmentId: EnvironmentId.make("environment:mcp-send-question"),
+    requestNamespace: "client:mcp-send-question",
+    thread: undefined,
+    client: { sessionId: "mcp-send-question", label: "t3 CLI", access: "full-access" },
+    capabilities: new Set(["orchestration"]),
+    issuedAt: 1,
+  };
+
+  it.effect.each(["with answer", "naming its id"] as const)(
+    "answers the question only %s, and holds every other message until it is answered",
+    (how) =>
+      Effect.gen(function* () {
+        const cwd = yield* checkpointWorkspace("mcp-send-question");
+        const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
+        const responses: Array<ProviderAdapter.ProviderAdapterRuntimeRequestResponseInput> = [];
+        const adapter = McpToolkitSupport.makeScriptedProviderAdapter({
+          instanceId,
+          driver,
+          model: modelSelection.model,
+          cwd,
+          capabilities: CodexProviderCapabilities,
+          turns,
+          onRespond: (response) => Effect.sync(() => void responses.push(response)),
+        });
+        const layerTest = layerIsolatedMcpEnvironment({
+          name: "mcp-send-question",
+          adapters: [adapter],
+        });
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const threadId = ThreadId.make("thread:mcp-send-question");
+          const questionId = RuntimeRequestId.make("request:mcp-send-question");
+          const approvalId = RuntimeRequestId.make("request:mcp-send-approval");
+          const watch = (predicate: (event: OrchestrationV2StoredEvent["event"]) => boolean) =>
+            orchestrator.streamDomainEvents.pipe(
+              Stream.filter(predicate),
+              Stream.take(1),
+              Stream.runDrain,
+              Effect.forkScoped,
+            );
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("create"),
+            threadId,
+            projectId: ProjectId.make("project:mcp-send-question"),
+            title: "Asks",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const running = yield* watch(
+            (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+          );
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("start"),
+            threadId,
+            messageId: MessageId.make("message:start"),
+            text: "Ask me a colour",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* worker.drain();
+          yield* Fiber.join(running);
+          const asking = turns[0]!;
+          const providerTurn = (yield* orchestrator.getThreadProjection(threadId))
+            .providerTurns[0]!;
+          const now = yield* DateTime.now;
+          const request = (id: RuntimeRequestId, kind: "user_input" | "command") =>
+            ({
+              type: "runtime_request.updated",
+              driver,
+              runtimeRequest: {
+                id,
+                nodeId: asking.turn.rootNodeId,
+                providerTurnId: providerTurn.id,
+                nativeRequestRef: null,
+                kind,
+                status: "pending",
+                responseCapability: {
+                  type: "live",
+                  providerSessionId: asking.turn.providerThread.providerSessionId!,
+                },
+                createdAt: now,
+                resolvedAt: null,
+              },
+            }) satisfies ProviderAdapter.ProviderAdapterEvent;
+          const asked = yield* watch(
+            (event) => event.type === "runtime-request.updated" && event.payload.id === approvalId,
+          );
+          for (const event of [
+            request(questionId, "user_input"),
+            {
+              type: "turn_item.updated",
+              driver,
+              turnItem: {
+                id: TurnItemId.make("item:mcp-send-question"),
+                threadId,
+                runId: asking.turn.runId,
+                nodeId: asking.turn.rootNodeId,
+                providerThreadId: providerTurn.providerThreadId,
+                providerTurnId: providerTurn.id,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 1,
+                status: "waiting",
+                title: null,
+                startedAt: now,
+                completedAt: null,
+                updatedAt: now,
+                type: "user_input_request",
+                requestId: questionId,
+                questions: [
+                  {
+                    id: "colour",
+                    header: "Colour",
+                    question: "Which colour?",
+                    options: [
+                      { label: "Red", description: "Red" },
+                      { label: "Green", description: "Green" },
+                    ],
+                  },
+                ],
+              },
+            },
+            request(approvalId, "command"),
+          ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>) {
+            yield* Queue.offer(asking.events, event);
+          }
+          yield* Fiber.join(asked);
+          yield* worker.drain();
+          const pendingIds = Effect.map(orchestrator.getThreadProjection(threadId), (projection) =>
+            projection.runtimeRequests
+              .filter((entry) => entry.status === "pending")
+              .map((entry) => entry.id)
+              .toSorted(),
+          );
+          const userMessages = Effect.map(
+            orchestrator.getThreadProjection(threadId),
+            (projection) => projection.messages.filter((message) => message.role === "user").length,
+          );
+
+          const held = yield* service.sendToThread(client, {
+            threadId,
+            message: "Status: still working",
+            mode: "queue",
+          });
+          if (held.delivery !== "held") return assert.fail(`delivered as ${held.delivery}`);
+          assert.equal(held.status, "queued");
+          const stale = yield* service.sendToThread(client, {
+            threadId,
+            message: "Green",
+            answer: RuntimeRequestId.make("request:mcp-send-answered-long-ago"),
+          });
+          assert.equal(stale.delivery, "held");
+          const sentBefore = yield* userMessages;
+          const approval = yield* service
+            .sendToThread(client, { threadId, message: "Approve", answer: approvalId })
+            .pipe(Effect.flip);
+          assert.equal(approval.code, "invalid_request");
+          assert.include(approval.message, "Answer it in T3 Code");
+          yield* worker.drain();
+          assert.equal(yield* userMessages, sentBefore);
+          assert.deepEqual(responses, []);
+          assert.deepEqual(yield* pendingIds, [approvalId, questionId].toSorted());
+
+          const answered = yield* service.sendToThread(
+            client,
+            how === "with answer"
+              ? { threadId, message: "Green", answer: questionId }
+              : { threadId, message: `${questionId}: Green` },
+          );
+          yield* worker.drain();
+          assert.include(answered, {
+            delivery: "answered",
+            requestId: questionId,
+            runId: asking.turn.runId,
+          });
+          assert.deepEqual(responses, [{ requestId: questionId, answers: { colour: "Green" } }]);
+          assert.deepEqual(yield* pendingIds, [approvalId]);
+
+          const settled = yield* watch(
+            (event) =>
+              event.type === "run.updated" &&
+              event.payload.id === asking.turn.runId &&
+              event.payload.status === "completed",
+          );
+          const promoted = yield* watch(
+            (event) =>
+              event.type === "run.updated" &&
+              event.payload.id === held.runId &&
+              event.payload.status !== "queued",
+          );
+          const next = yield* watch(
+            (event) =>
+              event.type === "provider-turn.updated" &&
+              event.payload.status === "running" &&
+              event.payload.id !== providerTurn.id,
+          );
+          for (const event of [
+            {
+              type: "provider_turn.updated",
+              driver,
+              providerTurn: { ...providerTurn, status: "completed", completedAt: now },
+            },
+            {
+              type: "turn.terminal",
+              driver,
+              providerThreadId: providerTurn.providerThreadId,
+              providerTurnId: providerTurn.id,
+              runOrdinal: asking.turn.runOrdinal,
+              status: "completed",
+              failure: null,
+              threadDisposition: "reusable",
+            },
+          ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>) {
+            yield* Queue.offer(asking.events, event);
+          }
+          yield* Fiber.join(settled);
+          yield* worker.drain();
+          yield* Fiber.join(promoted);
+          yield* worker.drain();
+          yield* Fiber.join(next);
+          assert.equal(turns[1]?.turn.runId, held.runId);
+          assert.include(turns[1]?.turn.message.text, "Status: still working");
         }).pipe(Effect.provide(layerTest));
       }),
   );

@@ -60,6 +60,7 @@ import {
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
   ProviderRequestKind,
+  type RuntimeRequestId,
   type RuntimeMode,
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
@@ -160,6 +161,7 @@ import {
   DEFAULT_WAIT_TIMEOUT_MS,
   MAX_WAIT_TIMEOUT_MS,
   assertTargetWithinLimits,
+  dispatchFailure,
   isLiveCallerShell,
   launchCommandId,
   readableDelegatedTaskId,
@@ -330,6 +332,53 @@ function agentStopReason(reason: string | undefined): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+type PendingQuestion = Extract<
+  OrchestrationV2TurnItem,
+  { readonly type: "user_input_request" }
+>["questions"][number];
+
+/**
+ * A fixed choice or checkbox named by the message, or the original text when custom answers
+ * are allowed. A checkbox must be sent as a list so ACP forms don't treat it as "Other".
+ */
+export function messageAnswer(
+  question: Pick<
+    PendingQuestion,
+    "options" | "multiSelect" | "minSelections" | "allowCustomAnswer"
+  >,
+  message: string,
+) {
+  if (message.trim().length === 0) return null;
+  if (question.multiSelect === true && (question.minSelections ?? 1) > 1) return null;
+  const allowsCustomAnswer = question.allowCustomAnswer !== false;
+  if (allowsCustomAnswer && question.multiSelect !== true) return message;
+  const options = question.options.map(({ label, value }) => ({ label, value: value ?? label }));
+  // Provider values are exact: two options can differ only in whitespace.
+  const exact = options.some(({ value }) => value === message);
+  const text = message.trim();
+  const named = exact
+    ? [message]
+    : [
+        ...new Set(
+          options
+            .filter(({ label, value }) => label.trim() === text || value.trim() === text)
+            .map(({ value }) => value),
+        ),
+      ];
+  const [value, ...others] = named;
+  if (value === undefined || others.length > 0) return allowsCustomAnswer ? message : null;
+  return question.multiSelect === true ? [value] : value;
+}
+
+/** The message without the request id it names, and the `:` and whitespace around it. */
+export function withoutRequestId(message: string, requestId: string) {
+  const at = message.indexOf(requestId);
+  if (at < 0) return message;
+  const before = message.slice(0, at).trimEnd();
+  const after = message.slice(at + requestId.length).replace(/^\s*:?\s*/u, "");
+  return before.length > 0 && after.length > 0 ? `${before} ${after}` : before + after;
 }
 
 function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): OrchestratorMcpScheduledTask {
@@ -2142,6 +2191,115 @@ const make = Effect.gen(function* () {
 
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
+
+  /**
+   * A send answers a pending question only when it names it, by `answer` or by the request id in
+   * its text, so a status update never answers a question meant for the user.
+   */
+  const answerPendingQuestion = Effect.fn("OrchestratorMcpService.answerPendingQuestion")(
+    function* (
+      scope: McpInvocationScope,
+      input: OrchestratorMcpThreadSendInput,
+      title: string,
+      key: string,
+    ) {
+      const { threadId } = input;
+      const commandId = stableCommandId({
+        scope,
+        requestKey: key,
+        operation: "thread-send-answer",
+      });
+      const names = (request: { readonly id: RuntimeRequestId; readonly kind: string }) =>
+        input.answer === undefined
+          ? request.kind === "user_input" && input.message.includes(request.id)
+          : request.id === input.answer;
+      const answered = Effect.fn("OrchestratorMcpService.answeredQuestion")(function* (
+        requestId: RuntimeRequestId,
+      ) {
+        const { turnItems } = yield* threadManagement
+          .getThreadRecords(threadId, ["turnItems"], {
+            turnItemRequestIds: [requestId],
+            turnItemTypes: ["user_input_request"],
+          })
+          .pipe(Effect.mapError(threadManagementFailure));
+        const item = turnItems.find(
+          (candidate) =>
+            candidate.type === "user_input_request" && candidate.requestId === requestId,
+        );
+        return {
+          type: "answered" as const,
+          item,
+          result: {
+            threadId,
+            link: threadLinkFor(scope, threadId, title),
+            requestId,
+            runId: item?.runId ?? null,
+            delivery: "answered" as const,
+          } satisfies OrchestratorMcpThreadSendResult,
+        };
+      });
+      const { runtimeRequests: pending } = yield* threadManagement
+        .getThreadRecords(threadId, ["runtimeRequests"], { runtimeRequestStatuses: ["pending"] })
+        .pipe(Effect.mapError(threadManagementFailure));
+      const named = pending.filter(names);
+      const [request, ...others] = named;
+      if (request === undefined) {
+        // A retry of a send that answered finds its question resolved, not a stale id.
+        if (
+          input.clientRequestId !== undefined &&
+          (yield* threadManagement.hasReceipt(commandId))
+        ) {
+          const { runtimeRequests } = yield* threadManagement
+            .getThreadRecords(threadId, ["runtimeRequests"])
+            .pipe(Effect.mapError(threadManagementFailure));
+          const resolved = runtimeRequests.find(names);
+          if (resolved !== undefined) return yield* answered(resolved.id);
+        }
+        return { type: "send" as const, pending: pending.length > 0 };
+      }
+      if (others.length > 0) {
+        return yield* failure(
+          "invalid_request",
+          `Nothing was sent: the message names ${named.length} pending questions on thread ${threadId}. Answer one at a time with \`answer\`.`,
+        );
+      }
+      if (request.kind !== "user_input") {
+        return yield* failure(
+          "invalid_request",
+          `Nothing was sent: request ${request.id} on thread ${threadId} is not a question, so a message cannot answer it. Answer it in T3 Code.`,
+        );
+      }
+      const reply = yield* answered(request.id);
+      const { item } = reply;
+      const questions = item?.type === "user_input_request" ? item.questions : [];
+      const [question, ...more] = questions;
+      if (question === undefined || more.length > 0) {
+        return yield* failure(
+          "invalid_request",
+          `Nothing was sent: question ${request.id} on thread ${threadId} asks ${questions.length} things at once. Answer it in T3 Code.`,
+        );
+      }
+      const answer = messageAnswer(question, withoutRequestId(input.message, request.id));
+      if (answer === null) {
+        return yield* failure(
+          "invalid_request",
+          `Nothing was sent: the message does not answer question ${request.id} on thread ${threadId}. Answer it in T3 Code.`,
+        );
+      }
+      yield* threadManagement
+        .dispatch({
+          type: "runtime-request.respond",
+          threadId,
+          commandId,
+          requestId: request.id,
+          answers: { [question.id]: answer },
+          createdBy: "agent",
+          creationSource: "mcp",
+        })
+        .pipe(Effect.mapError(dispatchFailure));
+      return reply;
+    },
+  );
 
   const taskNotFound = Effect.fn("OrchestratorMcpService.taskNotFound")(function* (
     scope: McpThreadInvocationScope,
@@ -4254,8 +4412,11 @@ const make = Effect.gen(function* () {
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
       yield* assertSendableThread(target.thread, parent?.thread.id);
 
-      const mode = input.mode ?? "auto";
       const key = yield* requestKey(input.clientRequestId);
+      const asked = yield* answerPendingQuestion(scope, input, target.thread.title, key);
+      if (asked.type === "answered") return asked.result;
+      // A message meant as an answer that found no pending question still waits behind the rest.
+      const mode = input.answer === undefined ? (input.mode ?? "auto") : "queue";
       const messageId = stableOperationMessageId({
         scope,
         requestKey: key,
@@ -4304,7 +4465,7 @@ const make = Effect.gen(function* () {
         runId: result.run.id,
         ...(result.run.delegatedTaskId === undefined ? {} : { taskId: result.run.delegatedTaskId }),
         status: result.run.status,
-        delivery: result.delivery,
+        delivery: result.delivery === "queued" && asked.pending ? "held" : result.delivery,
         ...(result.read === undefined ? {} : { read: result.read }),
       } satisfies OrchestratorMcpThreadSendResult;
     }),

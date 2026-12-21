@@ -10,7 +10,7 @@ import {
   type ModelSelection,
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpThreadInterruptResult,
-  OrchestratorMcpThreadSendResult,
+  OrchestratorMcpThreadSentResult,
   OrchestratorMcpThreadReadResult,
   ProjectId,
   ProviderDriverKind,
@@ -80,7 +80,7 @@ const decodeDelegateTaskResult = Schema.decodeUnknownEffect(OrchestratorMcpDeleg
 const decodeThreadInterruptResult = Schema.decodeUnknownEffect(
   OrchestratorMcpThreadInterruptResult,
 );
-const decodeThreadSendResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadSendResult);
+const decodeThreadSendResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadSentResult);
 
 const codexSelection = {
   instanceId: codexInstanceId,

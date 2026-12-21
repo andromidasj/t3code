@@ -207,6 +207,11 @@ export const make = Effect.gen(function* () {
         ...outputSchema,
         clientRequestId: requestId,
       });
+      if (sent.runId === null) {
+        return yield* new WorkflowAgentError({
+          reason: `The prompt answered a question on thread ${sent.threadId} that no turn asked.`,
+        });
+      }
       return { threadId: sent.threadId, turnId: sent.runId, environment };
     }
     if (input.project === undefined) {

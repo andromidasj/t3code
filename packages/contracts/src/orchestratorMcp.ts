@@ -644,21 +644,43 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
         "JSON Schema for a result the turn must return as data, read back as `output` from `t3_thread_wait`. Never steers.",
     }),
   ),
+  answer: Schema.optional(
+    RuntimeRequestId.annotate({
+      description:
+        "requestId of the pending question this message answers: a choice's label, or free text where allowed.",
+    }),
+  ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpThreadSendInput = typeof OrchestratorMcpThreadSendInput.Type;
 
-export const OrchestratorMcpThreadSendResult = Schema.Struct({
+/**
+ * `held`: queued while the thread waits on a pending request; it runs once that is resolved.
+ * `answered`: the message answered the pending question `requestId` and sent nothing else.
+ */
+export const OrchestratorMcpThreadSentResult = Schema.Struct({
   threadId: ThreadId,
   link: Schema.optional(Schema.String),
   messageId: MessageId,
   runId: RunId,
   taskId: Schema.optional(NodeId),
   status: OrchestrationV2RunStatus,
-  delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
+  delivery: Schema.Literals(["started", "queued", "held", "steered", "restarted"]),
   /** With `steered`: whether the provider has read the message yet. */
   read: Schema.optional(Schema.Boolean),
 });
+
+export const OrchestratorMcpThreadSendResult = Schema.Union([
+  OrchestratorMcpThreadSentResult,
+  Schema.Struct({
+    threadId: ThreadId,
+    link: Schema.optional(Schema.String),
+    requestId: RuntimeRequestId,
+    /** The run that asked, when the question belongs to one. */
+    runId: Schema.NullOr(RunId),
+    delivery: Schema.Literal("answered"),
+  }),
+]);
 export type OrchestratorMcpThreadSendResult = typeof OrchestratorMcpThreadSendResult.Type;
 
 export const OrchestratorMcpThreadWaitInput = Schema.Struct({

@@ -455,6 +455,7 @@ export function focusInboxList(list?: HTMLElement | null, keepScroll = false): v
       ? rows[0]
       : (rows.find((row) => row.dataset.inboxKey === focus.key) ??
         rows[Math.min(focus.index, rows.length - 1)]);
-  if (keepScroll) selected?.focus({ preventScroll: true });
-  else focusInboxRow(selected);
+  // Marked as selected even after a click (a Space's dot), which focus-visible alone would skip.
+  selected?.focus({ preventScroll: true, focusVisible: true });
+  if (!keepScroll) selected?.scrollIntoView({ block: "nearest" });
 }

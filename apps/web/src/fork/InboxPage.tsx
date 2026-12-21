@@ -422,7 +422,9 @@ function InboxMainList(props: {
       onScroll={(event) =>
         rememberInboxScroll(inboxScrollPlace({ tab }), event.currentTarget.scrollTop)
       }
-      className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
+      // Anchoring on rows still at their content-visibility placeholder size would throw a
+      // restored scroll back to the top.
+      className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
     >
       {empty ? <InboxEmpty tab={tab} filtered={props.filtered} /> : null}
       {empty ? null : (

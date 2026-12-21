@@ -1168,13 +1168,14 @@ it("keeps each Space's list on a switch away and back: its selected row and its 
   await using env = await mountInbox({ view: "inbox", board: boardWithAsks(30) });
   const { router } = env;
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(30));
-  const selected = rowKeys(mainAsks())[19];
+  const selected = rowKeys(mainAsks())[14];
   await vi.waitFor(() => expect(focusedKey()).toBe(rowKeys(mainAsks())[0]));
-  for (let step = 0; step < 19; step += 1) await userEvent.keyboard("{ArrowDown}");
+  for (let step = 0; step < 14; step += 1) await userEvent.keyboard("{ArrowDown}");
   expect(focusedKey()).toBe(selected);
   const list = () => mainList().element();
   list().scrollTop = 300;
   list().dispatchEvent(new Event("scroll"));
+  const height = list().scrollHeight;
 
   await spaceDot(/^Elsewhere/).click();
   await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
@@ -1183,7 +1184,10 @@ it("keeps each Space's list on a switch away and back: its selected row and its 
   await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("studio"));
   await vi.waitFor(() => expect(focusedKey()).toBe(selected));
   expect(router.state.location.pathname).toBe("/inbox");
+  // Once its rows have laid out as before, not only as it opens.
+  await vi.waitFor(() => expect(list().scrollHeight).toBe(height));
   expect(list().scrollTop).toBe(300);
+  expect(document.activeElement?.matches(":focus-visible")).toBe(true);
 });
 
 it("brings a Space back on its open ask after a switch, N of M and its scroll as left", async () => {

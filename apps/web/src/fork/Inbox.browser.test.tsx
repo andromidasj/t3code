@@ -77,7 +77,12 @@ import {
   readBoardSentAnswers,
   rememberBoardSentAnswer,
 } from "./boardSentAnswers";
-import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./forkSettings";
+import {
+  DEFAULT_FORK_SETTINGS,
+  readForkSettings,
+  updateForkSettings,
+  type InboxLayout,
+} from "./forkSettings";
 import { DEFAULT_INBOX_SHORTCUTS, type InboxShortcuts } from "./inboxShortcuts.logic";
 import { inboxMoveAnswer, inboxSnoozeTimes } from "./inboxMoves.logic";
 import { InboxWidgetSlot } from "./InboxProjects";
@@ -321,6 +326,8 @@ async function mountInbox(
     readonly view?: "inbox" | "threads";
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly inboxShortcuts?: Partial<InboxShortcuts>;
+    /** How the Inbox opens asks (its layout setting); Full unless given. */
+    readonly layout?: InboxLayout;
     /** Keeps what an earlier mount stored on this device (the Inbox's picks, what was read). */
     readonly keepDevice?: boolean;
     /** More threads beside the desk's, the other project's and the unseen reply. */
@@ -351,7 +358,11 @@ async function mountInbox(
     /** The app's own keybindings, after T3's defaults. */
     readonly keybindings?: ReadonlyArray<{
       readonly key: string;
-      readonly command: "thread.next" | ThreadJumpKeybindingCommand;
+      readonly command:
+        | "thread.next"
+        | "rightPanel.close"
+        | "rightPanel.toggleMaximized"
+        | ThreadJumpKeybindingCommand;
     }>;
     /** Files the machine serves, by absolute path. */
     readonly files?: Readonly<Record<string, string>>;
@@ -456,8 +467,12 @@ async function mountInbox(
     spaceReturn: null,
     sentNotice: null,
     searches: {},
+    splitMaximized: false,
+    splitItems: new Set(),
+    splitLast: null,
   });
   updateForkSettings({
+    inboxLayout: options.layout ?? "full",
     boardEnabled: true,
     spacesEnabled: !options.spacesOff,
     spaces: options.oneSpace ? SPACES.slice(0, 1) : SPACES,
@@ -8337,4 +8352,367 @@ it("keeps Home and the Board, keys and all, with Spaces off, and has no Inbox", 
   await vi.waitFor(() => expect(boardTab().query()).toBeNull());
   await act(() => router.navigate({ to: "/inbox" }));
   await vi.waitFor(() => expect(router.state.location.pathname).not.toBe("/inbox"));
+});
+
+const stepNextKey = "{ControlOrMeta>}{Shift>}]{/Shift}{/ControlOrMeta}";
+const stepPreviousKey = "{ControlOrMeta>}{Shift>}[[{/Shift}{/ControlOrMeta}";
+const DESK_REF = scopeThreadRef(ENVIRONMENT_ID, DESK_THREAD.id);
+/** The Split layout's panel beside the list. */
+const splitPane = () => document.querySelector<HTMLElement>("[data-inbox-split]");
+/** The names of the Split panel's tabs, the one in front marked with an asterisk. */
+const splitTabs = () =>
+  [...document.querySelectorAll("[data-right-panel-tab-list] button[aria-pressed]")].map(
+    (node) =>
+      `${node.textContent?.trim()}${node.getAttribute("aria-pressed") === "true" ? "*" : ""}`,
+  );
+const panelTab = (name: string | RegExp) =>
+  page.elementLocator(document.body).getByRole("button", { name, pressed: false });
+const openRows = () =>
+  rowKeys(mainList()).filter(
+    (key) => document.querySelector(`[data-inbox-key="${key}"][aria-current="true"]`) !== null,
+  );
+const unreadRows = () =>
+  rowKeys(mainAsks()).filter(
+    (key) => document.querySelector(`[data-inbox-key="${key}"] [data-inbox-unread]`) !== null,
+  );
+/** What the thread's own right panel and details keep, by themselves. */
+const deskPanel = () => {
+  const { byThreadKey, threadPanelVisibilityByThreadKey } = useRightPanelStore.getState();
+  const key = scopedThreadKey(DESK_REF);
+  return { panel: byThreadKey[key], details: threadPanelVisibilityByThreadKey[key] };
+};
+const askCard = () => page.getByRole("article", { name: "Ask" });
+
+it("Split: browsing asks always shows the ask itself, with the links it opened kept behind it, and never touches the thread's own panel (8e 2, 3, 4)", async () => {
+  closeBoardTabsAfter();
+  await using env = await mountInbox({ view: "inbox", layout: "split", otherOnGitHub: true });
+  const { router } = env;
+  // The thread keeps a panel of its own open: a pull request, in front, and its details shown.
+  await act(() => {
+    useRightPanelStore.getState().openPullRequest(DESK_REF, {
+      projectId: OTHER_PROJECT,
+      repository: "acme/other",
+      number: 7,
+    });
+  });
+  await act(() => useRightPanelStore.getState().setThreadPanelOpen(DESK_REF, "inline", true));
+  const before = deskPanel();
+  expect(before).toMatchObject({ panel: { isOpen: true }, details: { inlineOpen: true } });
+
+  await mainRow(/How much budget/).click();
+  await expect.element(askCard().getByRole("heading", { name: /How much budget/ })).toBeVisible();
+  expect(router.state.location.pathname).toBe("/inbox");
+  expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" });
+  // The list stays, its row marked open; the ask has its thread's composer, and one tab.
+  expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]);
+  expect(openRows()).toEqual(["studio/budget"]);
+  await expect.element(itemEditor()).toBeVisible();
+  expect(splitTabs()).toEqual(["How much budget should each request hold?*"]);
+  expect(document.querySelector("[data-thread-details-unit]")).toBeNull();
+  expect(document.querySelector("[data-inbox-split-heading]")?.textContent).toMatch(/budget/);
+
+  await askCard().getByRole("link", { name: "the fix" }).click();
+  await vi.waitFor(() =>
+    expect(splitTabs()).toEqual(["How much budget should each request hold?", "#12*"]),
+  );
+  expect(askCard().query()).toBeNull();
+
+  await userEvent.keyboard(stepNextKey);
+  await expect.element(askCard().getByRole("heading", { name: /Send the launch/ })).toBeVisible();
+  expect(splitTabs()).toEqual(["Send the launch note?*"]);
+  expect(openRows()).toEqual(["studio/copy"]);
+
+  await userEvent.keyboard(stepPreviousKey);
+  await expect.element(askCard().getByRole("heading", { name: /How much budget/ })).toBeVisible();
+  expect(splitTabs()).toEqual(["How much budget should each request hold?*", "#12"]);
+  // Clicking the row of the ask already open puts the ask in front of its link as well.
+  await panelTab("#12").click();
+  await vi.waitFor(() => expect(askCard().query()).toBeNull());
+  await mainRow(/How much budget/).click();
+  await expect.element(askCard()).toBeVisible();
+
+  expect(deskPanel()).toEqual(before);
+  await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${DESK_THREAD.id}` }));
+  await vi.waitFor(() => expect(splitTabs()).toEqual(["#7*"]));
+  expect(deskPanel()).toEqual(before);
+});
+
+it("Split: an answer opens the next ask without the last one's links, and the last answer closes the panel on inbox zero (8e 3, 5)", async () => {
+  closeBoardTabsAfter();
+  await using env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    otherOnGitHub: true,
+    replySeen: true,
+  });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await askCard().getByRole("link", { name: "the fix" }).click();
+  await vi.waitFor(() => expect(splitTabs()).toHaveLength(2));
+  await panelTab(/^How much budget/).click();
+  await askCard()
+    .getByRole("button", { name: /^Use the maximum/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({ inboxItem: "studio/copy" }),
+  );
+  await expect.element(askCard().getByRole("heading", { name: /Send the launch/ })).toBeVisible();
+  expect(splitTabs()).toEqual(["Send the launch note?*"]);
+  expect(sentBoardAnswers().map((command) => command.threadId)).toEqual([DESK_THREAD.id]);
+  // The digits answer the ask that just opened, as focus came to it.
+  await userEvent.keyboard("1");
+  await vi.waitFor(() => expect(sentBoardAnswers()).toHaveLength(2));
+  await expectInboxZero(router);
+  await vi.waitFor(() => expect(splitPane()).toBeNull());
+});
+
+it("Split: arrows only move the highlight, Enter opens and marks read, and Escape goes to the row, then closes (8e 5)", async () => {
+  await using env = await mountInbox({ view: "inbox", layout: "split", board: boardWithAsks(3) });
+  const { router } = env;
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/a1"));
+  await userEvent.keyboard("{ArrowDown}");
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/a2"));
+  expect(splitPane()).toBeNull();
+  expect(unreadRows()).toEqual(["studio/a1", "studio/a2", "studio/a3"]);
+
+  await userEvent.keyboard("{Enter}");
+  await expect.element(askCard().getByRole("heading", { name: "Ask number 2?" })).toBeVisible();
+  await vi.waitFor(() => expect(unreadRows()).toEqual(["studio/a1", "studio/a3"]));
+  await vi.waitFor(() => expect(splitPane()?.contains(document.activeElement)).toBe(true));
+  expect(document.activeElement?.tagName).not.toBe("BUTTON");
+
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/a2"));
+  expect(router.state.location.search).toEqual({ inboxItem: "studio/a2" });
+  await expect.element(askCard()).toBeVisible();
+
+  // With the ask still open, arrows highlight another row: no read, no open, no answer by digit.
+  await userEvent.keyboard("{ArrowDown}");
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/a3"));
+  await userEvent.keyboard("1");
+  expect(router.state.location.search).toEqual({ inboxItem: "studio/a2" });
+  expect(unreadRows()).toEqual(["studio/a1", "studio/a3"]);
+  expect(openRows()).toEqual(["studio/a2"]);
+  expect(sentBoardAnswers()).toEqual([]);
+
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(splitPane()).toBeNull());
+  expect(router.state.location.search).toEqual({});
+  await vi.waitFor(() => expect(focusedKey()).toMatch(/^studio\/a[23]$/));
+  expect(sentBoardAnswers()).toEqual([]);
+});
+
+it("Split: answers a provider question from the ask's composer, on the thread that asked (8e 2)", async () => {
+  const asking = threadAskingQuestion({ title: "Pick regions" });
+  await using env = await mountInbox({ view: "inbox", layout: "split", threads: [asking] });
+  const { router } = env;
+  await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
+  requestRow(asking)!.click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({ inboxRequest: requestKey(asking) }),
+  );
+  expect(router.state.location.pathname).toBe("/inbox");
+  await expect.element(waitingBar()).toMatchTextContent(/Has a question/);
+  await vi.waitFor(() => expect(composerQuestion()).toBe("asking-question"));
+  expect(openRows()).toEqual([requestKey(asking)]);
+  await page.getByRole("button", { name: /East/ }).first().click();
+  await vi.waitFor(() =>
+    expect(runtimeResponses().map((command) => [command.threadId, command.requestId])).toEqual([
+      [asking.id, "asking-question"],
+    ]),
+  );
+});
+
+it("Split: an approval opens to its card, never to a decision, and is answered there (8e 2, 5)", async () => {
+  const approving = threadWithApprovalCard("split-allow", { title: "Migrate" });
+  await using env = await mountInbox({ view: "inbox", layout: "split", threads: [approving] });
+  const { router } = env;
+  await vi.waitFor(() => expect(requestRow(approving)).not.toBeNull());
+  requestRow(approving)!.focus();
+  await pressEnter("keyDown");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({ inboxRequest: requestKey(approving) }),
+  );
+  await vi.waitFor(() => expect(document.activeElement).toBe(approvalCard()));
+  await pressEnter("keyDown", true);
+  await pressEnter("keyUp");
+  expect(router.state.location.pathname).toBe("/inbox");
+  expect(runtimeResponses()).toEqual([]);
+  await page.getByRole("button", { name: "Allow once" }).click();
+  await vi.waitFor(() =>
+    expect(runtimeResponses()).toMatchObject([{ threadId: approving.id, decision: "accept" }]),
+  );
+});
+
+it("Split: the right panel's own keys maximize, switch and close tabs, and closing the ask's tab closes the ask (8e 5)", async () => {
+  closeBoardTabsAfter();
+  await using env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    otherOnGitHub: true,
+    keybindings: [
+      { key: "mod+alt+9", command: "rightPanel.toggleMaximized" },
+      { key: "mod+alt+8", command: "rightPanel.close" },
+    ],
+  });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await askCard().getByRole("link", { name: "the fix" }).click();
+  await vi.waitFor(() => expect(splitTabs().at(-1)).toBe("#12*"));
+
+  await userEvent.keyboard("{ControlOrMeta>}{Alt>}9{/Alt}{/ControlOrMeta}");
+  await vi.waitFor(() => expect(mainList().element().closest("[inert]")).not.toBeNull());
+  await userEvent.keyboard("{ControlOrMeta>}{Alt>}9{/Alt}{/ControlOrMeta}");
+  await vi.waitFor(() => expect(mainList().element().closest("[inert]")).toBeNull());
+
+  // The link's tab closes to the ask, whose own tab closes the ask.
+  const closeTab = "{ControlOrMeta>}{Alt>}8{/Alt}{/ControlOrMeta}";
+  await userEvent.keyboard(closeTab);
+  await expect.element(askCard()).toBeVisible();
+  expect(splitTabs()).toEqual(["How much budget should each request hold?*"]);
+  await userEvent.keyboard(closeTab);
+  await vi.waitFor(() => expect(splitPane()).toBeNull());
+  expect(router.state.location.search).toEqual({});
+
+  // The panel's toggle brings the ask back, and closes it again.
+  const toggleKey = "{ControlOrMeta>}{Alt>}b{/Alt}{/ControlOrMeta}";
+  await userEvent.keyboard(toggleKey);
+  await expect.element(askCard().getByRole("heading", { name: /How much budget/ })).toBeVisible();
+  await userEvent.keyboard(toggleKey);
+  await vi.waitFor(() => expect(splitPane()).toBeNull());
+});
+
+it("Split: in a narrow window the ask lies over the list, and Escape puts focus back on its row (8e 2, 5)", async () => {
+  await using env = await mountInbox({ view: "inbox", layout: "split" });
+  const { router } = env;
+  await page.viewport(820, 800);
+  onTestFinished(() => page.viewport(1400, 900));
+  await mainRow(/How much budget/).click();
+  await expect.element(askCard().getByRole("heading", { name: /How much budget/ })).toBeVisible();
+  expect(splitPane()?.closest('[role="dialog"]')).not.toBeNull();
+  await vi.waitFor(() => expect(document.activeElement).toBe(splitPane()));
+  await expect.element(itemEditor()).toBeVisible();
+  await userEvent.keyboard(stepNextKey);
+  await expect.element(askCard().getByRole("heading", { name: /Send the launch/ })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(splitPane()).toBeNull());
+  expect(router.state.location.search).toEqual({});
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/copy"));
+});
+
+it("Split: opens closed asks, jobs and asks from links beside their lists (8e 2)", async () => {
+  const linker = threadLinking("linker", "[the launch note](t3-board://studio/copy)");
+  const [studio, ...others] = BOARD_WITH_DONE.desks;
+  await using env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    threads: [linker],
+    board: { ...BOARD_WITH_DONE, desks: [{ ...studio!, runs: RUNS }, ...others] },
+  });
+  const { router } = env;
+  await tab(/^Running/).click();
+  await mainRow(/Nightly build/).click();
+  await expect.element(page.getByRole("article", { name: "Job" })).toBeVisible();
+  expect(splitTabs()).toEqual(["Nightly build*"]);
+  expect(openRows()).toEqual([runKey("render/nightly")]);
+
+  await openClosedAsk(router, /Move hosting/);
+  await expect.element(closedCard().getByRole("heading", { name: "Move hosting?" })).toBeVisible();
+  expect(splitTabs()).toEqual(["Move hosting?*"]);
+  await expect.element(mainList()).toBeVisible();
+
+  await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${linker.id}` }));
+  await page.getByRole("link", { name: "the launch note" }).click();
+  await expect.element(askCard().getByRole("heading", { name: /Send the launch/ })).toBeVisible();
+  expect(router.state.location.pathname).toBe("/inbox");
+  expect(openRows()).toEqual(["studio/copy"]);
+});
+
+it("switches an open ask between Full and Split at once, showing the same ask (8e 1)", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  const deskPath = `/${ENVIRONMENT_ID}/${DESK_THREAD.id}`;
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(deskPath));
+  expect(splitPane()).toBeNull();
+
+  await act(() => updateForkSettings({ inboxLayout: "split" }));
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await expect.element(askCard().getByRole("heading", { name: /How much budget/ })).toBeVisible();
+  expect(splitTabs()).toEqual(["How much budget should each request hold?*"]);
+
+  await act(() => updateForkSettings({ inboxLayout: "full" }));
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(deskPath));
+  expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+  await expect.element(askCard().getByRole("heading", { name: /How much budget/ })).toBeVisible();
+  expect(splitPane()).toBeNull();
+});
+
+it("Split: answers from the ask's own composer draft, folds its conversation, and Escape there goes back to its row (8e 2, 5)", async () => {
+  closeBoardTabsAfter();
+  await using env = await mountInbox({ view: "inbox", layout: "split" });
+  const { router } = env;
+  await act(() => useComposerDraftStore.getState().setPrompt(DESK_REF, "my own note"));
+  await mainRow(/Send the launch note\?/).click();
+  await expect.element(askCard()).toBeVisible();
+  await expect.element(itemEditor()).not.toMatchTextContent("my own note");
+  // ⌘G unfolds the thread's conversation over the ask and folds it again.
+  const conversationKey = "{ControlOrMeta>}g{/ControlOrMeta}";
+  await userEvent.keyboard(conversationKey);
+  await expect.element(page.getByRole("button", { name: /^Hide conversation/ })).toBeVisible();
+  await expect.element(page.getByText("Answer 0 for desk.")).toBeVisible();
+  await userEvent.keyboard(conversationKey);
+  await expect.element(page.getByRole("button", { name: /^Show full conversation/ })).toBeVisible();
+
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("1 Ship it");
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/copy"));
+  expect(sentBoardAnswers()).toEqual([]);
+  await expect.element(itemEditor()).toHaveTextContent("1 Ship it");
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(messageDispatches()).toMatchObject([
+      { threadId: DESK_THREAD.id, text: "Board copy: 1 Ship it" },
+    ]),
+  );
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" }),
+  );
+  expect(readComposerDraftPrompt(DESK_REF)).toBe("my own note");
+});
+
+it("Split: Back, Forward and a Space's return bring back the open ask, and a project's ask opens beside the list it is in (8e 2)", async () => {
+  using _clock = pinProjectsClock();
+  await using env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    threads: [BEACON_THREAD],
+    board: boardWithProjects(),
+  });
+  const { router } = env;
+  await tab(/^Projects/).click();
+  await projectCard("Beacon")
+    .getByRole("button", { name: /Approve the logo/ })
+    .click();
+  await expect.element(askCard().getByRole("heading", { name: "Approve the logo?" })).toBeVisible();
+  expect(router.state.location.pathname).toBe("/inbox");
+  expect(openRows()).toEqual(["studio/logo"]);
+
+  await mainRow(/How much budget/).click();
+  await expect.element(askCard().getByRole("heading", { name: /How much budget/ })).toBeVisible();
+  await mainRow(/Send the launch/).click();
+  await expect.element(askCard().getByRole("heading", { name: /Send the launch/ })).toBeVisible();
+  await act(() => router.history.back());
+  await expect.element(askCard().getByRole("heading", { name: /How much budget/ })).toBeVisible();
+  await act(() => router.history.forward());
+  await expect.element(askCard().getByRole("heading", { name: /Send the launch/ })).toBeVisible();
+
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await expect.element(askCard()).not.toBeInTheDocument();
+  await spaceDot(/^Studio/).click();
+  await expect.element(askCard().getByRole("heading", { name: /Send the launch/ })).toBeVisible();
+  expect(openRows()).toEqual(["studio/copy"]);
 });

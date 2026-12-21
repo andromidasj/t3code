@@ -5,7 +5,9 @@ import { ChevronDownIcon, InboxIcon, LayoutGridIcon, PanelRightOpenIcon } from "
 import {
   Children,
   cloneElement,
+  createContext,
   isValidElement,
+  use,
   useState,
   type ComponentProps,
   type ReactNode,
@@ -85,6 +87,15 @@ function useOpenBoardItem(
   };
 }
 
+/**
+ * Set around an Inbox ask's text: its board links name items on the ask's own desk's machine, and
+ * open beside the ask instead of leaving it.
+ */
+export const AskBoardLinks = createContext<{
+  readonly environmentId: string | null;
+  readonly open: (key: string) => void;
+} | null>(null);
+
 /** A board link inside a sentence: its label (or live ask for bare URIs), opening the item. */
 export function BoardItemInlineLink(props: {
   readonly target: BoardLinkTarget;
@@ -94,9 +105,15 @@ export function BoardItemInlineLink(props: {
 }) {
   const { boardEnabled } = useForkSettings();
   const board = useAnsweredBoardData(boardEnabled);
+  const askLinks = use(AskBoardLinks);
   const environmentId = props.environmentId ?? props.threadRef?.environmentId;
-  const open = useOpenBoardItem(props.threadRef, props.target, environmentId);
-  const key = linkItemKey(board.data, props.target, environmentId);
+  const openElsewhere = useOpenBoardItem(props.threadRef, props.target, environmentId);
+  const open = askLinks?.open ?? openElsewhere;
+  const key =
+    askLinks === null
+      ? linkItemKey(board.data, props.target, environmentId)
+      : (boardLinkKey(board.data, props.target, askLinks.environmentId) ??
+        boardLinkItemKey(props.target));
   const linked = findBoardItem(board.data, key);
   const trimmed = props.label?.trim() ?? "";
   const explicitLabel = trimmed !== "" && parseBoardLinkHref(trimmed) === null ? trimmed : "";

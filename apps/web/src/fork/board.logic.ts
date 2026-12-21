@@ -11,6 +11,7 @@ import {
   BOARD_DOMAIN_FALLBACK_COLOR,
   type BoardData,
   type BoardDesk,
+  type BoardDoneItem,
   type BoardDomain,
   type BoardItem,
   type BoardTodayEvent,
@@ -603,6 +604,18 @@ export function findBoardItem(data: BoardData | null, key: string): BoardItemRow
   const desk = data.desks.find((entry) => entry.slug === parsed.deskSlug);
   const item = desk?.items.find((entry) => entry.id === parsed.itemId);
   return desk && item ? { key, desk, item } : null;
+}
+
+/** A desk's recently closed item by its key, as its `done` list has it. */
+export function findBoardDoneItem(
+  data: BoardData | null,
+  key: string,
+): { readonly desk: BoardDesk; readonly done: BoardDoneItem } | null {
+  const parsed = parseBoardItemKey(key);
+  if (data === null || parsed === null) return null;
+  const desk = data.desks.find((entry) => entry.slug === parsed.deskSlug);
+  const done = desk?.done.find((entry) => entry.id === parsed.itemId);
+  return desk && done ? { desk, done } : null;
 }
 
 /** An item another item unblocks, looked up in the same desk first, then in any desk. */

@@ -1,6 +1,12 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
-import { MessageSquareIcon, PlugIcon, TriangleAlertIcon } from "lucide-react";
+import {
+  FileTextIcon,
+  LayoutGridIcon,
+  MessageSquareIcon,
+  PlugIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import { useRightPanelSurfaceClose } from "~/hooks/useRightPanelSurfaceClose";
 import { useGT } from "gt-react";
 import type { MouseEvent, ReactNode } from "react";
@@ -97,7 +103,11 @@ export function boardPanelHostRef(
   return ref;
 }
 
-type BoardSurface = Extract<RightPanelSurface, { kind: "pull-request" | "thread" }>;
+// Board items and files open here only from the Inbox page's asks (InboxRightPanel).
+type BoardSurface = Extract<
+  RightPanelSurface,
+  { kind: "pull-request" | "thread" | "board" | "file" }
+>;
 export interface BoardPanelModel {
   readonly selection: BoardPanelSelection;
   readonly hostRef: ScopedThreadRef | null;
@@ -128,7 +138,10 @@ export function useBoardPanelModel(
   });
   const surfaces = panelState.surfaces.filter(
     (surface): surface is BoardSurface =>
-      surface.kind === "pull-request" || surface.kind === "thread",
+      surface.kind === "pull-request" ||
+      surface.kind === "thread" ||
+      surface.kind === "board" ||
+      surface.kind === "file",
   );
   const baseTabs = boardBaseTabs(selection, hasDeskThread);
   const tabIds = [...baseTabs, ...surfaces.map((surface) => surface.id)];
@@ -188,9 +201,16 @@ export function BoardRightPanel(props: {
     if (own !== undefined) return own;
     const surface = model.surfaces.find((entry) => entry.id === tabId);
     if (surface?.kind === "thread") return { title: gt`Side chat`, icon: <MessageSquareIcon /> };
+    if (surface?.kind === "board") return { title: gt`Board`, icon: <LayoutGridIcon /> };
+    if (surface?.kind === "file") {
+      const name = surface.relativePath.split("/").at(-1) || surface.relativePath;
+      return { title: name, tooltip: surface.relativePath, icon: <FileTextIcon /> };
+    }
     return {
-      title: surface === undefined ? tabId : `#${surface.number}`,
-      ...(surface === undefined ? {} : { tooltip: `${surface.repository}#${surface.number}` }),
+      title: surface?.kind === "pull-request" ? `#${surface.number}` : tabId,
+      ...(surface?.kind === "pull-request"
+        ? { tooltip: `${surface.repository}#${surface.number}` }
+        : {}),
       icon: <PullRequestGlyph.pullRequest />,
     };
   };

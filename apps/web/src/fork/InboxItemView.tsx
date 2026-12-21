@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { isHostPath } from "@t3tools/shared/path";
 import { T, useGT } from "gt-react";
 import {
   AlarmClockIcon,
@@ -37,6 +38,7 @@ import { queuedRunEditDraftId, type DraftId } from "~/composerDraftStore";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { useRouter } from "@tanstack/react-router";
@@ -52,7 +54,8 @@ import {
 import { boardAnswerMessage, boardItemAnswers, boardThreadLinkRef } from "./boardAnswer.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardNotReadyNote } from "./BoardItemDetailPanel";
-import type { BoardItem } from "./boardData";
+import { AskBoardLinks } from "./BoardItemLink";
+import { rewriteAskItemLinks } from "./boardLinks";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
 import {
@@ -93,6 +96,7 @@ import {
   useRouteInboxTab,
 } from "./inboxView";
 import { useInboxUiStore } from "./inboxUiStore";
+import { openInboxFile } from "./InboxRightPanel";
 import {
   inboxAnswerBlock,
   resolveInboxItemTarget,
@@ -317,7 +321,7 @@ export function InboxItemCard(props: {
       </div>
       <div className={CARD_CLASS}>
         <InboxAskBody
-          item={row.item}
+          row={row}
           environmentId={props.threadRef.environmentId}
           threadRef={props.threadRef}
         />
@@ -374,25 +378,54 @@ const CARD_CLASS =
 
 /**
  * The ask's not-ready warning, summary, details and folded History/Background/For sections, on
- * its card.
+ * its card. Its links open beside it: files from its desk's folder, pull requests, and its desk's
+ * items (relative `.md` links to them included), in its thread's right panel, else the Inbox
+ * page's.
  */
 function InboxAskBody(props: {
-  readonly item: BoardItem;
+  readonly row: BoardItemRow;
   /** Where its links open; the thread it shows over, if any. */
   readonly environmentId: EnvironmentId | null;
   readonly threadRef: ScopedThreadRef | undefined;
-  /** Where its pull request links open without a thread; the thread's own panel otherwise. */
-  readonly pullRequestPanelRef?: ScopedThreadRef | null;
+  /** The Inbox page's right panel, beside an ask without a thread. */
+  readonly panelRef?: ScopedThreadRef | null;
 }) {
-  const { item } = props;
+  const { item, desk } = props.row;
+  const panelRef = props.threadRef ?? props.panelRef ?? null;
+  // The folder of the item's own file, which its relative links are written from.
+  const folder = isHostPath(item.path) ? item.path.slice(0, item.path.lastIndexOf("/")) : null;
+  const askLinks = {
+    environmentId: desk.environmentId ?? null,
+    open: (key: string) => {
+      if (panelRef !== null) {
+        useRightPanelStore.getState().openBoard(panelRef, { itemKey: key, scope: null });
+      }
+    },
+  };
+  const deskEnvironment = desk.environmentId ?? props.environmentId;
+  const onOpenFile =
+    props.threadRef !== undefined || props.panelRef == null || folder === null || !deskEnvironment
+      ? undefined
+      : (path: string, line: number | undefined) =>
+          openInboxFile(
+            props.panelRef!,
+            {
+              environmentId: EnvironmentId.make(deskEnvironment),
+              base: folder,
+              root: folder.slice(0, Math.max(folder.lastIndexOf("/"), 1)),
+            },
+            path,
+            line,
+          );
   const markdown = (text: string, inline = false) => (
     <ChatMarkdown
       inline={inline}
-      text={rewriteBoardThreadLinks(text)}
-      cwd={undefined}
+      text={rewriteAskItemLinks(rewriteBoardThreadLinks(text), desk)}
+      cwd={folder ?? undefined}
       environmentId={props.environmentId ?? undefined}
       threadRef={props.threadRef}
-      pullRequestPanelRef={props.pullRequestPanelRef ?? undefined}
+      pullRequestPanelRef={props.panelRef ?? undefined}
+      onOpenFileInPanel={onOpenFile}
       // A linked ask stays a link: an inline card would answer it outside this Space's Inbox.
       boardItemCards={false}
     />
@@ -400,7 +433,7 @@ function InboxAskBody(props: {
   const details = item.details ?? item.body;
   const folds = item.details === null ? [] : item.folds;
   return (
-    <>
+    <AskBoardLinks value={askLinks}>
       {item.banner === null ? null : (
         <BoardNotReadyNote>{markdown(item.banner, true)}</BoardNotReadyNote>
       )}
@@ -419,7 +452,7 @@ function InboxAskBody(props: {
           <div className="border-border border-t px-3 py-3">{markdown(fold.text)}</div>
         </details>
       ))}
-    </>
+    </AskBoardLinks>
   );
 }
 
@@ -431,8 +464,8 @@ function InboxAskBody(props: {
  */
 export function InboxAskPanel(props: {
   readonly itemKey: string;
-  /** Where its pull request links open, beside the card (see InboxPage). */
-  readonly pullRequestPanelRef: ScopedThreadRef | null;
+  /** The Inbox page's right panel, where its links open beside the card. */
+  readonly panelRef: ScopedThreadRef | null;
 }) {
   const gt = useGT();
   const { itemKey } = props;
@@ -516,10 +549,10 @@ export function InboxAskPanel(props: {
             </div>
             <div className={CARD_CLASS}>
               <InboxAskBody
-                item={row.item}
+                row={row}
                 environmentId={environmentId}
                 threadRef={undefined}
-                pullRequestPanelRef={props.pullRequestPanelRef}
+                panelRef={props.panelRef}
               />
               {inProgress ? (
                 <InboxAskProgress row={row} panelThreadRef={null} />

@@ -22,6 +22,7 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 
 import {
   boardItemDomain,
+  findBoardDoneItem,
   findBoardItemById,
   rewriteBoardThreadLinks,
   type BoardItemRow,
@@ -35,7 +36,7 @@ import {
   WhenBadge,
 } from "./boardBadges";
 import { BoardItemAnswer } from "./BoardItemAnswer";
-import type { BoardData } from "./boardData";
+import type { BoardData, BoardDesk, BoardDoneItem } from "./boardData";
 import type { BoardItemStep } from "./boardKeys.logic";
 import { IconAction } from "./boardPanels";
 
@@ -90,7 +91,8 @@ export function BoardItemDetailPanel(props: {
   const gt = useGT();
   const { row } = props;
   const { copyToClipboard, isCopied } = useCopyToClipboard();
-  const itemId = row?.item.id ?? props.itemKey;
+  const closed = row === null ? findBoardDoneItem(props.data, props.itemKey) : null;
+  const itemId = row?.item.id ?? closed?.done.id ?? props.itemKey;
 
   return (
     // Focusable so a click on the details' text keeps focus in a Board region and its keys keep working.
@@ -98,6 +100,7 @@ export function BoardItemDetailPanel(props: {
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-4 py-1.5">
         {props.leading}
         {row ? <DeskBadge desk={row.desk} color={props.deskColor} /> : null}
+        {closed ? <DeskBadge desk={closed.desk} color={props.deskColor} /> : null}
         <span className="min-w-0 truncate font-mono text-muted-foreground text-xs">{itemId}</span>
         <IconAction
           label={isCopied ? gt`Copied` : gt`Copy item id`}
@@ -118,7 +121,15 @@ export function BoardItemDetailPanel(props: {
         {props.actions}
       </div>
       <div className="min-h-0 flex-1">
-        {row === null ? (
+        {closed !== null ? (
+          <BoardDoneItemDetails
+            desk={closed.desk}
+            done={closed.done}
+            markdownEnvironmentId={props.markdownEnvironmentId}
+            mediaThreadRef={props.mediaThreadRef}
+            panelRef={props.panelRef}
+          />
+        ) : row === null ? (
           <p className="p-4 text-muted-foreground text-sm">
             {props.data === null
               ? gt`Loading the board…`
@@ -137,6 +148,51 @@ export function BoardItemDetailPanel(props: {
             onAnswered={props.onAnswered}
             onOpenDraft={props.onOpenDraft}
           />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A closed item as its desk's `done` list keeps it, read-only: its ask, tags and summary. */
+function BoardDoneItemDetails(props: {
+  desk: BoardDesk;
+  done: BoardDoneItem;
+  markdownEnvironmentId: EnvironmentId | null;
+  mediaThreadRef: ScopedThreadRef | null;
+  panelRef: ScopedThreadRef | null;
+}) {
+  const { desk, done } = props;
+  const domain = boardItemDomain(desk, { domain: done.domain });
+  const markdown = (text: string) => (
+    <ChatMarkdown
+      inline
+      text={rewriteBoardThreadLinks(text)}
+      cwd={undefined}
+      environmentId={props.markdownEnvironmentId ?? undefined}
+      mediaThreadRef={props.mediaThreadRef ?? undefined}
+      pullRequestPanelRef={props.panelRef ?? undefined}
+    />
+  );
+  return (
+    <div data-board-done-item className="h-full overflow-y-auto px-4">
+      <div className="chat-content-lane flex flex-col gap-4 py-4">
+        <div className="flex flex-col gap-2">
+          <div className="font-medium text-base leading-snug">{markdown(done.ask)}</div>
+          <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
+            <Badge size="sm" variant="outline">
+              <CheckIcon />
+              <T context="board item its desk has closed">Closed</T>
+            </Badge>
+            {domain === null ? null : <DomainBadge domain={domain} />}
+            {done.labels.map((label) => (
+              <LabelBadge key={label} label={label} />
+            ))}
+            <RelativeTime timestamp={done.closedAt} />
+          </div>
+        </div>
+        {done.summary === "" ? null : (
+          <div className="text-sm leading-relaxed">{markdown(done.summary)}</div>
         )}
       </div>
     </div>

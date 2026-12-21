@@ -10,7 +10,7 @@ import {
   plainBoardText,
   rankBoardItems,
 } from "./board.logic";
-import type { BoardData, BoardDataSnapshot, BoardItem } from "./boardData";
+import type { BoardData, BoardDataSnapshot, BoardDesk, BoardItem } from "./boardData";
 import { matchTier } from "./composerProjectMentions";
 import { deskSourceSlug, resolveBoardLinkDesk } from "./boardDiscovery";
 
@@ -84,6 +84,77 @@ export function resolveBoardAsk(
   if (ref.environmentId === null && findBoardItem(board.data, ref.key) !== null) return ref.key;
   const target = parseBoardItemKey(ref.key);
   return target === null ? null : boardLinkKey(board.data, target, ref.environmentId);
+}
+
+/** An item a link in one of its desk's asks names, open or done, or none for a dead link. */
+export type AskItemLink =
+  | { readonly kind: "open" | "done"; readonly itemId: string }
+  | { readonly kind: "missing" };
+
+// board.py desks link an open item as `<id>-<slug>.md` and a done one as `done/<id>-<slug>.md`,
+// relative to the desk's open/ folder.
+const ASK_ITEM_LINK = /^(?:\.\/)?(done\/)?([^/\\:]+)\.md$/i;
+
+/**
+ * The desk's item a relative `.md` link in one of its asks names: by the open item's file name,
+ * else by id (`<id>-<slug>.md` names `<id>`), in the list the link names first. Missing when no
+ * item matches; null for any other link (a URL, an absolute or nested path).
+ */
+export function resolveAskItemLink(
+  desk: Pick<BoardDesk, "items" | "done">,
+  href: string,
+): AskItemLink | null {
+  let path: string;
+  try {
+    path = decodeURIComponent(href.split(/[?#]/, 1)[0] ?? "");
+  } catch {
+    return null;
+  }
+  const match = ASK_ITEM_LINK.exec(path);
+  if (match === null) return null;
+  const name = match[2] ?? "";
+  const byId = (ids: ReadonlyArray<string>) =>
+    ids
+      .filter((id) => name === id || name.startsWith(`${id}-`))
+      .toSorted((a, b) => b.length - a.length)[0];
+  const open = () =>
+    desk.items.find((item) => item.path.split(/[/\\]/).at(-1) === `${name}.md`)?.id ??
+    byId(desk.items.map((item) => item.id));
+  const done = () => byId(desk.done.map((item) => item.id));
+  const lists =
+    match[1] === undefined
+      ? ([
+          ["open", open],
+          ["done", done],
+        ] as const)
+      : ([
+          ["done", done],
+          ["open", open],
+        ] as const);
+  for (const [kind, find] of lists) {
+    const itemId = find();
+    if (itemId !== undefined) return { kind, itemId };
+  }
+  return { kind: "missing" };
+}
+
+const MARKDOWN_LINK = /(?<!!)\[([^[\]\n]*)\]\(<?([^()\s<>]+)>?\)/g;
+
+/**
+ * An ask's Markdown with its links to its desk's items written as board links, and links to items
+ * its desk doesn't have left as their label, never a dead link.
+ */
+export function rewriteAskItemLinks(
+  markdown: string,
+  desk: Pick<BoardDesk, "slug" | "sourceSlug" | "items" | "done">,
+): string {
+  if (!markdown.includes(".md")) return markdown;
+  return markdown.replace(MARKDOWN_LINK, (whole, label: string, href: string) => {
+    const link = resolveAskItemLink(desk, href);
+    if (link === null) return whole;
+    if (link.kind === "missing") return label;
+    return `[${label}](${formatBoardLinkHref({ deskSlug: deskSourceSlug(desk), itemId: link.itemId })})`;
+  });
 }
 
 /** A Markdown link to an item, labeled with its ask. */

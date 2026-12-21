@@ -3,7 +3,13 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { ArrowLeftIcon, CircleAlertIcon, HourglassIcon, Maximize2Icon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  CircleAlertIcon,
+  HourglassIcon,
+  InboxIcon,
+  Maximize2Icon,
+} from "lucide-react";
 import * as Schema from "effect/Schema";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
@@ -73,6 +79,7 @@ import {
 } from "./boardRows";
 import { BoardScheduledJobsSection, useBoardScheduledJobs } from "./BoardScheduledJobsSection";
 import { BOARD_PATH } from "./boardNavigation";
+import { INBOX_PATH, useInboxMode } from "./inboxView";
 
 const BOARD_TAB_VIEWS = ["needs-me", "all", "today", "jobs"] as const;
 type BoardTabView = (typeof BOARD_TAB_VIEWS)[number];
@@ -95,6 +102,7 @@ export function BoardRightPanelTab(props: {
   const { threadRef, surface } = props;
   const gt = useGT();
   const navigate = useNavigate();
+  const inboxMode = useInboxMode();
   const board = useAnsweredBoardData();
   const threads = useVisibleThreadShells();
   const projects = useProjects();
@@ -282,15 +290,33 @@ export function BoardRightPanelTab(props: {
           onAnswered={backToList}
           step={itemStep}
           leading={
-            <Button size="xs" variant="ghost" className="-ml-2 shrink-0" onClick={backToList}>
-              <ArrowLeftIcon />
-              <T context="returns from a board item to the board list">Board</T>
-            </Button>
+            // Inbox mode has no Board list to go back to (withoutBoardTab).
+            inboxMode ? null : (
+              <Button size="xs" variant="ghost" className="-ml-2 shrink-0" onClick={backToList}>
+                <ArrowLeftIcon />
+                <T context="returns from a board item to the board list">Board</T>
+              </Button>
+            )
           }
           actions={
-            <IconAction label={gt`Open full Board`} onClick={() => openFullBoard(openItemKey)}>
-              <Maximize2Icon />
-            </IconAction>
+            <>
+              {inboxMode && row !== null ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0"
+                  onClick={() =>
+                    void navigate({ to: INBOX_PATH, search: { inboxFind: openItemKey } })
+                  }
+                >
+                  <InboxIcon />
+                  <T context="opens a board item as an ask in the Inbox">Open as ask</T>
+                </Button>
+              ) : null}
+              <IconAction label={gt`Open full Board`} onClick={() => openFullBoard(openItemKey)}>
+                <Maximize2Icon />
+              </IconAction>
+            </>
           }
         />
       </div>

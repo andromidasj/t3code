@@ -10,7 +10,6 @@ import {
   FilterIcon,
   InboxIcon,
   SquarePenIcon,
-  XIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
@@ -28,7 +27,6 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
-import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { useProjects, useQuietThreadShells, useVisibleThreadShells } from "~/state/entities";
 import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 
@@ -50,14 +48,7 @@ import {
   BoardScheduledJobsSection,
   useBoardScheduledJobs,
 } from "./BoardScheduledJobsSection";
-import type { BoardPanelSelection } from "./boardPanel.logic";
-import {
-  BoardRefreshStatus,
-  BoardRightPanel,
-  IconAction,
-  boardPanelHostRef,
-  useBoardPanelModel,
-} from "./boardPanels";
+import { BoardRefreshStatus } from "./boardPanels";
 import { BoardTodayRows } from "./boardRows";
 import { useBoardData } from "./boardData";
 import { useBoardSentAnswers, type BoardSentAnswers } from "./boardSentAnswers";
@@ -83,6 +74,7 @@ import {
 } from "./inbox.logic";
 import { InboxFilterMenu, InboxFilterPills } from "./InboxFilterMenu";
 import { InboxAskPanel } from "./InboxItemView";
+import { InboxRightPanel, useInboxPanelRef } from "./InboxRightPanel";
 import { useInboxItemScope, useInboxShown } from "./InboxItemScope";
 import { InboxMoveMenuItems, InboxSnoozeTimes } from "./InboxMoveMenu";
 import { inboxWakeLabel } from "./inboxMoves.logic";
@@ -131,7 +123,7 @@ export function InboxPage() {
   const navigate = useNavigate();
   const labels = useInboxTabLabels();
   const askKey = useInboxItemScope(inboxItem ?? null);
-  const pullRequestPanelRef = useInboxPullRequestPanelRef();
+  const panelRef = useInboxPanelRef();
   const spaceKey = useActiveSpaceViewKey();
   if (!inboxMode) return <Navigate to="/" replace />;
 
@@ -178,11 +170,7 @@ export function InboxPage() {
               board={board}
             />
           ) : askKey !== null ? (
-            <InboxAskPanel
-              key={askKey}
-              itemKey={askKey}
-              pullRequestPanelRef={pullRequestPanelRef}
-            />
+            <InboxAskPanel key={askKey} itemKey={askKey} panelRef={panelRef} />
           ) : (
             /* Keyed so the list opens afresh, and takes focus, on each tab and in each Space. */
             <InboxMainList
@@ -198,55 +186,16 @@ export function InboxPage() {
                     data={data}
                     desk={filter.desk}
                     today={board.source !== null}
-                    pullRequestPanelRef={pullRequestPanelRef}
+                    pullRequestPanelRef={panelRef}
                   />
                 ) : null
               }
             />
           )}
         </div>
-        {pullRequestPanelRef === null ? null : (
-          <InboxPullRequestPanel hostRef={pullRequestPanelRef} />
-        )}
+        {panelRef === null ? null : <InboxRightPanel hostRef={panelRef} />}
       </div>
     </SidebarInset>
-  );
-}
-
-const INBOX_LINKS: BoardPanelSelection = { kind: "links" };
-
-/**
- * Where a pull request link on the Inbox page opens, beside the list or the ask's card: the
- * Board's own entry for links outside a thread, so its tabs are the ones the Board showed.
- */
-function useInboxPullRequestPanelRef(): ScopedThreadRef | null {
-  const primary = useConnectedEnvironmentIds()[0];
-  return primary === undefined ? null : boardPanelHostRef(primary, INBOX_LINKS);
-}
-
-/** The pull requests opened from the Inbox page's links, in a panel beside it. */
-function InboxPullRequestPanel(props: { hostRef: ScopedThreadRef }) {
-  const gt = useGT();
-  const model = useBoardPanelModel(INBOX_LINKS, props.hostRef, false);
-  const open = useRightPanelStore(
-    (state) => selectThreadRightPanelState(state.byThreadKey, props.hostRef).isOpen,
-  );
-  if (!open || model.tabIds.length === 0) return null;
-  return (
-    <BoardRightPanel
-      model={model}
-      open
-      labels={{}}
-      actions={
-        <IconAction
-          label={gt`Close panel`}
-          onClick={() => useRightPanelStore.getState().close(props.hostRef)}
-        >
-          <XIcon />
-        </IconAction>
-      }
-      renderTab={() => null}
-    />
   );
 }
 

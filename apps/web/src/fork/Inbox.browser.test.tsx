@@ -2748,20 +2748,25 @@ it("opens an ask whose answers start a new thread as its card in the Inbox, neve
 });
 
 /** Routes the ask's answers to a new thread in render, as Change would on this Mac. */
-const routeToNewThread = (key: string) =>
+const routeToNewThread = (...keys: ReadonlyArray<string>) =>
   localStorage.setItem(
     "t3code:fork:board-answer-routes",
-    JSON.stringify({
-      [key]: {
-        destination: {
-          kind: "new",
-          environmentId: ENVIRONMENT_ID,
-          projectId: PROJECT_ID,
-          projectTitle: "render",
-        },
-        forThread: null,
-      },
-    }),
+    JSON.stringify(
+      Object.fromEntries(
+        keys.map((key) => [
+          key,
+          {
+            destination: {
+              kind: "new",
+              environmentId: ENVIRONMENT_ID,
+              projectId: PROJECT_ID,
+              projectTitle: "render",
+            },
+            forThread: null,
+          },
+        ]),
+      ),
+    ),
   );
 
 it("shows a new-thread ask's card only in the Space whose Inbox lists it", async () => {
@@ -3466,6 +3471,133 @@ it("opens a pull request link from the card in the right panel and stays on the 
   expect(router.state.location.pathname).toBe("/inbox");
   expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" });
   await expect.element(card.getByRole("heading", { name: /How much budget/ })).toBeVisible();
+});
+
+/** Studio's Board with the budget ask's file in its desk's open/ folder and its text `details`. */
+function boardWithLinkedAsk(details: string) {
+  const desk = BOARD.desks[0]!;
+  return {
+    ...BOARD,
+    desks: [
+      {
+        ...desk,
+        items: desk.items.map((item) =>
+          item.id === "budget"
+            ? { ...item, details, path: "/desks/studio/open/budget-hold.md" }
+            : item.id === "copy"
+              ? { ...item, path: "/desks/studio/open/copy-launch-note.md" }
+              : item,
+        ),
+        done: [
+          {
+            id: "stu747",
+            ask: "Report privacy",
+            summary: "Sent the privacy report.",
+            type: "decide",
+            labels: [],
+            thread: DESK_LINK,
+            closedAt: "2099-01-02T10:00:00-06:00",
+          },
+        ],
+      },
+    ],
+  };
+}
+
+const boardPanelTabs = () => page.getByRole("tablist", { name: "Board panel tabs" });
+
+it("opens a relative link to its desk's done item beside the ask, read-only, and leaves a link to no item plain text", async () => {
+  closeBoardTabsAfter();
+  await using env = await mountInbox({
+    view: "inbox",
+    board: boardWithLinkedAsk(
+      "Last time: [the privacy report](done/stu747-report-privacy.md) and [an old note](done/stu999-gone.md).",
+    ),
+  });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  await expect.element(card.getByText(/and an old note\./)).toBeVisible();
+  expect(card.getByRole("link", { name: "an old note" }).query()).toBeNull();
+
+  await card.getByRole("link", { name: "the privacy report" }).click();
+  await vi.waitFor(() => expect(document.querySelector("[data-board-done-item]")).not.toBeNull());
+  await expect.element(boardTab().getByText("Report privacy")).toBeVisible();
+  await expect.element(boardTab().getByText("Sent the privacy report.")).toBeVisible();
+  expect(boardTab().getByRole("button", { name: "Open as ask" }).query()).toBeNull();
+  expect(
+    boardTab()
+      .getByRole("button", { name: /^Send|^Hold|^Use/ })
+      .query(),
+  ).toBeNull();
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
+  expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+});
+
+it("opens a file an ask without a thread links beside it, read from its desk's folder", async () => {
+  closeBoardTabsAfter();
+  await using env = await mountInbox({
+    view: "inbox",
+    board: boardWithLinkedAsk("The numbers are in [the plan](notes/plan.txt)."),
+  });
+  const { router } = env;
+  routeToNewThread("studio/budget");
+  await act(() => router.navigate({ to: "/inbox", search: { inboxItem: "studio/budget" } }));
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("link", { name: "the plan" }).click();
+  await expect.element(boardPanelTabs().getByRole("tab", { name: "plan.txt" })).toBeVisible();
+  const files = Object.values(useRightPanelStore.getState().byThreadKey).flatMap((state) =>
+    state.surfaces.filter((surface) => surface.kind === "file"),
+  );
+  expect(files).toEqual([
+    expect.objectContaining({ relativePath: "/desks/studio/open/notes/plan.txt" }),
+  ]);
+  expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" });
+});
+
+it("opens a link to another open ask beside the ask, with a way to open it as an ask", async () => {
+  closeBoardTabsAfter();
+  await using env = await mountInbox({
+    view: "inbox",
+    board: boardWithLinkedAsk("Do [the launch note](copy-launch-note.md) first."),
+  });
+  const { router } = env;
+  routeToNewThread("studio/budget");
+  await act(() => router.navigate({ to: "/inbox", search: { inboxItem: "studio/budget" } }));
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("link", { name: "the launch note" }).click();
+  await expect.element(boardTab().getByText("Send the launch note?")).toBeVisible();
+  expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" });
+
+  await boardTab().getByRole("button", { name: "Open as ask" }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+});
+
+it("toggles an ask's panel by the app's right panel key, and keeps it open from ask to ask", async () => {
+  closeBoardTabsAfter();
+  await using env = await mountInbox({ view: "inbox", otherOnGitHub: true });
+  const { router } = env;
+  routeToNewThread("studio/budget", "studio/copy", "studio/offsite", "studio/invoice");
+  await act(() => router.navigate({ to: "/inbox", search: { inboxItem: "studio/budget" } }));
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("link", { name: "the fix" }).click();
+  await expect.element(boardPanelTabs().getByRole("tab", { name: "#12" })).toBeVisible();
+
+  const toggleKey = "{ControlOrMeta>}{Alt>}b{/Alt}{/ControlOrMeta}";
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard(toggleKey);
+  await vi.waitFor(() => expect(boardPanelTabs().query()).toBeNull());
+  await userEvent.keyboard(toggleKey);
+  await expect.element(boardPanelTabs().getByRole("tab", { name: "#12" })).toBeVisible();
+
+  await card.getByRole("button", { name: "Next ask", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).not.toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  expect(router.state.location.pathname).toBe("/inbox");
+  await expect.element(boardPanelTabs().getByRole("tab", { name: "#12" })).toBeVisible();
 });
 
 it("sends no answer from a digit pressed while the web context menu is open", async () => {

@@ -52,6 +52,8 @@ import {
   matchComposerBoardItems,
   parseBoardLinkHref,
   parseBoardLinkSource,
+  resolveAskItemLink,
+  rewriteAskItemLinks,
   standaloneBoardLink,
 } from "./boardLinks";
 import {
@@ -1255,6 +1257,47 @@ describe("plainBoardText", () => {
 });
 
 describe("board links", () => {
+  it("reads an ask's relative links to its own desk's open and done items, and nothing else", () => {
+    const desk = parseBoardPayload({
+      desks: [
+        {
+          name: "Eagle Eye",
+          slug: "eagle",
+          items: [
+            { id: "eag753", ask: "Fix scheduled requests?", path: "/d/eagle/open/eag753-fix.md" },
+            { id: "eag760", ask: "Ship it?", path: "/d/eagle/open/eag760-ship-it.md" },
+          ],
+          done: [
+            { id: "eag747", ask: "Report privacy", closedAt: "2026-12-18T10:00:00Z" },
+            { id: "eag74", ask: "Older", closedAt: "2026-12-17T10:00:00Z" },
+          ],
+        },
+      ],
+    })!.desks[0]!;
+    const merged = { ...desk, slug: "eagle@env-2", sourceSlug: "eagle" };
+    expect(resolveAskItemLink(desk, "done/eag747-report-privacy.md")).toEqual({
+      kind: "done",
+      itemId: "eag747",
+    });
+    expect(resolveAskItemLink(desk, "eag760-ship-it.md")).toEqual({
+      kind: "open",
+      itemId: "eag760",
+    });
+    expect(resolveAskItemLink(desk, "./eag760.md")).toEqual({ kind: "open", itemId: "eag760" });
+    expect(resolveAskItemLink(desk, "done/eag999-gone.md")).toEqual({ kind: "missing" });
+    expect(resolveAskItemLink(desk, "https://example.com/done/eag747-report.md")).toBeNull();
+    expect(resolveAskItemLink(desk, "/d/eagle/open/done/eag747-report-privacy.md")).toBeNull();
+    expect(resolveAskItemLink(desk, "notes/plan.md")).toBeNull();
+    expect(
+      rewriteAskItemLinks(
+        "See [fixing scheduled requests](done/eag747-report-privacy.md), [the old one](done/eag999-x.md), [site](https://example.com/a.md) and ![chart](done/eag747.md).",
+        merged,
+      ),
+    ).toBe(
+      "See [fixing scheduled requests](t3-board://eagle/eag747), the old one, [site](https://example.com/a.md) and ![chart](done/eag747.md).",
+    );
+  });
+
   it("round-trips an item through the link bots write and the composer's chip", () => {
     const link = formatBoardItemLink(
       "chief",

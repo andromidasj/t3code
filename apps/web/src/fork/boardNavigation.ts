@@ -87,14 +87,16 @@ export function useAddBoardSurface(threadRef: ScopedThreadRef | null): (() => vo
   return () => useRightPanelStore.getState().openBoard(threadRef);
 }
 
-const isBoardSurface = (surface: RightPanelSurface) => surface.kind === "board";
+// A Board tab on one item, as an ask's link opens it, stays in Inbox mode; only the list goes.
+const isBoardSurface = (surface: RightPanelSurface) =>
+  surface.kind === "board" && (surface.itemKey ?? null) === null;
 
-/** The tabs the right panel hides in Inbox mode: its Board (withoutBoardTab). */
+/** The tabs the right panel hides in Inbox mode: its Board list (withoutBoardTab). */
 export const boardTabHidden = (inboxMode: boolean) => (inboxMode ? isBoardSurface : undefined);
 
 /**
- * The panel without its Board tab in Inbox mode (see isInboxMode): another tab stands in for a
- * shown Board, or the panel closes with none. Its launcher stays open.
+ * The panel without its Board list tab in Inbox mode (see isInboxMode): another tab stands in for
+ * a shown Board, or the panel closes with none. Its launcher stays open.
  */
 export function withoutBoardTab<State extends ThreadRightPanelState | null>(
   state: State,

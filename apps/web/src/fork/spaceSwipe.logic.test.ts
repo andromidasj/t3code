@@ -356,6 +356,31 @@ describe("Space swipe on macOS desktop (native gesture bracket)", () => {
       1, 1,
     ]);
   });
+
+  it("switches once for a flick whose first wheel follows an unspent bracket's end (r2 #1)", () => {
+    // A vertical scroll's bracket ends; the flick's first wheel lands 90 ms or 250 ms after its
+    // last wheel, before the flick's own begin.
+    for (const gap of [74, 234]) {
+      const steps = replayNative([
+        "begin",
+        [0, 0, 18],
+        [0, 16, 9],
+        "end",
+        [42, gap],
+        "begin",
+        [34, 16],
+        [31, 16],
+        "end",
+      ]);
+      expect(switches(steps)).toEqual([1]);
+    }
+    // A switched bracket's tail after its end stays its own; the next begin switches again.
+    expect(
+      switches(
+        replayNative(["begin", [42, 0], "end", [42, 74], "begin", [34, 16], [31, 16], "end"]),
+      ),
+    ).toEqual([1, 1]);
+  });
 });
 
 describe("Space shortcuts", () => {

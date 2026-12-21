@@ -43,8 +43,9 @@ export interface SpaceSwipeState {
   /** A stretch's travel that rose out of the decayed tail, until the next confirms it; else 0. */
   readonly rise: number;
   /**
-   * Electron's trackpad scroll bracket on macOS: "open" from scroll begin, "ended" after scroll
-   * end; null on the web, where the wheel's own pattern marks gestures.
+   * Electron's trackpad scroll bracket on macOS: "open" from scroll begin, "ended" after the end
+   * of one that switched; null on the web, where the wheel's own pattern marks gestures, and on
+   * desktop outside any gesture's bracket.
    */
   readonly native: "open" | "ended" | null;
   /**
@@ -138,11 +139,12 @@ export function beginNativeSpaceSwipe(state: SpaceSwipeState): SpaceSwipeState {
 
 /**
  * Electron's trackpad scroll end, after the gesture's momentum (Chromium holds a lifted
- * gesture's end until it knows no momentum follows). Wheels after it still belong to it until the
- * next begin or a quiet.
+ * gesture's end until it knows no momentum follows). Wheels after a switched gesture's end are
+ * still its tail until the next begin or a quiet; after an unspent one's, the next gesture's.
  */
 export function endNativeSpaceSwipe(state: SpaceSwipeState): SpaceSwipeState {
-  return state.native === "open" ? { ...state, native: "ended" } : state;
+  if (state.native !== "open") return state;
+  return state.spent === null ? SPACE_SWIPE_IDLE : { ...state, native: "ended" };
 }
 
 const spentAt = (state: SpaceSwipeState, direction: -1 | 1, now: number): SpaceSwipeState => ({

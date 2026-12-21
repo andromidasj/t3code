@@ -444,7 +444,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      zone has none or the sun doesn't set), picked as it opens, its sun rising once on arrival
      (still with reduced motion) and the app's theme picking its palette; "Inbox zero", how many
      closed today, "N snoozed" with **View** (Snoozed) while any are, and Recently closed. A desk
-     that reports files it couldn't read keeps Needs you from inbox zero. No Sent bar shows
+     that reports files it couldn't read, or a Board whose read failed or hasn't answered yet,
+     keeps Needs you from inbox zero. No Sent bar shows
      there; ⌘⌥O still opens that answer's thread. An ask's links open beside it in the right
      panel, over a thread in the thread's own and alone in the Inbox page's (the Board's links
      entry), which ⌥⌘B and the size keys work and which stays open from ask to ask: files from

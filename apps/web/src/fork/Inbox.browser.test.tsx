@@ -1271,6 +1271,8 @@ it("keeps the remembered ask on Open Needs you while its Board's read fails, and
   const other = { name: "Other", slug: "other", items: [], rows: [], today: [], errors: [] };
   await using env = await mountInbox({
     view: "inbox",
+    // No reply waits either, so only the failed Board stands between this and inbox zero.
+    replySeen: true,
     board: { built: BOARD.built, desks: [other] },
     secondBoard: () => (failing ? null : BOARD),
   });
@@ -1295,6 +1297,11 @@ it("keeps the remembered ask on Open Needs you while its Board's read fails, and
   expect(JSON.parse(localStorage.getItem("t3code:fork:sidebar-view-routes")!).studio.inbox).toEqual(
     { tab: "needs", item: "studio/budget" },
   );
+  // The list says the read failed rather than inbox zero (r1 #12).
+  await expect
+    .element(page.getByText("Some asks couldn't be read. Refresh the board to try again."))
+    .toBeVisible();
+  expect(page.getByRole("heading", { name: "Inbox zero" }).query()).toBeNull();
 
   failing = false;
   await refreshBoard();

@@ -205,7 +205,8 @@ export function InboxPage() {
               filtered={filtered}
               search={search}
               boardRead={board.data !== null || !board.loading}
-              unreadAsks={desks.some((desk) => desk.errors.length > 0)}
+              unreadAsks={board.failed.length > 0 || desks.some((desk) => desk.errors.length > 0)}
+              pending={(board.data === null && board.loading) || board.unanswered.length > 0}
             />
           )}
         </div>
@@ -263,8 +264,13 @@ function InboxMainList(props: {
   filtered: boolean;
   /** The Board has been read, so its asks lead the list rather than arriving under its replies. */
   boardRead: boolean;
-  /** A desk of the Space reports files it couldn't read, so an empty Needs you may hide asks. */
+  /**
+   * A Board's read failed or a desk of the Space reports files it couldn't read, so an empty
+   * Needs you may hide asks.
+   */
   unreadAsks: boolean;
+  /** A Board hasn't answered yet, so an empty Needs you may still fill. */
+  pending: boolean;
   /** The list's search query while its field is open (searchInbox already applied), else null. */
   search: string | null;
 }) {
@@ -387,8 +393,14 @@ function InboxMainList(props: {
 
   const empty = groups.every((group) => group.entries.length === 0) && replies.length === 0;
   const results = groups.reduce((count, group) => count + group.entries.length, 0) + replies.length;
-  // Needs you with nothing waiting, filters off, no search and every desk read.
-  const zero = empty && tab === "needs" && !props.filtered && !searching && !props.unreadAsks;
+  // Needs you with nothing waiting, filters off, no search and every Board and desk read.
+  const zero =
+    empty &&
+    tab === "needs" &&
+    !props.filtered &&
+    !searching &&
+    !props.unreadAsks &&
+    !props.pending;
   const listRef = useRef<HTMLDivElement>(null);
   const ready = props.boardRead && !empty;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves DOM focus onto the list as it opens, or as its rows first load, so its keys work without a click; after a Space switch, at the list's scroll then
@@ -474,6 +486,7 @@ function InboxMainList(props: {
           filtered={props.filtered}
           searching={searching}
           unreadAsks={props.unreadAsks}
+          pending={props.pending}
         />
       ) : null}
       {empty ? null : (
@@ -603,21 +616,24 @@ function InboxEmpty(props: {
   filtered: boolean;
   searching: boolean;
   unreadAsks: boolean;
+  pending: boolean;
 }) {
   const gt = useGT();
-  const unread = props.tab === "needs" && !props.filtered && props.unreadAsks;
+  const unknown = props.tab === "needs" && !props.filtered;
   const text = props.searching
     ? gt`Nothing in this list matches your search.`
     : props.filtered
       ? gt`No asks here match this filter.`
-      : unread
+      : unknown && props.unreadAsks
         ? gt`Some asks couldn't be read. Refresh the board to try again.`
-        : {
-            needs: gt`Nothing needs you here.`,
-            running: gt`Nothing running here.`,
-            closed: gt`Nothing closed in the last 7 days.`,
-            snoozed: gt`No snoozed asks.`,
-          }[props.tab];
+        : unknown && props.pending
+          ? gt`Loading the board…`
+          : {
+              needs: gt`Nothing needs you here.`,
+              running: gt`Nothing running here.`,
+              closed: gt`Nothing closed in the last 7 days.`,
+              snoozed: gt`No snoozed asks.`,
+            }[props.tab];
   return (
     <Empty size="compact">
       <EmptyHeader>

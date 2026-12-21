@@ -46,8 +46,11 @@ import {
   inboxTabCount,
   isAsleep,
   isInboxFilterActive,
+  inboxClosedDay,
+  type InboxClosedAsk,
   type InboxClosedEntry,
   type InboxItemEntry,
+  type InboxSettledEntry,
   type InboxModel,
   type InboxMovePlace,
   type InboxReplyEntry,
@@ -56,6 +59,12 @@ import {
 } from "./inbox.logic";
 import { InboxFilterMenu, InboxFilterPills } from "./InboxFilterMenu";
 import { InboxZero } from "./InboxZero";
+import {
+  ClosedStateLabel,
+  InboxClosedAskPanel,
+  useClosedAskState,
+  useOpenClosedAsk,
+} from "./InboxClosedAsk";
 import { InboxAskPanel } from "./InboxItemView";
 import { InboxRightPanel, useInboxPanelRef } from "./InboxRightPanel";
 import { useInboxItemScope, useInboxShown } from "./InboxItemScope";
@@ -99,7 +108,7 @@ type InboxListEntry = InboxItemEntry | InboxClosedEntry;
 export function InboxPage() {
   const inboxMode = useInboxMode();
   const tab = useRouteInboxTab();
-  const { inboxItem, inboxFind, inboxFindIn } = useSearch({ from: "/_chat/inbox" });
+  const { inboxItem, inboxFind, inboxFindIn, inboxClosed } = useSearch({ from: "/_chat/inbox" });
   const { all, model, filter, setFilter, data } = useInbox(inboxMode);
   useInboxStepKeys(model);
   const board = useBoardData(inboxMode);
@@ -154,6 +163,17 @@ export function InboxPage() {
             />
           ) : askKey !== null ? (
             <InboxAskPanel key={askKey} itemKey={askKey} panelRef={panelRef} />
+          ) : tab === "closed" && inboxClosed !== undefined ? (
+            <InboxClosedAskPanel
+              key={inboxClosed}
+              entry={
+                all.closed.find(
+                  (entry): entry is InboxClosedAsk =>
+                    entry.kind === "closed" && entry.key === inboxClosed,
+                ) ?? null
+              }
+              sequence={model.closed.filter(isClosedAsk)}
+            />
           ) : (
             /* Keyed so the list opens afresh, and takes focus, on each tab and in each Space. */
             <InboxMainList
@@ -176,7 +196,7 @@ export function InboxPage() {
 /**
  * Opens an ask where the Inbox lists it, for a way in that doesn't know its tab (a Board link,
  * the Board page): once the Board that holds it is read, the way a row opens it (it counts as
- * read then), in its tab; else on Closed when it closed lately, else the list.
+ * read then), in its tab; else open on Recently closed when it closed lately, else the list.
  */
 function InboxFindAsk(props: {
   find: BoardAskRef;
@@ -193,10 +213,15 @@ function InboxFindAsk(props: {
       void openItem(found.entry.row, { tab: found.tab, replace: true });
       return;
     }
-    const closed = props.all.closed.some((candidate) => candidate.key === resolved);
+    const closed = props.all.closed.find(
+      (candidate) => candidate.kind === "closed" && candidate.key === resolved,
+    );
     void navigate({
       to: INBOX_PATH,
-      search: inboxTabSearch(closed ? "closed" : undefined),
+      search:
+        closed === undefined
+          ? inboxTabSearch(undefined)
+          : { ...inboxTabSearch("closed"), inboxClosed: closed.key },
       replace: true,
     });
   });
@@ -231,11 +256,17 @@ function InboxMainList(props: {
   const router = useRouter();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);
   const moveAsk = useMoveInboxAsk(model);
+  const openClosed = useOpenClosedAsk();
   const inboxShown = useInboxShown();
   // An open ask's card has its own, for the answer its "Sent to" strip names.
   useOpenLastAnswerKey(null, () => undefined);
   const replies = tab === "needs" ? model.replies : [];
   const stuckKeys = new Set(model.inflight.stuck.map((entry) => entry.key));
+  const closedDays = {
+    today: gt({ context: "Recently closed group" })`Today`,
+    yesterday: gt({ context: "Recently closed group" })`Yesterday`,
+    week: gt({ context: "Recently closed group" })`This week`,
+  };
   const groups: ReadonlyArray<{
     readonly id: string;
     /** Null for the tab's own rows, listed first. */
@@ -243,7 +274,11 @@ function InboxMainList(props: {
     readonly entries: ReadonlyArray<InboxListEntry>;
   }> =
     tab === "closed"
-      ? [{ id: "closed", label: null, entries: model.closed }]
+      ? (["today", "yesterday", "week"] as const).map((day) => ({
+          id: day,
+          label: closedDays[day],
+          entries: model.closed.filter((entry) => inboxClosedDay(entry.at, new Date(now)) === day),
+        }))
       : tab === "running"
         ? [{ id: "running", label: null, entries: inboxRunningEntries(model) }]
         : [{ id: tab, label: null, entries: tab === "snoozed" ? model.snoozed : model.needs }];
@@ -314,6 +349,7 @@ function InboxMainList(props: {
             entry={entry}
             source={sourceOf(entry)}
             onOpenThread={openThread}
+            onOpenClosed={(key) => openClosed(key)}
           />
         );
     }
@@ -478,6 +514,8 @@ function InboxEmpty(props: { tab: InboxTab; filtered: boolean; unreadAsks: boole
     </Empty>
   );
 }
+
+const isClosedAsk = (entry: InboxClosedEntry): entry is InboxClosedAsk => entry.kind === "closed";
 
 /** Whether a closed ask's time falls on today's date here. */
 const isClosedToday = (at: string) => new Date(at).toDateString() === new Date().toDateString();
@@ -809,28 +847,84 @@ function StuckMark() {
 const ROW_BUTTON_CLASS =
   "flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent";
 
-/** What finished: an ask its desk closed or that left after an answer, or a settled thread. */
+/**
+ * What finished: an ask its desk closed or that left after an answer, which opens read-only
+ * (InboxClosedAskPanel), or a settled thread, which opens the thread.
+ */
 function InboxClosedRow(props: {
   entry: InboxClosedEntry;
   source: string;
   onOpenThread: (ref: { readonly environmentId: string; readonly threadId: string }) => void;
+  onOpenClosed: (key: string) => void;
 }) {
+  const { entry } = props;
+  return entry.kind === "closed" ? (
+    <InboxClosedAskRow
+      entry={entry}
+      source={props.source}
+      onOpen={() => props.onOpenClosed(entry.key)}
+    />
+  ) : (
+    <InboxSettledRow
+      entry={entry}
+      source={props.source}
+      onOpen={() =>
+        props.onOpenThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id })
+      }
+    />
+  );
+}
+
+/** A closed ask's row: what was answered, and where it stands (ClosedStateLabel). */
+function InboxClosedAskRow(props: { entry: InboxClosedAsk; source: string; onOpen: () => void }) {
   const gt = useGT();
   const { entry } = props;
-  const thread =
-    entry.kind === "settled"
-      ? { environmentId: entry.thread.environmentId, threadId: entry.thread.id }
-      : entry.thread;
-  const domain =
-    entry.kind === "closed" ? boardItemDomain(entry.desk, { domain: entry.domain }) : null;
-  const title =
-    entry.kind === "closed" ? plainBoardText(entry.ask) : inboxThreadTitle(entry.thread.title, gt);
+  const state = useClosedAskState(entry);
+  const domain = boardItemDomain(entry.desk, { domain: entry.domain });
   const detail =
-    entry.kind === "settled"
-      ? ""
-      : entry.answer !== null
-        ? gt`You answered: ${{ answer: entry.answer }}`
-        : plainBoardText(entry.summary);
+    entry.answer !== null
+      ? gt`You answered: ${{ answer: entry.answer.text }}`
+      : plainBoardText(entry.summary);
+  return (
+    <InboxClosedRowFrame
+      entryKey={entry.key}
+      source={props.source}
+      color={domain?.color ?? null}
+      title={plainBoardText(entry.ask)}
+      detail={detail}
+      at={entry.at}
+      state={<ClosedStateLabel state={state} />}
+      onOpen={props.onOpen}
+    />
+  );
+}
+
+function InboxSettledRow(props: { entry: InboxSettledEntry; source: string; onOpen: () => void }) {
+  const gt = useGT();
+  return (
+    <InboxClosedRowFrame
+      entryKey={props.entry.key}
+      source={props.source}
+      color={null}
+      title={inboxThreadTitle(props.entry.thread.title, gt)}
+      detail=""
+      at={props.entry.at}
+      state={null}
+      onOpen={props.onOpen}
+    />
+  );
+}
+
+function InboxClosedRowFrame(props: {
+  entryKey: string;
+  source: string;
+  color: string | null;
+  title: string;
+  detail: string;
+  at: string;
+  state: React.ReactNode;
+  onOpen: () => void;
+}) {
   return (
     <div
       role="listitem"
@@ -839,24 +933,26 @@ function InboxClosedRow(props: {
       <button
         type="button"
         data-inbox-row
-        data-inbox-key={entry.key}
-        disabled={thread === null}
-        onClick={() => {
-          if (thread !== null) props.onOpenThread(thread);
-        }}
+        data-inbox-key={props.entryKey}
+        onClick={props.onOpen}
         className={ROW_BUTTON_CLASS}
       >
         <span className="w-3 shrink-0" />
         <span className="hidden w-(--inbox-source-width) shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
-          <SourceDot color={domain?.color ?? null} />
+          <SourceDot color={props.color} />
           <span className="truncate">{props.source}</span>
         </span>
         <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
-          <span className="font-medium">{title}</span>
-          {detail === "" ? null : <span className="text-muted-foreground"> {detail}</span>}
+          <span className="font-medium">{props.title}</span>
+          {props.detail === "" ? null : (
+            <span className="text-muted-foreground"> {props.detail}</span>
+          )}
         </span>
+        {props.state === null ? null : (
+          <span className="shrink-0 whitespace-nowrap pt-0.5">{props.state}</span>
+        )}
         <span className="w-14 shrink-0 whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
-          <Age at={entry.at} />
+          <Age at={props.at} />
         </span>
       </button>
     </div>

@@ -113,7 +113,7 @@ export function resolveCitationPhase(input: {
   );
   // The history store can hold the message a render before the entries do.
   if (!source) return { _tag: "loading" };
-  if (source.kind === "message" && source.message.role !== "assistant") return { _tag: "failed" };
+  // Fork: no assistant-only check; Show in thread on a closed Inbox ask reveals a user message.
   const row = input.rows.find(
     (candidate) =>
       (candidate.kind === "message" && candidate.message.id === input.messageId) ||
@@ -163,7 +163,8 @@ export function citedThreadSnapshot(input: {
     (row) => row.item.deferredWork?.deferredTurn === true,
   ).length;
   return {
-    message: item === undefined ? null : item.type === "user_message" ? "other" : "assistant",
+    // Fork: the Inbox's Show in thread reveals a Board answer, a user message, this way too.
+    message: item === undefined ? null : "assistant",
     // A message the thread lacks can also sit in a gap a jump left or inside a deferred turn fold.
     hasMoreHistory:
       input.history.hasMoreHistory ||

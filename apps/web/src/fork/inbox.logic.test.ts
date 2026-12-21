@@ -9,6 +9,7 @@ import {
 } from "./boardSentAnswers";
 import {
   buildInbox,
+  closedAskExchange,
   compareInboxUrgency,
   EMPTY_INBOX,
   filterInbox,
@@ -17,6 +18,7 @@ import {
   inboxPriority,
   isStuckAsk,
   inboxAskTab,
+  inboxClosedDay,
   readInboxTab,
   type InboxItemEntry,
 } from "./inbox.logic";
@@ -185,6 +187,52 @@ describe("inboxFacets", () => {
     expect(filtered.inflight.acting).toEqual([]);
     expect(isInboxFilterActive({ ...none, desk: "other" })).toBe(true);
     expect(isInboxFilterActive(none)).toBe(false);
+  });
+});
+
+describe("inboxClosedDay", () => {
+  it("groups by this device's calendar days, across midnight and the week", () => {
+    const now = new Date(2026, 11, 21, 0, 5);
+    expect(inboxClosedDay(new Date(2026, 11, 21, 0, 0).toISOString(), now)).toBe("today");
+    expect(inboxClosedDay(new Date(2026, 11, 20, 23, 59).toISOString(), now)).toBe("yesterday");
+    expect(inboxClosedDay(new Date(2026, 11, 20, 0, 0).toISOString(), now)).toBe("yesterday");
+    expect(inboxClosedDay(new Date(2026, 11, 19, 23, 59).toISOString(), now)).toBe("week");
+    const lateNow = new Date(2026, 11, 21, 23, 59);
+    expect(inboxClosedDay(new Date(2026, 11, 21, 0, 1).toISOString(), lateNow)).toBe("today");
+  });
+});
+
+describe("closedAskExchange", () => {
+  const user = (messageId: string, text: string) => ({
+    item: { type: "user_message", messageId, text },
+  });
+  const reply = (messageId: string, text: string) => ({
+    item: { type: "assistant_message", messageId, text },
+  });
+
+  it("finds the latest answer to the ask and the first reply after it", () => {
+    const items = [
+      user("u1", "Board rotate: Not yet"),
+      reply("a1", "Holding off."),
+      user("u2", "Board other: Yes"),
+      user("u3", "Board rotate: Rotate now"),
+      reply("a2", ""),
+      { item: { type: "reasoning" } },
+      reply("a3", "Rotated the keys."),
+      reply("a4", "Anything else?"),
+    ];
+    expect(closedAskExchange(items, "rotate")).toEqual({
+      answer: { messageId: "u3", text: "Board rotate: Rotate now" },
+      reply: "Rotated the keys.",
+    });
+  });
+
+  it("has no answer when the thread holds none, and no reply until one comes", () => {
+    expect(closedAskExchange([user("u1", "Board other: Yes")], "rotate")).toEqual({
+      answer: null,
+      reply: null,
+    });
+    expect(closedAskExchange([user("u1", "Board rotate: Go")], "rotate").reply).toBeNull();
   });
 });
 

@@ -5342,19 +5342,22 @@ it("lists what closed in the last week: the desks' done asks, answered asks that
   await expect.element(recentlyClosed).toMatchTextContent(chipCount(4));
   await recentlyClosed.click();
   await vi.waitFor(() =>
-    expect(rowKeys(mainAsks())).toEqual([
+    expect(rowKeys(mainList())).toEqual([
       "studio/logo",
       "studio/hosting",
       "lab/rotate",
       threadKey(SETTLED_THREAD),
     ]),
   );
-  await expect.element(mainRow(/Move hosting/)).toMatchTextContent("Moved to the new host.");
+  // An answer from here shows over the desk's summary; one the bot closed alone says so.
+  await expect.element(mainRow(/Move hosting/)).toMatchTextContent("You answered: Yes");
   await expect.element(mainRow(/Rotate the keys/)).toMatchTextContent("You answered: Rotate now");
+  await expect.element(mainRow(/Pick the logo/)).toMatchTextContent("Went with the round one.");
+  await expect.element(mainRow(/Pick the logo/)).toMatchTextContent("Closed by the bot");
   // Money keeps Money's closed asks and the settled thread.
   await pickFilter(/^Money/, "menuitemcheckbox");
   await vi.waitFor(() =>
-    expect(rowKeys(mainAsks())).toEqual(["studio/logo", threadKey(SETTLED_THREAD)]),
+    expect(rowKeys(mainList())).toEqual(["studio/logo", threadKey(SETTLED_THREAD)]),
   );
   await clearFilter();
 
@@ -5362,6 +5365,130 @@ it("lists what closed in the last week: the desks' done asks, answered asks that
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${SETTLED_THREAD.id}`),
   );
+});
+
+/** A thread where the rotate ask was answered, then replied to; one turn came before. */
+const ANSWERED_THREAD: FakeThread = (() => {
+  const thread = threadWithHistory("answered", 2);
+  return {
+    ...thread,
+    items: thread.items.map((item) =>
+      item.type === "user_message" && item.messageId === "answered-user-1"
+        ? { ...item, text: "Board rotate: Rotate now" }
+        : item.type === "assistant_message" && item.messageId === "answered-assistant-1"
+          ? { ...item, text: "Rotated the keys.\n\nEvery service restarted cleanly." }
+          : item,
+    ),
+  };
+})();
+
+const closedCard = () => page.getByRole("article", { name: "Closed ask" });
+
+function mountClosed(threads: ReadonlyArray<FakeThread> = [ANSWERED_THREAD]) {
+  return mountInbox({
+    view: "inbox",
+    board: BOARD_WITH_DONE,
+    threads,
+    sentAnswers: {
+      "lab/rotate": {
+        ...sentAnswer("Rotate the keys?", "Rotate now", "2099-01-01T12:00:00.000Z"),
+        threadId: ANSWERED_THREAD.id,
+      },
+    },
+  });
+}
+
+async function openClosedAsk(router: ReturnType<typeof getRouter>, name: RegExp) {
+  await act(() => router.navigate({ to: "/inbox", search: { inboxTab: "closed" } }));
+  await mainRow(name).click();
+}
+
+it("opens a closed ask read-only from Recently closed: the answer, what came next, ↑↓ through closed asks, Escape back", async () => {
+  await using env = await mountClosed();
+  const { router } = env;
+  await openClosedAsk(router, /Rotate the keys/);
+  expect(router.state.location.search).toEqual({ inboxTab: "closed", inboxClosed: "lab/rotate" });
+  const card = closedCard();
+  await expect.element(card.getByRole("heading", { name: "Rotate the keys?" })).toBeVisible();
+  await expect
+    .element(card.getByRole("region", { name: "Your answer" }))
+    .toMatchTextContent(/You answered.*Rotate now/);
+  // The first lines of the bot's first reply after the answer.
+  await expect
+    .element(card.getByRole("region", { name: "What happened next" }))
+    .toMatchTextContent(/Rotated the keys\.\s*Every service restarted cleanly\./);
+  await expect.element(card.getByText("3 of 3")).toBeVisible();
+  // Read-only: nothing to answer with.
+  expect(card.getByRole("textbox").query()).toBeNull();
+  expect(card.getByRole("button", { name: /Rotate now/ }).query()).toBeNull();
+
+  await userEvent.keyboard("{ArrowUp}");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxClosed: "studio/hosting" }),
+  );
+  await expect.element(card.getByRole("heading", { name: "Move hosting?" })).toBeVisible();
+  await expect.element(card.getByText("2 of 3")).toBeVisible();
+  await userEvent.keyboard("{ArrowDown}");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxClosed: "lab/rotate" }),
+  );
+  await userEvent.keyboard("{ArrowDown}");
+  expect(router.state.location.search).toMatchObject({ inboxClosed: "lab/rotate" });
+
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "closed" }));
+  await expect.element(mainRow(/Rotate the keys/)).toBeVisible();
+});
+
+it("labels an ask the bot closed with no answer, and says when the answer has no reply yet", async () => {
+  const unanswered: FakeThread = {
+    ...ANSWERED_THREAD,
+    items: ANSWERED_THREAD.items.filter((item) => item.id !== "answered-assistant-1"),
+  };
+  await using env = await mountClosed([unanswered]);
+  const { router } = env;
+  await openClosedAsk(router, /Pick the logo/);
+  const card = closedCard();
+  await expect
+    .element(card.getByRole("region", { name: "Your answer" }))
+    .toMatchTextContent("Closed by the bot");
+  expect(card.getByRole("region", { name: "What happened next" }).query()).toBeNull();
+  await openClosedAsk(router, /Rotate the keys/);
+  await expect
+    .element(card.getByRole("region", { name: "What happened next" }))
+    .toMatchTextContent("No reply yet");
+});
+
+it("shows a closed ask's answer in its thread, scrolled to that message and highlighted", async () => {
+  await using env = await mountClosed();
+  const { router } = env;
+  await openClosedAsk(router, /Rotate the keys/);
+  await closedCard().getByRole("button", { name: "Show in thread" }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${ANSWERED_THREAD.id}`),
+  );
+  expect(router.state.location.hash).toMatch(/^assistant-citation=/);
+  await vi.waitFor(() => {
+    const source = document.querySelector<HTMLElement>(
+      '[data-assistant-citation-source="answered-user-1"]',
+    );
+    expect(source?.dataset.citationHighlighted).toBe("true");
+    expect(source?.textContent).toContain("Board rotate: Rotate now");
+  });
+});
+
+it("reopens a closed ask by asking its answer's thread to reopen it", async () => {
+  await using env = await mountClosed();
+  const { router } = env;
+  await openClosedAsk(router, /Rotate the keys/);
+  await closedCard().getByRole("button", { name: "Reopen" }).click();
+  await vi.waitFor(() =>
+    expect(messageDispatches()).toMatchObject([
+      { threadId: ANSWERED_THREAD.id, text: "Board rotate: Reopen" },
+    ]),
+  );
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "closed" }));
+  await expect.element(page.getByText("Asked the bot to reopen it.")).toBeVisible();
 });
 
 // Last: turning Spaces off leaves the Board's shared reads in a state later mounts trip on.

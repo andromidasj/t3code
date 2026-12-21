@@ -114,6 +114,7 @@ import {
   userMessageFileLabel,
 } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { AssistantCitationSource } from "./AssistantCitationSource";
 
 // Drawn inside the media so dark screenshots keep an edge on the dark background.
 const MEDIA_EDGE_CLASS_NAME =
@@ -941,6 +942,16 @@ function UserTimelineRow({
     );
   };
 
+  const messageBody = (
+    <CollapsibleUserMessageBody
+      text={body.text}
+      quotes={body.quotes}
+      renderContextReference={renderContextReference}
+      skills={ctx.skills}
+      markdownCwd={ctx.markdownCwd}
+      collapsible={!folded}
+    />
+  );
   const mediaBlock =
     regularImages.length > 0 || userVideos.length > 0 ? (
       <div
@@ -1352,14 +1363,20 @@ function UserTimelineRow({
               ) : null}
               {fileCardsOnly || audioOnly ? null : (
                 <div onCopyCapture={onBodyCopyCapture}>
-                  <CollapsibleUserMessageBody
-                    text={body.text}
-                    quotes={body.quotes}
-                    renderContextReference={renderContextReference}
-                    skills={ctx.skills}
-                    markdownCwd={ctx.markdownCwd}
-                    collapsible={!folded}
-                  />
+                  {/* Fork: wrapped only while revealed, so user text never offers the quote toolbar. */}
+                  {ctx.citationRequest?.citation.messageId === row.message.id ? (
+                    <AssistantCitationSource
+                      messageId={row.message.id}
+                      {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+                      itemKey={row.id}
+                      request={ctx.citationRequest}
+                      listRef={ctx.listRef}
+                    >
+                      {messageBody}
+                    </AssistantCitationSource>
+                  ) : (
+                    messageBody
+                  )}
                 </div>
               )}
             </div>

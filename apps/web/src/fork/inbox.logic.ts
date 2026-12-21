@@ -79,13 +79,23 @@ export interface InboxClosedAsk {
   readonly desk: BoardDesk;
   readonly ask: string;
   readonly summary: string;
-  /** The answer sent from this Mac, when the desk lists no close of its own. */
-  readonly answer: string | null;
+  /** The answer sent from this Mac; null for one the bot closed without it. */
+  readonly answer: InboxClosedAnswer | null;
+  /** Its desk listed it as done, rather than it leaving the Board after an answer. */
+  readonly deskClosed: boolean;
   readonly domain: string | null;
   readonly labels: ReadonlyArray<string>;
-  /** The thread it was worked in, which the row opens. */
+  /** The thread it was worked in: its own, else its desk's. */
   readonly thread: { readonly environmentId: string; readonly threadId: string } | null;
   readonly at: string;
+}
+
+/** What this Mac answered a closed ask, when, and the thread the answer went to. */
+export interface InboxClosedAnswer {
+  readonly text: string;
+  readonly at: string;
+  readonly environmentId: string;
+  readonly threadId: string;
 }
 
 /** One of the Space's own threads, settled lately. */
@@ -199,16 +209,18 @@ function inboxClosed(
     for (const done of desk.done) {
       const key = `${desk.slug}/${done.id}`;
       if (!recent(done.closedAt) || asks.has(key)) continue;
+      const answer = sent[key];
       asks.set(key, {
         kind: "closed",
         key,
         desk,
         ask: done.ask,
         summary: done.summary,
-        answer: null,
+        answer: answer === undefined || !recent(answer.sentAt) ? null : closedAnswer(answer),
+        deskClosed: true,
         domain: done.domain,
         labels: done.labels,
-        thread: boardThreadLinkRef(done.thread),
+        thread: boardThreadLinkRef(done.thread ?? desk.thread),
         at: done.closedAt,
       });
     }
@@ -223,7 +235,8 @@ function inboxClosed(
       desk,
       ask: answer.ask,
       summary: "",
-      answer: answer.answer,
+      answer: closedAnswer(answer),
+      deskClosed: false,
       domain: answer.domain ?? null,
       labels: answer.labels ?? [],
       thread: { environmentId: answer.environmentId, threadId: answer.threadId },
@@ -241,6 +254,87 @@ function inboxClosed(
       : [],
   );
   return [...asks.values(), ...settled].toSorted((a, b) => time(b.at) - time(a.at));
+}
+
+const closedAnswer = (sent: BoardSentAnswer): InboxClosedAnswer => ({
+  text: sent.answer,
+  at: sent.sentAt,
+  environmentId: sent.environmentId,
+  threadId: sent.threadId,
+});
+
+/** The thread a closed ask's answer went to, else the one it was worked in. */
+export const closedAskThread = (entry: InboxClosedAsk) => entry.answer ?? entry.thread;
+
+export type InboxClosedDay = "today" | "yesterday" | "week";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const startOfDay = (date: Date) =>
+  new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+
+/** Recently closed's group for a time, by this device's calendar days. */
+export function inboxClosedDay(at: string, now: Date): InboxClosedDay {
+  const days = Math.round((startOfDay(now) - startOfDay(new Date(at))) / DAY_MS);
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : "week";
+}
+
+/**
+ * Where a closed ask stands: closed by the bot with no answer from here, the answer's thread
+ * still running, no run finished in it since the answer, or done.
+ */
+export type InboxClosedState = "bot" | "going" | "noReply" | "done";
+
+export function inboxClosedState(
+  entry: InboxClosedAsk,
+  thread: EnvironmentThreadShell | null,
+): InboxClosedState {
+  if (entry.answer === null) return "bot";
+  if (thread !== null && isThreadRunning(thread)) return "going";
+  if (entry.deskClosed || thread === null) return "done";
+  const completed = thread.latestRun?.completedAt ?? null;
+  return completed !== null && time(completed) >= time(entry.answer.at) ? "done" : "noReply";
+}
+
+type ExchangeItem =
+  | {
+      readonly type: "user_message" | "assistant_message";
+      readonly messageId: string;
+      readonly text: string;
+    }
+  | { readonly type: string };
+
+const isMessage = (
+  item: ExchangeItem,
+  type: "user_message" | "assistant_message",
+): item is Extract<ExchangeItem, { readonly messageId: string }> => item.type === type;
+
+/**
+ * The answer to an ask in its thread, `Board <id>: …` (the latest one), and the first reply
+ * after it; null for either the loaded history doesn't hold.
+ */
+export function closedAskExchange(
+  items: ReadonlyArray<{ readonly item: ExchangeItem }>,
+  itemId: string,
+): {
+  readonly answer: { readonly messageId: string; readonly text: string } | null;
+  readonly reply: string | null;
+} {
+  const prefix = `Board ${itemId}:`;
+  const index = items.findLastIndex(
+    ({ item }) => isMessage(item, "user_message") && item.text.startsWith(prefix),
+  );
+  const answer = items[index]?.item;
+  if (answer === undefined || !isMessage(answer, "user_message")) {
+    return { answer: null, reply: null };
+  }
+  const reply = items
+    .slice(index + 1)
+    .map(({ item }) => item)
+    .find((item) => isMessage(item, "assistant_message") && item.text.trim() !== "");
+  return {
+    answer: { messageId: answer.messageId, text: answer.text },
+    reply: reply !== undefined && isMessage(reply, "assistant_message") ? reply.text : null,
+  };
 }
 
 /** An ask Running lists: an answer from this Mac still stands, or the bot works on it. */

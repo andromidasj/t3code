@@ -1326,6 +1326,11 @@ describe("board links", () => {
     expect(
       rewrite("[report](done/eag747-report.md 'Details') and [gone](done/eag888.md (Why))"),
     ).toBe("[report](t3-board://eagle/eag747 'Details') and gone");
+    // An id written as code in a label is still the link's.
+    expect(rewrite('[`eag747`](done/eag747-report.md "Info")')).toBe(
+      '[`eag747`](t3-board://eagle/eag747 "Info")',
+    );
+    expect(rewrite("See [old `eag888`](done/eag888.md).")).toBe("See old `eag888`.");
     const code = [
       "Run `[report](done/eag747-report.md)` and ``a `[x](done/eag888.md)` b``.",
       "",

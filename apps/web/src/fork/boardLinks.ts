@@ -145,26 +145,52 @@ const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
 const INDENTED = /^(?: {4}|\t)/;
 const INLINE_CODE = /(`+)[\s\S]*?(?<!`)\1(?!`)/g;
 
-/** `prose` rewritten by `rewrite` around its inline code spans. */
-function rewriteAroundInlineCode(prose: string, rewrite: (text: string) => string): string {
+type LinkRewrite = (
+  whole: string,
+  label: string,
+  href: string,
+  title: string | undefined,
+) => string;
+
+/**
+ * `prose` with each Markdown link replaced by `rewrite`'s form of it. A label may hold inline
+ * code; a link written inside a code span, or with code in its destination, stays as written.
+ */
+function rewriteLinksAroundInlineCode(prose: string, rewrite: LinkRewrite): string {
+  const spans = [...prose.matchAll(INLINE_CODE)].map(
+    (match) => [match.index, match.index + match[0].length] as const,
+  );
+  // Same length as `prose`, its code spans blanked, so a match's offsets read the original.
+  let masked = prose;
+  for (const [start, end] of spans) {
+    masked =
+      masked.slice(0, start) + prose.slice(start, end).replace(/[^\n]/g, "x") + masked.slice(end);
+  }
   let result = "";
   let cursor = 0;
-  for (const match of prose.matchAll(INLINE_CODE)) {
-    result += rewrite(prose.slice(cursor, match.index)) + match[0];
-    cursor = match.index + match[0].length;
+  for (const match of masked.matchAll(MARKDOWN_LINK)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const labelEnd = start + 1 + (match[1] ?? "").length;
+    if (spans.some(([from, to]) => from < end && to > labelEnd)) continue;
+    result +=
+      prose.slice(cursor, start) +
+      rewrite(prose.slice(start, end), prose.slice(start + 1, labelEnd), match[2] ?? "", match[3]);
+    cursor = end;
   }
-  return result + rewrite(prose.slice(cursor));
+  return result + prose.slice(cursor);
 }
 
 /**
- * `markdown` rewritten by `rewrite` outside its code: fenced and indented code blocks and inline
- * code spans stay as written. An indented line under a list item continues the item.
+ * `markdown` with its links rewritten by `rewrite` outside its code: fenced and indented code
+ * blocks and inline code spans stay as written. An indented line under a list item continues the
+ * item.
  */
-function rewriteOutsideCode(markdown: string, rewrite: (text: string) => string): string {
+function rewriteLinksOutsideCode(markdown: string, rewrite: LinkRewrite): string {
   const out: string[] = [];
   let prose: string[] = [];
   const flush = () => {
-    if (prose.length > 0) out.push(rewriteAroundInlineCode(prose.join("\n"), rewrite));
+    if (prose.length > 0) out.push(rewriteLinksAroundInlineCode(prose.join("\n"), rewrite));
     prose = [];
   };
   let fence: string | null = null;
@@ -219,17 +245,15 @@ export function rewriteAskItemLinks(
   resolved: Map<string, AskItemTarget>,
 ): string {
   if (!markdown.includes(".md")) return markdown;
-  return rewriteOutsideCode(markdown, (prose) =>
-    prose.replace(MARKDOWN_LINK, (whole, label: string, href: string, title?: string) => {
-      const link = resolveAskItemLink(desk, href);
-      if (link === null) return whole;
-      if (link.kind === "missing") return label;
-      const target = { deskSlug: desk.slug, itemId: link.itemId };
-      const boardHref = formatBoardLinkHref(target);
-      resolved.set(boardHref, { key: boardLinkItemKey(target), done: link.kind === "done" });
-      return `[${label}](${boardHref}${title ?? ""})`;
-    }),
-  );
+  return rewriteLinksOutsideCode(markdown, (whole, label, href, title) => {
+    const link = resolveAskItemLink(desk, href);
+    if (link === null) return whole;
+    if (link.kind === "missing") return label;
+    const target = { deskSlug: desk.slug, itemId: link.itemId };
+    const boardHref = formatBoardLinkHref(target);
+    resolved.set(boardHref, { key: boardLinkItemKey(target), done: link.kind === "done" });
+    return `[${label}](${boardHref}${title ?? ""})`;
+  });
 }
 
 /** A Markdown link to an item, labeled with its ask. */

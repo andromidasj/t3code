@@ -22,7 +22,7 @@ import {
   useState,
   type ReactNode,
   type RefObject,
-  type UIEvent,
+  type ComponentProps,
 } from "react";
 import { create } from "zustand";
 
@@ -446,7 +446,6 @@ export function InboxAskPanel(props: {
   const backToList = useBackToInboxList();
   const router = useRouter();
   const ref = useRef<HTMLElement>(null);
-  const scroll = useAskScroll(itemKey);
   // Set while this card is mounted, so an answer that lands after it closed opens nothing.
   const advanceRef = useRef<((answeredKey: string) => void) | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the answer form's send, which can finish after this card closed, what opens next while the card is still shown
@@ -493,11 +492,7 @@ export function InboxAskPanel(props: {
         ? EnvironmentId.make(target.environmentId)
         : null;
   return (
-    <div
-      ref={scroll.ref}
-      onScroll={scroll.onScroll}
-      className="min-h-0 flex-1 overflow-y-auto px-4"
-    >
+    <InboxAskScroll itemKey={itemKey} className="min-h-0 flex-1 overflow-y-auto px-4">
       <article
         ref={ref}
         data-fork-inbox-card
@@ -545,7 +540,7 @@ export function InboxAskPanel(props: {
           </>
         )}
       </article>
-    </div>
+    </InboxAskScroll>
   );
 }
 
@@ -833,19 +828,26 @@ function addAnswerToComposer(composerRef: InboxComposerRef, answer: string): boo
 }
 
 /**
- * Opens each ask at its top, as a new ask opens, however the last one was scrolled; a Space
- * switch back to the ask brings back its scroll (takeInboxScroll).
+ * An ask's scrolling container, which opens each ask at its top, as a new ask opens, however the
+ * last one was scrolled; a Space switch back to the ask brings back its scroll (takeInboxScroll).
  */
-function useAskScroll(itemKey: string) {
-  const ref = useRef<HTMLDivElement>(null);
+function InboxAskScroll(
+  props: { readonly itemKey: string } & Omit<ComponentProps<"div">, "ref" | "onScroll">,
+) {
+  const { itemKey, ...rest } = props;
   const place = inboxScrollPlace({ item: itemKey });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sets the scroll container's position as each ask shows, before paint
-  useLayoutEffect(() => {
-    if (ref.current !== null) ref.current.scrollTop = takeInboxScroll(place) ?? 0;
-  }, [place]);
-  const onScroll = (event: UIEvent<HTMLElement>) =>
-    rememberInboxScroll(place, event.currentTarget.scrollTop);
-  return { ref, onScroll };
+  return (
+    <div
+      {...rest}
+      // Before paint, once per ask its container shows (the container can outlive an ask).
+      ref={(node) => {
+        if (node === null || node.dataset.inboxAskPlace === place) return;
+        node.dataset.inboxAskPlace = place;
+        node.scrollTop = takeInboxScroll(place) ?? 0;
+      }}
+      onScroll={(event) => rememberInboxScroll(place, event.currentTarget.scrollTop)}
+    />
+  );
 }
 
 /** The collapsed item view: the card alone where the conversation would be. */
@@ -857,11 +859,9 @@ export function InboxItemPane(props: {
   readonly pendingApproval: boolean;
   readonly pendingQuestion: boolean;
 }) {
-  const scroll = useAskScroll(props.inbox.itemKey);
   return (
-    <div
-      ref={scroll.ref}
-      onScroll={scroll.onScroll}
+    <InboxAskScroll
+      itemKey={props.inbox.itemKey}
       data-fork-inbox-pane
       className="chat-composer-lane absolute inset-0 z-[5] overflow-y-auto bg-background pt-2"
       style={{ paddingBottom: props.bottomInset + 16 }}
@@ -873,7 +873,7 @@ export function InboxItemPane(props: {
         pendingApproval={props.pendingApproval}
         pendingQuestion={props.pendingQuestion}
       />
-    </div>
+    </InboxAskScroll>
   );
 }
 

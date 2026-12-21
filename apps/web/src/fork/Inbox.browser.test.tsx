@@ -3053,6 +3053,9 @@ it("opens an Running ask with no thread as its card alone in the Inbox, with no 
   await vi.waitFor(() =>
     expect(card.element().querySelector("[data-inbox-ask-position]")?.textContent).toBe("1 of 1"),
   );
+  // No conversation shows beside the card, so ⌘F searches the list (r1 #16).
+  await userEvent.keyboard("{ControlOrMeta>}f{/ControlOrMeta}");
+  await expect.element(page.getByRole("searchbox", { name: "Search the list" })).toHaveFocus();
 });
 
 it("opens an ask whose answers start a new thread as its card in the Inbox, never the Board", async () => {
@@ -5456,6 +5459,30 @@ it("opens a result with Enter, counts and steps it within the results, and Escap
   await vi.waitFor(() =>
     expect(rowKeys(mainAsks())).toEqual(["studio/renewal", "studio/offsite", "studio/invoice"]),
   );
+});
+
+it("advances within the results after an answer, and back to the searched list after the last (r1 #4)", async () => {
+  await using env = await mountInbox({ view: "inbox", replySeen: true });
+  const { router } = env;
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(2));
+  await userEvent.keyboard(searchKey);
+  await userEvent.keyboard("launch");
+  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/copy"]));
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: /^Send it/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(sentBoardAnswers()).toMatchObject([{ text: "Board copy: Send it" }]),
+  );
+  // Budget isn't a result: the searched list comes back instead, its query showing.
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(router.state.location.search).toEqual({});
+  await expect.element(searchField()).toHaveValue("launch");
 });
 
 it("keeps each list's search for the session, per Space and per list", async () => {

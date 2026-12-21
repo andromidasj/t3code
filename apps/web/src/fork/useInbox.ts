@@ -379,11 +379,13 @@ function useInboxAdvance(model: InboxModel) {
   const openItem = useOpenInboxItem();
   const navigate = useNavigate();
   const router = useRouter();
+  // With a search on, the next ask is the next result, as the steps take it.
+  const searched = useSearchedInboxModel(model);
   return (answeredKey: string, beforeOpen?: (nextKey: string) => void): void => {
     const { search } = router.state.location;
     if (search.inboxItem !== answeredKey) return;
     const tab = locationInboxTab(router.state.location);
-    const next = nextInboxAsk(inboxTabItems(model, tab), answeredKey);
+    const next = nextInboxAsk(inboxTabItems(searched, tab), answeredKey);
     if (next === null) {
       void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab) });
       return;
@@ -579,9 +581,11 @@ export function useInboxStepKeys(model: InboxModel) {
     const jump = inboxDigitFromEvent(event, inboxShortcuts, platform, "jumpToAsk");
     const surface = shownInboxSurface();
     // Ahead of chat.find: an ask over a thread searches its Inbox list, not the thread, unless
-    // its full conversation is shown, which puts the thread in front.
+    // its full conversation is shown, which puts the thread in front. A card alone has none.
     const conversationShown =
-      currentKey !== null && useInboxUiStore.getState().expandedKey === currentKey;
+      routeThread !== null &&
+      currentKey !== null &&
+      useInboxUiStore.getState().expandedKey === currentKey;
     if (
       !conversationShown &&
       matchesInboxShortcut(event, inboxShortcuts, "searchList", platform) &&

@@ -186,6 +186,8 @@ interface FilePreviewPanelProps {
   onAttachFile?: AttachPreviewFile | undefined;
   threadRef: ScopedThreadRef;
   composerDraftTarget: ScopedThreadRef | DraftId;
+  // Fork: an Inbox ask's file tab quotes into the ask's reply, or nowhere (null) without one.
+  onQuote?: ((filePath: string, selection: ReadOnlySourceQuoteSelection) => void) | null;
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;
   openInShortcutEnabled: boolean;
@@ -1490,6 +1492,7 @@ function FilePreviewPanelContent({
   onAttachFile,
   threadRef,
   composerDraftTarget,
+  onQuote,
   keybindings,
   availableEditors,
   openInShortcutEnabled,
@@ -1523,6 +1526,13 @@ function FilePreviewPanelContent({
       }),
     );
   };
+  const quote = onQuote === undefined ? quoteReadOnlySelection : onQuote;
+  const quoteProps = (filePath: string) =>
+    quote === null
+      ? {}
+      : {
+          onQuoteSelection: (selection: ReadOnlySourceQuoteSelection) => quote(filePath, selection),
+        };
   const gt = useGT();
   const sizeFormat = new Intl.NumberFormat(useFormattingLocale());
   const m = useMessages();
@@ -2136,7 +2146,7 @@ function FilePreviewPanelContent({
               revealLine={revealLine}
               revealRequestId={revealRequestId}
               wordWrap={wordWrap}
-              onQuoteSelection={(selection) => quoteReadOnlySelection(relativePath, selection)}
+              {...quoteProps(relativePath)}
             />
           ) : relativePath &&
             absolutePath &&
@@ -2231,7 +2241,7 @@ function FilePreviewPanelContent({
                 text={file.data.contents}
                 onPostRender={fileLineReveal("codeView")}
                 wordWrap={wordWrap}
-                onQuoteSelection={(selection) => quoteReadOnlySelection(relativePath, selection)}
+                {...quoteProps(relativePath)}
               />
             ) : (
               <DiffWorkerPoolProvider>

@@ -7,6 +7,7 @@ import { isHostPath } from "@t3tools/shared/path";
 import { useGT } from "gt-react";
 import { lazy, Suspense } from "react";
 
+import type { ReadOnlySourceQuoteSelection } from "~/components/files/ReadOnlySourcePreview";
 import type { DraftId } from "~/composerDraftStore";
 import { useRightPanelStore, type RightPanelSurface } from "~/rightPanelStore";
 
@@ -38,13 +39,15 @@ export function openInboxFile(
 /**
  * A file tab an ask opened (openInboxFile), read on its own machine whichever panel hosts it; a
  * tab saved without its machine asks for the link again. Board links in it stay links. A quote
- * goes to the composer beside it: over a thread, the open ask's own draft while one shows.
+ * goes to the composer beside it: over a thread, the open ask's own draft while one shows;
+ * `onQuote` instead takes it, or none with null (on the Inbox page, the open ask's reply).
  */
 export function InboxFileTab(props: {
   hostRef: ScopedThreadRef;
   surface: Extract<RightPanelSurface, { kind: "file" }>;
   keybindings: ResolvedKeybindingsConfig;
   composerDraftTarget: ScopedThreadRef | DraftId;
+  onQuote?: ((filePath: string, selection: ReadOnlySourceQuoteSelection) => void) | null;
 }) {
   const gt = useGT();
   const { hostRef, surface } = props;
@@ -69,6 +72,7 @@ export function InboxFileTab(props: {
             projectName={owner.root.split("/").at(-1) ?? owner.root}
             threadRef={hostRef}
             composerDraftTarget={props.composerDraftTarget}
+            {...(props.onQuote === undefined ? {} : { onQuote: props.onQuote })}
             keybindings={props.keybindings}
             availableEditors={[]}
             openInShortcutEnabled={false}

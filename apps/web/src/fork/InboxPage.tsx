@@ -210,7 +210,7 @@ export function InboxPage() {
             />
           )}
         </div>
-        {panelRef === null ? null : <InboxRightPanel hostRef={panelRef} />}
+        {panelRef === null ? null : <InboxRightPanel hostRef={panelRef} replyTo={askKey} />}
       </div>
     </SidebarInset>
   );

@@ -33,7 +33,11 @@ import { Spinner } from "~/components/ui/spinner";
 import { toastManager } from "~/components/ui/toast";
 import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { useComposerHandleContext } from "~/composerHandleContext";
-import { readLocalStorageValue, useLocalStorage } from "~/hooks/useLocalStorage";
+import {
+  readLocalStorageValue,
+  useLocalStorage,
+  writeLocalStorageValue,
+} from "~/hooks/useLocalStorage";
 import { isMacPlatform } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useShortcutModifierState } from "~/shortcutModifierState";
@@ -85,6 +89,16 @@ const ReplyDraft = Schema.NullOr(Schema.String);
 /** Whether a typed reply for this item is saved on this device. */
 export function hasBoardReplyDraft(itemKey: string): boolean {
   return readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft) !== null;
+}
+
+/** Adds `text` to the end of this item's typed reply, as a quote from a file its ask links. */
+export function appendBoardReplyDraft(itemKey: string, text: string) {
+  writeLocalStorageValue(
+    REPLY_DRAFT_KEY + itemKey,
+    (reply) => (reply === null ? text : `${reply.trimEnd()} ${text}`),
+    null,
+    ReplyDraft,
+  );
 }
 
 /** hasBoardReplyDraft, kept current. */

@@ -3938,11 +3938,49 @@ it("opens a relative done link from the ask's own Board folder, not a same-named
   expect(boardTab().getByText("Draft the privacy report?").query()).toBeNull();
 });
 
+/** Selects lines 2 to 3 of the file tab's source as a mouse drag would. */
+async function selectFileLines() {
+  const root = await vi.waitFor(() => {
+    const shadow = document.querySelector("diffs-container")?.shadowRoot;
+    expect(shadow?.querySelectorAll("[data-line]").length).toBeGreaterThanOrEqual(4);
+    return shadow!;
+  });
+  const rows = root.querySelectorAll<HTMLElement>("[data-line]");
+  const scroller = document.querySelector<HTMLElement>(".file-preview-virtualizer")!;
+  scroller.dispatchEvent(
+    new PointerEvent("pointerdown", { bubbles: true, button: 0, isPrimary: true }),
+  );
+  document
+    .getSelection()!
+    .setBaseAndExtent(
+      rows[1]!.querySelector("span")!.firstChild!,
+      0,
+      rows[2]!.querySelector("span")!.firstChild!,
+      6,
+    );
+  document.dispatchEvent(new Event("selectionchange"));
+  window.dispatchEvent(
+    new PointerEvent("pointerup", { bubbles: true, button: 0, isPrimary: true }),
+  );
+  window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
+}
+
+const QUOTE_BUTTON =
+  '[data-file-selection-toolbar] button[aria-label="Quote selection in composer"]';
+
+const quoteButton = () =>
+  vi.waitFor(() => {
+    const button = document.querySelector<HTMLButtonElement>(QUOTE_BUTTON);
+    expect(button).not.toBeNull();
+    return button!;
+  });
+
 it("opens a file an ask without a thread links beside it, read from its desk's folder", async () => {
   closeBoardTabsAfter();
   await using env = await mountInbox({
     view: "inbox",
     board: boardWithLinkedAsk("The numbers are in [the plan](notes/plan.txt)."),
+    files: { "/desks/studio/open/notes/plan.txt": "line 1\nline 2\nline 3\nline 4\n" },
   });
   const { router } = env;
   routeToNewThread("studio/budget");
@@ -3960,6 +3998,20 @@ it("opens a file an ask without a thread links beside it, read from its desk's f
     }),
   ]);
   expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" });
+
+  // Its quote goes into the card's reply (r1 #13), and with no ask open there's none to quote into.
+  await selectFileLines();
+  await userEvent.click(await quoteButton());
+  await expect
+    .element(card.getByRole("textbox", { name: "Reply" }))
+    .toHaveValue('"line 2 line 3" (open/notes/plan.txt L2 to L3)');
+  await act(() => router.navigate({ to: "/inbox" }));
+  await expect.element(boardPanelTabs().getByRole("tab", { name: "plan.txt" })).toBeVisible();
+  await selectFileLines();
+  await expect
+    .element(page.getByRole("heading", { name: /How much budget/ }))
+    .not.toBeInTheDocument();
+  expect(document.querySelector(QUOTE_BUTTON)).toBeNull();
 });
 
 it("opens a file an ask over its thread links in the thread's panel, read on its desk's machine", async () => {
@@ -4136,37 +4188,8 @@ it("quotes a selection from an ask's file tab into the ask's draft, not the thre
   await mainRow(/How much budget/).click();
   const card = page.getByRole("article", { name: "Ask" });
   await card.getByRole("link", { name: "the plan" }).click();
-  const root = await vi.waitFor(() => {
-    const shadow = document.querySelector("diffs-container")?.shadowRoot;
-    expect(shadow?.querySelectorAll("[data-line]").length).toBeGreaterThanOrEqual(4);
-    return shadow!;
-  });
-  const rows = root.querySelectorAll<HTMLElement>("[data-line]");
-  const scroller = document.querySelector<HTMLElement>(".file-preview-virtualizer")!;
-  scroller.dispatchEvent(
-    new PointerEvent("pointerdown", { bubbles: true, button: 0, isPrimary: true }),
-  );
-  document
-    .getSelection()!
-    .setBaseAndExtent(
-      rows[1]!.querySelector("span")!.firstChild!,
-      0,
-      rows[2]!.querySelector("span")!.firstChild!,
-      6,
-    );
-  document.dispatchEvent(new Event("selectionchange"));
-  window.dispatchEvent(
-    new PointerEvent("pointerup", { bubbles: true, button: 0, isPrimary: true }),
-  );
-  window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
-  const quote = await vi.waitFor(() => {
-    const button = document.querySelector<HTMLButtonElement>(
-      '[data-file-selection-toolbar] button[aria-label="Quote selection in composer"]',
-    );
-    expect(button).not.toBeNull();
-    return button!;
-  });
-  await userEvent.click(quote);
+  await selectFileLines();
+  await userEvent.click(await quoteButton());
   const comments = (
     target: Parameters<ReturnType<typeof useComposerDraftStore.getState>["getComposerDraft"]>[0],
   ) => useComposerDraftStore.getState().getComposerDraft(target)?.reviewComments ?? [];

@@ -15,6 +15,9 @@ import {
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
+import { buildFileReviewComment } from "~/reviewCommentContext";
+
+import { appendBoardReplyDraft } from "./BoardItemAnswer";
 import { boardPanelShortcutAction, type BoardPanelSelection } from "./boardPanel.logic";
 import {
   BoardRightPanel,
@@ -24,6 +27,7 @@ import {
   useBoardPanelModel,
 } from "./boardPanels";
 import { InboxFileTab } from "./InboxFileTab";
+import type { ReadOnlySourceQuoteSelection } from "~/components/files/ReadOnlySourcePreview";
 import { useInboxUiStore } from "./inboxUiStore";
 import { useActiveSpaceViewKey } from "./inboxView";
 
@@ -152,14 +156,30 @@ export function useInboxPanelRef(): ScopedThreadRef | null {
   return primary === undefined ? null : boardPanelHostRef(primary, INBOX_LINKS);
 }
 
+/** A quoted file selection as one line of a reply: its lines, then where they are. */
+function replyQuote(path: string, selection: ReadOnlySourceQuoteSelection) {
+  const { diff, rangeLabel } = buildFileReviewComment({
+    id: "",
+    text: "",
+    filePath: path,
+    ...selection,
+  });
+  const lines = diff
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  return `"${lines.join(" ")}" (${path} ${rangeLabel})`;
+}
+
 /**
  * Beside the Inbox page's list or an ask without a thread: the pull requests, Board items and
  * files its links opened, as T3's right panel shows them beside a thread. The app's right panel
- * keys work on it, and it stays open from ask to ask until closed.
+ * keys work on it, and it stays open from ask to ask until closed. A file's quote goes to the
+ * reply of the ask shown (`replyTo`), and with none there's no quoting.
  */
-export function InboxRightPanel(props: { hostRef: ScopedThreadRef }) {
+export function InboxRightPanel(props: { hostRef: ScopedThreadRef; replyTo: string | null }) {
   const gt = useGT();
-  const { hostRef } = props;
+  const { hostRef, replyTo } = props;
   const model = useBoardPanelModel(INBOX_LINKS, hostRef, false);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const open = useRightPanelStore(
@@ -220,12 +240,27 @@ export function InboxRightPanel(props: { hostRef: ScopedThreadRef }) {
           );
         }
         if (surface?.kind === "file") {
+          const root = surface.owner?.root;
           return (
             <InboxFileTab
               hostRef={hostRef}
               surface={surface}
               keybindings={keybindings}
               composerDraftTarget={hostRef}
+              onQuote={
+                replyTo === null
+                  ? null
+                  : (path, selection) =>
+                      appendBoardReplyDraft(
+                        replyTo,
+                        replyQuote(
+                          root !== undefined && path.startsWith(`${root}/`)
+                            ? path.slice(root.length + 1)
+                            : path,
+                          selection,
+                        ),
+                      )
+              }
             />
           );
         }

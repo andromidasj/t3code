@@ -55,7 +55,7 @@ import { boardAnswerMessage, boardItemAnswers, boardThreadLinkRef } from "./boar
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import { AskBoardLinks } from "./BoardItemLink";
-import { rewriteAskItemLinks } from "./boardLinks";
+import { rewriteAskItemLinks, type AskItemTarget } from "./boardLinks";
 import { boardItemTypeLabel } from "./boardRows";
 import { useForkSettings } from "./forkSettings";
 import {
@@ -394,11 +394,15 @@ function InboxAskBody(props: {
   const panelRef = props.threadRef ?? props.panelRef ?? null;
   // The folder of the item's own file, which its relative links are written from.
   const folder = isHostPath(item.path) ? item.path.slice(0, item.path.lastIndexOf("/")) : null;
+  const resolved = new Map<string, AskItemTarget>();
   const askLinks = {
     environmentId: desk.environmentId ?? null,
-    open: (key: string) => {
+    resolved,
+    open: (target: AskItemTarget) => {
       if (panelRef !== null) {
-        useRightPanelStore.getState().openBoard(panelRef, { itemKey: key, scope: null });
+        useRightPanelStore
+          .getState()
+          .openBoard(panelRef, { itemKey: target.key, itemDone: target.done, scope: null });
       }
     },
   };
@@ -420,7 +424,7 @@ function InboxAskBody(props: {
   const markdown = (text: string, inline = false) => (
     <ChatMarkdown
       inline={inline}
-      text={rewriteAskItemLinks(rewriteBoardThreadLinks(text), desk)}
+      text={rewriteAskItemLinks(rewriteBoardThreadLinks(text), desk, resolved)}
       cwd={folder ?? undefined}
       environmentId={props.environmentId ?? undefined}
       threadRef={props.threadRef}

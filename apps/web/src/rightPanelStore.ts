@@ -130,6 +130,8 @@ export type RightPanelSurface =
 export interface BoardSurfacePatch {
   /** The drilled-in item's key (`<desk slug>/<item id>`); null shows the list. */
   itemKey?: string | null;
+  /** The item shown is its desk's closed one (a link to its done file); unset with `itemKey`. */
+  itemDone?: boolean;
   /** `"all"` or a desk slug; null follows the open thread's bot when it has one. */
   scope?: string | null;
 }
@@ -449,23 +451,26 @@ const patchBoardSurface = (
   patch: BoardSurfacePatch,
 ): ThreadRightPanelState => {
   const { itemKey, scope } = patch;
+  const itemDone = itemKey === undefined ? undefined : patch.itemDone === true;
   const changes = (surface: BoardSurface) =>
     (itemKey !== undefined && itemKey !== (surface.itemKey ?? null)) ||
+    (itemDone !== undefined && itemDone !== (surface.itemDone === true)) ||
     (scope !== undefined && scope !== (surface.scope ?? null));
   if (!current.surfaces.some((surface) => surface.kind === "board" && changes(surface))) {
     return current;
   }
   return {
     ...current,
-    surfaces: current.surfaces.map((surface) =>
-      surface.kind === "board"
-        ? {
-            ...surface,
-            ...(itemKey === undefined ? {} : { itemKey }),
-            ...(scope === undefined ? {} : { scope }),
-          }
-        : surface,
-    ),
+    surfaces: current.surfaces.map((surface) => {
+      if (surface.kind !== "board") return surface;
+      const { itemDone: _itemDone, ...rest } = surface;
+      return {
+        ...(itemDone === undefined ? surface : rest),
+        ...(itemKey === undefined ? {} : { itemKey }),
+        ...(itemDone ? { itemDone } : {}),
+        ...(scope === undefined ? {} : { scope }),
+      };
+    }),
   };
 };
 
@@ -900,15 +905,16 @@ function normalizeRevealLine(line: number | undefined): number | null {
 const optionalString = (value: unknown) =>
   typeof value === "string" || value === null ? { value } : null;
 
-/** A saved Board tab with only the fields it knows, each a string or null. */
+/** A saved Board tab with only the fields it knows, each a string or null (itemDone a flag). */
 function decodeBoardSurface(surface: object): BoardSurface {
-  const { itemKey, scope } = surface as Record<string, unknown>;
+  const { itemKey, itemDone, scope } = surface as Record<string, unknown>;
   const item = optionalString(itemKey);
   const chosen = optionalString(scope);
   return {
     id: "board",
     kind: "board",
     ...(item === null ? {} : { itemKey: item.value }),
+    ...(item?.value != null && itemDone === true ? { itemDone: true } : {}),
     ...(chosen === null ? {} : { scope: chosen.value }),
   };
 }

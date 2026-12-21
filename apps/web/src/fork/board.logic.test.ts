@@ -1288,13 +1288,61 @@ describe("board links", () => {
     expect(resolveAskItemLink(desk, "https://example.com/done/eag747-report.md")).toBeNull();
     expect(resolveAskItemLink(desk, "/d/eagle/open/done/eag747-report-privacy.md")).toBeNull();
     expect(resolveAskItemLink(desk, "notes/plan.md")).toBeNull();
+    const resolved = new Map();
     expect(
       rewriteAskItemLinks(
         "See [fixing scheduled requests](done/eag747-report-privacy.md), [the old one](done/eag999-x.md), [site](https://example.com/a.md) and ![chart](done/eag747.md).",
         merged,
+        resolved,
       ),
     ).toBe(
-      "See [fixing scheduled requests](t3-board://eagle/eag747), the old one, [site](https://example.com/a.md) and ![chart](done/eag747.md).",
+      "See [fixing scheduled requests](t3-board://eagle%40env-2/eag747), the old one, [site](https://example.com/a.md) and ![chart](done/eag747.md).",
+    );
+    // The exact item on the ask's own desk, never one a desk of the same name holds.
+    expect([...resolved]).toEqual([
+      ["t3-board://eagle%40env-2/eag747", { key: "eagle@env-2/eag747", done: true }],
+    ]);
+  });
+
+  it("reads an ask's relative links with a Markdown title, and none in its code", () => {
+    const desk = {
+      slug: "eagle",
+      items: [],
+      done: parseBoardPayload({
+        desks: [
+          {
+            name: "Eagle",
+            slug: "eagle",
+            items: [],
+            done: [{ id: "eag747", ask: "Report", closedAt: "2026-12-18T10:00:00Z" }],
+          },
+        ],
+      })!.desks[0]!.done,
+    };
+    const rewrite = (markdown: string) => rewriteAskItemLinks(markdown, desk, new Map());
+    expect(rewrite('[report](done/eag747-report.md "Details")')).toBe(
+      '[report](t3-board://eagle/eag747 "Details")',
+    );
+    expect(
+      rewrite("[report](done/eag747-report.md 'Details') and [gone](done/eag888.md (Why))"),
+    ).toBe("[report](t3-board://eagle/eag747 'Details') and gone");
+    const code = [
+      "Run `[report](done/eag747-report.md)` and ``a `[x](done/eag888.md)` b``.",
+      "",
+      "```md",
+      "[report](done/eag747-report.md)",
+      "```",
+      "",
+      "    [gone](done/eag888.md)",
+      "",
+      "- [report](done/eag747-report.md)",
+      "    [gone](done/eag888.md)",
+    ].join("\n");
+    // A link under a list item continues the item, so it is read; the indented block is code.
+    expect(rewrite(code)).toBe(
+      code
+        .replace("- [report](done/eag747-report.md)", "- [report](t3-board://eagle/eag747)")
+        .replace(/ {4}\[gone\]\(done\/eag888\.md\)$/, "    gone"),
     );
   });
 

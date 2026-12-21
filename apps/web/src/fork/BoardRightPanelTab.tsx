@@ -267,7 +267,7 @@ export function BoardRightPanelTab(props: {
   };
 
   if (openItemKey !== null) {
-    const row = findBoardItem(data, openItemKey);
+    const row = surface.itemDone === true ? null : findBoardItem(data, openItemKey);
     const itemThread = row === null ? null : boardItemThreadRef(row, projects, threads);
     return (
       <div

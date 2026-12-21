@@ -3649,6 +3649,35 @@ it("opens a relative link to its desk's done item beside the ask, read-only, and
   expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
 });
 
+it("opens a relative done link from the ask's own Board folder, not a same-named desk's open item", async () => {
+  closeBoardTabsAfter();
+  const live = {
+    name: "Studio",
+    slug: "studio",
+    thread: DESK_LINK,
+    items: [{ id: "stu747", type: "decide", ask: "Draft the privacy report?", options: ["Go"] }],
+    rows: [],
+    today: [],
+    errors: [],
+  };
+  await using env = await mountInbox({
+    view: "inbox",
+    board: { built: BOARD.built, desks: [live] },
+    secondBoard: () =>
+      boardWithLinkedAsk("Last time: [the privacy report](done/stu747-report-privacy.md)."),
+  });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio-2/budget" }),
+  );
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("link", { name: "the privacy report" }).click();
+  await vi.waitFor(() => expect(document.querySelector("[data-board-done-item]")).not.toBeNull());
+  await expect.element(boardTab().getByText("Sent the privacy report.")).toBeVisible();
+  expect(boardTab().getByText("Draft the privacy report?").query()).toBeNull();
+});
+
 it("opens a file an ask without a thread links beside it, read from its desk's folder", async () => {
   closeBoardTabsAfter();
   await using env = await mountInbox({

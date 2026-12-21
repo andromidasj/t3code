@@ -28,6 +28,7 @@ import {
   collectBareBoardLinkUris,
   formatBoardLinkHref,
   parseBoardLinkHref,
+  type AskItemTarget,
   type BoardLinkTarget,
 } from "./boardLinks";
 import { BOARD_PATH } from "./boardNavigation";
@@ -88,12 +89,14 @@ function useOpenBoardItem(
 }
 
 /**
- * Set around an Inbox ask's text: its board links name items on the ask's own desk's machine, and
+ * Set around an Inbox ask's text: its board links name items on the ask's own desk's machine, its
+ * relative links (`resolved`, see rewriteAskItemLinks) the exact item on its own desk, and they
  * open beside the ask instead of leaving it.
  */
 export const AskBoardLinks = createContext<{
   readonly environmentId: string | null;
-  readonly open: (key: string) => void;
+  readonly resolved: ReadonlyMap<string, AskItemTarget>;
+  readonly open: (target: AskItemTarget) => void;
 } | null>(null);
 
 /** A board link inside a sentence: its label (or live ask for bare URIs), opening the item. */
@@ -108,13 +111,17 @@ export function BoardItemInlineLink(props: {
   const askLinks = use(AskBoardLinks);
   const environmentId = props.environmentId ?? props.threadRef?.environmentId;
   const openElsewhere = useOpenBoardItem(props.threadRef, props.target, environmentId);
-  const open = askLinks?.open ?? openElsewhere;
+  const resolved = askLinks?.resolved.get(formatBoardLinkHref(props.target));
   const key =
-    askLinks === null
-      ? linkItemKey(board.data, props.target, environmentId)
-      : (boardLinkKey(board.data, props.target, askLinks.environmentId) ??
-        boardLinkItemKey(props.target));
-  const linked = findBoardItem(board.data, key);
+    resolved?.key ??
+    linkItemKey(
+      board.data,
+      props.target,
+      askLinks === null ? environmentId : askLinks.environmentId,
+    );
+  const open = () =>
+    askLinks === null ? openElsewhere(key) : askLinks.open(resolved ?? { key, done: false });
+  const linked = resolved?.done ? null : findBoardItem(board.data, key);
   const trimmed = props.label?.trim() ?? "";
   const explicitLabel = trimmed !== "" && parseBoardLinkHref(trimmed) === null ? trimmed : "";
   const displayLabel =
@@ -125,7 +132,7 @@ export function BoardItemInlineLink(props: {
       href={formatBoardLinkHref(props.target)}
       onClick={(event) => {
         event.preventDefault();
-        open(key);
+        open();
       }}
     >
       {displayLabel}

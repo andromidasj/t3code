@@ -121,40 +121,115 @@ export function resolveAskItemLink(
     desk.items.find((item) => item.path.split(/[/\\]/).at(-1) === `${name}.md`)?.id ??
     byId(desk.items.map((item) => item.id));
   const done = () => byId(desk.done.map((item) => item.id));
-  const lists =
-    match[1] === undefined
-      ? ([
-          ["open", open],
-          ["done", done],
-        ] as const)
-      : ([
-          ["done", done],
-          ["open", open],
-        ] as const);
-  for (const [kind, find] of lists) {
+  const openList = ["open", open] as const;
+  const doneList = ["done", done] as const;
+  for (const [kind, find] of match[1] === undefined ? [openList, doneList] : [doneList, openList]) {
     const itemId = find();
     if (itemId !== undefined) return { kind, itemId };
   }
   return { kind: "missing" };
 }
 
-const MARKDOWN_LINK = /(?<!!)\[([^[\]\n]*)\]\(<?([^()\s<>]+)>?\)/g;
+/** The item an ask's relative link resolved to: its key on the ask's own desk, open or closed. */
+export interface AskItemTarget {
+  readonly key: string;
+  readonly done: boolean;
+}
+
+// A link's destination, then an optional title in any of Markdown's three quotes.
+const MARKDOWN_LINK =
+  /(?<!!)\[([^[\]\n]*)\]\(<?([^()\s<>]+)>?((?:[ \t]+|\n[ \t]*)(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*\)/g;
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const CLOSING_FENCE = /^ {0,3}(`+|~+)[ \t]*$/;
+const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+const INDENTED = /^(?: {4}|\t)/;
+const INLINE_CODE = /(`+)[\s\S]*?(?<!`)\1(?!`)/g;
+
+/** `prose` rewritten by `rewrite` around its inline code spans. */
+function rewriteAroundInlineCode(prose: string, rewrite: (text: string) => string): string {
+  let result = "";
+  let cursor = 0;
+  for (const match of prose.matchAll(INLINE_CODE)) {
+    result += rewrite(prose.slice(cursor, match.index)) + match[0];
+    cursor = match.index + match[0].length;
+  }
+  return result + rewrite(prose.slice(cursor));
+}
 
 /**
- * An ask's Markdown with its links to its desk's items written as board links, and links to items
- * its desk doesn't have left as their label, never a dead link.
+ * `markdown` rewritten by `rewrite` outside its code: fenced and indented code blocks and inline
+ * code spans stay as written. An indented line under a list item continues the item.
+ */
+function rewriteOutsideCode(markdown: string, rewrite: (text: string) => string): string {
+  const out: string[] = [];
+  let prose: string[] = [];
+  const flush = () => {
+    if (prose.length > 0) out.push(rewriteAroundInlineCode(prose.join("\n"), rewrite));
+    prose = [];
+  };
+  let fence: string | null = null;
+  let previousBlank = true;
+  let inCode = false;
+  let inList = false;
+  for (const line of markdown.split("\n")) {
+    if (fence !== null) {
+      out.push(line);
+      const close = CLOSING_FENCE.exec(line)?.[1];
+      if (
+        close !== undefined &&
+        close.startsWith(fence) &&
+        !close.includes(fence[0] === "`" ? "~" : "`")
+      ) {
+        fence = null;
+      }
+      continue;
+    }
+    const blank = line.trim() === "";
+    const opened = FENCE.exec(line)?.[1];
+    if (
+      opened !== undefined ||
+      (!blank && INDENTED.test(line) && !inList && (previousBlank || inCode))
+    ) {
+      flush();
+      out.push(line);
+      fence = opened ?? null;
+      inCode = opened === undefined;
+      previousBlank = false;
+      continue;
+    }
+    if (!blank) {
+      inCode = false;
+      if (!INDENTED.test(line)) inList = LIST_ITEM.test(line);
+    }
+    prose.push(line);
+    previousBlank = blank;
+  }
+  flush();
+  return out.join("\n");
+}
+
+/**
+ * An ask's Markdown with its links to its desk's items written as board links, each recorded in
+ * `resolved` with the exact item it names on that desk, and links to items its desk doesn't have
+ * left as their label, never a dead link. Code stays as written.
  */
 export function rewriteAskItemLinks(
   markdown: string,
-  desk: Pick<BoardDesk, "slug" | "sourceSlug" | "items" | "done">,
+  desk: Pick<BoardDesk, "slug" | "items" | "done">,
+  resolved: Map<string, AskItemTarget>,
 ): string {
   if (!markdown.includes(".md")) return markdown;
-  return markdown.replace(MARKDOWN_LINK, (whole, label: string, href: string) => {
-    const link = resolveAskItemLink(desk, href);
-    if (link === null) return whole;
-    if (link.kind === "missing") return label;
-    return `[${label}](${formatBoardLinkHref({ deskSlug: deskSourceSlug(desk), itemId: link.itemId })})`;
-  });
+  return rewriteOutsideCode(markdown, (prose) =>
+    prose.replace(MARKDOWN_LINK, (whole, label: string, href: string, title?: string) => {
+      const link = resolveAskItemLink(desk, href);
+      if (link === null) return whole;
+      if (link.kind === "missing") return label;
+      const target = { deskSlug: desk.slug, itemId: link.itemId };
+      const boardHref = formatBoardLinkHref(target);
+      resolved.set(boardHref, { key: boardLinkItemKey(target), done: link.kind === "done" });
+      return `[${label}](${boardHref}${title ?? ""})`;
+    }),
+  );
 }
 
 /** A Markdown link to an item, labeled with its ask. */

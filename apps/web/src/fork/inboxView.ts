@@ -136,12 +136,13 @@ const VIEW_ROUTES_KEY = "t3code:fork:sidebar-view-routes";
 const ViewRouteSchema = Schema.Struct({
   /** The thread Threads showed, as a scoped thread key; null when it showed none. */
   thread: Schema.optional(Schema.NullOr(Schema.String)),
-  /** The Inbox's tab and the ask it had open, or on Recently closed the closed ask. */
+  /** The Inbox's tab and the ask it had open, on Recently closed what it had open, on Running the job. */
   inbox: Schema.optional(
     Schema.Struct({
       tab: Schema.String,
       item: Schema.NullOr(Schema.String),
       closed: Schema.optional(Schema.String),
+      run: Schema.optional(Schema.String),
     }),
   ),
   /** By tab, the row last selected in its list (or the ask open from it) and where it sat. */
@@ -177,9 +178,20 @@ function routePlace(router: Pick<AnyRouter, "state">): {
       tab === "closed" && item === null && typeof search.inboxClosed === "string"
         ? search.inboxClosed
         : null;
+    const run =
+      tab === "running" && item === null && typeof search.inboxRun === "string"
+        ? search.inboxRun
+        : null;
     return {
       view: "inbox",
-      route: { inbox: { tab, item, ...(closed === null ? {} : { closed }) } },
+      route: {
+        inbox: {
+          tab,
+          item,
+          ...(closed === null ? {} : { closed }),
+          ...(run === null ? {} : { run }),
+        },
+      },
     };
   }
   const ref = resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});

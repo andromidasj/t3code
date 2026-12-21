@@ -796,6 +796,32 @@ describe("parseBoardPayload", () => {
     expect(older!.runs).toBeUndefined();
   });
 
+  it("keeps a run's current step pointing at the same step once a malformed one drops (r1 #18)", () => {
+    const run = (current: number) =>
+      parseBoardPayload({
+        desks: [
+          {
+            slug: "studio",
+            runs: [
+              {
+                id: "render/partial",
+                steps: [
+                  { name: "", status: "done" },
+                  { name: "Compile", status: "running" },
+                  { name: "Ship", status: "pending" },
+                ],
+                current,
+              },
+            ],
+          },
+        ],
+      })!.desks[0]!.runs![0]!;
+    expect(run(1)).toMatchObject({ current: 0 });
+    expect(run(2)).toMatchObject({ current: 1 });
+    // It pointed at the dropped step: the running one stands in (runCurrentStep).
+    expect(run(0)).toMatchObject({ current: null });
+  });
+
   it("rejects payloads without desks", () => {
     expect(parseBoardPayload(null)).toBeNull();
     expect(parseBoardPayload({ built: "x" })).toBeNull();

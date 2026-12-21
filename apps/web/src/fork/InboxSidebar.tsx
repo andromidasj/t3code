@@ -13,6 +13,7 @@ import { cn } from "~/lib/utils";
 import { readThreadShell } from "~/state/entities";
 
 import { boardAskState, parseBoardItemKey } from "./board.logic";
+import { boardRunState } from "./inboxRuns.logic";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { InboxCountChip } from "./InboxCountChip";
 import { inboxWidgets, InboxWidgetSlot } from "./InboxProjects";
@@ -31,7 +32,7 @@ import {
   inboxShortcutLabel,
   matchesInboxShortcut,
 } from "./inboxShortcuts.logic";
-import { inboxKeyActs, inboxPendingQuestionShown } from "./inboxKeys";
+import { inboxKeyActs } from "./inboxKeys";
 import {
   armInboxScroll,
   focusInboxList,
@@ -138,15 +139,21 @@ function useSidebarSection(
       });
       return { tab, key };
     }
-    // A closed ask stays the place while it lists, or while its Board may still list it.
+    // A closed ask or job stays the place while it lists, or while its Board may still list it.
     const closed = tab === "closed" ? (left.inbox?.closed ?? null) : null;
     const keepClosed =
       closed !== null &&
       (model.closed.some((entry) => entry.key === closed) ||
         boardAskState(board, closed) === "unknown");
+    const run = tab === "running" ? (left.inbox?.run ?? null) : null;
+    const keepRun = run !== null && boardRunState(board, run) !== "gone";
     void navigate({
       to: INBOX_PATH,
-      search: { ...inboxTabSearch(tab), ...(keepClosed ? { inboxClosed: closed } : {}) },
+      search: {
+        ...inboxTabSearch(tab),
+        ...(keepClosed ? { inboxClosed: closed } : {}),
+        ...(keepRun ? { inboxRun: run } : {}),
+      },
       replace,
     });
     return null;
@@ -271,7 +278,7 @@ export function InboxSections(props: {
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
     if (!matchesInboxShortcut(event, inboxShortcuts, "openInbox", navigator.platform)) return;
-    const scope = { router, pendingQuestion: inboxPendingQuestionShown() };
+    const scope = { router };
     if (!inboxKeyActs(event, "openInbox", inboxShortcuts, scope)) return;
     event.preventDefault();
     // An ask is under the tab it was opened from (its route's inboxTab), a thread request Needs you's.

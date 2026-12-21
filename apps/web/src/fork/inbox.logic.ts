@@ -106,7 +106,7 @@ export interface InboxRequestEntry {
   readonly more: number;
 }
 
-export type InboxEntry = InboxItemEntry | InboxReplyEntry | InboxRequestEntry;
+export type InboxEntry = InboxItemEntry | InboxReplyEntry | InboxRequestEntry | InboxRunEntry;
 
 /** An ask that left the Board lately: closed by its desk, or answered here and gone since. */
 export interface InboxClosedAsk {
@@ -275,24 +275,21 @@ const pendingKind = (kind: PendingEntry["kind"]): InboxRequestKind | null => {
  */
 export function inboxThreadRequest(thread: EnvironmentThreadShell): InboxThreadRequest | null {
   const named = shellThreadRequest(thread);
-  if (named === null || named.requestId === null || named.kind === "action") return named;
-  const queue = (thread.source.pendingRequests ?? []).flatMap((entry) => {
-    const kind = pendingKind(entry.kind);
-    return kind === null ? [] : [{ kind, id: entry.id, at: entry.at }];
-  });
-  const current = queue[0];
-  if (current === undefined) return named;
-  return {
-    kind: current.kind,
-    requestId: current.id,
-    id: current.id,
-    at: current.at,
-    more: queue.length - 1,
-  };
+  if (named === null) return null;
+  const queue =
+    named.requestId === null || named.kind === "action"
+      ? []
+      : (thread.source.pendingRequests ?? []).flatMap((entry) => {
+          const kind = pendingKind(entry.kind);
+          return kind === null ? [] : [{ kind, requestId: entry.id, id: entry.id, at: entry.at }];
+        });
+  return { ...(queue[0] ?? named), more: Math.max(0, queue.length - 1) };
 }
 
 /** The request a thread's shell names: an approval first, else its newest (inboxThreadRequest). */
-function shellThreadRequest(thread: EnvironmentThreadShell): InboxThreadRequest | null {
+function shellThreadRequest(
+  thread: EnvironmentThreadShell,
+): Omit<InboxThreadRequest, "more"> | null {
   if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
   if (thread.settledOverride === "settled") return null;
   const { source } = thread;
@@ -306,7 +303,6 @@ function shellThreadRequest(thread: EnvironmentThreadShell): InboxThreadRequest 
     requestId,
     id: requestId ?? kind,
     at,
-    more: 0,
   });
   const pendingAt = pending === null ? null : DateTime.formatIso(pending.createdAt);
   if (thread.hasPendingApprovals) return asked("approval", pendingAt);
@@ -324,7 +320,6 @@ function shellThreadRequest(thread: EnvironmentThreadShell): InboxThreadRequest 
     requestId: null,
     id: `plan:${thread.latestRun?.runId ?? ""}`,
     at: thread.latestRun?.completedAt ?? null,
-    more: 0,
   };
 }
 
@@ -742,8 +737,9 @@ export function buildInbox(input: {
   );
   const newestFirst = (entries: ReadonlyArray<InboxItemEntry>) =>
     entries.toSorted((a, b) => time(b.at) - time(a.at));
-  const runs = inboxRuns(input.data?.desks ?? []);
+  const openRuns = inboxRuns(input.data?.desks ?? []);
   const sortedNeeds = needs.toSorted((a, b) => compareInboxUrgency(a.row.item, b.row.item, now));
+  const needsRows = inboxNeedsRows({ needs: sortedNeeds, requests }, now);
   const held = heldAmong(input.threads);
   const projects = (input.projects ?? []).map((project): InboxProjectEntry => {
     const reaches = (ref: { readonly environmentId: string; readonly threadId: string } | null) =>
@@ -758,13 +754,17 @@ export function buildInbox(input: {
       kind: "project",
       key: project.key,
       project,
-      asks: inboxNeedsRows({ needs: sortedNeeds, requests }, now).filter((entry) =>
+      asks: needsRows.filter((entry) =>
         entry.kind === "request"
           ? project.lineage.has(sidebarThreadKey(entry.thread))
           : reaches(boardThreadLinkRef(entry.row.item.thread, held)),
       ),
-      runs: runs.filter((entry) => reaches(runOwnerRef(entry.run, held))),
+      runs: openRuns.filter((entry) => reaches(runOwnerRef(entry.run, held))),
     };
+  });
+  const runs = openRuns.map((entry) => {
+    const name = projects.find((project) => project.runs.includes(entry))?.project.name ?? "";
+    return name === "" ? entry : { ...entry, project: name };
   });
   return {
     runs,
@@ -914,14 +914,15 @@ export function inboxTabCount(model: InboxModel, tab: InboxTab): number {
 }
 
 /**
- * The rows a tab lists, top to bottom: Needs you lists its thread requests among its asks and its
- * replies after them.
+ * The rows a tab lists, top to bottom, which its steps follow: Needs you lists its thread requests
+ * among its asks and its replies after them, Running its runs before its asks.
  */
 export function inboxSequence(
   model: InboxModel,
   tab: InboxTab,
   now: number = Date.now(),
 ): ReadonlyArray<InboxEntry> {
+  if (tab === "running") return inboxRunningEntries(model);
   const asks = inboxTabAsks(model, tab, now);
   return tab === "needs" ? [...asks, ...model.replies] : asks;
 }

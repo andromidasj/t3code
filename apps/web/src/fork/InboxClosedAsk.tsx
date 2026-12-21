@@ -10,7 +10,7 @@ import {
   MessageSquareTextIcon,
   Undo2Icon,
 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
@@ -35,6 +35,7 @@ import {
   inboxClosedState,
   type InboxClosedAsk,
   type InboxClosedState,
+  type InboxTab,
 } from "./inbox.logic";
 import { inboxKeyActs } from "./inboxKeys";
 import {
@@ -96,8 +97,117 @@ const replyExcerpt = (text: string) =>
     .slice(0, 3)
     .join("\n");
 
-/** The Inbox page's main column, where a closed ask's bare arrows and Escape act. */
+/** The Inbox page's main column, where an open panel's bare arrows and Escape act. */
 const INBOX_MAIN_COLUMN = "[data-inbox-main]";
+
+/**
+ * An open panel's place in its tab's list and its document keys: ↑↓ and Previous/Next step
+ * through `sequence` with `open` (from outside it, Next opens its first row), Escape goes back to
+ * the list, and the open row is kept as the tab's selection, where the list puts focus once the
+ * panel closes.
+ */
+export function useInboxSequenceKeys<T extends { readonly key: string }>(props: {
+  readonly tab: InboxTab;
+  readonly entryKey: string | null;
+  readonly sequence: ReadonlyArray<T>;
+  readonly open: (entry: T) => void;
+  readonly back: () => void;
+  readonly ref: RefObject<HTMLElement | null>;
+}) {
+  const { tab, entryKey, sequence, ref } = props;
+  const router = useRouter();
+  const { inboxShortcuts } = useForkSettings();
+  const index = entryKey === null ? -1 : sequence.findIndex((entry) => entry.key === entryKey);
+  const step = (by: 1 | -1): T | null => sequence[index + by] ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stores the open row as its tab's selection, where its list puts focus once the panel closes
+  useEffect(() => {
+    if (entryKey !== null && index >= 0) rememberInboxFocus(tab, entryKey, index);
+  }, [entryKey, index, tab]);
+  const onKeyDown = useStableCallback((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    const platform = navigator.platform;
+    const scope = { router, surface: ref.current };
+    // The bare keys belong to what has focus: the right panel's arrows scroll it.
+    const target = event.target instanceof Node ? event.target : null;
+    const inMain =
+      target === null ||
+      target === document.body ||
+      (ref.current?.closest(INBOX_MAIN_COLUMN)?.contains(target) ?? false);
+    const move = (["listUp", "listDown", "previous", "next"] as const).find((id) =>
+      matchesInboxShortcut(event, inboxShortcuts, id, platform),
+    );
+    if (
+      move !== undefined &&
+      (inMain || move === "previous" || move === "next") &&
+      inboxKeyActs(event, move, inboxShortcuts, scope)
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      const next = step(move === "listUp" || move === "previous" ? -1 : 1);
+      if (next !== null) props.open(next);
+      return;
+    }
+    if (
+      inMain &&
+      matchesInboxShortcut(event, inboxShortcuts, "back", platform) &&
+      inboxKeyActs(event, "back", inboxShortcuts, scope)
+    ) {
+      event.preventDefault();
+      props.back();
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the panel's document keys: step through its list, and back to it
+  useEffect(() => {
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onKeyDown]);
+  return { index, step };
+}
+
+/** An open panel's "2 of 5" and its ↑ and ↓ buttons, with their keys as hints. */
+export function InboxSequenceSteps<T extends { readonly key: string }>(props: {
+  readonly index: number;
+  readonly step: (by: 1 | -1) => T | null;
+  readonly open: (entry: T) => void;
+  readonly positionLabel: string;
+  readonly previousLabel: string;
+  readonly nextLabel: string;
+}) {
+  const { inboxShortcuts } = useForkSettings();
+  const steps = [
+    { id: "previous", target: props.step(-1), icon: <ArrowUpIcon />, key: "listUp" },
+    { id: "next", target: props.step(1), icon: <ArrowDownIcon />, key: "listDown" },
+  ] as const;
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      {props.index < 0 ? null : (
+        <span data-inbox-ask-position className="px-1.5 text-muted-foreground text-xs tabular-nums">
+          {props.positionLabel}
+        </span>
+      )}
+      {steps.map(({ id, target, icon, key }) => {
+        const label = inboxShortcutLabel(inboxShortcuts, key, navigator.platform);
+        return (
+          <Button
+            key={id}
+            size="xs"
+            variant="ghost-muted"
+            disabled={target === null}
+            aria-label={id === "previous" ? props.previousLabel : props.nextLabel}
+            aria-keyshortcuts={inboxAriaKeyShortcut(inboxShortcuts, key, navigator.platform)}
+            onClick={() => {
+              if (target !== null) props.open(target);
+            }}
+          >
+            {icon}
+            {/* The arrow keys need no hint beside their own arrow. */}
+            {label === null || label === "↑" || label === "↓" ? null : <Kbd>{label}</Kbd>}
+          </Button>
+        );
+      })}
+    </span>
+  );
+}
 
 /**
  * A closed ask in the main panel, read-only, as an open ask shows: what was answered and when,
@@ -107,7 +217,8 @@ const INBOX_MAIN_COLUMN = "[data-inbox-main]";
  */
 export function InboxClosedAskPanel(props: {
   readonly entry: InboxClosedAsk | null;
-  readonly sequence: ReadonlyArray<InboxClosedAsk>;
+  /** Recently closed's asks and runs, which its steps open. */
+  readonly sequence: ReadonlyArray<{ readonly key: string }>;
   readonly pending: boolean;
 }) {
   const gt = useGT();
@@ -117,7 +228,6 @@ export function InboxClosedAskPanel(props: {
   const openThread = useOpenThread();
   const navigate = useNavigate();
   const sendAnswer = useSendBoardAnswer();
-  const { inboxShortcuts } = useForkSettings();
   const ref = useRef<HTMLDivElement>(null);
   const thread = entry === null ? null : closedAskThread(entry);
   const threadRef = closedRef(thread);
@@ -153,50 +263,14 @@ export function InboxClosedAskPanel(props: {
     if (receiptKey === null || receiptAt === null || revision === undefined) return;
     reviseBoardSentAnswer(receiptKey, receiptAt, revision);
   }, [receiptKey, receiptAt, revision]);
-  const index = entry === null ? -1 : sequence.findIndex((ask) => ask.key === entry.key);
-  const step = (by: 1 | -1) => sequence[index + by] ?? null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stores the open closed ask as Recently closed's selection, where its list puts focus once it closes
-  useEffect(() => {
-    if (entry !== null && index >= 0) rememberInboxFocus("closed", entry.key, index);
-  }, [entry, index]);
-  const onKeyDown = useStableCallback((event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing) return;
-    const platform = navigator.platform;
-    const scope = { router, surface: ref.current };
-    // The bare keys belong to what has focus: the right panel's arrows scroll it.
-    const target = event.target instanceof Node ? event.target : null;
-    const inMain =
-      target === null ||
-      target === document.body ||
-      (ref.current?.closest(INBOX_MAIN_COLUMN)?.contains(target) ?? false);
-    const move = (["listUp", "listDown", "previous", "next"] as const).find((id) =>
-      matchesInboxShortcut(event, inboxShortcuts, id, platform),
-    );
-    if (
-      move !== undefined &&
-      (inMain || move === "previous" || move === "next") &&
-      inboxKeyActs(event, move, inboxShortcuts, scope)
-    ) {
-      event.preventDefault();
-      event.stopPropagation();
-      const next = step(move === "listUp" || move === "previous" ? -1 : 1);
-      if (next !== null) openClosed(next.key, true);
-      return;
-    }
-    if (
-      inMain &&
-      matchesInboxShortcut(event, inboxShortcuts, "back", platform) &&
-      inboxKeyActs(event, "back", inboxShortcuts, scope)
-    ) {
-      event.preventDefault();
-      openClosed(null);
-    }
+  const { index, step } = useInboxSequenceKeys({
+    tab: "closed",
+    entryKey: entry?.key ?? null,
+    sequence,
+    open: (next) => openClosed(next.key, true),
+    back: () => openClosed(null),
+    ref,
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the panel's document keys: step through the closed asks, and back to the list
-  useEffect(() => {
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onKeyDown]);
 
   const showInThread = () => {
     if (target === null || entry === null || itemId === null) return;
@@ -286,10 +360,6 @@ export function InboxClosedAskPanel(props: {
     evidence.kind === "located" && evidence.reply !== null ? replyExcerpt(evidence.reply) : "";
   const pendingLabel = gt({ context: "a closed ask's thread history is still loading" })`Loading…`;
   const position = index + 1;
-  const steps = [
-    { id: "previous", target: step(-1), icon: <ArrowUpIcon />, key: "listUp" },
-    { id: "next", target: step(1), icon: <ArrowDownIcon />, key: "listDown" },
-  ] as const;
   return (
     <div ref={ref} className="min-h-0 flex-1 overflow-y-auto px-4">
       <article
@@ -338,38 +408,16 @@ export function InboxClosedAskPanel(props: {
             <Undo2Icon />
             {gt({ context: "move a closed ask back to Needs you" })`Reopen`}
           </Button>
-          <span className="inline-flex items-center gap-0.5">
-            {position === 0 ? null : (
-              <span
-                data-inbox-ask-position
-                className="px-1.5 text-muted-foreground text-xs tabular-nums"
-              >
-                {gt({ context: "an open ask's place in its list" })`${{ position }} of ${{
-                  count: sequence.length,
-                }}`}
-              </span>
-            )}
-            {steps.map(({ id, target, icon, key }) => {
-              const label = inboxShortcutLabel(inboxShortcuts, key, navigator.platform);
-              return (
-                <Button
-                  key={id}
-                  size="xs"
-                  variant="ghost-muted"
-                  disabled={target === null}
-                  aria-label={id === "previous" ? gt`Previous ask` : gt`Next ask`}
-                  aria-keyshortcuts={inboxAriaKeyShortcut(inboxShortcuts, key, navigator.platform)}
-                  onClick={() => {
-                    if (target !== null) openClosed(target.key, true);
-                  }}
-                >
-                  {icon}
-                  {/* The arrow keys need no hint beside their own arrow. */}
-                  {label === null || label === "↑" || label === "↓" ? null : <Kbd>{label}</Kbd>}
-                </Button>
-              );
-            })}
-          </span>
+          <InboxSequenceSteps
+            index={index}
+            step={step}
+            open={(next) => openClosed(next.key, true)}
+            positionLabel={gt({ context: "an open ask's place in its list" })`${{ position }} of ${{
+              count: sequence.length,
+            }}`}
+            previousLabel={gt`Previous ask`}
+            nextLabel={gt`Next ask`}
+          />
         </div>
         <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5">
           {entry.summary === "" ? null : (

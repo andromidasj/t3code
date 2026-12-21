@@ -33,7 +33,7 @@ import {
 } from "./boardAnswer.logic";
 import type { HeldThread } from "./boardAnswer.logic";
 import { boardAnswerSending, toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
-import type { BoardData, BoardDataSnapshot } from "./boardData";
+import { boardRunStepStatuses, type BoardData, type BoardDataSnapshot } from "./boardData";
 import { boardProjectEntries } from "./homeProjects.logic";
 import { inboxEndedRuns, noteSeenRuns, type SeenRuns } from "./inboxRuns.logic";
 import {
@@ -48,7 +48,7 @@ import {
   type BoardSentAnswers,
 } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
-import { inboxKeyActs, inboxPendingQuestionShown, pressedShortcut } from "./inboxKeys";
+import { inboxKeyActs, pressedShortcut } from "./inboxKeys";
 import { inboxDigitFromEvent, matchesInboxShortcut } from "./inboxShortcuts.logic";
 import {
   buildInbox,
@@ -165,6 +165,15 @@ const SeenRunsSchema = Schema.Record(
       threadId: Schema.NullOr(Schema.String),
       thread: Schema.NullOr(Schema.String),
       endedAt: Schema.NullOr(Schema.String),
+      steps: Schema.optional(
+        Schema.Array(
+          Schema.Struct({
+            name: Schema.String,
+            status: Schema.Literals(boardRunStepStatuses),
+            summary: Schema.NullOr(Schema.String),
+          }),
+        ),
+      ),
     }),
   ),
 );
@@ -418,12 +427,19 @@ export function useOpenInboxEntry() {
   const openItem = useOpenInboxItem();
   const openRequest = useOpenInboxRequest();
   const openThread = useOpenThread();
+  const navigate = useNavigate();
   return (entry: InboxEntry, tab: InboxTab, options: { readonly replace?: boolean } = {}) =>
     entry.kind === "item"
       ? openItem(entry.row, { tab, ...options })
       : entry.kind === "request"
         ? openRequest(entry, options)
-        : openThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id });
+        : entry.kind === "run"
+          ? navigate({
+              to: INBOX_PATH,
+              search: { ...inboxTabSearch("running"), inboxRun: entry.key },
+              replace: options.replace ?? false,
+            })
+          : openThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id });
 }
 
 /** Whether this client holds the thread now, so a Board link's id as written names it. */
@@ -705,14 +721,7 @@ export function useInboxStepKeys(model: InboxModel) {
       openInboxSearch(router);
       return;
     }
-    if (
-      jump !== null &&
-      inboxKeyActs(event, "jumpToAsk", inboxShortcuts, {
-        router,
-        surface,
-        pendingQuestion: inboxPendingQuestionShown(),
-      })
-    ) {
+    if (jump !== null && inboxKeyActs(event, "jumpToAsk", inboxShortcuts, { router, surface })) {
       // A digit past the tab's last ask opens nothing.
       event.preventDefault();
       event.stopPropagation();

@@ -17,7 +17,16 @@ export interface InboxRunEntry {
   readonly run: BoardRun;
   /** Its last event, else its last update. */
   readonly at: string | null;
+  /** The Projects entry whose lineage holds it (buildInbox), else its id's prefix. */
+  readonly project: string;
 }
+
+/** How an ended run finished: the run file's own final status when last seen, else Ended. */
+export type InboxEndedRunStatus = "ended" | "done" | "failed" | "stopped";
+
+/** A run status that says the run is over, which ends it while its feed still lists it. */
+export const finalRunStatus = (status: string): Exclude<InboxEndedRunStatus, "ended"> | null =>
+  status === "done" || status === "failed" || status === "stopped" ? status : null;
 
 const STATE_ORDER: Readonly<Record<BoardRunState, number>> = {
   stalled: 0,
@@ -37,13 +46,16 @@ const inboxRunKey = (desk: Pick<BoardDesk, "slug">, runId: string) => `${desk.sl
 export function inboxRuns(desks: ReadonlyArray<BoardDesk>): InboxRunEntry[] {
   return desks
     .flatMap((desk) =>
-      (desk.runs ?? []).map((run): InboxRunEntry => ({
-        kind: "run",
-        key: inboxRunKey(desk, run.id),
-        desk,
-        run,
-        at: run.lastEvent?.at ?? run.updatedAt,
-      })),
+      (desk.runs ?? [])
+        .filter((run) => finalRunStatus(run.status) === null)
+        .map((run): InboxRunEntry => ({
+          kind: "run",
+          key: inboxRunKey(desk, run.id),
+          desk,
+          run,
+          at: run.lastEvent?.at ?? run.updatedAt,
+          project: run.id.includes("/") ? run.id.split("/")[0]! : "",
+        })),
     )
     .toSorted(
       (a, b) =>
@@ -92,36 +104,34 @@ const roundOf = (step: BoardRunStep) => {
  * first of them stood. Steps without a number never fold.
  */
 export function runStepRows(run: Pick<BoardRun, "steps">): RunStepRow[] {
-  const reached = run.steps
-    .filter((step) => step.status !== "pending")
-    .map(roundOf)
-    .filter((round) => round !== null);
-  const latest = reached.length === 0 ? null : Math.max(...reached);
-  const past = (step: BoardRunStep) => {
-    const round = roundOf(step);
-    return latest !== null && round !== null && round < latest && step.status === "done";
-  };
-  const folded = run.steps.filter(past);
-  if (folded.length < 2) {
-    return run.steps.map((step, index) => ({ kind: "step", index, step }));
-  }
-  const rounds = folded.map((step) => roundOf(step)!);
-  const rows: RunStepRow[] = [];
-  run.steps.forEach((step, index) => {
-    if (!past(step)) {
-      rows.push({ kind: "step", index, step });
-      return;
-    }
-    if (step === folded[0]) {
-      rows.push({
-        kind: "rounds",
-        from: Math.min(...rounds),
-        to: Math.max(...rounds),
-        steps: folded,
-      });
-    }
+  const rounds = run.steps.map(roundOf);
+  const reached = rounds.filter(
+    (round, index): round is number => round !== null && run.steps[index]?.status !== "pending",
+  );
+  const latest = Math.max(...reached);
+  const past = run.steps.map((step, index) => {
+    const round = rounds[index] ?? null;
+    return round !== null && round < latest && step.status === "done";
   });
-  return rows;
+  const folded = run.steps.filter((_, index) => past[index]);
+  const foldedRounds = rounds.filter(
+    (round, index): round is number => round !== null && past[index] === true,
+  );
+  const fold = folded.length >= 2;
+  return run.steps.flatMap((step, index): RunStepRow[] =>
+    !fold || !past[index]
+      ? [{ kind: "step", index, step }]
+      : step === folded[0]
+        ? [
+            {
+              kind: "rounds",
+              from: Math.min(...foldedRounds),
+              to: Math.max(...foldedRounds),
+              steps: folded,
+            },
+          ]
+        : [],
+  );
 }
 
 /** How many of the current step's events a job view shows before "Show N earlier". */
@@ -152,6 +162,13 @@ export function summaryItems(summary: string): ReadonlyArray<string> | null {
   return items.length > 1 ? items.filter((item) => item !== "") : null;
 }
 
+/** A run's step as this device last saw it. */
+export interface SeenRunStep {
+  readonly name: string;
+  readonly status: BoardRunStep["status"];
+  readonly summary: string | null;
+}
+
 /** What this device last saw of a desk's run, to tell when it left the feed. */
 export interface SeenRun {
   readonly title: string;
@@ -159,8 +176,40 @@ export interface SeenRun {
   readonly environmentId: string | null;
   readonly threadId: string | null;
   readonly thread: string | null;
-  /** When it was first missing from a full read of its desk; null while listed. */
+  /** When it was first missing from a full read of its desk, or first final; null while open. */
   readonly endedAt: string | null;
+  /** Its last steps, bounded; absent in records from before they were kept. */
+  readonly steps?: ReadonlyArray<SeenRunStep> | undefined;
+}
+
+const SEEN_STEPS = 20;
+const SEEN_SUMMARY_CHARS = 280;
+
+const seenSteps = (run: BoardRun): ReadonlyArray<SeenRunStep> =>
+  run.steps.slice(-SEEN_STEPS).map((step) => ({
+    name: step.name,
+    status: step.status,
+    summary: step.summary === null ? null : step.summary.slice(0, SEEN_SUMMARY_CHARS),
+  }));
+
+/**
+ * Whether the run's desk was read in full, so a run it doesn't list (or lists as final) has
+ * ended; "unknown" while that desk's read fails, hasn't answered or isn't there.
+ */
+export function boardRunState(
+  board: Pick<BoardDataSnapshot, "data" | "failed" | "unanswered">,
+  key: string,
+): "open" | "gone" | "unknown" {
+  const desk = board.data?.desks.find((entry) => key.startsWith(`${entry.slug}/`));
+  const run = desk?.runs?.find((entry) => inboxRunKey(desk, entry.id) === key);
+  if (run !== undefined && finalRunStatus(run.status) === null) return "open";
+  const environmentId = desk?.environmentId ?? null;
+  return desk?.runs === undefined ||
+    environmentId === null ||
+    board.failed.includes(environmentId) ||
+    board.unanswered.includes(environmentId)
+    ? "unknown"
+    : "gone";
 }
 
 /** By desk slug, then run id. */
@@ -196,15 +245,16 @@ export function noteSeenRuns(
     const listed = new Set<string>();
     for (const run of desk.runs) {
       listed.add(run.id);
+      const before = seen[run.id];
       const entry: SeenRun = {
         title: run.title,
         status: run.status,
         environmentId: run.environmentId,
         threadId: run.threadId,
         thread: run.thread,
-        endedAt: null,
+        endedAt: finalRunStatus(run.status) === null ? null : (before?.endedAt ?? nowIso),
+        steps: seenSteps(run),
       };
-      const before = seen[run.id];
       if (before === undefined || JSON.stringify(before) !== JSON.stringify(entry)) {
         seen[run.id] = entry;
         changed = true;
@@ -233,19 +283,22 @@ export function noteSeenRuns(
   return changed ? next : stored;
 }
 
-/** How an ended run finished: the run file's own final status when last seen, else Ended. */
-export type InboxEndedRunStatus = "ended" | "done" | "failed" | "stopped";
-
-/** A run that left its desk's feed in the last 7 days, for Recently closed. */
+/** A run that ended in the last 7 days, for Recently closed. */
 export interface InboxEndedRunEntry {
   readonly kind: "ended";
+  /** `run:` and its open key. */
   readonly key: string;
   readonly desk: BoardDesk;
   readonly title: string;
   readonly status: InboxEndedRunStatus;
   readonly thread: { readonly environmentId: string; readonly threadId: string } | null;
   readonly at: string;
+  /** Its steps when last seen. */
+  readonly steps: ReadonlyArray<SeenRunStep>;
 }
+
+/** The Recently closed key of a run's open key. */
+export const endedRunKey = (runKey: string) => `run:${runKey}`;
 
 /** The desks' runs that ended in the last 7 days, by what this device saw. */
 export function inboxEndedRuns(
@@ -256,21 +309,20 @@ export function inboxEndedRuns(
   return desks.flatMap((desk) =>
     Object.entries(stored[desk.slug] ?? {}).flatMap(([id, seen]): InboxEndedRunEntry[] => {
       if (seen.endedAt === null || now - time(seen.endedAt) > ENDED_FOR_MS) return [];
-      // Listed again since: Running has it.
-      if (desk.runs?.some((run) => run.id === id)) return [];
-      const status =
-        seen.status === "done" || seen.status === "failed" || seen.status === "stopped"
-          ? seen.status
-          : "ended";
+      // Listed again since, not final: Running has it.
+      if (desk.runs?.some((run) => run.id === id && finalRunStatus(run.status) === null)) {
+        return [];
+      }
       return [
         {
           kind: "ended",
-          key: `run:${inboxRunKey(desk, id)}`,
+          key: endedRunKey(inboxRunKey(desk, id)),
           desk,
           title: seen.title,
-          status,
+          status: finalRunStatus(seen.status) ?? "ended",
           thread: runOwnerRef(seen),
           at: seen.endedAt,
+          steps: seen.steps ?? [],
         },
       ];
     }),

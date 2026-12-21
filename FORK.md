@@ -326,15 +326,18 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      asks. (The Needs you tab is not upstream's Needs you thread status, a thread whose
      agent waits on something only you can finish; that status shows on thread rows.) Running
      lists, as compact cards in one order, the open runs its desks publish (`desks[i].runs`, the
-     stall watchdog's feed of `agent-run` jobs, by their desk's Space) stalled, slow, offline,
+     stall watchdog's feed of `agent-run` jobs, by their desk's Space; a run whose `status` is
+     done, failed or stopped has ended, though the feed still lists it) stalled, slow, offline,
      then running, then the asks a bot acts on (`status: working`, or answered from this Mac),
      Stuck ones first (red dot: nothing touched it for 3 hours), newest activity first. A run's
      card shows its title and project (the Projects entry whose thread lineage holds its owner
      thread, else its id's prefix), its state (Running, Slow amber, Stalled red, Offline muted),
      a step bar (done, current, pending; failed and stopped their own), the step it's on, its last
      event and age, and its `note` as an alert strip. It opens a full-panel job view
-     (`?inboxRun=`) with "N of M", ↑/↓ and ⇧⌘[ / ⇧⌘] through the runs and Escape back to its
-     card: goal, state and since when, host, Open owner thread and the steps, done ones folded to
+     (`?inboxRun=`, which a Space comes back to) with "N of M", ↑/↓ and ⇧⌘[ / ⇧⌘] through
+     Running's list, runs and asks alike, and Escape back to its card. It reads the job from the
+     whole Space, whatever the search or picks, says it ended only once its desk was read in full
+     (else "Couldn't read this job's board." with Try again, keeping the route), and shows: goal, state and since when, host, Open owner thread and the steps, done ones folded to
      their summary, done steps of rounds before the latest ("Review 2", "Fixes 2") folded into one
      row, a summary that lists things (one per line or `; `-separated, as Scope's) showing 5 and
      "N more", and the current step's last 4 events with Show N earlier. An ask's card reads
@@ -349,13 +352,15 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the same ask and summary, read as plain text), the Space's settled threads, and runs that
      left their desk's feed, as Ended (or Done, Failed or Stopped when the run last seen said so):
      the feed lists only open runs, so this Mac remembers each desk's runs (bounded, in its
-     storage) and ends one missing from a desk read in full; a run that returns goes back to
-     Running. An ended run opens its owner thread. A closed
+     storage, with its last 20 steps) and ends one missing from a desk read in full; a run that
+     returns goes back to Running. An ended run opens read-only in the main panel: how it ended,
+     Open owner thread, and its steps under "Last seen", which may still read as running; ↑/↓
+     step through Recently closed's asks and runs. A closed
      ask's row shows this Mac's answer (else its summary) and where it stands: Done (a run there
      completed after the answer, or a later turn followed it), Still going (its answer's thread
      is running), No reply (otherwise: the desk closing it or a failed run isn't a reply) or
      Closed by the bot (no answer from this Mac). It opens read-only in the main panel, as an
-     open ask does, with "N of M" and ↑/↓ through the closed asks and Escape back: the answer
+     open ask does, with "N of M" and ↑/↓ through the closed asks and runs and Escape back: the answer
      and how long ago (this Mac's own answer, confirmed and updated from its message in the
      thread: a queued answer edited before it ran shows as edited, and one edited into another
      ask or a move is no answer), the first lines of the bot's first reply to it, in its own

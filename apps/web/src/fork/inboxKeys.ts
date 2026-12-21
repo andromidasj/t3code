@@ -31,15 +31,13 @@ export interface InboxKeyScope {
   readonly router: Pick<AnyRouter, "state">;
   /** An element of the handler's surface: its keys act only while it shows. */
   readonly surface?: HTMLElement | null;
-  /** The thread shows a provider question, which takes its own digit keys; read from the page when unset. */
-  readonly pendingQuestion?: boolean;
 }
 
 /**
  * Whether the open ask's thread shows a provider question (see InboxItemComposerBar), or a thread
  * request's does: its chat's own question panel.
  */
-export const inboxPendingQuestionShown = () =>
+const inboxPendingQuestionShown = () =>
   document.querySelector("[data-fork-inbox-composer-bar][data-pending-question]") !== null ||
   (document.querySelector("[data-inbox-request-bar]") !== null &&
     document.querySelector("[data-pending-user-input-toggle]") !== null);
@@ -114,9 +112,7 @@ export function inboxKeyActs(
         ? "field"
         : null,
     // Every Inbox key yields a question's digits, whichever action a custom binding gave them.
-    questionKey:
-      (scope.pendingQuestion ?? inboxPendingQuestionShown()) &&
-      pendingQuestionShortcutDigit(event) !== null,
+    questionKey: inboxPendingQuestionShown() && pendingQuestionShortcutDigit(event) !== null,
   });
 }
 

@@ -1,16 +1,14 @@
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, MessageSquareTextIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeftIcon, MessageSquareTextIcon, RefreshCwIcon } from "lucide-react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { Button } from "~/components/ui/button";
-import { Kbd } from "~/components/ui/kbd";
-import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 
 import type { BoardRun, BoardRunState, BoardRunStep } from "./boardData";
-import { useForkSettings } from "./forkSettings";
-import { inboxKeyActs } from "./inboxKeys";
+import type { InboxRunningEntry } from "./inbox.logic";
+import { InboxSequenceSteps, useInboxSequenceKeys, useOpenClosedAsk } from "./InboxClosedAsk";
 import {
   LIST_ITEMS_SHOWN,
   RUN_EVENTS_SHOWN,
@@ -19,18 +17,14 @@ import {
   runStepEvents,
   runStepRows,
   summaryItems,
+  type InboxEndedRunEntry,
   type InboxEndedRunStatus,
   type InboxRunEntry,
 } from "./inboxRuns.logic";
-import {
-  inboxAriaKeyShortcut,
-  inboxShortcutLabel,
-  matchesInboxShortcut,
-} from "./inboxShortcuts.logic";
 import { SearchHighlight } from "./inboxSearch";
 import { Age } from "./InboxSidebar";
-import { INBOX_PATH, inboxTabSearch, rememberInboxFocus } from "./inboxView";
-import { heldThreadShell, useOpenThread } from "./useInbox";
+import { INBOX_PATH, inboxTabSearch } from "./inboxView";
+import { heldThreadShell, useOpenInboxEntry, useOpenThread } from "./useInbox";
 
 /** Opens a run's job view in the main panel, or Running's list with none. */
 export function useOpenInboxRun() {
@@ -43,7 +37,7 @@ export function useOpenInboxRun() {
     });
 }
 
-const STATE_DOT: Readonly<Record<BoardRunState, string>> = {
+export const STATE_DOT: Readonly<Record<BoardRunState, string>> = {
   running: "bg-success",
   slow: "bg-warning",
   stalled: "bg-destructive",
@@ -139,7 +133,7 @@ function RunNote(props: { run: BoardRun }) {
  * A Running card for an open run: its title and project, state, step bar, the step it's on, its
  * last event and how long ago, and its note as an alert strip. It opens the job view.
  */
-export function InboxRunCard(props: { entry: InboxRunEntry; project: string; onOpen: () => void }) {
+export function InboxRunCard(props: { entry: InboxRunEntry; onOpen: () => void }) {
   const gt = useGT();
   const { run } = props.entry;
   const current = runCurrentStep(run);
@@ -167,8 +161,8 @@ export function InboxRunCard(props: { entry: InboxRunEntry; project: string; onO
             <span className="font-medium">
               <SearchHighlight text={run.title} />
             </span>
-            {props.project === "" ? null : (
-              <span className="text-muted-foreground"> · {props.project}</span>
+            {props.entry.project === "" ? null : (
+              <span className="text-muted-foreground"> · {props.entry.project}</span>
             )}
           </span>
           <RunState state={run.state} />
@@ -188,9 +182,6 @@ export function InboxRunCard(props: { entry: InboxRunEntry; project: string; onO
   );
 }
 
-/** The Inbox page's main column, where the job view's bare arrows and Escape act. */
-const INBOX_MAIN_COLUMN = "[data-inbox-main]";
-
 /** How a run in Recently closed ended. */
 export function EndedRunLabel(props: { status: InboxEndedRunStatus }) {
   const gt = useGT();
@@ -207,93 +198,108 @@ export function EndedRunLabel(props: { status: InboxEndedRunStatus }) {
   );
 }
 
+function OwnerThreadButton(props: {
+  owner: { readonly environmentId: string; readonly threadId: string } | null;
+}) {
+  const gt = useGT();
+  const openThread = useOpenThread();
+  const { owner } = props;
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      disabled={owner === null}
+      onClick={() => {
+        if (owner !== null) void openThread(owner);
+      }}
+    >
+      <MessageSquareTextIcon />
+      {gt`Open owner thread`}
+    </Button>
+  );
+}
+
+/** A panel's one line and its way back, while it has no job to show. */
+function RunPanelNotice(props: {
+  panelRef: RefObject<HTMLDivElement | null>;
+  text: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      ref={props.panelRef}
+      tabIndex={-1}
+      className="min-h-0 flex-1 overflow-y-auto px-4 outline-none"
+    >
+      <div className="chat-content-lane flex flex-col items-start gap-2 py-4">
+        <p className="text-muted-foreground text-sm">{props.text}</p>
+        {props.children === undefined ? null : (
+          <div className="flex flex-wrap items-center gap-1">{props.children}</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
- * A run's full-panel job view: its goal, state and since when, host, owner thread and steps.
- * Done steps fold to their summaries, past rounds to one row, the current step shows its last
- * events. ↑↓ and Previous/Next step through Running's runs; Escape goes back to the list with
- * the card selected.
+ * A run's job view; ↑↓ step through Running's list, jobs and asks, Escape goes back to it. A job
+ * a full read of its desk no longer lists shows what was last seen of it; one whose desk can't
+ * be read says so, with Try again, and keeps its place.
  */
 export function InboxRunPanel(props: {
   readonly entry: InboxRunEntry | null;
-  readonly sequence: ReadonlyArray<InboxRunEntry>;
-  readonly project: string;
+  readonly ended: InboxEndedRunEntry | null;
+  readonly sequence: ReadonlyArray<InboxRunningEntry>;
+  /** Whether a full read of the job's desk lists it (boardRunState). */
+  readonly state: "open" | "gone" | "unknown";
   readonly pending: boolean;
+  readonly onRetry: () => void;
 }) {
   const gt = useGT();
   const { entry, sequence } = props;
-  const router = useRouter();
   const openRun = useOpenInboxRun();
-  const openThread = useOpenThread();
-  const { inboxShortcuts } = useForkSettings();
+  const openEntry = useOpenInboxEntry();
   const ref = useRef<HTMLDivElement>(null);
-  const index = entry === null ? -1 : sequence.findIndex((run) => run.key === entry.key);
-  const step = (by: 1 | -1) => sequence[index + by] ?? null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stores the open run as Running's selection, where its list puts focus once the view closes
-  useEffect(() => {
-    if (entry !== null && index >= 0) rememberInboxFocus("running", entry.key, index);
-  }, [entry, index]);
-  const onKeyDown = useStableCallback((event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing) return;
-    const platform = navigator.platform;
-    const scope = { router, surface: ref.current };
-    const target = event.target instanceof Node ? event.target : null;
-    const inMain =
-      target === null ||
-      target === document.body ||
-      (ref.current?.closest(INBOX_MAIN_COLUMN)?.contains(target) ?? false);
-    const move = (["listUp", "listDown", "previous", "next"] as const).find((id) =>
-      matchesInboxShortcut(event, inboxShortcuts, id, platform),
-    );
-    if (
-      move !== undefined &&
-      (inMain || move === "previous" || move === "next") &&
-      inboxKeyActs(event, move, inboxShortcuts, scope)
-    ) {
-      event.preventDefault();
-      event.stopPropagation();
-      const next = step(move === "listUp" || move === "previous" ? -1 : 1);
-      if (next !== null) openRun(next.key, true);
-      return;
-    }
-    if (
-      inMain &&
-      matchesInboxShortcut(event, inboxShortcuts, "back", platform) &&
-      inboxKeyActs(event, "back", inboxShortcuts, scope)
-    ) {
-      event.preventDefault();
-      openRun(null);
-    }
+  const open = (next: InboxRunningEntry) =>
+    next.kind === "run" ? openRun(next.key, true) : void openEntry(next, "running");
+  const { index, step } = useInboxSequenceKeys({
+    tab: "running",
+    entryKey: entry?.key ?? null,
+    sequence,
+    open,
+    back: () => openRun(null),
+    ref,
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the view's document keys: step through Running's runs, and back to the list
-  useEffect(() => {
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onKeyDown]);
+  const backButton = (
+    <Button size="xs" variant="outline" onClick={() => openRun(null)}>
+      <ArrowLeftIcon />
+      {gt`Back to Running`}
+    </Button>
+  );
 
   if (entry === null) {
+    if (props.state === "gone") {
+      return props.ended === null ? (
+        <RunPanelNotice panelRef={ref} text={gt`This job is no longer running.`}>
+          {backButton}
+        </RunPanelNotice>
+      ) : (
+        <EndedRunArticle panelRef={ref} entry={props.ended} controls={backButton} />
+      );
+    }
+    if (props.pending) return <RunPanelNotice panelRef={ref} text={gt`Loading the board…`} />;
     return (
-      <div ref={ref} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto px-4 outline-none">
-        <div className="chat-content-lane flex flex-col items-start gap-2 py-4">
-          <p className="text-muted-foreground text-sm">
-            {props.pending ? gt`Loading the board…` : gt`This job is no longer running.`}
-          </p>
-          {props.pending ? null : (
-            <Button size="xs" variant="outline" onClick={() => openRun(null)}>
-              <ArrowLeftIcon />
-              {gt`Back to Running`}
-            </Button>
-          )}
-        </div>
-      </div>
+      <RunPanelNotice panelRef={ref} text={gt`Couldn't read this job's board.`}>
+        <Button size="xs" variant="outline" onClick={props.onRetry}>
+          <RefreshCwIcon />
+          {gt`Try again`}
+        </Button>
+        {backButton}
+      </RunPanelNotice>
     );
   }
   const { run } = entry;
-  const owner = runOwnerRef(run, heldThreadShell);
   const position = index + 1;
-  const steps = [
-    { id: "previous", target: step(-1), icon: <ArrowUpIcon />, key: "listUp" },
-    { id: "next", target: step(1), icon: <ArrowDownIcon />, key: "listDown" },
-  ] as const;
   return (
     <div ref={ref} className="min-h-0 flex-1 overflow-y-auto px-4">
       <article
@@ -322,57 +328,26 @@ export function InboxRunPanel(props: {
                 })`on ${{ host: run.host }}`}</span>
               </>
             )}
-            {props.project === "" ? null : (
+            {entry.project === "" ? null : (
               <>
                 <span aria-hidden>·</span>
-                <span className="truncate">{props.project}</span>
+                <span className="truncate">{entry.project}</span>
               </>
             )}
           </div>
         </header>
         <div className="flex flex-wrap items-center gap-1">
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={owner === null}
-            onClick={() => {
-              if (owner !== null) void openThread(owner);
-            }}
-          >
-            <MessageSquareTextIcon />
-            {gt`Open owner thread`}
-          </Button>
-          <span className="inline-flex items-center gap-0.5">
-            {position === 0 ? null : (
-              <span
-                data-inbox-ask-position
-                className="px-1.5 text-muted-foreground text-xs tabular-nums"
-              >
-                {gt({ context: "an open job's place in its list" })`${{ position }} of ${{
-                  count: sequence.length,
-                }}`}
-              </span>
-            )}
-            {steps.map(({ id, target, icon, key }) => {
-              const label = inboxShortcutLabel(inboxShortcuts, key, navigator.platform);
-              return (
-                <Button
-                  key={id}
-                  size="xs"
-                  variant="ghost-muted"
-                  disabled={target === null}
-                  aria-label={id === "previous" ? gt`Previous job` : gt`Next job`}
-                  aria-keyshortcuts={inboxAriaKeyShortcut(inboxShortcuts, key, navigator.platform)}
-                  onClick={() => {
-                    if (target !== null) openRun(target.key, true);
-                  }}
-                >
-                  {icon}
-                  {label === null || label === "↑" || label === "↓" ? null : <Kbd>{label}</Kbd>}
-                </Button>
-              );
-            })}
-          </span>
+          <OwnerThreadButton owner={runOwnerRef(run, heldThreadShell)} />
+          <InboxSequenceSteps
+            index={index}
+            step={step}
+            open={open}
+            positionLabel={gt({ context: "an open job's place in its list" })`${{ position }} of ${{
+              count: sequence.length,
+            }}`}
+            previousLabel={gt`Previous job`}
+            nextLabel={gt`Next job`}
+          />
         </div>
         <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5">
           <RunNote run={run} />
@@ -383,6 +358,124 @@ export function InboxRunPanel(props: {
         </div>
       </article>
     </div>
+  );
+}
+
+/**
+ * A job that ended, read-only: how it ended and when, its owner thread, and its steps as this
+ * device last saw them, which may still read as running.
+ */
+function EndedRunArticle(props: {
+  panelRef: RefObject<HTMLDivElement | null>;
+  entry: InboxEndedRunEntry;
+  controls: ReactNode;
+}) {
+  const gt = useGT();
+  const { entry } = props;
+  return (
+    <div ref={props.panelRef} className="min-h-0 flex-1 overflow-y-auto px-4">
+      <article
+        data-inbox-ended-run-view
+        tabIndex={-1}
+        aria-label={gt`Job`}
+        className="chat-content-lane flex flex-col gap-3 py-4 outline-none"
+      >
+        <header className="flex min-w-0 flex-col gap-1">
+          <h2 className="font-semibold text-base leading-snug">{entry.title}</h2>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs">
+            <EndedRunLabel status={entry.status} />
+            <span aria-hidden>·</span>
+            <span>
+              <Age at={entry.at} />
+            </span>
+            <span aria-hidden>·</span>
+            <span className="truncate">
+              {gt({
+                context: "inbox item header, followed by the name of the bot desk it came from",
+              })`from ${{ desk: entry.desk.name }}`}
+            </span>
+          </div>
+        </header>
+        <div className="flex flex-wrap items-center gap-1">
+          <OwnerThreadButton owner={entry.thread} />
+          {props.controls}
+        </div>
+        {entry.steps.length === 0 ? null : (
+          <section
+            aria-label={gt`Last seen steps`}
+            className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5"
+          >
+            <h3 className="font-medium text-2xs text-muted-foreground uppercase tracking-wide">
+              {gt({ context: "a closed job's steps as this device last saw them" })`Last seen`}
+            </h3>
+            <ol className="flex flex-col gap-2">
+              {entry.steps.map((step, index) => (
+                <li
+                  // oxlint-disable-next-line react/no-array-index-key -- a run's steps are its own fixed list
+                  key={index}
+                  data-run-step-row={step.status}
+                  className="flex min-w-0 gap-2 text-sm"
+                >
+                  <span
+                    aria-hidden
+                    className={cn("mt-1.5 size-2 shrink-0 rounded-full", STEP_MARK[step.status])}
+                  />
+                  <span className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span
+                      className={cn(
+                        "min-w-0",
+                        step.status === "pending" && "text-muted-foreground",
+                      )}
+                    >
+                      {step.name}
+                    </span>
+                    {step.summary === null ? null : <StepSummary summary={step.summary} />}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+      </article>
+    </div>
+  );
+}
+
+/** A job that ended, open from Recently closed, whose ↑↓ step through its list. */
+export function InboxEndedRunPanel(props: {
+  readonly entry: InboxEndedRunEntry;
+  readonly sequence: ReadonlyArray<{ readonly key: string }>;
+}) {
+  const gt = useGT();
+  const openClosed = useOpenClosedAsk();
+  const ref = useRef<HTMLDivElement>(null);
+  const open = (next: { readonly key: string }) => openClosed(next.key, true);
+  const { index, step } = useInboxSequenceKeys({
+    tab: "closed",
+    entryKey: props.entry.key,
+    sequence: props.sequence,
+    open,
+    back: () => openClosed(null),
+    ref,
+  });
+  const position = index + 1;
+  return (
+    <EndedRunArticle
+      panelRef={ref}
+      entry={props.entry}
+      controls={
+        <InboxSequenceSteps
+          index={index}
+          step={step}
+          open={open}
+          positionLabel={gt({ context: "an open job's place in its list" })`${{ position }} of ${{
+            count: props.sequence.length,
+          }}`}
+          previousLabel={gt`Previous`}
+          nextLabel={gt`Next`}
+        />
+      }
+    />
   );
 }
 

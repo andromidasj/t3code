@@ -12,8 +12,8 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { plainBoardText } from "./board.logic";
 import type { BoardChunkState, BoardProjectPlan } from "./boardData";
 import {
-  chunkProgress,
   checkpoints,
+  formatElapsed,
   pickProjectWidgets,
   projectHealth,
   projectWidgetLine,
@@ -23,7 +23,7 @@ import {
 import { inboxProjectMatches, type InboxProjectEntry } from "./inbox.logic";
 import { useInboxRequestLabels } from "./InboxRequestBar";
 import { useInboxPanelRef } from "./InboxRightPanel";
-import { useOpenInboxRun } from "./InboxRuns";
+import { STATE_DOT, useOpenInboxRun } from "./InboxRuns";
 import { SearchHighlight } from "./inboxSearch";
 import { inboxThreadTitle } from "./InboxSidebar";
 import { inboxSearchKey, setInboxSearch, useInboxUiStore } from "./inboxUiStore";
@@ -194,7 +194,7 @@ export function InboxProjectCard(props: { entry: InboxProjectEntry; source: stri
   const panelRef = useInboxPanelRef();
   const chunkLabels = useChunkStateLabels();
   const requestLabels = useInboxRequestLabels();
-  const progress = chunkProgress(plan.chunks, plan.waiting, plan.due, now);
+  const { health, amber } = useProjectHealth(plan);
   const name = project.name === "" ? gt`Untitled project` : project.name;
   const openPr = (pr: ProjectPullRequest) => {
     if (panelRef === null) return;
@@ -275,19 +275,20 @@ export function InboxProjectCard(props: { entry: InboxProjectEntry; source: stri
             <SearchHighlight text={plainBoardText(plan.next)} />
           </p>
         )}
-        {progress.waiting === null ? null : (
+        {plan.waiting === null ? null : (
           <p
-            data-project-waiting={progress.waiting.level}
             className={cn(
               "text-xs",
-              progress.waiting.level === "red"
+              health === "overdue"
                 ? "text-destructive-foreground"
-                : progress.waiting.level === "amber"
+                : health === "waiting" && amber
                   ? "text-warning-foreground"
                   : "text-muted-foreground",
             )}
           >
-            {gt`Waiting on ${{ on: progress.waiting.on }} · ${{ elapsed: progress.waiting.elapsed }}`}
+            {gt`Waiting on ${{ on: plan.waiting.on }} · ${{
+              elapsed: formatElapsed(now - Date.parse(plan.waiting.since)),
+            }}`}
           </p>
         )}
         {entry.asks.length === 0 ? null : (
@@ -324,16 +325,7 @@ export function InboxProjectCard(props: { entry: InboxProjectEntry; source: stri
               >
                 <span
                   aria-hidden
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    run.run.state === "stalled"
-                      ? "bg-destructive"
-                      : run.run.state === "slow"
-                        ? "bg-warning"
-                        : run.run.state === "offline"
-                          ? "bg-muted-foreground/50"
-                          : "bg-success",
-                  )}
+                  className={cn("size-1.5 shrink-0 rounded-full", STATE_DOT[run.run.state])}
                 />
                 <span className="min-w-0 truncate">{run.run.title}</span>
               </button>

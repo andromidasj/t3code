@@ -7408,7 +7408,7 @@ it("opens a run's job view, folds its done steps and past rounds, steps with ↑
   await expect.element(view.getByRole("heading", { name: "Nightly build" })).toBeVisible();
   await expect.element(view).toMatchTextContent(/Ship a signed build to the beta channel\./);
   await expect.element(view).toMatchTextContent(/on build-mac/);
-  await expect.element(view.getByText("3 of 3")).toBeVisible();
+  await expect.element(view.getByText("3 of 4")).toBeVisible();
   // The done step folds to its summary; the current one shows its last 4 events.
   const stepRow = (name: RegExp) => view.getByRole("listitem").filter({ hasText: name });
   await expect.element(stepRow(/^Fetch/)).toMatchTextContent(/Fetch.*Pulled main/);
@@ -7459,13 +7459,11 @@ it("moves a run that left the feed to Recently closed as Ended, and back to Runn
   ]);
   await using _env = await mountInbox({ view: "inbox", board });
   await tab(/^Running/).click();
+  // A final status is the end, while the feed still lists it (r1 #16).
   await vi.waitFor(() =>
-    expect(rowKeys(runningList())).toEqual([
-      runKey("render/nightly"),
-      runKey("render/ship"),
-      "studio/deploy",
-    ]),
+    expect(rowKeys(runningList())).toEqual([runKey("render/nightly"), "studio/deploy"]),
   );
+  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(2));
   board.desks[0]!.runs = [];
   await refreshBoard();
   await vi.waitFor(() => expect(rowKeys(runningList())).toEqual(["studio/deploy"]));
@@ -7485,6 +7483,129 @@ it("moves a run that left the feed to Recently closed as Ended, and back to Runn
   await vi.waitFor(() =>
     expect(rowKeys(runningList())).toEqual([runKey("render/nightly"), "studio/deploy"]),
   );
+});
+
+it("opens a job hidden by Running's search, and says when its Board can't be read rather than that it ended (r1 #12, #13)", async () => {
+  let failing = false;
+  const other = { name: "Other", slug: "other", items: [], rows: [], today: [], errors: [] };
+  await using env = await mountInbox({
+    view: "inbox",
+    board: { built: BOARD.built, desks: [other] },
+    secondBoard: () => (failing ? null : boardWithRuns()),
+  });
+  const { router } = env;
+  await tab(/^Running/).click();
+  await vi.waitFor(() => expect(rowKeys(runningList())).toHaveLength(4));
+  await userEvent.keyboard(searchKey);
+  await insertText("benchmarks");
+  await vi.waitFor(() => expect(rowKeys(runningList())).toEqual([runKey("render/bench")]));
+  await act(() =>
+    router.navigate({
+      to: "/inbox",
+      search: { inboxTab: "running", inboxRun: runKey("render/nightly") },
+    }),
+  );
+  const view = page.getByRole("article", { name: "Job" });
+  await expect.element(view.getByRole("heading", { name: "Nightly build" })).toBeVisible();
+
+  // As after a reload: its Board fails its read with nothing read before.
+  failing = true;
+  __resetBoardDataForTests();
+  await refreshBoard();
+  await vi.waitFor(() => expect(readLatestBoardSnapshot().failed).toEqual([ENVIRONMENT_ID]));
+  const main = () => document.querySelector("[data-inbox-main]")?.textContent ?? "";
+  await vi.waitFor(() => expect(main()).toMatch(/Couldn't read this job's board/));
+  expect(main()).not.toMatch(/no longer running/);
+  expect(router.state.location.search).toMatchObject({ inboxRun: runKey("render/nightly") });
+  failing = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect.element(view.getByRole("heading", { name: "Nightly build" })).toBeVisible();
+});
+
+it("steps from Running's last job to its answered ask and back, one list on both panels (r1 #14)", async () => {
+  await using env = await mountInbox({ view: "inbox", board: boardWithRuns() });
+  const { router } = env;
+  await tab(/^Running/).click();
+  await mainRow(/Nightly build/).click();
+  const view = page.getByRole("article", { name: "Job" });
+  await expect.element(view.getByText("3 of 4")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Next job" })).toBeEnabled();
+  await userEvent.keyboard("{ArrowDown}");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/deploy" }),
+  );
+  const position = () => document.querySelector("[data-inbox-ask-position]")?.textContent;
+  await vi.waitFor(() => expect(position()).toBe("4 of 4"));
+  await page.getByRole("button", { name: "Previous ask" }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      inboxTab: "running",
+      inboxRun: runKey("render/nightly"),
+    }),
+  );
+});
+
+it("comes back to an open job after a Space switch (r1 #15)", async () => {
+  await using env = await mountInbox({ view: "inbox", board: boardWithRuns() });
+  const { router } = env;
+  await tab(/^Running/).click();
+  await mainRow(/Nightly build/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxRun: runKey("render/nightly") }),
+  );
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await spaceDot(/^Studio/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("studio"));
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      inboxTab: "running",
+      inboxRun: runKey("render/nightly"),
+    }),
+  );
+  await expect
+    .element(
+      page.getByRole("article", { name: "Job" }).getByRole("heading", { name: "Nightly build" }),
+    )
+    .toBeVisible();
+});
+
+it("keeps a closed job's last seen steps in Recently closed, in a read-only job view (r1 #17)", async () => {
+  const board = boardWithRuns([
+    runOf("render/proof", {
+      title: "Proof",
+      steps: [
+        { name: "Build", status: "done", summary: "Built first pass" },
+        { name: "Verify", status: "running" },
+      ],
+      current: 1,
+    }),
+  ]);
+  await using env = await mountInbox({ view: "inbox", board });
+  const { router } = env;
+  await tab(/^Running/).click();
+  await vi.waitFor(() => expect(rowKeys(runningList())).toContain(runKey("render/proof")));
+  board.desks[0]!.runs = [];
+  await refreshBoard();
+  await vi.waitFor(() => expect(rowKeys(runningList())).toEqual(["studio/deploy"]));
+  await mainList()
+    .getByRole("button", { name: /^Recently closed/ })
+    .click();
+  const closed = page.getByRole("region", { name: "Recently closed" });
+  await closed.getByRole("button", { name: /Proof/ }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      inboxTab: "closed",
+      inboxClosed: `run:${runKey("render/proof")}`,
+    }),
+  );
+  const view = page.getByRole("article", { name: "Job" });
+  await expect.element(view.getByRole("heading", { name: "Proof" })).toBeVisible();
+  await expect.element(view).toMatchTextContent(/Last seen/);
+  await expect.element(view).toMatchTextContent(/Build.*Built first pass/);
+  await expect.element(view).toMatchTextContent(/Verify/);
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "closed" }));
 });
 
 it("lists another Space's runs only in that Space (8d 2)", async () => {

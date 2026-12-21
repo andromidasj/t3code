@@ -85,8 +85,19 @@ import { InboxRequestMore, useInboxRequestLabels } from "./InboxRequestBar";
 import { retryInboxRequestCards } from "./inboxRequests";
 import { InboxRightPanel, useInboxPanelRef } from "./InboxRightPanel";
 import { InboxProjectCard } from "./InboxProjects";
-import { EndedRunLabel, InboxRunCard, InboxRunPanel, useOpenInboxRun } from "./InboxRuns";
-import type { InboxRunEntry } from "./inboxRuns.logic";
+import {
+  EndedRunLabel,
+  InboxEndedRunPanel,
+  InboxRunCard,
+  InboxRunPanel,
+  useOpenInboxRun,
+} from "./InboxRuns";
+import {
+  boardRunState,
+  endedRunKey,
+  type InboxEndedRunEntry,
+  type InboxRunEntry,
+} from "./inboxRuns.logic";
 import { useInboxItemScope, useInboxShown } from "./InboxItemScope";
 import { InboxMoveMenuItems, InboxSnoozeTimes } from "./InboxMoveMenu";
 import { inboxWakeLabel } from "./inboxMoves.logic";
@@ -122,17 +133,17 @@ import {
   useOpenLastAnswerKey,
 } from "./useInbox";
 
+const findEndedRun = (model: InboxModel, key: string): InboxEndedRunEntry | null =>
+  model.closed.find(
+    (entry): entry is InboxEndedRunEntry => entry.kind === "ended" && entry.key === key,
+  ) ?? null;
+
 type InboxListEntry =
   | InboxItemEntry
   | InboxRequestEntry
   | InboxClosedEntry
   | InboxRunEntry
   | InboxProjectEntry;
-
-/** The project a run belongs to: the Projects entry whose lineage holds it, else its id's prefix. */
-const runProject = (model: InboxModel, entry: InboxRunEntry) =>
-  model.projects.find((project) => project.runs.some((run) => run.key === entry.key))?.project
-    .name || (entry.run.id.includes("/") ? entry.run.id.split("/")[0]! : "");
 
 /**
  * The Space's Inbox in the main panel: the place its sidebar section opened (InboxSections) as
@@ -162,6 +173,10 @@ export function InboxPage() {
   // Every desk of the Space's Board, so one with only Today or jobs can be picked too.
   const desks = data?.desks ?? [];
   const filtered = isInboxFilterActive(filter);
+  const pending = (board.data === null && board.loading) || board.unanswered.length > 0;
+  const endedRun = inboxClosed === undefined ? null : findEndedRun(all, inboxClosed);
+  // The rows Recently closed opens in its main panel: its asks and runs, not its threads.
+  const closedSequence = model.closed.filter((entry) => entry.kind !== "settled");
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none [&_button:enabled]:cursor-pointer">
@@ -210,14 +225,15 @@ export function InboxPage() {
           ) : tab === "running" && inboxRun !== undefined ? (
             <InboxRunPanel
               key={inboxRun}
-              entry={model.runs.find((entry) => entry.key === inboxRun) ?? null}
-              sequence={model.runs}
-              project={(() => {
-                const entry = all.runs.find((candidate) => candidate.key === inboxRun);
-                return entry === undefined ? "" : runProject(all, entry);
-              })()}
-              pending={(board.data === null && board.loading) || board.unanswered.length > 0}
+              entry={all.runs.find((entry) => entry.key === inboxRun) ?? null}
+              ended={findEndedRun(all, endedRunKey(inboxRun))}
+              sequence={inboxRunningEntries(model)}
+              state={boardRunState(board, inboxRun)}
+              pending={pending}
+              onRetry={board.refresh}
             />
+          ) : tab === "closed" && inboxClosed !== undefined && endedRun !== null ? (
+            <InboxEndedRunPanel key={inboxClosed} entry={endedRun} sequence={closedSequence} />
           ) : tab === "closed" && inboxClosed !== undefined ? (
             <InboxClosedAskPanel
               key={inboxClosed}
@@ -227,8 +243,8 @@ export function InboxPage() {
                     isClosedAsk(entry) && entry.key === inboxClosed,
                 ) ?? null
               }
-              sequence={model.closed.filter(isClosedAsk)}
-              pending={(board.data === null && board.loading) || board.unanswered.length > 0}
+              sequence={closedSequence}
+              pending={pending}
             />
           ) : (
             /* Keyed so the list opens afresh, and takes focus, on each tab and in each Space. */
@@ -421,14 +437,7 @@ function InboxMainList(props: {
           />
         );
       case "run":
-        return (
-          <InboxRunCard
-            key={entry.key}
-            entry={entry}
-            project={runProject(model, entry)}
-            onOpen={() => openRun(entry.key)}
-          />
-        );
+        return <InboxRunCard key={entry.key} entry={entry} onOpen={() => openRun(entry.key)} />;
       case "project":
         return <InboxProjectCard key={entry.key} entry={entry} source={sourceOf(entry)} />;
       case "ended":
@@ -442,9 +451,7 @@ function InboxMainList(props: {
             detail=""
             at={entry.at}
             state={<EndedRunLabel status={entry.status} />}
-            onOpen={() => {
-              if (entry.thread !== null) void openThread(entry.thread);
-            }}
+            onOpen={() => openClosed(entry.key)}
           />
         );
       case "item":

@@ -149,7 +149,7 @@ export interface BoardProjectWaiting {
 const boardRunStates = ["running", "slow", "stalled", "offline"] as const;
 export type BoardRunState = (typeof boardRunStates)[number];
 
-const boardRunStepStatuses = ["pending", "running", "done", "failed", "stopped"] as const;
+export const boardRunStepStatuses = ["pending", "running", "done", "failed", "stopped"] as const;
 export type BoardRunStepStatus = (typeof boardRunStepStatuses)[number];
 
 export interface BoardRunStep {
@@ -424,8 +424,11 @@ function parseRun(value: unknown): BoardRun | null {
   if (!isRecord(value)) return null;
   const id = text(value.id).trim();
   if (id === "") return null;
-  const steps = (Array.isArray(value.steps) ? value.steps : []).map(parseRunStep).filter(present);
-  const current = finite(value.current);
+  const parsed = (Array.isArray(value.steps) ? value.steps : []).map(parseRunStep);
+  const steps = parsed.filter(present);
+  const index = finite(value.current);
+  // `current` points into the steps as written, so it follows its step past a dropped one.
+  const pointed = index !== null && Number.isInteger(index) ? (parsed[index] ?? null) : null;
   const last = parseRunEvent(value.lastEvent);
   return {
     id,
@@ -436,10 +439,7 @@ function parseRun(value: unknown): BoardRun | null {
     state: boardRunStates.find((known) => known === value.state) ?? "running",
     stateSince: isoOrNull(value.stateSince),
     steps,
-    current:
-      current !== null && Number.isInteger(current) && current >= 0 && current < steps.length
-        ? current
-        : null,
+    current: pointed === null ? null : steps.indexOf(pointed),
     events: (Array.isArray(value.events) ? value.events : []).map(parseRunEvent).filter(present),
     lastEvent: last === null ? null : { at: last.at, text: last.text },
     startedAt: isoOrNull(value.startedAt),

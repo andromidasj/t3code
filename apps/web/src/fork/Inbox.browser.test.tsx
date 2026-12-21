@@ -70,6 +70,7 @@ import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./f
 import { DEFAULT_INBOX_SHORTCUTS, type InboxShortcuts } from "./inboxShortcuts.logic";
 import { useInboxUiStore } from "./inboxUiStore";
 import { readActiveSpaceViewKey, startSentNoticeTracking } from "./inboxView";
+import { inboxZeroVariant, systemTimeZone } from "./inboxZero.logic";
 
 // The socket is the only fake layer; see test/appScenarios.renders.tsx.
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Board suites' harness: a fake driver for the environment's socket
@@ -642,7 +643,7 @@ it("keeps one flat list under the Space, the Inbox's places then Threads' list, 
   await act(() => updateForkSettings({ activeSpaceId: "elsewhere" }));
   await userEvent.keyboard(openInboxKey);
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
-  await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: "Inbox zero" })).toBeVisible();
   expect(document.querySelector("[data-inbox-running-dot]")).toBeNull();
   expect(
     tab(/^Needs you/)
@@ -1130,7 +1131,7 @@ it("keeps each Space's list on a switch away and back: its selected row and its 
 
   await spaceDot(/^Elsewhere/).click();
   await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
-  await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: "Inbox zero" })).toBeVisible();
   await spaceDot(/^Studio/).click();
   await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("studio"));
   await vi.waitFor(() => expect(focusedKey()).toBe(selected));
@@ -1168,7 +1169,7 @@ it("brings a Space back on its open ask after a switch, N of M and its scroll as
   // Elsewhere comes back on its list, as left.
   await spaceDot(/^Elsewhere/).click();
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
-  await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: "Inbox zero" })).toBeVisible();
 });
 
 it("brings a Space back on an ask reopened at its top there, not where it was scrolled before", async () => {
@@ -2377,6 +2378,79 @@ async function expectInboxZero(router: AnyRouter) {
   expect(mainAsks().query()).toBeNull();
 }
 
+it("shows inbox zero's scene for the time of day, today's closes and a snoozed pill that opens Snoozed", async () => {
+  const board = lastAskBoard();
+  Object.assign(board.desks[0]!, {
+    done: [
+      {
+        id: "logo",
+        ask: "Pick the logo",
+        summary: "Went with the round one.",
+        type: "decide",
+        labels: [],
+        thread: DESK_LINK,
+        closedAt: "2026-12-21T12:06:00.000Z",
+      },
+    ],
+  });
+  await using env = await mountInbox({ view: "inbox", board, replySeen: true });
+  const { router } = env;
+  await openLastAsk(router);
+  // Without fake timers this pins only the date, a minute after the close, for the screen's pick.
+  const now = "2026-12-21T12:07:00.000Z";
+  using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
+  vi.setSystemTime(new Date(now));
+  await page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: /^Use the maximum/ })
+    .click();
+  await expectInboxZero(router);
+  const zero = document.querySelector<HTMLElement>("[data-inbox-zero]")!;
+  await expect.element(page.getByRole("heading", { name: "Inbox zero" })).toBeVisible();
+  await expect.element(page.getByText("1 closed today")).toBeVisible();
+  // Picked by the sun where the Mac's clock is set, as the screen opened.
+  expect(zero.dataset.variant).toBe(inboxZeroVariant(Date.parse(now), systemTimeZone()));
+  // The intro ends: no animation repeats or runs on.
+  for (const animation of zero.getAnimations({ subtree: true })) {
+    expect(animation.effect?.getTiming().iterations).toBe(1);
+  }
+  // Its ids are its own.
+  const ids = [...zero.querySelectorAll("[id]")].map((node) => node.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(ids.every((id) => id.length > 0 && !id.includes(":"))).toBe(true);
+  // The Space's snoozed asks, then the way to Recently closed.
+  const pill = page.getByText("3 snoozed");
+  await expect.element(pill).toBeVisible();
+  const recentlyClosed = page.getByRole("button", { name: "Recently closed", exact: true });
+  await expect.element(recentlyClosed).toBeVisible();
+  expect(
+    pill.element().compareDocumentPosition(recentlyClosed.element()) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await page.getByRole("button", { name: "View", exact: true }).click();
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "snoozed" }));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(3));
+});
+
+it("shows no snoozed pill on inbox zero while nothing is snoozed", async () => {
+  const board = lastAskBoard();
+  board.desks[0]!.items = board.desks[0]!.items.filter(
+    (item) => item.id === "budget" || item.id === "deploy",
+  );
+  await using env = await mountInbox({ view: "inbox", board, replySeen: true });
+  const { router } = env;
+  await openLastAsk(router);
+  await page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: /^Use the maximum/ })
+    .click();
+  await expectInboxZero(router);
+  await expect.element(page.getByRole("heading", { name: "Inbox zero" })).toBeVisible();
+  expect(document.querySelector("[data-inbox-zero-snoozed]")).toBeNull();
+  expect(page.getByRole("button", { name: "View", exact: true }).query()).toBeNull();
+  expect(page.getByText(/closed today/).query()).toBeNull();
+});
+
 it("lands on inbox zero once the last ask in Needs you is answered by a button", async () => {
   // Its reply read, Needs you holds the ask alone.
   await using env = await mountInbox({ view: "inbox", board: lastAskBoard(), replySeen: true });
@@ -2390,7 +2464,7 @@ it("lands on inbox zero once the last ask in Needs you is answered by a button",
     expect(sentBoardAnswers()).toMatchObject([{ text: "Board budget: Use the maximum" }]),
   );
   await expectInboxZero(router);
-  await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: "Inbox zero" })).toBeVisible();
   expect(document.querySelector("[data-inbox-zero]")).not.toBeNull();
   // A page of its own: no Sent to bar, and ⌥⌘O still opens the answer's thread.
   expect(page.getByText(/^Sent to/).query()).toBeNull();
@@ -3067,7 +3141,7 @@ it("shows a new-thread ask's card only in the Space whose Inbox lists it", async
   await spaceDot(/^Elsewhere/).click();
   await vi.waitFor(() => expect(card.query()).toBeNull());
   expect(router.state.location.search).toEqual({ inboxItem: "studio/copy" });
-  await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: "Inbox zero" })).toBeVisible();
   expect(card.query()).toBeNull();
   (document.activeElement as HTMLElement | null)?.blur();
   await userEvent.keyboard("1");

@@ -48,3 +48,221 @@
 [data-chat-canvas] [data-scroll-to-end] {
   margin-bottom: var(--fork-inbox-ask-lift, 0px);
 }
+
+/* Inbox zero's scene by time of day (InboxZero): dark is each variant's own palette. */
+.inbox-zero-art[data-variant="dawn"] {
+  --zenith: #1b1d3f;
+  --middle: #674878;
+  --low: #e08b70;
+  --edge: #ffc57b;
+  --halo: #ffce92;
+  --disc: #ffe5b4;
+  --far: #89607b;
+  --rock: #4d395f;
+  --shade: #886781;
+  --snow: #dfa697;
+  --hill: #302542;
+  --base: #17152b;
+  --text: #fff4e6;
+  --count: #f6dacc;
+  --action: #e6dfed;
+  --link: #bcb5d2;
+  --accent: #ffcf98;
+}
+
+.inbox-zero-art[data-variant="ember"] {
+  --zenith: #33203e;
+  --middle: #91495f;
+  --low: #fc9168;
+  --edge: #ffce8f;
+  --halo: #ffbe71;
+  --disc: #ffebbc;
+  --far: #b5666f;
+  --rock: #69374f;
+  --shade: #bf6263;
+  --snow: #ffb577;
+  --hill: #402338;
+  --base: #211424;
+  --text: #fff6e9;
+  --count: #ffdfce;
+  --action: #f1e2da;
+  --link: #ceb6c2;
+  --accent: #ffb689;
+}
+
+.inbox-zero-art[data-variant="blue"] {
+  --zenith: #0a122b;
+  --middle: #233667;
+  --low: #516ca2;
+  --edge: #9a9ccd;
+  --halo: #bbdffc;
+  --disc: #e1f5ff;
+  --far: #475487;
+  --rock: #26355d;
+  --shade: #4c6597;
+  --snow: #a4c5e6;
+  --hill: #142447;
+  --base: #0c142c;
+  --text: #f2f6ff;
+  --count: #c9d9f5;
+  --action: #dfebff;
+  --link: #acbddf;
+  --accent: #a8d6fd;
+}
+
+:root:not(.dark) .inbox-zero-art {
+  --text: #24253d;
+  --count: #40334f;
+  --action: #293049;
+  --link: #474f69;
+  --accent: #61517a;
+  --zenith: #bbd7ef;
+  --middle: #ffe1c7;
+  --low: #ffdca9;
+  --edge: #fff2ca;
+  --halo: #ffefb9;
+  --disc: #fffbe5;
+  --far: #c19bab;
+  --rock: #776c96;
+  --shade: #baa9cc;
+  --snow: #fff1de;
+  --hill: #bfb6d2;
+  --base: #f7f4f8;
+}
+
+:root:not(.dark) .inbox-zero-art[data-variant="ember"] {
+  --zenith: #ffc5b0;
+  --middle: #ffdfbc;
+  --low: #ffce98;
+  --edge: #fff8cd;
+  --rock: #8a5265;
+  --far: #cd8b85;
+  --shade: #d68674;
+  --snow: #ffe9bd;
+  --hill: #dcb0aa;
+  --base: #fff4e9;
+  --accent: #965239;
+}
+
+:root:not(.dark) .inbox-zero-art[data-variant="blue"] {
+  --zenith: #a3cbeb;
+  --middle: #cfe8f6;
+  --low: #b9d7ed;
+  --edge: #fff6dd;
+  --halo: #fff8db;
+  --rock: #406187;
+  --far: #7f9fc5;
+  --shade: #8daed3;
+  --snow: #f5fafc;
+  --hill: #99b7cd;
+  --base: #edf5fa;
+  --accent: #2d6388;
+}
+
+:root:not(.dark) .inbox-zero-art :is(.inbox-zero-stars, .inbox-zero-lights) {
+  display: none;
+}
+
+/* One intro per arrival: the sun rises into place as its halo fades in, then everything rests. */
+.inbox-zero-sun {
+  animation: inbox-zero-rise 2.5s cubic-bezier(0.21, 0.62, 0.22, 1) both;
+}
+
+.inbox-zero-halo {
+  animation: inbox-zero-glow 2.5s ease-out both;
+}
+
+@keyframes inbox-zero-rise {
+  from {
+    transform: translateY(128px);
+  }
+}
+
+@keyframes inbox-zero-glow {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-zero-sun,
+  .inbox-zero-halo {
+    animation: none;
+  }
+}
+
+.inbox-zero-art {
+  background: var(--base);
+}
+
+.inbox-zero-stage {
+  container-type: inline-size;
+}
+
+.inbox-zero-stars {
+  fill: #d6e8ff;
+}
+
+.inbox-zero-lights {
+  fill: #ffce86;
+}
+
+.inbox-zero-title {
+  color: var(--text);
+  font-family: "Iowan Old Style", Palatino, Georgia, serif;
+  font-size: clamp(24px, 4.65cqw, 54px);
+  letter-spacing: -0.028em;
+  line-height: 1;
+}
+
+.inbox-zero-count {
+  color: var(--count);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.125em;
+  text-transform: uppercase;
+}
+
+.inbox-zero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid color-mix(in srgb, currentColor 17%, transparent);
+  border-radius: 24px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  padding: 4px 4px 4px 12px;
+  color: var(--action);
+  font-size: 0.875rem;
+}
+
+.inbox-zero-clock {
+  color: var(--accent);
+}
+
+.inbox-zero-view {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  border-radius: 20px;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  padding: 2px 6px 2px 10px;
+  cursor: pointer;
+  outline: none;
+}
+
+.inbox-zero-view:hover,
+.inbox-zero-view:focus-visible {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.inbox-zero-link {
+  color: var(--link);
+  font-size: 0.75rem;
+  cursor: pointer;
+  outline: none;
+}
+
+.inbox-zero-link:hover,
+.inbox-zero-link:focus-visible {
+  text-decoration: underline;
+}

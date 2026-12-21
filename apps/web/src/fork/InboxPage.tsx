@@ -43,6 +43,7 @@ import {
   inboxMovePlace,
   inboxRunningEntries,
   inboxPriority,
+  inboxTabCount,
   isAsleep,
   isInboxFilterActive,
   type InboxClosedEntry,
@@ -54,6 +55,7 @@ import {
   type InboxTab,
 } from "./inbox.logic";
 import { InboxFilterMenu, InboxFilterPills } from "./InboxFilterMenu";
+import { InboxZero } from "./InboxZero";
 import { InboxAskPanel } from "./InboxItemView";
 import { InboxRightPanel, useInboxPanelRef } from "./InboxRightPanel";
 import { useInboxItemScope, useInboxShown } from "./InboxItemScope";
@@ -318,6 +320,8 @@ function InboxMainList(props: {
   };
 
   const empty = groups.every((group) => group.entries.length === 0) && replies.length === 0;
+  // Needs you with nothing waiting, filters off and every desk read.
+  const zero = empty && tab === "needs" && !props.filtered && !props.unreadAsks;
   const listRef = useRef<HTMLDivElement>(null);
   const ready = props.boardRead && !empty;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves DOM focus onto the list as it opens, or as its rows first load, so its keys work without a click; after a Space switch, at the list's scroll then
@@ -353,7 +357,15 @@ function InboxMainList(props: {
       // restored scroll back to the top.
       className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
     >
-      {empty ? (
+      {zero ? (
+        <InboxZero
+          closedToday={
+            model.closed.filter((entry) => entry.kind === "closed" && isClosedToday(entry.at))
+              .length
+          }
+          snoozed={inboxTabCount(model, "snoozed")}
+        />
+      ) : empty ? (
         <InboxEmpty tab={tab} filtered={props.filtered} unreadAsks={props.unreadAsks} />
       ) : null}
       {empty ? null : (
@@ -403,7 +415,7 @@ function InboxMainList(props: {
           )}
         </div>
       )}
-      {tab === "closed" ? null : (
+      {tab === "closed" || zero ? null : (
         <div className="mx-auto flex w-full max-w-5xl px-2 pt-1 pb-6">
           <InboxRecentlyClosedLink count={model.closed.length} />
         </div>
@@ -447,7 +459,6 @@ function InboxRecentlyClosedLink(props: { count: number }) {
 function InboxEmpty(props: { tab: InboxTab; filtered: boolean; unreadAsks: boolean }) {
   const gt = useGT();
   const unread = props.tab === "needs" && !props.filtered && props.unreadAsks;
-  if (props.tab === "needs" && !props.filtered && !unread) return <InboxZero />;
   const text = props.filtered
     ? gt`No asks here match this filter.`
     : unread
@@ -468,23 +479,8 @@ function InboxEmpty(props: { tab: InboxTab; filtered: boolean; unreadAsks: boole
   );
 }
 
-/**
- * Inbox zero: Needs you with nothing waiting, where answering, moving or losing the last ask
- * lands. Its own piece so new artwork can take its place.
- */
-function InboxZero() {
-  const gt = useGT();
-  return (
-    <Empty size="compact" data-inbox-zero>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <InboxIcon />
-        </EmptyMedia>
-        <EmptyDescription>{gt`Nothing needs you here.`}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
-  );
-}
+/** Whether a closed ask's time falls on today's date here. */
+const isClosedToday = (at: string) => new Date(at).toDateString() === new Date().toDateString();
 
 const scopedLinkRef = (href: string | null): ScopedThreadRef | null => {
   const ref = boardThreadLinkRef(href);

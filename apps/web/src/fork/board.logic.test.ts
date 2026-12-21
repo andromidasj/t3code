@@ -685,7 +685,7 @@ describe("parseBoardPayload", () => {
     expect(parsed!.desks[1]?.done).toEqual([]);
   });
 
-  it("reads a project's optional fields, dropping a malformed one but not the entry", () => {
+  it("reads a project's optional fields, dropping a malformed one or an impossible due date but not the entry (r1 #9)", () => {
     const parsed = parseBoardPayload({
       desks: [
         {
@@ -695,12 +695,19 @@ describe("parseBoardPayload", () => {
               name: "Atlas",
               thread: "",
               priority: "1",
+              due: "2028-02-29",
               pinned: true,
               updatedAt: "2026-12-20T09:00:00-06:00",
               linear: "https://linear.app/acme/project/atlas-1",
             },
-            { name: "Zine", pinned: "yes", updatedAt: "last week", linear: "http://linear.app/x" },
-            { thread: "t3-thread://v2/env/t1" },
+            {
+              name: "Zine",
+              due: "2026-13-10",
+              pinned: "yes",
+              updatedAt: "last week",
+              linear: "http://linear.app/x",
+            },
+            { thread: "t3-thread://v2/env/t1", due: "2026-02-30" },
             { priority: "3" },
             "not a project",
           ],
@@ -712,7 +719,7 @@ describe("parseBoardPayload", () => {
         name: "Atlas",
         thread: null,
         priority: "1",
-        due: "",
+        due: "2028-02-29",
         next: "",
         verified: null,
         chunks: null,
@@ -721,8 +728,14 @@ describe("parseBoardPayload", () => {
         updatedAt: "2026-12-20T09:00:00-06:00",
         linear: "https://linear.app/acme/project/atlas-1",
       },
-      expect.objectContaining({ name: "Zine", pinned: false, updatedAt: null, linear: null }),
-      expect.objectContaining({ name: "", thread: "t3-thread://v2/env/t1", pinned: false }),
+      expect.objectContaining({
+        name: "Zine",
+        due: "",
+        pinned: false,
+        updatedAt: null,
+        linear: null,
+      }),
+      expect.objectContaining({ name: "", thread: "t3-thread://v2/env/t1", due: "" }),
     ]);
   });
 

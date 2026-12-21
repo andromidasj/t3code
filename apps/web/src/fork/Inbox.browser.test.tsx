@@ -7785,6 +7785,35 @@ it("shows the pinned projects as sidebar widgets, else the first four, and a wid
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/Dune"));
 });
 
+it("opens a widget's own card through a Projects search that hides it, clearing the search (r1 #10)", async () => {
+  using _clock = pinProjectsClock();
+  await using env = await mountInbox({
+    view: "inbox",
+    board: boardWithProjects(),
+    threads: [BEACON_THREAD],
+  });
+  await tab(/^Projects/).click();
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Beacon"));
+  await userEvent.keyboard(searchKey);
+  await insertText("venue");
+  await vi.waitFor(() => expect(rowKeys(projectsList())).toEqual(["studio/Cobalt"]));
+  await tab(/^Needs you/).click();
+  await widgetButton("Beacon").click();
+  await vi.waitFor(() =>
+    expect(env.router.state.location.search).toEqual({ inboxTab: "projects" }),
+  );
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Beacon"));
+  expect(rowKeys(projectsList())).toHaveLength(5);
+  expect(page.getByRole("searchbox").query()).toBeNull();
+  // A search that keeps the card stays.
+  await userEvent.keyboard(searchKey);
+  await insertText("logo");
+  await vi.waitFor(() => expect(rowKeys(projectsList())).toEqual(["studio/Beacon"]));
+  await widgetButton("Beacon").click();
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Beacon"));
+  await expect.element(page.getByRole("searchbox")).toHaveValue("logo");
+});
+
 it("shows a project with no thread as a card and a widget that opens it, matching no asks or runs (8d data note)", async () => {
   using _clock = pinProjectsClock();
   await using env = await mountInbox({ view: "inbox", board: boardWithProjects() });

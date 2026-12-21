@@ -386,7 +386,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      so far (later kinds, from a bot-written file, render nothing here): the Space's pinned
      projects, else its first 4, each with its health dot, chunk bar, one line (the active
      chunk's note, else "Waiting on X · 2d", else next) and due date; one opens its card in
-     Projects, selected. Needs you lists `urgent` first, then now before
+     Projects, selected, clearing a Projects search or bot pick that would hide it. Needs you lists `urgent` first, then now before
      anytime, then what unblocks the most, then the oldest; that order also drives stepping and
      auto-advance. It also lists **Replies** (threads you started or wrote in whose finished
      reply you haven't opened) under its asks; a reply opens its thread as usual. Among its asks it lists the Space's
@@ -416,7 +416,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the Space has more than one), **Area** (each domain, with its dot) and **Labels** as
      checkboxes, each with what it would list in the open place, and **Clear filter**; the picks
      show as small pills beside the title, each removing its pick. They filter every list and
-     count on the page except threads (replies and waiting threads), which have none of them, kept per Space on this Mac; the
+     count on the page except threads (replies and waiting threads), which have none of them,
+     and runs and projects, which only the bot picker filters, kept per Space on this Mac; the
      sidebar's counts stay whole. ⌘F (**Inbox: Search the List**) or the header's search button
      opens a search field at the top of the list, kept per Space and per list for the session:
      it narrows the list as you type, any case, on the ask, summary, details, desk and source

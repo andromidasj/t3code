@@ -467,6 +467,22 @@ describe("Projects entries", () => {
     expect(launch!.prs[0]).toMatchObject({ environmentId, projectId, number: 21 });
   });
 
+  it("reads a project link's thread id as written when this client holds it, else decoded (r1 #11)", () => {
+    const launched = makeThreadFixture({ id: ThreadId.make("mcp:launch:abc"), environmentId });
+    const literal = makeThreadFixture({ id: ThreadId.make("odd%3Aid"), environmentId });
+    const [encoded, written] = boardProjectEntries(
+      desks([
+        { name: "A", thread: `t3-thread://v2/${environmentId}/${encodeURIComponent(launched.id)}` },
+        { name: "B", thread: `t3-thread://v2/${environmentId}/${literal.id}` },
+      ]),
+      [launched, literal],
+    );
+    expect(encoded).toMatchObject({ thread: { environmentId, threadId: launched.id } });
+    expect([...encoded!.lineage]).toEqual([sidebarThreadKey(launched)]);
+    expect(written).toMatchObject({ thread: { environmentId, threadId: literal.id } });
+    expect([...written!.lineage]).toEqual([sidebarThreadKey(literal)]);
+  });
+
   it("gives a project without a thread no lineage, so nothing matches it", () => {
     const [entry] = boardProjectEntries(desks([{ name: "Solo", thread: "" }]), [
       projectThread,

@@ -107,6 +107,7 @@ import {
   inboxTabSearch,
 } from "./inboxView";
 import {
+  heldThreadShell,
   inboxAskThreadWaits,
   resolveInboxItemTarget,
   useInbox,
@@ -760,7 +761,7 @@ function InboxEmpty(props: {
 }
 
 const scopedLinkRef = (href: string | null): ScopedThreadRef | null => {
-  const ref = boardThreadLinkRef(href);
+  const ref = boardThreadLinkRef(href, heldThreadShell);
   return ref === null
     ? null
     : scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId));

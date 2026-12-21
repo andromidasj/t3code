@@ -102,6 +102,7 @@ import {
   inboxAnswerBlock,
   inboxAskThreadWaits,
   resolveInboxItemTarget,
+  heldThreadShell,
   useBackToInboxList,
   useInboxAdvanceWithNotice,
   useInboxAnswerBlock,
@@ -218,7 +219,7 @@ function Age(props: { at: string | null }) {
 function InboxItemHeader(props: { readonly itemKey: string }) {
   const gt = useGT();
   const { row } = useInboxItem(props.itemKey);
-  const link = row === null ? null : boardThreadLinkRef(row.item.thread);
+  const link = row === null ? null : boardThreadLinkRef(row.item.thread, heldThreadShell);
   const ownRef =
     link === null
       ? null

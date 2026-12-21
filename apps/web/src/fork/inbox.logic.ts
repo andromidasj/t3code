@@ -16,7 +16,7 @@ import {
   type BoardItemRow,
   type BoardTagFilter,
 } from "./board.logic";
-import { boardAnswerMessage, boardThreadLinkRef } from "./boardAnswer.logic";
+import { boardAnswerMessage, boardThreadLinkRef, heldAmong } from "./boardAnswer.logic";
 import type { BoardData, BoardDataSnapshot, BoardDesk, BoardDomain, BoardItem } from "./boardData";
 import {
   findBoardSentAnswer,
@@ -368,6 +368,7 @@ function inboxClosed(
   const recent = (at: string) => now - time(at) <= CLOSED_FOR_MS;
   const desks = new Map((data?.desks ?? []).map((desk) => [desk.slug, desk]));
   const asks = new Map<string, InboxClosedAsk>();
+  const held = heldAmong(threads);
   for (const desk of desks.values()) {
     for (const done of desk.done) {
       const key = `${desk.slug}/${done.id}`;
@@ -385,7 +386,7 @@ function inboxClosed(
         deskClosed: true,
         domain: done.domain,
         labels: done.labels,
-        thread: boardThreadLinkRef(done.thread ?? desk.thread),
+        thread: boardThreadLinkRef(done.thread ?? desk.thread, held),
         at: done.closedAt,
       });
     }
@@ -743,6 +744,7 @@ export function buildInbox(input: {
     entries.toSorted((a, b) => time(b.at) - time(a.at));
   const runs = inboxRuns(input.data?.desks ?? []);
   const sortedNeeds = needs.toSorted((a, b) => compareInboxUrgency(a.row.item, b.row.item, now));
+  const held = heldAmong(input.threads);
   const projects = (input.projects ?? []).map((project): InboxProjectEntry => {
     const reaches = (ref: { readonly environmentId: string; readonly threadId: string } | null) =>
       ref !== null &&
@@ -759,9 +761,9 @@ export function buildInbox(input: {
       asks: inboxNeedsRows({ needs: sortedNeeds, requests }, now).filter((entry) =>
         entry.kind === "request"
           ? project.lineage.has(sidebarThreadKey(entry.thread))
-          : reaches(boardThreadLinkRef(entry.row.item.thread)),
+          : reaches(boardThreadLinkRef(entry.row.item.thread, held)),
       ),
-      runs: runs.filter((entry) => reaches(runOwnerRef(entry.run))),
+      runs: runs.filter((entry) => reaches(runOwnerRef(entry.run, held))),
     };
   });
   return {
@@ -816,20 +818,9 @@ type InboxTaggedEntry =
   | InboxEndedRunEntry
   | InboxProjectEntry;
 
-const NO_TAGS: Pick<BoardItem, "domain" | "labels"> = { domain: null, labels: [] };
-
-const entryTags = (entry: InboxTaggedEntry): Pick<BoardItem, "domain" | "labels"> => {
-  switch (entry.kind) {
-    case "item":
-      return entry.row.item;
-    case "closed":
-      return entry;
-    case "run":
-      return { domain: entry.run.domain, labels: [] };
-    default:
-      return NO_TAGS;
-  }
-};
+/** An ask's domain and labels; null for runs and projects, which only the desk pick filters. */
+const entryTags = (entry: InboxTaggedEntry): Pick<BoardItem, "domain" | "labels"> | null =>
+  entry.kind === "item" ? entry.row.item : entry.kind === "closed" ? entry : null;
 
 const entryDesk = (entry: InboxTaggedEntry) =>
   entry.kind === "item"
@@ -973,9 +964,13 @@ export const NO_INBOX_FILTER: InboxFilter = { domains: [], labels: [], desk: nul
 export const isInboxFilterActive = (filter: InboxFilter): boolean =>
   filter.desk !== null || isBoardTagFilterActive(filter);
 
-const passesInboxFilter = (entry: InboxTaggedEntry, filter: InboxFilter) =>
-  boardItemMatchesTags(entryTags(entry), filter) &&
-  (filter.desk === null || entryDesk(entry).slug === filter.desk);
+const passesInboxFilter = (entry: InboxTaggedEntry, filter: InboxFilter) => {
+  const tags = entryTags(entry);
+  return (
+    (tags === null || boardItemMatchesTags(tags, filter)) &&
+    (filter.desk === null || entryDesk(entry).slug === filter.desk)
+  );
+};
 
 /**
  * The model with only the rows the filter keeps; threads (replies, requests, settled) have no
@@ -1085,6 +1080,11 @@ export function searchInbox(
   }
 }
 
+/** Whether a Projects search for `query` lists the project. */
+export const inboxProjectMatches = (entry: InboxProjectEntry, query: string): boolean =>
+  searchInbox({ ...EMPTY_INBOX, projects: [entry] }, "projects", query, () => undefined).projects
+    .length > 0;
+
 export interface InboxFacets {
   /** Every desk the Inbox's rows come from, with how many of the tab's rows pass the other picks. */
   readonly desks: ReadonlyArray<{ readonly desk: BoardDesk; readonly count: number }>;
@@ -1110,6 +1110,7 @@ export function inboxFacets(model: InboxModel, tab: InboxTab, filter: InboxFilte
     const desk = entryDesk(entry);
     const deskFacet = desks.get(desk.slug) ?? { desk, count: 0 };
     desks.set(desk.slug, { desk, count: deskFacet.count + Number(passesWithout({ desk: null })) });
+    if (tags === null) continue;
     const domain = boardItemDomain(desk, tags);
     if (domain !== null) {
       const facet = domains.get(domain.slug) ?? { domain, count: 0 };

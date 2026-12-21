@@ -12,6 +12,7 @@ import { parseUrl } from "@t3tools/shared/url";
 import * as Schema from "effect/Schema";
 
 import { boardProjectKey, boardThreadKey, parseBoardThreadHref } from "./board.logic";
+import { boardThreadLinkRef, heldAmong } from "./boardAnswer.logic";
 import type {
   BoardDesk,
   BoardProjectChunk,
@@ -453,7 +454,7 @@ export function projectHealth(
   timeZone: string,
 ): { readonly health: ProjectHealth; readonly amber: boolean } {
   const today = zonedDate(now, timeZone);
-  const due = /^\d{4}-\d{2}-\d{2}$/.test(plan.due) ? plan.due : null;
+  const due = plan.due || null;
   if (due !== null && due < today) return { health: "overdue", amber: false };
   // Without chunks, its verified checkpoints say whether work is still open.
   const verified = plan.verified;
@@ -514,9 +515,10 @@ export function boardProjectEntries(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   launchers?: LauncherEdges,
 ): BoardProjectEntry[] {
+  const held = heldAmong(threads);
   const plans = desks.flatMap((desk) =>
     (desk.projects ?? []).map((plan) => {
-      const ref = parseBoardThreadHref(plan.thread ?? "");
+      const ref = boardThreadLinkRef(plan.thread, held);
       return {
         desk,
         plan,

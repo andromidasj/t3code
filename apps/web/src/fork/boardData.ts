@@ -361,6 +361,14 @@ const isoOrNull = (value: unknown) => {
   return iso !== null && Number.isFinite(Date.parse(iso)) ? iso : null;
 };
 
+/** A YYYY-MM-DD naming a real day, else "": Date.parse rolls Feb 30 into March. */
+function calendarDate(value: unknown) {
+  const date = text(value).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "";
+  const at = Date.parse(`${date}T00:00:00Z`);
+  return Number.isFinite(at) && new Date(at).toISOString().startsWith(date) ? date : "";
+}
+
 function httpsOrNull(value: unknown): string | null {
   const url = parseUrl(text(value).trim());
   return url !== null && url.protocol === "https:" && !url.username && !url.password
@@ -378,7 +386,7 @@ function parseProjectPlan(value: unknown): BoardProjectPlan | null {
     name,
     thread,
     priority: text(value.priority).trim(),
-    due: text(value.due).trim(),
+    due: calendarDate(value.due),
     next: text(value.next).trim(),
     verified: Array.isArray(value.verified) ? texts(value.verified) : null,
     chunks: parseChunks(value.chunks),

@@ -20,13 +20,22 @@ import {
   type ProjectHealth,
   type ProjectPullRequest,
 } from "./homeProjects.logic";
-import type { InboxProjectEntry } from "./inbox.logic";
+import { inboxProjectMatches, type InboxProjectEntry } from "./inbox.logic";
 import { useInboxRequestLabels } from "./InboxRequestBar";
 import { useInboxPanelRef } from "./InboxRightPanel";
 import { useOpenInboxRun } from "./InboxRuns";
 import { SearchHighlight } from "./inboxSearch";
 import { inboxThreadTitle } from "./InboxSidebar";
-import { focusInboxList, INBOX_PATH, inboxTabSearch, rememberInboxFocus } from "./inboxView";
+import { inboxSearchKey, setInboxSearch, useInboxUiStore } from "./inboxUiStore";
+import {
+  focusInboxList,
+  INBOX_PATH,
+  inboxTabSearch,
+  readActiveSpaceViewKey,
+  rememberInboxFocus,
+  useActiveSpaceViewKey,
+  useInboxFilter,
+} from "./inboxView";
 import { systemTimeZone } from "./inboxZero.logic";
 import { useOpenInboxEntry, useOpenThread } from "./useInbox";
 
@@ -101,6 +110,13 @@ const CHUNK_SEGMENT: Readonly<Record<BoardChunkState, string>> = {
   todo: "bg-muted-foreground/20",
 };
 
+const CHUNK_CHIP: Readonly<Record<BoardChunkState, string>> = {
+  done: "bg-success/10 text-success-foreground",
+  active: "bg-primary/10 text-primary",
+  waiting: "bg-warning/12 text-warning-foreground",
+  todo: "bg-muted text-muted-foreground",
+};
+
 /** One segment per chunk, else per verified checkpoint for a plan without chunks. */
 function ChunkBar(props: { plan: BoardProjectPlan }) {
   const gt = useGT();
@@ -134,7 +150,7 @@ function ChunkBar(props: { plan: BoardProjectPlan }) {
 function DueDate(props: { due: string }) {
   const gt = useGT();
   const locale = useFormattingLocale();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(props.due)) return null;
+  if (props.due === "") return null;
   const date = new Intl.DateTimeFormat(locale, {
     month: "short",
     day: "numeric",
@@ -226,7 +242,7 @@ export function InboxProjectCard(props: { entry: InboxProjectEntry; source: stri
                 // oxlint-disable-next-line react/no-array-index-key -- a plan's chunks are its own fixed list
                 key={index}
                 data-chunk={chunk.state}
-                className="flex min-w-0 gap-2"
+                className="flex min-w-0 items-center gap-1.5"
               >
                 <span
                   className={cn(
@@ -239,7 +255,12 @@ export function InboxProjectCard(props: { entry: InboxProjectEntry; source: stri
                     <span className="text-muted-foreground"> · {chunk.note}</span>
                   )}
                 </span>
-                <span className="ms-auto shrink-0 text-muted-foreground">
+                <span
+                  className={cn(
+                    "shrink-0 rounded px-1 py-px text-2xs leading-none",
+                    CHUNK_CHIP[chunk.state],
+                  )}
+                >
                   {chunkLabels[chunk.state]}
                 </span>
               </li>
@@ -405,7 +426,17 @@ function ProjectWidgetRow(props: { widget: ProjectWidget }) {
   const { plan } = entry.project;
   const line = projectWidgetLine(plan, nowMs(useNowMinute()));
   const name = entry.project.name === "" ? gt`Untitled project` : entry.project.name;
+  const [filter, setFilter] = useInboxFilter(useActiveSpaceViewKey());
   const open = async () => {
+    // The card shows through a search or desk pick that would hide it.
+    const searchKey = inboxSearchKey(readActiveSpaceViewKey(), "projects");
+    const query = useInboxUiStore.getState().searches[searchKey];
+    if (query !== undefined && !inboxProjectMatches(entry, query)) {
+      setInboxSearch(searchKey, null);
+    }
+    if (filter.desk !== null && filter.desk !== entry.project.desk.slug) {
+      setFilter({ ...filter, desk: null });
+    }
     rememberInboxFocus("projects", entry.key, index);
     await navigate({ to: INBOX_PATH, search: inboxTabSearch("projects") });
     // A list already shown keeps its focus; this one moves it to the card.

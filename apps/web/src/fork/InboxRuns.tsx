@@ -30,7 +30,7 @@ import {
 import { SearchHighlight } from "./inboxSearch";
 import { Age } from "./InboxSidebar";
 import { INBOX_PATH, inboxTabSearch, rememberInboxFocus } from "./inboxView";
-import { useOpenThread } from "./useInbox";
+import { heldThreadShell, useOpenThread } from "./useInbox";
 
 /** Opens a run's job view in the main panel, or Running's list with none. */
 export function useOpenInboxRun() {
@@ -288,7 +288,7 @@ export function InboxRunPanel(props: {
     );
   }
   const { run } = entry;
-  const owner = runOwnerRef(run);
+  const owner = runOwnerRef(run, heldThreadShell);
   const position = index + 1;
   const steps = [
     { id: "previous", target: step(-1), icon: <ArrowUpIcon />, key: "listUp" },

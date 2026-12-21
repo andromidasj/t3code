@@ -1,4 +1,4 @@
-import { parseBoardThreadHref } from "./board.logic";
+import { boardThreadLinkRef, type HeldThread } from "./boardAnswer.logic";
 import type {
   BoardDataSnapshot,
   BoardDesk,
@@ -55,11 +55,12 @@ export function inboxRuns(desks: ReadonlyArray<BoardDesk>): InboxRunEntry[] {
 /** The thread that owns a run, where a nudge or its link goes. */
 export function runOwnerRef(
   run: Pick<BoardRun, "environmentId" | "threadId" | "thread">,
+  held?: HeldThread,
 ): { readonly environmentId: string; readonly threadId: string } | null {
   if (run.environmentId !== null && run.threadId !== null) {
     return { environmentId: run.environmentId, threadId: run.threadId };
   }
-  return run.thread === null ? null : parseBoardThreadHref(run.thread);
+  return boardThreadLinkRef(run.thread, held);
 }
 
 /** The step a run is on: its `current`, else its running one, else null. */

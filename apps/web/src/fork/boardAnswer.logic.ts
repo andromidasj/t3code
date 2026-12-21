@@ -61,14 +61,33 @@ function decodedId(id: string): string {
   }
 }
 
-/** A `t3-thread://` (or desktop `t3code://threads/`) link's thread, its id decoded, or null. */
-export function boardThreadLinkRef(
-  href: string | null,
-): { readonly environmentId: string; readonly threadId: string } | null {
+type BoardLinkRef = { readonly environmentId: string; readonly threadId: string };
+
+/** Whether this client holds the thread, so a link's id as written can name it. */
+export type HeldThread = (ref: BoardLinkRef) => boolean;
+
+/** The threads among `threads`, built on first ask. */
+export function heldAmong(
+  threads: ReadonlyArray<{ readonly environmentId: string; readonly id: string }>,
+): HeldThread {
+  let keys: ReadonlySet<string> | null = null;
+  return (ref) => {
+    keys ??= new Set(threads.map((thread) => `${thread.environmentId}\u0000${thread.id}`));
+    return keys.has(`${ref.environmentId}\u0000${ref.threadId}`);
+  };
+}
+
+/**
+ * A `t3-thread://` (or desktop `t3code://threads/`) link's thread, or null: its id as written
+ * when `held` has that thread, else decoded, in threadLinkCandidates' order.
+ */
+export function boardThreadLinkRef(href: string | null, held?: HeldThread): BoardLinkRef | null {
   const ref = href === null ? null : parseBoardThreadHref(href.trim());
-  return ref === null
-    ? null
-    : { environmentId: ref.environmentId, threadId: decodedId(ref.threadId) };
+  if (ref === null) return null;
+  const threadId = decodedId(ref.threadId);
+  return threadId === ref.threadId || held?.(ref) === true
+    ? ref
+    : { environmentId: ref.environmentId, threadId };
 }
 
 /** A `t3-thread://` (or desktop `t3code://threads/`) link as a destination, or null. */

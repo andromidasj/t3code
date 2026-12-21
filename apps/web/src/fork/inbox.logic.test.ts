@@ -1,7 +1,9 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
+import { makeThreadFixture } from "~/test-fixtures";
 import { parseBoardPayload, type BoardData, type BoardDesk, type BoardItem } from "./boardData";
 import {
   boardAnswerFingerprint,
@@ -27,9 +29,12 @@ import {
   readInboxTab,
   type InboxBoardReads,
   type InboxClosedAsk,
+  type InboxFilter,
   type InboxItemEntry,
 } from "./inbox.logic";
+import { boardProjectEntries } from "./homeProjects.logic";
 import { inboxMoveFingerprint, type InboxMoveRecords } from "./inboxMoves.logic";
+import { inboxRuns } from "./inboxRuns.logic";
 
 const NOW = Date.parse("2026-12-18T20:00:00Z");
 /** Every Board answered. */
@@ -196,6 +201,60 @@ describe("inboxFacets", () => {
     expect(filtered.inflight.acting).toEqual([]);
     expect(isInboxFilterActive({ ...none, desk: "other" })).toBe(true);
     expect(isInboxFilterActive(none)).toBe(false);
+  });
+
+  it("filters projects, runs and ended runs by the desk pick alone (x1 #1)", () => {
+    const desks = parseBoardPayload({
+      desks: [
+        {
+          slug: "studio",
+          name: "Studio",
+          domains,
+          projects: [{ name: "Launch", pinned: true }],
+          runs: [
+            { id: "fork/r1", title: "Build", state: "running" },
+            { id: "fork/r2", title: "Deploy", state: "running", domain: "ops" },
+          ],
+        },
+      ],
+    })!.desks;
+    const ended = {
+      kind: "ended" as const,
+      key: "studio/fork/r0",
+      desk: desks[0]!,
+      title: "Lint",
+      status: "done" as const,
+      thread: null,
+      at: "2026-12-18T19:00:00Z",
+    };
+    const tagged = {
+      ...model,
+      runs: inboxRuns(desks),
+      projects: boardProjectEntries(desks, []).map((project) => ({
+        kind: "project" as const,
+        key: project.key,
+        project,
+        asks: [],
+        runs: [],
+      })),
+      closed: [ended],
+    };
+    const kept = (filter: Partial<InboxFilter>) => {
+      const filtered = filterInbox(tagged, { ...none, ...filter });
+      return [filtered.projects, filtered.runs, filtered.closed].map((rows) =>
+        rows.map((row) => row.key),
+      );
+    };
+    const all = [["studio/Launch"], ["studio/fork/r1", "studio/fork/r2"], ["studio/fork/r0"]];
+    expect(kept({ domains: ["money"] })).toEqual(all);
+    expect(kept({ labels: ["urgent"] })).toEqual(all);
+    expect(kept({ desk: "studio" })).toEqual(all);
+    expect(kept({ desk: "desk" })).toEqual([[], [], []]);
+    // Their chips count the asks alone.
+    expect(inboxFacets(tagged, "running", none).domains).toEqual([
+      { domain: domains[0], count: 0 },
+      { domain: domains[1], count: 1 },
+    ]);
   });
 });
 
@@ -729,5 +788,36 @@ describe("buildInbox", () => {
     };
     expect(place(receipt)).toEqual([0, 1]);
     expect(place({ ...receipt, reopenedAt: "2026-12-21T12:30:00Z" })).toEqual([1, 0]);
+  });
+
+  it("joins a project's asks and runs through encoded thread links (r1 #11)", () => {
+    const thread = makeThreadFixture({
+      id: ThreadId.make("mcp:launch:abc"),
+      environmentId: EnvironmentId.make("env"),
+    });
+    const link = `t3-thread://v2/env/${encodeURIComponent(thread.id)}`;
+    const board = parseBoardPayload({
+      desks: [
+        {
+          slug: "studio",
+          name: "Studio",
+          items: [{ id: "logo", type: "decide", ask: "Logo?", when: "now", thread: link }],
+          projects: [{ name: "Beacon", thread: link }],
+          runs: [{ id: "render/logo", title: "Logo export", thread: link }],
+        },
+      ],
+    })!;
+    const model = buildInbox({
+      data: board,
+      reads: READ,
+      sent: {},
+      moves: {},
+      threads: [thread],
+      rules: { now: "2026-12-21T16:00:00Z", localLastVisitedAt: {} },
+      projects: boardProjectEntries(board.desks, [thread]),
+    });
+    const [beacon] = model.projects;
+    expect(beacon!.asks.map((entry) => entry.key)).toEqual(["studio/logo"]);
+    expect(beacon!.runs.map((entry) => entry.key)).toEqual([model.runs[0]!.key]);
   });
 });

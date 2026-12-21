@@ -31,6 +31,7 @@ import {
   type BoardAnswerDestination,
   type BoardAnswerTarget,
 } from "./boardAnswer.logic";
+import type { HeldThread } from "./boardAnswer.logic";
 import { boardAnswerSending, toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
 import type { BoardData, BoardDataSnapshot } from "./boardData";
 import { boardProjectEntries } from "./homeProjects.logic";
@@ -424,6 +425,14 @@ export function useOpenInboxEntry() {
         ? openRequest(entry, options)
         : openThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id });
 }
+
+/** Whether this client holds the thread now, so a Board link's id as written names it. */
+export const heldThreadShell: HeldThread = (ref) =>
+  appAtomRegistry.get(
+    environmentThreadShells.threadShellAtom(
+      scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId)),
+    ),
+  ) !== null;
 
 /** Opens a thread as a plain chat, with no ask over it. */
 export function useOpenThread() {

@@ -6247,6 +6247,39 @@ const requestRow = (thread: FakeThread) =>
     `[data-inbox-request][data-inbox-key="${threadKey(thread)}"]`,
   );
 
+/** ASKING_THREAD with its shell waiting on its provider question. */
+const threadAskingQuestion = (extra: Partial<FakeThread> = {}): FakeThread => ({
+  ...ASKING_THREAD,
+  ...extra,
+  pendingRuntimeRequest: {
+    id: RuntimeRequestId.make("asking-question"),
+    kind: "user_input",
+    createdAt: REQUEST_AT,
+  },
+});
+
+it("leaves a provider question opened from Needs you its digits, with Open Ask on plain digits (r1 #11)", async () => {
+  const asking = threadAskingQuestion();
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [asking],
+    inboxShortcuts: { jumpToAsk: "1", answer: "" },
+  });
+  const { router } = env;
+  await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
+  requestRow(asking)!.click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${asking.id}`),
+  );
+  await expect.element(page.getByText("Which region first?")).toBeVisible();
+  document.querySelector<HTMLElement>("[data-pending-user-input-toggle]")!.focus();
+  await userEvent.keyboard("1");
+  await expect
+    .element(page.getByRole("button", { name: /East/ }).first())
+    .toHaveAttribute("aria-pressed", "true");
+  expect(router.state.location.search.inboxItem).toBeUndefined();
+});
+
 it("lists a thread waiting on a secret in Needs you without an ask, opens it to its card, and moves on once it's entered", async () => {
   const secret = threadAskingForSecret("vault", "Deploy token", { title: "Ship the fix" });
   await using env = await mountInbox({ view: "inbox", threads: [secret] });

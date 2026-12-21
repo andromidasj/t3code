@@ -35,9 +35,14 @@ export interface InboxKeyScope {
   readonly pendingQuestion?: boolean;
 }
 
-/** Whether the open ask's thread shows a provider question (see InboxItemComposerBar). */
+/**
+ * Whether the open ask's thread shows a provider question (see InboxItemComposerBar), or a thread
+ * request's does: its chat's own question panel.
+ */
 export const inboxPendingQuestionShown = () =>
-  document.querySelector("[data-fork-inbox-composer-bar][data-pending-question]") !== null;
+  document.querySelector("[data-fork-inbox-composer-bar][data-pending-question]") !== null ||
+  (document.querySelector("[data-inbox-request-bar]") !== null &&
+    document.querySelector("[data-pending-user-input-toggle]") !== null);
 
 const MENUS = '[role="menu"], [role="listbox"]';
 // Dialogs outside Base UI (the preview's Browser dialog) carry no open marker to look for.

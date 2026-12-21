@@ -296,21 +296,26 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      is no Inbox, and Home and the Board return (this Mac keeps Spaces on). Under the Space's
      header the sidebar is one flat list that never changes shape: the Inbox's places **Needs
      you** (its count amber while it holds any), **Running** (a still green dot while it holds
-     any) and **Snoozed**, each with its count, a divider, then **Threads** and the Space's thread
+     any) and **Snoozed**, each with its whole count (the Inbox page's picks don't narrow it), a
+     divider, then a plain THREADS label (a heading, not a control) and the Space's thread
      list, its native rows as ever, filling the rest and scrolling; search lists threads in place
-     of the places. Running was In progress; links and places kept from earlier builds open it. A place opens its list in the main panel, a thread its chat. `⌘⇧\` (`Ctrl+Shift+\` off
-     macOS) switches between the Space's last Inbox place and its last thread, as the route last
-     showed them on this Mac, and "/" opens on whichever it showed last. Threads has no Pinned
+     of the places. Running was In progress; links and places kept from earlier builds open it. A place opens its list in the main panel, a thread its chat. ⌥⇧⌘I (**Inbox: Open Needs
+     you**, `Ctrl+Alt+Shift+I` off macOS; the Needs you row's tooltip shows it) opens the Space's
+     last Inbox place (its list, or its open ask while still listed; else Needs you), and from the
+     Inbox goes back to the Space's last thread, as the route last showed them on this Mac; "/"
+     opens on whichever it showed last. Threads has no Pinned
      Grid. Inbox mode has no Home and no
-     Board, in either section: no rows, Board tab (nor one in the right panel's + menu), ⌥⇧⌘H or
-     ⌥⇧⌘B, launch page or palette entry. A Board link (or a link card's **Open in the Inbox**)
+     Board, in either section: no rows, Board list tab (nor one in the right panel's + menu), ⌥⇧⌘H or
+     ⌥⇧⌘B, launch page or palette entry; only a Board item an ask's link opens shows beside it. A Board link (or a link card's **Open in the Inbox**)
      opens its ask where the Inbox lists it, else Recently closed or the list; any way onto the Board
      page, Home included, lands on the matching Inbox place (an item open in its panel as its
      ask, Running, Today and Jobs on Running, the rest on Needs you).
      Switching back returns each where it was left: Threads on its thread (while it exists and the
      Space lists it; with none, from the list, a new thread in the Space's project, as its
-     new-thread button picks it; from an ask, its thread as a plain chat), the Inbox on its tab, or
-     on its open ask while that tab still lists it. The Inbox reads the Space's Board items
+     new-thread button picks it; from an ask, its thread as a plain chat), the Inbox on its list
+     with its selected row, or on its open ask ("N of M" as it reads now) while that tab still
+     lists it, else on that list with the row now nearest where the ask sat selected; the list or
+     ask comes back at its scroll (kept for the session). The Inbox reads the Space's Board items
      ("asks"), as the Board does. The main panel's Inbox list (`/inbox`) is titled after the place
      picked: **Needs you** (open, now or anytime, or past their start), **Running** or
      **Snoozed**; each list ends in a small **Recently closed** link to the last 7 days' closed
@@ -336,8 +341,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the Space has more than one), **Area** (each domain, with its dot) and **Labels** as
      checkboxes, each with what it would list in the open place, and **Clear filter**; the picks
      show as small pills beside the title, each removing its pick. They filter every list and
-     count except threads, which have none of them, kept per Space on this Mac; while one is on,
-     the sidebar's counts read "n of m" with a filter mark. The header's refresh rereads the bot
+     count on the page except threads, which have none of them, kept per Space on this Mac; the
+     sidebar's counts stay whole. The header's refresh rereads the bot
      board, and warns while it fails. An ask's row shows a
      dot until you open the ask (again once it changes), a pen while it has an unsent answer, its
      source (the ask's own `thread`, else its desk's name), the ask and its summary, its labels, priority bars (4: urgent or past its
@@ -404,7 +409,17 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      thread, or have nowhere to go, opens as its card in the Inbox's main panel instead of over a
      thread: the Board's answer form (its reply, "Answers go to a new thread in <project>" and
      Change, where a thread picked reopens the ask over it), with the same checks, keys 1–9,
-     Escape back to the list and the next ask once answered.
+     Escape back to the list and the next ask once answered. Every other change of ask (an answer's
+     advance, ↑/↓, the step keys, ⌘1–9, a row) opens the new one at its top. Closing the last ask
+     of Needs you any way (an answer, a move, or the ask leaving the Board while open) lands on its
+     empty list, inbox zero ("Nothing needs you here.", the `InboxZero` piece), with no Sent bar
+     there; ⌘⌥O still opens that answer's thread. An ask's links open beside it in the right
+     panel, over a thread in the thread's own and alone in the Inbox page's (the Board's links
+     entry), which ⌥⌘B and the size keys work and which stays open from ask to ask: files from
+     its item's folder on its desk's machine, pull requests, and its desk's items, including the
+     relative links board.py writes (`<id>-<slug>.md` for an open item, `done/<id>-<slug>.md` for
+     a done one): a done item opens read-only, an open one with **Open as ask**, and a relative
+     `.md` link to no item stays plain text.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a
      trailing `[t3-delivery: <mode>]` line on its prompt, which the agent reads and the app hides.
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;

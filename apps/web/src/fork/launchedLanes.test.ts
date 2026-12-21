@@ -18,7 +18,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   isLaunchedLane,
-  isLaunchedLaneCandidate,
   launcherLookupTargets,
   launchMessageItemId,
   resolveLauncherEdges,
@@ -111,9 +110,13 @@ function firstItem(
 }
 
 describe("launchMessageItemId", () => {
-  it("is the server's item id for a launch message, whose id is the thread's", () => {
+  it("is the server's item id for either MCP launch's message", () => {
     expect(launchMessageItemId(ThreadId.make("mcp:launch:ab12"))).toBe(
       TurnItemId.make("turn-item:message:mcp%3Alaunch%3Aab12"),
+    );
+    // `create_threads` names its thread and message apart.
+    expect(launchMessageItemId(ThreadId.make("thread:mcp:session:reviews:0"))).toBe(
+      TurnItemId.make("turn-item:message:message%3Amcp%3Asession%3Areviews%3A0"),
     );
   });
 });
@@ -194,6 +197,15 @@ describe("launcherLookupTargets", () => {
     ]);
   });
 
+  it("asks for the unanswered lane above a lane's delegated task", () => {
+    const task = launched("task", {
+      lineage: { rootThreadId: lane.id, parentThreadId: lane.id, relationshipToParent: "subagent" },
+    });
+    expect(launcherLookupTargets([task], [...threads, task], new Map())).toEqual([
+      { environmentId: env, threadId: lane.id },
+    ]);
+  });
+
   it("walks up answered lanes to the next launched lane, and stops at one not launched", () => {
     const senders = new Map([[key(lane), middle.id]]);
     expect(launcherLookupTargets([lane], threads, senders)).toEqual([
@@ -269,12 +281,11 @@ describe("resolveLauncherEdges", () => {
 // A lane launched into the project root: no worktree, parent, delegation or workflow run.
 describe("a root-workspace launched lane", () => {
   const bot = launched("bot", { createdBy: "user", creationSource: "web" });
-  const live = () => true;
 
   it("is looked up, and once its launch message names a launcher it nests as a lane", () => {
     const lane = launched("mcp:launch:root");
     expect(isBackgroundBotThread(lane)).toBe(false);
-    expect(isLaunchedLaneCandidate(lane, live)).toBe(true);
+    expect(launcherLookupTargets([lane], [bot, lane], new Map())).toHaveLength(1);
     const sender = senderFromFirstItem(lane.id, firstItem(lane.id, { senderThreadId: bot.id }));
     const edges = resolveLauncherEdges([bot, lane], new Map([[key(lane), sender]]));
     expect(edges).toEqual(new Map([[key(lane), key(bot)]]));
@@ -303,7 +314,6 @@ describe("a root-workspace launched lane", () => {
     const edges = resolveLauncherEdges([bot, pinned, touched, moved], senders);
     expect([...edges.keys()]).toEqual([key(moved)]);
     for (const lane of [pinned, touched, moved]) {
-      expect(isLaunchedLaneCandidate(lane, live, overrides), lane.id).toBe(false);
       expect(isBackgroundBotThread(lane, overrides, edges), lane.id).toBe(false);
     }
     // Moving it to the main list keeps an override, since its automatic place is now nested.

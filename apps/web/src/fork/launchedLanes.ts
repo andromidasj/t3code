@@ -6,12 +6,11 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 
-import type { ThreadPlacementOverrides } from "./forkSettings";
-import { isBackgroundBotThread, sidebarThreadKey } from "./sidebarHierarchy";
-import type { LauncherEdges } from "./sidebarLineage";
+import { sidebarThreadKey } from "./sidebarHierarchy";
+import { indexLineageThreads, lineageRootThread, type LauncherEdges } from "./sidebarLineage";
 
 /**
- * Same-environment `t3_thread_launch` lanes: an agent created them over MCP, and the server
+ * Same-environment `t3_thread_launch` and `create_threads` lanes: an agent created them over MCP, and the server
  * records the launching thread only as the `senderThreadId` of their first message. The shells
  * the sidebar reads carry no parent for them, so the fork reads that message once per lane and
  * uses the sender as the lane's parent.
@@ -21,6 +20,7 @@ export type LaunchedLaneThread = Pick<
   EnvironmentThreadShell,
   | "environmentId"
   | "id"
+  | "projectId"
   | "lineage"
   | "delegatedFrom"
   | "workflowRun"
@@ -60,31 +60,26 @@ export function isLaunchedLane(thread: LaunchedLaneThread): boolean {
   );
 }
 
+const CREATED_THREAD = "thread:mcp:";
+
 /**
- * A launched lane that would nest once its launcher is known: live (not archived, settled or
- * snoozed) and a background lane under the fork's usual rules, counting it as launched. A lane
- * launched into the project root has nothing else that makes it one.
+ * The item of a launched thread's first message, which the server names after the message
+ * (`turn-item:message:<message id, URI-encoded>`). `t3_thread_launch` gives the thread and that
+ * message the same id; `create_threads` gives thread `thread:mcp:X` message `message:mcp:X`.
  */
-export function isLaunchedLaneCandidate<T extends EnvironmentThreadShell>(
-  thread: T,
-  isLive: (thread: T) => boolean,
-  placementOverrides?: ThreadPlacementOverrides,
-): boolean {
-  return (
-    isLaunchedLane(thread) &&
-    isLive(thread) &&
-    isBackgroundBotThread(thread, placementOverrides, new Set([sidebarThreadKey(thread)]))
-  );
+export function launchMessageItemId(threadId: ThreadId): TurnItemId {
+  const messageId = threadId.startsWith(CREATED_THREAD)
+    ? `message:mcp:${threadId.slice(CREATED_THREAD.length)}`
+    : threadId;
+  return TurnItemId.make(`turn-item:message:${encodeURIComponent(messageId)}`);
 }
 
 /**
- * The item of a launched thread's first message. `t3_thread_launch` gives the thread and that
- * message the same id, and the server derives a message's item id from it
- * (`turn-item:message:<message id, URI-encoded>`).
+ * Whether a lane with no launch message will never get one: `create_threads` without a prompt
+ * sends none, so its history starts with something else. Any other launch message may still land.
  */
-export function launchMessageItemId(threadId: ThreadId): TurnItemId {
-  return TurnItemId.make(`turn-item:message:${encodeURIComponent(threadId)}`);
-}
+export const namesNoLauncher = (ref: LaunchedLaneRef): boolean =>
+  ref.threadId.startsWith(CREATED_THREAD) && Number(ref.state ?? 0) > 0;
 
 /**
  * The launcher a lane's first item names: an agent's message sent from a thread in the same
@@ -102,36 +97,6 @@ export function senderFromFirstItem(
 
 const refKey = (environmentId: EnvironmentId, threadId: ThreadId) =>
   sidebarThreadKey({ environmentId, id: threadId });
-
-/**
- * The lanes to look up: each candidate not looked up yet, and up its chain of launchers, each
- * launcher that is itself a launched lane, so a lane can reach a shown ancestor past a hidden
- * one. A pending or unknown launcher ends the chain; a cycle ends it too.
- */
-export function launcherLookupTargets<T extends LaunchedLaneThread>(
-  candidates: readonly T[],
-  threads: readonly T[],
-  senders: LauncherSenders,
-): readonly LaunchedLaneRef[] {
-  const byKey = new Map(threads.map((thread) => [sidebarThreadKey(thread), thread]));
-  const targets = new Map<string, LaunchedLaneRef>();
-  const visited = new Set<string>();
-  for (const candidate of candidates) {
-    let thread: T | undefined = candidate;
-    while (thread !== undefined) {
-      const key = sidebarThreadKey(thread);
-      if (visited.has(key) || !isLaunchedLane(thread)) break;
-      visited.add(key);
-      if (!senders.has(key)) {
-        targets.set(key, { environmentId: thread.environmentId, threadId: thread.id });
-        break;
-      }
-      const sender = senders.get(key);
-      thread = sender == null ? undefined : byKey.get(refKey(thread.environmentId, sender));
-    }
-  }
-  return [...targets.values()];
-}
 
 /**
  * The launcher edges the lineage graph walks: each launched lane's launcher in its own
@@ -167,4 +132,27 @@ export function resolveLauncherEdges<T extends LaunchedLaneThread>(
     for (const member of path.slice(path.indexOf(key))) edges.delete(member);
   }
   return edges;
+}
+
+/**
+ * The launchers still to look up for `waiting` threads: each one's root thread as far as the
+ * answers so far reach, when that root is itself a launched lane not answered yet. That root's
+ * Space isn't known until then, wherever the sidebar shows the thread.
+ */
+export function launcherLookupTargets<T extends LaunchedLaneThread>(
+  waiting: readonly T[],
+  threads: readonly T[],
+  senders: LauncherSenders,
+): readonly LaunchedLaneRef[] {
+  const index = indexLineageThreads(threads);
+  const edges = resolveLauncherEdges(threads, senders);
+  const targets = new Map<string, LaunchedLaneRef>();
+  for (const thread of waiting) {
+    const root = lineageRootThread(thread, index, edges);
+    const key = sidebarThreadKey(root);
+    if (isLaunchedLane(root) && !senders.has(key)) {
+      targets.set(key, { environmentId: root.environmentId, threadId: root.id });
+    }
+  }
+  return [...targets.values()];
 }

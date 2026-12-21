@@ -170,7 +170,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      those from a linked environment's thread (`delegatedFrom`) and `delegate_task` tasks
      (subagent lineage not created by the provider). A provider's own subagents, side chats and
      workflow steps stay inside their parent. A lane an agent launched on the same environment
-     (`t3_thread_launch`, which names its launcher only as the sender of its first message)
+     (`t3_thread_launch` or `create_threads`, which name its launcher only as the sender of its
+     first message)
      nests under that launcher, walking up past a launcher the sidebar does not show; the
      sidebar reads each such lane's first message once per app session, two at a time, and
      until then the lane is an ordinary row. A thread a bot opened on its own, such as a
@@ -410,8 +411,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      with it) opens on the oldest too. A newer one never takes the row, the bar, the composer's
      question or focus from it, and one resolved anywhere leaves at once; the row says "+N more",
      and answering it opens the thread's next request in place before the Inbox moves on. A
-     lane launched over MCP lists its requests only once its launcher is known, so they never
-     show in the wrong Space first. One opens its
+     lane launched over MCP lists its requests, and those of the lanes under it, only once every
+     launcher up to their root is known, so they never show in the wrong Space first; where the
+     sidebar shows it, moved or not, doesn't matter. One opens its
      thread inside the Inbox (`?inboxRequest=`) with that request's own card scrolled into view
      and focused, never another's, a bar naming the request with "N of M", ↑ and ↓
      and Back to Needs you (Escape too); once it's answered or declined anywhere while open it

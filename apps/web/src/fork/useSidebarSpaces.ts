@@ -216,12 +216,7 @@ export function useSidebarSpaces(input: {
         routeDraftProject: input.routeDraftProject,
         ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
         requestLaunchers: resolveLauncherEdges(threads, launcherSenders),
-        unresolvedLanes: unresolvedLaneKeys(
-          threads,
-          launcherSenders,
-          settings,
-          `${nowMinute}:00.000Z`,
-        ),
+        unresolvedLanes: unresolvedLaneKeys(threads, launcherSenders, `${nowMinute}:00.000Z`),
         now: `${nowMinute}:00.000Z`,
         localLastVisitedAt,
         placementOverrides: settings.threadPlacementOverrides,

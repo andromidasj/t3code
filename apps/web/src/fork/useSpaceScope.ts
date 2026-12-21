@@ -34,6 +34,6 @@ export function useSpaceScope(threads: readonly EnvironmentThreadShell[]): Space
     threads,
     launcherEdges: settings.sidebarHierarchyEnabled ? launchers : NO_EDGES,
     requestLaunchers: launchers,
-    unresolvedLanes: unresolvedLaneKeys(threads, senders, settings, now),
+    unresolvedLanes: unresolvedLaneKeys(threads, senders, now),
   });
 }

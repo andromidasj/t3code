@@ -288,19 +288,24 @@ export interface FakeThread {
 
 /**
  * A lane `launcher` launched over MCP: its first item is the launch message naming the launcher,
- * at the id `t3_thread_launch` gives it, then `turns` of history.
+ * at the id the server gives message `messageId` (`t3_thread_launch`'s is the thread's own), then
+ * its history.
  */
-export function launchedLaneWithHistory(name: string, launcher: ThreadId): FakeThread {
+export function launchedLaneWithHistory(
+  name: string,
+  launcher: ThreadId,
+  messageId: string = name,
+): FakeThread {
   const thread = threadWithHistory(name, 1);
   const launch = {
     ...base(
       thread.id,
       thread.runs[0]!.id,
-      `turn-item:message:${encodeURIComponent(thread.id)}`,
+      `turn-item:message:${encodeURIComponent(messageId)}`,
       -1,
     ),
     type: "user_message",
-    messageId: MessageId.make(name),
+    messageId: MessageId.make(messageId),
     text: "Brief",
     attachments: [],
     inputIntent: "turn_start",

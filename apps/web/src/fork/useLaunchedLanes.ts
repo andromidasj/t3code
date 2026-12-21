@@ -10,10 +10,11 @@ import { useConnectedEnvironmentIds } from "~/state/environments";
 import { environmentThreadShells } from "~/state/threads";
 
 import { isLiveThread } from "./liveThreads.logic";
-import { useForkSettings, type ForkSettings } from "./forkSettings";
+import { useForkSettings } from "./forkSettings";
+import { inboxThreadRequest } from "./inbox.logic";
 import {
-  isLaunchedLaneCandidate,
   launcherLookupTargets,
+  namesNoLauncher,
   resolveLauncherEdges,
   senderFromFirstItem,
   type LaunchedLaneRef,
@@ -92,27 +93,24 @@ export function reloadLauncherCache(): void {
 }
 
 /**
- * The launched lanes looked up: the ones the sidebar would list as ownerless bot lanes. Their
- * launchers decide the Space their requests belong to, so they're looked up whether or not the
- * hierarchy nests them.
+ * The launchers to look up: those the live threads, and any with a request Needs you lists, need
+ * to reach their root. The user's sidebar placements don't matter, as a root's Space owns the
+ * requests under it wherever a lane shows.
  */
-function launchedLaneCandidates(
+function unansweredLaunchers(
   threads: readonly EnvironmentThreadShell[],
-  settings: Pick<ForkSettings, "threadPlacementOverrides">,
+  senders: LauncherSenders,
   now: string,
-): EnvironmentThreadShell[] {
-  return threads.filter((thread) =>
-    isLaunchedLaneCandidate(
-      thread,
-      (live) => isLiveThread(live, now),
-      settings.threadPlacementOverrides,
-    ),
+): readonly LaunchedLaneRef[] {
+  const waiting = threads.filter(
+    (thread) => isLiveThread(thread, now) || inboxThreadRequest(thread) !== null,
   );
+  return launcherLookupTargets(waiting, threads, senders);
 }
 
 /**
- * The launcher edges of same-environment launched lanes. Looks up the lanes the sidebar would
- * list as ownerless bot lanes, and the launched lanes up their launcher chains, once each (a lane
+ * The launcher edges of same-environment launched lanes. Looks up each lane's launcher
+ * (unansweredLaunchers) once (a lane
  * whose first message isn't there yet again as its thread moves). The edges are none while the
  * hierarchy is off. Until a lane's answer arrives it keeps no edge, so it stays where it lands.
  */
@@ -126,8 +124,7 @@ export function useForkLauncherEdges(): LauncherEdges {
   const senders = useForkLauncherSenders();
   const previousConnectedRef = useRef<ReadonlySet<EnvironmentId>>(new Set());
   const connectedSet = new Set(connectedEnvironmentIds);
-  const candidates = launchedLaneCandidates(threads, settings, `${nowMinute}:00.000Z`);
-  const targets = launcherLookupTargets(candidates, threads, senders).filter((ref) =>
+  const targets = unansweredLaunchers(threads, senders, `${nowMinute}:00.000Z`).filter((ref) =>
     connectedSet.has(ref.environmentId),
   );
 
@@ -141,7 +138,9 @@ export function useForkLauncherEdges(): LauncherEdges {
     if (targets.length === 0) return;
     const read = (ref: LaunchedLaneRef) =>
       readFirstTurnItem(registry, ref).then((item) =>
-        item === null ? undefined : senderFromFirstItem(ref.threadId, item),
+        item === null && !namesNoLauncher(ref)
+          ? undefined
+          : senderFromFirstItem(ref.threadId, item),
       );
     // Quiet shells hold the item count through a run, so the live one says when to look again.
     const live = (ref: LaunchedLaneRef) =>
@@ -171,18 +170,17 @@ export function useForkLauncherSenders(): LauncherSenders {
 }
 
 /**
- * The launched lanes looked up whose launcher hasn't answered yet: their root, and so the Space
- * their requests belong to, isn't known.
+ * The launched lanes whose launcher hasn't answered yet: their root, and so the Space the
+ * requests under them belong to, isn't known.
  */
 export function unresolvedLaneKeys(
   threads: readonly EnvironmentThreadShell[],
   senders: LauncherSenders,
-  settings: Pick<ForkSettings, "threadPlacementOverrides">,
   now: string,
 ): ReadonlySet<string> {
   return new Set(
-    launchedLaneCandidates(threads, settings, now)
-      .map(sidebarThreadKey)
-      .filter((key) => !senders.has(key)),
+    unansweredLaunchers(threads, senders, now).map((ref) =>
+      sidebarThreadKey({ environmentId: ref.environmentId, id: ref.threadId }),
+    ),
   );
 }

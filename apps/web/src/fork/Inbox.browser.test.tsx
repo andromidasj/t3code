@@ -7424,6 +7424,83 @@ it("lists an MCP-launched lane's approval in its launcher's Space with thread ne
   expect(requestRow(lane)).toBeNull();
 });
 
+it("lists a create_threads lane's approval in its creator's Space, and in its own when it was created without a prompt (closing xc#2)", async () => {
+  const id = "thread:mcp:session:reviews:0";
+  const prompted: FakeThread = {
+    ...threadAskingApproval(id, { projectId: OTHER_PROJECT, working: "waiting" }),
+    title: "Prompted lane",
+    items: launchedLaneWithHistory(id, DESK_THREAD.id, "message:mcp:session:reviews:0").items,
+    launchedBy: DESK_THREAD.id,
+  };
+  const promptless: FakeThread = {
+    ...threadAskingApproval("thread:mcp:session:reviews:1", {
+      projectId: OTHER_PROJECT,
+      working: "waiting",
+    }),
+    title: "Promptless lane",
+    launchedBy: DESK_THREAD.id,
+  };
+  resetLauncherCache();
+  onTestFinished(resetLauncherCache);
+  await using _env = await mountInbox({ view: "inbox", threads: [prompted, promptless] });
+  await vi.waitFor(() => expect(requestRow(prompted)).not.toBeNull());
+  expect(requestRow(promptless)).toBeNull();
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(requestRow(promptless)).not.toBeNull());
+  expect(requestRow(prompted)).toBeNull();
+});
+
+it.each([
+  { placement: "nested as usual", moved: false },
+  { placement: "moved to the main sidebar", moved: true },
+])(
+  "lists a lane's approval nowhere until the settled lane that launched it names its own launcher, then in the root's Space, $placement (closing xc#3)",
+  async ({ moved }) => {
+    const settledLane: FakeThread = {
+      ...launchedLaneWithHistory("launch-middle", DESK_THREAD.id),
+      projectId: OTHER_PROJECT,
+      settledAt: "2026-03-17T19:00:00.000Z",
+    };
+    const lane: FakeThread = {
+      ...threadAskingApproval("launch-deep", { projectId: OTHER_PROJECT, working: "waiting" }),
+      title: "Deep lane",
+      items: launchedLaneWithHistory("launch-deep", settledLane.id).items,
+      launchedBy: settledLane.id,
+    };
+    const middleRead = Promise.withResolvers<void>();
+    const asked: string[] = [];
+    using _reads = answerRpc(
+      ORCHESTRATION_V2_WS_METHODS.getTurnItem,
+      (input: { readonly threadId: ThreadId; readonly itemId: TurnItemId }) => {
+        asked.push(input.threadId);
+        const thread = [settledLane, lane].find((candidate) => candidate.id === input.threadId);
+        const item = thread?.items.find((candidate) => candidate.id === input.itemId) ?? null;
+        return Effect.promise(async () => {
+          if (thread === settledLane) await middleRead.promise;
+          return { item };
+        });
+      },
+    );
+    resetLauncherCache();
+    onTestFinished(resetLauncherCache);
+    updateForkSettings({
+      threadPlacementOverrides: moved ? { [threadKey(lane)]: "main" } : {},
+    });
+    await using _env = await mountInbox({ view: "inbox", threads: [settledLane, lane] });
+    await spaceDot(/^Elsewhere/).click();
+    await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+    await vi.waitFor(() => expect(asked).toContain(settledLane.id));
+    await expect.element(tab(/^Needs you/)).toBeVisible();
+    expect(requestRow(lane)).toBeNull();
+    middleRead.resolve();
+    await spaceDot(/^Studio/).click();
+    await vi.waitFor(() => expect(requestRow(lane)).not.toBeNull());
+    await spaceDot(/^Elsewhere/).click();
+    await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+    expect(requestRow(lane)).toBeNull();
+  },
+);
+
 it("lists a delegated lane's approval in its root thread's Space, and a request in another Space only there", async () => {
   const lane = threadAskingApproval("lane-approve", {
     title: "Approve the deploy",

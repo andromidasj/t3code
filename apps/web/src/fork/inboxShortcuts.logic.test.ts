@@ -80,7 +80,7 @@ describe("inboxShortcutConflicts", () => {
     expect(conflicts("openInbox", remapped).clashes).toEqual(["Toggle the Board"]);
   });
 
-  it("leaves Open Needs you's default clear of T3's keys, the fork's and the desktop menu's", () => {
+  it("leaves Open Needs you's and Top and Bottom of List's defaults clear of T3's keys, the fork's and the desktop menu's", () => {
     const appKeybindings = DEFAULT_KEYBINDINGS.flatMap((rule) => {
       const shortcut = parseKeybindingShortcut(rule.key);
       return shortcut === null
@@ -102,9 +102,9 @@ describe("inboxShortcutConflicts", () => {
       })),
       { label: "Toggle Developer Tools", shortcuts: [desktopDevToolsShortcut(MAC)] },
     ];
-    const check = (shortcuts: InboxShortcuts) =>
+    const check = (shortcuts: InboxShortcuts, id: InboxShortcutId = "openInbox") =>
       inboxShortcutConflicts({
-        id: "openInbox",
+        id,
         shortcuts,
         appKeybindings,
         forkShortcuts,
@@ -113,6 +113,12 @@ describe("inboxShortcutConflicts", () => {
         inboxLabel: (other) => `inbox.${other}`,
       });
     expect(check(DEFAULT_INBOX_SHORTCUTS)).toEqual({ clashes: [], takesOver: [] });
+    expect(check(DEFAULT_INBOX_SHORTCUTS, "listTop")).toEqual({ clashes: [], takesOver: [] });
+    expect(check(DEFAULT_INBOX_SHORTCUTS, "listBottom")).toEqual({ clashes: [], takesOver: [] });
+    // Remapped onto another Inbox key, the check names it.
+    expect(
+      check({ ...DEFAULT_INBOX_SHORTCUTS, listBottom: "mod+arrowup" }, "listBottom").clashes,
+    ).toEqual(["inbox.listTop"]);
     // ⌥⌘I is the desktop menu's Developer Tools, which the clash check names.
     expect(check({ ...DEFAULT_INBOX_SHORTCUTS, openInbox: "mod+alt+i" }).clashes).toEqual([
       "Toggle Developer Tools",

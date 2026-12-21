@@ -24,7 +24,7 @@ import {
   type InboxShortcutId,
   type InboxShortcuts,
 } from "./inboxShortcuts.logic";
-import { moveInboxFocus } from "./inboxView";
+import { focusInboxEdge, INBOX_SEARCH_INPUT, moveInboxFocus } from "./inboxView";
 
 /** Where an Inbox key handler lives, for the gate (see inboxKeyAllowed). */
 export interface InboxKeyScope {
@@ -112,7 +112,12 @@ export function inboxKeyActs(
   });
 }
 
-/** The Inbox's list keys on a container of `[data-inbox-row]` rows: move up and down, open. */
+const LIST_KEYS = ["listDown", "listUp", "listTop", "listBottom", "listOpen"] as const;
+
+/**
+ * The Inbox's list keys on a container of `[data-inbox-row]` rows: move up and down, to the top
+ * and bottom (also from the list's search field, over its results; no other field), open.
+ */
 export function onInboxListKeyDown(
   event: ReactKeyboardEvent<HTMLElement>,
   shortcuts: InboxShortcuts,
@@ -120,14 +125,20 @@ export function onInboxListKeyDown(
 ): void {
   const native = event.nativeEvent;
   const platform = navigator.platform;
-  const id: InboxShortcutId | null = matchesInboxShortcut(native, shortcuts, "listDown", platform)
-    ? "listDown"
-    : matchesInboxShortcut(native, shortcuts, "listUp", platform)
-      ? "listUp"
-      : matchesInboxShortcut(native, shortcuts, "listOpen", platform)
-        ? "listOpen"
-        : null;
-  if (id === null || !inboxKeyActs(native, id, shortcuts, scope)) return;
+  const id = LIST_KEYS.find((candidate) =>
+    matchesInboxShortcut(native, shortcuts, candidate, platform),
+  );
+  if (id === undefined || !inboxKeyActs(native, id, shortcuts, scope)) return;
+  if (id === "listTop" || id === "listBottom") {
+    const target = event.target instanceof Element ? event.target : null;
+    const inField =
+      isEditableFocused(target) || (target !== null && target.closest(MENUS) !== null);
+    if (inField && !target?.matches(INBOX_SEARCH_INPUT)) return;
+    if (focusInboxEdge(event.currentTarget, id === "listTop" ? "top" : "bottom")) {
+      event.preventDefault();
+    }
+    return;
+  }
   if (id !== "listOpen") {
     if (moveInboxFocus(event.currentTarget, id === "listDown" ? 1 : -1)) event.preventDefault();
     return;

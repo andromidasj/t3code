@@ -18,6 +18,8 @@ export const INBOX_SHORTCUT_IDS = [
   "back",
   "listDown",
   "listUp",
+  "listTop",
+  "listBottom",
   "listOpen",
   "openLastAnswer",
   "searchList",
@@ -42,7 +44,7 @@ export type InboxShortcuts = Readonly<Record<InboxShortcutId, string>>;
 
 // ⌘E is a common thread.settle binding and the editor's inline code; 1Password takes ⌘\.
 // ⌘⌥O and ⌥⇧⌘I are free in T3's defaults, the composer's editor and the desktop menus (whose
-// ⌥⌘I is Developer Tools).
+// ⌥⌘I is Developer Tools); so are ⌘↑ and ⌘↓, which act only on a list, never in an ask.
 export const DEFAULT_INBOX_SHORTCUTS: InboxShortcuts = {
   openInbox: "mod+alt+shift+i",
   conversation: "mod+g",
@@ -53,6 +55,8 @@ export const DEFAULT_INBOX_SHORTCUTS: InboxShortcuts = {
   back: "escape",
   listDown: "arrowdown",
   listUp: "arrowup",
+  listTop: "mod+arrowup",
+  listBottom: "mod+arrowdown",
   listOpen: "enter",
   openLastAnswer: "mod+alt+o",
   searchList: "mod+f",
@@ -318,6 +322,8 @@ const YIELDS_TO: Readonly<Record<InboxShortcutId, (command: string) => boolean>>
   back: () => false,
   listDown: () => false,
   listUp: () => false,
+  listTop: () => false,
+  listBottom: () => false,
   listOpen: () => false,
   openLastAnswer: () => false,
   // A focused preview takes its keys in its own frame.
@@ -335,6 +341,8 @@ const TAKES_OVER: Readonly<Record<InboxShortcutId, (command: string) => boolean>
   back: (command) => command === "thread.stop",
   listDown: () => false,
   listUp: () => false,
+  listTop: () => false,
+  listBottom: () => false,
   listOpen: () => false,
   openLastAnswer: () => false,
   searchList: (command) => command === "chat.find",

@@ -443,6 +443,23 @@ export function moveInboxFocus(container: HTMLElement, step: 1 | -1): boolean {
   return true;
 }
 
+/**
+ * Moves focus to the container's first or last Inbox row and shows it, without opening it; false
+ * when it has none. The top is the list's own top, so the row clears the sticky search field.
+ */
+export function focusInboxEdge(container: HTMLElement, edge: "top" | "bottom"): boolean {
+  const rows = inboxRows(container);
+  const row = edge === "top" ? rows[0] : rows.at(-1);
+  if (row === undefined) return false;
+  row.focus({ preventScroll: true, focusVisible: true });
+  if (edge === "top") container.scrollTop = 0;
+  else row.scrollIntoView({ block: "nearest" });
+  return true;
+}
+
+/** A list's search field (InboxSearchBar). */
+export const INBOX_SEARCH_INPUT = "[data-inbox-search-input]";
+
 const LIST_SELECTOR = "[data-inbox-list]";
 const HOLDS_KEYBOARD = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 

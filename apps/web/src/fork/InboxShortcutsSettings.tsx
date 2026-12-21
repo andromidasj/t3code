@@ -51,6 +51,8 @@ export function ForkInboxShortcutsSection(props: {
     back: gt`Inbox: Back to the List`,
     listDown: gt`Inbox: Move Down the List`,
     listUp: gt`Inbox: Move Up the List`,
+    listTop: gt`Inbox: Top of List`,
+    listBottom: gt`Inbox: Bottom of List`,
     listOpen: gt`Inbox: Open the Selected Ask`,
     openLastAnswer: gt`Inbox: Open the Last Answer's Thread`,
     searchList: gt`Inbox: Search the List`,

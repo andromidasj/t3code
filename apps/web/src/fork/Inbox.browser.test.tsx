@@ -5517,6 +5517,71 @@ it("opens a result with Enter, counts and steps it within the results, and Escap
   );
 });
 
+const listBottomKey = "{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}";
+const listTopKey = "{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}";
+
+it("goes to the top and bottom of a long list with ⌘↑ and ⌘↓, within the results from the search field, and leaves an open ask's alone", async () => {
+  await using env = await mountInbox({ view: "inbox", board: boardWithAsks(30), replySeen: true });
+  const { router } = env;
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(30));
+  const keys = rowKeys(mainList());
+  await vi.waitFor(() => expect(focusedKey()).toBe(keys[0]));
+  const list = () => mainList().element();
+  const inView = (key: string | undefined) => {
+    const row = list().querySelector(`[data-inbox-row][data-inbox-key="${key}"]`);
+    const box = list().getBoundingClientRect();
+    const rect = row?.getBoundingClientRect();
+    return rect !== undefined && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1;
+  };
+  expect(inView(keys.at(-1))).toBe(false);
+  await userEvent.keyboard(listBottomKey);
+  await vi.waitFor(() => expect(focusedKey()).toBe(keys.at(-1)));
+  await vi.waitFor(() => expect(inView(keys.at(-1))).toBe(true));
+  expect(list().scrollTop).toBeGreaterThan(0);
+  // Selected, not opened.
+  expect(router.state.location).toMatchObject({ pathname: "/inbox", search: {} });
+  await userEvent.keyboard(listTopKey);
+  await vi.waitFor(() => expect(focusedKey()).toBe(keys[0]));
+  expect(list().scrollTop).toBe(0);
+  expect(router.state.location.search).toEqual({});
+
+  // From the search field, over its results only.
+  await userEvent.keyboard(searchKey);
+  await expect.element(searchField()).toHaveFocus();
+  await userEvent.keyboard("number 1");
+  const results = keys.filter((key) => /^studio\/a1\d?$/.test(key ?? ""));
+  expect(results).toHaveLength(11);
+  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(results));
+  await userEvent.keyboard(listBottomKey);
+  await vi.waitFor(() => expect(focusedKey()).toBe(results.at(-1)));
+  await userEvent.click(searchField());
+  await userEvent.keyboard(listTopKey);
+  await vi.waitFor(() => expect(focusedKey()).toBe(results[0]));
+  await userEvent.keyboard(listBottomKey);
+  await vi.waitFor(() => expect(focusedKey()).toBe(results.at(-1)));
+  // Enter opens the row, as after ↑↓.
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: results.at(-1) }),
+  );
+
+  // An open ask leaves both to the page: nothing claims them and the ask stays.
+  const pressed: KeyboardEvent[] = [];
+  const listen = (event: KeyboardEvent) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") pressed.push(event);
+  };
+  window.addEventListener("keydown", listen, { capture: true });
+  onTestFinished(() => window.removeEventListener("keydown", listen, { capture: true }));
+  await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
+  // Out of the composer, whose editor moves its caret on them.
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard(listBottomKey);
+  await userEvent.keyboard(listTopKey);
+  await vi.waitFor(() => expect(pressed).toHaveLength(2));
+  expect(pressed.map((event) => event.defaultPrevented)).toEqual([false, false]);
+  expect(router.state.location.search).toMatchObject({ inboxItem: results.at(-1) });
+});
+
 it("advances within the results after an answer, and back to the searched list after the last (r1 #4)", async () => {
   await using env = await mountInbox({ view: "inbox", replySeen: true });
   const { router } = env;

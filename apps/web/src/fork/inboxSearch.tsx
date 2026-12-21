@@ -9,6 +9,7 @@ import type { InboxTab } from "./inbox.logic";
 import { inboxSearchKey, setInboxSearch, useInboxUiStore } from "./inboxUiStore";
 import {
   INBOX_PATH,
+  INBOX_SEARCH_INPUT,
   inboxTabSearch,
   locationInboxTab,
   readActiveSpaceViewKey,
@@ -21,7 +22,6 @@ export function useInboxSearch(tab: InboxTab): string | null {
   return useInboxUiStore((state) => state.searches[key] ?? null);
 }
 
-const SEARCH_INPUT = "[data-inbox-search-input]";
 // Set by a way in that opens the search; the field takes focus as it mounts, once.
 let focusOnMount = false;
 
@@ -34,7 +34,7 @@ export function openInboxSearch(router: Pick<AnyRouter, "state" | "navigate">): 
   const tab = locationInboxTab(location);
   const key = inboxSearchKey(readActiveSpaceViewKey(), tab);
   if (useInboxUiStore.getState().searches[key] === undefined) setInboxSearch(key, "");
-  const input = document.querySelector<HTMLInputElement>(SEARCH_INPUT);
+  const input = document.querySelector<HTMLInputElement>(INBOX_SEARCH_INPUT);
   const onList =
     location.pathname === INBOX_PATH &&
     location.search.inboxItem === undefined &&
@@ -116,7 +116,13 @@ export function InboxSearchBar(props: {
               event.preventDefault();
               event.stopPropagation();
               props.onClose();
-            } else if (event.key === "ArrowDown") {
+            } else if (
+              event.key === "ArrowDown" &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.altKey &&
+              !event.shiftKey
+            ) {
               event.preventDefault();
               event.stopPropagation();
               firstRow(event.currentTarget)?.focus();

@@ -374,12 +374,13 @@ export function messageAnswer(
 
 /**
  * The answer in a message that starts with the request id, then `:`, whitespace or nothing.
- * An id anywhere else, as in quoted JSON, names nothing.
+ * An id anywhere else, as in quoted JSON, or again in the answer, names nothing.
  */
 export function markedAnswer(message: string, requestId: string) {
   if (!message.startsWith(requestId)) return undefined;
   const rest = message.slice(requestId.length);
   if (rest.length > 0 && !/^[:\s]/u.test(rest)) return undefined;
+  if (rest.includes(requestId)) return undefined;
   return rest.replace(/^:/u, "").trim();
 }
 
@@ -2237,13 +2238,15 @@ const make = Effect.gen(function* () {
           .map((request) => ({
             id: request.id as string,
             kind: request.kind === "user_input" ? ("question" as const) : ("request" as const),
+            // A message-mode question outlives its run, so the run ending can't hold a message behind it.
+            holds: request.responseCapability.type !== "message",
           })),
         ...turnItems.flatMap((item) =>
           item.type === "secret_request" &&
           item.secretStatus === "pending" &&
           item.runId !== null &&
           liveRunIds.has(item.runId)
-            ? [{ id: item.id as string, kind: "secret card" as const }]
+            ? [{ id: item.id as string, kind: "secret card" as const, holds: true }]
             : [],
         ),
       ];
@@ -2354,7 +2357,12 @@ const make = Effect.gen(function* () {
           return replayed;
         }
       }
-      return { type: "send" as const, waiting: waiting[0], live: liveRunIds.size > 0 };
+      const unheld = waiting.find((entry) => !entry.holds);
+      return {
+        type: "send" as const,
+        waiting: unheld ?? waiting[0],
+        holds: liveRunIds.size > 0 && unheld === undefined,
+      };
     },
   );
 
@@ -4478,7 +4486,7 @@ const make = Effect.gen(function* () {
         (asked.waiting !== undefined && input.mode !== "steer" && input.mode !== "restart")
           ? "queue"
           : (input.mode ?? "auto");
-      if (mode === "queue" && asked.waiting !== undefined && !asked.live) {
+      if (mode === "queue" && asked.waiting !== undefined && !asked.holds) {
         const { id, kind } = asked.waiting;
         return yield* failure(
           "thread_not_sendable",

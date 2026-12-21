@@ -5224,7 +5224,7 @@ describe("OrchestratorMcpService send to a thread waiting on a question", () => 
     for (const [message, answer] of [
       ["request-1: Green", "Green"],
       ["request-1 Green ", "Green"],
-      ["request-1: Green request-1", "Green request-1"],
+      ["request-1: Green request-1", undefined],
       ["request-1", ""],
       ["request-12: Green", undefined],
       ["Re request-1: Green", undefined],
@@ -5601,7 +5601,7 @@ describe("OrchestratorMcpService send to a thread waiting on a question", () => 
   );
 
   it.effect(
-    "refuses a send no run would hold behind an async question, and answers it into the run that receives it",
+    "refuses a send behind an async question, while its run goes on or after, and answers it into the run that receives it",
     () =>
       withAskingThread(
         "mcp-send-async-question",
@@ -5615,9 +5615,14 @@ describe("OrchestratorMcpService send to a thread waiting on a question", () => 
           userMessages,
         }) {
           yield* open(questionId, "async question");
+          const sentBefore = yield* userMessages;
+          // Its run still going can't hold a message either: the question outlives the run.
+          const whileRunning = yield* service
+            .sendToThread(client, { threadId, message: "Status update", mode: "queue" })
+            .pipe(Effect.flip);
+          assert.equal(whileRunning.code, "thread_not_sendable");
           yield* endTurn;
           assert.deepEqual(yield* pendingIds, [questionId]);
-          const sentBefore = yield* userMessages;
           const refused = yield* service
             .sendToThread(client, { threadId, message: "Status update", mode: "queue" })
             .pipe(Effect.flip);

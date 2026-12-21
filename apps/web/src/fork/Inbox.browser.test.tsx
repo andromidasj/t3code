@@ -62,6 +62,7 @@ import { act, fakeTimers, render } from "../../test/render";
 import { __resetBoardDataForTests, readLatestBoardSnapshot } from "./boardData";
 import { buildBoardJobs } from "./boardJobs";
 import {
+  boardAnswerFingerprint,
   boardSentAsk,
   findBoardSentAnswer,
   readBoardSentAnswers,
@@ -5328,12 +5329,12 @@ const OLD_SETTLED_THREAD: FakeThread = {
   ...threadWithHistory("long-done", 1),
   settledAt: "2026-03-17T19:12:28.000Z",
 };
-const sentAnswer = (ask: string, answer: string, sentAt: string) => ({
+const sentAnswer = (ask: string, answer: string, sentAt: string, summary = "") => ({
   answer,
   ask,
   domain: "ops",
   labels: [],
-  fingerprint: "[]",
+  fingerprint: boardAnswerFingerprint({ ask, summary, options: [] }),
   sentAt,
   environmentId: ENVIRONMENT_ID,
   threadId: DESK_THREAD.id,
@@ -5391,7 +5392,12 @@ it("lists what closed in the last week: the desks' done asks, answered asks that
       // Gone from a desk without `done`: listed from this record.
       "lab/rotate": sentAnswer("Rotate the keys?", "Rotate now", "2099-01-01T12:00:00.000Z"),
       // Also in the desk's `done`, which wins.
-      "studio/hosting": sentAnswer("Move hosting?", "Yes", "2099-01-01T08:00:00.000Z"),
+      "studio/hosting": sentAnswer(
+        "Move hosting?",
+        "Yes",
+        "2099-01-01T08:00:00.000Z",
+        "Moved to the new host.",
+      ),
       "lab/old": sentAnswer("Renew the cert?", "Renew", "2026-03-01T12:00:00.000Z"),
     },
   });
@@ -5681,10 +5687,32 @@ it("labels an ask the bot closed with no answer, and says when the answer has no
     .element(card.getByRole("region", { name: "Your answer" }))
     .toMatchTextContent("Closed by the bot");
   expect(card.getByRole("region", { name: "What happened next" }).query()).toBeNull();
+  await expect.element(card.getByRole("button", { name: "Open thread" })).toBeVisible();
+  expect(card.getByRole("button", { name: "Show in thread" }).query()).toBeNull();
   await openClosedAsk(router, /Rotate the keys/);
   await expect
     .element(card.getByRole("region", { name: "What happened next" }))
     .toMatchTextContent("No reply yet");
+});
+
+it("shows a queued answer as edited in its thread, on the card and its row (r2 #4)", async () => {
+  const edited: FakeThread = {
+    ...ANSWERED_THREAD,
+    items: ANSWERED_THREAD.items.map((item) =>
+      item.type === "user_message" && item.messageId === "answered-user-1"
+        ? { ...item, text: "Board rotate: Not yet" }
+        : item,
+    ),
+  };
+  await using env = await mountClosed([edited]);
+  const { router } = env;
+  await openClosedAsk(router, /Rotate the keys/);
+  await expect
+    .element(closedCard().getByRole("region", { name: "Your answer" }))
+    .toMatchTextContent(/You answered.*Not yet/);
+  await vi.waitFor(() => expect(readBoardSentAnswers()["lab/rotate"]?.answer).toBe("Not yet"));
+  await userEvent.keyboard("{Escape}");
+  await expect.element(mainRow(/Rotate the keys/)).toMatchTextContent("You answered: Not yet");
 });
 
 it("shows a closed ask's answer in its thread, scrolled to that message and highlighted", async () => {

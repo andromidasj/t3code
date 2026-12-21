@@ -5,10 +5,14 @@ import {
   boardAnswerFingerprint,
   boardSentAsk,
   findBoardSentAnswer,
+  readBoardSentAnswers,
   recordBoardSentAnswer,
+  rememberBoardSentAnswer,
+  reviseBoardSentAnswer,
   withAnswersFromHere,
   type BoardSentAnswer,
 } from "./boardSentAnswers";
+import { useInboxUiStore } from "./inboxUiStore";
 
 const SENT_AT = "2026-12-11T15:00:00.000Z";
 const NOW = Date.parse(SENT_AT) + 60_000;
@@ -135,5 +139,20 @@ describe("answers sent from this Mac", () => {
     expect(
       statusOf(withAnswersFromHere(board(answered), sent(answered), threeHoursLater)),
     ).toBeNull();
+  });
+
+  // r2 #4: the thread's message, edited while queued, is what was sent.
+  it("takes a queued edit's text, or drops an answer edited away, and keeps the Sent bar", () => {
+    const entry = sent(item())["chief/a"]!;
+    rememberBoardSentAnswer("chief/a", entry);
+    const notice = { answeredKey: "chief/a", nextKey: "chief/b", spaceId: null, href: null };
+    useInboxUiStore.setState({ sentNotice: notice });
+    reviseBoardSentAnswer("chief/a", "2026-12-11T16:00:00.000Z", "No");
+    expect(readBoardSentAnswers()["chief/a"]?.answer).toBe("Done");
+    reviseBoardSentAnswer("chief/a", SENT_AT, "No");
+    expect(readBoardSentAnswers()["chief/a"]).toEqual({ ...entry, answer: "No" });
+    reviseBoardSentAnswer("chief/a", SENT_AT, null);
+    expect(readBoardSentAnswers()["chief/a"]).toBeUndefined();
+    expect(useInboxUiStore.getState().sentNotice).toEqual(notice);
   });
 });

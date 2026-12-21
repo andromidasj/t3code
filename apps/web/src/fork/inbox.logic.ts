@@ -227,9 +227,7 @@ function inboxClosed(
         ask: done.ask,
         summary: done.summary,
         answer:
-          answer === undefined || !isBoardSentAnswerFor(answer, done.ask)
-            ? null
-            : closedAnswer(answer),
+          answer === undefined || !isBoardSentAnswerFor(answer, done) ? null : closedAnswer(answer),
         deskClosed: true,
         domain: done.domain,
         labels: done.labels,
@@ -293,10 +291,14 @@ export function inboxClosedDay(at: string, now: Date): InboxClosedDay {
   return days <= 0 ? "today" : days === 1 ? "yesterday" : "week";
 }
 
+/** The server stamps messages and runs; this Mac stamped the receipt, maybe a little ahead of it. */
+const CLOCK_SLACK_MS = 60 * 1000;
+
 /**
- * Where a closed ask's row says it stands, without its thread's history: closed by the bot with
- * no answer from here, the answer's thread still running, a run there finished after the answer,
- * or no reply. The desk closing it isn't a reply, nor is a run that failed or was stopped.
+ * Where a closed ask stands, from its thread's shell alone, as both its row and its card say:
+ * closed by the bot with no answer from here, the answer's thread still running, a run there
+ * finished after the answer (or a later turn followed it), or no reply. The desk closing it isn't
+ * a reply, nor is a run that failed or was stopped.
  */
 export type InboxClosedState = "bot" | "going" | "noReply" | "done";
 
@@ -307,6 +309,11 @@ export function inboxClosedState(
   if (entry.answer === null) return "bot";
   if (thread !== null && isThreadRunning(thread)) return "going";
   const run = thread?.latestRun ?? null;
+  // A turn requested after the answer means the answer's own run is over; its outcome isn't in
+  // the shell, and the card's run-bounded reply says the rest.
+  if (run?.requestedAt != null && time(run.requestedAt) > time(entry.answer.at) + CLOCK_SLACK_MS) {
+    return "done";
+  }
   return run?.status === "completed" &&
     run.completedAt !== null &&
     time(run.completedAt) >= time(entry.answer.at)
@@ -319,71 +326,93 @@ type ExchangeItem =
       readonly type: "user_message" | "assistant_message";
       readonly messageId: string;
       readonly text: string;
+      readonly runId?: string | null;
       readonly startedAt?: DateTime.Utc | null;
       readonly updatedAt?: DateTime.Utc;
     }
   | { readonly type: string };
 
+type ExchangeMessage = Extract<ExchangeItem, { readonly messageId: string }>;
+
 const isMessage = (
   item: ExchangeItem,
   type: "user_message" | "assistant_message",
-): item is Extract<ExchangeItem, { readonly messageId: string }> => item.type === type;
+): item is ExchangeMessage => item.type === type;
 
-const messageAt = (item: Extract<ExchangeItem, { readonly messageId: string }>) => {
+const messageAt = (item: ExchangeMessage) => {
   const at = item.startedAt ?? item.updatedAt;
   return at === undefined ? null : DateTime.formatIso(at);
 };
-
-/** The server stamps the message; this Mac stamped the receipt, maybe a little ahead of it. */
-const CLOCK_SLACK_MS = 60 * 1000;
 
 /** `Board <id>:` messages the Inbox sends that move or reopen an ask rather than answer it. */
 const isBoardCommand = (rest: string) =>
   rest === "Reopen" || rest === "Park" || rest === "Unpark" || rest.startsWith("Snooze until ");
 
+interface ClosedAskAnswer {
+  readonly text: string;
+  readonly at: string;
+  readonly messageId: string | null;
+}
+
+/** What a closed ask's thread confirms of this Mac's answer to it. */
+export type ClosedAskEvidence =
+  /** No answer from this Mac for this question: no receipt, or one for a rewritten ask. */
+  | { readonly kind: "none" }
+  /** This Mac's answer, its message not in the loaded history (yet). */
+  | { readonly kind: "unlocated"; readonly answer: ClosedAskAnswer }
+  /** Its message no longer answers this ask: edited, while queued, into another ask or a move. */
+  | { readonly kind: "withdrawn" }
+  | {
+      readonly kind: "located";
+      readonly answer: ClosedAskAnswer & { readonly messageId: string };
+      /** The answer's first reply, from its own run before the next user message. */
+      readonly reply: string | null;
+      /** The message's current answer when it differs from the receipt's. */
+      readonly revised: string | null;
+    };
+
 /**
- * The answer to an ask in its thread and the first reply after it; null for either the loaded
- * history doesn't hold. With this Mac's receipt (`answer`): its message, else (an older build's)
- * the latest message of its text sent from its time on. Without one: the latest `Board <id>:`
- * message that answers rather than moves or reopens it.
+ * This Mac's answer to a closed ask (`answer`, its verified receipt) as its thread holds it: the
+ * receipt's message, else (an older build's) the first message of its text sent from its time on,
+ * read as it now stands, and the first reply in its run. Without a receipt there's nothing to find.
  */
-export function closedAskExchange(
+export function closedAskEvidence(
   items: ReadonlyArray<{ readonly item: ExchangeItem }>,
   itemId: string,
   answer: Pick<InboxClosedAnswer, "text" | "at" | "messageId"> | null,
-): {
-  readonly answer: {
-    readonly messageId: string;
-    readonly text: string;
-    readonly at: string | null;
-  } | null;
-  readonly reply: string | null;
-} {
-  const prefix = `Board ${itemId}:`;
-  const sentText = answer === null ? null : boardAnswerMessage(itemId, answer.text);
+): ClosedAskEvidence {
+  if (answer === null) return { kind: "none" };
+  const sentText = boardAnswerMessage(itemId, answer.text);
   const isAnswer = (item: ExchangeItem) => {
     if (!isMessage(item, "user_message")) return false;
-    if (answer?.messageId != null) return item.messageId === answer.messageId;
-    if (answer !== null) {
-      const at = messageAt(item);
-      return (
-        item.text === sentText && (at === null || time(at) >= time(answer.at) - CLOCK_SLACK_MS)
-      );
-    }
-    return item.text.startsWith(prefix) && !isBoardCommand(item.text.slice(prefix.length).trim());
+    if (answer.messageId !== null) return item.messageId === answer.messageId;
+    const at = messageAt(item);
+    return item.text === sentText && (at === null || time(at) >= time(answer.at) - CLOCK_SLACK_MS);
   };
-  const index = items.findLastIndex(({ item }) => isAnswer(item));
+  const index = items.findIndex(({ item }) => isAnswer(item));
   const found = items[index]?.item;
   if (found === undefined || !isMessage(found, "user_message")) {
-    return { answer: null, reply: null };
+    return {
+      kind: "unlocated",
+      answer: { text: answer.text, at: answer.at, messageId: answer.messageId },
+    };
   }
-  const reply = items
-    .slice(index + 1)
-    .map(({ item }) => item)
-    .find((item) => isMessage(item, "assistant_message") && item.text.trim() !== "");
+  const prefix = `Board ${itemId}:`;
+  const rest = found.text.startsWith(prefix) ? found.text.slice(prefix.length).trim() : "";
+  if (rest === "" || isBoardCommand(rest)) return { kind: "withdrawn" };
+  const after = items.slice(index + 1).map(({ item }) => item);
+  const nextTurn = after.findIndex((item) => isMessage(item, "user_message"));
+  const reply = (nextTurn === -1 ? after : after.slice(0, nextTurn)).find(
+    (item): item is ExchangeMessage =>
+      isMessage(item, "assistant_message") &&
+      item.text.trim() !== "" &&
+      (found.runId == null || item.runId === found.runId),
+  );
   return {
-    answer: { messageId: found.messageId, text: found.text, at: messageAt(found) },
-    reply: reply !== undefined && isMessage(reply, "assistant_message") ? reply.text : null,
+    kind: "located",
+    answer: { text: rest, at: answer.at, messageId: found.messageId },
+    reply: reply?.text ?? null,
+    revised: rest === answer.text.trim() ? null : rest,
   };
 }
 

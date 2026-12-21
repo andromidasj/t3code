@@ -11,6 +11,7 @@ import {
   boardAskRevision,
   boardItemKey,
   isBoardAskRevision,
+  plainBoardText,
   type RevisedBoardItem,
 } from "./board.logic";
 import type { BoardAnswerDestination } from "./boardAnswer.logic";
@@ -131,20 +132,33 @@ export const boardSentAsk = (item: RevisedBoardItem) => ({
 export const boardAnswerFingerprint = (item: Pick<BoardItem, "ask" | "summary" | "options">) =>
   JSON.stringify([item.ask, item.summary, item.options.map((option) => option.label)]);
 
-/** The ask an answer was for, from its snapshot, else an older build's fingerprint. */
-function answeredAsk(entry: BoardSentAnswer): string | null {
-  if (entry.ask !== undefined) return entry.ask;
+/** The question an answer was for, as every build's fingerprint records it: [ask, summary, options]. */
+function answeredQuestion(entry: BoardSentAnswer): { ask: string; summary: string } | null {
   try {
-    const [ask] = JSON.parse(entry.fingerprint) as ReadonlyArray<unknown>;
-    return typeof ask === "string" ? ask : null;
+    const [ask, summary] = JSON.parse(entry.fingerprint) as ReadonlyArray<unknown>;
+    return typeof ask === "string" && typeof summary === "string" ? { ask, summary } : null;
   } catch {
     return null;
   }
 }
 
-/** The answer was for this question, which a bot may since have rewritten in place. */
-export const isBoardSentAnswerFor = (entry: BoardSentAnswer, ask: string): boolean =>
-  answeredAsk(entry) === ask;
+// board.py links a backticked item id only while that item is open, so a closed ask's text can
+// differ from how it read when answered by links alone.
+const sameBoardText = (a: string, b: string) =>
+  plainBoardText(a).trim() === plainBoardText(b).trim();
+
+/** The answer was for this question (ask and summary), which a bot may since have rewritten. */
+export function isBoardSentAnswerFor(
+  entry: BoardSentAnswer,
+  question: Pick<BoardItem, "ask" | "summary">,
+): boolean {
+  const answered = answeredQuestion(entry);
+  return (
+    answered !== null &&
+    sameBoardText(answered.ask, question.ask) &&
+    sameBoardText(answered.summary, question.summary)
+  );
+}
 
 /**
  * The ask still reads as it did when answered. A bot working on the answer (or this Mac standing
@@ -193,6 +207,24 @@ export function retireBoardSentAnswer(key: string, sentAt: string, reopenedAt: s
       ? current
       : { ...current, [key]: { ...entry, reopenedAt } };
   });
+}
+
+/**
+ * The thread's record of an answer this Mac sent: its text after a queued edit, or null when the
+ * message no longer answers the ask. Not a new answer, so a live Sent bar stays.
+ */
+export function reviseBoardSentAnswer(key: string, sentAt: string, answer: string | null): void {
+  writeLocalStorageValue(
+    SENT_ANSWERS_KEY,
+    (current: BoardSentAnswers) => {
+      const entry = current[key];
+      if (entry === undefined || entry.sentAt !== sentAt || entry.answer === answer) return current;
+      if (answer !== null) return { ...current, [key]: { ...entry, answer } };
+      return Object.fromEntries(Object.entries(current).filter(([other]) => other !== key));
+    },
+    NO_SENT_ANSWERS,
+    SentAnswersSchema,
+  );
 }
 
 /** The answer this Mac sent last, or null before any. */

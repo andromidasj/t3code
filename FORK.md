@@ -331,19 +331,23 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the last 7 days under Today, Yesterday and This week (this Mac's days): each desk's
      `done` list, asks answered from this Mac that have left the Board since (for a desk whose
      board.py has no `done` yet, and only once that desk's read came back whole; an ask in both
-     shows once, as done, with this Mac's answer only if it was for the question that closed),
-     and the Space's settled threads. A closed ask's row shows this Mac's answer (else its
-     summary) and where it stands: Done (a run there completed after the answer), Still going
-     (its answer's thread is running), No reply (otherwise: the desk closing it or a failed run
-     isn't a reply) or Closed by the bot (no answer from this Mac). It opens read-only in the
-     main panel, as an open ask does, with "N of M" and ↑/↓ through the closed asks and Escape
-     back: the answer and how long ago (an answer from another Mac, read from the thread), the
-     first lines of the bot's first reply after it in the thread (else Still going or No reply
-     yet; Loading… while the thread's history comes), **Show in thread**, which opens that
-     thread at the answer's own message, highlighted, through the thread's citation reveal
-     (which pages back to it and says so if it's gone), and **Reopen**, which sends
-     `Board <id>: Reopen` to that thread the way an answer goes, for its desk to move it back to
-     Needs you; the answer stops holding the ask once Reopen is sent. Its bare ↑/↓ and Escape
+     shows once, as done, with this Mac's answer only if it was for the question that closed:
+     the same ask and summary, read as plain text), and the Space's settled threads. A closed
+     ask's row shows this Mac's answer (else its summary) and where it stands: Done (a run there
+     completed after the answer, or a later turn followed it), Still going (its answer's thread
+     is running), No reply (otherwise: the desk closing it or a failed run isn't a reply) or
+     Closed by the bot (no answer from this Mac). It opens read-only in the main panel, as an
+     open ask does, with "N of M" and ↑/↓ through the closed asks and Escape back: the answer
+     and how long ago (this Mac's own answer, confirmed and updated from its message in the
+     thread: a queued answer edited before it ran shows as edited, and one edited into another
+     ask or a move is no answer), the first lines of the bot's first reply to it, in its own
+     turn (else the row's state: Still going, Finished without a reply or No reply yet;
+     Loading… while the thread's history comes), **Show in thread**, which opens that thread at
+     the answer's own message, highlighted, through the thread's citation reveal (which pages
+     back to it and says so if it's gone), and **Reopen**, which sends `Board <id>: Reopen` to
+     that thread the way an answer goes, for its desk to move it back to Needs you; the answer
+     stops holding the ask once Reopen is sent. An ask with no answer from this Mac shows
+     **Open thread** instead, and Reopen goes to the thread its desk names. Its bare ↑/↓ and Escape
      act from the main column (the right panel keeps its own); a closed ask that leaves the list
      while open says so, with Back to Recently closed. A Space comes back on the closed ask it
      had open. A Board link

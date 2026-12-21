@@ -12,7 +12,7 @@ import {
 } from "./boardSentAnswers";
 import {
   buildInbox,
-  closedAskExchange,
+  closedAskEvidence,
   closedAskThread,
   compareInboxUrgency,
   EMPTY_INBOX,
@@ -211,84 +211,126 @@ describe("inboxClosedDay", () => {
   });
 });
 
-describe("closedAskExchange", () => {
-  const user = (messageId: string, text: string, at?: string) => ({
+describe("closedAskEvidence", () => {
+  const user = (messageId: string, text: string, at?: string, runId?: string) => ({
     item: {
       type: "user_message",
       messageId,
       text,
+      ...(runId === undefined ? {} : { runId }),
       ...(at === undefined ? {} : { updatedAt: DateTime.makeUnsafe(at) }),
     },
   });
-  const reply = (messageId: string, text: string) => ({
-    item: { type: "assistant_message", messageId, text },
+  const reply = (messageId: string, text: string, runId?: string) => ({
+    item: { type: "assistant_message", messageId, text, ...(runId === undefined ? {} : { runId }) },
   });
+  const AT = "2026-12-21T12:00:00.000Z";
 
-  it("finds the latest answer to the ask and the first reply after it", () => {
+  it("finds the answer by its receipt and the first reply in its run", () => {
     const items = [
-      user("u1", "Board rotate: Not yet"),
-      reply("a1", "Holding off."),
-      user("u2", "Board other: Yes"),
-      user("u3", "Board rotate: Rotate now"),
-      reply("a2", ""),
+      user("u1", "Board rotate: Not yet", undefined, "r1"),
+      reply("a1", "Holding off.", "r1"),
+      user("u3", "Board rotate: Rotate now", undefined, "r3"),
+      reply("a2", "", "r3"),
       { item: { type: "reasoning" } },
-      reply("a3", "Rotated the keys."),
-      reply("a4", "Anything else?"),
+      reply("a3", "Rotated the keys.", "r3"),
+      reply("a4", "Anything else?", "r3"),
     ];
-    expect(closedAskExchange(items, "rotate", null)).toEqual({
-      answer: { messageId: "u3", text: "Board rotate: Rotate now", at: null },
+    expect(
+      closedAskEvidence(items, "rotate", { text: "Rotate now", at: AT, messageId: "u3" }),
+    ).toEqual({
+      kind: "located",
+      answer: { text: "Rotate now", at: AT, messageId: "u3" },
       reply: "Rotated the keys.",
+      revised: null,
     });
   });
 
-  it("has no answer when the thread holds none, and no reply until one comes", () => {
-    expect(closedAskExchange([user("u1", "Board other: Yes")], "rotate", null)).toEqual({
-      answer: null,
-      reply: null,
+  // r2 #2, s2#2: a thread's `Board <id>:` message is no answer from this Mac.
+  it("has no answer without a receipt, whatever the thread holds, and waits for a receipt's message", () => {
+    const items = [user("u1", "Board rotate: Yes"), reply("a1", "Rotated.")];
+    expect(closedAskEvidence(items, "rotate", null)).toEqual({ kind: "none" });
+    const receipt = { text: "Yes", at: AT, messageId: "u9" };
+    expect(closedAskEvidence(items, "rotate", receipt)).toEqual({
+      kind: "unlocated",
+      answer: receipt,
     });
-    expect(closedAskExchange([user("u1", "Board rotate: Go")], "rotate", null).reply).toBeNull();
   });
 
-  // r1 x1#2: a Reopen, or the Park before a watch closed the ask, is no answer.
+  // r1 #8, x1#2: a Reopen sent after the answer is no answer.
   const answered = [
-    user("u1", "Board rotate: Rotate now", "2026-12-21T12:00:01Z"),
-    reply("a1", "Rotated."),
-    user("u2", "Board rotate: Reopen", "2026-12-21T13:00:00Z"),
-    reply("a2", "Reopened."),
+    user("u1", "Board rotate: Rotate now", "2026-12-21T12:00:01Z", "r1"),
+    reply("a1", "Rotated.", "r1"),
+    user("u2", "Board rotate: Reopen", "2026-12-21T13:00:00Z", "r2"),
+    reply("a2", "Reopened.", "r2"),
   ];
-  const receipt = { text: "Rotate now", at: "2026-12-21T12:00:00.000Z" };
+  const receipt = { text: "Rotate now", at: AT };
+  const expected = {
+    kind: "located",
+    answer: { text: "Rotate now", at: AT, messageId: "u1" },
+    reply: "Rotated.",
+    revised: null,
+  };
 
-  it("finds the answer, not a Reopen sent after it", () => {
-    const expected = {
-      answer: { messageId: "u1", text: "Board rotate: Rotate now", at: "2026-12-21T12:00:01.000Z" },
-      reply: "Rotated.",
-    };
-    // By the receipt's message, by its text and time (an older build's), or with no receipt.
-    expect(closedAskExchange(answered, "rotate", { ...receipt, messageId: "u1" })).toEqual(
+  it("finds the answer, not a Reopen sent after it (r1 #8)", () => {
+    // By the receipt's message, or by its text and time (an older build's).
+    expect(closedAskEvidence(answered, "rotate", { ...receipt, messageId: "u1" })).toEqual(
       expected,
     );
-    expect(closedAskExchange(answered, "rotate", { ...receipt, messageId: null })).toEqual(
+    expect(closedAskEvidence(answered, "rotate", { ...receipt, messageId: null })).toEqual(
       expected,
     );
-    expect(closedAskExchange(answered, "rotate", null)).toEqual(expected);
     // The same words sent before this answer are another answer's.
     expect(
-      closedAskExchange(answered, "rotate", {
+      closedAskEvidence(answered, "rotate", {
         ...receipt,
         at: "2026-12-21T12:30:00Z",
         messageId: null,
-      }).answer,
-    ).toBeNull();
+      }).kind,
+    ).toBe("unlocated");
   });
 
-  it("takes no Park, Unpark or Snooze as the answer of an ask a watch closed later", () => {
-    const moved = [
-      user("u1", "Board rotate: Park"),
-      reply("a1", "Parked."),
-      user("u2", "Board rotate: Snooze until 2026-12-22 9:00 AM"),
-      user("u3", "Board rotate: Unpark"),
+  it("takes an older build's first answer of its text from its time on, not the last", () => {
+    const again = [...answered, user("u3", "Board rotate: Rotate now", "2026-12-21T14:00:00Z")];
+    expect(closedAskEvidence(again, "rotate", { ...receipt, messageId: null })).toEqual(expected);
+  });
+
+  // r2 #4: Josh edits his queued answer before it runs.
+  it("reads a queued answer edited before it ran, and withdraws one edited into a move or another ask", () => {
+    const edited = (text: string) => [
+      user("u1", text, undefined, "r1"),
+      reply("a1", "Leaving them.", "r1"),
     ];
-    expect(closedAskExchange(moved, "rotate", null)).toEqual({ answer: null, reply: null });
+    const sent = { ...receipt, text: "Yes", messageId: "u1" };
+    expect(closedAskEvidence(edited("Board rotate: No"), "rotate", sent)).toEqual({
+      kind: "located",
+      answer: { text: "No", at: AT, messageId: "u1" },
+      reply: "Leaving them.",
+      revised: "No",
+    });
+    for (const text of ["Board other: No", "Board rotate: Park", "Board rotate: Reopen"]) {
+      expect(closedAskEvidence(edited(text), "rotate", sent)).toEqual({ kind: "withdrawn" });
+    }
+  });
+
+  // r2 #5: the desk thread is shared, so a later turn's reply isn't this answer's.
+  it("takes the reply from the answer's own turn only", () => {
+    const sent = { text: "Yes", at: AT, messageId: "u1" };
+    const u1 = user("u1", "Board rotate: Yes", undefined, "r1");
+    const a1 = reply("a1", "Rotated.", "r1");
+    const invoice = user("u2", "Board invoice: Pay it", "2026-12-21T13:00:00Z", "r2");
+    const paid = reply("a2", "Paid the invoice.", "r2");
+    const replyTo = (items: ReadonlyArray<{ readonly item: { readonly type: string } }>) => {
+      const evidence = closedAskEvidence(items, "rotate", sent);
+      return evidence.kind === "located" ? evidence.reply : "not located";
+    };
+    expect(replyTo([u1])).toBeNull();
+    expect(replyTo([u1, invoice, paid])).toBeNull();
+    expect(replyTo([u1, a1, invoice, paid])).toBe("Rotated.");
+    // Another run's message before this one's reply, and history without run ids.
+    expect(replyTo([u1, reply("w1", "Woke for a check.", "r0"), a1])).toBe("Rotated.");
+    const bare = user("u1", "Board rotate: Yes");
+    expect(replyTo([bare, user("u2", "Board invoice: Pay it"), reply("a2", "Paid.")])).toBeNull();
   });
 });
 
@@ -334,7 +376,7 @@ describe("Recently closed", () => {
     expect(closed(gone, sent, { failed: [], unanswered: ["mac"] })).toEqual([]);
   });
 
-  it("keeps an answer only for the question its done item closed (r1 #2)", () => {
+  it("keeps an answer only for the question its done item closed, and finds none in its thread (r1 #2, r2 #2)", () => {
     // The desk rewrote rotate in place for its next step, then closed that one.
     const rewritten = boardOf({
       thread: "t3code://threads/mac/desk",
@@ -353,6 +395,82 @@ describe("Recently closed", () => {
     const [entry] = closed(rewritten, sent);
     expect(entry?.answer).toBeNull();
     expect(closedAskThread(entry!)).toEqual({ environmentId: "mac", threadId: "new" });
+    // The old answer still sits in the desk's thread.
+    const items = [
+      { item: { type: "user_message", messageId: "u1", text: "Board rotate: Yes" } },
+      { item: { type: "assistant_message", messageId: "a1", text: "Rotated." } },
+    ];
+    expect(closedAskEvidence(items, "rotate", entry!.answer)).toEqual({ kind: "none" });
+    expect(inboxClosedState(entry!, null)).toBe("bot");
+  });
+
+  // r2 #3: a desk reuses a short title, with the difference in the summary.
+  const budgetDone = (summary: string, thread: string) =>
+    boardOf({
+      thread: "t3code://threads/mac/desk",
+      done: [
+        {
+          id: "budget",
+          ask: "Approve the budget?",
+          summary,
+          domain: null,
+          labels: [],
+          thread,
+          closedAt: now,
+        },
+      ],
+    });
+  const budget = {
+    answer: "Yes",
+    fingerprint: boardAnswerFingerprint({
+      ask: "Approve the budget?",
+      summary: "$500 for A",
+      options: [],
+    }),
+    sentAt: "2026-12-21T12:00:00Z",
+    environmentId: "mac",
+    threadId: "chosen",
+  };
+
+  it("keeps an answer only for the summary it answered, in either build's record (r2 #3)", () => {
+    const modern = { ...budget, ask: "Approve the budget?", revision: "r", messageId: "u1" };
+    for (const receipt of [modern, budget]) {
+      const answers: BoardSentAnswers = { "lab/budget": receipt };
+      const [same] = closed(budgetDone("$500 for A", "t3code://threads/mac/chosen"), answers);
+      expect(same?.answer?.text).toBe("Yes");
+      expect(closedAskThread(same!)).toMatchObject({ threadId: "chosen" });
+      const [changed] = closed(budgetDone("$5,000 for B", "t3code://threads/mac/desk"), answers);
+      expect(changed?.answer).toBeNull();
+      expect(closedAskThread(changed!)).toEqual({ environmentId: "mac", threadId: "desk" });
+    }
+  });
+
+  // s2#1: board.py links a sibling's id only while that sibling is open.
+  it("keeps an answer whose ask and summary differ from the done item's by Board links alone", () => {
+    const answers: BoardSentAnswers = {
+      "lab/merge": {
+        ...budget,
+        fingerprint: boardAnswerFingerprint({
+          ask: "Merge [`b`](t3code://board/lab/b) first?",
+          summary: "After [`b`](t3code://board/lab/b) lands.",
+          options: [],
+        }),
+      },
+    };
+    const done = boardOf({
+      done: [
+        {
+          id: "merge",
+          ask: "Merge `b` first?",
+          summary: "After `b` lands.",
+          domain: null,
+          labels: [],
+          thread: null,
+          closedAt: now,
+        },
+      ],
+    });
+    expect(closed(done, answers)[0]?.answer?.text).toBe("Yes");
   });
 
   it("keeps a done item's answer as long as the item lists, however long before it closed (r1 #7)", () => {
@@ -399,6 +517,19 @@ describe("Recently closed", () => {
     expect(inboxClosedState(entry, null)).toBe("noReply");
     expect(inboxClosedState(entry, shell("completed", "2026-12-21T12:01:00Z"))).toBe("done");
     expect(inboxClosedState({ ...entry, answer: null }, null)).toBe("bot");
+  });
+
+  // s2#3: in a shared desk thread the latest run is often another answer's.
+  it("calls a closed ask done once a later turn followed its answer, whatever that turn did", () => {
+    const entry = closed(boardOf({}), sent)[0]!;
+    const shell = (status: string, requestedAt: string) =>
+      ({
+        latestRun: { status, requestedAt, completedAt: "2026-12-21T13:05:00Z" },
+      }) as unknown as EnvironmentThreadShell;
+    expect(inboxClosedState(entry, shell("failed", "2026-12-21T13:00:00Z"))).toBe("done");
+    expect(inboxClosedState(entry, shell("interrupted", "2026-12-21T13:00:00Z"))).toBe("done");
+    // The answer's own run, requested as it went out.
+    expect(inboxClosedState(entry, shell("failed", "2026-12-21T12:00:01Z"))).toBe("noReply");
   });
 });
 

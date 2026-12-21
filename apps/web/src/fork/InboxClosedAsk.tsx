@@ -27,10 +27,10 @@ import {
 import { boardItemDomain, parseBoardItemKey, plainBoardText } from "./board.logic";
 import { boardAnswerMessage } from "./boardAnswer.logic";
 import { toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
-import { retireBoardSentAnswer } from "./boardSentAnswers";
+import { retireBoardSentAnswer, reviseBoardSentAnswer } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
 import {
-  closedAskExchange,
+  closedAskEvidence,
   closedAskThread,
   inboxClosedState,
   type InboxClosedAsk,
@@ -43,7 +43,6 @@ import {
   matchesInboxShortcut,
 } from "./inboxShortcuts.logic";
 import { Age } from "./InboxSidebar";
-import { isThreadRunning } from "./sidebarHierarchy";
 import {
   INBOX_PATH,
   inboxTabSearch,
@@ -68,7 +67,7 @@ const closedRef = (thread: { readonly environmentId: string; readonly threadId: 
     ? null
     : scopeThreadRef(EnvironmentId.make(thread.environmentId), ThreadId.make(thread.threadId));
 
-/** A closed ask's state as its row shows it, from the thread's shell alone. */
+/** A closed ask's state, from the thread's shell alone, as its row and card both show it. */
 export function useClosedAskState(entry: InboxClosedAsk): InboxClosedState {
   return inboxClosedState(entry, useThreadShell(closedRef(closedAskThread(entry))));
 }
@@ -127,16 +126,33 @@ export function InboxClosedAskPanel(props: {
   const threadStatus = useThreadStatus(threadRef);
   const history = useThreadHistory(threadRef);
   const itemId = entry === null ? null : (parseBoardItemKey(entry.key)?.itemId ?? null);
-  const exchange =
+  const evidence =
     itemId === null || entry === null
-      ? { answer: null, reply: null }
-      : closedAskExchange(items, itemId, entry.answer);
-  // Until the thread's history settles, a missing answer may just not have arrived.
+      ? ({ kind: "none" } as const)
+      : closedAskEvidence(items, itemId, entry.answer);
+  const state = entry === null ? null : inboxClosedState(entry, shell);
+  const answered =
+    evidence.kind === "located" || evidence.kind === "unlocated" ? evidence.answer : null;
+  // Until the thread's history settles, the answer's message may just not have arrived.
   const loading =
     threadRef !== null &&
-    exchange.answer === null &&
+    evidence.kind === "unlocated" &&
     ((threadStatus !== "live" && threadStatus !== "deleted") || history.loading);
-  const running = shell !== null && isThreadRunning(shell);
+  // Only a verified answer routes to its own thread; otherwise the done row's thread.
+  const target = entry === null ? null : answered === null ? entry.thread : thread;
+  const revision =
+    evidence.kind === "withdrawn"
+      ? null
+      : evidence.kind === "located" && evidence.revised !== null
+        ? evidence.revised
+        : undefined;
+  const receiptKey = entry?.answer == null ? null : entry.key;
+  const receiptAt = entry?.answer?.at ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the thread records what was sent: a queued answer edited after sending updates this Mac's receipt (or drops it once it answers nothing here), so its row says the same
+  useEffect(() => {
+    if (receiptKey === null || receiptAt === null || revision === undefined) return;
+    reviseBoardSentAnswer(receiptKey, receiptAt, revision);
+  }, [receiptKey, receiptAt, revision]);
   const index = entry === null ? -1 : sequence.findIndex((ask) => ask.key === entry.key);
   const step = (by: 1 | -1) => sequence[index + by] ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stores the open closed ask as Recently closed's selection, where its list puts focus once it closes
@@ -183,13 +199,14 @@ export function InboxClosedAskPanel(props: {
   }, [onKeyDown]);
 
   const showInThread = () => {
-    if (thread === null || entry === null || itemId === null) return;
-    const messageId = exchange.answer?.messageId ?? entry.answer?.messageId ?? null;
-    const text =
-      exchange.answer?.text ??
-      (entry.answer === null ? null : boardAnswerMessage(itemId, entry.answer.text));
-    if (messageId === null || text === null) {
-      void openThread(thread);
+    if (target === null || entry === null || itemId === null) return;
+    if (answered === null) {
+      void openThread(target);
+      return;
+    }
+    const { messageId } = answered;
+    if (messageId === null) {
+      void openThread(target);
       toastManager.add({
         type: "warning",
         title: gt`Couldn't find your answer in this thread.`,
@@ -198,13 +215,14 @@ export function InboxClosedAskPanel(props: {
       return;
     }
     // The citation path pages the thread's history to the message, and says so if it's gone.
+    const text = boardAnswerMessage(itemId, answered.text);
     const quote = (text.split(/\r?\n/, 1)[0] ?? "").trim().slice(0, 500);
     openAssistantCitation(
       navigate,
       {
         version: 1,
-        environmentId: EnvironmentId.make(thread.environmentId),
-        threadId: ThreadId.make(thread.threadId),
+        environmentId: EnvironmentId.make(target.environmentId),
+        threadId: ThreadId.make(target.threadId),
         messageId: MessageId.make(messageId),
         text: quote,
         start: 0,
@@ -216,12 +234,12 @@ export function InboxClosedAskPanel(props: {
     );
   };
   const reopen = async () => {
-    if (entry === null || thread === null || itemId === null) return;
+    if (entry === null || target === null || itemId === null) return;
     const spaceId = readActiveSpaceViewKey();
     const result = await sendAnswer({
       itemKey: entry.key,
       item: { id: itemId, ask: entry.ask },
-      target: { kind: "thread", ...thread },
+      target: { kind: "thread", ...target },
       // oxlint-disable-next-line t3code/no-untranslated-copy -- the bot desks' Board protocol, never shown
       text: "Reopen",
     });
@@ -264,14 +282,8 @@ export function InboxClosedAskPanel(props: {
     );
   }
   const domain = boardItemDomain(entry.desk, { domain: entry.domain });
-  // An answer from another Mac has no receipt here, but its thread shows it.
-  const answered =
-    entry.answer !== null
-      ? { text: entry.answer.text, at: entry.answer.at }
-      : exchange.answer === null
-        ? null
-        : { text: exchange.answer.text.replace(/^Board \S+:\s*/, ""), at: exchange.answer.at };
-  const excerpt = exchange.reply === null ? "" : replyExcerpt(exchange.reply);
+  const excerpt =
+    evidence.kind === "located" && evidence.reply !== null ? replyExcerpt(evidence.reply) : "";
   const pendingLabel = gt({ context: "a closed ask's thread history is still loading" })`Loading…`;
   const position = index + 1;
   const steps = [
@@ -311,16 +323,16 @@ export function InboxClosedAskPanel(props: {
           <Button
             size="xs"
             variant="outline"
-            disabled={thread === null || (loading && (entry.answer?.messageId ?? null) === null)}
+            disabled={target === null || (loading && answered?.messageId === null)}
             onClick={showInThread}
           >
             <MessageSquareTextIcon />
-            {gt`Show in thread`}
+            {answered === null ? gt`Open thread` : gt`Show in thread`}
           </Button>
           <Button
             size="xs"
             variant="outline"
-            disabled={thread === null || itemId === null}
+            disabled={target === null || itemId === null}
             onClick={() => void reopen()}
           >
             <Undo2Icon />
@@ -368,9 +380,7 @@ export function InboxClosedAskPanel(props: {
             aria-label={gt`Your answer`}
             className="flex flex-col gap-1 border-border border-t pt-3 first:border-t-0 first:pt-0"
           >
-            {answered === null && loading ? (
-              <p className="text-muted-foreground text-sm">{pendingLabel}</p>
-            ) : answered === null ? (
+            {answered === null ? (
               <p className="flex items-center gap-1.5 text-muted-foreground text-sm">
                 <BotIcon aria-hidden className="size-3.5 shrink-0" />
                 {gt`Closed by the bot`}
@@ -379,12 +389,8 @@ export function InboxClosedAskPanel(props: {
               <>
                 <p className="font-medium text-2xs text-muted-foreground uppercase tracking-wide">
                   {gt`You answered`}
-                  {answered.at === null ? null : (
-                    <>
-                      {" · "}
-                      <Age at={answered.at} />
-                    </>
-                  )}
+                  {" · "}
+                  <Age at={answered.at} />
                 </p>
                 <p className="text-sm">{answered.text}</p>
               </>
@@ -405,10 +411,14 @@ export function InboxClosedAskPanel(props: {
                 </p>
               ) : (
                 <p className="text-muted-foreground text-sm">
-                  {exchange.answer !== null
-                    ? running
+                  {evidence.kind === "located"
+                    ? state === "going"
                       ? gt({ context: "a closed ask whose thread is still working" })`Still going`
-                      : gt`No reply yet`
+                      : state === "done"
+                        ? gt({
+                            context: "a closed ask whose answer's turn ended with no reply",
+                          })`Finished without a reply`
+                        : gt`No reply yet`
                     : loading
                       ? pendingLabel
                       : gt`Not in what this thread has loaded. Show in thread finds it.`}

@@ -220,21 +220,21 @@ function OwnerThreadButton(props: {
 }
 
 /** A panel's one line and its way back, while it has no job to show. */
-function RunPanelNotice(props: {
-  panelRef: RefObject<HTMLDivElement | null>;
+function RunPanelNotice({
+  ref,
+  text,
+  children,
+}: {
+  ref: RefObject<HTMLDivElement | null>;
   text: string;
   children?: ReactNode;
 }) {
   return (
-    <div
-      ref={props.panelRef}
-      tabIndex={-1}
-      className="min-h-0 flex-1 overflow-y-auto px-4 outline-none"
-    >
+    <div ref={ref} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto px-4 outline-none">
       <div className="chat-content-lane flex flex-col items-start gap-2 py-4">
-        <p className="text-muted-foreground text-sm">{props.text}</p>
-        {props.children === undefined ? null : (
-          <div className="flex flex-wrap items-center gap-1">{props.children}</div>
+        <p className="text-muted-foreground text-sm">{text}</p>
+        {children === undefined ? null : (
+          <div className="flex flex-wrap items-center gap-1">{children}</div>
         )}
       </div>
     </div>
@@ -280,16 +280,16 @@ export function InboxRunPanel(props: {
   if (entry === null) {
     if (props.state === "gone") {
       return props.ended === null ? (
-        <RunPanelNotice panelRef={ref} text={gt`This job is no longer running.`}>
+        <RunPanelNotice ref={ref} text={gt`This job is no longer running.`}>
           {backButton}
         </RunPanelNotice>
       ) : (
-        <EndedRunArticle panelRef={ref} entry={props.ended} controls={backButton} />
+        <EndedRunArticle ref={ref} entry={props.ended} controls={backButton} />
       );
     }
-    if (props.pending) return <RunPanelNotice panelRef={ref} text={gt`Loading the board…`} />;
+    if (props.pending) return <RunPanelNotice ref={ref} text={gt`Loading the board…`} />;
     return (
-      <RunPanelNotice panelRef={ref} text={gt`Couldn't read this job's board.`}>
+      <RunPanelNotice ref={ref} text={gt`Couldn't read this job's board.`}>
         <Button size="xs" variant="outline" onClick={props.onRetry}>
           <RefreshCwIcon />
           {gt`Try again`}
@@ -365,15 +365,18 @@ export function InboxRunPanel(props: {
  * A job that ended, read-only: how it ended and when, its owner thread, and its steps as this
  * device last saw them, which may still read as running.
  */
-function EndedRunArticle(props: {
-  panelRef: RefObject<HTMLDivElement | null>;
+function EndedRunArticle({
+  ref,
+  entry,
+  controls,
+}: {
+  ref: RefObject<HTMLDivElement | null>;
   entry: InboxEndedRunEntry;
   controls: ReactNode;
 }) {
   const gt = useGT();
-  const { entry } = props;
   return (
-    <div ref={props.panelRef} className="min-h-0 flex-1 overflow-y-auto px-4">
+    <div ref={ref} className="min-h-0 flex-1 overflow-y-auto px-4">
       <article
         data-inbox-ended-run-view
         tabIndex={-1}
@@ -398,7 +401,7 @@ function EndedRunArticle(props: {
         </header>
         <div className="flex flex-wrap items-center gap-1">
           <OwnerThreadButton owner={entry.thread} />
-          {props.controls}
+          {controls}
         </div>
         {entry.steps.length === 0 ? null : (
           <section
@@ -461,7 +464,7 @@ export function InboxEndedRunPanel(props: {
   const position = index + 1;
   return (
     <EndedRunArticle
-      panelRef={ref}
+      ref={ref}
       entry={props.entry}
       controls={
         <InboxSequenceSteps

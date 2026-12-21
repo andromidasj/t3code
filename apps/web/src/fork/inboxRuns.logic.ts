@@ -31,8 +31,7 @@ const time = (iso: string | null) => {
   return Number.isNaN(value) ? 0 : value;
 };
 
-export const inboxRunKey = (desk: Pick<BoardDesk, "slug">, runId: string) =>
-  `${desk.slug}/${runId}`;
+const inboxRunKey = (desk: Pick<BoardDesk, "slug">, runId: string) => `${desk.slug}/${runId}`;
 
 /** The desks' open runs: stalled, slow, offline, then running, each by when it started. */
 export function inboxRuns(desks: ReadonlyArray<BoardDesk>): InboxRunEntry[] {

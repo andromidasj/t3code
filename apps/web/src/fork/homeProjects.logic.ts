@@ -588,7 +588,7 @@ export function boardProjectEntries(
 }
 
 /** How many project widgets the sidebar shows for a Space. */
-export const PROJECT_WIDGETS = 4;
+const PROJECT_WIDGETS = 4;
 
 /** The projects the sidebar's widgets show: the pinned ones, else the first by priority. */
 export function pickProjectWidgets<

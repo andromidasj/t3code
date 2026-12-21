@@ -146,7 +146,7 @@ export interface BoardProjectWaiting {
 }
 
 /** How the stall watchdog judges an open run (RUNS.md); an unknown state reads as running. */
-export const boardRunStates = ["running", "slow", "stalled", "offline"] as const;
+const boardRunStates = ["running", "slow", "stalled", "offline"] as const;
 export type BoardRunState = (typeof boardRunStates)[number];
 
 const boardRunStepStatuses = ["pending", "running", "done", "failed", "stopped"] as const;

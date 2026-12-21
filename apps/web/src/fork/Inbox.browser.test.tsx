@@ -6471,7 +6471,9 @@ it("leaves a provider question opened from Needs you its digits, with Open Ask o
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${asking.id}`),
   );
-  await expect.element(page.getByText("Which region first?")).toBeVisible();
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-pending-user-input-toggle]")).not.toBeNull(),
+  );
   document.querySelector<HTMLElement>("[data-pending-user-input-toggle]")!.focus();
   await userEvent.keyboard("1");
   await expect
@@ -6538,6 +6540,27 @@ it("names and reveals one request a thread, the one its row lists, among others 
   // The earlier question in front is another request's: not this row's card to reveal.
   await expect.element(page.getByText("Which region first?")).toBeVisible();
   expect(revealed()).not.toBe("asking-question");
+});
+
+it("titles a provider question by its own words whatever id its provider gave the card, and search finds it (r1 #5)", async () => {
+  const asking = threadAskingQuestion({
+    title: "Pick regions",
+    items: ASKING_THREAD.items.map((item) =>
+      item.type === "user_input_request"
+        ? { ...item, id: TurnItemId.make("turn-item:provider:codex:native-item:call_one") }
+        : item,
+    ),
+  });
+  await using _env = await mountInbox({ view: "inbox", threads: [asking] });
+  await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
+  await expect
+    .element(page.elementLocator(requestRow(asking)!))
+    .toMatchTextContent(/Pick regions Has a question: Which region first\?/);
+  await userEvent.keyboard(searchKey);
+  await insertText("which region first");
+  await vi.waitFor(() =>
+    expect(rowKeys(mainList())).toEqual([requestRow(asking)?.dataset.inboxKey]),
+  );
 });
 
 it("lists a thread waiting on a secret in Needs you without an ask, opens it to its card, and moves on once it's entered", async () => {

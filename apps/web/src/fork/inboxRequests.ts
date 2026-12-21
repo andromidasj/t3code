@@ -29,9 +29,9 @@ const recordsRead = createEnvironmentRpcCommand(connectionAtomRuntime, {
 const READ_OPTIONS = { reportFailure: false, reportDefect: false } as const;
 
 /**
- * The turn item that is a pending request's card. A secret or link card's id is the request's
- * own; an approval or question card's is derived from it, as the server's IdAllocator
- * (`approvalTurnItem`) derives it. A server that derives it otherwise reads no title.
+ * The turn item a pending request's card most likely is: a secret or link card's id is the
+ * request's own, an approval or question card's mostly derived from it (IdAllocator's
+ * `approvalTurnItem`). Codex and ACP name theirs after the provider's item (readPendingCard).
  */
 function requestCardItemId(pending: OrchestrationV2PendingRuntimeRequestSummary): TurnItemId {
   return TurnItemId.make(
@@ -93,20 +93,44 @@ async function readPlanCard(thread: EnvironmentThreadShell): Promise<CardRead> {
   };
 }
 
+const isCardOf = (
+  item: OrchestrationV2TurnItem | null,
+  pending: OrchestrationV2PendingRuntimeRequestSummary,
+) =>
+  pending.userOnly === true
+    ? item?.id === requestCardItemId(pending)
+    : (item?.type === "approval_request" || item?.type === "user_input_request") &&
+      item.requestId === pending.id;
+
+/**
+ * A pending request's card: the one item `requestCardItemId` names, else, for a card its
+ * provider named itself, the one naming the request among the turn items of the thread's
+ * recent window (the snapshot opening the thread reads).
+ */
 async function readPendingCard(
   thread: EnvironmentThreadShell,
   pending: OrchestrationV2PendingRuntimeRequestSummary,
 ): Promise<CardRead> {
-  const result = await runAtomCommand(
+  const environmentId = thread.environmentId;
+  const one = await runAtomCommand(
     appAtomRegistry,
     turnItemRead,
-    {
-      environmentId: thread.environmentId,
-      input: { threadId: thread.id, itemId: requestCardItemId(pending) },
-    },
+    { environmentId, input: { threadId: thread.id, itemId: requestCardItemId(pending) } },
     READ_OPTIONS,
   );
-  return result._tag === "Success" ? { card: inboxRequestCard(result.value.item) } : null;
+  if (one._tag !== "Success") return null;
+  if (isCardOf(one.value.item, pending) || pending.userOnly === true) {
+    return { card: inboxRequestCard(one.value.item) };
+  }
+  const recent = await runAtomCommand(
+    appAtomRegistry,
+    recordsRead,
+    { environmentId, input: { threadId: thread.id, fields: ["turnItems"] } },
+    READ_OPTIONS,
+  );
+  if (recent._tag !== "Success") return null;
+  const item = recent.value.turnItems.findLast((candidate) => isCardOf(candidate, pending));
+  return { card: inboxRequestCard(item ?? null) };
 }
 
 async function readRequestCard(thread: EnvironmentThreadShell, request: ThreadRequest) {
@@ -125,8 +149,8 @@ async function readRequestCard(thread: EnvironmentThreadShell, request: ThreadRe
 
 /**
  * The cards of the threads' requests, each read once, as Needs you lists the threads: a pending
- * request's with one `getTurnItem` (a single item, not the thread's history), a plan's heading
- * from the thread's plan records.
+ * request's with one `getTurnItem` (a single item, not the thread's history) or, named by its
+ * provider, from the thread's recent window; a plan's heading from the thread's plan records.
  */
 export function useInboxRequestCards(
   threads: ReadonlyArray<EnvironmentThreadShell>,

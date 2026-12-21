@@ -76,6 +76,10 @@ const useRequestCardStore = create<{
   readonly visits: number;
 }>(() => ({ cards: {}, visits: 0 }));
 
+/** A thread request's card as read so far (useInboxRequestCards), by inboxRequestKey; null until then. */
+export const useInboxRequestCard = (key: string | null): InboxRequestCard | null =>
+  useRequestCardStore((state) => (key === null ? null : (state.cards[key] ?? null)));
+
 const reading = new Set<string>();
 // A card not read yet (none there, or the read failed) was last tried at this thread state; it
 // reads again once the thread changes (its card's item lands) or Needs you is visited again.

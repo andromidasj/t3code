@@ -10,6 +10,7 @@ import { findBoardItem } from "./board.logic";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { inboxThreadRequest, type InboxRequestKind } from "./inbox.logic";
 import { useScopedInboxItem } from "./InboxItemScope";
+import { useInboxRequestCard } from "./inboxRequests";
 import { useInboxMode, useRouteInboxRequest } from "./inboxView";
 
 /**
@@ -20,8 +21,11 @@ export function InboxHeaderPathSegment() {
   const itemKey = useScopedInboxItem();
   const requestKey = useRouteInboxRequest();
   const inboxMode = useInboxMode();
-  if (itemKey !== null) return <InboxAskIdSegment itemKey={itemKey} />;
-  return inboxMode && requestKey !== null ? <InboxRequestKindSegment /> : null;
+  // Keyed, so a copy's confirmation stays with the ask it copied.
+  if (itemKey !== null) return <InboxAskIdSegment key={itemKey} itemKey={itemKey} />;
+  return inboxMode && requestKey !== null ? (
+    <InboxRequestKindSegment requestKey={requestKey} />
+  ) : null;
 }
 
 function PathSeparator() {
@@ -78,16 +82,19 @@ function useRequestKindNames(): Readonly<Record<InboxRequestKind, string>> {
   };
 }
 
-function InboxRequestKindSegment() {
+function InboxRequestKindSegment(props: { readonly requestKey: string }) {
   const names = useRequestKindNames();
   const shell = useThreadShell(useThreadRouteRef());
+  const card = useInboxRequestCard(props.requestKey);
   const request = shell === null ? null : inboxThreadRequest(shell);
   if (request === null) return null;
+  // A server's shell reads a link card as a secret; its card, once read, tells them apart.
+  const kind = card?.kind ?? (request.kind === "secret" ? "action" : request.kind);
   return (
     <span data-inbox-path-segment className={SEGMENT_CLASS}>
       <PathSeparator />
       <span className="min-w-0 font-medium text-muted-foreground">
-        <WorkspaceBreadcrumbText>{names[request.kind]}</WorkspaceBreadcrumbText>
+        <WorkspaceBreadcrumbText>{names[kind]}</WorkspaceBreadcrumbText>
       </span>
     </span>
   );

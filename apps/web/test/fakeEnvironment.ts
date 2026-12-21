@@ -279,6 +279,8 @@ export interface FakeThread {
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
   /** The request its shell says it waits on, as the sidebar's Input and Approval badges read it. */
   readonly pendingRuntimeRequest?: OrchestrationV2ThreadShell["pendingRuntimeRequest"];
+  /** Its shell as an official server sends it: no ordered `pendingRequests`. */
+  readonly officialShell?: boolean;
   /** Plan mode, whose active proposed plan (in `plans`) waits on the user's review. */
   readonly interactionMode?: OrchestrationV2ThreadShell["interactionMode"];
   readonly plans?: OrchestrationV2ThreadProjection["plans"];
@@ -483,7 +485,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     status: thread.working ?? (latest ? "completed" : "idle"),
     ...(thread.working ? { latestRunStartedAt: activeAt, latestRunCompletedAt: null } : {}),
     pendingRuntimeRequest: thread.pendingRuntimeRequest ?? null,
-    ...pendingRequestsOf(thread),
+    ...(thread.officialShell ? {} : pendingRequestsOf(thread)),
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
     hasActionableProposedPlan: (thread.plans ?? []).some(

@@ -6873,7 +6873,37 @@ it("keeps a pending secret card in front when the same thread asks for an approv
 
 it("ends an open ask's header path with its ID, which a click copies, and a thread request's with its kind, which it doesn't", async () => {
   const secret = threadAskingForSecret("vault-path", "Deploy token", { title: "Ship the fix" });
-  await using env = await mountInbox({ view: "inbox", threads: [secret] });
+  // As a server's shell reads it: a link card looks like a secret until the card is read.
+  const asked = threadAskingForSecret("link-path", "", { title: "Join the build box" });
+  const link: FakeThread = {
+    ...asked,
+    officialShell: true,
+    items: asked.items.map((item) =>
+      item.type === "secret_request"
+        ? {
+            id: item.id,
+            threadId: item.threadId,
+            runId: null,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: item.ordinal,
+            status: "waiting",
+            title: null,
+            startedAt: item.startedAt,
+            completedAt: null,
+            updatedAt: item.updatedAt,
+            type: "link_request",
+            reason: "To run the build there.",
+            label: "build box",
+            linkStatus: "pending",
+          }
+        : item,
+    ),
+  };
+  await using env = await mountInbox({ view: "inbox", threads: [secret, link] });
   const { router } = env;
   const path = page.getByRole("navigation", { name: "Thread breadcrumb" });
   await mainRow(/How much budget/).click();
@@ -6886,6 +6916,18 @@ it("ends an open ask's header path with its ID, which a click copies, and a thre
   await askId.click();
   expect(write).toHaveBeenCalledWith("budget");
   await expect.element(askId).toHaveTextContent("Copied");
+  // The next ask's ID reads as itself, not as copied.
+  await page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: "Next ask", exact: true })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await vi.waitFor(() =>
+    expect(path.getByRole("button", { name: "Copy ask ID copy" }).query()).not.toBeNull(),
+  );
+  expect(path.element().textContent).not.toContain("Copied");
 
   (document.activeElement as HTMLElement | null)?.blur();
   await userEvent.keyboard("{Escape}");
@@ -6898,6 +6940,14 @@ it("ends an open ask's header path with its ID, which a click copies, and a thre
     expect(path.element().textContent).toMatch(/Ship the fix\/Secret request$/),
   );
   expect(path.element().querySelector("[data-inbox-path-segment] button")).toBeNull();
+
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(requestRow(link)).not.toBeNull());
+  requestRow(link)!.click();
+  await vi.waitFor(() =>
+    expect(path.element().textContent).toMatch(/Join the build box\/Link request$/),
+  );
 });
 
 it("declines only the shown approval when a typed message redirects from an Inbox request, leaving the next one pending (r1 #1)", async () => {

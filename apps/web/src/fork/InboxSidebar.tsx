@@ -5,6 +5,7 @@ import { AlarmClockIcon, BotIcon, FilterIcon, InboxIcon } from "lucide-react";
 import { useEffect } from "react";
 
 import { useSidebar } from "~/components/ui/sidebar";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
@@ -22,8 +23,12 @@ import {
   type InboxModel,
   type InboxTab,
 } from "./inbox.logic";
-import { matchesInboxShortcut } from "./inboxShortcuts.logic";
-import { inboxKeyActs } from "./inboxKeys";
+import {
+  inboxAriaKeyShortcut,
+  inboxShortcutLabel,
+  matchesInboxShortcut,
+} from "./inboxShortcuts.logic";
+import { inboxKeyActs, inboxPendingQuestionShown } from "./inboxKeys";
 import {
   focusInboxList,
   INBOX_PATH,
@@ -127,7 +132,8 @@ function useSidebarSection(
 /**
  * Inbox mode's sidebar under the Space's header, one flat list always shown: the Inbox's places
  * with their counts (the main panel's lists), a divider, then the Threads label over the list
- * below. Owns the key that switches between an Inbox place and a thread.
+ * below. Owns Open Needs you's key: the Space's last Inbox place, and from the Inbox back to its
+ * last thread.
  */
 export function InboxSections(props: {
   readonly spaceId: string | null;
@@ -143,12 +149,13 @@ export function InboxSections(props: {
   const { shown, choose } = useSidebarSection(props.spaceId, model, space, props.onNewThread);
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
-    if (!matchesInboxShortcut(event, inboxShortcuts, "switchView", navigator.platform)) return;
-    if (!inboxKeyActs(event, "switchView", inboxShortcuts, { router })) return;
+    if (!matchesInboxShortcut(event, inboxShortcuts, "openInbox", navigator.platform)) return;
+    const scope = { router, pendingQuestion: inboxPendingQuestionShown() };
+    if (!inboxKeyActs(event, "openInbox", inboxShortcuts, scope)) return;
     event.preventDefault();
     choose(shown ? "threads" : "inbox");
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the window's Inbox/Threads shortcut while Inbox mode is on
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the window's Open Needs you key, which goes back to the thread from the Inbox, while Inbox mode is on
   useEffect(() => {
     if (!inboxMode) return;
     window.addEventListener("keydown", onKeyDown);
@@ -194,6 +201,9 @@ function InboxSectionRows(props: {
   const labels = useInboxTabLabels();
   const { isMobile, setOpenMobile } = useSidebar();
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
+  const { inboxShortcuts } = useForkSettings();
+  const openInboxLabel = inboxShortcutLabel(inboxShortcuts, "openInbox", navigator.platform);
+  const openInboxAria = inboxAriaKeyShortcut(inboxShortcuts, "openInbox", navigator.platform);
   const openTab = async (next: InboxTab) => {
     if (isMobile) setOpenMobile(false);
     const listShown = onInboxPage && tab === next;
@@ -209,39 +219,53 @@ function InboxSectionRows(props: {
           const count = inboxTabCount(model, id);
           const total = filtered ? inboxTabCount(all, id) : count;
           const active = shown && tab === id;
+          // Needs you names Open Needs you's key, which opens the Space's last Inbox place.
+          const keyLabel = id === "needs" ? openInboxLabel : null;
+          const rowProps = {
+            type: "button",
+            "aria-current": active ? "page" : undefined,
+            "aria-keyshortcuts": keyLabel === null ? undefined : openInboxAria,
+            onClick: () => void openTab(id),
+            className: cn(
+              SECTION_ROW_CLASS,
+              "h-8 px-2 text-sm",
+              active
+                ? "bg-sidebar-row-selected font-medium text-sidebar-foreground focus-visible:bg-sidebar-row-active"
+                : "text-sidebar-muted-foreground",
+            ),
+          } as const;
+          const content = (
+            <>
+              {PLACE_ICONS[id]}
+              <span className="min-w-0 flex-1 truncate">{labels[id]}</span>
+              {id === "running" && count > 0 ? (
+                <span
+                  aria-hidden
+                  data-inbox-running-dot
+                  className="size-1.5 shrink-0 rounded-full bg-success"
+                />
+              ) : null}
+              {total === 0 ? null : (
+                <InboxCountChip
+                  count={count}
+                  onAccent={active}
+                  tone={id === "needs" && count > 0 ? "warning" : undefined}
+                >
+                  {filtered ? <InboxCountOf count={count} total={total} /> : undefined}
+                </InboxCountChip>
+              )}
+            </>
+          );
           return (
             <li key={id}>
-              <button
-                type="button"
-                aria-current={active ? "page" : undefined}
-                onClick={() => void openTab(id)}
-                className={cn(
-                  SECTION_ROW_CLASS,
-                  "h-8 px-2 text-sm",
-                  active
-                    ? "bg-sidebar-row-selected font-medium text-sidebar-foreground focus-visible:bg-sidebar-row-active"
-                    : "text-sidebar-muted-foreground",
-                )}
-              >
-                {PLACE_ICONS[id]}
-                <span className="min-w-0 flex-1 truncate">{labels[id]}</span>
-                {id === "running" && count > 0 ? (
-                  <span
-                    aria-hidden
-                    data-inbox-running-dot
-                    className="size-1.5 shrink-0 rounded-full bg-success"
-                  />
-                ) : null}
-                {total === 0 ? null : (
-                  <InboxCountChip
-                    count={count}
-                    onAccent={active}
-                    tone={id === "needs" && count > 0 ? "warning" : undefined}
-                  >
-                    {filtered ? <InboxCountOf count={count} total={total} /> : undefined}
-                  </InboxCountChip>
-                )}
-              </button>
+              {keyLabel === null ? (
+                <button {...rowProps}>{content}</button>
+              ) : (
+                <Tooltip>
+                  <TooltipTrigger render={<button {...rowProps} />}>{content}</TooltipTrigger>
+                  <TooltipPopup side="right">{`${labels[id]} · ${keyLabel}`}</TooltipPopup>
+                </Tooltip>
+              )}
             </li>
           );
         })}

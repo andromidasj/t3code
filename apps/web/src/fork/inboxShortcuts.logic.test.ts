@@ -1,11 +1,13 @@
 import type { KeybindingCommand } from "@t3tools/contracts";
-import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
+import { DEFAULT_KEYBINDINGS, parseKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { describe, expect, it } from "vite-plus/test";
 
 import { formatShortcutLabel } from "~/keybindings";
 
+import { BOARD_SHORTCUT, HOME_SHORTCUT } from "./boardShortcut";
 import {
   DEFAULT_INBOX_SHORTCUTS,
+  desktopDevToolsShortcut,
   inboxAnswerLabel,
   inboxDigitChordLabels,
   inboxDigitFromEvent,
@@ -18,6 +20,7 @@ import {
   type InboxShortcutId,
   type InboxShortcuts,
 } from "./inboxShortcuts.logic";
+import { DEFAULT_PANEL_SIZE_SHORTCUTS } from "./panelSizeShortcuts.logic";
 
 const MAC = "MacIntel";
 
@@ -65,12 +68,51 @@ describe("inboxShortcutConflicts", () => {
       ...DEFAULT_INBOX_SHORTCUTS,
       answer: "mod+alt+5",
       conversation: "mod+shift+y",
-      switchView: "mod+b",
+      openInbox: "mod+b",
       next: "mod+shift+y",
     };
     expect(conflicts("answer", remapped).clashes).toEqual(["rightPanel.jump.2"]);
     expect(conflicts("conversation", remapped).clashes).toEqual(["thread.pin", "inbox.next"]);
-    expect(conflicts("switchView", remapped).clashes).toEqual(["Toggle the Board"]);
+    expect(conflicts("openInbox", remapped).clashes).toEqual(["Toggle the Board"]);
+  });
+
+  it("leaves Open Needs you's default clear of T3's keys, the fork's and the desktop menu's", () => {
+    const appKeybindings = DEFAULT_KEYBINDINGS.flatMap((rule) => {
+      const shortcut = parseKeybindingShortcut(rule.key);
+      return shortcut === null
+        ? []
+        : [
+            {
+              command: rule.command,
+              labels: [formatShortcutLabel(shortcut, MAC)],
+              when: rule.when ?? "",
+            },
+          ];
+    });
+    const forkShortcuts = [
+      { label: "Toggle the Board", shortcuts: [BOARD_SHORTCUT] },
+      { label: "Open Home", shortcuts: [HOME_SHORTCUT] },
+      ...Object.values(DEFAULT_PANEL_SIZE_SHORTCUTS).map((key) => ({
+        label: key,
+        shortcuts: [parseKeybindingShortcut(key)!],
+      })),
+      { label: "Toggle Developer Tools", shortcuts: [desktopDevToolsShortcut(MAC)] },
+    ];
+    const check = (shortcuts: InboxShortcuts) =>
+      inboxShortcutConflicts({
+        id: "openInbox",
+        shortcuts,
+        appKeybindings,
+        forkShortcuts,
+        platform: MAC,
+        commandLabel: (command) => command,
+        inboxLabel: (other) => `inbox.${other}`,
+      });
+    expect(check(DEFAULT_INBOX_SHORTCUTS)).toEqual({ clashes: [], takesOver: [] });
+    // ⌥⌘I is the desktop menu's Developer Tools, which the clash check names.
+    expect(check({ ...DEFAULT_INBOX_SHORTCUTS, openInbox: "mod+alt+i" }).clashes).toEqual([
+      "Toggle Developer Tools",
+    ]);
   });
 
   it("compares against the chords bindings take in effect, not their stored keys", () => {
@@ -143,8 +185,8 @@ describe("inboxKeyAllowed", () => {
 describe("inboxShortcuts", () => {
   it("keeps stored keys that parse, an empty one unbound, and defaults the rest", () => {
     expect(
-      normalizeInboxShortcuts({ conversation: "mod+y", switchView: "", answer: "mod+a", next: 3 }),
-    ).toEqual({ ...DEFAULT_INBOX_SHORTCUTS, conversation: "mod+y", switchView: "" });
+      normalizeInboxShortcuts({ conversation: "mod+y", openInbox: "", answer: "mod+a", next: 3 }),
+    ).toEqual({ ...DEFAULT_INBOX_SHORTCUTS, conversation: "mod+y", openInbox: "" });
   });
 
   it("answers by the plain-digit key of settings saved while ⌘1–9 answered", () => {

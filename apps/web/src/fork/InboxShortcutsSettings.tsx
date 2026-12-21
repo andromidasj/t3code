@@ -7,6 +7,7 @@ import { commandLabel, type KeybindingRow } from "~/components/settings/Keybindi
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import { useSearchableSetting } from "~/components/settings/settingsSearch";
 import { Button } from "~/components/ui/button";
+import { isElectron } from "~/env";
 import { isMacPlatform } from "~/lib/utils";
 
 import { BOARD_SHORTCUT, HOME_SHORTCUT } from "./boardShortcut";
@@ -14,6 +15,7 @@ import { updateForkSettings, useForkSettings } from "./forkSettings";
 import {
   acceptsInboxShortcut,
   DEFAULT_INBOX_SHORTCUTS,
+  desktopDevToolsShortcut,
   INBOX_SHORTCUT_IDS,
   inboxShortcutConflicts,
   type ForkShortcut,
@@ -40,8 +42,8 @@ export function ForkInboxShortcutsSection(props: {
   const shortcuts = settings.inboxShortcuts;
   const platform = navigator.platform;
   const labels: Record<InboxShortcutId, string> = {
+    openInbox: gt`Inbox: Open Needs you`,
     conversation: gt`Inbox: Show or Hide the Full Conversation`,
-    switchView: gt`Inbox: Switch Between Inbox and Threads`,
     previous: gt`Inbox: Previous Ask`,
     next: gt`Inbox: Next Ask`,
     answer: gt`Inbox: Answer 1–9`,
@@ -60,6 +62,9 @@ export function ForkInboxShortcutsSection(props: {
   const forkShortcuts: ForkShortcut[] = [
     { label: gt`Toggle the Board`, shortcuts: [BOARD_SHORTCUT] },
     { label: gt`Open Home`, shortcuts: [HOME_SHORTCUT] },
+    ...(isElectron
+      ? [{ label: gt`Toggle Developer Tools`, shortcuts: [desktopDevToolsShortcut(platform)] }]
+      : []),
     ...PANEL_SIZES.flatMap(({ id }) => {
       const shortcut = parseKeybindingShortcut(settings.panelSizeShortcuts[id]);
       return shortcut === null ? [] : [{ label: sizeLabels[id], shortcuts: [shortcut] }];

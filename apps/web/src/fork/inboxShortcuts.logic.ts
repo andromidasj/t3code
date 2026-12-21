@@ -9,8 +9,8 @@ import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { formatShortcutKeyLabel, formatShortcutLabel, shortcutConflictKey } from "~/keybindings";
 
 export const INBOX_SHORTCUT_IDS = [
+  "openInbox",
   "conversation",
-  "switchView",
   "previous",
   "next",
   "answer",
@@ -40,10 +40,11 @@ const hasNonShiftModifier = (shortcut: KeybindingShortcut) =>
 export type InboxShortcuts = Readonly<Record<InboxShortcutId, string>>;
 
 // ⌘E is a common thread.settle binding and the editor's inline code; 1Password takes ⌘\.
-// ⌘⌥O is free in T3's defaults, the composer's editor and the desktop menus.
+// ⌘⌥O and ⌥⇧⌘I are free in T3's defaults, the composer's editor and the desktop menus (whose
+// ⌥⌘I is Developer Tools).
 export const DEFAULT_INBOX_SHORTCUTS: InboxShortcuts = {
+  openInbox: "mod+alt+shift+i",
   conversation: "mod+g",
-  switchView: "mod+shift+\\",
   previous: "mod+shift+[",
   next: "mod+shift+]",
   answer: "1",
@@ -306,8 +307,8 @@ export function inboxAriaKeyShortcut(
 
 /** Commands bound where the action yields: the digit keys leave an open model picker its own. */
 const YIELDS_TO: Readonly<Record<InboxShortcutId, (command: string) => boolean>> = {
+  openInbox: () => false,
   conversation: () => false,
-  switchView: () => false,
   previous: () => false,
   next: () => false,
   answer: (command) => command.startsWith("modelPicker.jump."),
@@ -321,8 +322,8 @@ const YIELDS_TO: Readonly<Record<InboxShortcutId, (command: string) => boolean>>
 
 /** The app commands each action deliberately takes over while the Inbox is shown. */
 const TAKES_OVER: Readonly<Record<InboxShortcutId, (command: string) => boolean>> = {
+  openInbox: () => false,
   conversation: () => false,
-  switchView: () => false,
   previous: (command) => command === "thread.previous" || command === "thread.next",
   next: (command) => command === "thread.previous" || command === "thread.next",
   answer: (command) => command.startsWith("thread.jump."),
@@ -357,6 +358,10 @@ export interface ForkShortcut {
   readonly label: string;
   readonly shortcuts: ReadonlyArray<KeybindingShortcut>;
 }
+
+/** The desktop app menu's Toggle Developer Tools (DesktopApplicationMenu), which no page sees. */
+export const desktopDevToolsShortcut = (platform: string): KeybindingShortcut =>
+  parseKeybindingShortcut(isMacPlatform(platform) ? "mod+alt+i" : "ctrl+shift+i")!;
 
 export interface InboxShortcutConflicts {
   /** Shortcuts this one also fires, by label. */

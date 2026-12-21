@@ -66,3 +66,20 @@ describe("threadPlacementOverrides", () => {
     }
   });
 });
+
+describe("inboxShortcuts", () => {
+  it("drops the switch key of settings saved before Open Needs you and binds that to its default", () => {
+    const saved = readForkSettings(
+      storage({
+        spacesEnabled: true,
+        inboxShortcuts: { conversation: "mod+y", switchView: "mod+shift+\\", next: "mod+shift+]" },
+      }),
+    ).inboxShortcuts;
+    expect(saved).not.toHaveProperty("switchView");
+    expect(saved).toEqual({
+      ...DEFAULT_FORK_SETTINGS.inboxShortcuts,
+      conversation: "mod+y",
+      openInbox: "mod+alt+shift+i",
+    });
+  });
+});

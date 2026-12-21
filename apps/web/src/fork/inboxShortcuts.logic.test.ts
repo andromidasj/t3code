@@ -220,7 +220,13 @@ describe("inboxShortcuts", () => {
   });
 
   it("answers by the plain-digit key of settings saved while ⌘1–9 answered", () => {
-    const { jumpToAsk: _, ...saved } = { ...DEFAULT_INBOX_SHORTCUTS, answer: "mod+1" };
+    // Saved before Top of List and Bottom of List existed.
+    const {
+      jumpToAsk: _,
+      listTop: _top,
+      listBottom: _bottom,
+      ...saved
+    } = { ...DEFAULT_INBOX_SHORTCUTS, answer: "mod+1" };
     expect(normalizeInboxShortcuts({ ...saved, quickAnswer: "1" })).toEqual(
       DEFAULT_INBOX_SHORTCUTS,
     );

@@ -145,7 +145,7 @@ const NO_INFLIGHT: InboxInflight = { stuck: [], acting: [] };
 export interface InboxModel {
   /** In compareInboxUrgency's order. */
   readonly needs: ReadonlyArray<InboxItemEntry>;
-  /** The Space's threads waiting on the user, which Needs you lists among its asks (inboxNeedsRows). */
+  /** The Space's threads waiting on the user, unordered; inboxNeedsRows orders them among the asks. */
   readonly requests: ReadonlyArray<InboxRequestEntry>;
   readonly replies: ReadonlyArray<InboxReplyEntry>;
   readonly inflight: InboxInflight;
@@ -642,9 +642,7 @@ export function buildInbox(input: {
     entries.toSorted((a, b) => time(b.at) - time(a.at));
   return {
     needs: needs.toSorted((a, b) => compareInboxUrgency(a.row.item, b.row.item, now)),
-    requests: requests.toSorted((a, b) =>
-      compareInboxUrgency(requestUrgency(a), requestUrgency(b), now),
-    ),
+    requests,
     replies,
     inflight: {
       stuck: newestFirst(acting.filter((entry) => isStuckAsk(entry, now))),

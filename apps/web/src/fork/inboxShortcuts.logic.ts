@@ -88,17 +88,15 @@ const isModDigit = (value: unknown) => {
 
 /**
  * Settings saved while ⌘1–9 answered carry `quickAnswer`, the plain-digit answer key. Its value
- * (cleared included) becomes the answer key and the old ⌘-digit key opens asks (unbound when it
- * was ⌘1, the old default), unless the old answer key was customized: that chord keeps
- * answering.
+ * (cleared included) becomes the answer key and the old ⌘-digit key opens asks, unless the old
+ * answer key was customized: that chord keeps answering. A ⌘1 then loads unbound
+ * (fromJumpToAskDefault), since these saves predate Top of List.
  */
 function fromQuickAnswerSettings(
   record: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
   const { quickAnswer, answer, ...rest } = record;
-  if (isModDigit(answer)) {
-    return { ...rest, answer: quickAnswer, jumpToAsk: answer === OLD_JUMP_TO_ASK ? "" : answer };
-  }
+  if (isModDigit(answer)) return { ...rest, answer: quickAnswer, jumpToAsk: answer };
   const custom =
     typeof answer === "string" && answer !== "" && acceptsInboxShortcut("answer", answer);
   return { ...rest, answer: custom ? answer : quickAnswer };

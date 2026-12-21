@@ -208,12 +208,14 @@ const BOARD = {
 /**
  * The fake environment declares one Board folder and serves `board`, once `held` settles; null
  * declares none. A `second` folder beside it serves its own Board, or fails its read on null.
+ * `files` are served by absolute path.
  */
 let boardFolders = 0;
 function declareBoard(
   board: () => unknown,
   held: Promise<void> = Promise.resolve(),
   second?: () => unknown,
+  files: Readonly<Record<string, string>> = {},
 ) {
   const folder = `/inbox-board-${(boardFolders += 1)}`;
   const secondFolder = `${folder}-second`;
@@ -227,7 +229,11 @@ function declareBoard(
           ? JSON.stringify(board())
           : input.cwd === secondFolder && input.relativePath === "data.json" && secondBoard !== null
             ? JSON.stringify(secondBoard)
-            : null;
+            : (files[
+                input.relativePath.startsWith("/")
+                  ? input.relativePath
+                  : `${input.cwd}/${input.relativePath}`
+              ] ?? null);
     const result = {
       relativePath: input.relativePath,
       contents: contents ?? "",
@@ -329,6 +335,8 @@ async function mountInbox(
     readonly otherIdle?: boolean;
     /** The app's own keybindings, after T3's defaults. */
     readonly keybindings?: ReadonlyArray<{ readonly key: string; readonly command: "thread.next" }>;
+    /** Files the machine serves, by absolute path. */
+    readonly files?: Readonly<Record<string, string>>;
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -390,6 +398,7 @@ async function mountInbox(
       () => (options.board === undefined ? BOARD : options.board),
       options.boardHeld,
       options.secondBoard,
+      options.files,
     ),
   );
   stack.use(acceptAttachmentUploads());
@@ -3823,6 +3832,50 @@ it("opens a file an ask over its thread links in the thread's panel, read on its
   );
   expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
   expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+});
+
+it("keeps a board link in a Markdown file an ask opened a link, never a card that answers another Space's ask", async () => {
+  closeBoardTabsAfter();
+  using _rendered = { [Symbol.dispose]: () => localStorage.removeItem("t3code.renderMarkdown") };
+  const elsewhereChat: FakeThread = {
+    ...threadWithHistory("elsewhere-chat", 1),
+    projectId: OTHER_PROJECT,
+  };
+  const studio = boardWithLinkedAsk("The numbers are in [the report](notes/report.md).");
+  const other = {
+    name: "Other",
+    slug: "other",
+    thread: `t3-thread://v2/${ENVIRONMENT_ID}/${elsewhereChat.id}`,
+    items: [
+      {
+        id: "vendor",
+        type: "decide",
+        ask: "Approve the vendor?",
+        options: ["Approve it*", "Decline"],
+      },
+    ],
+    rows: [],
+    today: [],
+    errors: [],
+  };
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [elsewhereChat],
+    board: { ...studio, desks: [...studio.desks, other] },
+    files: {
+      "/desks/studio/open/notes/report.md":
+        "Before you pick:\n\n[the vendor](t3-board://other/vendor)\n",
+    },
+  });
+  await mainRow(/How much budget/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("link", { name: "the report" }).click();
+  await page.getByRole("button", { name: "Show rendered markdown" }).click();
+  await expect.element(page.getByText("Before you pick:")).toBeVisible();
+  await expect.element(page.getByRole("link", { name: "the vendor" })).toBeVisible();
+  expect(page.getByRole("button", { name: "Approve the vendor?" }).query()).toBeNull();
+  expect(page.getByRole("button", { name: /^Approve it/ }).query()).toBeNull();
+  expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
 });
 
 it("opens a link to another open ask beside the ask, read-only, with a way to open it as an ask", async () => {

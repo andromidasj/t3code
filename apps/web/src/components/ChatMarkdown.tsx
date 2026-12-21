@@ -101,6 +101,7 @@ import { MarkdownThreadLink } from "./chat/MarkdownThreadLink";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import {
   BoardItemCard,
+  BoardItemCardsAllowed,
   BoardItemInlineLink,
   renderBoardInlineMarkdownChildren,
 } from "~/fork/BoardItemLink";
@@ -770,7 +771,7 @@ function useChatMarkdownState(
     mediaThreadRef,
     pullRequestPanelRef,
     onOpenFileInPanel,
-    boardItemCards = true,
+    boardItemCards: boardItemCardsProp = true,
     environmentId: explicitEnvironmentId,
     onTaskListChange,
     isStreaming = false,
@@ -790,6 +791,8 @@ function useChatMarkdownState(
   streamingBlocks: MarkdownStreamBlocks | null | undefined,
 ) {
   const gt = useGT();
+  const boardItemCardsAllowed = use(BoardItemCardsAllowed);
+  const boardItemCards = boardItemCardsProp && boardItemCardsAllowed;
   const messages = useMessages();
   const resolvedTheme = useRenderedAppearance();
   const diffThemeName = useDiffThemeName(resolvedTheme);

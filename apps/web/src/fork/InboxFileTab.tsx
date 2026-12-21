@@ -9,6 +9,8 @@ import { lazy, Suspense } from "react";
 
 import { useRightPanelStore, type RightPanelSurface } from "~/rightPanelStore";
 
+import { BoardItemCardsAllowed } from "./BoardItemLink";
+
 const FilePreviewPanel = lazy(() => import("~/components/files/FilePreviewPanel"));
 
 const parentFolder = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 1));
@@ -34,7 +36,8 @@ export function openInboxFile(
 
 /**
  * A file tab an ask opened (openInboxFile), read on its own machine whichever panel hosts it. A
- * tab saved without its machine can't say where to read, so it asks for the link again.
+ * tab saved without its machine can't say where to read, so it asks for the link again. Board
+ * links in its Markdown stay links, answered only where the Inbox lists their asks.
  */
 export function InboxFileTab(props: {
   hostRef: ScopedThreadRef;
@@ -54,37 +57,39 @@ export function InboxFileTab(props: {
   const store = useRightPanelStore.getState;
   const reopen = (path: string) => (isHostPath(path) ? path : `${owner.root}/${path}`);
   return (
-    <Suspense fallback={null}>
-      <FilePreviewPanel
-        key={`${owner.environmentId}:${owner.root}`}
-        environmentId={EnvironmentId.make(owner.environmentId)}
-        cwd={owner.root}
-        projectName={owner.root.split("/").at(-1) ?? owner.root}
-        threadRef={hostRef}
-        composerDraftTarget={hostRef}
-        keybindings={props.keybindings}
-        availableEditors={[]}
-        openInShortcutEnabled={false}
-        relativePath={surface.relativePath}
-        revealLine={surface.revealLine}
-        revealRequestId={surface.revealRequestId}
-        onOpenFile={(path, tabMode) =>
-          store().openFile(hostRef, reopen(path), undefined, tabMode, owner)
-        }
-        onNavigateFolder={(path) =>
-          store().openFile(
-            hostRef,
-            path === "" ? owner.root : reopen(path),
-            undefined,
-            "kept",
-            owner,
-          )
-        }
-        folderTrail={surface.folderTrail}
-        onPendingChange={() => {}}
-        selectedFilePending={false}
-        workspaceMutationId={null}
-      />
-    </Suspense>
+    <BoardItemCardsAllowed value={false}>
+      <Suspense fallback={null}>
+        <FilePreviewPanel
+          key={`${owner.environmentId}:${owner.root}`}
+          environmentId={EnvironmentId.make(owner.environmentId)}
+          cwd={owner.root}
+          projectName={owner.root.split("/").at(-1) ?? owner.root}
+          threadRef={hostRef}
+          composerDraftTarget={hostRef}
+          keybindings={props.keybindings}
+          availableEditors={[]}
+          openInShortcutEnabled={false}
+          relativePath={surface.relativePath}
+          revealLine={surface.revealLine}
+          revealRequestId={surface.revealRequestId}
+          onOpenFile={(path, tabMode) =>
+            store().openFile(hostRef, reopen(path), undefined, tabMode, owner)
+          }
+          onNavigateFolder={(path) =>
+            store().openFile(
+              hostRef,
+              path === "" ? owner.root : reopen(path),
+              undefined,
+              "kept",
+              owner,
+            )
+          }
+          folderTrail={surface.folderTrail}
+          onPendingChange={() => {}}
+          selectedFilePending={false}
+          workspaceMutationId={null}
+        />
+      </Suspense>
+    </BoardItemCardsAllowed>
   );
 }

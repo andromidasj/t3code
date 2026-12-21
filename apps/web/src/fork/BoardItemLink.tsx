@@ -99,6 +99,13 @@ export const AskBoardLinks = createContext<{
   readonly open: (target: AskItemTarget) => void;
 } | null>(null);
 
+/**
+ * False around Markdown the Inbox shows beside an ask (a file it opened): a board link there stays
+ * a link, as in the ask's own text, since an answering card would answer outside the Inbox of the
+ * Space that lists the item.
+ */
+export const BoardItemCardsAllowed = createContext(true);
+
 /** A board link inside a sentence: its label (or live ask for bare URIs), opening the item. */
 export function BoardItemInlineLink(props: {
   readonly target: BoardLinkTarget;

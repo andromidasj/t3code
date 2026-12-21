@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { XIcon } from "lucide-react";
@@ -6,7 +7,11 @@ import { lazy, Suspense, useEffect, useEffectEvent } from "react";
 
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { resolveShortcutCommand } from "~/keybindings";
-import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
+import {
+  selectThreadRightPanelState,
+  useRightPanelStore,
+  type RightPanelSurface,
+} from "~/rightPanelStore";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
@@ -19,6 +24,8 @@ import {
   useBoardPanelModel,
 } from "./boardPanels";
 import { InboxFileTab } from "./InboxFileTab";
+import { useInboxUiStore } from "./inboxUiStore";
+import { useActiveSpaceViewKey } from "./inboxView";
 
 // Lazy as beside a thread (RightPanelSurfaceContent), so asks' links don't load the Board tab.
 const BoardRightPanelTab = lazy(() =>
@@ -26,6 +33,82 @@ const BoardRightPanelTab = lazy(() =>
 );
 
 const INBOX_LINKS: BoardPanelSelection = { kind: "links" };
+
+/** What an ask's links open beside it: a pull request, a file from its desk, a Board item. */
+const isAskLinkSurface = (surface: RightPanelSurface | undefined) =>
+  surface?.kind === "pull-request" ||
+  (surface?.kind === "file" && surface.owner !== undefined) ||
+  (surface?.kind === "board" && (surface.itemKey ?? null) !== null);
+
+function reopenAskLink(
+  hostRef: ScopedThreadRef,
+  from: ScopedThreadRef,
+  surface: RightPanelSurface,
+) {
+  const store = useRightPanelStore.getState();
+  if (surface.kind === "pull-request") {
+    const { id: _id, kind: _kind, revealUrl: _revealUrl, environmentId, ...target } = surface;
+    // A panel reads a pull request without its own machine on the panel's machine, as links open it.
+    const owner = environmentId ?? from.environmentId;
+    store.openPullRequest(hostRef, {
+      ...target,
+      ...(owner === hostRef.environmentId ? {} : { environmentId: owner }),
+    });
+  } else if (surface.kind === "file") {
+    store.openFile(hostRef, surface.relativePath, undefined, "kept", surface.owner);
+  } else if (surface.kind === "board") {
+    store.openBoard(hostRef, {
+      itemKey: surface.itemKey ?? null,
+      itemDone: surface.itemDone === true,
+      scope: null,
+    });
+  }
+}
+
+const activeSurface = (hostRef: ScopedThreadRef) => {
+  const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, hostRef);
+  return panel.isOpen
+    ? panel.surfaces.find((surface) => surface.id === panel.activeSurfaceId)
+    : undefined;
+};
+
+/**
+ * Beside an ask shown in `hostRef`'s right panel (its thread's, else the Inbox page's): a link it
+ * opens there is remembered, and one an ask before it in the Space left open comes along, over
+ * another thread or alone, until it is closed. Only that link moves, not the thread's own tabs.
+ */
+export function useInboxPanelLink(hostRef: ScopedThreadRef | null) {
+  const hostKey = hostRef === null ? null : scopedThreadKey(hostRef);
+  const spaceId = useActiveSpaceViewKey();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the right panel store, where an ask's links open (a pull request's after a lookup), and brings the open one to this ask's panel
+  useEffect(() => {
+    const host = hostKey === null ? null : parseScopedThreadKey(hostKey);
+    if (host === null) return;
+    const link = useInboxUiStore.getState().panelLink;
+    if (link !== null && link.spaceId === spaceId && scopedThreadKey(link.hostRef) !== hostKey) {
+      const from = selectThreadRightPanelState(
+        useRightPanelStore.getState().byThreadKey,
+        link.hostRef,
+      );
+      const surface = from.isOpen
+        ? from.surfaces.find((entry) => entry.id === link.surfaceId)
+        : undefined;
+      if (surface !== undefined) reopenAskLink(host, link.hostRef, surface);
+      useInboxUiStore.setState({
+        panelLink: surface === undefined ? null : { spaceId, hostRef: host, surfaceId: surface.id },
+      });
+    }
+    let shown = activeSurface(host)?.id ?? null;
+    return useRightPanelStore.subscribe(() => {
+      const active = activeSurface(host);
+      if ((active?.id ?? null) === shown) return;
+      shown = active?.id ?? null;
+      if (active !== undefined && isAskLinkSurface(active)) {
+        useInboxUiStore.setState({ panelLink: { spaceId, hostRef: host, surfaceId: active.id } });
+      }
+    });
+  }, [hostKey, spaceId]);
+}
 
 /**
  * The Inbox page's right panel entry, for what its list and asks without a thread open beside

@@ -97,6 +97,7 @@ import {
 } from "./inboxView";
 import { useInboxUiStore } from "./inboxUiStore";
 import { openInboxFile } from "./InboxFileTab";
+import { useInboxPanelLink } from "./InboxRightPanel";
 import {
   inboxAnswerBlock,
   resolveInboxItemTarget,
@@ -392,6 +393,7 @@ function InboxAskBody(props: {
 }) {
   const { item, desk } = props.row;
   const panelRef = props.threadRef ?? props.panelRef ?? null;
+  useInboxPanelLink(panelRef);
   // The folder of the item's own file, which its relative links are written from.
   const folder = isHostPath(item.path) ? item.path.slice(0, item.path.lastIndexOf("/")) : null;
   const resolved = new Map<string, AskItemTarget>();

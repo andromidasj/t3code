@@ -3788,6 +3788,56 @@ it("toggles an ask's panel by the app's right panel key, and keeps it open from 
   await expect.element(boardPanelTabs().getByRole("tab", { name: "#12" })).toBeVisible();
 });
 
+it("keeps a pull request open beside the next ask over another thread", async () => {
+  closeBoardTabsAfter();
+  const second = threadWithHistory("second-desk", 1);
+  const desk = BOARD.desks[0]!;
+  await using env = await mountInbox({
+    view: "inbox",
+    otherOnGitHub: true,
+    threads: [second],
+    board: {
+      ...BOARD,
+      desks: [
+        {
+          ...desk,
+          items: desk.items.map((item) =>
+            item.id === "copy"
+              ? { ...item, thread: `t3-thread://v2/${ENVIRONMENT_ID}/${second.id}` }
+              : item,
+          ),
+        },
+      ],
+    },
+  });
+  const { router } = env;
+  const panelOf = (threadId: string) =>
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, {
+      environmentId: ENVIRONMENT_ID,
+      threadId: ThreadId.make(threadId),
+    });
+  const showsPullRequest = (panel: ReturnType<typeof panelOf>) =>
+    panel.isOpen &&
+    panel.surfaces.some(
+      (surface) =>
+        surface.id === panel.activeSurfaceId &&
+        surface.kind === "pull-request" &&
+        surface.number === 12,
+    );
+  await mainRow(/How much budget/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("link", { name: "the fix" }).click();
+  await vi.waitFor(() => expect(showsPullRequest(panelOf(DESK_THREAD.id))).toBe(true));
+
+  await card.getByRole("button", { name: "Next ask", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`),
+  );
+  await vi.waitFor(() => expect(showsPullRequest(panelOf(second.id))).toBe(true));
+  // Only the link comes along: the desk thread's own panel is its own.
+  expect(panelOf(second.id).surfaces).toHaveLength(1);
+});
+
 it("sends no answer from a digit pressed while the web context menu is open", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

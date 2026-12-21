@@ -1,3 +1,4 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { create } from "zustand";
 
 import type { InboxTab } from "./inbox.logic";
@@ -10,6 +11,13 @@ interface InboxUiState {
   readonly spaceReturn: {
     readonly spaceId: string;
     readonly waitingFor: { readonly tab: InboxTab; readonly key: string } | null;
+  } | null;
+  /** The link an ask opened in the right panel of `hostRef` (its thread's, else the Inbox
+   * page's), which stays open beside the next ask the Space shows (useInboxPanelLink). */
+  readonly panelLink: {
+    readonly spaceId: string | null;
+    readonly hostRef: ScopedThreadRef;
+    readonly surfaceId: string;
   } | null;
   /** The ask just answered from the item view, whose "Sent to" bar shows above the ask it advanced
    * to, in the Space it was answered in, until it times out, the app leaves that page, or a newer
@@ -27,6 +35,7 @@ interface InboxUiState {
 export const useInboxUiStore = create<InboxUiState>(() => ({
   expandedKey: null,
   spaceReturn: null,
+  panelLink: null,
   sentNotice: null,
 }));
 

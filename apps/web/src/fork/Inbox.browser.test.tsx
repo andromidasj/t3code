@@ -6779,6 +6779,49 @@ it("lists a lane's request only in its root thread's Space, its own project's Sp
   expect(requestRow(lane)).toBeNull();
 });
 
+it("advances and jumps through Needs you in its listed order, a request between two asks opening as a request (x1 #4)", async () => {
+  // Asked after the budget ask was checked, so listed between it and the anytime copy ask.
+  const asking = threadAskingApproval("between-asks", { title: "Run the backfill" });
+  const between: FakeThread = {
+    ...asking,
+    pendingRuntimeRequest: {
+      ...asking.pendingRuntimeRequest!,
+      createdAt: DateTime.makeUnsafe("2026-12-10T12:00:00.000Z"),
+    },
+  };
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [between],
+    inboxShortcuts: { jumpToAsk: "mod+1" },
+  });
+  const { router } = env;
+  await vi.waitFor(() =>
+    expect(
+      [...(mainAsks().query()?.querySelectorAll<HTMLElement>("[data-inbox-key]") ?? [])].map(
+        (row) => row.dataset.inboxKey,
+      ),
+    ).toEqual(["studio/budget", requestKey(between), "studio/copy"]),
+  );
+  await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({ inboxRequest: requestKey(between) }),
+  );
+
+  await act(() => router.navigate({ to: "/inbox" }));
+  await mainRow(/How much budget should each request hold\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  await page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: /^Use the maximum/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({ inboxRequest: requestKey(between) }),
+  );
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${between.id}`);
+});
+
 // Last: turning Spaces off leaves the Board's shared reads in a state later mounts trip on.
 it("keeps Home and the Board, keys and all, with Spaces off, and has no Inbox", async () => {
   closeBoardTabsAfter();

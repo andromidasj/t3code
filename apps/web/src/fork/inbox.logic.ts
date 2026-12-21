@@ -781,9 +781,17 @@ export function inboxSequence(
   tab: InboxTab,
   now: number = Date.now(),
 ): ReadonlyArray<InboxEntry> {
-  return tab === "needs"
-    ? [...inboxNeedsRows(model, now), ...model.replies]
-    : inboxTabItems(model, tab);
+  const asks = inboxTabAsks(model, tab, now);
+  return tab === "needs" ? [...asks, ...model.replies] : asks;
+}
+
+/** A tab's asks as it lists them, which its advance and Open Ask 1–9 follow: Needs you's with its thread requests. */
+export function inboxTabAsks(
+  model: InboxModel,
+  tab: InboxTab,
+  now: number = Date.now(),
+): ReadonlyArray<InboxItemEntry | InboxRequestEntry> {
+  return tab === "needs" ? inboxNeedsRows(model, now) : inboxTabItems(model, tab);
 }
 
 /** Whether Needs you lists a pending request of the thread. */

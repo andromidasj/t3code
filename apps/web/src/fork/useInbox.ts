@@ -53,7 +53,7 @@ import {
   filterInbox,
   inboxFacets,
   inboxSequence,
-  inboxTabItems,
+  inboxTabAsks,
   nextInboxAsk,
   resolveInboxFilter,
   searchInbox,
@@ -397,13 +397,13 @@ export function useOpenLastAnswerKey(
 }
 
 /**
- * Opens the ask after `answeredKey` in its tab once it is answered, reading the list as it stood
- * before the answer moved it, with `beforeOpen` told its key first. The last one goes to its tab's
- * list, empty of asks now (inbox zero on Needs you). Stays put when the user has already moved on
- * from the answered ask.
+ * Opens the row after `answeredKey` in its tab once it is answered (an ask, or on Needs you maybe a
+ * thread request), reading the list as it stood before the answer moved it, with `beforeOpen` told
+ * an ask's key first. The last one goes to its tab's list, empty of asks now (inbox zero on Needs
+ * you). Stays put when the user has already moved on from the answered ask.
  */
 function useInboxAdvance(model: InboxModel) {
-  const openItem = useOpenInboxItem();
+  const openEntry = useOpenInboxEntry();
   const navigate = useNavigate();
   const router = useRouter();
   // With a search on, the next ask is the next result, as the steps take it.
@@ -412,13 +412,13 @@ function useInboxAdvance(model: InboxModel) {
     const { search } = router.state.location;
     if (search.inboxItem !== answeredKey) return;
     const tab = locationInboxTab(router.state.location);
-    const next = nextInboxAsk(inboxTabItems(searched, tab), answeredKey);
+    const next = nextInboxAsk(inboxTabAsks(searched, tab), answeredKey);
     if (next === null) {
       void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab) });
       return;
     }
-    beforeOpen?.(next.key);
-    void openItem(next.row);
+    if (next.kind === "item") beforeOpen?.(next.key);
+    void openEntry(next, tab);
   };
 }
 
@@ -634,7 +634,7 @@ export function useInboxStepKeys(model: InboxModel) {
       // A digit past the tab's last ask opens nothing.
       event.preventDefault();
       event.stopPropagation();
-      const entry = inboxTabItems(model, tab)[jump - 1];
+      const entry = inboxTabAsks(model, tab)[jump - 1];
       if (entry !== undefined) void openEntry(entry, tab);
       return;
     }

@@ -102,7 +102,8 @@ export function RightPanelSurfaceContent(props: {
     image: ComposerImageAttachment | null,
   ) => void;
   readonly onCloseSurface: (surface: RightPanelSurface) => void;
-  readonly terminal: RightPanelTerminalProps;
+  /** Fork: null where the panel has no terminals (an Inbox ask's, InboxSplitPanel). */
+  readonly terminal: RightPanelTerminalProps | null;
   readonly pullRequest: RightPanelPullRequestProps;
   readonly issuesSupported: boolean;
   readonly files: RightPanelFileProps;
@@ -130,6 +131,7 @@ export function RightPanelSurfaceContent(props: {
         </Suspense>
       );
     case "terminal":
+      if (props.terminal === null) return null;
       return (
         <PersistentThreadTerminalPanel
           {...props.terminal}

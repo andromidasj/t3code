@@ -2,7 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { previewRuntimeTabId } from "../../browser/previewRuntimeTabId";
 import { usePreviewPanelInlineSize } from "../../hooks/usePreviewPanelInlineSize";
 import { useThreadPreviewState } from "../../previewStateStore";
-import { RightPanelSheet } from "../RightPanelSheet";
+import { RightPanelSheet, type RightPanelSheetFocus } from "../RightPanelSheet";
 import { RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
 
 type ChatRightPanelProps = Omit<
@@ -22,6 +22,7 @@ type ChatRightPanelProps = Omit<
   readonly widthStorageKey: string | undefined;
   readonly sheetAnimationDurationMs: number;
   readonly onCloseSheet: () => void;
+  readonly sheetFocus?: RightPanelSheetFocus;
 };
 
 /**
@@ -37,6 +38,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     widthStorageKey,
     sheetAnimationDurationMs,
     onCloseSheet,
+    sheetFocus,
     maximized,
     layoutControls,
     ...tabs
@@ -66,6 +68,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
       animationDurationMs={sheetAnimationDurationMs}
       open={tabs.open === true}
       onClose={onCloseSheet}
+      focus={sheetFocus}
     >
       <RightPanelTabs
         {...tabs}

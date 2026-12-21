@@ -34,6 +34,7 @@ const RIGHT_PANEL_KINDS = [
   "linked-thread",
   "workflow-run",
   "board",
+  "inbox",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -127,7 +128,9 @@ export type RightPanelSurface =
       title: string;
     }
   /** Fork: the bot Board beside a thread (apps/web/src/fork/BoardRightPanelTab). */
-  | BoardSurface;
+  | BoardSurface
+  /** Fork: what the Inbox's Split layout has open, first in its own panel (fork/InboxSplitPanel). */
+  | InboxSurface;
 
 /** Fork: the machine and folder a file tab reads from (see InboxFileTab). */
 export interface FileSurfaceOwner {
@@ -143,6 +146,9 @@ export interface BoardSurfacePatch {
   /** `"all"` or a desk slug; null follows the open thread's bot when it has one. */
   scope?: string | null;
 }
+
+/** The tab's title is read from what it shows, never stored. */
+export type InboxSurface = { id: "inbox"; kind: "inbox"; title?: string };
 
 export type BoardSurface = { id: "board"; kind: "board" } & BoardSurfacePatch;
 
@@ -225,7 +231,22 @@ export const ISSUES_PANEL_REF = scopeThreadRef(
 const isPullRequestsPanelKey = (threadKey: string) =>
   threadKey.endsWith(":pull-requests-panel") ||
   threadKey.endsWith(":issues-panel") ||
-  threadKey.endsWith(":workflows-panel");
+  threadKey.endsWith(":workflows-panel") ||
+  isInboxAskPanelKey(threadKey);
+
+const INBOX_ASK_PANEL_PREFIX = "inbox-ask:";
+const INBOX_ASK_PANEL_LIMIT = 30;
+
+/**
+ * Fork: the panel of one ask, request, closed ask or job (`kind` and its key) open in the Inbox's
+ * Split layout. Its own ref, so what it opens never touches its thread's panel.
+ */
+export const inboxAskPanelRef = (environmentId: EnvironmentId, kind: string, key: string) =>
+  scopeThreadRef(environmentId, ThreadId.make(`${INBOX_ASK_PANEL_PREFIX}${kind}:${key}`));
+
+function isInboxAskPanelKey(threadKey: string): boolean {
+  return parseScopedThreadKey(threadKey)?.threadId.startsWith(INBOX_ASK_PANEL_PREFIX) === true;
+}
 
 export interface ThreadRightPanelState {
   isOpen: boolean;
@@ -276,9 +297,21 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "workflow-run"
+      | "file"
+      | "terminal"
+      | "pull-request"
+      | "issue"
+      | "thread"
+      | "linked-thread"
+      | "workflow-run"
+      | "inbox"
     >,
   ) => void;
+  /**
+   * Fork: shows the own tab of an ask's panel (inboxAskPanelRef), first of its tabs, with the ones
+   * it opened before still behind it. The panels opened longest ago go beyond a limit.
+   */
+  openInboxAsk: (ref: ScopedThreadRef) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
   /**
    * Opens `threadId` as a tab beside `ref`. `environmentId` (default `ref`'s) names the thread's
@@ -438,6 +471,7 @@ const singletonSurface = (
     | "thread"
     | "linked-thread"
     | "workflow-run"
+    | "inbox"
   >,
 ): RightPanelSurface => {
   switch (kind) {
@@ -1307,6 +1341,29 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return upsertSurface(current, singletonSurface(kind));
           }),
         ),
+      openInboxAsk: (ref) =>
+        set((state) => {
+          const threadKey = scopedThreadKey(ref);
+          const current = state.byThreadKey[threadKey] ?? EMPTY_THREAD_STATE;
+          const own: InboxSurface = { id: "inbox", kind: "inbox" };
+          const { [threadKey]: _current, ...others } = state.byThreadKey;
+          const dropped = new Set(
+            Object.keys(others)
+              .filter(isInboxAskPanelKey)
+              .slice(0, -(INBOX_ASK_PANEL_LIMIT - 1)),
+          );
+          return {
+            byThreadKey: {
+              ...Object.fromEntries(Object.entries(others).filter(([key]) => !dropped.has(key))),
+              [threadKey]: {
+                ...current,
+                isOpen: true,
+                activeSurfaceId: own.id,
+                surfaces: [own, ...current.surfaces.filter((surface) => surface.id !== own.id)],
+              },
+            },
+          };
+        }),
       openDevice: (ref, target, automatic = false) =>
         set((state) =>
           (automatic ? automaticUpdate : userAction)(state, scopedThreadKey(ref), (current) => {
@@ -1483,7 +1540,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         ),
       setPullRequestDetailTab: (ref, surfaceId, detailTab) =>
         set((state) => {
-          const threadKey = scopedThreadKey(ref);
+          const threadKey = scopedThreadKey(rightPanelHostRef(ref));
           const existing = state.byThreadKey[threadKey]?.surfaces.find(
             (surface) => surface.id === surfaceId,
           );
@@ -1500,7 +1557,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         }),
       settlePullRequestReveal: (ref, surfaceId, revealUrl) =>
         set((state) => {
-          const threadKey = scopedThreadKey(ref);
+          const threadKey = scopedThreadKey(rightPanelHostRef(ref));
           const existing = state.byThreadKey[threadKey]?.surfaces.find(
             (surface) => surface.id === surfaceId,
           );
@@ -2039,7 +2096,7 @@ useRightPanelStore.subscribe((next, previous) => {
   for (const [threadKey, revision] of Object.entries(next.closeRevisionByThreadKey)) {
     if (revision === previous.closeRevisionByThreadKey[threadKey]) continue;
     const threadRef = parseScopedThreadKey(threadKey);
-    if (!threadRef) continue;
+    if (!threadRef || isInboxAskPanelKey(threadKey)) continue;
     const before = previous.byThreadKey[threadKey] ?? EMPTY_THREAD_STATE;
     const after = next.byThreadKey[threadKey] ?? EMPTY_THREAD_STATE;
     const removed = before.surfaces.filter(

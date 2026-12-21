@@ -1,11 +1,18 @@
 import { T } from "gt-react";
-import { type ReactNode } from "react";
+import { type ComponentProps, type ReactNode } from "react";
 
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "./ui/sheet";
+
+/** Fork: where focus goes as the sheet opens and closes, over the first control and its opener. */
+export type RightPanelSheetFocus = Pick<
+  ComponentProps<typeof SheetPopup>,
+  "initialFocus" | "finalFocus"
+>;
 
 export function RightPanelSheet(props: {
   animationDurationMs: number;
   children: ReactNode;
+  focus?: RightPanelSheetFocus | undefined;
   open: boolean;
   onClose: () => void;
 }) {
@@ -23,6 +30,7 @@ export function RightPanelSheet(props: {
     >
       <SheetPopup
         transitionDurationMs={props.animationDurationMs}
+        {...props.focus}
         side="right"
         showCloseButton={false}
         keepMounted

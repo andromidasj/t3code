@@ -164,6 +164,7 @@ export async function reopenClosedView(
       panels.openLinkedThread(ref, surface);
       break;
     case "workflow-run":
+    case "inbox":
       return false;
     case "board":
       panels.openBoard(ref, { itemKey: surface.itemKey ?? null, scope: surface.scope ?? null });

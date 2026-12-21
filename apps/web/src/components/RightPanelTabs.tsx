@@ -53,6 +53,7 @@ import {
   FileDiff,
   Files,
   Globe2,
+  Inbox,
   LayoutGrid,
   MessagesSquare,
   Plus,
@@ -713,6 +714,10 @@ function surfaceTitle(
       return surface.title;
     case "board":
       return resolve(msg({ context: "right panel tab with the bot board" })`Board`);
+    case "inbox":
+      return (
+        surface.title ?? resolve(msg({ context: "right panel tab with one of a bot's asks" })`Ask`)
+      );
     case "linked-thread":
       return linkedThreadTitle(surface, resolve(msg`Thread on ${{ label: surface.label }}`));
     case "preview": {
@@ -835,6 +840,8 @@ function SurfaceIcon({
       return <WorkflowIcon className="size-3 shrink-0" />;
     case "board":
       return <LayoutGrid className="size-3 shrink-0" />;
+    case "inbox":
+      return <Inbox className="size-3 shrink-0" />;
     case "device":
       return surface.target?.platform === "ios" ? (
         <AppleIcon className="size-3 shrink-0" />

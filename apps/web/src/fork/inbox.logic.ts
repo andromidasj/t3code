@@ -571,6 +571,8 @@ export function buildInbox(input: {
   /** The Space's threads. */
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly rules: InboxThreadRules;
+  /** The threads whose requests the Space lists, its root threads' own; `threads` when unset. */
+  readonly requestThreads?: ReadonlyArray<EnvironmentThreadShell>;
   /** The cards of the threads' pending requests read so far, by inboxRequestCardKey. */
   readonly requestCards?: ReadonlyMap<string, InboxRequestCard>;
 }): InboxModel {
@@ -619,25 +621,27 @@ export function buildInbox(input: {
       at: thread.latestRun?.completedAt ?? null,
     }))
     .toSorted((a, b) => time(b.at) - time(a.at));
-  const requests = input.threads.flatMap((thread): InboxRequestEntry[] => {
-    const request = inboxThreadRequest(thread);
-    if (request === null) return [];
-    const pendingId = thread.source.pendingRuntimeRequest?.id;
-    const card =
-      pendingId === undefined
-        ? undefined
-        : input.requestCards?.get(inboxRequestCardKey(thread.environmentId, pendingId));
-    return [
-      {
-        kind: "request",
-        key: sidebarThreadKey(thread),
-        thread,
-        request: card?.kind ?? request.kind,
-        title: card?.title ?? null,
-        at: request.at,
-      },
-    ];
-  });
+  const requests = (input.requestThreads ?? input.threads).flatMap(
+    (thread): InboxRequestEntry[] => {
+      const request = inboxThreadRequest(thread);
+      if (request === null) return [];
+      const pendingId = thread.source.pendingRuntimeRequest?.id;
+      const card =
+        pendingId === undefined
+          ? undefined
+          : input.requestCards?.get(inboxRequestCardKey(thread.environmentId, pendingId));
+      return [
+        {
+          kind: "request",
+          key: sidebarThreadKey(thread),
+          thread,
+          request: card?.kind ?? request.kind,
+          title: card?.title ?? null,
+          at: request.at,
+        },
+      ];
+    },
+  );
   const newestFirst = (entries: ReadonlyArray<InboxItemEntry>) =>
     entries.toSorted((a, b) => time(b.at) - time(a.at));
   return {

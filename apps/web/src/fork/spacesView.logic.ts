@@ -7,6 +7,7 @@ import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 
 import type { ThreadPlacementOverrides } from "./forkSettings";
+import { inboxThreadRequest } from "./inbox.logic";
 import { isLiveThread } from "./liveThreads.logic";
 import {
   isHumanThread,
@@ -19,6 +20,7 @@ import {
   lineageAncestorKeys,
   lineageProjectKey,
   lineageProjectKeys,
+  lineageRootThread,
   type LauncherEdges,
   type LineageIndex,
 } from "./sidebarLineage";
@@ -91,6 +93,19 @@ function threadSpaceIds<T extends SpacesThread>(
     if (spaceId !== undefined && !ids.includes(spaceId)) ids.push(spaceId);
   }
   return ids;
+}
+
+/**
+ * The Space a thread's pending request belongs to: its root thread's project's, which a lane's
+ * own project doesn't change.
+ */
+function requestSpaceId<T extends SpacesThread>(
+  thread: T,
+  lineage: LineageIndex<T>,
+  spaceByRefKey: ReadonlyMap<string, string>,
+  launchers: LauncherEdges | undefined,
+): string | undefined {
+  return spaceByRefKey.get(lineageProjectKey(lineageRootThread(thread, lineage, launchers)));
 }
 
 export type SpaceTileStatus = "needs" | "working" | "idle";
@@ -198,7 +213,18 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
     const needs = threadNeedsMe(thread, input.placementOverrides, input.launcherEdges);
     const unread =
       isHumanThread(thread, input.placementOverrides, input.launcherEdges) && isUnread(thread);
-    for (const spaceId of spaceIdsByThreadKey.get(key) ?? []) {
+    // A request waits in its root thread's Space only, as its Needs you lists it.
+    const requestSpace =
+      needs && inboxThreadRequest(thread) !== null
+        ? requestSpaceId(thread, lineage, projects.spaceByRefKey, input.launcherEdges)
+        : null;
+    const spaceIds =
+      requestSpace === null
+        ? (spaceIdsByThreadKey.get(key) ?? [])
+        : requestSpace === undefined
+          ? []
+          : [requestSpace];
+    for (const spaceId of spaceIds) {
       const count = counts.get(spaceId)!;
       if (needs) count.needs += 1;
       if (unread) count.unread += 1;
@@ -279,6 +305,8 @@ export interface SpaceScope {
   readonly space: SidebarSpace;
   /** Scoped keys of the loaded threads the Space lists, lanes included. */
   readonly threadKeys: ReadonlySet<string>;
+  /** Scoped keys of the loaded threads whose root thread is the Space's, whose requests it lists. */
+  readonly requestThreadKeys: ReadonlySet<string>;
   /** `environmentId:projectId` of every project in the Space. */
   readonly projectKeys: ReadonlySet<string>;
   /** True for the default Space, which also holds projects no Space lists. */
@@ -302,6 +330,7 @@ export function resolveSpaceScope<T extends SpacesThread, G extends SpacesGroup>
   const projects = indexSpaceProjects(resolved, input.groups);
   const lineage = indexLineageThreads(input.threads);
   const threadKeys = new Set<string>();
+  const requestThreadKeys = new Set<string>();
   for (const [key, thread] of lineage) {
     if (
       threadSpaceIds(thread, lineage, projects.spaceByRefKey, input.launcherEdges).includes(
@@ -310,13 +339,28 @@ export function resolveSpaceScope<T extends SpacesThread, G extends SpacesGroup>
     ) {
       threadKeys.add(key);
     }
+    if (requestSpaceId(thread, lineage, projects.spaceByRefKey, input.launcherEdges) === space.id) {
+      requestThreadKeys.add(key);
+    }
   }
   return {
     space,
     threadKeys,
+    requestThreadKeys,
     projectKeys: spaceProjectKeys(projects, space.id),
     isDefault: space.id === resolved.defaultSpace.id,
   };
+}
+
+/** The threads whose requests a Space lists (their root thread's Space), or all without a scope. */
+export function filterSpaceRequestThreads<T extends SpacesThread>(
+  scope: SpaceScope | null,
+  threads: ReadonlyArray<T>,
+): ReadonlyArray<T> {
+  if (scope === null) return threads;
+  return threads.filter((thread) =>
+    scope.requestThreadKeys.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
+  );
 }
 
 /** The threads a Space lists, or all of them without a scope. */

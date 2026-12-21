@@ -91,7 +91,7 @@ import {
 import { useInboxRequestCards } from "./inboxRequests";
 import { useInboxUiStore } from "./inboxUiStore";
 import { openInboxSearch, useInboxSearch } from "./inboxSearch";
-import { filterSpaceThreads, type SpaceScope } from "./spacesView.logic";
+import { filterSpaceRequestThreads, filterSpaceThreads, type SpaceScope } from "./spacesView.logic";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 import { keepSpaceForRoute } from "./useSidebarSpaces";
 import { useSpaceScope } from "./useSpaceScope";
@@ -120,15 +120,16 @@ function useUnfilteredInboxModel(active: boolean): {
   useEffect(() => {
     if (retired !== "") forgetInboxMoves(retired.split("\n"));
   }, [retired]);
-  const spaceThreads = filterSpaceThreads(space, threads);
-  const requestCards = useInboxRequestCards(active ? spaceThreads : NO_THREADS);
+  const requestThreads = filterSpaceRequestThreads(space, threads);
+  const requestCards = useInboxRequestCards(active ? requestThreads : NO_THREADS);
   if (!active) return { model: EMPTY_INBOX, data: null, space };
   const model = buildInbox({
     data,
     reads: board,
     sent,
     moves: moves.shown,
-    threads: spaceThreads,
+    threads: filterSpaceThreads(space, threads),
+    requestThreads,
     requestCards,
     rules: {
       now,

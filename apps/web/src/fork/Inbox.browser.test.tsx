@@ -6381,6 +6381,26 @@ it("lists a delegated lane's approval in its root thread's Space, and a request 
   await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
 });
 
+it("lists a lane's request only in its root thread's Space, its own project's Space aside (r1 #3)", async () => {
+  const lane = threadAskingApproval("lane-move", {
+    title: "Move the data",
+    delegatedTaskOf: DESK_THREAD.id,
+    projectId: OTHER_PROJECT,
+    working: "waiting",
+  });
+  await using _env = await mountInbox({ view: "inbox", threads: [lane] });
+  await vi.waitFor(() => expect(requestRow(lane)).not.toBeNull());
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(3));
+  // The lane's own project's Space has nothing waiting.
+  expect(spaceDot(/^Elsewhere, asks waiting$/).query()).toBeNull();
+  await expect.element(spaceDot(/^Elsewhere$/)).toBeVisible();
+
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await vi.waitFor(() => expect(tab(/^Needs you/).query()?.textContent).toBe("Needs you"));
+  expect(requestRow(lane)).toBeNull();
+});
+
 // Last: turning Spaces off leaves the Board's shared reads in a state later mounts trip on.
 it("keeps Home and the Board, keys and all, with Spaces off, and has no Inbox", async () => {
   closeBoardTabsAfter();

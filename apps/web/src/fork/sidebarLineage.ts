@@ -117,6 +117,28 @@ export function lineageProjectKeys<T extends LineageThread>(
   return projectKeys;
 }
 
+/**
+ * The thread at the top of its lineage this client knows: up through delegations, parents and
+ * launchers, the first known one at each step. Cycles and missing parents end the walk.
+ */
+export function lineageRootThread<T extends LineageThread>(
+  thread: T,
+  index: LineageIndex<T>,
+  launchers: LauncherEdges = NO_EDGES,
+): T {
+  const visited = new Set<string>([threadKeyOf(thread.environmentId, thread.id)]);
+  let root = thread;
+  for (;;) {
+    const parent = parentKeys(root, index, launchers)
+      .filter((key) => !visited.has(key))
+      .map((key) => index.get(key))
+      .find((candidate) => candidate !== undefined);
+    if (parent === undefined) return root;
+    visited.add(threadKeyOf(parent.environmentId, parent.id));
+    root = parent;
+  }
+}
+
 /** The keys of every ancestor this client knows, nearest first. Cycles end the walk. */
 export function lineageAncestorKeys<T extends LineageThread>(
   thread: T,

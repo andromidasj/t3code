@@ -65,7 +65,9 @@ function revealRequestCard(): () => void {
     const target =
       card.matches("button") || card.matches("[data-pending-user-input-toggle]")
         ? card
-        : (card.querySelector<HTMLElement>("input, textarea, button:not([disabled])") ?? card);
+        : (card.querySelector<HTMLElement>("input, textarea") ??
+          card.querySelector<HTMLElement>("button:not([disabled])") ??
+          card);
     target.focus({ preventScroll: true });
     return true;
   };
@@ -157,22 +159,25 @@ function InboxRequestBarShown(props: { readonly requestKey: string }) {
       data-inbox-request-bar
       role="region"
       aria-label={gt`Waiting on you`}
-      className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-border border-b bg-background px-3 py-1.5 text-sm"
+      className="shrink-0 border-border border-b bg-background py-1.5 ps-(--chat-lane-inset-start) pe-(--chat-lane-inset-end) text-sm"
     >
-      <Button
-        size="xs"
-        variant="ghost-muted"
-        aria-label={gt`Back to Needs you`}
-        title={backLabel === null ? undefined : gt`Back to Needs you (${{ key: backLabel }})`}
-        onClick={backToList}
-      >
-        <ArrowLeftIcon />
-        {gt({ context: "inbox tab of asks waiting on the user" })`Needs you`}
-      </Button>
-      {entry === null ? null : <InboxRequestSummary entry={entry} labels={labels} />}
-      <span className="ms-auto">
-        <InboxAskSteps itemKey={props.requestKey} />
-      </span>
+      {/* In the timeline's lane, clear of the thread panel floating at its right. */}
+      <div className="chat-content-lane flex flex-wrap items-center gap-x-2 gap-y-1 px-4">
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          aria-label={gt`Back to Needs you`}
+          title={backLabel === null ? undefined : gt`Back to Needs you (${{ key: backLabel }})`}
+          onClick={backToList}
+        >
+          <ArrowLeftIcon />
+          {gt({ context: "inbox tab of asks waiting on the user" })`Needs you`}
+        </Button>
+        {entry === null ? null : <InboxRequestSummary entry={entry} labels={labels} />}
+        <span className="ms-auto">
+          <InboxAskSteps itemKey={props.requestKey} />
+        </span>
+      </div>
     </div>
   );
 }

@@ -22,6 +22,7 @@ import {
   useState,
   type ReactNode,
   type RefObject,
+  type UIEvent,
 } from "react";
 import { create } from "zustand";
 
@@ -83,8 +84,11 @@ import {
   useAnsweredBoardData,
 } from "./boardSentAnswers";
 import {
+  inboxScrollPlace,
   rememberInboxFocus,
   rememberInboxOpened,
+  rememberInboxScroll,
+  takeInboxScroll,
   toggleInboxConversation,
   useRouteInboxTab,
 } from "./inboxView";
@@ -442,6 +446,7 @@ export function InboxAskPanel(props: {
   const backToList = useBackToInboxList();
   const router = useRouter();
   const ref = useRef<HTMLElement>(null);
+  const scroll = useAskScroll(itemKey);
   // Set while this card is mounted, so an answer that lands after it closed opens nothing.
   const advanceRef = useRef<((answeredKey: string) => void) | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the answer form's send, which can finish after this card closed, what opens next while the card is still shown
@@ -488,7 +493,11 @@ export function InboxAskPanel(props: {
         ? EnvironmentId.make(target.environmentId)
         : null;
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-4">
+    <div
+      ref={scroll.ref}
+      onScroll={scroll.onScroll}
+      className="min-h-0 flex-1 overflow-y-auto px-4"
+    >
       <article
         ref={ref}
         data-fork-inbox-card
@@ -823,6 +832,22 @@ function addAnswerToComposer(composerRef: InboxComposerRef, answer: string): boo
   return true;
 }
 
+/**
+ * Opens each ask at its top, as a new ask opens, however the last one was scrolled; a Space
+ * switch back to the ask brings back its scroll (takeInboxScroll).
+ */
+function useAskScroll(itemKey: string) {
+  const ref = useRef<HTMLDivElement>(null);
+  const place = inboxScrollPlace({ item: itemKey });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sets the scroll container's position as each ask shows, before paint
+  useLayoutEffect(() => {
+    if (ref.current !== null) ref.current.scrollTop = takeInboxScroll(place) ?? 0;
+  }, [place]);
+  const onScroll = (event: UIEvent<HTMLElement>) =>
+    rememberInboxScroll(place, event.currentTarget.scrollTop);
+  return { ref, onScroll };
+}
+
 /** The collapsed item view: the card alone where the conversation would be. */
 export function InboxItemPane(props: {
   readonly inbox: ForkInboxRoute;
@@ -832,8 +857,11 @@ export function InboxItemPane(props: {
   readonly pendingApproval: boolean;
   readonly pendingQuestion: boolean;
 }) {
+  const scroll = useAskScroll(props.inbox.itemKey);
   return (
     <div
+      ref={scroll.ref}
+      onScroll={scroll.onScroll}
       data-fork-inbox-pane
       className="chat-composer-lane absolute inset-0 z-[5] overflow-y-auto bg-background pt-2"
       style={{ paddingBottom: props.bottomInset + 16 }}

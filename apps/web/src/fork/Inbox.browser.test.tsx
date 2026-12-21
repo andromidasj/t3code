@@ -1176,7 +1176,7 @@ it("keeps each Space's list on a switch away and back: its selected row and its 
   expect(list().scrollTop).toBe(300);
 });
 
-it("brings a Space back on its open ask after a switch, with its N of M", async () => {
+it("brings a Space back on its open ask after a switch, N of M and its scroll as left", async () => {
   await using env = await mountInbox({ view: "inbox", board: boardWithAsks(3, 80) });
   const { router } = env;
   const card = page.getByRole("article", { name: "Ask" });
@@ -1186,6 +1186,8 @@ it("brings a Space back on its open ask after a switch, with its N of M", async 
   const second = rowKeys(mainAsks())[1];
   await askRow(second).click();
   await vi.waitFor(() => expect(position()).toBe("2 of 4"));
+  pane()!.scrollTop = 400;
+  pane()!.dispatchEvent(new Event("scroll"));
 
   // Elsewhere, never shown, keeps the chat; its Inbox's list is its place then.
   await spaceDot(/^Elsewhere/).click();
@@ -1196,7 +1198,7 @@ it("brings a Space back on its open ask after a switch, with its N of M", async 
   await vi.waitFor(() => expect(router.state.location.search).toMatchObject({ inboxItem: second }));
   expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
   await vi.waitFor(() => expect(position()).toBe("2 of 4"));
-  expect(pane()).not.toBeNull();
+  expect(pane()!.scrollTop).toBe(400);
 
   // Elsewhere comes back on its list, as left.
   await spaceDot(/^Elsewhere/).click();
@@ -1224,6 +1226,35 @@ it("brings a Space back on its list, near where its open ask sat, once that ask 
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual([first, third]));
   expect(router.state.location.search).not.toHaveProperty("inboxItem");
   await vi.waitFor(() => expect(focusedKey()).toBe(third));
+});
+
+it("opens every new ask at its top: after an answer, and stepping with ↑ and ↓", async () => {
+  await using env = await mountInbox({ view: "inbox", board: boardWithAsks(3, 80) });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  const pane = () => document.querySelector<HTMLElement>("[data-fork-inbox-pane]")!;
+  const scrollDown = () => {
+    pane().scrollTop = pane().scrollHeight;
+    expect(pane().scrollTop).toBeGreaterThan(0);
+  };
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(3));
+  const [first, second] = rowKeys(mainAsks());
+  await askRow(first).click();
+  await vi.waitFor(() => expect(document.querySelector("[data-fork-inbox-pane]")).not.toBeNull());
+  scrollDown();
+  await card.getByRole("button", { name: "Next ask", exact: true }).click();
+  await vi.waitFor(() => expect(router.state.location.search).toMatchObject({ inboxItem: second }));
+  await vi.waitFor(() => expect(pane().scrollTop).toBe(0));
+  scrollDown();
+  await card.getByRole("button", { name: "Previous ask", exact: true }).click();
+  await vi.waitFor(() => expect(router.state.location.search).toMatchObject({ inboxItem: first }));
+  await vi.waitFor(() => expect(pane().scrollTop).toBe(0));
+
+  // Answered from the bottom of its card, the ask opens the next at its top.
+  scrollDown();
+  await card.getByRole("button", { name: /^Yes/ }).click();
+  await vi.waitFor(() => expect(router.state.location.search).toMatchObject({ inboxItem: second }));
+  await vi.waitFor(() => expect(pane().scrollTop).toBe(0));
 });
 
 it("takes a reply the Inbox opened for Threads' place, and switches between it and the list", async () => {

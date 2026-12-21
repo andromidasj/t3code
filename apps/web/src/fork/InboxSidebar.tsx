@@ -121,7 +121,17 @@ function useSidebarSection(
       });
       return { tab, key };
     }
-    void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab), replace });
+    // A closed ask stays the place while it lists, or while its Board may still list it.
+    const closed = tab === "closed" ? (left.inbox?.closed ?? null) : null;
+    const keepClosed =
+      closed !== null &&
+      (model.closed.some((entry) => entry.key === closed) ||
+        boardAskState(board, closed) === "unknown");
+    void navigate({
+      to: INBOX_PATH,
+      search: { ...inboxTabSearch(tab), ...(keepClosed ? { inboxClosed: closed } : {}) },
+      replace,
+    });
     return null;
   });
   const spaceReturn = useInboxUiStore((state) => state.spaceReturn);

@@ -431,7 +431,10 @@ let projects: ReadonlyArray<OrchestrationProjectShell> = [project];
 let holdCommand: (command: OrchestrationV2Command) => boolean = () => false;
 let pendingDispatches: Array<{
   readonly command: OrchestrationV2Command;
-  readonly reply: Deferred.Deferred<never, OrchestrationV2DispatchCommandError>;
+  readonly reply: Deferred.Deferred<
+    { readonly sequence: number },
+    OrchestrationV2DispatchCommandError
+  >;
 }> = [];
 let sequence = 1;
 const configSnapshot = () => ({
@@ -506,7 +509,10 @@ const handlers: Record<string, (input: never) => unknown> = {
           thread: shellOf(fork),
         }).pipe(Effect.as({ sequence }));
       }
-      const reply = Deferred.makeUnsafe<never, OrchestrationV2DispatchCommandError>();
+      const reply = Deferred.makeUnsafe<
+        { readonly sequence: number },
+        OrchestrationV2DispatchCommandError
+      >();
       pendingDispatches.push({ command, reply });
       return Deferred.await(reply);
     }),
@@ -639,7 +645,7 @@ export function installFakeEnvironment(
       Pick<OrchestrationProjectShell, "id" | "title"> &
         Partial<Pick<OrchestrationProjectShell, "repositoryIdentity" | "updatedAt">>
     >;
-    /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
+    /** Commands left unanswered even when accepting, until `rejectPendingCommand` or `acceptPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
@@ -718,6 +724,14 @@ export async function rejectPendingCommand(message: string): Promise<void> {
       }),
     ),
   );
+}
+
+/** Answers the oldest unanswered command as the server accepting it. */
+export async function acceptPendingCommand(): Promise<void> {
+  const pending = pendingDispatches.shift();
+  if (!pending) throw new Error("No pending command");
+  sequence += 1;
+  await Effect.runPromise(Deferred.succeed(pending.reply, { sequence }));
 }
 
 /** Commands the app dispatched to the environment, oldest first. */

@@ -48,6 +48,7 @@ import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
+  acceptPendingCommand,
   answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
@@ -5529,8 +5530,12 @@ const ANSWERED_THREAD: FakeThread = (() => {
 
 const closedCard = () => page.getByRole("article", { name: "Closed ask" });
 
-function mountClosed(threads: ReadonlyArray<FakeThread> = [ANSWERED_THREAD]) {
+function mountClosed(
+  threads: ReadonlyArray<FakeThread> = [ANSWERED_THREAD],
+  options: Parameters<typeof mountInbox>[0] = {},
+) {
   return mountInbox({
+    ...options,
     view: "inbox",
     board: BOARD_WITH_DONE,
     threads,
@@ -5643,6 +5648,102 @@ it("reopens a closed ask by asking its answer's thread to reopen it", async () =
   );
   await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "closed" }));
   await expect.element(page.getByText("Asked the bot to reopen it.")).toBeVisible();
+});
+
+it("stays on the closed ask stepped to while a Reopen was sending (r1 #15)", async () => {
+  await using env = await mountClosed(undefined, {
+    holdCommand: (command) => "text" in command && command.text === "Board rotate: Reopen",
+  });
+  const { router } = env;
+  await openClosedAsk(router, /Rotate the keys/);
+  await closedCard().getByRole("button", { name: "Reopen" }).click();
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  await userEvent.keyboard("{ArrowUp}");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxClosed: "studio/hosting" }),
+  );
+  await acceptPendingCommand();
+  await expect.element(page.getByText("Asked the bot to reopen it.")).toBeVisible();
+  expect(router.state.location.search).toEqual({
+    inboxTab: "closed",
+    inboxClosed: "studio/hosting",
+  });
+});
+
+it("leaves a closed ask's bare arrows and Escape to the panel beside it, and steps on ⌘⇧[ from anywhere (r1 x1#4)", async () => {
+  await using env = await mountClosed();
+  const { router } = env;
+  await openClosedAsk(router, /Rotate the keys/);
+  await expect.element(closedCard()).toBeVisible();
+  // Where the right panel sits beside the main column.
+  const beside = document.querySelector("[data-inbox-main]")!.parentElement!;
+  const panel = beside.appendChild(document.createElement("div"));
+  onTestFinished(() => panel.remove());
+  panel.tabIndex = 0;
+  panel.focus();
+  await userEvent.keyboard("{ArrowUp}");
+  await userEvent.keyboard("{ArrowDown}");
+  await userEvent.keyboard("{Escape}");
+  expect(router.state.location.search).toMatchObject({ inboxClosed: "lab/rotate" });
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}[[{/Shift}{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxClosed: "studio/hosting" }),
+  );
+});
+
+it("keeps Escape and a way back on a closed ask that left Recently closed while open (r1 #17)", async () => {
+  const fixture = {
+    view: "inbox" as const,
+    board: BOARD_WITH_DONE as unknown,
+    threads: [ANSWERED_THREAD],
+  };
+  await using env = await mountInbox(fixture);
+  const { router } = env;
+  await openClosedAsk(router, /Move hosting/);
+  await expect.element(closedCard()).toBeVisible();
+  // Its desk reopened it: open again, no longer closed.
+  const [studio, ...rest] = BOARD_WITH_DONE.desks;
+  const done = studio !== undefined && "done" in studio ? studio.done : [];
+  fixture.board = {
+    ...BOARD_WITH_DONE,
+    desks: [
+      {
+        ...studio,
+        items: [...(studio?.items ?? []), { id: "hosting", type: "decide", ask: "Move hosting?" }],
+        done: done.filter((entry) => entry.id !== "hosting"),
+      },
+      ...rest,
+    ],
+  };
+  await refreshBoard();
+  await expect.element(page.getByText("This ask is no longer in Recently closed.")).toBeVisible();
+  expect(router.state.location.search).toMatchObject({ inboxClosed: "studio/hosting" });
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "closed" }));
+
+  await act(() =>
+    router.navigate({ to: "/inbox", search: { inboxTab: "closed", inboxClosed: "lab/gone" } }),
+  );
+  await page.getByRole("button", { name: "Back to Recently closed" }).click();
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "closed" }));
+});
+
+it("brings a Space back on the closed ask it had open (r1 #14)", async () => {
+  await using env = await mountClosed();
+  const { router } = env;
+  await openClosedAsk(router, /Move hosting/);
+  await expect.element(closedCard()).toBeVisible();
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await spaceDot(/^Studio/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("studio"));
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      inboxTab: "closed",
+      inboxClosed: "studio/hosting",
+    }),
+  );
+  await expect.element(closedCard().getByRole("heading", { name: "Move hosting?" })).toBeVisible();
 });
 
 // Last: turning Spaces off leaves the Board's shared reads in a state later mounts trip on.

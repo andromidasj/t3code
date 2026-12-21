@@ -343,7 +343,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      thread at the answer's own message, highlighted, through the thread's citation reveal
      (which pages back to it and says so if it's gone), and **Reopen**, which sends
      `Board <id>: Reopen` to that thread the way an answer goes, for its desk to move it back to
-     Needs you; the answer stops holding the ask once Reopen is sent. A Board link
+     Needs you; the answer stops holding the ask once Reopen is sent. Its bare ↑/↓ and Escape
+     act from the main column (the right panel keeps its own); a closed ask that leaves the list
+     while open says so, with Back to Recently closed. A Space comes back on the closed ask it
+     had open. A Board link
      to a closed ask opens it there. Snoozed lists this Mac's snoozes and start times still ahead, soonest first, each
      "wakes Mon 9:00 AM", then the asks with "No wake time" (this Mac's parks, `when: later`, and
      asks not ready yet, whose banner says why), oldest first. A link or a switch back to the

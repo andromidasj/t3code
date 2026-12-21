@@ -4,6 +4,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
   ArrowDownIcon,
+  ArrowLeftIcon,
   ArrowUpIcon,
   BotIcon,
   MessageSquareTextIcon,
@@ -43,7 +44,12 @@ import {
 } from "./inboxShortcuts.logic";
 import { Age } from "./InboxSidebar";
 import { isThreadRunning } from "./sidebarHierarchy";
-import { INBOX_PATH, inboxTabSearch, rememberInboxFocus } from "./inboxView";
+import {
+  INBOX_PATH,
+  inboxTabSearch,
+  readActiveSpaceViewKey,
+  rememberInboxFocus,
+} from "./inboxView";
 import { useOpenThread } from "./useInbox";
 
 /** Opens a closed ask in the main panel, or Recently closed's list with none. */
@@ -91,14 +97,19 @@ const replyExcerpt = (text: string) =>
     .slice(0, 3)
     .join("\n");
 
+/** The Inbox page's main column, where a closed ask's bare arrows and Escape act. */
+const INBOX_MAIN_COLUMN = "[data-inbox-main]";
+
 /**
  * A closed ask in the main panel, read-only, as an open ask shows: what was answered and when,
  * what the bot said next, Show in thread on the answer itself, and Reopen. ↑↓ step through
- * Recently closed's asks; Escape goes back to the list.
+ * Recently closed's asks; Escape goes back to the list. `pending` while the Board that would list
+ * it hasn't fully answered, so a missing ask may still come.
  */
 export function InboxClosedAskPanel(props: {
   readonly entry: InboxClosedAsk | null;
   readonly sequence: ReadonlyArray<InboxClosedAsk>;
+  readonly pending: boolean;
 }) {
   const gt = useGT();
   const { entry, sequence } = props;
@@ -108,7 +119,7 @@ export function InboxClosedAskPanel(props: {
   const navigate = useNavigate();
   const sendAnswer = useSendBoardAnswer();
   const { inboxShortcuts } = useForkSettings();
-  const ref = useRef<HTMLElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const thread = entry === null ? null : closedAskThread(entry);
   const threadRef = closedRef(thread);
   const shell = useThreadShell(threadRef);
@@ -136,17 +147,28 @@ export function InboxClosedAskPanel(props: {
     if (event.defaultPrevented || event.isComposing) return;
     const platform = navigator.platform;
     const scope = { router, surface: ref.current };
+    // The bare keys belong to what has focus: the right panel's arrows scroll it.
+    const target = event.target instanceof Node ? event.target : null;
+    const inMain =
+      target === null ||
+      target === document.body ||
+      (ref.current?.closest(INBOX_MAIN_COLUMN)?.contains(target) ?? false);
     const move = (["listUp", "listDown", "previous", "next"] as const).find((id) =>
       matchesInboxShortcut(event, inboxShortcuts, id, platform),
     );
-    if (move !== undefined && inboxKeyActs(event, move, inboxShortcuts, scope)) {
+    if (
+      move !== undefined &&
+      (inMain || move === "previous" || move === "next") &&
+      inboxKeyActs(event, move, inboxShortcuts, scope)
+    ) {
       event.preventDefault();
       event.stopPropagation();
-      const target = step(move === "listUp" || move === "previous" ? -1 : 1);
-      if (target !== null) openClosed(target.key, true);
+      const next = step(move === "listUp" || move === "previous" ? -1 : 1);
+      if (next !== null) openClosed(next.key, true);
       return;
     }
     if (
+      inMain &&
       matchesInboxShortcut(event, inboxShortcuts, "back", platform) &&
       inboxKeyActs(event, "back", inboxShortcuts, scope)
     ) {
@@ -195,6 +217,7 @@ export function InboxClosedAskPanel(props: {
   };
   const reopen = async () => {
     if (entry === null || thread === null || itemId === null) return;
+    const spaceId = readActiveSpaceViewKey();
     const result = await sendAnswer({
       itemKey: entry.key,
       item: { id: itemId, ask: entry.ask },
@@ -209,7 +232,15 @@ export function InboxClosedAskPanel(props: {
         title: gt`Asked the bot to reopen it.`,
         description: gt`It comes back to Needs you once its desk reopens it.`,
       });
-      openClosed(null);
+      // Only while this Space still shows this closed ask: a step or switch meanwhile stays put.
+      const { location } = router.state;
+      if (
+        readActiveSpaceViewKey() === spaceId &&
+        location.pathname === INBOX_PATH &&
+        location.search.inboxClosed === entry.key
+      ) {
+        openClosed(null);
+      }
       return;
     }
     if (result.kind === "failed" && result.interrupted) return;
@@ -227,10 +258,18 @@ export function InboxClosedAskPanel(props: {
 
   if (entry === null) {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto px-4">
-        <p className="chat-content-lane py-4 text-muted-foreground text-sm">
-          {gt`This ask is no longer in Recently closed.`}
-        </p>
+      <div ref={ref} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto px-4 outline-none">
+        <div className="chat-content-lane flex flex-col items-start gap-2 py-4">
+          <p className="text-muted-foreground text-sm">
+            {props.pending ? gt`Loading the board…` : gt`This ask is no longer in Recently closed.`}
+          </p>
+          {props.pending ? null : (
+            <Button size="xs" variant="outline" onClick={() => openClosed(null)}>
+              <ArrowLeftIcon />
+              {gt`Back to Recently closed`}
+            </Button>
+          )}
+        </div>
       </div>
     );
   }
@@ -250,9 +289,8 @@ export function InboxClosedAskPanel(props: {
     { id: "next", target: step(1), icon: <ArrowDownIcon />, key: "listDown" },
   ] as const;
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-4">
+    <div ref={ref} className="min-h-0 flex-1 overflow-y-auto px-4">
       <article
-        ref={ref}
         data-inbox-closed-card
         tabIndex={-1}
         aria-label={gt`Closed ask`}

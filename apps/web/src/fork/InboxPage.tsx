@@ -142,7 +142,10 @@ export function InboxPage() {
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none [&_button:enabled]:cursor-pointer">
       <div className="relative flex min-h-0 flex-1">
-        <div className="@container/inbox flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+        <div
+          data-inbox-main
+          className="@container/inbox flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+        >
           <WorkspacePageHeader electron={isElectron} className="border-border/60 border-b">
             <div className="flex min-w-0 flex-1 items-center gap-2 [-webkit-app-region:no-drag]">
               <h1 className="flex min-w-0 shrink-0 items-center gap-2 font-semibold text-sm">
@@ -190,6 +193,7 @@ export function InboxPage() {
                 ) ?? null
               }
               sequence={model.closed.filter(isClosedAsk)}
+              pending={(board.data === null && board.loading) || board.unanswered.length > 0}
             />
           ) : (
             /* Keyed so the list opens afresh, and takes focus, on each tab and in each Space. */

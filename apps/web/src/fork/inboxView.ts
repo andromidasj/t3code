@@ -123,8 +123,14 @@ const VIEW_ROUTES_KEY = "t3code:fork:sidebar-view-routes";
 const ViewRouteSchema = Schema.Struct({
   /** The thread Threads showed, as a scoped thread key; null when it showed none. */
   thread: Schema.optional(Schema.NullOr(Schema.String)),
-  /** The Inbox's tab and the ask it had open. */
-  inbox: Schema.optional(Schema.Struct({ tab: Schema.String, item: Schema.NullOr(Schema.String) })),
+  /** The Inbox's tab and the ask it had open, or on Recently closed the closed ask. */
+  inbox: Schema.optional(
+    Schema.Struct({
+      tab: Schema.String,
+      item: Schema.NullOr(Schema.String),
+      closed: Schema.optional(Schema.String),
+    }),
+  ),
   /** The row last selected in a tab's list (or the ask open from it) and where it sat. */
   focus: Schema.optional(
     Schema.Struct({ tab: Schema.String, key: Schema.String, index: Schema.Number }),
@@ -144,7 +150,14 @@ function routePlace(router: Pick<AnyRouter, "state">): {
   if (isInboxLocation(location)) {
     const tab = readInboxTab(search.inboxTab) ?? "needs";
     const item = typeof search.inboxItem === "string" ? search.inboxItem : null;
-    return { view: "inbox", route: { inbox: { tab, item } } };
+    const closed =
+      tab === "closed" && item === null && typeof search.inboxClosed === "string"
+        ? search.inboxClosed
+        : null;
+    return {
+      view: "inbox",
+      route: { inbox: { tab, item, ...(closed === null ? {} : { closed }) } },
+    };
   }
   const ref = resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
   if (ref !== null) return { view: "threads", route: { thread: scopedThreadKey(ref) } };

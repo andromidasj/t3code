@@ -3942,6 +3942,136 @@ it("keeps a board link in a Markdown file an ask opened a link, never a card tha
   expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
 });
 
+it("keeps a board link a link in a file opened from a read-only item an ask's link opened", async () => {
+  closeBoardTabsAfter();
+  using _rendered = { [Symbol.dispose]: () => localStorage.removeItem("t3code.renderMarkdown") };
+  const elsewhereChat: FakeThread = {
+    ...threadWithHistory("elsewhere-chat", 1),
+    projectId: OTHER_PROJECT,
+  };
+  const studio = boardWithLinkedAsk("Do [the launch note](copy-launch-note.md) first.");
+  const studioDesk = studio.desks[0]!;
+  const other = {
+    name: "Other",
+    slug: "other",
+    thread: `t3-thread://v2/${ENVIRONMENT_ID}/${elsewhereChat.id}`,
+    items: [
+      {
+        id: "vendor",
+        type: "decide",
+        ask: "Approve the vendor?",
+        options: ["Approve it*", "Decline"],
+      },
+    ],
+    rows: [],
+    today: [],
+    errors: [],
+  };
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [elsewhereChat],
+    board: {
+      ...studio,
+      desks: [
+        {
+          ...studioDesk,
+          items: studioDesk.items.map((item) =>
+            item.id === "copy"
+              ? { ...item, details: "See [the report](/desks/studio/open/notes/report.md)." }
+              : item,
+          ),
+        },
+        other,
+      ],
+    },
+    files: {
+      "/desks/studio/open/notes/report.md":
+        "Before you pick:\n\n[the vendor](t3-board://other/vendor)\n",
+    },
+  });
+  await mainRow(/How much budget/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("link", { name: "the launch note" }).click();
+  await expect.element(boardTab().getByText("Send the launch note?")).toBeVisible();
+  await boardTab().getByRole("link", { name: "the report" }).click();
+  await page.getByRole("button", { name: "Show rendered markdown" }).click();
+  await expect.element(page.getByText("Before you pick:")).toBeVisible();
+  await expect.element(page.getByRole("link", { name: "the vendor" })).toBeVisible();
+  expect(page.getByRole("button", { name: "Approve the vendor?" }).query()).toBeNull();
+  expect(page.getByRole("button", { name: /^Approve it/ }).query()).toBeNull();
+  const deskRef = { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id };
+  expect(
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, deskRef).surfaces,
+  ).toContainEqual(
+    expect.objectContaining({
+      kind: "file",
+      relativePath: "/desks/studio/open/notes/report.md",
+      owner: { environmentId: ENVIRONMENT_ID, root: "/desks/studio" },
+    }),
+  );
+  expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+  expect(sentBoardAnswers()).toEqual([]);
+});
+
+it("quotes a selection from an ask's file tab into the ask's draft, not the thread's", async () => {
+  closeBoardTabsAfter();
+  const source = "line 1\nline 2\nline 3\nline 4\n";
+  await using env = await mountInbox({
+    view: "inbox",
+    board: boardWithLinkedAsk("The numbers are in [the plan](notes/plan.txt)."),
+    files: { "/desks/studio/open/notes/plan.txt": source },
+  });
+  const deskRef = scopeThreadRef(ENVIRONMENT_ID, DESK_THREAD.id);
+  const askDraft = queuedRunEditDraftId(deskRef, "inbox:studio/budget");
+  await mainRow(/How much budget/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("link", { name: "the plan" }).click();
+  const root = await vi.waitFor(() => {
+    const shadow = document.querySelector("diffs-container")?.shadowRoot;
+    expect(shadow?.querySelectorAll("[data-line]").length).toBeGreaterThanOrEqual(4);
+    return shadow!;
+  });
+  const rows = root.querySelectorAll<HTMLElement>("[data-line]");
+  const scroller = document.querySelector<HTMLElement>(".file-preview-virtualizer")!;
+  scroller.dispatchEvent(
+    new PointerEvent("pointerdown", { bubbles: true, button: 0, isPrimary: true }),
+  );
+  document
+    .getSelection()!
+    .setBaseAndExtent(
+      rows[1]!.querySelector("span")!.firstChild!,
+      0,
+      rows[2]!.querySelector("span")!.firstChild!,
+      6,
+    );
+  document.dispatchEvent(new Event("selectionchange"));
+  window.dispatchEvent(
+    new PointerEvent("pointerup", { bubbles: true, button: 0, isPrimary: true }),
+  );
+  window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
+  const quote = await vi.waitFor(() => {
+    const button = document.querySelector<HTMLButtonElement>(
+      '[data-file-selection-toolbar] button[aria-label="Quote selection in composer"]',
+    );
+    expect(button).not.toBeNull();
+    return button!;
+  });
+  await userEvent.click(quote);
+  const comments = (
+    target: Parameters<ReturnType<typeof useComposerDraftStore.getState>["getComposerDraft"]>[0],
+  ) => useComposerDraftStore.getState().getComposerDraft(target)?.reviewComments ?? [];
+  await vi.waitFor(() =>
+    expect(comments(askDraft)).toEqual([
+      expect.objectContaining({
+        filePath: "/desks/studio/open/notes/plan.txt",
+        rangeLabel: "L2 to L3",
+      }),
+    ]),
+  );
+  expect(comments(deskRef)).toEqual([]);
+  expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+});
+
 it("opens a link to another open ask beside the ask, read-only, with a way to open it as an ask", async () => {
   closeBoardTabsAfter();
   await using env = await mountInbox({

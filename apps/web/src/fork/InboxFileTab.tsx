@@ -7,6 +7,7 @@ import { isHostPath } from "@t3tools/shared/path";
 import { useGT } from "gt-react";
 import { lazy, Suspense } from "react";
 
+import type { DraftId } from "~/composerDraftStore";
 import { useRightPanelStore, type RightPanelSurface } from "~/rightPanelStore";
 
 import { BoardItemCardsAllowed } from "./boardLinks";
@@ -35,14 +36,15 @@ export function openInboxFile(
 }
 
 /**
- * A file tab an ask opened (openInboxFile), read on its own machine whichever panel hosts it. A
- * tab saved without its machine can't say where to read, so it asks for the link again. Board
- * links in its Markdown stay links, answered only where the Inbox lists their asks.
+ * A file tab an ask opened (openInboxFile), read on its own machine whichever panel hosts it; a
+ * tab saved without its machine asks for the link again. Board links in it stay links. A quote
+ * goes to the composer beside it: over a thread, the open ask's own draft while one shows.
  */
 export function InboxFileTab(props: {
   hostRef: ScopedThreadRef;
   surface: Extract<RightPanelSurface, { kind: "file" }>;
   keybindings: ResolvedKeybindingsConfig;
+  composerDraftTarget: ScopedThreadRef | DraftId;
 }) {
   const gt = useGT();
   const { hostRef, surface } = props;
@@ -65,7 +67,7 @@ export function InboxFileTab(props: {
           cwd={owner.root}
           projectName={owner.root.split("/").at(-1) ?? owner.root}
           threadRef={hostRef}
-          composerDraftTarget={hostRef}
+          composerDraftTarget={props.composerDraftTarget}
           keybindings={props.keybindings}
           availableEditors={[]}
           openInShortcutEnabled={false}

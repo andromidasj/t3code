@@ -220,7 +220,14 @@ export function InboxRightPanel(props: { hostRef: ScopedThreadRef }) {
           );
         }
         if (surface?.kind === "file") {
-          return <InboxFileTab hostRef={hostRef} surface={surface} keybindings={keybindings} />;
+          return (
+            <InboxFileTab
+              hostRef={hostRef}
+              surface={surface}
+              keybindings={keybindings}
+              composerDraftTarget={hostRef}
+            />
+          );
         }
         return null;
       }}

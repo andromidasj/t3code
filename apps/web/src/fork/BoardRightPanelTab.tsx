@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { isHostPath } from "@t3tools/shared/path";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
@@ -79,6 +80,7 @@ import {
 } from "./boardRows";
 import { BoardScheduledJobsSection, useBoardScheduledJobs } from "./BoardScheduledJobsSection";
 import { BOARD_PATH } from "./boardNavigation";
+import { openInboxFile } from "./InboxFileTab";
 import { INBOX_PATH, useInboxMode } from "./inboxView";
 
 const BOARD_TAB_VIEWS = ["needs-me", "all", "today", "jobs"] as const;
@@ -179,10 +181,24 @@ export function BoardRightPanelTab(props: {
   };
 
   // Files open beside the Board when they live on this thread's machine, else in the thread
-  // that owns them.
-  const openFileIn = (found: BoardThreadRef | null) => {
+  // that owns them. In Inbox mode an ask opened this tab, so its files are the ask's too
+  // (openInboxFile), read from the item's folder on its desk's machine: a Board card in one
+  // stays a link, never answering another Space's ask.
+  const openFileIn = (found: BoardThreadRef | null, row: BoardItemRow | null) => {
     const target = found === null ? null : toThreadRef(found);
+    const folder =
+      row !== null && isHostPath(row.item.path)
+        ? row.item.path.slice(0, row.item.path.lastIndexOf("/"))
+        : null;
     return (path: string, line: number | undefined) => {
+      if (inboxMode) {
+        const base = folder ?? (isHostPath(path) ? path.slice(0, path.lastIndexOf("/")) : null);
+        // A relative link with no item folder to read it from names no file.
+        if (base === null) return;
+        const environmentId = row?.desk.environmentId ?? threadRef.environmentId;
+        openInboxFile(threadRef, EnvironmentId.make(environmentId), base, path, line);
+        return;
+      }
       if (target === null || target.environmentId === threadRef.environmentId) {
         useRightPanelStore.getState().openFile(threadRef, path, line);
         return;
@@ -289,7 +305,7 @@ export function BoardRightPanelTab(props: {
           }
           mediaThreadRef={itemThread === null ? threadRef : toThreadRef(itemThread)}
           panelRef={threadRef}
-          onOpenFile={openFileIn(itemThread)}
+          onOpenFile={openFileIn(itemThread, row)}
           onSelectItem={showItem}
           onAnswered={backToList}
           // The Inbox answers an ask only where its Space lists it, through Open as ask.
@@ -466,7 +482,7 @@ export function BoardRightPanelTab(props: {
               environmentId={deskThread.environmentId}
               mediaThreadRef={deskThread}
               panelRef={threadRef}
-              onOpenFile={openFileIn(found)}
+              onOpenFile={openFileIn(found, null)}
             />
           );
         })}

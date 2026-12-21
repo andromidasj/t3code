@@ -326,7 +326,12 @@ export function RightPanelSurfaceContent(props: {
     case "file": {
       if (surface.kind === "file" && surface.owner !== undefined) {
         return (
-          <InboxFileTab hostRef={threadRef} surface={surface} keybindings={props.keybindings} />
+          <InboxFileTab
+            hostRef={threadRef}
+            surface={surface}
+            keybindings={props.keybindings}
+            composerDraftTarget={props.composerDraftTarget}
+          />
         );
       }
       const files = props.files;

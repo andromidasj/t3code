@@ -98,9 +98,9 @@ function useSidebarSection(
   const board = useAnsweredBoardData(useInboxMode());
   const router = useRouter();
   // The tab's list where its open ask closed or left it puts focus near it (focusInboxList). A
-  // Space switch also brings back where that place was scrolled, and keeps a remembered ask its
-  // Board hasn't read yet (or failed to) as its place: its list shows meanwhile, under the ask's
-  // route, which is returned to wait on. `replace` takes that route's place.
+  // Space switch also brings back where that place was scrolled. Either way a remembered ask its
+  // Board hasn't read yet (or failed to) stays the place: its list shows meanwhile, under the
+  // ask's route, which is returned to wait on. `replace` takes that route's place.
   const openInboxPlace = useStableCallback((spaceSwitch: boolean, replace: boolean = false) => {
     const left = readSidebarViewRoute(spaceId);
     const tab = readInboxTab(left.inbox?.tab) ?? "needs";
@@ -113,7 +113,7 @@ function useSidebarSection(
       void openItem(ask.row, { tab, replace });
       return null;
     }
-    if (spaceSwitch && key !== null && boardAskState(board, key) === "unknown") {
+    if (key !== null && boardAskState(board, key) === "unknown") {
       void navigate({
         to: INBOX_PATH,
         search: { ...inboxTabSearch(tab), inboxItem: key },
@@ -139,7 +139,10 @@ function useSidebarSection(
     if (returning.waitingFor === null) {
       const waiting = openInboxPlace(true);
       useInboxUiStore.setState({
-        spaceReturn: waiting === null ? null : { spaceId: returning.spaceId, waitingFor: waiting },
+        spaceReturn:
+          waiting === null
+            ? null
+            : { spaceId: returning.spaceId, waitingFor: waiting, spaceSwitch: true },
       });
       return;
     }
@@ -153,7 +156,7 @@ function useSidebarSection(
     ) {
       return;
     }
-    openInboxPlace(true, true);
+    openInboxPlace(returning.spaceSwitch !== false, true);
   }, [openInboxPlace, returning, router, waitedState]);
   // A chat whose ask's Board hasn't said (a read failed or not yet answered) may still be the
   // ask's: it keeps the Inbox's place until that Board says the ask is gone or another Space's.
@@ -172,7 +175,12 @@ function useSidebarSection(
   const choose = useStableCallback((next: SidebarView) => {
     if ((next === "inbox") === shown) return;
     if (next === "inbox") {
-      openInboxPlace(false);
+      const waiting = openInboxPlace(false);
+      if (waiting !== null && spaceId !== null) {
+        useInboxUiStore.setState({
+          spaceReturn: { spaceId, waitingFor: waiting, spaceSwitch: false },
+        });
+      }
       return;
     }
     const left = readSidebarViewRoute(spaceId);

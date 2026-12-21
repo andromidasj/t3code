@@ -161,6 +161,7 @@ export function InboxPage() {
               label={labels[tab]}
               filtered={filtered}
               boardRead={board.data !== null || !board.loading}
+              unreadAsks={desks.some((desk) => desk.errors.length > 0)}
             />
           )}
         </div>
@@ -213,6 +214,8 @@ function InboxMainList(props: {
   filtered: boolean;
   /** The Board has been read, so its asks lead the list rather than arriving under its replies. */
   boardRead: boolean;
+  /** A desk of the Space reports files it couldn't read, so an empty Needs you may hide asks. */
+  unreadAsks: boolean;
 }) {
   const gt = useGT();
   const { tab, model } = props;
@@ -350,7 +353,9 @@ function InboxMainList(props: {
       // restored scroll back to the top.
       className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
     >
-      {empty ? <InboxEmpty tab={tab} filtered={props.filtered} /> : null}
+      {empty ? (
+        <InboxEmpty tab={tab} filtered={props.filtered} unreadAsks={props.unreadAsks} />
+      ) : null}
       {empty ? null : (
         <div
           className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 py-2"
@@ -439,17 +444,20 @@ function InboxRecentlyClosedLink(props: { count: number }) {
   );
 }
 
-function InboxEmpty(props: { tab: InboxTab; filtered: boolean }) {
+function InboxEmpty(props: { tab: InboxTab; filtered: boolean; unreadAsks: boolean }) {
   const gt = useGT();
-  if (props.tab === "needs" && !props.filtered) return <InboxZero />;
+  const unread = props.tab === "needs" && !props.filtered && props.unreadAsks;
+  if (props.tab === "needs" && !props.filtered && !unread) return <InboxZero />;
   const text = props.filtered
     ? gt`No asks here match this filter.`
-    : {
-        needs: gt`Nothing needs you here.`,
-        running: gt`Nothing running here.`,
-        closed: gt`Nothing closed in the last 7 days.`,
-        snoozed: gt`No snoozed asks.`,
-      }[props.tab];
+    : unread
+      ? gt`Some asks couldn't be read. Refresh the board to try again.`
+      : {
+          needs: gt`Nothing needs you here.`,
+          running: gt`Nothing running here.`,
+          closed: gt`Nothing closed in the last 7 days.`,
+          snoozed: gt`No snoozed asks.`,
+        }[props.tab];
   return (
     <Empty size="compact">
       <EmptyHeader>

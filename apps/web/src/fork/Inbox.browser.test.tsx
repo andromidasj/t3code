@@ -1259,6 +1259,45 @@ it("brings a Space back on its open ask once its Board's failed read goes throug
   await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
 });
 
+it("keeps the remembered ask on Open Needs you while its Board's read fails, and opens it once it goes through", async () => {
+  let failing = false;
+  const other = { name: "Other", slug: "other", items: [], rows: [], today: [], errors: [] };
+  await using env = await mountInbox({
+    view: "inbox",
+    board: { built: BOARD.built, desks: [other] },
+    secondBoard: () => (failing ? null : BOARD),
+  });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  // Out to the ask's thread as a plain chat, in the same Space.
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(onThreads(router)).toBe(true));
+
+  // As after a reload: the ask's Board fails its read with nothing read before.
+  failing = true;
+  __resetBoardDataForTests();
+  await refreshBoard();
+  await vi.waitFor(() => expect(readLatestBoardSnapshot().failed).toEqual([ENVIRONMENT_ID]));
+  await userEvent.keyboard(openInboxKey);
+  // The list shows meanwhile, under the ask's route, which stays the Space's place.
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+  expect(JSON.parse(localStorage.getItem("t3code:fork:sidebar-view-routes")!).studio.inbox).toEqual(
+    { tab: "needs", item: "studio/budget" },
+  );
+
+  failing = false;
+  await refreshBoard();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
+  );
+  expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" });
+  await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
+});
+
 it("opens every new ask at its top: after an answer, and stepping with ↑ and ↓", async () => {
   await using env = await mountInbox({ view: "inbox", board: boardWithAsks(3, 80) });
   const { router } = env;
@@ -2412,6 +2451,50 @@ it("lands on inbox zero once the last ask leaves the Board while it is open", as
   board.desks[0]!.items = board.desks[0]!.items.filter((item) => item.id !== "budget");
   await refreshBoard();
   await expectInboxZero(router);
+});
+
+it("keeps an open ask whose desk reads with errors, never landing on a false inbox zero", async () => {
+  const board = lastAskBoard();
+  await using env = await mountInbox({ view: "inbox", board, replySeen: true });
+  const { router } = env;
+  await openLastAsk(router);
+  const items = board.desks[0]!.items;
+  // board.py skips an item whose file it can't parse and reports the file on its desk.
+  Object.assign(board.desks[0]!, { items: [], errors: ["budget.md: no frontmatter block"] });
+  await refreshBoard();
+  await vi.waitFor(() =>
+    expect(readLatestBoardSnapshot().data?.desks[0]?.errors).toEqual([
+      "budget.md: no frontmatter block",
+    ]),
+  );
+  await vi.waitFor(() => expect(page.getByRole("article", { name: "Ask" }).query()).toBeNull());
+  // Unknown, not empty: the ask's route stays, pending.
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
+  expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+
+  // A Space switch back keeps it pending, under its route.
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await spaceDot(/^Studio/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("studio"));
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  // Its list says asks couldn't be read rather than inbox zero.
+  await expect
+    .element(page.getByText("Some asks couldn't be read. Refresh the board to try again."))
+    .toBeVisible();
+  expect(document.querySelector("[data-inbox-zero]")).toBeNull();
+
+  // The desk reads cleanly again: the ask opens where it was.
+  Object.assign(board.desks[0]!, { items, errors: [] });
+  await refreshBoard();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
+  );
+  await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
 });
 
 it("keeps an open ask whose Board's read fails, and opens it once the read goes through", async () => {

@@ -1,3 +1,4 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
@@ -13,6 +14,7 @@ import { useForkSettings } from "./forkSettings";
 import {
   findInboxRequest,
   inboxNeedsRows,
+  inboxRequestKey,
   nextInboxAsk,
   type InboxItemEntry,
   type InboxRequestEntry,
@@ -59,21 +61,34 @@ export function useInboxRequestLabels(): Readonly<Record<InboxRequestKind, strin
 const NO_INPUTS: never[] = [];
 
 /**
- * The provider questions the composer asks on a thread request the Inbox opened: its first, only
- * while that is the request the route names (the thread's current one, see inboxThreadRequest),
- * so an older approval or secret keeps the composer from asking a newer question meanwhile.
+ * The requests the composer acts on in the Inbox's own view of a thread request (`enabled`): only
+ * the one the route names (the thread's current one, see inboxThreadRequest), so a typed redirect
+ * declines that approval alone, and an older approval or secret keeps the composer from asking a
+ * newer question meanwhile. Elsewhere, an embedded or popped-out chat included, all of them.
  */
-export function useInboxRequestComposerInputs<T extends { readonly requestId: string }>(
-  inputs: T[],
-): T[] {
+export function useInboxRequestComposerRequests<
+  A extends { readonly requestId: string },
+  Q extends { readonly requestId: string },
+>(
+  enabled: boolean,
+  requests: { readonly approvals: A[]; readonly activeApproval: A | null; readonly inputs: Q[] },
+): { readonly approvals: A[]; readonly activeApproval: A | null; readonly inputs: Q[] } {
   const requestKey = useRouteInboxRequest();
   const routeThread = useThreadRouteRef();
-  if (requestKey === null || routeThread === null || inputs.length === 0) return inputs;
-  const threadKey = sidebarThreadKey({
-    environmentId: routeThread.environmentId,
-    id: routeThread.threadId,
-  });
-  return requestKey === `${threadKey}:${inputs[0]!.requestId}` ? inputs : NO_INPUTS;
+  if (!enabled || requestKey === null || routeThread === null) return requests;
+  const shown = (request: { readonly requestId: string }) =>
+    requestKey ===
+    inboxRequestKey(
+      { environmentId: routeThread.environmentId, id: routeThread.threadId },
+      request.requestId,
+    );
+  const approvals = requests.approvals.filter(shown);
+  const firstInput = requests.inputs[0];
+  return {
+    approvals: approvals.length === requests.approvals.length ? requests.approvals : approvals,
+    activeApproval: approvals[0] ?? null,
+    inputs: firstInput === undefined || shown(firstInput) ? requests.inputs : NO_INPUTS,
+  };
 }
 
 const CARD_WAIT_MS = 5000;
@@ -189,16 +204,11 @@ function InboxRequestBarShown(props: { readonly requestKey: string }) {
     if (listed === null && !threadLoaded) return;
     listedRequest = null;
     const current = new Map(rows.map((row) => [row.key, row]));
-    // The thread's next request opens first, staying on the thread, before the next row.
-    const threadKey =
-      routeThread === null
-        ? null
-        : sidebarThreadKey({ environmentId: routeThread.environmentId, id: routeThread.threadId });
-    const sameThread = rows.find(
-      (row) =>
-        row.kind === "request" &&
-        row.key !== props.requestKey &&
-        sidebarThreadKey(row.thread) === threadKey,
+    // The thread's next request opens first, staying on the thread, before the next row; a
+    // search governs only the rows between threads.
+    const threadKey = routeThread === null ? null : scopedThreadKey(routeThread);
+    const sameThread = model.requests.find(
+      (row) => row.key !== props.requestKey && sidebarThreadKey(row.thread) === threadKey,
     );
     if (
       sameThread !== undefined &&

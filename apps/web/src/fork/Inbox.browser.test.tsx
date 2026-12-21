@@ -6835,6 +6835,69 @@ it("keeps a pending secret card in front when the same thread asks for an approv
   expect(runtimeResponses()).toEqual([]);
 });
 
+it("declines only the shown approval when a typed message redirects from an Inbox request, leaving the next one pending (r1 #1)", async () => {
+  const both = threadWithTwoApprovals("redirect", { working: "waiting" });
+  await using env = await mountInbox({ view: "inbox", threads: [both] });
+  const { router } = env;
+  await vi.waitFor(() => expect(requestRow(both)).not.toBeNull());
+  requestRow(both)!.click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({
+      inboxRequest: `${threadKey(both)}:redirect-approval`,
+    }),
+  );
+  await userEvent.click(itemEditor());
+  await insertText("Skip the migration");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().some((command) => command.type === "message.dispatch")).toBe(true),
+  );
+  expect(
+    runtimeResponses().map((command) => [command.requestId, command.decision] as const),
+  ).toEqual([["redirect-approval", "decline"]]);
+});
+
+it("leaves a side chat's own question in its composer while the Inbox shows another thread's request (r1 #5, x1 #3)", async () => {
+  const host = threadWithApprovalCard("side-host", { working: "waiting" });
+  const asking = threadAskingQuestion({ sideChatOf: host.id });
+  await using env = await mountInbox({ view: "inbox", threads: [host, asking] });
+  const { router } = env;
+  await vi.waitFor(() => expect(requestRow(host)).not.toBeNull());
+  requestRow(host)!.click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxRequest: requestKey(host) }),
+  );
+  await act(() =>
+    useRightPanelStore.getState().openThread(scopeThreadRef(ENVIRONMENT_ID, host.id), asking.id),
+  );
+  await vi.waitFor(() => expect(composerQuestion()).toBe("asking-question"));
+});
+
+it("opens the same thread's next question after an answer while a search hides it (r1 #6)", async () => {
+  const asking = threadAskingTwice();
+  await using env = await mountInbox({ view: "inbox", threads: [asking] });
+  const { router } = env;
+  await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
+  await userEvent.keyboard(searchKey);
+  await insertText("region first");
+  await vi.waitFor(() =>
+    expect(rowKeys(mainList())).toEqual([requestRow(asking)?.dataset.inboxKey]),
+  );
+  requestRow(asking)!.click();
+  await vi.waitFor(() => expect(composerQuestion()).toBe("asking-question"));
+  await page.getByRole("button", { name: /East/ }).first().click();
+  await vi.waitFor(() =>
+    expect(runtimeResponses().map((command) => command.requestId)).toEqual(["asking-question"]),
+  );
+  updateFakeThread(answeredFirst(asking), { detail: true });
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({
+      inboxRequest: `${threadKey(asking)}:asking-later`,
+    }),
+  );
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${asking.id}`);
+});
+
 it("titles a provider question by its own words whatever id its provider gave the card, and search finds it (r1 #5)", async () => {
   const asking = threadAskingQuestion({
     title: "Pick regions",

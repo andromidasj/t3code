@@ -108,7 +108,7 @@ function requestSpaceId<T extends SpacesThread>(
   unresolved: ReadonlySet<string> | undefined,
 ): string | undefined {
   const root = lineageRootThread(thread, lineage, launchers);
-  if (unresolved?.has(scopedThreadKey(scopeThreadRef(root.environmentId, root.id)))) {
+  if (unresolved?.has(sidebarThreadKey(root))) {
     return undefined;
   }
   return spaceByRefKey.get(lineageProjectKey(root));

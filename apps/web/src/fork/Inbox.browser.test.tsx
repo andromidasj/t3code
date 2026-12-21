@@ -1371,13 +1371,9 @@ it("filters from one Filter menu: areas and labels as checkboxes, pills that rem
   await expect.element(filterButton()).toHaveAccessibleName("Filter, 1 on");
   await expect.element(pill("Ops")).toBeVisible();
   expect(pill("Money").query()).toBeNull();
-  // The sidebar says its counts are filtered, with the totals they leave out.
-  await expect
-    .element(sections().getByRole("button", { name: /^Needs you/ }))
-    .toMatchTextContent(/1 of 2/);
-  await expect
-    .element(sections().getByRole("button", { name: "Filtered on the Inbox page" }))
-    .toBeVisible();
+  // The picks narrow only the page: the sidebar counts every ask, with no filter line.
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
+  expect(sections().element().textContent).not.toMatch(/ of |Filtered/);
   // Another place counts its own asks under the same pick.
   await tab(/^Running/).click();
   await vi.waitFor(() => expect(rowKeys(acting())).toEqual(["studio/deploy"]));
@@ -1441,11 +1437,9 @@ it("filters to one desk from the Filter menu's bot picker, with its counts, reme
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["penny/close"]));
   await expect.element(page.getByRole("button", { name: "Remove filter Penny" })).toBeVisible();
   await expect.element(filterButton()).toHaveAccessibleName("Filter, 1 on");
-  await expect.element(tab(/^Snoozed/)).toMatchTextContent(/0 of 3$/);
-  // Shown as filtered, as the domain and label picks are.
-  await expect
-    .element(sections().getByRole("button", { name: /^Needs you/ }))
-    .toMatchTextContent(/1 of 3/);
+  // The sidebar's counts stay whole, as with the domain and label picks.
+  await expect.element(tab(/^Snoozed/)).toMatchTextContent(chipCount(3));
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(3));
   expect(JSON.parse(localStorage.getItem("t3code:fork:inbox-filter") ?? "{}")).toEqual({
     studio: { domains: [], labels: [], desk: "penny" },
   });
@@ -4297,7 +4291,7 @@ it("lists Running's asks as cards, stuck first, then running work with its lanes
   await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(6));
   await pickFilter(/^Ops/, "menuitemcheckbox");
   await pickFilter(/^Money/, "menuitemcheckbox");
-  await expect.element(tab(/^Running/)).toMatchTextContent(/3 of 6$/);
+  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(6));
   await clearFilter();
 
   await build.click();

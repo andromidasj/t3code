@@ -1,17 +1,14 @@
-import type { ReactNode } from "react";
-
 import { cn } from "~/lib/utils";
 
 /**
  * A count as a small chip, for the Inbox's places and filter chips: one pill in every state, muted
  * unless its control is selected or pressed (`onAccent`), amber for asks waiting on the user
- * (`tone`). Children replace the number, such as "3 of 5".
+ * (`tone`).
  */
 export function InboxCountChip(props: {
   readonly count: number;
   readonly onAccent?: boolean;
   readonly tone?: "warning" | undefined;
-  readonly children?: ReactNode;
 }) {
   return (
     <span
@@ -26,10 +23,10 @@ export function InboxCountChip(props: {
             ),
       )}
     >
-      {props.children ?? inboxCountLabel(props.count)}
+      {inboxCountLabel(props.count)}
     </span>
   );
 }
 
 /** A count as chips show it: past 99, "99+". */
-export const inboxCountLabel = (count: number): string => (count > 99 ? "99+" : String(count));
+const inboxCountLabel = (count: number): string => (count > 99 ? "99+" : String(count));

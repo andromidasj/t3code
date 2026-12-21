@@ -1,7 +1,7 @@
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { AlarmClockIcon, BotIcon, FilterIcon, InboxIcon } from "lucide-react";
+import { AlarmClockIcon, BotIcon, InboxIcon } from "lucide-react";
 import { useEffect } from "react";
 
 import { useSidebar } from "~/components/ui/sidebar";
@@ -11,15 +11,13 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 import { readThreadShell } from "~/state/entities";
 
-import { InboxCountChip, inboxCountLabel } from "./InboxCountChip";
+import { InboxCountChip } from "./InboxCountChip";
 import { useForkSettings } from "./forkSettings";
 import {
   inboxTabCount,
   inboxTabItems,
   INBOX_TABS,
-  isInboxFilterActive,
   readInboxTab,
-  type InboxFilter,
   type InboxModel,
   type InboxTab,
 } from "./inbox.logic";
@@ -145,7 +143,7 @@ export function InboxSections(props: {
   const { inboxShortcuts } = useForkSettings();
   const inboxMode = useInboxMode();
   const router = useRouter();
-  const { all, model, filter, space } = useInbox(inboxMode);
+  const { all, model, space } = useInbox(inboxMode);
   const { shown, choose } = useSidebarSection(props.spaceId, model, space, props.onNewThread);
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
@@ -164,7 +162,7 @@ export function InboxSections(props: {
   if (!inboxMode || props.hidden) return null;
   return (
     <div data-fork-space-slide className="flex flex-col gap-px px-1 pt-1 not-pointer-fine:pt-4">
-      <InboxSectionRows all={all} model={model} filter={filter} />
+      <InboxSectionRows all={all} />
       <div role="separator" className="mx-2 my-1 border-sidebar-border border-t" />
       <h2 className="px-2 pt-1.5 pb-1 font-medium text-2xs text-sidebar-muted-foreground uppercase tracking-wide">
         <T context="sidebar section that lists threads">Threads</T>
@@ -183,18 +181,12 @@ const PLACE_ICONS: Readonly<Record<SidebarTab, React.ReactNode>> = {
 };
 
 /**
- * The Inbox's places, each with its count (as "n of m" while the main list's picks narrow it):
+ * The Inbox's places, each with its whole count (the main list's picks narrow only that list):
  * Needs you, amber while it holds any, Running, with a green dot while it does, and Snoozed. They
  * open the main panel's list.
  */
-function InboxSectionRows(props: {
-  readonly all: InboxModel;
-  readonly model: InboxModel;
-  readonly filter: InboxFilter;
-}) {
+function InboxSectionRows(props: { readonly all: InboxModel }) {
   const gt = useGT();
-  const { all, model, filter } = props;
-  const filtered = isInboxFilterActive(filter);
   const tab = useRouteInboxTab();
   const shown = useInboxShown();
   const navigate = useNavigate();
@@ -216,8 +208,7 @@ function InboxSectionRows(props: {
     <nav aria-label={gt`Inbox sections`}>
       <ul className="flex flex-col gap-px">
         {SIDEBAR_TABS.map((id) => {
-          const count = inboxTabCount(model, id);
-          const total = filtered ? inboxTabCount(all, id) : count;
+          const count = inboxTabCount(props.all, id);
           const active = shown && tab === id;
           // Needs you names Open Needs you's key, which opens the Space's last Inbox place.
           const keyLabel = id === "needs" ? openInboxLabel : null;
@@ -245,14 +236,12 @@ function InboxSectionRows(props: {
                   className="size-1.5 shrink-0 rounded-full bg-success"
                 />
               ) : null}
-              {total === 0 ? null : (
+              {count === 0 ? null : (
                 <InboxCountChip
                   count={count}
                   onAccent={active}
-                  tone={id === "needs" && count > 0 ? "warning" : undefined}
-                >
-                  {filtered ? <InboxCountOf count={count} total={total} /> : undefined}
-                </InboxCountChip>
+                  tone={id === "needs" ? "warning" : undefined}
+                />
               )}
             </>
           );
@@ -269,21 +258,6 @@ function InboxSectionRows(props: {
             </li>
           );
         })}
-        {filtered ? (
-          <li>
-            <button
-              type="button"
-              onClick={() => void openTab(tab)}
-              className={cn(
-                SECTION_ROW_CLASS,
-                "h-7 ps-8 pe-2 text-sidebar-muted-foreground text-xs",
-              )}
-            >
-              <FilterIcon aria-hidden className="size-3 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{gt`Filtered on the Inbox page`}</span>
-            </button>
-          </li>
-        ) : null}
       </ul>
     </nav>
   );
@@ -293,10 +267,3 @@ type SidebarTab = Exclude<InboxTab, "closed">;
 
 /** The places the sidebar lists; Closed opens from the main panel's lists. */
 const SIDEBAR_TABS = INBOX_TABS.filter((tab): tab is SidebarTab => tab !== "closed");
-
-/** "3 of 5": what the picks leave of a count. */
-function InboxCountOf(props: { count: number; total: number }) {
-  const gt = useGT();
-  const count = inboxCountLabel(props.count);
-  return <>{gt`${{ count }} of ${{ total: inboxCountLabel(props.total) }}`}</>;
-}

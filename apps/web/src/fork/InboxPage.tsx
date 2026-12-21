@@ -400,52 +400,52 @@ function InboxMainList(props: {
     0,
     ...groups.flatMap((group) => group.entries.map((entry) => sourceOf(entry).length)),
   );
-  return (
-    <div
-      ref={listRef}
-      data-inbox-list
-      data-inbox-tab={tab}
-      role="region"
-      aria-label={props.label}
-      onKeyDown={(event) => {
-        if (props.search !== null && !event.nativeEvent.isComposing) {
-          const row = event.target instanceof HTMLElement ? event.target : null;
-          const bare = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
-          if (event.key === "Escape" && bare) {
-            event.preventDefault();
-            closeSearch();
-            return;
-          }
-          // Up from the first result goes back to the search field.
-          if (
-            event.key === "ArrowUp" &&
-            bare &&
-            row?.dataset.inboxRow !== undefined &&
-            event.currentTarget.querySelector("[data-inbox-row]") === row
-          ) {
-            event.preventDefault();
-            event.currentTarget.querySelector<HTMLElement>("[data-inbox-search-input]")?.focus();
-            return;
-          }
+  const listProps = {
+    ref: listRef,
+    "data-inbox-list": true,
+    "data-inbox-tab": tab,
+    role: "region",
+    "aria-label": props.label,
+    onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (props.search !== null && !event.nativeEvent.isComposing) {
+        const row = event.target instanceof HTMLElement ? event.target : null;
+        const bare = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+        if (event.key === "Escape" && bare) {
+          event.preventDefault();
+          closeSearch();
+          return;
         }
-        onInboxListKeyDown(event, inboxShortcuts, { router });
-      }}
-      onFocus={(event) => {
-        if (event.target instanceof HTMLElement && event.target.dataset.inboxRow !== undefined) {
-          rememberInboxRowFocus(event.currentTarget, event.target);
+        // Up from the first result goes back to the search field.
+        if (
+          event.key === "ArrowUp" &&
+          bare &&
+          row?.dataset.inboxRow !== undefined &&
+          event.currentTarget.querySelector("[data-inbox-row]") === row
+        ) {
+          event.preventDefault();
+          event.currentTarget.querySelector<HTMLElement>("[data-inbox-search-input]")?.focus();
+          return;
         }
-      }}
-      onScroll={(event) =>
-        rememberInboxScroll(inboxScrollPlace({ tab }), event.currentTarget.scrollTop)
       }
-      // Anchoring on rows still at their content-visibility placeholder size would throw a
-      // restored scroll back to the top.
-      className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
-    >
-      {props.search === null ? null : (
-        <InboxSearchBar tab={tab} query={props.search} results={results} onClose={closeSearch} />
-      )}
-      {zero ? (
+      onInboxListKeyDown(event, inboxShortcuts, { router });
+    },
+    onFocus: (event: React.FocusEvent<HTMLDivElement>) => {
+      if (event.target instanceof HTMLElement && event.target.dataset.inboxRow !== undefined) {
+        rememberInboxRowFocus(event.currentTarget, event.target);
+      }
+    },
+    onScroll: (event: React.UIEvent<HTMLDivElement>) =>
+      rememberInboxScroll(inboxScrollPlace({ tab }), event.currentTarget.scrollTop),
+  };
+  const searchBar =
+    props.search === null ? null : (
+      <InboxSearchBar tab={tab} query={props.search} results={results} onClose={closeSearch} />
+    );
+  if (zero) {
+    return (
+      // Inbox zero's scene runs edge to edge, with no scrollbar gutters beside it.
+      <div {...listProps} className="min-h-0 flex-1 overflow-y-auto">
+        {searchBar}
         <InboxZero
           closedToday={
             model.closed.filter((entry) => entry.kind === "closed" && isClosedToday(entry.at))
@@ -453,7 +453,18 @@ function InboxMainList(props: {
           }
           snoozed={inboxTabCount(model, "snoozed")}
         />
-      ) : empty ? (
+      </div>
+    );
+  }
+  return (
+    <div
+      {...listProps}
+      // Anchoring on rows still at their content-visibility placeholder size would throw a
+      // restored scroll back to the top.
+      className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
+    >
+      {searchBar}
+      {empty ? (
         <InboxEmpty
           tab={tab}
           filtered={props.filtered}
@@ -510,7 +521,7 @@ function InboxMainList(props: {
           </div>
         </InboxSearchQuery>
       )}
-      {tab === "closed" || zero ? null : (
+      {tab === "closed" ? null : (
         <div className="mx-auto flex w-full max-w-5xl px-2 pt-1 pb-6">
           <InboxRecentlyClosedLink count={model.closed.length} />
         </div>
@@ -1068,7 +1079,7 @@ function InboxClosedRowFrame(props: {
           )}
         </span>
         {props.state === null ? null : (
-          <span className="shrink-0 whitespace-nowrap pt-0.5">{props.state}</span>
+          <span className="shrink-0 whitespace-nowrap pt-0.5 text-xs">{props.state}</span>
         )}
         <span className="w-14 shrink-0 whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
           <Age at={props.at} />

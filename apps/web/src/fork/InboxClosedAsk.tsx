@@ -285,7 +285,8 @@ export function InboxClosedAskPanel(props: {
                   }}
                 >
                   {icon}
-                  {label === null ? null : <Kbd>{label}</Kbd>}
+                  {/* The arrow keys need no hint beside their own arrow. */}
+                  {label === null || label === "↑" || label === "↓" ? null : <Kbd>{label}</Kbd>}
                 </Button>
               );
             })}

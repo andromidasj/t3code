@@ -3,6 +3,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import {
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
+  PlanId,
   ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
@@ -6247,7 +6248,7 @@ const requestKey = (thread: FakeThread) =>
   `${threadKey(thread)}:${thread.pendingRuntimeRequest!.id}`;
 const requestRow = (thread: FakeThread) =>
   document.querySelector<HTMLElement>(
-    `[data-inbox-request][data-inbox-key="${requestKey(thread)}"]`,
+    `[data-inbox-request][data-inbox-key^="${threadKey(thread)}:"]`,
   );
 
 /** A thread whose pending approval offers Allow once before Deny, as Kiro's and Antigravity's do. */
@@ -6352,6 +6353,98 @@ it("leaves focus in the composer when the request's card arrives after typing be
   await expect.element(itemEditor()).toHaveTextContent("why now");
   expect(itemEditor().element().contains(document.activeElement)).toBe(true);
   expect(runtimeResponses()).toEqual([]);
+});
+
+/** A plan-mode thread whose proposed plan, headed `heading`, waits on the user's review. */
+function threadPlanning(name: string, heading: string, extra: Partial<FakeThread> = {}) {
+  const thread = threadWithHistory(name, 1);
+  const planId = PlanId.make(`${name}-plan`);
+  const nodeId = NodeId.make(`${name}-plan-node`);
+  const markdown = `# ${heading}\n\nVerify the data first.`;
+  const items = extra.items ?? thread.items;
+  return {
+    ...thread,
+    ...extra,
+    interactionMode: "plan",
+    items: [
+      ...items,
+      {
+        id: TurnItemId.make(`${name}-plan-item`),
+        threadId: thread.id,
+        runId: thread.runs[0]!.id,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 5,
+        status: "completed",
+        title: null,
+        startedAt: REQUEST_AT,
+        completedAt: REQUEST_AT,
+        updatedAt: REQUEST_AT,
+        type: "proposed_plan",
+        planId,
+        markdown,
+        streaming: false,
+      },
+    ],
+    plans: [
+      {
+        id: planId,
+        threadId: thread.id,
+        runId: thread.runs[0]!.id,
+        nodeId,
+        status: "active",
+        kind: "proposed_plan",
+        markdown,
+      },
+    ],
+  } satisfies FakeThread;
+}
+
+it("lists a plan by its heading and opens it to the plan's card, past an older answered approval (x1 #2, r1 #7)", async () => {
+  const plan = threadPlanning("planning", "Move billing", { title: "Billing move" });
+  // An approval answered before the plan: its row stays in the timeline, its request resolved.
+  const approved = threadWithApprovalCard("planning-after");
+  const planAfterApproval = threadPlanning("planning-after", "Move invoices", {
+    title: "Invoice move",
+    items: approved.items.map((item) =>
+      item.type === "approval_request" ? { ...item, status: "completed" as const } : item,
+    ),
+    runtimeRequests: approved.runtimeRequests!.map((request) => ({
+      ...request,
+      status: "resolved" as const,
+      resolvedAt: REQUEST_AT,
+      decision: "accept" as const,
+    })),
+  });
+  await using env = await mountInbox({ view: "inbox", threads: [plan, planAfterApproval] });
+  const { router } = env;
+  await vi.waitFor(() => expect(requestRow(plan)).not.toBeNull());
+  await expect
+    .element(page.elementLocator(requestRow(plan)!))
+    .toMatchTextContent(/Billing move Has a plan to review: Move billing/);
+  await userEvent.keyboard(searchKey);
+  await insertText("move invoices");
+  await vi.waitFor(() =>
+    expect(rowKeys(mainList())).toEqual([requestRow(planAfterApproval)?.dataset.inboxKey]),
+  );
+  await userEvent.keyboard("{Escape}");
+  await userEvent.keyboard("{Escape}");
+
+  for (const thread of [plan, planAfterApproval]) {
+    await act(() => router.navigate({ to: "/inbox" }));
+    await vi.waitFor(() => expect(requestRow(thread)).not.toBeNull());
+    requestRow(thread)!.click();
+    await vi.waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${thread.id}`),
+    );
+    await expect.element(page.getByRole("button", { name: "Plan actions" })).toBeVisible();
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(document.querySelector('[data-proposed-plan="active"]')),
+    );
+  }
 });
 
 /** ASKING_THREAD with its shell waiting on its provider question. */

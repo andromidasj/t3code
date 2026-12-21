@@ -6,6 +6,7 @@ import {
   type OrchestrationV2PendingRuntimeRequestSummary,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
+import { proposedPlanTitle } from "@t3tools/shared/proposedPlanText";
 import { useEffect } from "react";
 import { create } from "zustand";
 
@@ -14,12 +15,18 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 
-import { inboxRequestCardKey, inboxThreadRequest, type InboxRequestCard } from "./inbox.logic";
+import { inboxRequestKey, inboxThreadRequest, type InboxRequestCard } from "./inbox.logic";
 
 const turnItemRead = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "fork:inbox:request-card",
   tag: ORCHESTRATION_V2_WS_METHODS.getTurnItem,
 });
+const recordsRead = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "fork:inbox:request-records",
+  tag: ORCHESTRATION_V2_WS_METHODS.getThreadProjection,
+});
+
+const READ_OPTIONS = { reportFailure: false, reportDefect: false } as const;
 
 /**
  * The turn item that is a pending request's card. A secret or link card's id is the request's
@@ -55,20 +62,41 @@ function inboxRequestCard(item: OrchestrationV2TurnItem | null): InboxRequestCar
   }
 }
 
-/** The cards read this session, by inboxRequestCardKey; null for a request with no card. */
+/** The cards read this session, by inboxRequestKey; null for a request with no card. */
 const useRequestCardStore = create<{
   readonly cards: Readonly<Record<string, InboxRequestCard | null>>;
 }>(() => ({ cards: {} }));
 
 const reading = new Set<string>();
 
-async function readRequestCard(
+type ThreadRequest = NonNullable<ReturnType<typeof inboxThreadRequest>>;
+/** A card as read; null when the read failed, which leaves the row on its kind alone. */
+type CardRead = { readonly card: InboxRequestCard | null } | null;
+
+/** The heading of the thread's actionable plan, from its plan records (no transcript). */
+async function readPlanCard(thread: EnvironmentThreadShell): Promise<CardRead> {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    recordsRead,
+    { environmentId: thread.environmentId, input: { threadId: thread.id, fields: ["plans"] } },
+    READ_OPTIONS,
+  );
+  if (result._tag !== "Success") return null;
+  const plan = result.value.plans.findLast(
+    (candidate) => candidate.kind === "proposed_plan" && candidate.status === "active",
+  );
+  return {
+    card:
+      plan?.kind === "proposed_plan"
+        ? { kind: "plan", title: proposedPlanTitle(plan.markdown) }
+        : null,
+  };
+}
+
+async function readPendingCard(
   thread: EnvironmentThreadShell,
   pending: OrchestrationV2PendingRuntimeRequestSummary,
-): Promise<void> {
-  const key = inboxRequestCardKey(thread.environmentId, pending.id);
-  if (reading.has(key) || key in useRequestCardStore.getState().cards) return;
-  reading.add(key);
+): Promise<CardRead> {
   const result = await runAtomCommand(
     appAtomRegistry,
     turnItemRead,
@@ -76,34 +104,47 @@ async function readRequestCard(
       environmentId: thread.environmentId,
       input: { threadId: thread.id, itemId: requestCardItemId(pending) },
     },
-    { reportFailure: false, reportDefect: false },
+    READ_OPTIONS,
   );
+  return result._tag === "Success" ? { card: inboxRequestCard(result.value.item) } : null;
+}
+
+async function readRequestCard(thread: EnvironmentThreadShell, request: ThreadRequest) {
+  const key = inboxRequestKey(thread, request.id);
+  if (reading.has(key) || key in useRequestCardStore.getState().cards) return;
+  const pending = thread.source.pendingRuntimeRequest;
+  reading.add(key);
+  const read =
+    request.kind === "plan" || pending === null
+      ? await readPlanCard(thread)
+      : await readPendingCard(thread, pending);
   reading.delete(key);
-  // A failed read leaves the row on its kind alone; the next request id reads again.
-  if (result._tag !== "Success") return;
-  const card = inboxRequestCard(result.value.item);
-  useRequestCardStore.setState((state) => ({ cards: { ...state.cards, [key]: card } }));
+  if (read === null) return;
+  useRequestCardStore.setState((state) => ({ cards: { ...state.cards, [key]: read.card } }));
 }
 
 /**
- * The cards of the threads' pending requests, each read once with one `getTurnItem` (a single
- * item, not the thread's history), as Needs you lists the threads.
+ * The cards of the threads' requests, each read once, as Needs you lists the threads: a pending
+ * request's with one `getTurnItem` (a single item, not the thread's history), a plan's heading
+ * from the thread's plan records.
  */
 export function useInboxRequestCards(
   threads: ReadonlyArray<EnvironmentThreadShell>,
 ): ReadonlyMap<string, InboxRequestCard> {
   const cards = useRequestCardStore((state) => state.cards);
-  const pending = threads.flatMap((thread) => {
-    const request = thread.source.pendingRuntimeRequest;
-    return request !== null && inboxThreadRequest(thread) !== null ? [{ thread, request }] : [];
+  const requests = threads.flatMap((thread) => {
+    const request = inboxThreadRequest(thread);
+    return request === null || (request.kind !== "plan" && request.requestId === null)
+      ? []
+      : [{ thread, request }];
   });
-  const wanted = pending
-    .map(({ thread, request }) => inboxRequestCardKey(thread.environmentId, request.id))
+  const wanted = requests
+    .map(({ thread, request }) => inboxRequestKey(thread, request.id))
     .join("\n");
   const read = useStableCallback(() => {
-    for (const { thread, request } of pending) void readRequestCard(thread, request);
+    for (const { thread, request } of requests) void readRequestCard(thread, request);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads each new pending request's card from its environment, once, as it appears
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads each new request's card from its environment, once, as it appears
   useEffect(() => {
     if (wanted !== "") read();
   }, [read, wanted]);

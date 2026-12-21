@@ -273,6 +273,9 @@ export interface FakeThread {
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
   /** The request its shell says it waits on, as the sidebar's Input and Approval badges read it. */
   readonly pendingRuntimeRequest?: OrchestrationV2ThreadShell["pendingRuntimeRequest"];
+  /** Plan mode, whose active proposed plan (in `plans`) waits on the user's review. */
+  readonly interactionMode?: OrchestrationV2ThreadShell["interactionMode"];
+  readonly plans?: OrchestrationV2ThreadProjection["plans"];
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -317,7 +320,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
     runtimeMode: "full-access",
-    interactionMode: "default",
+    interactionMode: thread.interactionMode ?? "default",
     branch: "main",
     worktreePath: null,
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
@@ -342,7 +345,9 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     pendingRuntimeRequest: thread.pendingRuntimeRequest ?? null,
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
-    hasActionableProposedPlan: false,
+    hasActionableProposedPlan: (thread.plans ?? []).some(
+      (plan) => plan.kind === "proposed_plan" && plan.status === "active",
+    ),
     itemCount: thread.items.length,
     visibleItemCount: thread.items.length,
     createdAt: AT,
@@ -408,7 +413,7 @@ export function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjectio
     providerTurns: [],
     runtimeRequests: [...(thread.runtimeRequests ?? [])],
     messages: [],
-    plans: [],
+    plans: [...(thread.plans ?? [])],
     turnItems: [...thread.items],
     checkpointScopes: [],
     checkpoints: [],
@@ -567,6 +572,23 @@ const handlers: Record<string, (input: never) => unknown> = {
           .find((candidate) => candidate.id === input.threadId)
           ?.items.find((item) => item.id === input.itemId) ?? null,
     }),
+  // Record slices only, as the Inbox reads them; a whole projection stays unanswered as before.
+  [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (input: {
+    readonly threadId: ThreadId;
+    readonly fields?: ReadonlyArray<string>;
+  }) => {
+    const thread = threads.find((candidate) => candidate.id === input.threadId);
+    if (thread === undefined || input.fields === undefined) return Effect.never;
+    const projection = projectionOf(thread);
+    const fields = new Set(input.fields);
+    return Effect.succeed({
+      ...projection,
+      runtimeRequests: fields.has("runtimeRequests") ? projection.runtimeRequests : [],
+      plans: fields.has("plans") ? projection.plans : [],
+      turnItems: fields.has("turnItems") ? projection.turnItems : [],
+      visibleTurnItems: [],
+    });
+  },
   [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input: { readonly threadId: ThreadId }) => {
     const rootOf = (thread: FakeThread) => parentOf(thread) ?? thread.id;
     const requested = threads.find((candidate) => candidate.id === input.threadId);

@@ -400,7 +400,12 @@ export function ProposedPlanTimelineRow({
   const ctx = use(TimelineRowCtx);
 
   return (
-    <div className="min-w-0 px-1 py-0.5">
+    <div
+      // Fork: the Inbox puts the actionable plan in front, focusing the card, not its actions.
+      data-proposed-plan={row.proposedPlan.status}
+      tabIndex={-1}
+      className="min-w-0 px-1 py-0.5 outline-none"
+    >
       <ProposedPlanCard
         planMarkdown={row.proposedPlan.planMarkdown}
         environmentId={ctx.activeThreadEnvironmentId}

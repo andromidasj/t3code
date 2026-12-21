@@ -53,16 +53,24 @@ const CARD_WAIT_MS = 5000;
 let listedRequest: { readonly key: string; readonly rows: ReadonlyArray<InboxEntry> } | null = null;
 
 /**
- * Scrolls the request's own pending card (by its id) into view once its thread shows it, and
- * focuses its field, else the card or question toggle: never an answer a held key would press.
- * A card coming after a key or pointer press leaves focus there; the composer's autofocus doesn't.
+ * Scrolls the request's own pending card (by its id, or the actionable plan) into view once its
+ * thread shows it, focusing its field, else the card or question toggle: never an answer a held
+ * key would press. A card coming after a key or pointer press leaves focus there; the composer's
+ * autofocus doesn't.
  */
-function revealRequestCard(requestId: string): () => void {
-  const selector = `[data-request-id="${CSS.escape(requestId)}"]`;
+function revealRequestCard(kind: InboxRequestKind, requestId: string | null): () => void {
+  const selector =
+    kind === "plan"
+      ? '[data-proposed-plan="active"]'
+      : requestId === null
+        ? null
+        : `[data-request-id="${CSS.escape(requestId)}"]`;
+  // With no card of its own, the thread opens at its end as usual.
+  if (selector === null) return () => {};
   let moved = false;
   const reveal = () => {
-    const card = document.querySelector<HTMLElement>(selector);
-    if (card === null) return false;
+    const card = [...document.querySelectorAll<HTMLElement>(selector)].at(-1);
+    if (card === undefined) return false;
     card.scrollIntoView({ block: "center" });
     if (moved) return true;
     const target = card.matches("[data-pending-user-input-toggle]")
@@ -140,8 +148,12 @@ function InboxRequestBarShown(props: { readonly requestKey: string }) {
   }, [advance, present]);
 
   const requestId = entry?.requestId ?? null;
+  const kind = entry?.request ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the request's pending card in front once its thread renders it
-  useEffect(() => (requestId === null ? undefined : revealRequestCard(requestId)), [requestId]);
+  useEffect(
+    () => (kind === null ? undefined : revealRequestCard(kind, requestId)),
+    [kind, requestId],
+  );
 
   const onEscape = useStableCallback((event: KeyboardEvent) => {
     if (event.isComposing) return;

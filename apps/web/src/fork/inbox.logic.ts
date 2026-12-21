@@ -267,9 +267,11 @@ export interface InboxRequestCard {
   readonly title: string | null;
 }
 
-/** Where a request's card is kept: by its environment and request id. */
-export const inboxRequestCardKey = (environmentId: string, requestId: string) =>
-  `${environmentId}:${requestId}`;
+/** A thread request's key: its thread's (sidebarThreadKey), then its own (inboxThreadRequest). */
+export const inboxRequestKey = (
+  thread: Pick<EnvironmentThreadShell, "environmentId" | "id">,
+  requestId: string,
+) => `${sidebarThreadKey(thread)}:${requestId}`;
 
 const ASK_STUCK_MS = 3 * 60 * 60 * 1000;
 
@@ -598,7 +600,7 @@ export function buildInbox(input: {
   readonly rules: InboxThreadRules;
   /** The threads whose requests the Space lists, its root threads' own; `threads` when unset. */
   readonly requestThreads?: ReadonlyArray<EnvironmentThreadShell>;
-  /** The cards of the threads' pending requests read so far, by inboxRequestCardKey. */
+  /** The cards of the threads' pending requests read so far, by inboxRequestKey. */
   readonly requestCards?: ReadonlyMap<string, InboxRequestCard>;
 }): InboxModel {
   const lists = rankBoardItems(input.data);
@@ -650,14 +652,12 @@ export function buildInbox(input: {
     (thread): InboxRequestEntry[] => {
       const request = inboxThreadRequest(thread);
       if (request === null) return [];
-      const card =
-        request.requestId === null
-          ? undefined
-          : input.requestCards?.get(inboxRequestCardKey(thread.environmentId, request.requestId));
+      const key = inboxRequestKey(thread, request.id);
+      const card = input.requestCards?.get(key);
       return [
         {
           kind: "request",
-          key: `${sidebarThreadKey(thread)}:${request.id}`,
+          key,
           requestId: request.requestId,
           thread,
           request: card?.kind ?? request.kind,

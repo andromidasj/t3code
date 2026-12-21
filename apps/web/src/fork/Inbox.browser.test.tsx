@@ -2219,7 +2219,7 @@ it("says where a button's answer went above the next ask, and opens that thread 
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
-  const notice = card.getByRole("status").filter({ hasText: "Sent to" });
+  const notice = page.getByRole("status").filter({ hasText: "Sent to" });
   await expect.element(notice).toMatchTextContent(`Sent to Thread ${DESK_THREAD.id}`);
   await expect.element(notice).toMatchTextContent("How much budget should each request hold?");
   // Its buttons' corners and Open's keycap are concentric with it, evenly inset top and bottom.
@@ -2259,7 +2259,7 @@ it("shows the Sent to bar only right after its send: never on another ask, nor a
   await userEvent.keyboard("{Enter}");
   await open("studio/budget");
   await expect
-    .element(card.getByRole("status").filter({ hasText: "Sent to" }))
+    .element(page.getByRole("status").filter({ hasText: "Sent to" }))
     .toMatchTextContent("Send the launch note?");
 
   // Another ask, opened from here, shows no bar, and neither does the one it showed on, again.
@@ -2298,7 +2298,7 @@ it("hides the Sent to bar after its time on screen, held while hovered, and the 
   // The test's clock, running on with real time, so the app works as usual meanwhile.
   using _timers = fakeTimers({ shouldAdvanceTime: true });
   const card = page.getByRole("article", { name: "Ask" });
-  const bar = card.getByRole("status").filter({ hasText: "Sent to" });
+  const bar = page.getByRole("status").filter({ hasText: "Sent to" });
   await mainRow(/How much budget/).click();
   await card.getByRole("button", { name: /^Use the maximum/ }).click();
   await vi.waitFor(() =>
@@ -2374,6 +2374,87 @@ it("opens an answered ask's own answer by key, not a later answer's", async () =
   });
 });
 
+/** An element's box once two reads in a row agree, so a settling layout isn't read. */
+async function settledBox(element: () => Element | null) {
+  const read = () => JSON.stringify(element()?.getBoundingClientRect() ?? null);
+  let last: string | undefined;
+  await vi.waitFor(() => {
+    const next = read();
+    const still = next === last;
+    last = next;
+    expect(still).toBe(true);
+  });
+  return JSON.parse(last!) as DOMRect | null;
+}
+
+it("floats the Sent to bar just above the composer, or a card alone's foot, moving nothing as it comes and goes", async () => {
+  const region = {
+    id: "region",
+    type: "decide",
+    ask: "Pick a region?",
+    when: "now",
+    options: ["East*", "West"],
+  };
+  const board = {
+    ...BOARD,
+    desks: [{ ...BOARD.desks[0]!, items: [...BOARD.desks[0]!.items, region] }],
+  };
+  await using env = await mountInbox({ view: "inbox", board });
+  const { router } = env;
+  const card = () => document.querySelector('article[aria-label="Ask"]');
+  const composer = () => document.querySelector('[data-chat-composer-main-surface="true"]');
+  const bar = page.getByRole("status").filter({ hasText: "Sent to" });
+  const boxes = async () => ({
+    card: await settledBox(card),
+    composer: await settledBox(composer),
+  });
+  const open = async (ask: RegExp, key: string) => {
+    await act(() => router.navigate({ to: "/inbox" }));
+    await mainRow(ask).click();
+    await vi.waitFor(() => expect(router.state.location.search).toMatchObject({ inboxItem: key }));
+    await expect.element(page.getByRole("heading", { name: ask })).toBeVisible();
+  };
+  // Answers `ask`, which opens `next` under the bar.
+  const answer = async (ask: RegExp, key: string, option: RegExp, next: string) => {
+    await open(ask, key);
+    await page.getByRole("button", { name: option }).click();
+    await vi.waitFor(() => expect(router.state.location.search).toMatchObject({ inboxItem: next }));
+    await expect.element(bar).toMatchTextContent(ask);
+  };
+
+  // Over a thread: the ask and the composer sit where they did before, during and after it.
+  await open(/Pick a region/, "studio/region");
+  const before = await boxes();
+  expect(before.card).not.toBeNull();
+  expect(before.composer).not.toBeNull();
+  await answer(/How much budget/, "studio/budget", /^Use the maximum/, "studio/region");
+  const during = await boxes();
+  const shown = bar.element().getBoundingClientRect();
+  expect(shown.bottom).toBeLessThanOrEqual(during.composer!.top);
+  expect(shown.left).toBeGreaterThanOrEqual(during.composer!.left - 1);
+  expect(shown.right).toBeLessThanOrEqual(during.composer!.right + 1);
+  await bar.getByRole("button", { name: "Dismiss" }).click();
+  await vi.waitFor(() => expect(bar.query()).toBeNull());
+  const after = await boxes();
+  expect(during).toEqual(before);
+  expect(after).toEqual(before);
+
+  // A card alone, with no composer, shows it at the panel's foot, and the card doesn't move.
+  routeToNewThread("studio/copy");
+  await open(/Send the launch note/, "studio/copy");
+  expect(router.state.location.pathname).toBe("/inbox");
+  expect(composer()).toBeNull();
+  const alone = await settledBox(card);
+  await answer(/Pick a region/, "studio/region", /^East/, "studio/copy");
+  expect(await settledBox(card)).toEqual(alone);
+  const foot = bar.element().getBoundingClientRect();
+  expect(foot.top).toBeGreaterThan(alone!.top);
+  expect(window.innerHeight - foot.bottom).toBeLessThan(40);
+  await bar.getByRole("button", { name: "Dismiss" }).click();
+  await vi.waitFor(() => expect(bar.query()).toBeNull());
+  expect(await settledBox(card)).toEqual(alone);
+});
+
 /** Mounts with Copy answered in `copyThread`, then answers Budget, which opens Copy under its bar. */
 async function answerBudgetIntoCopy(copyThread: FakeThread) {
   const desk = BOARD.desks[0]!;
@@ -2393,7 +2474,7 @@ async function answerBudgetIntoCopy(copyThread: FakeThread) {
     expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
   await expect
-    .element(card.getByRole("status").filter({ hasText: "Sent to" }))
+    .element(page.getByRole("status").filter({ hasText: "Sent to" }))
     .toMatchTextContent("How much budget should each request hold?");
   return env;
 }
@@ -2410,7 +2491,6 @@ it("retires the Sent to bar when the open ask is answered from a link card in it
   };
   await using env = await answerBudgetIntoCopy(linker);
   const { router } = env;
-  const card = page.getByRole("article", { name: "Ask" });
   await page.getByRole("button", { name: /^Show full conversation/ }).click();
   const linkCard = () => document.querySelector(`[data-fork-board-card="studio/copy"]`);
   await vi.waitFor(() => expect(linkCard()).not.toBeNull());
@@ -2428,7 +2508,7 @@ it("retires the Sent to bar when the open ask is answered from a link card in it
 
   // The bar named Budget's send; the newer answer retires it, and the key opens that answer.
   await vi.waitFor(() =>
-    expect(card.getByRole("status").filter({ hasText: "Sent to" }).query()).toBeNull(),
+    expect(page.getByRole("status").filter({ hasText: "Sent to" }).query()).toBeNull(),
   );
   await userEvent.click(itemEditor());
   await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
@@ -2509,7 +2589,7 @@ it("shows where the last answer went only on the ask it advanced to, in its Spac
   });
   const { router } = env;
   const card = page.getByRole("article", { name: "Ask" });
-  const strip = () => card.getByRole("status").filter({ hasText: "Sent to" });
+  const strip = () => page.getByRole("status").filter({ hasText: "Sent to" });
   await mainRow(/How much budget/).click();
   await card.getByRole("button", { name: /^Use the maximum/ }).click();
   await vi.waitFor(() =>

@@ -280,7 +280,6 @@ export function InboxItemCard(props: {
   const gt = useGT();
   const { itemKey } = props.inbox;
   const { row, sentAnswers, loaded } = useInboxItem(itemKey);
-  const sentBar = useSentBarAnswer(itemKey);
   useMarkInboxAskRead(row);
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
   const { inboxShortcuts } = useForkSettings();
@@ -362,7 +361,6 @@ export function InboxItemCard(props: {
       aria-label={gt`Ask`}
       className="chat-content-lane flex flex-col gap-3 py-4"
     >
-      {sentBar === null ? null : <InboxSentBar entry={sentBar} />}
       {expanded ? (
         // Under the conversation, its own surface keeps the ask from reading as a chat message.
         <div className="flex flex-col gap-1.5">
@@ -533,55 +531,65 @@ export function InboxAskPanel(props: {
         ? EnvironmentId.make(target.environmentId)
         : null;
   return (
-    <InboxAskScroll itemKey={itemKey} className="min-h-0 flex-1 overflow-y-auto px-4">
-      <article
-        ref={ref}
-        data-fork-inbox-card
-        // Escape in its reply field comes back here, for the panel's keys.
-        data-board-keys
-        tabIndex={-1}
-        aria-label={gt`Ask`}
-        className="chat-content-lane flex flex-col gap-3 py-4 outline-none"
-      >
-        {row === null ? (
-          <p className="text-muted-foreground text-sm">
-            {loaded ? gt`This ask is no longer on the board.` : gt`Loading the board…`}
-          </p>
-        ) : (
-          <>
-            {sentBar === null ? null : <InboxSentBar entry={sentBar} />}
-            <InboxItemHeader itemKey={itemKey} />
-            <div className="flex flex-wrap gap-1">
-              <InboxCardMoves row={row} threadRef={null} sent={sentAnswers} />
-              <InboxAskSteps itemKey={itemKey} />
-            </div>
-            <div className={CARD_CLASS}>
-              <InboxAskBody
-                row={row}
-                environmentId={environmentId}
-                threadRef={undefined}
-                panelRef={props.panelRef}
-              />
-              {inProgress ? (
-                <InboxAskProgress row={row} panelThreadRef={null} />
-              ) : (
-                <BoardItemAnswer
-                  key={row.key}
-                  itemKey={row.key}
-                  item={row.item}
-                  desk={row.desk}
-                  markdownEnvironmentId={environmentId}
-                  panelThreadRef={null}
-                  numbered
-                  onSent={() => advanceRef.current?.(row.key)}
-                  onPickDestination={() => void openItem(row, { replace: true })}
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <InboxAskScroll itemKey={itemKey} className="min-h-0 flex-1 overflow-y-auto px-4">
+        <article
+          ref={ref}
+          data-fork-inbox-card
+          // Escape in its reply field comes back here, for the panel's keys.
+          data-board-keys
+          tabIndex={-1}
+          aria-label={gt`Ask`}
+          // Room below its answer for the Sent to bar, which floats over the panel's foot.
+          className="chat-content-lane flex flex-col gap-3 pt-4 pb-16 outline-none"
+        >
+          {row === null ? (
+            <p className="text-muted-foreground text-sm">
+              {loaded ? gt`This ask is no longer on the board.` : gt`Loading the board…`}
+            </p>
+          ) : (
+            <>
+              <InboxItemHeader itemKey={itemKey} />
+              <div className="flex flex-wrap gap-1">
+                <InboxCardMoves row={row} threadRef={null} sent={sentAnswers} />
+                <InboxAskSteps itemKey={itemKey} />
+              </div>
+              <div className={CARD_CLASS}>
+                <InboxAskBody
+                  row={row}
+                  environmentId={environmentId}
+                  threadRef={undefined}
+                  panelRef={props.panelRef}
                 />
-              )}
-            </div>
-          </>
-        )}
-      </article>
-    </InboxAskScroll>
+                {inProgress ? (
+                  <InboxAskProgress row={row} panelThreadRef={null} />
+                ) : (
+                  <BoardItemAnswer
+                    key={row.key}
+                    itemKey={row.key}
+                    item={row.item}
+                    desk={row.desk}
+                    markdownEnvironmentId={environmentId}
+                    panelThreadRef={null}
+                    numbered
+                    onSent={() => advanceRef.current?.(row.key)}
+                    onPickDestination={() => void openItem(row, { replace: true })}
+                  />
+                )}
+              </div>
+            </>
+          )}
+        </article>
+      </InboxAskScroll>
+      {sentBar === null ? null : (
+        // Where an ask over a thread shows it, above its composer: out of the card's flow.
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 px-4 pb-4">
+          <div className="chat-content-lane pointer-events-auto">
+            <InboxSentBar entry={sentBar} />
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -591,8 +599,9 @@ const SENT_BAR_MS = 8_000;
 const endSentBar = () => useInboxUiStore.setState({ sentNotice: null });
 
 /**
- * "Sent to <thread> · Open" over the open ask (useSentBarAnswer), for the answer that just went
- * out from this Mac, for SENT_BAR_MS or until dismissed.
+ * "Sent to <thread> · Open" for the open ask (useSentBarAnswer), floating just above its composer,
+ * or the foot of a card-alone ask's panel, out of the content's flow so nothing moves as it comes
+ * and goes. For the answer that just went out from this Mac, for SENT_BAR_MS or until dismissed.
  */
 function InboxSentBar(props: { readonly entry: BoardSentAnswer }) {
   const gt = useGT();
@@ -620,52 +629,55 @@ function InboxSentBar(props: { readonly entry: BoardSentAnswer }) {
   const { inboxShortcuts } = useForkSettings();
   const keyLabel = inboxShortcutLabel(inboxShortcuts, "openLastAnswer", navigator.platform);
   const title = thread === null ? gt`its thread` : inboxThreadTitle(thread.title, gt);
+  // It floats over content, so its tint sits on an opaque surface; it fades in, never slides.
   return (
-    <div
-      role="status"
-      data-fork-inbox-sent
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
-      onFocus={() => setFocused(true)}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
-      }}
-      // Its buttons and keycap keep corners concentric with it: its radius less the 1px border
-      // and 4px padding between them, and the keycap's less its 2px inset in the button.
-      className="flex min-w-0 items-center gap-1.5 rounded-xl border border-success/24 bg-success/8 py-1 ps-2.5 pe-1 text-xs [--control-radius:calc(var(--radius-xl)-5px)] [--keycap-radius:calc(var(--control-radius)-2px)] dark:bg-success/16 [&_[data-slot=kbd]]:rounded-(--keycap-radius)"
-    >
-      <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
-      <span className="min-w-0 truncate">{gt`Sent to ${{ thread: title }}`}</span>
-      <span aria-hidden className="text-muted-foreground">
-        ·
-      </span>
-      <Button
-        size="xs"
-        variant="ghost"
-        aria-keyshortcuts={inboxAriaKeyShortcut(
-          inboxShortcuts,
-          "openLastAnswer",
-          navigator.platform,
-        )}
-        onClick={() => void openThread(ref)}
+    <div className="rounded-xl bg-popover shadow-sm transition-opacity duration-200 ease-out starting:opacity-0">
+      <div
+        role="status"
+        data-fork-inbox-sent
+        onPointerEnter={() => setHovered(true)}
+        onPointerLeave={() => setHovered(false)}
+        onFocus={() => setFocused(true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+        }}
+        // Its buttons and keycap keep corners concentric with it: its radius less the 1px border
+        // and 4px padding between them, and the keycap's less its 2px inset in the button.
+        className="flex min-w-0 items-center gap-1.5 rounded-xl border border-success/24 bg-success/8 py-1 ps-2.5 pe-1 text-xs [--control-radius:calc(var(--radius-xl)-5px)] [--keycap-radius:calc(var(--control-radius)-2px)] dark:bg-success/16 [&_[data-slot=kbd]]:rounded-(--keycap-radius)"
       >
-        {gt({ context: "opens the thread an answer went to" })`Open`}
-        {keyLabel === null ? null : <Kbd>{keyLabel}</Kbd>}
-      </Button>
-      {entry.ask === undefined ? null : (
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">
-          {plainBoardText(entry.ask)}
+        <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
+        <span className="min-w-0 truncate">{gt`Sent to ${{ thread: title }}`}</span>
+        <span aria-hidden className="text-muted-foreground">
+          ·
         </span>
-      )}
-      <Button
-        size="icon-xs"
-        variant="ghost"
-        className="ms-auto"
-        aria-label={gt`Dismiss`}
-        onClick={endSentBar}
-      >
-        <XIcon />
-      </Button>
+        <Button
+          size="xs"
+          variant="ghost"
+          aria-keyshortcuts={inboxAriaKeyShortcut(
+            inboxShortcuts,
+            "openLastAnswer",
+            navigator.platform,
+          )}
+          onClick={() => void openThread(ref)}
+        >
+          {gt({ context: "opens the thread an answer went to" })`Open`}
+          {keyLabel === null ? null : <Kbd>{keyLabel}</Kbd>}
+        </Button>
+        {entry.ask === undefined ? null : (
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+            {plainBoardText(entry.ask)}
+          </span>
+        )}
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          className="ms-auto"
+          aria-label={gt`Dismiss`}
+          onClick={endSentBar}
+        >
+          <XIcon />
+        </Button>
+      </div>
     </div>
   );
 }
@@ -1019,6 +1031,7 @@ export function InboxItemComposerBar(props: {
   const gt = useGT();
   const { itemKey } = props.inbox;
   const { row, sent, sentAnswers } = useInboxItem(itemKey);
+  const sentBar = useSentBarAnswer(itemKey);
   const cardVisible = useCardVisibility((state) => state.visible);
   const model = useInboxModel(true);
   const advanceWithNotice = useInboxAdvanceWithNotice(model);
@@ -1168,29 +1181,37 @@ export function InboxItemComposerBar(props: {
       className="relative flex flex-col pb-1.5"
     >
       {/* Floats above the composer: growing it would re-follow the timeline to its end and
-          bring the card, and so this bar's reason to show, straight back. */}
-      {showBar ? (
+          bring the card, and so the Latest ask bar's reason to show, straight back; the Sent to
+          bar would push the thread up as it came and drop it as it went. */}
+      {showBar || sentBar !== null ? (
         <div
           ref={liftScrollToEnd}
-          role="region"
-          aria-label={gt`Latest ask`}
-          className="absolute inset-x-0 bottom-full mb-1.5 flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-popover/95 px-3 py-2 shadow-sm backdrop-blur-sm"
+          className="absolute inset-x-0 bottom-full mb-1.5 flex min-w-0 flex-col gap-1.5"
         >
-          <span className="truncate text-muted-foreground text-xs">
-            <T context="inbox bar above the composer, followed by the item's question">
-              Latest ask:
-            </T>{" "}
-            <span className="text-foreground">{plainBoardText(row.item.ask)}</span>
-          </span>
-          <InboxAnswerButtons
-            variant="bar"
-            row={row}
-            sent={sentAnswers}
-            inbox={props.inbox}
-            threadRef={props.threadRef}
-            composerRef={props.composerRef}
-            pendingQuestion={props.pendingQuestion}
-          />
+          {sentBar === null ? null : <InboxSentBar entry={sentBar} />}
+          {showBar ? (
+            <div
+              role="region"
+              aria-label={gt`Latest ask`}
+              className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-popover/95 px-3 py-2 shadow-sm backdrop-blur-sm"
+            >
+              <span className="truncate text-muted-foreground text-xs">
+                <T context="inbox bar above the composer, followed by the item's question">
+                  Latest ask:
+                </T>{" "}
+                <span className="text-foreground">{plainBoardText(row.item.ask)}</span>
+              </span>
+              <InboxAnswerButtons
+                variant="bar"
+                row={row}
+                sent={sentAnswers}
+                inbox={props.inbox}
+                threadRef={props.threadRef}
+                composerRef={props.composerRef}
+                pendingQuestion={props.pendingQuestion}
+              />
+            </div>
+          ) : null}
         </div>
       ) : null}
       {thread === null ? null : (

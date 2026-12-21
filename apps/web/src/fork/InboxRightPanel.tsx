@@ -3,7 +3,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/e
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { XIcon } from "lucide-react";
-import { lazy, Suspense, useEffect, useEffectEvent } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, type MouseEvent } from "react";
 
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { resolveShortcutCommand } from "~/keybindings";
@@ -75,11 +75,13 @@ const activeSurface = (hostRef: ScopedThreadRef) => {
 /**
  * Beside an ask shown in `hostRef`'s right panel (its thread's, else the Inbox page's): a link it
  * opens there is remembered, and one an ask before it in the Space left open comes along, over
- * another thread or alone, until it is closed. Only that link moves, not the thread's own tabs.
+ * another thread or alone, until it is closed. Only that link moves, not the thread's own tabs:
+ * the returned handlers go on the ask's text, so only a tab its link click opens is remembered.
  */
 export function useInboxPanelLink(hostRef: ScopedThreadRef | null) {
   const hostKey = hostRef === null ? null : scopedThreadKey(hostRef);
   const spaceId = useActiveSpaceViewKey();
+  const linkClicked = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the right panel store, where an ask's links open (a pull request's after a lookup), and brings the open one to this ask's panel
   useEffect(() => {
     const host = hostKey === null ? null : parseScopedThreadKey(hostKey);
@@ -94,20 +96,51 @@ export function useInboxPanelLink(hostRef: ScopedThreadRef | null) {
         ? from.surfaces.find((entry) => entry.id === link.surfaceId)
         : undefined;
       if (surface !== undefined) reopenAskLink(host, link.hostRef, surface);
+      // The id it has here, which a pull request from another machine qualifies.
+      const reopened = surface === undefined ? undefined : activeSurface(host);
       useInboxUiStore.setState({
-        panelLink: surface === undefined ? null : { spaceId, hostRef: host, surfaceId: surface.id },
+        panelLink:
+          reopened === undefined ? null : { spaceId, hostRef: host, surfaceId: reopened.id },
       });
     }
     let shown = activeSurface(host)?.id ?? null;
     return useRightPanelStore.subscribe(() => {
+      const { surfaces } = selectThreadRightPanelState(
+        useRightPanelStore.getState().byThreadKey,
+        host,
+      );
+      const kept = useInboxUiStore.getState().panelLink;
+      if (
+        kept !== null &&
+        scopedThreadKey(kept.hostRef) === hostKey &&
+        !surfaces.some((entry) => entry.id === kept.surfaceId)
+      ) {
+        useInboxUiStore.setState({ panelLink: null });
+      }
       const active = activeSurface(host);
       if ((active?.id ?? null) === shown) return;
+      // A tab the panel shows because the one before it closed is none of the ask's.
+      const fallback = shown !== null && !surfaces.some((entry) => entry.id === shown);
       shown = active?.id ?? null;
-      if (active !== undefined && isAskLinkSurface(active)) {
+      const opened = linkClicked.current && !fallback;
+      linkClicked.current = false;
+      if (opened && active !== undefined && isAskLinkSurface(active)) {
         useInboxUiStore.setState({ panelLink: { spaceId, hostRef: host, surfaceId: active.id } });
       }
     });
   }, [hostKey, spaceId]);
+  return {
+    onClickCapture: (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest("a") !== null) {
+        linkClicked.current = true;
+      }
+    },
+    // Back up here, a tab the click opened is remembered (one waiting on a lookup stops the click),
+    // so a later tab isn't taken for it.
+    onClick: () => {
+      linkClicked.current = false;
+    },
+  };
 }
 
 /**

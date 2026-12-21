@@ -3988,6 +3988,63 @@ it("keeps a pull request open beside the next ask over another thread", async ()
   expect(panelOf(second.id).surfaces).toHaveLength(1);
 });
 
+it("carries only the pull request the ask opened, never the thread's own tab shown once it closes", async () => {
+  closeBoardTabsAfter();
+  const second = threadWithHistory("second-desk", 1);
+  const desk = BOARD.desks[0]!;
+  await using env = await mountInbox({
+    view: "inbox",
+    otherOnGitHub: true,
+    threads: [second],
+    board: {
+      ...BOARD,
+      desks: [
+        {
+          ...desk,
+          items: desk.items.map((item) =>
+            item.id === "copy"
+              ? { ...item, thread: `t3-thread://v2/${ENVIRONMENT_ID}/${second.id}` }
+              : item,
+          ),
+        },
+      ],
+    },
+  });
+  const { router } = env;
+  const deskRef = { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id };
+  const panelOf = (threadId: string) =>
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, {
+      environmentId: ENVIRONMENT_ID,
+      threadId: ThreadId.make(threadId),
+    });
+  const activeNumber = (threadId: string) => {
+    const panel = panelOf(threadId);
+    const active = panel.surfaces.find((surface) => surface.id === panel.activeSurfaceId);
+    return panel.isOpen && active?.kind === "pull-request" ? active.number : null;
+  };
+  // The desk thread's own pull request, open from its chat.
+  useRightPanelStore.getState().openPullRequest(deskRef, {
+    projectId: PROJECT_ID,
+    repository: "acme/render",
+    number: 99,
+    url: "https://github.com/acme/render/pull/99",
+  });
+  await mainRow(/How much budget/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("link", { name: "the fix" }).click();
+  await vi.waitFor(() => expect(activeNumber(DESK_THREAD.id)).toBe(12));
+  const opened = panelOf(DESK_THREAD.id).activeSurfaceId!;
+  await act(() => useRightPanelStore.getState().closeSurface(deskRef, opened));
+  expect(activeNumber(DESK_THREAD.id)).toBe(99);
+
+  await card.getByRole("button", { name: "Next ask", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`),
+  );
+  await expect.element(card.getByText("Send the launch note?")).toBeVisible();
+  expect(panelOf(second.id).surfaces).toEqual([]);
+});
+
 it("sends no answer from a digit pressed while the web context menu is open", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

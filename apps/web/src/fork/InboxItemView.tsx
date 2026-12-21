@@ -395,7 +395,7 @@ function InboxAskBody(props: {
 }) {
   const { item, desk } = props.row;
   const panelRef = props.threadRef ?? props.panelRef ?? null;
-  useInboxPanelLink(panelRef);
+  const linkClicks = useInboxPanelLink(panelRef);
   // The folder of the item's own file, which its relative links are written from.
   const folder = isHostPath(item.path) ? item.path.slice(0, item.path.lastIndexOf("/")) : null;
   const resolved = new Map<string, AskItemTarget>();
@@ -435,24 +435,26 @@ function InboxAskBody(props: {
   const folds = item.details === null ? [] : item.folds;
   return (
     <AskBoardLinks value={askLinks}>
-      {item.banner === null ? null : (
-        <BoardNotReadyNote>{markdown(item.banner, true)}</BoardNotReadyNote>
-      )}
-      {item.summary === "" ? null : (
-        <div className="text-sm leading-relaxed">{markdown(item.summary, true)}</div>
-      )}
-      {details.trim() === "" ? null : (
-        <div className="border-border border-t pt-3 text-sm">{markdown(details)}</div>
-      )}
-      {folds.map((fold) => (
-        <details key={fold.title} className="group/fold rounded-lg border border-border">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
-            <ChevronRightIcon className="size-3.5 shrink-0 group-open/fold:rotate-90" />
-            {fold.title}
-          </summary>
-          <div className="border-border border-t px-3 py-3">{markdown(fold.text)}</div>
-        </details>
-      ))}
+      <div className="contents" {...linkClicks}>
+        {item.banner === null ? null : (
+          <BoardNotReadyNote>{markdown(item.banner, true)}</BoardNotReadyNote>
+        )}
+        {item.summary === "" ? null : (
+          <div className="text-sm leading-relaxed">{markdown(item.summary, true)}</div>
+        )}
+        {details.trim() === "" ? null : (
+          <div className="border-border border-t pt-3 text-sm">{markdown(details)}</div>
+        )}
+        {folds.map((fold) => (
+          <details key={fold.title} className="group/fold rounded-lg border border-border">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
+              <ChevronRightIcon className="size-3.5 shrink-0 group-open/fold:rotate-90" />
+              {fold.title}
+            </summary>
+            <div className="border-border border-t px-3 py-3">{markdown(fold.text)}</div>
+          </details>
+        ))}
+      </div>
     </AskBoardLinks>
   );
 }

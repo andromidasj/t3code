@@ -31,6 +31,8 @@ interface InboxUiState {
     /** The page it shows on, once the advance lands there; null until then. */
     readonly href: string | null;
   } | null;
+  /** Each list's open search and its query, by Space and tab (inboxSearchKey), for the session. */
+  readonly searches: Readonly<Record<string, string>>;
 }
 
 /** Session state: what the Inbox has unfolded, and the Space whose Inbox place reopens. */
@@ -39,7 +41,22 @@ export const useInboxUiStore = create<InboxUiState>(() => ({
   spaceReturn: null,
   panelLink: null,
   sentNotice: null,
+  searches: {},
 }));
+
+/** Where a list's search is kept: per Space (its view key) and per tab. */
+export const inboxSearchKey = (spaceKey: string | null, tab: InboxTab) =>
+  `${spaceKey ?? ""}:${tab}`;
+
+/** Opens a list's search with `query`, or closes and clears it (null). */
+export function setInboxSearch(key: string, query: string | null): void {
+  useInboxUiStore.setState((state) => {
+    const searches = { ...state.searches };
+    if (query === null) delete searches[key];
+    else searches[key] = query;
+    return { searches };
+  });
+}
 
 /**
  * A new Board answer or move from this Mac, from any view: the "Sent to" bar names an earlier

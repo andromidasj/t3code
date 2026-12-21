@@ -20,6 +20,7 @@ export const INBOX_SHORTCUT_IDS = [
   "listUp",
   "listOpen",
   "openLastAnswer",
+  "searchList",
 ] as const;
 
 export type InboxShortcutId = (typeof INBOX_SHORTCUT_IDS)[number];
@@ -54,6 +55,7 @@ export const DEFAULT_INBOX_SHORTCUTS: InboxShortcuts = {
   listUp: "arrowup",
   listOpen: "enter",
   openLastAnswer: "mod+alt+o",
+  searchList: "mod+f",
 };
 
 /** Whether a value can be the action's shortcut; a digit key takes any digit 1–9, kept as given. */
@@ -318,6 +320,8 @@ const YIELDS_TO: Readonly<Record<InboxShortcutId, (command: string) => boolean>>
   listUp: () => false,
   listOpen: () => false,
   openLastAnswer: () => false,
+  // A focused preview takes its keys in its own frame.
+  searchList: (command) => command === "preview.find",
 };
 
 /** The app commands each action deliberately takes over while the Inbox is shown. */
@@ -333,6 +337,7 @@ const TAKES_OVER: Readonly<Record<InboxShortcutId, (command: string) => boolean>
   listUp: () => false,
   listOpen: () => false,
   openLastAnswer: () => false,
+  searchList: (command) => command === "chat.find",
 };
 
 /**

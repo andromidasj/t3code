@@ -266,3 +266,9 @@
 .inbox-zero-link:focus-visible {
   text-decoration: underline;
 }
+
+.inbox-search-mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--warning) 32%, transparent);
+  color: inherit;
+}

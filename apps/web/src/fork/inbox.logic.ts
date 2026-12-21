@@ -9,6 +9,7 @@ import {
   findBoardItem,
   isBoardTagFilterActive,
   parseBoardItemKey,
+  plainBoardText,
   rankBoardItems,
   type BoardItemRow,
   type BoardTagFilter,
@@ -588,6 +589,76 @@ export function filterInbox(model: InboxModel, filter: InboxFilter): InboxModel 
     notReady: keep(model.notReady),
     closed: model.closed.filter((entry) => entry.kind === "settled" || passes(entry)),
   };
+}
+
+/** A thread's title by its link, for search; undefined for one this client doesn't hold. */
+export type InboxThreadTitles = (
+  thread: { readonly environmentId: string; readonly threadId: string } | null,
+) => string | undefined;
+
+/**
+ * The tab's rows whose ask, summary, details, desk or source thread title holds the query, any
+ * case; the other tabs as they are. An empty query keeps every row.
+ */
+export function searchInbox(
+  model: InboxModel,
+  tab: InboxTab,
+  query: string,
+  titleOf: InboxThreadTitles,
+): InboxModel {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return model;
+  const hit = (texts: ReadonlyArray<string | null | undefined>) =>
+    texts.some((text) => text != null && text.toLowerCase().includes(needle));
+  const item = (entry: InboxItemEntry) => {
+    const { item: ask, desk } = entry.row;
+    return hit([
+      plainBoardText(ask.ask),
+      plainBoardText(ask.summary),
+      ask.details ?? ask.body,
+      ask.banner,
+      desk.name,
+      titleOf(boardThreadLinkRef(ask.thread)),
+      titleOf(entry.sent),
+    ]);
+  };
+  switch (tab) {
+    case "needs":
+      return {
+        ...model,
+        needs: model.needs.filter(item),
+        replies: model.replies.filter((entry) => hit([entry.thread.title])),
+      };
+    case "running":
+      return {
+        ...model,
+        inflight: {
+          stuck: model.inflight.stuck.filter(item),
+          acting: model.inflight.acting.filter(item),
+        },
+      };
+    case "snoozed":
+      return {
+        ...model,
+        snoozed: model.snoozed.filter(item),
+        notReady: model.notReady.filter(item),
+      };
+    case "closed":
+      return {
+        ...model,
+        closed: model.closed.filter((entry) =>
+          entry.kind === "settled"
+            ? hit([entry.thread.title])
+            : hit([
+                plainBoardText(entry.ask),
+                plainBoardText(entry.summary),
+                entry.answer?.text,
+                entry.desk.name,
+                titleOf(entry.thread),
+              ]),
+        ),
+      };
+  }
 }
 
 export interface InboxFacets {

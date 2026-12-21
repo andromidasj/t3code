@@ -432,7 +432,12 @@ async function mountInbox(
     localStorage.removeItem("t3code:fork:board-answer-routes");
     localStorage.removeItem("t3code:fork:inbox-moves");
   });
-  useInboxUiStore.setState({ expandedKey: null, spaceReturn: null, sentNotice: null });
+  useInboxUiStore.setState({
+    expandedKey: null,
+    spaceReturn: null,
+    sentNotice: null,
+    searches: {},
+  });
   updateForkSettings({
     boardEnabled: true,
     spacesEnabled: !options.spacesOff,
@@ -5365,6 +5370,146 @@ it("lists what closed in the last week: the desks' done asks, answered asks that
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${SETTLED_THREAD.id}`),
   );
+});
+
+const searchKey = "{ControlOrMeta>}f{/ControlOrMeta}";
+const searchField = () => page.getByRole("searchbox", { name: "Search the list" });
+const marks = (scope: ReturnType<typeof page.getByRole>) =>
+  [...(scope.query()?.querySelectorAll("[data-inbox-search-match]") ?? [])].map(
+    (mark) => mark.textContent,
+  );
+
+it("searches the list as you type, on asks, summaries, details, desks and threads, marking matches", async () => {
+  await using _env = await mountInbox({ view: "inbox" });
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(2));
+  await userEvent.keyboard(searchKey);
+  await expect.element(searchField()).toHaveFocus();
+  // Details aren't on the row, but they match.
+  await userEvent.keyboard("LIMIT");
+  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/budget"]));
+  await expect.element(mainList().getByText("1 result")).toBeVisible();
+  // A summary, any case, marked where it shows.
+  await userEvent.clear(searchField());
+  await userEvent.keyboard("draft");
+  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/copy"]));
+  expect(marks(mainRow(/Send the launch note/))).toEqual(["draft"]);
+  // The desk's name.
+  await userEvent.clear(searchField());
+  await userEvent.keyboard("studio");
+  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/budget", "studio/copy"]));
+  await expect.element(mainList().getByText("2 results")).toBeVisible();
+  // A thread's title: the reply waiting under the asks.
+  await userEvent.clear(searchField());
+  await userEvent.keyboard(`thread ${REPLY_THREAD.id}`);
+  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual([threadKey(REPLY_THREAD)]));
+  expect(marks(mainList())).toEqual([`Thread ${REPLY_THREAD.id}`]);
+  // It stacks with the filter; the sidebar still counts every ask.
+  await userEvent.clear(searchField());
+  await userEvent.keyboard("studio");
+  await pickFilter(/^Ops/, "menuitemcheckbox");
+  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/budget"]));
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
+  await clearFilter();
+  // Nothing found says so rather than inbox zero.
+  await userEvent.click(searchField());
+  await userEvent.clear(searchField());
+  await userEvent.keyboard("zebra");
+  await expect.element(page.getByText("Nothing in this list matches your search.")).toBeVisible();
+  expect(page.getByRole("heading", { name: "Inbox zero" }).query()).toBeNull();
+});
+
+it("opens a result with Enter, counts and steps it within the results, and Escape goes back to them, then clears", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await tab(/^Snoozed/).click();
+  await vi.waitFor(() =>
+    expect(rowKeys(mainAsks())).toEqual(["studio/renewal", "studio/offsite", "studio/invoice"]),
+  );
+  await page.getByRole("button", { name: "Search the list" }).click();
+  await expect.element(searchField()).toHaveFocus();
+  await userEvent.keyboard("in");
+  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/renewal", "studio/invoice"]));
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/renewal" }),
+  );
+  const card = page.getByRole("article", { name: "Ask" });
+  await expect.element(card.getByText("1 of 2")).toBeVisible();
+  await card.getByRole("button", { name: "Next ask" }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/invoice" }),
+  );
+  await expect.element(card.getByText("2 of 2")).toBeVisible();
+
+  // Escape from the ask: back to the results, the query kept.
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/renewal", "studio/invoice"]));
+  await expect.element(searchField()).toHaveValue("in");
+  // Escape in the list: the query clears and the field closes.
+  await vi.waitFor(() =>
+    expect(document.activeElement?.closest("[data-inbox-row]")).not.toBeNull(),
+  );
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(searchField().query()).toBeNull());
+  await vi.waitFor(() =>
+    expect(rowKeys(mainAsks())).toEqual(["studio/renewal", "studio/offsite", "studio/invoice"]),
+  );
+});
+
+it("keeps each list's search for the session, per Space and per list", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(2));
+  await userEvent.keyboard(searchKey);
+  await userEvent.keyboard("launch");
+  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/copy"]));
+  // Another list has its own.
+  await tab(/^Snoozed/).click();
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(3));
+  expect(searchField().query()).toBeNull();
+  await userEvent.keyboard(searchKey);
+  await userEvent.keyboard("pay");
+  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/invoice"]));
+  await tab(/^Needs you/).click();
+  await expect.element(searchField()).toHaveValue("launch");
+  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/copy"]));
+  // Another Space has its own.
+  await act(() => updateForkSettings({ activeSpaceId: "elsewhere" }));
+  await act(() => router.navigate({ to: "/inbox" }));
+  await expect.element(page.getByRole("heading", { name: "Inbox zero" })).toBeVisible();
+  expect(searchField().query()).toBeNull();
+  await act(() => updateForkSettings({ activeSpaceId: "studio" }));
+  await act(() => router.navigate({ to: "/inbox" }));
+  await expect.element(searchField()).toHaveValue("launch");
+  await tab(/^Snoozed/).click();
+  await expect.element(searchField()).toHaveValue("pay");
+});
+
+it("takes ⌘F to the Inbox list's search over an ask on a thread, and leaves a plain thread's ⌘F to Find", async () => {
+  await using env = await mountInbox({ view: "inbox", threadFind: true });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  await userEvent.keyboard(searchKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await expect.element(searchField()).toHaveFocus();
+  expect(document.querySelector("[data-thread-find-bar]")).toBeNull();
+
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: OTHER_THREAD.id },
+    }),
+  );
+  await expect.element(page.getByText("Answer 0 for other.", { exact: false })).toBeVisible();
+  await userEvent.keyboard(searchKey);
+  await vi.waitFor(() =>
+    expect(document.activeElement?.closest("[data-thread-find-bar]")).not.toBeNull(),
+  );
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`);
 });
 
 /** A thread where the rotate ask was answered, then replied to; one turn came before. */

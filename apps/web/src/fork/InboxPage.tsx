@@ -9,12 +9,15 @@ import {
   EllipsisIcon,
   FilterIcon,
   InboxIcon,
+  SearchIcon,
   SquarePenIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { draftPenClassName } from "~/components/sidebar/SidebarThreadRow";
 import { Badge } from "~/components/ui/badge";
+import { Kbd } from "~/components/ui/kbd";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "~/components/ui/empty";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
@@ -60,6 +63,15 @@ import {
 import { InboxFilterMenu, InboxFilterPills } from "./InboxFilterMenu";
 import { InboxZero } from "./InboxZero";
 import {
+  InboxSearchBar,
+  InboxSearchQuery,
+  openInboxSearch,
+  SearchHighlight,
+  useInboxSearch,
+} from "./inboxSearch";
+import { inboxAriaKeyShortcut, inboxShortcutLabel } from "./inboxShortcuts.logic";
+import { inboxSearchKey, setInboxSearch } from "./inboxUiStore";
+import {
   ClosedStateLabel,
   InboxClosedAskPanel,
   useClosedAskState,
@@ -92,6 +104,7 @@ import {
   useInboxAnswerBlock,
   useInboxStepKeys,
   useMoveInboxAsk,
+  useSearchedInboxModel,
   useOpenThread,
   type InboxMoveChoice,
   useOpenInboxItem,
@@ -109,8 +122,11 @@ export function InboxPage() {
   const inboxMode = useInboxMode();
   const tab = useRouteInboxTab();
   const { inboxItem, inboxFind, inboxFindIn, inboxClosed } = useSearch({ from: "/_chat/inbox" });
-  const { all, model, filter, setFilter, data } = useInbox(inboxMode);
+  const { all, model: picked, filter, setFilter, data } = useInbox(inboxMode);
+  const model = useSearchedInboxModel(picked);
   useInboxStepKeys(model);
+  const search = useInboxSearch(tab);
+  const router = useRouter();
   const board = useBoardData(inboxMode);
   const navigate = useNavigate();
   const labels = useInboxTabLabels();
@@ -142,6 +158,7 @@ export function InboxPage() {
               />
             </div>
             <div className="ms-auto flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+              <InboxSearchButton onClick={() => openInboxSearch(router)} />
               <InboxFilterMenu
                 all={all}
                 tab={tab}
@@ -182,6 +199,7 @@ export function InboxPage() {
               tab={tab}
               label={labels[tab]}
               filtered={filtered}
+              search={search}
               boardRead={board.data !== null || !board.loading}
               unreadAsks={desks.some((desk) => desk.errors.length > 0)}
             />
@@ -243,9 +261,17 @@ function InboxMainList(props: {
   boardRead: boolean;
   /** A desk of the Space reports files it couldn't read, so an empty Needs you may hide asks. */
   unreadAsks: boolean;
+  /** The list's search query while its field is open (searchInbox already applied), else null. */
+  search: string | null;
 }) {
   const gt = useGT();
   const { tab, model } = props;
+  const searching = props.search !== null && props.search.trim() !== "";
+  const spaceKey = useActiveSpaceViewKey();
+  const closeSearch = () => {
+    setInboxSearch(inboxSearchKey(spaceKey, tab), null);
+    focusInboxList(listRef.current);
+  };
   const openItem = useOpenInboxItem();
   const openThread = useOpenThread();
   const opened = useInboxOpened();
@@ -356,8 +382,9 @@ function InboxMainList(props: {
   };
 
   const empty = groups.every((group) => group.entries.length === 0) && replies.length === 0;
-  // Needs you with nothing waiting, filters off and every desk read.
-  const zero = empty && tab === "needs" && !props.filtered && !props.unreadAsks;
+  const results = groups.reduce((count, group) => count + group.entries.length, 0) + replies.length;
+  // Needs you with nothing waiting, filters off, no search and every desk read.
+  const zero = empty && tab === "needs" && !props.filtered && !searching && !props.unreadAsks;
   const listRef = useRef<HTMLDivElement>(null);
   const ready = props.boardRead && !empty;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves DOM focus onto the list as it opens, or as its rows first load, so its keys work without a click; after a Space switch, at the list's scroll then
@@ -380,7 +407,29 @@ function InboxMainList(props: {
       data-inbox-tab={tab}
       role="region"
       aria-label={props.label}
-      onKeyDown={(event) => onInboxListKeyDown(event, inboxShortcuts, { router })}
+      onKeyDown={(event) => {
+        if (props.search !== null && !event.nativeEvent.isComposing) {
+          const row = event.target instanceof HTMLElement ? event.target : null;
+          const bare = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+          if (event.key === "Escape" && bare) {
+            event.preventDefault();
+            closeSearch();
+            return;
+          }
+          // Up from the first result goes back to the search field.
+          if (
+            event.key === "ArrowUp" &&
+            bare &&
+            row?.dataset.inboxRow !== undefined &&
+            event.currentTarget.querySelector("[data-inbox-row]") === row
+          ) {
+            event.preventDefault();
+            event.currentTarget.querySelector<HTMLElement>("[data-inbox-search-input]")?.focus();
+            return;
+          }
+        }
+        onInboxListKeyDown(event, inboxShortcuts, { router });
+      }}
       onFocus={(event) => {
         if (event.target instanceof HTMLElement && event.target.dataset.inboxRow !== undefined) {
           rememberInboxRowFocus(event.currentTarget, event.target);
@@ -393,6 +442,9 @@ function InboxMainList(props: {
       // restored scroll back to the top.
       className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
     >
+      {props.search === null ? null : (
+        <InboxSearchBar tab={tab} query={props.search} results={results} onClose={closeSearch} />
+      )}
       {zero ? (
         <InboxZero
           closedToday={
@@ -402,54 +454,61 @@ function InboxMainList(props: {
           snoozed={inboxTabCount(model, "snoozed")}
         />
       ) : empty ? (
-        <InboxEmpty tab={tab} filtered={props.filtered} unreadAsks={props.unreadAsks} />
+        <InboxEmpty
+          tab={tab}
+          filtered={props.filtered}
+          searching={searching}
+          unreadAsks={props.unreadAsks}
+        />
       ) : null}
       {empty ? null : (
-        <div
-          className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 py-2"
-          style={
-            {
-              "--inbox-source-width": `min(${sourceChars + 2}ch + 0.875rem, 11rem)`,
-            } as CSSProperties
-          }
-        >
-          {groups.map((group) =>
-            group.entries.length === 0 ? null : group.label === null ? (
-              <div
-                key={group.id}
-                role="list"
-                aria-label={gt`Asks`}
-                className={cn("flex flex-col", tab === "running" && "gap-1.5")}
+        <InboxSearchQuery query={searching ? (props.search ?? "") : ""}>
+          <div
+            className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 py-2"
+            style={
+              {
+                "--inbox-source-width": `min(${sourceChars + 2}ch + 0.875rem, 11rem)`,
+              } as CSSProperties
+            }
+          >
+            {groups.map((group) =>
+              group.entries.length === 0 ? null : group.label === null ? (
+                <div
+                  key={group.id}
+                  role="list"
+                  aria-label={gt`Asks`}
+                  className={cn("flex flex-col", tab === "running" && "gap-1.5")}
+                >
+                  {group.entries.map(row)}
+                </div>
+              ) : (
+                <InboxGroup key={group.id} label={group.label}>
+                  {group.entries.map(row)}
+                </InboxGroup>
+              ),
+            )}
+            {replies.length === 0 ? null : (
+              <InboxGroup
+                label={gt({
+                  context: "inbox group of the user's threads with an unseen reply",
+                })`Replies`}
               >
-                {group.entries.map(row)}
-              </div>
-            ) : (
-              <InboxGroup key={group.id} label={group.label}>
-                {group.entries.map(row)}
+                {replies.map((entry) => (
+                  <InboxReplyRow
+                    key={entry.key}
+                    entry={entry}
+                    onOpen={() =>
+                      void openThread({
+                        environmentId: entry.thread.environmentId,
+                        threadId: entry.thread.id,
+                      })
+                    }
+                  />
+                ))}
               </InboxGroup>
-            ),
-          )}
-          {replies.length === 0 ? null : (
-            <InboxGroup
-              label={gt({
-                context: "inbox group of the user's threads with an unseen reply",
-              })`Replies`}
-            >
-              {replies.map((entry) => (
-                <InboxReplyRow
-                  key={entry.key}
-                  entry={entry}
-                  onOpen={() =>
-                    void openThread({
-                      environmentId: entry.thread.environmentId,
-                      threadId: entry.thread.id,
-                    })
-                  }
-                />
-              ))}
-            </InboxGroup>
-          )}
-        </div>
+            )}
+          </div>
+        </InboxSearchQuery>
       )}
       {tab === "closed" || zero ? null : (
         <div className="mx-auto flex w-full max-w-5xl px-2 pt-1 pb-6">
@@ -457,6 +516,38 @@ function InboxMainList(props: {
         </div>
       )}
     </div>
+  );
+}
+
+/** Opens the list's search, as Search the List's key does, which it names. */
+function InboxSearchButton(props: { onClick: () => void }) {
+  const gt = useGT();
+  const { inboxShortcuts } = useForkSettings();
+  const label = inboxShortcutLabel(inboxShortcuts, "searchList", navigator.platform);
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt`Search the list`}
+            aria-keyshortcuts={inboxAriaKeyShortcut(
+              inboxShortcuts,
+              "searchList",
+              navigator.platform,
+            )}
+            onClick={props.onClick}
+          />
+        }
+      >
+        <SearchIcon />
+      </TooltipTrigger>
+      <TooltipPopup>
+        {gt`Search the list`}
+        {label === null ? null : <Kbd className="ms-1.5">{label}</Kbd>}
+      </TooltipPopup>
+    </Tooltip>
   );
 }
 
@@ -492,23 +583,32 @@ function InboxRecentlyClosedLink(props: { count: number }) {
   );
 }
 
-function InboxEmpty(props: { tab: InboxTab; filtered: boolean; unreadAsks: boolean }) {
+function InboxEmpty(props: {
+  tab: InboxTab;
+  filtered: boolean;
+  searching: boolean;
+  unreadAsks: boolean;
+}) {
   const gt = useGT();
   const unread = props.tab === "needs" && !props.filtered && props.unreadAsks;
-  const text = props.filtered
-    ? gt`No asks here match this filter.`
-    : unread
-      ? gt`Some asks couldn't be read. Refresh the board to try again.`
-      : {
-          needs: gt`Nothing needs you here.`,
-          running: gt`Nothing running here.`,
-          closed: gt`Nothing closed in the last 7 days.`,
-          snoozed: gt`No snoozed asks.`,
-        }[props.tab];
+  const text = props.searching
+    ? gt`Nothing in this list matches your search.`
+    : props.filtered
+      ? gt`No asks here match this filter.`
+      : unread
+        ? gt`Some asks couldn't be read. Refresh the board to try again.`
+        : {
+            needs: gt`Nothing needs you here.`,
+            running: gt`Nothing running here.`,
+            closed: gt`Nothing closed in the last 7 days.`,
+            snoozed: gt`No snoozed asks.`,
+          }[props.tab];
   return (
     <Empty size="compact">
       <EmptyHeader>
-        <EmptyMedia variant="icon">{props.filtered ? <FilterIcon /> : <InboxIcon />}</EmptyMedia>
+        <EmptyMedia variant="icon">
+          {props.searching ? <SearchIcon /> : props.filtered ? <FilterIcon /> : <InboxIcon />}
+        </EmptyMedia>
         <EmptyDescription>{text}</EmptyDescription>
       </EmptyHeader>
     </Empty>
@@ -650,7 +750,9 @@ function InboxAskRow(props: {
         </span>
         <span className="hidden w-(--inbox-source-width) shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
           <SourceDot color={domain?.color ?? null} />
-          <span className="truncate">{props.source}</span>
+          <span className="truncate">
+            <SearchHighlight text={props.source} />
+          </span>
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span
@@ -661,7 +763,9 @@ function InboxAskRow(props: {
           >
             <span className="flex min-w-0 items-center gap-1.5 @2xl/inbox:hidden">
               <SourceDot color={domain?.color ?? null} />
-              <span className="truncate">{props.source}</span>
+              <span className="truncate">
+                <SearchHighlight text={props.source} />
+              </span>
             </span>
             {wake ? (
               <span className="hidden min-w-0 items-center gap-1.5 @md/inbox:flex">
@@ -674,9 +778,14 @@ function InboxAskRow(props: {
           </span>
           <span className="line-clamp-2 text-sm leading-snug">
             <span className={cn("text-foreground", props.unread ? "font-semibold" : "font-medium")}>
-              {ask}
+              <SearchHighlight text={ask} />
             </span>
-            {detail === "" ? null : <span className="text-muted-foreground"> {detail}</span>}
+            {detail === "" ? null : (
+              <span className="text-muted-foreground">
+                {" "}
+                <SearchHighlight text={detail} />
+              </span>
+            )}
           </span>
         </span>
         {/* The row's actions take this corner while they show. */}
@@ -817,10 +926,13 @@ function InboxRunningCard(props: {
                 })`Working on your answer:`}{" "}
               </span>
               <span className="font-medium text-foreground">
-                {plainBoardText(entry.row.item.ask)}
+                <SearchHighlight text={plainBoardText(entry.row.item.ask)} />
               </span>
               {props.thread === "" ? null : (
-                <span className="text-muted-foreground"> · {props.thread}</span>
+                <span className="text-muted-foreground">
+                  {" · "}
+                  <SearchHighlight text={props.thread} />
+                </span>
               )}
             </span>
             <span className="w-14 shrink-0 whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
@@ -940,12 +1052,19 @@ function InboxClosedRowFrame(props: {
         <span className="w-3 shrink-0" />
         <span className="hidden w-(--inbox-source-width) shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
           <SourceDot color={props.color} />
-          <span className="truncate">{props.source}</span>
+          <span className="truncate">
+            <SearchHighlight text={props.source} />
+          </span>
         </span>
         <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
-          <span className="font-medium">{props.title}</span>
+          <span className="font-medium">
+            <SearchHighlight text={props.title} />
+          </span>
           {props.detail === "" ? null : (
-            <span className="text-muted-foreground"> {props.detail}</span>
+            <span className="text-muted-foreground">
+              {" "}
+              <SearchHighlight text={props.detail} />
+            </span>
           )}
         </span>
         {props.state === null ? null : (
@@ -975,7 +1094,9 @@ function InboxReplyRow(props: { entry: InboxReplyEntry; onOpen: () => void }) {
           <span aria-hidden className="size-2 rounded-full bg-primary" />
         </span>
         <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
-          <span className="font-semibold">{title}</span>
+          <span className="font-semibold">
+            <SearchHighlight text={title} />
+          </span>
           <span className="text-muted-foreground"> {gt`Reply waiting`}</span>
         </span>
         <span className="w-14 shrink-0 whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums">

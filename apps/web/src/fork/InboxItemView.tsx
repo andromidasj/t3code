@@ -107,6 +107,7 @@ import {
   useInboxAnswerBlock,
   useInboxModel,
   useInboxStepKeys,
+  useSearchedInboxModel,
   useMoveInboxAsk,
   useOpenInboxEntry,
   useOpenInboxItem,
@@ -701,7 +702,7 @@ function InboxCardMoves(props: {
  */
 function InboxAskSteps(props: { readonly itemKey: string }) {
   const gt = useGT();
-  const model = useInboxModel(true);
+  const model = useSearchedInboxModel(useInboxModel(true));
   const tab = useRouteInboxTab();
   const { inboxShortcuts } = useForkSettings();
   const openEntry = useOpenInboxEntry();
@@ -1007,7 +1008,7 @@ export function InboxItemComposerBar(props: {
   const cardVisible = useCardVisibility((state) => state.visible);
   const model = useInboxModel(true);
   const advanceWithNotice = useInboxAdvanceWithNotice(model);
-  useInboxStepKeys(model);
+  useInboxStepKeys(useSearchedInboxModel(model));
   const thread = useThreadShell(props.threadRef);
   const { environments } = useEnvironments();
   const { inboxShortcuts } = useForkSettings();

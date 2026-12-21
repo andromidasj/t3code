@@ -56,6 +56,7 @@ import {
   inboxTabItems,
   nextInboxAsk,
   resolveInboxFilter,
+  searchInbox,
   stepInbox,
   type InboxEntry,
   type InboxModel,
@@ -86,6 +87,7 @@ import {
   useRouteInboxTab,
 } from "./inboxView";
 import { useInboxUiStore } from "./inboxUiStore";
+import { openInboxSearch, useInboxSearch } from "./inboxSearch";
 import { filterSpaceThreads, type SpaceScope } from "./spacesView.logic";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 import { keepSpaceForRoute } from "./useSidebarSpaces";
@@ -145,6 +147,23 @@ export function useInbox(active: boolean) {
 
 /** The shown Space's Inbox as its lists show it (see useInbox). */
 export const useInboxModel = (active: boolean): InboxModel => useInbox(active).model;
+
+/**
+ * The model with the shown tab's search applied (searchInbox), as its list, its steps and an
+ * ask's place in it read it; the sidebar's counts stay whole.
+ */
+export function useSearchedInboxModel(model: InboxModel): InboxModel {
+  const tab = useRouteInboxTab();
+  const query = useInboxSearch(tab);
+  const shells = useQuietThreadShells();
+  if (query === null || query.trim() === "") return model;
+  const titles = new Map(
+    shells.map((shell) => [`${shell.environmentId}/${shell.id}`, shell.title]),
+  );
+  return searchInbox(model, tab, query, (thread) =>
+    thread === null ? undefined : titles.get(`${thread.environmentId}/${thread.threadId}`),
+  );
+}
 
 const NO_THREADS: ReadonlyArray<never> = [];
 
@@ -558,6 +577,19 @@ export function useInboxStepKeys(model: InboxModel) {
     const platform = navigator.platform;
     const jump = inboxDigitFromEvent(event, inboxShortcuts, platform, "jumpToAsk");
     const surface = shownInboxSurface();
+    // Ahead of chat.find: an ask over a thread searches its Inbox list, not the thread.
+    if (
+      matchesInboxShortcut(event, inboxShortcuts, "searchList", platform) &&
+      inboxKeyActs(event, "searchList", inboxShortcuts, {
+        router,
+        surface: surface ?? document.querySelector<HTMLElement>("[data-inbox-closed-card]"),
+      })
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      openInboxSearch(router);
+      return;
+    }
     if (
       jump !== null &&
       inboxKeyActs(event, "jumpToAsk", inboxShortcuts, {

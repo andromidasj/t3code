@@ -43,6 +43,8 @@ const conflicts = (id: InboxShortcutId, shortcuts: InboxShortcuts = DEFAULT_INBO
       binding("escape", "thread.stop"),
       binding("mod+g", "thread.settle", "false"),
       binding("mod+shift+y", "thread.pin"),
+      binding("mod+f", "chat.find", "!terminalFocus && !previewFocus"),
+      binding("mod+f", "preview.find", "previewFocus"),
     ],
     forkShortcuts: [{ label: "Toggle the Board", shortcuts: [parseKeybindingShortcut("mod+b")!] }],
     platform: MAC,
@@ -61,6 +63,8 @@ describe("inboxShortcutConflicts", () => {
     expect(conflicts("back")).toEqual({ clashes: [], takesOver: ["thread.stop"] });
     // An unassigned binding is no clash.
     expect(conflicts("conversation")).toEqual({ clashes: [], takesOver: [] });
+    // Search the List takes a thread's Find while the Inbox is in front; a preview keeps its own.
+    expect(conflicts("searchList")).toEqual({ clashes: [], takesOver: ["chat.find"] });
   });
 
   it("warns about app, Inbox and fork shortcuts a remapped key shares", () => {
@@ -187,6 +191,15 @@ describe("inboxShortcuts", () => {
     expect(
       normalizeInboxShortcuts({ conversation: "mod+y", openInbox: "", answer: "mod+a", next: 3 }),
     ).toEqual({ ...DEFAULT_INBOX_SHORTCUTS, conversation: "mod+y", openInbox: "" });
+  });
+
+  it("gives settings saved before Search the List existed its default", () => {
+    const { searchList: _, ...saved } = { ...DEFAULT_INBOX_SHORTCUTS, back: "mod+escape" };
+    expect(normalizeInboxShortcuts(saved)).toEqual({
+      ...DEFAULT_INBOX_SHORTCUTS,
+      back: "mod+escape",
+      searchList: "mod+f",
+    });
   });
 
   it("answers by the plain-digit key of settings saved while ⌘1–9 answered", () => {

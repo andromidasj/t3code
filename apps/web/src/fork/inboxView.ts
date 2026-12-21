@@ -144,6 +144,10 @@ const ViewRouteSchema = Schema.Struct({
   focuses: Schema.optional(
     Schema.Record(Schema.String, Schema.Struct({ key: Schema.String, index: Schema.Number })),
   ),
+  /** The one selection builds before `focuses` kept, of its own tab; read into `focuses`. */
+  focus: Schema.optional(
+    Schema.Struct({ tab: Schema.String, key: Schema.String, index: Schema.Number }),
+  ),
 });
 export type SidebarViewRoute = typeof ViewRouteSchema.Type;
 const ViewRoutesSchema = Schema.Record(Schema.String, ViewRouteSchema);
@@ -283,11 +287,15 @@ export function takeInboxScroll(place: string): number | null {
 
 /** Where each view of the Space was last left on this device. */
 export function readSidebarViewRoute(spaceId: string | null): SidebarViewRoute {
-  return (
+  const { focus, ...route } =
     readLocalStorageValue(VIEW_ROUTES_KEY, NO_VIEW_ROUTES, ViewRoutesSchema)[
       sidebarViewKey(spaceId)
-    ] ?? {}
-  );
+    ] ?? {};
+  if (focus === undefined || route.focuses?.[focus.tab] !== undefined) return route;
+  return {
+    ...route,
+    focuses: { ...route.focuses, [focus.tab]: { key: focus.key, index: focus.index } },
+  };
 }
 
 const activeSpaceViewKey = (settings: ForkSettings): string | null =>

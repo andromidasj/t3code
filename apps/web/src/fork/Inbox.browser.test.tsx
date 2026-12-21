@@ -1491,6 +1491,26 @@ it("brings back an Inbox left on Parked, before Parked merged into Snoozed, on S
   await expect.element(tab(/^Snoozed/)).toHaveAttribute("aria-current", "page");
 });
 
+it("selects the row an older build kept as its one list selection (r1 #12)", async () => {
+  await using env = await mountInbox();
+  const { router } = env;
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`),
+  );
+  localStorage.setItem(
+    "t3code:fork:sidebar-view-routes",
+    JSON.stringify({
+      studio: {
+        inbox: { tab: "needs", item: null },
+        focus: { tab: "needs", key: "studio/copy", index: 1 },
+      },
+    }),
+  );
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/copy"));
+});
+
 it("shows Snoozed on Back to a history entry an older build left on Parked", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

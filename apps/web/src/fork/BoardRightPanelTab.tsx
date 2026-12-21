@@ -288,7 +288,8 @@ export function BoardRightPanelTab(props: {
           onOpenFile={openFileIn(itemThread)}
           onSelectItem={showItem}
           onAnswered={backToList}
-          step={itemStep}
+          // The Inbox steps through its own order; the Board's would mix the two.
+          step={inboxMode ? null : itemStep}
           leading={
             // Inbox mode has no Board list to go back to (withoutBoardTab).
             inboxMode ? null : (

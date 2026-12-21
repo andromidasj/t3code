@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
-import { render } from "../../test/render";
+import { render, stubGlobal } from "../../test/render";
 import { ForkHistorySwipeNavigation } from "./ForkHistorySwipeNavigation";
 import { updateForkSettings } from "./forkSettings";
 import { useSpaceSwipe } from "./useSpaceSwipe";
@@ -67,6 +67,39 @@ it("goes neither back nor forward for a swipe that switched the Space", async ()
   const area = screen.container.querySelector('[data-testid="space-swipe"]')!;
 
   swipe(area, [-40, -40, -40, 0]);
+
+  expect(onSwitch.mock.calls).toEqual([[-1]]);
+  expect(navigateHistory).not.toHaveBeenCalled();
+});
+
+it("goes neither back nor forward for the tail of a desktop swipe that switched on its first wheel", async () => {
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  using navigateHistory = historyWithBack();
+  const begins: Array<() => void> = [];
+  const ends: Array<() => void> = [];
+  const listen = (listeners: Array<() => void>) => (listener: () => void) => {
+    listeners.push(listener);
+    return () => void listeners.splice(listeners.indexOf(listener), 1);
+  };
+  using _bridge = stubGlobal("desktopBridge", {
+    onTrackpadScrollBegin: listen(begins),
+    onTrackpadScrollEnd: listen(ends),
+  });
+  updateForkSettings({ disableHistorySwipeNavigation: false });
+  const onSwitch = vi.fn();
+  await using screen = await render(
+    <>
+      <ForkHistorySwipeNavigation />
+      <SpaceSwipeArea onSwitch={onSwitch} />
+    </>,
+  );
+  const area = screen.container.querySelector('[data-testid="space-swipe"]')!;
+
+  // The gesture's first wheel reaches the page before Electron's scroll begin.
+  swipe(area, [-42]);
+  for (const begin of begins) begin();
+  swipe(area, [-45, -45, -45]);
+  for (const end of ends) end();
 
   expect(onSwitch.mock.calls).toEqual([[-1]]);
   expect(navigateHistory).not.toHaveBeenCalled();

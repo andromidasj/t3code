@@ -91,7 +91,7 @@ export function useSpaceSwipe(
       bridge !== undefined && isMacPlatform(navigator.platform)
         ? [
             bridge.onTrackpadScrollBegin(() => {
-              state = beginNativeSpaceSwipe(state, performance.now());
+              state = beginNativeSpaceSwipe(state);
             }),
             bridge.onTrackpadScrollEnd(() => {
               state = endNativeSpaceSwipe(state);

@@ -36,13 +36,16 @@ function replay(
 
 type NativeEvent = "begin" | "end" | readonly [dx: number, gap: number, dy?: number];
 
-/** Like replay, with Electron's trackpad scroll begin and end between the wheels (macOS desktop). */
+/**
+ * Like replay, with Electron's trackpad scroll begin and end between the wheels (macOS desktop).
+ * A begin comes in the order a busy renderer handles it, which is why it carries no time.
+ */
 function replayNative(events: ReadonlyArray<NativeEvent>): SpaceSwipeStep[] {
   let state = SPACE_SWIPE_IDLE;
   let now = 1000;
   return events.flatMap((event) => {
     if (event === "begin") {
-      state = beginNativeSpaceSwipe(state, now);
+      state = beginNativeSpaceSwipe(state);
       return [];
     }
     if (event === "end") {
@@ -308,6 +311,50 @@ describe("Space swipe on macOS desktop (native gesture bracket)", () => {
       "end",
     ]);
     expect(switches(steps)).toEqual([1, 1]);
+  });
+
+  it("switches once when the begin is handled well after a first-wheel switch (r1 x1#1)", () => {
+    // Reviewer 2's flick: the switch's re-render holds the begin back 64 ms.
+    const flick = replayNative([
+      [20, 0],
+      [25, 16],
+      "begin",
+      ...[34, 31, 28, 25, 22].map((dx, index) => [dx, index === 0 ? 66 : 16] as const),
+      "end",
+    ]);
+    expect(switches(flick)).toEqual([1]);
+    // A begin handled 70 ms late, then a queued wheel stamped before it.
+    expect(switches(replayNative([[-42, 0], "begin", [-44, 16], "end"]))).toEqual([-1]);
+  });
+
+  it("keeps a short first wheel's travel through the begin (r1 x1#1)", () => {
+    expect(replayNative([[25, 0], "begin", [20, 16]]).at(-1)).toEqual({
+      kind: "switch",
+      direction: 1,
+    });
+  });
+
+  it("switches twice for back-to-back gestures split by a quiet or an end and begin", () => {
+    const flick = [
+      [42, 0],
+      [30, 16],
+      [20, 16],
+    ] as const;
+    const quiet = [
+      [42, SWIPE_IDLE_RESET_MS + 20],
+      [30, 16],
+      [20, 16],
+    ] as const;
+    expect(switches(replayNative([...flick, "begin", "end", ...quiet, "begin", "end"]))).toEqual([
+      1, 1,
+    ]);
+    expect(
+      switches(replayNative(["begin", ...flick, "end", "begin", [42, 16], [30, 16], "end"])),
+    ).toEqual([1, 1]);
+    // The lead-in a quiet separates from the begin's own wheels is another gesture's.
+    expect(switches(replayNative([[42, 0], "begin", [42, SWIPE_IDLE_RESET_MS + 20]]))).toEqual([
+      1, 1,
+    ]);
   });
 });
 

@@ -24,11 +24,6 @@ const SWIPE_RISE_RATIO = 1.5;
 const SWIPE_REVERSE_PX = 4;
 /** Sideways travel toward a Space that doesn't exist that plays the edge bounce. */
 export const EDGE_BOUNCE_PX = 12;
-/**
- * A native scroll begin this soon after a switch that came between gestures is the same fingers:
- * the gesture's first wheel reaches the page before Electron's begin does.
- */
-const NATIVE_LEAD_IN_MS = 50;
 
 /** One sideways gesture so far. */
 export interface SpaceSwipeState {
@@ -52,8 +47,11 @@ export interface SpaceSwipeState {
    * end; null on the web, where the wheel's own pattern marks gestures.
    */
   readonly native: "open" | "ended" | null;
-  /** When the gesture switched or bounced, for a begin that follows it at once. */
-  readonly spentAt: number;
+  /**
+   * The open bracket took over wheels that came before its begin, which a quiet before the next
+   * wheel shows were another gesture's after all; false once a wheel follows.
+   */
+  readonly leadIn: boolean;
 }
 
 /** No gesture under way; also where a new physical gesture (Electron's scroll begin) starts. */
@@ -67,7 +65,7 @@ export const SPACE_SWIPE_IDLE: SpaceSwipeState = {
   stretchFrom: Number.NEGATIVE_INFINITY,
   rise: 0,
   native: null,
-  spentAt: Number.NEGATIVE_INFINITY,
+  leadIn: false,
 };
 
 /** The wheel's travel in pixels; line-mode wheels report lines. */
@@ -112,21 +110,30 @@ const isQuietSince = (state: SpaceSwipeState, now: number) =>
  * under way going, and after a quiet starts a new one from nothing.
  */
 export function touchSpaceSwipe(state: SpaceSwipeState, now: number): SpaceSwipeState {
-  return isQuietSince(state, now) && state.native !== "open"
+  const current = settleLeadIn(state, now);
+  return isQuietSince(current, now) && current.native !== "open"
     ? { ...SPACE_SWIPE_IDLE, lastAt: now }
-    : { ...state, lastAt: now };
+    : { ...current, lastAt: now };
+}
+
+/** A lead-in a quiet separates from this wheel was another gesture: the bracket starts afresh. */
+function settleLeadIn(state: SpaceSwipeState, now: number): SpaceSwipeState {
+  if (!state.leadIn) return state;
+  return isQuietSince(state, now)
+    ? { ...SPACE_SWIPE_IDLE, native: "open" }
+    : { ...state, leadIn: false };
 }
 
 /**
- * Electron's trackpad scroll begin: fingers touched down, so a new gesture starts, unless the
- * gesture already switched on its first wheel, which arrives before the begin does.
+ * Electron's trackpad scroll begin: fingers touched down. A gesture's first wheels reach the page
+ * before its begin, however late a busy renderer handles it, so wheels outside any bracket since
+ * the last quiet are this gesture's: a spent one stays spent and a short one keeps its travel.
+ * Only wheel timestamps tell a quiet; the begin's own handling time never does.
  */
-export function beginNativeSpaceSwipe(state: SpaceSwipeState, now: number): SpaceSwipeState {
-  const leadIn =
-    state.native !== "open" && state.spent !== null && now - state.spentAt <= NATIVE_LEAD_IN_MS;
-  return leadIn
-    ? { ...state, native: "open", lastAt: now }
-    : { ...SPACE_SWIPE_IDLE, native: "open", lastAt: now };
+export function beginNativeSpaceSwipe(state: SpaceSwipeState): SpaceSwipeState {
+  return state.native === null
+    ? { ...state, native: "open", leadIn: true }
+    : { ...SPACE_SWIPE_IDLE, native: "open" };
 }
 
 /**
@@ -144,7 +151,6 @@ const spentAt = (state: SpaceSwipeState, direction: -1 | 1, now: number): SpaceS
   lastAt: now,
   spent: direction,
   stretchFrom: now,
-  spentAt: now,
 });
 
 /**
@@ -198,9 +204,10 @@ export function stepSpaceSwipe(
   if (!isHorizontalSwipe(input.dx, input.dy)) {
     return { state: touchSpaceSwipe(state, input.now), step: { kind: "scroll" } };
   }
+  const settled = settleLeadIn(state, input.now);
   // An open native gesture is one gesture however long it rests or however its speed rises.
   let current =
-    state.native !== "open" && isQuietSince(state, input.now) ? SPACE_SWIPE_IDLE : state;
+    settled.native !== "open" && isQuietSince(settled, input.now) ? SPACE_SWIPE_IDLE : settled;
   if (current.spent !== null) {
     if (current.native !== null) {
       return { state: { ...current, lastAt: input.now }, step: { kind: "ignore" } };

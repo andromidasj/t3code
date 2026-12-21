@@ -462,7 +462,8 @@ const clearFilter = () => pickFilter(/^Clear filter$/, "menuitem");
 /** A Space's dot at the bottom of the sidebar. */
 const spaceDot = (name: RegExp) =>
   page.getByRole("navigation", { name: "Spaces" }).getByRole("button", { name });
-const threadsSection = () => page.getByRole("button", { name: "Threads", exact: true });
+/** The Threads label over the Space's thread list: a heading, not a control. */
+const threadsSection = () => page.getByRole("heading", { name: /^threads$/i });
 /** The route shows Threads' place: no Inbox list or ask. */
 const onThreads = (router: ReturnType<typeof getRouter>) =>
   router.state.location.pathname !== "/inbox" &&
@@ -531,7 +532,13 @@ it("keeps one flat list under the Space, the Inbox's places then Threads' list, 
   expect(dot).not.toBeNull();
   expect(getComputedStyle(dot).animationName).toBe("none");
   expect(dot.getAnimations()).toEqual([]);
-  expect(threadsSection().element().getAttribute("aria-expanded")).toBeNull();
+  // Threads is a plain label: no control to click, hover or focus, and no icon.
+  const label = threadsSection().element() as HTMLElement;
+  expect(label.closest("button, a")).toBeNull();
+  expect(label.hasAttribute("tabindex")).toBe(false);
+  expect(label.querySelector("svg")).toBeNull();
+  expect(getComputedStyle(label).textTransform).toBe("uppercase");
+  expect(getComputedStyle(label).cursor).not.toBe("pointer");
   // Closed isn't a place here: the main panel's lists end in a link to it.
   expect(
     sections()
@@ -571,8 +578,8 @@ it("keeps one flat list under the Space, the Inbox's places then Threads' list, 
   expect(sidebarShape()).toEqual(shape);
   expect(page.getByRole("list", { name: "Running", exact: true }).query()).toBeNull();
 
-  // Threads comes back on its thread; the key switches too, to the place the Inbox showed.
-  await threadsSection().click();
+  // The key brings Threads back on its thread, then the place the Inbox showed.
+  await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`),
   );
@@ -1055,8 +1062,8 @@ it("brings each view back where it was left: Threads' thread, the Inbox's tab or
     .getByRole("button", { name: /^Snoozed/ })
     .click();
 
-  // The sidebar's sections and their key both bring each view back.
-  await threadsSection().click();
+  // The key brings each view back.
+  await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
   await userEvent.keyboard(switchViewKey);
   await vi.waitFor(() =>

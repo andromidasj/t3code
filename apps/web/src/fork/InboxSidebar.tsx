@@ -1,7 +1,7 @@
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { AlarmClockIcon, BotIcon, FilterIcon, InboxIcon, MessagesSquareIcon } from "lucide-react";
+import { AlarmClockIcon, BotIcon, FilterIcon, InboxIcon } from "lucide-react";
 import { useEffect } from "react";
 
 import { useSidebar } from "~/components/ui/sidebar";
@@ -22,7 +22,7 @@ import {
   type InboxModel,
   type InboxTab,
 } from "./inbox.logic";
-import { inboxAriaKeyShortcut, matchesInboxShortcut } from "./inboxShortcuts.logic";
+import { matchesInboxShortcut } from "./inboxShortcuts.logic";
 import { inboxKeyActs } from "./inboxKeys";
 import {
   focusInboxList,
@@ -126,8 +126,8 @@ function useSidebarSection(
 
 /**
  * Inbox mode's sidebar under the Space's header, one flat list always shown: the Inbox's places
- * with their counts (the main panel's lists), a divider, then Threads, whose list follows below.
- * Owns the key that switches between an Inbox place and a thread.
+ * with their counts (the main panel's lists), a divider, then the Threads label over the list
+ * below. Owns the key that switches between an Inbox place and a thread.
  */
 export function InboxSections(props: {
   readonly spaceId: string | null;
@@ -159,17 +159,9 @@ export function InboxSections(props: {
     <div data-fork-space-slide className="flex flex-col gap-px px-1 pt-1 not-pointer-fine:pt-4">
       <InboxSectionRows all={all} model={model} filter={filter} />
       <div role="separator" className="mx-2 my-1 border-sidebar-border border-t" />
-      <button
-        type="button"
-        aria-keyshortcuts={inboxAriaKeyShortcut(inboxShortcuts, "switchView", navigator.platform)}
-        onClick={() => choose("threads")}
-        className={cn(SECTION_ROW_CLASS, "h-8 px-2 font-medium text-sidebar-foreground text-sm")}
-      >
-        <MessagesSquareIcon aria-hidden className="size-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">
-          <T context="sidebar section that lists threads">Threads</T>
-        </span>
-      </button>
+      <h2 className="px-2 pt-1.5 pb-1 font-medium text-2xs text-sidebar-muted-foreground uppercase tracking-wide">
+        <T context="sidebar section that lists threads">Threads</T>
+      </h2>
     </div>
   );
 }

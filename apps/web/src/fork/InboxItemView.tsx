@@ -29,6 +29,7 @@ import { create } from "zustand";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
+import type { TimelineViewport } from "~/components/chat/timelineViewport";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
@@ -350,6 +351,7 @@ export function InboxItemCard(props: {
   );
   return (
     <article
+      {...(expanded ? { ref: (node: HTMLElement | null) => showExpandedAsk(node, itemKey) } : {})}
       data-fork-inbox-card
       aria-label={gt`Ask`}
       className="chat-content-lane flex flex-col gap-3 py-4"
@@ -876,10 +878,79 @@ function InboxAskScroll(
         if (node === null || node.dataset.inboxAskPlace === place) return;
         node.dataset.inboxAskPlace = place;
         node.scrollTop = takeInboxScroll(place) ?? 0;
+        rememberInboxScroll(place, node.scrollTop);
       }}
       onScroll={(event) => rememberInboxScroll(place, event.currentTarget.scrollTop)}
     />
   );
+}
+
+const askTimelines = new WeakMap<HTMLElement, TimelineViewport>();
+
+/** The thread timeline's viewport attach, which an unfolded ask positions through as well. */
+export function withInboxAskTimeline(
+  attach: (viewport: TimelineViewport) => () => void,
+): (viewport: TimelineViewport) => () => void {
+  return (viewport) => {
+    askTimelines.set(viewport.scrollNode, viewport);
+    const detach = attach(viewport);
+    return () => {
+      detach();
+      askTimelines.delete(viewport.scrollNode);
+    };
+  };
+}
+
+// Where each unfolded ask's card keeps its top in the timeline as it opens; null once the user
+// moves the timeline.
+const askHolds = new WeakMap<HTMLElement, { readonly place: string; target: number | null }>();
+
+/**
+ * An unfolded ask, under its thread's conversation in the timeline: each ask it shows opens at its
+ * start, and a Space switch back finds it where it was left. The timeline's own opening and
+ * restore land after it, and keep no place inside its footer, so the ask holds its place until
+ * the user moves the timeline.
+ */
+function showExpandedAsk(node: HTMLElement | null, itemKey: string) {
+  const scrollNode = node?.closest<HTMLElement>(".messages-timeline-scroll") ?? null;
+  if (node === null || scrollNode === null) return;
+  const place = inboxScrollPlace({ item: itemKey });
+  let hold = askHolds.get(node);
+  if (hold?.place !== place) {
+    hold = { place, target: takeInboxScroll(place) ?? 0 };
+    askHolds.set(node, hold);
+    rememberInboxScroll(place, hold.target ?? 0);
+  }
+  const held = hold;
+  const askTop = () => node.getBoundingClientRect().top - scrollNode.getBoundingClientRect().top;
+  let stopListening: (() => void) | null = null;
+  const keep = () => {
+    const viewport = askTimelines.get(scrollNode);
+    // The user's own gestures; the timeline's restore and ours move it by command.
+    stopListening ??=
+      viewport?.subscribe((navigation) => {
+        if (navigation.source !== "command" && navigation.source !== "scroll") {
+          held.target = null;
+        }
+      }) ?? null;
+    if (held.target === null) {
+      rememberInboxScroll(place, askTop());
+      return;
+    }
+    const offset = askTop() - held.target;
+    if (Math.abs(offset) < 1) return;
+    scrollNode.scrollTop += offset;
+    // Then through the timeline, so its opening at the end, its restore (which stops where the
+    // timeline is) and its follow let go.
+    viewport?.navigate({ releasesFollow: true });
+  };
+  const frame = requestAnimationFrame(keep);
+  scrollNode.addEventListener("scroll", keep, { passive: true });
+  return () => {
+    cancelAnimationFrame(frame);
+    scrollNode.removeEventListener("scroll", keep);
+    stopListening?.();
+  };
 }
 
 /** The collapsed item view: the card alone where the conversation would be. */

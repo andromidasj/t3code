@@ -1235,6 +1235,32 @@ it("brings a Space back on its open ask after a switch, N of M and its scroll as
   await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
 });
 
+it("brings a Space back on an ask reopened at its top there, not where it was scrolled before", async () => {
+  await using env = await mountInbox({ view: "inbox", board: boardWithAsks(3, 80) });
+  const { router } = env;
+  const pane = () => document.querySelector<HTMLElement>("[data-fork-inbox-pane]");
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(3));
+  const first = rowKeys(mainAsks())[0]!;
+  await askRow(first).click();
+  await vi.waitFor(() => expect(pane()).not.toBeNull());
+  pane()!.scrollTop = 400;
+  pane()!.dispatchEvent(new Event("scroll"));
+  await act(() => router.navigate({ to: "/inbox" }));
+  await vi.waitFor(() => expect(pane()).toBeNull());
+  await askRow(first).click();
+  await vi.waitFor(() => expect(pane()).not.toBeNull());
+  expect(pane()!.scrollTop).toBe(0);
+
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await spaceDot(/^Studio/).click();
+  await vi.waitFor(() => expect(router.state.location.search).toMatchObject({ inboxItem: first }));
+  await vi.waitFor(() => expect(pane()).not.toBeNull());
+  expect(pane()!.scrollTop).toBe(0);
+});
+
 it("brings a Space back on its list, near where its open ask sat, once that ask has closed", async () => {
   const board = boardWithAsks(3);
   await using env = await mountInbox({ view: "inbox", board });
@@ -2781,6 +2807,77 @@ it("opens an Running ask over its thread unfolded, with its answer and the bot's
   await open("studio/budget");
   await vi.waitFor(() => expect(position()).toBe("1 of 2"));
   expect(messageDispatches()).toHaveLength(1);
+});
+
+it("opens each unfolded Running ask over the same thread at its start, not where the last was scrolled", async () => {
+  const details = Array.from({ length: 80 }, (_, line) => `Line ${line + 1} of the details.`);
+  const desk = BOARD.desks[0]!;
+  await using env = await mountInbox({
+    view: "inbox",
+    board: {
+      ...BOARD,
+      desks: [
+        {
+          ...desk,
+          items: desk.items.map((item) =>
+            item.id === "budget" || item.id === "deploy"
+              ? { ...item, details: details.join("\n\n") }
+              : item,
+          ),
+        },
+      ],
+    },
+  });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  const scroller = () => {
+    let node = card.element().parentElement;
+    while (node !== null && node.scrollHeight <= node.clientHeight) node = node.parentElement;
+    return node!;
+  };
+  const cardTop = () =>
+    card.element().getBoundingClientRect().top - scroller().getBoundingClientRect().top;
+  await mainRow(/How much budget/).click();
+  await card.getByRole("button", { name: /^Use the maximum/ }).click();
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  await tab(/^Running/).click();
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      inboxItem: "studio/budget",
+      inboxTab: "running",
+    }),
+  );
+  await expect.element(card.getByText("Line 80 of the details.")).toBeInTheDocument();
+  await vi.waitFor(() => expect(Math.abs(cardTop())).toBeLessThan(40));
+  const scrollBy = (top: number) => {
+    scroller().dispatchEvent(new WheelEvent("wheel", { deltaY: top, bubbles: true }));
+    scroller().scrollTop += top;
+  };
+  scrollBy(scroller().scrollHeight);
+  await vi.waitFor(() => expect(cardTop()).toBeLessThan(-200));
+
+  await card.getByRole("button", { name: "Next ask", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/deploy" }),
+  );
+  await expect.element(card.getByText("Deploy the fix?")).toBeVisible();
+  await vi.waitFor(() => expect(Math.abs(cardTop())).toBeLessThan(40));
+
+  // A Space switch back keeps where it was left.
+  scrollBy(600);
+  await vi.waitFor(() => expect(cardTop()).toBeLessThan(-400));
+  const left = cardTop();
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await spaceDot(/^Studio/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/deploy" }),
+  );
+  await expect.element(card.getByText("Deploy the fix?")).toBeInTheDocument();
+  await vi.waitFor(() => expect(Math.abs(cardTop() - left)).toBeLessThan(2));
 });
 
 it("opens an Running ask with no thread as its card alone in the Inbox, with no answer controls", async () => {

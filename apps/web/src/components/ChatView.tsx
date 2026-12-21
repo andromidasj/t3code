@@ -66,6 +66,7 @@ import {
   InboxItemPane,
   useForkInboxAnswerBanner,
   useForkInboxRoute,
+  withInboxAskTimeline,
 } from "~/fork/InboxItemView";
 import { useInboxMode } from "~/fork/inboxView";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
@@ -4432,7 +4433,8 @@ export default function ChatView(props: ChatViewProps) {
                   contentInsetEndAdjustment={composerTimelineInset}
                   liveFollowEnabled={timelineLiveFollowEnabled}
                   onIsAtEndChange={onIsAtEndChangeStable}
-                  onViewportAttach={attachTimelineViewport}
+                  // Fork: an unfolded Inbox ask opens at its start through the timeline.
+                  onViewportAttach={withInboxAskTimeline(attachTimelineViewport)}
                   onFooterGrow={onTimelineFooterGrowStable}
                   hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
                   emptyPlaceholderInset={composerReservedHeight}

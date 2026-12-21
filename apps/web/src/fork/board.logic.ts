@@ -10,6 +10,7 @@ import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import {
   BOARD_DOMAIN_FALLBACK_COLOR,
   type BoardData,
+  type BoardDataSnapshot,
   type BoardDesk,
   type BoardDoneItem,
   type BoardDomain,
@@ -616,6 +617,25 @@ export function findBoardDoneItem(
   const desk = data.desks.find((entry) => entry.slug === parsed.deskSlug);
   const done = desk?.done.find((entry) => entry.id === parsed.itemId);
   return desk && done ? { desk, done } : null;
+}
+
+/**
+ * Whether the Board lists `key` open, or has closed it: the Board that holds its desk answered,
+ * its read went through, and the desk no longer lists it open. Unknown while its machine hasn't
+ * answered, a read on it failed, or its desk isn't loaded.
+ */
+export function boardAskState(
+  board: Pick<BoardDataSnapshot, "data" | "unanswered" | "failed">,
+  key: string,
+): "open" | "gone" | "unknown" {
+  if (findBoardItem(board.data, key) !== null) return "open";
+  const parsed = parseBoardItemKey(key);
+  const desk = board.data?.desks.find((entry) => entry.slug === parsed?.deskSlug);
+  const environmentId = desk?.environmentId ?? null;
+  if (desk === undefined || environmentId === null) return "unknown";
+  return board.unanswered.includes(environmentId) || board.failed.includes(environmentId)
+    ? "unknown"
+    : "gone";
 }
 
 /** An item another item unblocks, looked up in the same desk first, then in any desk. */

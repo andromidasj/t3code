@@ -431,6 +431,8 @@ export interface BoardDataSnapshot {
   readonly source: string | null;
   /** The environments in scope whose Boards haven't answered yet, so what they hold is unknown. */
   readonly unanswered: ReadonlyArray<string>;
+  /** The environments whose latest read failed somewhere, so what they hold may be stale. */
+  readonly failed: ReadonlyArray<string>;
 }
 
 const EMPTY_SNAPSHOT: BoardDataSnapshot = {
@@ -441,6 +443,7 @@ const EMPTY_SNAPSHOT: BoardDataSnapshot = {
   boards: [],
   source: null,
   unanswered: [],
+  failed: [],
 };
 
 // The last snapshot any store published, for checks that run outside React (a detached send).
@@ -624,7 +627,7 @@ export async function loadBoards(
 export function boardSnapshot(
   scope: BoardScope,
   results: ReadonlyMap<string, EnvironmentBoards>,
-): Pick<BoardDataSnapshot, "data" | "error" | "boards" | "source" | "unanswered"> {
+): Pick<BoardDataSnapshot, "data" | "error" | "boards" | "source" | "unanswered" | "failed"> {
   const ordered = scope.environments.map((environment) => results.get(environment.environmentId));
   const answered = ordered.filter((result) => result !== undefined);
   const statuses = answered.flatMap((result) => result.statuses);
@@ -650,6 +653,9 @@ export function boardSnapshot(
     source,
     unanswered: scope.environments
       .filter((environment) => !results.has(environment.environmentId))
+      .map((environment) => environment.environmentId),
+    failed: scope.environments
+      .filter((environment) => (results.get(environment.environmentId)?.errors.length ?? 0) > 0)
       .map((environment) => environment.environmentId),
   };
 }

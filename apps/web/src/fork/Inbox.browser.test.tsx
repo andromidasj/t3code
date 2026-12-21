@@ -207,18 +207,27 @@ const BOARD = {
 
 /**
  * The fake environment declares one Board folder and serves `board`, once `held` settles; null
- * declares none.
+ * declares none. A `second` folder beside it serves its own Board, or fails its read on null.
  */
 let boardFolders = 0;
-function declareBoard(board: () => unknown, held: Promise<void> = Promise.resolve()) {
+function declareBoard(
+  board: () => unknown,
+  held: Promise<void> = Promise.resolve(),
+  second?: () => unknown,
+) {
   const folder = `/inbox-board-${(boardFolders += 1)}`;
+  const secondFolder = `${folder}-second`;
   const read = answerRpc(WS_METHODS.projectsReadFile, (input: ProjectReadFileInput) => {
+    const folders = second === undefined ? [{ folder }] : [{ folder }, { folder: secondFolder }];
+    const secondBoard = second?.() ?? null;
     const contents =
       input.relativePath === "~/.t3/board.json"
-        ? JSON.stringify({ boards: board() === null ? [] : [{ folder }] })
+        ? JSON.stringify({ boards: board() === null ? [] : folders })
         : input.cwd === folder && input.relativePath === "data.json"
           ? JSON.stringify(board())
-          : null;
+          : input.cwd === secondFolder && input.relativePath === "data.json" && secondBoard !== null
+            ? JSON.stringify(secondBoard)
+            : null;
     const result = {
       relativePath: input.relativePath,
       contents: contents ?? "",
@@ -301,6 +310,8 @@ async function mountInbox(
     readonly deskRunning?: boolean;
     /** The Board the environment serves; null declares none. */
     readonly board?: unknown;
+    /** A second Board folder on the same machine, read on each refresh; null fails its read. */
+    readonly secondBoard?: () => unknown;
     /** One Space, Studio, whose Inbox lists every project's jobs. */
     readonly oneSpace?: boolean;
     /** Spaces off, so no Inbox mode: Home and the Board as before. */
@@ -375,7 +386,11 @@ async function mountInbox(
     ),
   );
   stack.use(
-    declareBoard(() => (options.board === undefined ? BOARD : options.board), options.boardHeld),
+    declareBoard(
+      () => (options.board === undefined ? BOARD : options.board),
+      options.boardHeld,
+      options.secondBoard,
+    ),
   );
   stack.use(acceptAttachmentUploads());
   __resetBoardDataForTests();
@@ -1240,6 +1255,46 @@ it("brings a Space back on its list, near where its open ask sat, once that ask 
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual([first, third]));
   expect(router.state.location.search).not.toHaveProperty("inboxItem");
   await vi.waitFor(() => expect(focusedKey()).toBe(third));
+});
+
+it("brings a Space back on its open ask once its Board's failed read goes through", async () => {
+  let failing = false;
+  const other = { name: "Other", slug: "other", items: [], rows: [], today: [], errors: [] };
+  await using env = await mountInbox({
+    view: "inbox",
+    board: { built: BOARD.built, desks: [other] },
+    secondBoard: () => (failing ? null : BOARD),
+  });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+
+  // As after a reload: Studio's Board fails its read with nothing read before.
+  failing = true;
+  __resetBoardDataForTests();
+  await refreshBoard();
+  await vi.waitFor(() => expect(readLatestBoardSnapshot().failed).toEqual([ENVIRONMENT_ID]));
+  await spaceDot(/^Studio/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("studio"));
+  // Its list shows meanwhile, under the ask's route.
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  expect(router.state.location.pathname).toBe("/inbox");
+
+  failing = false;
+  await refreshBoard();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
+  );
+  expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" });
+  await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
 });
 
 it("opens every new ask at its top: after an answer, and stepping with ↑ and ↓", async () => {
@@ -2395,6 +2450,62 @@ it("lands on inbox zero once the last ask leaves the Board while it is open", as
   board.desks[0]!.items = board.desks[0]!.items.filter((item) => item.id !== "budget");
   await refreshBoard();
   await expectInboxZero(router);
+});
+
+it("keeps an open ask whose Board's read fails, and opens it once the read goes through", async () => {
+  let failing = true;
+  const studio = lastAskBoard();
+  const other = { name: "Other", slug: "other", items: [], rows: [], today: [], errors: [] };
+  await using env = await mountInbox({
+    view: "inbox",
+    replySeen: true,
+    board: { built: BOARD.built, desks: [other] },
+    secondBoard: () => (failing ? null : studio),
+  });
+  const { router } = env;
+  await vi.waitFor(() => expect(readLatestBoardSnapshot().failed).toEqual([ENVIRONMENT_ID]));
+  const route = { inboxItem: "studio/budget", inboxTab: "needs" } as const;
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id },
+      search: route,
+    }),
+  );
+  // Needs you's list is empty only for want of the read; the ask's route stays.
+  await expect.element(page.getByText(`Answer 0 for ${DESK_THREAD.id}.`)).toBeVisible();
+  failing = false;
+  await refreshBoard();
+  await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
+  expect(router.state.location.search).toEqual(route);
+});
+
+it("leaves Running's thread a plain chat once its last ask leaves the Board", async () => {
+  const board = lastAskBoard();
+  board.desks[0]!.items = board.desks[0]!.items.filter((item) => item.id !== "deploy");
+  await using env = await mountInbox({ view: "inbox", board, replySeen: true });
+  const { router } = env;
+  await openLastAsk(router);
+  await page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: /^Use the maximum/ })
+    .click();
+  await expectInboxZero(router);
+  await tab(/^Running/).click();
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      inboxItem: "studio/budget",
+      inboxTab: "running",
+    }),
+  );
+  await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
+  board.desks[0]!.items = board.desks[0]!.items.filter((item) => item.id !== "budget");
+  await refreshBoard();
+  await vi.waitFor(() => expect(page.getByRole("article", { name: "Ask" }).query()).toBeNull());
+  await expect.element(page.getByText(`Answer 0 for ${DESK_THREAD.id}.`)).toBeVisible();
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
 });
 
 it("shows an ask without answer buttons cleanly and takes its answer from the composer", async () => {

@@ -12,6 +12,8 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 import { readThreadShell } from "~/state/entities";
 
+import { boardAskState } from "./board.logic";
+import { useAnsweredBoardData } from "./boardSentAnswers";
 import { InboxCountChip } from "./InboxCountChip";
 import { useForkSettings } from "./forkSettings";
 import {
@@ -93,28 +95,66 @@ function useSidebarSection(
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
   const navigate = useNavigate();
   const openItem = useOpenInboxItem();
+  const board = useAnsweredBoardData(useInboxMode());
+  const router = useRouter();
   // The tab's list where its open ask closed or left it puts focus near it (focusInboxList). A
-  // Space switch also brings back where that place was scrolled.
-  const openInboxPlace = useStableCallback((spaceSwitch: boolean) => {
+  // Space switch also brings back where that place was scrolled, and keeps a remembered ask its
+  // Board hasn't read yet (or failed to) as its place: its list shows meanwhile, under the ask's
+  // route, which is returned to wait on. `replace` takes that route's place.
+  const openInboxPlace = useStableCallback((spaceSwitch: boolean, replace: boolean = false) => {
     const left = readSidebarViewRoute(spaceId);
     const tab = readInboxTab(left.inbox?.tab) ?? "needs";
-    const ask = inboxTabItems(model, tab).find((entry) => entry.key === left.inbox?.item);
+    const key = left.inbox?.item ?? null;
+    const ask = inboxTabItems(model, tab).find((entry) => entry.key === key);
     if (spaceSwitch) {
       armInboxScroll(spaceId, inboxScrollPlace(ask === undefined ? { tab } : { item: ask.key }));
     }
     if (ask !== undefined) {
-      void openItem(ask.row, { tab });
-      return;
+      void openItem(ask.row, { tab, replace });
+      return null;
     }
-    void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab) });
+    if (spaceSwitch && key !== null && boardAskState(board, key) === "unknown") {
+      void navigate({
+        to: INBOX_PATH,
+        search: { ...inboxTabSearch(tab), inboxItem: key },
+        replace,
+      });
+      return { tab, key };
+    }
+    void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab), replace });
+    return null;
   });
   const spaceReturn = useInboxUiStore((state) => state.spaceReturn);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the Inbox place of the Space a switch just showed, once its Inbox is the one this renders
+  const returning = spaceReturn?.spaceId === spaceId ? spaceReturn : null;
+  const waitingFor = returning?.waitingFor ?? null;
+  const waitedState =
+    waitingFor === null
+      ? null
+      : inboxTabItems(model, waitingFor.tab).some((entry) => entry.key === waitingFor.key)
+        ? "listed"
+        : boardAskState(board, waitingFor.key);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the Inbox place of the Space a switch just showed, once its Inbox is the one this renders, then the ask it waits on once its Board answers
   useLayoutEffect(() => {
-    if (spaceReturn === null || spaceReturn !== spaceId) return;
+    if (returning === null) return;
+    if (returning.waitingFor === null) {
+      const waiting = openInboxPlace(true);
+      useInboxUiStore.setState({
+        spaceReturn: waiting === null ? null : { spaceId: returning.spaceId, waitingFor: waiting },
+      });
+      return;
+    }
+    if (waitedState === "unknown") return;
     useInboxUiStore.setState({ spaceReturn: null });
-    openInboxPlace(true);
-  }, [openInboxPlace, spaceId, spaceReturn]);
+    const { location } = router.state;
+    // Moved on meanwhile: the ask's route is no longer what shows.
+    if (
+      location.pathname !== INBOX_PATH ||
+      location.search.inboxItem !== returning.waitingFor.key
+    ) {
+      return;
+    }
+    openInboxPlace(true, true);
+  }, [openInboxPlace, returning, router, waitedState]);
   const staleThread =
     !shown && routeItem !== null && routeThread !== null ? scopedThreadKey(routeThread) : null;
   const staleListed = staleThread !== null && (space === null || space.threadKeys.has(staleThread));

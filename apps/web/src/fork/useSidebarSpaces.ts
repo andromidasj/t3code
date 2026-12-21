@@ -301,7 +301,7 @@ export function useSidebarSpaces(input: {
       pendingRouteKeys.delete(routeReveal);
       clearSelection();
       pendingSlideRef.current = { targetId: id, direction: to > from ? 1 : -1 };
-      useInboxUiStore.setState({ spaceReturn: id });
+      useInboxUiStore.setState({ spaceReturn: { spaceId: id, waitingFor: null } });
       save(setActiveSpace(state, id));
       return;
     }

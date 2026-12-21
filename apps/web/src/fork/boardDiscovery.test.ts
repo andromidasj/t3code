@@ -23,7 +23,7 @@ import {
   parseBoardDeclaration,
   resolveBoardLinkDesk,
 } from "./boardDiscovery";
-import { boardForEnvironment, findBoardItem } from "./board.logic";
+import { boardAskState, boardForEnvironment, findBoardItem } from "./board.logic";
 import { formatBoardItemLink, matchComposerBoardItems, resolveBoardAsk } from "./boardLinks";
 
 const WORK = "env-work";
@@ -329,6 +329,48 @@ describe("loading each environment's Boards", () => {
     expect(slugs(seedResults(plain))).toEqual(["personal@env-bots"]);
     await loadBoards(plain, retired, reading(both), (id) => shareResult(retired, id, false));
     expect(slugs(seedResults(plain))).toEqual(["personal@env-bots"]);
+  });
+
+  it("takes an open ask for gone only once its own machine's Board answered without it", async () => {
+    const plain = { ...scope, legacy: null, legacyEnvironment: null };
+    const botsSource = environmentBoardSource(BOTS, "/home/me/.board");
+    const declared = { [WORK]: ["/Users/me/hub/.board"], [BOTS]: ["/home/me/.board"] };
+    let bots: { ok: true; data: BoardData } | { ok: false; error: string } = {
+      ok: true,
+      data: boards[botsSource]!,
+    };
+    const reads: BoardReads = {
+      ...reading(declared),
+      board: async (source) => (source === botsSource ? bots : reading(declared).board(source, "")),
+    };
+    const results = new Map<string, EnvironmentBoards>();
+    const state = () => boardAskState(boardSnapshot(plain, results), "personal@env-bots/c");
+    // The Mac answers first; bots hasn't yet, so what its desk holds is unknown.
+    await loadBoards(
+      { ...plain, environments: plain.environments.slice(0, 1) },
+      results,
+      reads,
+      () => {},
+    );
+    expect(state()).toBe("unknown");
+    // Its first read fails, with nothing read before.
+    bots = { ok: false, error: "Timed out" };
+    await loadBoards(plain, results, reads, () => {});
+    expect(state()).toBe("unknown");
+    bots = { ok: true, data: boards[botsSource]! };
+    await loadBoards(plain, results, reads, () => {});
+    expect(state()).toBe("open");
+    // Closed by its bot, while a read fails: the last good read still holds it.
+    const done = { id: "c", ask: "Ask c", summary: "", domain: null, labels: [], thread: null };
+    const closed = data("", desk("personal", [], { done: [{ ...done, closedAt: "2026-12-20" }] }));
+    bots = { ok: false, error: "Timed out" };
+    await loadBoards(plain, results, reads, () => {});
+    expect(state()).toBe("open");
+    bots = { ok: true, data: closed };
+    await loadBoards(plain, results, { ...reads, declaration: async () => null }, () => {});
+    expect(state()).toBe("open");
+    await loadBoards(plain, results, reads, () => {});
+    expect(state()).toBe("gone");
   });
 
   it("names no metric source while the primary hasn't said which Boards it has", async () => {

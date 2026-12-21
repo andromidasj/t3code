@@ -1,7 +1,7 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { createContext, use, useEffect, type ReactNode } from "react";
 
-import { findBoardItem } from "./board.logic";
+import { boardAskState } from "./board.logic";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { inboxTabItems } from "./inbox.logic";
 import {
@@ -34,8 +34,9 @@ export function ForkInboxItemScope(props: { readonly children: ReactNode }) {
 }
 
 /**
- * An open ask that leaves the Board while it was its tab's last goes to that tab's list, empty of
- * asks now (inbox zero on Needs you), rather than leaving its chat as a plain one.
+ * A Needs you ask that leaves the Board while it was the last there goes to Needs you's empty
+ * list (inbox zero), once its own Board says so (boardAskState); a missing or failed read keeps
+ * its route. Elsewhere, as on Running, its chat stays as a plain one.
  */
 function InboxZeroWhenAskLeaves(props: { readonly itemKey: string }) {
   const tab = useRouteInboxTab();
@@ -43,13 +44,13 @@ function InboxZeroWhenAskLeaves(props: { readonly itemKey: string }) {
   const model = useInboxModel(true);
   const navigate = useNavigate();
   const left =
-    board.data !== null &&
-    findBoardItem(board.data, props.itemKey) === null &&
+    tab === "needs" &&
+    boardAskState(board, props.itemKey) === "gone" &&
     inboxTabItems(model, tab).length === 0;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Board closing the open ask happens outside the app; its tab's empty list takes its place
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Board closing the open ask happens outside the app; Needs you's empty list takes its place
   useEffect(() => {
-    if (left) void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab), replace: true });
-  }, [left, navigate, tab]);
+    if (left) void navigate({ to: INBOX_PATH, search: inboxTabSearch("needs"), replace: true });
+  }, [left, navigate]);
   return null;
 }
 

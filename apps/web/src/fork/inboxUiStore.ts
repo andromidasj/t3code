@@ -1,10 +1,16 @@
 import { create } from "zustand";
 
+import type { InboxTab } from "./inbox.logic";
+
 interface InboxUiState {
   /** The item whose full conversation shows above its card; any other item opens collapsed. */
   readonly expandedKey: string | null;
-  /** The Space a switch just showed, whose Inbox place its sidebar opens (InboxSections). */
-  readonly spaceReturn: string | null;
+  /** The Space a switch just showed, whose Inbox place its sidebar opens (InboxSections), and the
+   * remembered ask it waits on while that ask's Board hasn't said whether it still lists it. */
+  readonly spaceReturn: {
+    readonly spaceId: string;
+    readonly waitingFor: { readonly tab: InboxTab; readonly key: string } | null;
+  } | null;
   /** The ask just answered from the item view, whose "Sent to" bar shows above the ask it advanced
    * to, in the Space it was answered in, until it times out, the app leaves that page, or a newer
    * answer or move goes out (retireSentNotice). */

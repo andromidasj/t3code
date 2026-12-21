@@ -226,6 +226,7 @@ describe("inboxFacets", () => {
       status: "done" as const,
       thread: null,
       at: "2026-12-18T19:00:00Z",
+      steps: [],
     };
     const tagged = {
       ...model,

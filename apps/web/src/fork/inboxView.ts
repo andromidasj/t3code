@@ -1,6 +1,7 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useLocation, type AnyRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
+import { flushSync } from "react-dom";
 
 import {
   readLocalStorageValue,
@@ -64,7 +65,8 @@ export function inboxSearchFromUrl(search: Record<string, unknown>): InboxSearch
 
 /**
  * The Inbox page's search: its tab, the ask its main panel shows (one whose answers start a new
- * thread), or `inboxFind`, an ask to look up and open wherever the Inbox lists it.
+ * thread; in the Split layout any ask or thread request), or `inboxFind`, an ask to look up and
+ * open wherever the Inbox lists it.
  */
 export interface InboxPageSearch extends InboxSearch {
   readonly inboxFind?: string | undefined;
@@ -78,6 +80,7 @@ export interface InboxPageSearch extends InboxSearch {
 
 export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPageSearch {
   const item = askKeyFromUrl(search.inboxItem);
+  const request = item === null ? askKeyFromUrl(search.inboxRequest) : null;
   const find = askKeyFromUrl(search.inboxFind);
   const findIn = find === null ? null : askKeyFromUrl(search.inboxFindIn);
   const closed = askKeyFromUrl(search.inboxClosed);
@@ -87,6 +90,7 @@ export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPa
   return {
     ...inboxTabSearchFromUrl(search),
     ...(item === null ? {} : { inboxItem: item }),
+    ...(request === null ? {} : { inboxRequest: request }),
     ...(find === null ? {} : { inboxFind: find }),
     ...(findIn === null ? {} : { inboxFindIn: findIn }),
     ...(closed === null ? {} : { inboxClosed: closed }),
@@ -344,6 +348,16 @@ export const useInboxMode = (): boolean => isInboxMode(useForkSettings());
 
 const readInboxMode = (): boolean => isInboxMode(readForkSettings());
 
+/** The Split layout: an open ask shows in a panel beside its list, not in the list's place. */
+const isInboxSplit = (
+  settings: Pick<ForkSettings, "spacesEnabled" | "boardEnabled" | "inboxLayout">,
+) => isInboxMode(settings) && settings.inboxLayout === "split";
+
+export const useInboxSplit = (): boolean => isInboxSplit(useForkSettings());
+
+/** The Split layout, read now, for a check outside React. */
+export const readInboxSplit = (): boolean => isInboxSplit(readForkSettings());
+
 /** The Board's own pages, Home included: the Board on, outside Inbox mode. */
 export const isBoardPagesMode = (
   settings: Pick<ForkSettings, "spacesEnabled" | "boardEnabled">,
@@ -519,6 +533,10 @@ export function focusInboxEdge(container: HTMLElement, edge: "top" | "bottom"): 
 export const INBOX_SEARCH_INPUT = "[data-inbox-search-input]";
 
 const LIST_SELECTOR = "[data-inbox-list]";
+/** The Split layout's panel content, whichever of its tabs shows. */
+export const INBOX_SPLIT_PANE = "[data-inbox-split]";
+/** The row of what the Split layout has open. */
+const OPEN_ROW = '[data-inbox-row][aria-current="true"]';
 const HOLDS_KEYBOARD = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 /** Remembers the list row taking focus as its tab's selection (rememberInboxFocus). */
@@ -540,16 +558,47 @@ export function focusInboxList(list?: HTMLElement | null, keepScroll = false): v
   const active = document.activeElement;
   if (!node || node.contains(active) || isEditableFocused(active)) return;
   if (active?.closest(HOLDS_KEYBOARD) || isContextMenuOpen()) return;
-  const rows = inboxRows(node);
-  const tab = node.dataset.inboxTab;
-  const focus =
-    tab === undefined ? undefined : readSidebarViewRoute(readActiveSpaceViewKey()).focuses?.[tab];
-  const selected =
-    focus === undefined
-      ? rows[0]
-      : (rows.find((row) => row.dataset.inboxKey === focus.key) ??
-        rows[Math.min(focus.index, rows.length - 1)]);
+  const selected = selectedRowIn(node);
   // Marked as selected even after a click (a Space's dot), which focus-visible alone would skip.
   selected?.focus({ preventScroll: true, focusVisible: true });
   if (!keepScroll) selected?.scrollIntoView({ block: "nearest" });
+}
+
+function selectedRowIn(list: HTMLElement): HTMLElement | undefined {
+  const rows = inboxRows(list);
+  const tab = list.dataset.inboxTab;
+  const focus =
+    tab === undefined ? undefined : readSidebarViewRoute(readActiveSpaceViewKey()).focuses?.[tab];
+  return focus === undefined
+    ? rows[0]
+    : (rows.find((row) => row.dataset.inboxKey === focus.key) ??
+        rows[Math.min(focus.index, rows.length - 1)]);
+}
+
+/** The shown list's row that focusInboxList would take, or null. */
+export function selectedInboxRow(): HTMLElement | null {
+  const list = document.querySelector<HTMLElement>(LIST_SELECTOR);
+  return list === null ? null : (selectedRowIn(list) ?? null);
+}
+
+/**
+ * Moves focus from the Split layout's open ask back to its row, or near it once it is no longer
+ * listed, leaving the ask open. False when focus is on the list already, or can't go there.
+ */
+export function focusOpenInboxRow(): boolean {
+  const list = document.querySelector<HTMLElement>(LIST_SELECTOR);
+  if (list === null || list.contains(document.activeElement)) return false;
+  if (document.querySelector(INBOX_SPLIT_PANE)?.closest(HOLDS_KEYBOARD)) return false;
+  if (useInboxUiStore.getState().splitMaximized) {
+    // The list is hidden, and can't take focus, until the panel gives its room back.
+    flushSync(() => useInboxUiStore.setState({ splitMaximized: false }));
+  }
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  const open = list.querySelector<HTMLElement>(OPEN_ROW);
+  if (open === null) focusInboxList(list);
+  else {
+    open.focus({ preventScroll: true, focusVisible: true });
+    open.scrollIntoView({ block: "nearest" });
+  }
+  return list.contains(document.activeElement);
 }

@@ -7,6 +7,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   TurnItemId,
   type OrchestrationV2TurnItem,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { proposedPlanTitle } from "@t3tools/shared/proposedPlanText";
 import { Atom } from "effect/reactivity";
@@ -182,16 +183,51 @@ const requestThreadAtom = Atom.family((key: string) => {
 });
 const NO_THREAD_ATOM = Atom.make<EnvironmentThreadShell | null>(null);
 
+/** The thread a request's key names (inboxRequestKey), among those this client holds. */
+const requestThreadKeyAtom = Atom.family((requestKey: string) =>
+  Atom.make((get): string | null => {
+    let found: { readonly ref: ScopedThreadRef; readonly length: number } | null = null;
+    for (const thread of get(environmentThreadShells.visibleThreadShellsAtom)) {
+      const prefix = `${sidebarThreadKey(thread)}:`;
+      // The longest: a thread's id may itself hold colons.
+      if (prefix.length > (found?.length ?? 0) && requestKey.startsWith(prefix)) {
+        found = { ref: scopeThreadRef(thread.environmentId, thread.id), length: prefix.length };
+      }
+    }
+    return found === null ? null : threadKey(found.ref);
+  }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`fork:inbox:request-thread-key:${requestKey}`)),
+);
+const NO_THREAD_KEY_ATOM = Atom.make<string | null>(null);
+
+/**
+ * The key of the thread whose request the Inbox shows: the route's, else, in the Split layout,
+ * whose route is the list's, the one the request names. Null outside a request view.
+ */
+function useInboxRequestThreadKey(): string | null {
+  const requestKey = useRouteInboxRequest();
+  const routeThread = useThreadRouteRef();
+  const named = useAtomValue(
+    requestKey !== null && routeThread === null
+      ? requestThreadKeyAtom(requestKey)
+      : NO_THREAD_KEY_ATOM,
+  );
+  if (requestKey === null) return null;
+  return routeThread === null ? named : threadKey(routeThread);
+}
+
+/** The thread whose request the Inbox shows; null outside a request view. */
+export function useInboxRequestThreadRef(): ScopedThreadRef | null {
+  const key = useInboxRequestThreadKey();
+  return key === null ? null : parseThreadKey(key);
+}
+
 /**
  * The thread whose request the Inbox shows, as Needs you, the bar, the header path and the
  * composer all read its current request (inboxThreadRequest); null outside a request view.
  */
 export function useInboxRequestThread(): EnvironmentThreadShell | null {
-  const shown = useRouteInboxRequest() !== null;
-  const routeThread = useThreadRouteRef();
-  return useAtomValue(
-    shown && routeThread !== null ? requestThreadAtom(threadKey(routeThread)) : NO_THREAD_ATOM,
-  );
+  const key = useInboxRequestThreadKey();
+  return useAtomValue(key === null ? NO_THREAD_ATOM : requestThreadAtom(key));
 }
 
 /** The thread's live state a missing card is read again on: its item count and request. */

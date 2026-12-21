@@ -129,17 +129,25 @@ interface InboxComposerHandle {
 }
 type InboxComposerRef = RefObject<InboxComposerHandle | null>;
 
+/** What a chat in the Split layout's panel shows of the Inbox: an ask over its thread, or a request. */
+export interface ForkInboxPane {
+  readonly itemKey: string | null;
+  readonly requestKey: string | null;
+}
+
 /**
- * The Inbox item ChatView shows over its thread (see ForkInboxItemScope), on the app's own chat
- * only (not a side panel or pop-out). Its composer writes a draft of its own per item, so
+ * The Inbox item ChatView shows over its thread: the Split layout's (`pane`), else the route's (see
+ * ForkInboxItemScope), on the app's own chat only (not a side chat or pop-out). Its composer writes a draft of its own per item, so
  * several items answered in one desk thread never share text, nor touch the thread's own draft.
  */
 export function useForkInboxRoute(input: {
   readonly enabled: boolean;
   readonly routeKind: "server" | "draft";
   readonly routeThreadRef: ScopedThreadRef;
+  readonly pane: ForkInboxPane | undefined;
 }) {
-  const itemKey = useScopedInboxItem();
+  const scopedItem = useScopedInboxItem();
+  const itemKey = input.pane === undefined ? scopedItem : input.pane.itemKey;
   const expandedKey = useInboxUiStore((state) => state.expandedKey);
   const sendRef = useRef<ForkBoardAnswer | null>(null);
   const advanceRef = useRef<((answeredKey: string) => void) | null>(null);

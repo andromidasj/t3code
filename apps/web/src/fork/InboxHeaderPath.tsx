@@ -13,10 +13,12 @@ import { useRouteInboxRequest } from "./inboxView";
 
 /**
  * The chat header path's last segment over an open ask, its ID (answers name an ask by it, so a
- * click copies it), or over a thread request Needs you opened, the request's kind.
+ * click copies it), or over a thread request Needs you opened, the request's kind. The Split
+ * layout's panel names its ask (`itemKey`, null for a request).
  */
-export function InboxHeaderPathSegment() {
-  const itemKey = useScopedInboxItem();
+export function InboxHeaderPathSegment(props: { readonly itemKey?: string | null }) {
+  const scopedItem = useScopedInboxItem();
+  const itemKey = props.itemKey === undefined ? scopedItem : props.itemKey;
   const requestKey = useRouteInboxRequest();
   // Keyed, so a copy's confirmation stays with the ask it copied.
   if (itemKey !== null) return <InboxAskIdSegment key={itemKey} itemKey={itemKey} />;

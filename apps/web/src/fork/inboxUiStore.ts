@@ -31,6 +31,15 @@ interface InboxUiState {
     /** The page it shows on, once the advance lands there; null until then. */
     readonly href: string | null;
   } | null;
+  /** The Split layout's panel covers the list, from ask to ask until it is given back. */
+  readonly splitMaximized: boolean;
+  /** Counts the opens in the Split layout, so opening the ask already open shows it, over a link
+   * of its own. */
+  readonly splitOpens: number;
+  /** The asks the Split layout showed, which open over their threads once Full is picked. */
+  readonly splitItems: ReadonlySet<string>;
+  /** What the Split layout last had open, on which Space's tab, for its closed panel's toggle. */
+  readonly splitLast: { readonly place: string; readonly key: string } | null;
   /** Each list's open search and its query, by Space and tab (inboxSearchKey), for the session. */
   readonly searches: Readonly<Record<string, string>>;
 }
@@ -41,8 +50,16 @@ export const useInboxUiStore = create<InboxUiState>(() => ({
   spaceReturn: null,
   panelLink: null,
   sentNotice: null,
+  splitMaximized: false,
+  splitOpens: 0,
+  splitItems: new Set(),
+  splitLast: null,
   searches: {},
 }));
+
+/** What the Split layout's route names is opened now, even where it was open already. */
+export const countSplitOpen = (): void =>
+  useInboxUiStore.setState((state) => ({ splitOpens: state.splitOpens + 1 }));
 
 /** Where a list's search is kept: per Space (its view key) and per tab. */
 export const inboxSearchKey = (spaceKey: string | null, tab: InboxTab) =>

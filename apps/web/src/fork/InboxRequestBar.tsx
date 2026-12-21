@@ -1,4 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
@@ -7,7 +8,6 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "~/components/ui/button";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { useThreadShell } from "~/state/entities";
 
 import { useForkSettings } from "./forkSettings";
@@ -31,7 +31,7 @@ import {
   inboxTabSearch,
   readActiveSpaceViewKey,
   useActiveSpaceViewKey,
-  useRouteInboxRequest,
+  useInboxSplit,
 } from "./inboxView";
 import {
   useBackToInboxList,
@@ -148,17 +148,14 @@ function revealRequestCard(kind: InboxRequestKind, requestId: string | null): ()
 /**
  * Over a thread Needs you opened for its pending request: what it asks, where it sits in Needs
  * you with ↑ and ↓, and the way back (Escape too). Once the request resolves, anywhere, the next
- * row of Needs you opens, else its list, which also replaces a route to one no longer listed.
+ * row of Needs you opens, else its list, which also replaces a route to one no longer listed. In
+ * the Split layout the list is beside it, so it names no way back.
  */
-export function InboxRequestBar() {
-  const requestKey = useRouteInboxRequest();
-  // Keyed, so each request opened puts its own card in front.
-  return requestKey !== null ? (
-    <InboxRequestBarShown key={requestKey} requestKey={requestKey} />
-  ) : null;
-}
-
-function InboxRequestBarShown(props: { readonly requestKey: string }) {
+export function InboxRequestBar(props: {
+  readonly requestKey: string;
+  /** The request's thread, which the chat under the bar shows. */
+  readonly threadRef: ScopedThreadRef;
+}) {
   const gt = useGT();
   const labels = useInboxRequestLabels();
   const router = useRouter();
@@ -173,8 +170,9 @@ function InboxRequestBarShown(props: { readonly requestKey: string }) {
   const barRef = useRef<HTMLDivElement>(null);
 
   const spaceId = useActiveSpaceViewKey();
-  const routeThread = useThreadRouteRef();
-  const threadLoaded = useThreadShell(routeThread) !== null;
+  const split = useInboxSplit();
+  const threadKey = scopedThreadKey(props.threadRef);
+  const threadLoaded = useThreadShell(props.threadRef) !== null;
   const rows = inboxNeedsRows(searched, Date.parse(`${useNowMinute()}:00.000Z`));
   const present = entry !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps Needs you's rows as they read while the request was listed, which the advance below reads after it leaves
@@ -200,7 +198,6 @@ function InboxRequestBarShown(props: { readonly requestKey: string }) {
     const current = new Map(rows.map((row) => [row.key, row]));
     // The thread's next request opens first, staying on the thread, before the next row; a
     // search governs only the rows between threads.
-    const threadKey = routeThread === null ? null : scopedThreadKey(routeThread);
     const sameThread = model.requests.find(
       (row) => row.key !== props.requestKey && sidebarThreadKey(row.thread) === threadKey,
     );
@@ -268,16 +265,18 @@ function InboxRequestBarShown(props: { readonly requestKey: string }) {
     >
       {/* In the timeline's lane, clear of the thread panel floating at its right. */}
       <div className="chat-content-lane flex flex-wrap items-center gap-x-2 gap-y-1 px-4">
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          aria-label={gt`Back to Needs you`}
-          title={backLabel === null ? undefined : gt`Back to Needs you (${{ key: backLabel }})`}
-          onClick={backToList}
-        >
-          <ArrowLeftIcon />
-          {gt({ context: "inbox tab of asks waiting on the user" })`Needs you`}
-        </Button>
+        {split ? null : (
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            aria-label={gt`Back to Needs you`}
+            title={backLabel === null ? undefined : gt`Back to Needs you (${{ key: backLabel }})`}
+            onClick={backToList}
+          >
+            <ArrowLeftIcon />
+            {gt({ context: "inbox tab of asks waiting on the user" })`Needs you`}
+          </Button>
+        )}
         {entry === null ? null : <InboxRequestSummary entry={entry} labels={labels} />}
         <span className="ms-auto">
           <InboxAskSteps itemKey={props.requestKey} />

@@ -4326,6 +4326,42 @@ it("opens a file an ask over its thread links in the thread's panel, read on its
   expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
 });
 
+it("opens an ask's images as one gallery across its details and folds", async () => {
+  const studio = boardWithLinkedAsk("Two takes:\n\n![first take](shots/first.png)");
+  const desk = studio.desks[0]!;
+  const board = {
+    ...studio,
+    desks: [
+      {
+        ...desk,
+        items: desk.items.map((item) =>
+          item.id === "budget"
+            ? { ...item, folds: [{ title: "Shots", text: "![second take](shots/second.png)" }] }
+            : item,
+        ),
+      },
+      ...studio.desks.slice(1),
+    ],
+  };
+  await using _env = await mountInbox({ view: "inbox", board });
+  // After mounting, over the attachment uploads' stand-in.
+  using _assets = answerRpc(WS_METHODS.assetsCreateUrl, () =>
+    Effect.succeed({ relativeUrl: "/icon-192x192.png", expiresAt: 0 }),
+  );
+  await mainRow(/How much budget/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  const dialog = page.getByRole("dialog");
+  const first = card.getByRole("button", { name: "Preview first take" });
+  await expect.element(first).toBeVisible();
+  const fold = card.element().querySelector("details")!;
+  // A closed fold's images are on the page, so they belong to the gallery before it opens.
+  await first.click();
+  await vi.waitFor(() => expect(dialog.element().textContent).toContain("first take (1/2)"));
+  await page.getByRole("button", { name: "Next media" }).click();
+  await vi.waitFor(() => expect(dialog.element().textContent).toContain("second take (2/2)"));
+  expect(fold.open).toBe(false);
+});
+
 it("keeps a board link in a Markdown file an ask opened a link, never a card that answers another Space's ask", async () => {
   closeBoardTabsAfter();
   using _rendered = { [Symbol.dispose]: () => localStorage.removeItem("t3code.renderMarkdown") };

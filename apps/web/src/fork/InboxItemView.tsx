@@ -39,14 +39,17 @@ import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { useQuietThreadShells, useThreadShell } from "~/state/entities";
+import { useProjects, useQuietThreadShells, useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { useRouter } from "@tanstack/react-router";
 
 import {
   boardAskRevision,
+  askMediaThread,
   boardItemDomain,
+  boardTodayContext,
   findBoardItem,
+  findDeskThreadRef,
   plainBoardText,
   rewriteBoardThreadLinks,
   type BoardItemRow,
@@ -391,6 +394,26 @@ const CARD_CLASS =
  * items (relative `.md` links to them included), in its thread's right panel, else the Inbox
  * page's.
  */
+/** The thread an ask's images load through (askMediaThread). */
+function useAskMediaThreadRef(
+  desk: BoardItemRow["desk"],
+  environmentId: EnvironmentId | null,
+  threadRef: ScopedThreadRef | undefined,
+): ScopedThreadRef | null | undefined {
+  const projects = useProjects();
+  const threads = useQuietThreadShells();
+  const context = boardTodayContext(
+    desk,
+    findDeskThreadRef(desk, projects, threads),
+    threads,
+    environmentId,
+  );
+  const media = askMediaThread(context, threadRef?.environmentId ?? null);
+  return media == null
+    ? media
+    : scopeThreadRef(EnvironmentId.make(media.environmentId), ThreadId.make(media.threadId));
+}
+
 function InboxAskBody(props: {
   readonly row: BoardItemRow;
   /** Where its links open; the thread it shows over, if any. */
@@ -423,6 +446,7 @@ function InboxAskBody(props: {
       ? undefined
       : (path: string, line: number | undefined) =>
           openInboxFile(panelRef, EnvironmentId.make(deskEnvironment), folder, path, line);
+  const mediaThreadRef = useAskMediaThreadRef(desk, props.environmentId, props.threadRef);
   const markdown = (text: string, inline = false) => (
     <ChatMarkdown
       inline={inline}
@@ -430,6 +454,7 @@ function InboxAskBody(props: {
       cwd={folder ?? undefined}
       environmentId={props.environmentId ?? undefined}
       threadRef={props.threadRef}
+      mediaThreadRef={mediaThreadRef}
       pullRequestPanelRef={props.panelRef ?? undefined}
       onOpenFileInPanel={onOpenFile}
       // A linked ask stays a link: an inline card would answer it outside this Space's Inbox.
@@ -440,7 +465,8 @@ function InboxAskBody(props: {
   const folds = item.details === null ? [] : item.folds;
   return (
     <AskBoardLinks value={askLinks}>
-      <div className="contents" {...linkClicks}>
+      {/* One gallery across the banner, summary, details and folds. */}
+      <div className="contents" data-image-gallery {...linkClicks}>
         {item.banner === null ? null : (
           <BoardNotReadyNote>{markdown(item.banner, true)}</BoardNotReadyNote>
         )}

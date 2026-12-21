@@ -285,8 +285,11 @@ interface ChatMarkdownProps {
    */
   agentDirectories?: (() => ReadonlyArray<AgentDirectoryGroup>) | undefined;
   threadRef?: ScopedThreadRef | undefined;
-  /** Fork: real thread used only for loading and previewing local media without opening files in its panel. */
-  mediaThreadRef?: ScopedThreadRef | undefined;
+  /**
+   * Fork: real thread used only for loading and previewing local media without opening files in
+   * its panel, over `threadRef`'s; null when the media's machine has none, so it never loads there.
+   */
+  mediaThreadRef?: ScopedThreadRef | null | undefined;
   pullRequestPanelRef?: ScopedThreadRef | undefined;
   /** Fork: opens file links in a side panel, such as a Board item's; over `threadRef`'s own. */
   onOpenFileInPanel?: ((path: string, line: number | undefined) => void) | undefined;
@@ -804,7 +807,7 @@ function useChatMarkdownState(
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const markdownRef = useRef<HTMLElement>(null);
   const mediaRequestId = useRef(0);
-  const mediaRef = threadRef ?? mediaThreadRef;
+  const mediaRef = mediaThreadRef === undefined ? threadRef : (mediaThreadRef ?? undefined);
   const mediaScopeKey = [
     threadRef?.environmentId,
     threadRef?.threadId,
@@ -855,6 +858,7 @@ function useChatMarkdownState(
   const pullRequestLinking = usePullRequestLinking(threadRef?.environmentId);
   const environmentId =
     threadRef?.environmentId ?? mediaRef?.environmentId ?? explicitEnvironmentId ?? null;
+  const mediaEnvironmentId = mediaRef?.environmentId ?? environmentId;
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const isClientHost = useAtomValue(clientHostEnvironmentAtom(environmentId));
@@ -878,7 +882,9 @@ function useChatMarkdownState(
         // Read the connection on click; reconnect replaces it, and subscriptions would refresh every markdown
         // context.
         httpBaseUrl:
-          environmentId === null ? undefined : readPreparedConnection(environmentId)?.httpBaseUrl,
+          mediaEnvironmentId === null
+            ? undefined
+            : readPreparedConnection(mediaEnvironmentId)?.httpBaseUrl,
         createAssetUrl,
         onOpenFile: threadRef
           ? (path) => useRightPanelStore.getState().openFile(threadRef, path)
@@ -903,10 +909,10 @@ function useChatMarkdownState(
         if (
           isAssetNotFoundError(error) &&
           error.resource._tag === "media-file" &&
-          environmentId !== null
+          mediaEnvironmentId !== null
         ) {
           // The connection may resolve while the media lookup is pending.
-          const target = readPreparedConnection(environmentId)?.target ?? null;
+          const target = readPreparedConnection(mediaEnvironmentId)?.target ?? null;
           if (
             target !== null &&
             resolveRemoteOpenState({

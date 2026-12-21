@@ -2554,7 +2554,6 @@ it("retires the Sent to bar when the last ask is snoozed, landing on its emptied
   await using env = await answerBudgetIntoCopy(OTHER_THREAD);
   const card = page.getByRole("article", { name: "Ask" });
   await card.getByRole("button", { name: /^Snooze/ }).click();
-  await page.getByRole("menuitem", { name: "Snooze", exact: true }).click();
   await page.getByRole("menuitem", { name: "No wake time", exact: true }).click();
   await vi.waitFor(() =>
     expect(sentBoardAnswers()).toMatchObject([
@@ -2795,7 +2794,6 @@ it("lands on inbox zero once the last ask is parked from its card", async () => 
   await openLastAsk(router);
   const card = page.getByRole("article", { name: "Ask" });
   await card.getByRole("button", { name: /^Snooze/ }).click();
-  await page.getByRole("menuitem", { name: "Snooze", exact: true }).click();
   await page.getByRole("menuitem", { name: "No wake time", exact: true }).click();
   await vi.waitFor(() =>
     expect(sentBoardAnswers()).toMatchObject([{ text: "Board budget: Park" }]),
@@ -5273,6 +5271,41 @@ it("snoozes an ask from its row's menu on Central Time, lists it in Snoozed at o
   await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
 });
 
+it("opens the open ask's snooze times from Snooze in one click, picks one by key and gives focus back on Escape", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  const snooze = page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: /^Snooze/ });
+  await snooze.click();
+  const menu = page.getByRole("menu");
+  await expect.element(menu).toBeVisible();
+  expect(
+    menu
+      .getByRole("menuitem")
+      .elements()
+      .map((item) => item.textContent),
+  ).toEqual(["Later today", "Tomorrow 9 AM", "Monday 9 AM", "Pick a date…", "No wake time"]);
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(document.activeElement).toBe(snooze.element()));
+  expect(page.getByRole("menu").query()).toBeNull();
+
+  await snooze.click();
+  await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+  await vi.waitFor(() =>
+    expect(sentBoardAnswers()).toMatchObject([
+      {
+        threadId: DESK_THREAD.id,
+        text: expect.stringMatching(/^Board budget: Snooze until \d{4}-\d{2}-\d{2} 9:00 AM$/),
+      },
+    ]),
+  );
+});
+
 it("snoozes the open ask with no wake time from its card, opens the next, then wakes it", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
@@ -5282,7 +5315,6 @@ it("snoozes the open ask with no wake time from its card, opens the next, then w
   );
   const card = page.getByRole("article", { name: "Ask" });
   await card.getByRole("button", { name: /^Snooze/ }).click();
-  await page.getByRole("menuitem", { name: "Snooze", exact: true }).click();
   await page.getByRole("menuitem", { name: "No wake time", exact: true }).click();
   await vi.waitFor(() =>
     expect(sentBoardAnswers()).toMatchObject([
@@ -5371,7 +5403,6 @@ it("sends nothing when a picked snooze time outlives the ask it was opened for",
   );
   const card = page.getByRole("article", { name: "Ask" });
   await card.getByRole("button", { name: /^Snooze/ }).click();
-  await page.getByRole("menuitem", { name: "Snooze", exact: true }).click();
   await page.getByRole("menuitem", { name: "Pick a date…", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Custom snooze" });
   await expect.element(dialog).toBeVisible();
@@ -5415,7 +5446,6 @@ it("sends nothing when the app leaves the ask for a thread while the picker is u
   );
   const card = page.getByRole("article", { name: "Ask" });
   await card.getByRole("button", { name: /^Snooze/ }).click();
-  await page.getByRole("menuitem", { name: "Snooze", exact: true }).click();
   await page.getByRole("menuitem", { name: "Pick a date…", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Custom snooze" });
   await expect.element(dialog).toBeVisible();

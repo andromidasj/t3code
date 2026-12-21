@@ -684,7 +684,7 @@ function InboxSentBar(props: { readonly entry: BoardSentAnswer }) {
 }
 
 /**
- * Snooze ▸, or Wake now on a snoozed ask, for the open ask while it could take an answer here;
+ * Snooze's times, after Wake now on a snoozed ask, for the open ask while it could take an answer here;
  * none once the Inbox doesn't list it. `threadRef` is the thread it opens over, else null.
  */
 function InboxCardMoves(props: {
@@ -706,7 +706,11 @@ function InboxCardMoves(props: {
         <ChevronDownIcon />
       </MenuTrigger>
       <MenuPopup align="start">
-        <InboxMoveMenuItems place={place} onMove={(move) => void moveAsk(props.row, move)} />
+        <InboxMoveMenuItems
+          place={place}
+          onMove={(move) => void moveAsk(props.row, move)}
+          submenu={false}
+        />
       </MenuPopup>
     </Menu>
   );

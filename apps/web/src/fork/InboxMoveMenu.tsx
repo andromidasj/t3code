@@ -14,23 +14,34 @@ import type { InboxSnoozeChoice } from "./inboxMoves";
 import type { InboxMoveChoice } from "./useInbox";
 
 /**
- * Snooze ▸ (its times, then No wake time), for an ask's ⋯ menu and its card; a snoozed ask offers
- * Wake now first, and its times as Change time ▸.
+ * Wake now on a snoozed ask, then its times: right in the menu when they're all it holds, else under
+ * Snooze ▸ (Change time ▸ when snoozed) so they don't crowd its other items.
  */
 export function InboxMoveMenuItems(props: {
   readonly place: InboxMovePlace;
   readonly onMove: (move: InboxMoveChoice) => void;
+  readonly submenu: boolean;
 }) {
   const gt = useGT();
   const { place, onMove } = props;
+  const wakeNow = isAsleep(place) ? (
+    <MenuItem onClick={() => onMove({ kind: "unpark" })}>
+      <SunIcon />
+      {gt`Wake now`}
+    </MenuItem>
+  ) : null;
+  if (!props.submenu) {
+    return (
+      <>
+        {wakeNow}
+        {wakeNow === null ? null : <MenuSeparator />}
+        <InboxSnoozeTimes place={place} onMove={onMove} />
+      </>
+    );
+  }
   return (
     <>
-      {isAsleep(place) ? (
-        <MenuItem onClick={() => onMove({ kind: "unpark" })}>
-          <SunIcon />
-          {gt`Wake now`}
-        </MenuItem>
-      ) : null}
+      {wakeNow}
       <MenuSub>
         <MenuSubTrigger>
           <AlarmClockIcon />
@@ -46,7 +57,7 @@ export function InboxMoveMenuItems(props: {
   );
 }
 
-/** The snooze times, then No wake time: under Snooze ▸, or right in a row's Snooze menu. */
+/** The snooze times, then No wake time, unless the ask already has none. */
 export function InboxSnoozeTimes(props: {
   readonly place: InboxMovePlace;
   readonly onMove: (move: InboxMoveChoice) => void;

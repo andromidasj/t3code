@@ -945,7 +945,13 @@ function InboxAskRow(props: {
               <EllipsisIcon />
             </MenuTrigger>
             <MenuPopup align="end">
-              {place === null ? null : <InboxMoveMenuItems place={place} onMove={props.onMove} />}
+              {place === null ? null : (
+                <InboxMoveMenuItems
+                  place={place}
+                  onMove={props.onMove}
+                  submenu={openOwner !== null}
+                />
+              )}
               {openOwner === null ? null : (
                 <>
                   {place === null ? null : <MenuSeparator />}

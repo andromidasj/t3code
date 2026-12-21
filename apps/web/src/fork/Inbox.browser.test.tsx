@@ -6242,9 +6242,12 @@ const threadAskingApproval = (name: string, extra: Partial<FakeThread> = {}): Fa
     createdAt: REQUEST_AT,
   },
 });
+/** A thread request's row key: its thread's, then the request's own. */
+const requestKey = (thread: FakeThread) =>
+  `${threadKey(thread)}:${thread.pendingRuntimeRequest!.id}`;
 const requestRow = (thread: FakeThread) =>
   document.querySelector<HTMLElement>(
-    `[data-inbox-request][data-inbox-key="${threadKey(thread)}"]`,
+    `[data-inbox-request][data-inbox-key="${requestKey(thread)}"]`,
   );
 
 /** ASKING_THREAD with its shell waiting on its provider question. */
@@ -6280,6 +6283,66 @@ it("leaves a provider question opened from Needs you its digits, with Open Ask o
   expect(router.state.location.search.inboxItem).toBeUndefined();
 });
 
+it("names and reveals one request a thread, the one its row lists, among others pending (r1 #4)", async () => {
+  const question = ASKING_THREAD.items.find((item) => item.type === "user_input_request")!;
+  // A secret asked after a question still open: the shell names the secret.
+  const vault = threadAskingForSecret("vault-asking", "Deploy token", { title: "Ship the fix" });
+  const secretAfterQuestion: FakeThread = {
+    ...vault,
+    items: [...vault.items, { ...question, threadId: vault.id, ordinal: 1 }],
+    runtimeRequests: ASKING_THREAD.runtimeRequests!,
+  };
+  // Two questions: the shell names the later, the composer asks the earlier first.
+  const late = RuntimeRequestId.make("asking-late");
+  const twoQuestions = threadAskingQuestion({
+    items: [
+      ...ASKING_THREAD.items,
+      {
+        ...question,
+        id: TurnItemId.make(`turn-item:runtime-request:${late}`),
+        requestId: late,
+        ordinal: 3,
+        questions: [{ ...question.questions[0]!, id: "last", question: "Which region last?" }],
+      },
+    ],
+    runtimeRequests: [
+      ...ASKING_THREAD.runtimeRequests!,
+      { ...ASKING_THREAD.runtimeRequests![0]!, id: late },
+    ],
+  });
+  const twoQuestionsLate: FakeThread = {
+    ...twoQuestions,
+    pendingRuntimeRequest: { id: late, kind: "user_input", createdAt: REQUEST_AT },
+  };
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [secretAfterQuestion, twoQuestionsLate],
+  });
+  const { router } = env;
+  const bar = page.getByRole("region", { name: "Waiting on you" });
+  const revealed = () =>
+    (document.activeElement as HTMLElement | null)
+      ?.closest("[data-request-id]")
+      ?.getAttribute("data-request-id") ?? null;
+
+  await vi.waitFor(() => expect(requestRow(secretAfterQuestion)).not.toBeNull());
+  requestRow(secretAfterQuestion)!.click();
+  await expect.element(bar).toMatchTextContent(/Asking for a secret\s*Deploy token/);
+  await expect.element(page.getByText("Which region first?")).toBeVisible();
+  await vi.waitFor(() => expect(revealed()).toBe(secretAfterQuestion.pendingRuntimeRequest!.id));
+
+  await act(() => router.navigate({ to: "/inbox" }));
+  await vi.waitFor(() => expect(requestRow(twoQuestionsLate)).not.toBeNull());
+  await expect
+    .element(page.elementLocator(requestRow(twoQuestionsLate)!))
+    .toMatchTextContent(/Has a question: Which region last\?/);
+  requestRow(twoQuestionsLate)!.click();
+  await expect.element(bar).toMatchTextContent(/Has a question\s*Which region last\?/);
+  // The earlier question in front is another request's: not this row's card to reveal.
+  await expect.element(page.getByText("Which region first?")).toBeVisible();
+  expect(revealed()).not.toBe("asking-question");
+});
+
 it("lists a thread waiting on a secret in Needs you without an ask, opens it to its card, and moves on once it's entered", async () => {
   const secret = threadAskingForSecret("vault", "Deploy token", { title: "Ship the fix" });
   await using env = await mountInbox({ view: "inbox", threads: [secret] });
@@ -6293,7 +6356,7 @@ it("lists a thread waiting on a secret in Needs you without an ask, opens it to 
   // Search finds it by the card's title as well as the thread's.
   await userEvent.keyboard(searchKey);
   await insertText("deploy token");
-  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual([threadKey(secret)]));
+  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual([requestKey(secret)]));
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(requestRow(secret)).not.toBeNull());
 
@@ -6301,7 +6364,7 @@ it("lists a thread waiting on a secret in Needs you without an ask, opens it to 
   requestRow(secret)!.click();
   await vi.waitFor(() => {
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${secret.id}`);
-    expect(router.state.location.search).toMatchObject({ inboxRequest: threadKey(secret) });
+    expect(router.state.location.search).toMatchObject({ inboxRequest: requestKey(secret) });
   });
   const bar = page.getByRole("region", { name: "Waiting on you" });
   await expect.element(bar).toMatchTextContent(/Asking for a secret\s*Deploy token/);
@@ -6317,7 +6380,7 @@ it("lists a thread waiting on a secret in Needs you without an ask, opens it to 
   // Entered anywhere, it leaves the list, and the Inbox opens Needs you's next row.
   requestRow(secret)!.click();
   await vi.waitFor(() =>
-    expect(router.state.location.search).toMatchObject({ inboxRequest: threadKey(secret) }),
+    expect(router.state.location.search).toMatchObject({ inboxRequest: requestKey(secret) }),
   );
   updateFakeThread({ ...secret, pendingRuntimeRequest: null });
   await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
@@ -6340,7 +6403,7 @@ it("reads Waiting on you on a Running ask whose thread waits on the user, listin
   await expect
     .element(page.elementLocator(requestRow(waiting)!))
     .toMatchTextContent(/Deploy lane Needs approval/);
-  expect(document.querySelectorAll(`[data-inbox-key="${threadKey(waiting)}"]`)).toHaveLength(1);
+  expect(document.querySelectorAll(`[data-inbox-key^="${threadKey(waiting)}"]`)).toHaveLength(1);
   await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(3));
 
   await tab(/^Running/).click();

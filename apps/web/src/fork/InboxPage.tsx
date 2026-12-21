@@ -51,6 +51,7 @@ import {
   isInboxFilterActive,
   inboxClosedDay,
   inboxNeedsRows,
+  inboxThreadWaits,
   isClosedAsk,
   type InboxClosedAsk,
   type InboxClosedEntry,
@@ -341,12 +342,6 @@ function InboxMainList(props: {
   const openRequest = useOpenInboxRequest();
   const machineOf = (environmentId: string) =>
     environments.find((environment) => environment.environmentId === environmentId)?.label ?? "";
-  // The threads waiting on the user: a Running ask whose thread is one waits on them, not the bot.
-  const waitingThreads = new Set(model.requests.map((entry) => entry.key));
-  const runningThreadKey = (entry: InboxItemEntry) => {
-    const ref = entry.sent ?? askThreadRef(entry.row);
-    return ref === null ? "" : `${ref.environmentId}:${ref.threadId}`;
-  };
   // Where a Running ask's answer went, else where it came from (its own thread, else its desk).
   const runningThreadTitle = (entry: InboxItemEntry) =>
     (entry.sent === null
@@ -393,7 +388,8 @@ function InboxMainList(props: {
             entry={entry}
             stuck={stuck}
             thread={runningThreadTitle(entry)}
-            waiting={waitingThreads.has(runningThreadKey(entry))}
+            // Its thread waits on the user, not the bot.
+            waiting={inboxThreadWaits(model, entry.sent ?? askThreadRef(entry.row))}
             onOpen={() => void openItem(entry.row, { tab })}
           />
         ) : (

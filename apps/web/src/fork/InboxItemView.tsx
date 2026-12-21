@@ -61,6 +61,7 @@ import { useForkSettings } from "./forkSettings";
 import {
   inboxMovePlace,
   inboxSequence,
+  inboxThreadWaits,
   isAsleep,
   isInboxAskInProgress,
   stepInbox,
@@ -852,13 +853,7 @@ function InboxAskProgress(props: {
   const gt = useGT();
   const { row } = props;
   const { sent } = useInboxItem(row.key);
-  const requests = useInboxModel(true).requests;
-  const { panelThreadRef } = props;
-  const waiting =
-    panelThreadRef !== null &&
-    requests.some(
-      (entry) => entry.key === `${panelThreadRef.environmentId}:${panelThreadRef.threadId}`,
-    );
+  const waiting = inboxThreadWaits(useInboxModel(true), props.panelThreadRef);
   return (
     <div data-inbox-ask-progress className="flex flex-col gap-1.5">
       {sent === null ? null : (

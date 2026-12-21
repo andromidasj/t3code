@@ -1,5 +1,7 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
@@ -81,8 +83,13 @@ export type InboxRequestKind = "secret" | "link" | "approval" | "question" | "pl
 /** A thread of the Space waiting on the user's own answer, live from its shell, not the Board. */
 export interface InboxRequestEntry {
   readonly kind: "request";
-  /** The thread's key (sidebarThreadKey). */
+  /**
+   * The thread's key (sidebarThreadKey) and the request's own (inboxThreadRequest's `id`): a
+   * later request of the thread is another row. The shell names one pending request a thread.
+   */
   readonly key: string;
+  /** The runtime request whose card it opens to; null for a plan or work with no request. */
+  readonly requestId: string | null;
   readonly thread: EnvironmentThreadShell;
   readonly request: InboxRequestKind;
   /** The card's own title (a secret's label, an approval's prompt, the question), once read. */
@@ -213,9 +220,14 @@ function isUnseenReply(thread: EnvironmentThreadShell, rules: InboxThreadRules):
  * badges read it; null with none. A roll-up of a subagent's request (pendingSubagentRequest)
  * doesn't count: the subagent lists its own. Provider-native subagents ask on their parent.
  */
-export function inboxThreadRequest(
-  thread: EnvironmentThreadShell,
-): { readonly kind: InboxRequestKind; readonly at: string | null } | null {
+export function inboxThreadRequest(thread: EnvironmentThreadShell): {
+  readonly kind: InboxRequestKind;
+  /** The runtime request's id; null for a plan, or work with no request to name. */
+  readonly requestId: string | null;
+  /** What this request is among the thread's: its request id, or the run whose plan it is. */
+  readonly id: string;
+  readonly at: string | null;
+} | null {
   if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
   if (thread.settledOverride === "settled") return null;
   const { source } = thread;
@@ -223,17 +235,30 @@ export function inboxThreadRequest(
     return null;
   }
   const pending = source.pendingRuntimeRequest;
+  const requestId = pending?.id ?? null;
+  const asked = (kind: InboxRequestKind, at: string | null) => ({
+    kind,
+    requestId,
+    id: requestId ?? kind,
+    at,
+  });
   const pendingAt = pending === null ? null : DateTime.formatIso(pending.createdAt);
-  if (thread.hasPendingApprovals) return { kind: "approval", at: pendingAt };
+  if (thread.hasPendingApprovals) return asked("approval", pendingAt);
   if (pending?.kind === "user_input") {
-    return { kind: pending.userOnly === true ? "secret" : "question", at: pendingAt };
+    return asked(pending.userOnly === true ? "secret" : "question", pendingAt);
   }
-  if (thread.hasPendingUserInput) return { kind: "action", at: thread.pendingUserInputAt ?? null };
+  if (thread.hasPendingUserInput) return asked("action", thread.pendingUserInputAt ?? null);
   const planReady =
     thread.interactionMode === "plan" &&
     thread.hasActionableProposedPlan &&
     !isThreadRunning(thread);
-  return planReady ? { kind: "plan", at: thread.latestRun?.completedAt ?? null } : null;
+  if (!planReady) return null;
+  return {
+    kind: "plan",
+    requestId: null,
+    id: `plan:${thread.latestRun?.runId ?? ""}`,
+    at: thread.latestRun?.completedAt ?? null,
+  };
 }
 
 /** A pending request's card as read from its thread (useInboxRequestCards). */
@@ -625,15 +650,15 @@ export function buildInbox(input: {
     (thread): InboxRequestEntry[] => {
       const request = inboxThreadRequest(thread);
       if (request === null) return [];
-      const pendingId = thread.source.pendingRuntimeRequest?.id;
       const card =
-        pendingId === undefined
+        request.requestId === null
           ? undefined
-          : input.requestCards?.get(inboxRequestCardKey(thread.environmentId, pendingId));
+          : input.requestCards?.get(inboxRequestCardKey(thread.environmentId, request.requestId));
       return [
         {
           kind: "request",
-          key: sidebarThreadKey(thread),
+          key: `${sidebarThreadKey(thread)}:${request.id}`,
+          requestId: request.requestId,
           thread,
           request: card?.kind ?? request.kind,
           title: card?.title ?? null,
@@ -759,6 +784,18 @@ export function inboxSequence(
   return tab === "needs"
     ? [...inboxNeedsRows(model, now), ...model.replies]
     : inboxTabItems(model, tab);
+}
+
+/** Whether Needs you lists a pending request of the thread. */
+export function inboxThreadWaits(
+  model: Pick<InboxModel, "requests">,
+  ref: { readonly environmentId: string; readonly threadId: string } | null,
+): boolean {
+  if (ref === null) return false;
+  const key = scopedThreadKey(
+    scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId)),
+  );
+  return model.requests.some((entry) => sidebarThreadKey(entry.thread) === key);
 }
 
 /** The thread request Needs you lists by its key, or null. */

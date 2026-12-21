@@ -240,6 +240,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             : gt`Hide the question and its options`
         }
         data-pending-user-input-toggle={isCollapsed ? "collapsed" : "expanded"}
+        // Fork: the Inbox puts this request's question in front by its id.
+        data-request-id={prompt.requestId}
         className="px-4 py-1.5"
       >
         <ComposerBanner.Content>

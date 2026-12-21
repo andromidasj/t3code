@@ -367,8 +367,11 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      thread's Space and never another's: the thread's title, what it asks ("Asking for a
      secret", "Needs approval", "Has a question") and its card's own title (read once per request
      with `getTurnItem`), its machine and how long it has waited, sorted by that wait like an
-     ask and counted in Needs you. One opens its thread inside the Inbox (`?inboxRequest=`) with
-     its card scrolled into view and focused, a bar naming the request with "N of M", ↑ and ↓
+     ask and counted in Needs you. A row is one request, keyed by its thread and request id; a
+     thread's shell names one pending request at a time (an approval first, else its newest), so
+     a thread waiting on two lists the one it names, and its next is a new row. One opens its
+     thread inside the Inbox (`?inboxRequest=`) with that request's own card scrolled into view
+     and focused, never another's, a bar naming the request with "N of M", ↑ and ↓
      and Back to Needs you (Escape too); once it's answered or declined anywhere it leaves, and
      the next row opens, else the list. A Running ask whose thread waits on you reads "Waiting on
      you: <ask>" there, with its request in Needs you, never twice. One **Filter**

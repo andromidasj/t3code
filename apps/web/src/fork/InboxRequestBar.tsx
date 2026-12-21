@@ -46,21 +46,21 @@ export function useInboxRequestLabels(): Readonly<Record<InboxRequestKind, strin
   };
 }
 
-// The pending cards a thread request opens to: in the timeline, or the composer's question.
-const REQUEST_CARD =
-  'form[data-v2-item-type="secret_request"], [data-v2-item-type="link_request"], [data-v2-item-type="approval_request"], [data-pending-user-input-toggle]';
 const CARD_WAIT_MS = 5000;
 
 // Where the open request sat among Needs you's rows while listed, for the row to open once it
 // resolves. Kept outside the bar, which the thread's view remounts as the request settles.
 let listedRequest: { readonly key: string; readonly rows: ReadonlyArray<InboxEntry> } | null = null;
 
-/** Scrolls the thread's pending card into view and focuses it, once its timeline shows it. */
-function revealRequestCard(): () => void {
+/**
+ * Scrolls the request's own pending card into view and focuses it, once its thread shows it: in
+ * the timeline, or the composer's question. Pending cards carry their request's id.
+ */
+function revealRequestCard(requestId: string): () => void {
+  const selector = `[data-request-id="${CSS.escape(requestId)}"]`;
   const reveal = () => {
-    const cards = document.querySelectorAll<HTMLElement>(REQUEST_CARD);
-    const card = cards[cards.length - 1];
-    if (card === undefined) return false;
+    const card = document.querySelector<HTMLElement>(selector);
+    if (card === null) return false;
     card.scrollIntoView({ block: "center" });
     const target =
       card.matches("button") || card.matches("[data-pending-user-input-toggle]")
@@ -131,8 +131,9 @@ function InboxRequestBarShown(props: { readonly requestKey: string }) {
     if (!present) advance();
   }, [advance, present]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the thread's pending card in front once its timeline renders it
-  useEffect(() => revealRequestCard(), []);
+  const requestId = entry?.requestId ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the request's pending card in front once its thread renders it
+  useEffect(() => (requestId === null ? undefined : revealRequestCard(requestId)), [requestId]);
 
   const onEscape = useStableCallback((event: KeyboardEvent) => {
     if (event.isComposing) return;

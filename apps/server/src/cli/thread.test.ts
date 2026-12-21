@@ -367,7 +367,8 @@ it.effect("send holds a message for a thread waiting on you and answers only wit
         baseDir,
       ]).pipe(withSession);
 
-    yield* send("--wait");
+    const waited = yield* Effect.flip(send("--wait"));
+    assert.strictEqual(waited._tag, "ThreadNeedsInputError");
     assert.deepStrictEqual(
       calls.map((entry) => entry.tool),
       ["t3_thread_wait", "t3_thread_send"],
@@ -382,6 +383,8 @@ it.effect("send holds a message for a thread waiting on you and answers only wit
       `Held: ${threadId} is waiting on you; this message runs once that's answered.`,
     );
     yield* send("--json");
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), held);
+    yield* Effect.flip(send("--wait", "--json"));
     assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), held);
 
     yield* send("--answer", " request-1 ");

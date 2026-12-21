@@ -1201,7 +1201,7 @@ const threadSendCommand = Command.make("send", {
   message: messageArgument,
   answer: Flag.String("answer").pipe(
     Flag.withDescription(
-      "Answer the pending question with this request id: a choice's label, or free text where allowed. A message that names the id answers it too.",
+      "Answer the pending question with this request id: a choice's label, or free text where allowed. A message that starts with the id and a colon answers it too.",
     ),
     Flag.optional,
   ),
@@ -1245,16 +1245,20 @@ const threadSendCommand = Command.make("send", {
               return yield* finishRun(tools, { threadId, runId, json: flags.json, followWakes });
             }
           }
-          if (flags.json) return yield* printJson(sent);
-          yield* Console.log(
-            sent.delivery === "answered"
-              ? "Answered."
-              : sent.delivery === "held"
-                ? `Held: ${threadId} is waiting on you; this message runs once that's answered.`
-                : sent.delivery === "queued"
-                  ? "Queued."
-                  : "Sent.",
-          );
+          yield* flags.json
+            ? printJson(sent)
+            : Console.log(
+                sent.delivery === "answered"
+                  ? "Answered."
+                  : sent.delivery === "held"
+                    ? `Held: ${threadId} is waiting on you; this message runs once that's answered.`
+                    : sent.delivery === "queued"
+                      ? "Queued."
+                      : "Sent.",
+              );
+          if (flags.wait && sent.delivery === "held") {
+            return yield* new ThreadNeedsInputError({ threadId });
+          }
         }),
       );
     }).pipe(reportThreadErrors),

@@ -50,6 +50,7 @@ import {
   isAsleep,
   isInboxFilterActive,
   inboxClosedDay,
+  isClosedAsk,
   type InboxClosedAsk,
   type InboxClosedEntry,
   type InboxItemEntry,
@@ -189,7 +190,7 @@ export function InboxPage() {
               entry={
                 all.closed.find(
                   (entry): entry is InboxClosedAsk =>
-                    entry.kind === "closed" && entry.key === inboxClosed,
+                    isClosedAsk(entry) && entry.key === inboxClosed,
                 ) ?? null
               }
               sequence={model.closed.filter(isClosedAsk)}
@@ -237,7 +238,7 @@ function InboxFindAsk(props: {
       return;
     }
     const closed = props.all.closed.find(
-      (candidate) => candidate.kind === "closed" && candidate.key === resolved,
+      (candidate) => isClosedAsk(candidate) && candidate.key === resolved,
     );
     void navigate({
       to: INBOX_PATH,
@@ -378,14 +379,26 @@ function InboxMainList(props: {
           />
         );
       case "closed":
-      case "settled":
         return (
-          <InboxClosedRow
+          <InboxClosedAskRow
             key={entry.key}
             entry={entry}
             source={sourceOf(entry)}
-            onOpenThread={openThread}
-            onOpenClosed={(key) => openClosed(key)}
+            onOpen={() => openClosed(entry.key)}
+          />
+        );
+      case "settled":
+        return (
+          <InboxSettledRow
+            key={entry.key}
+            entry={entry}
+            source={sourceOf(entry)}
+            onOpen={() =>
+              void openThread({
+                environmentId: entry.thread.environmentId,
+                threadId: entry.thread.id,
+              })
+            }
           />
         );
     }
@@ -464,8 +477,9 @@ function InboxMainList(props: {
         {searchBar}
         <InboxZero
           closedToday={
-            model.closed.filter((entry) => entry.kind === "closed" && isClosedToday(entry.at))
-              .length
+            model.closed.filter(
+              (entry) => isClosedAsk(entry) && inboxClosedDay(entry.at, new Date(now)) === "today",
+            ).length
           }
           snoozed={inboxTabCount(model, "snoozed")}
         />
@@ -645,11 +659,6 @@ function InboxEmpty(props: {
     </Empty>
   );
 }
-
-const isClosedAsk = (entry: InboxClosedEntry): entry is InboxClosedAsk => entry.kind === "closed";
-
-/** Whether a closed ask's time falls on today's date here. */
-const isClosedToday = (at: string) => new Date(at).toDateString() === new Date().toDateString();
 
 const scopedLinkRef = (href: string | null): ScopedThreadRef | null => {
   const ref = boardThreadLinkRef(href);
@@ -989,34 +998,6 @@ function StuckMark() {
 /** A row's whole highlight is its background: no ring, border or bar, focused or not. */
 const ROW_BUTTON_CLASS =
   "flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent";
-
-/**
- * What finished: an ask its desk closed or that left after an answer, which opens read-only
- * (InboxClosedAskPanel), or a settled thread, which opens the thread.
- */
-function InboxClosedRow(props: {
-  entry: InboxClosedEntry;
-  source: string;
-  onOpenThread: (ref: { readonly environmentId: string; readonly threadId: string }) => void;
-  onOpenClosed: (key: string) => void;
-}) {
-  const { entry } = props;
-  return entry.kind === "closed" ? (
-    <InboxClosedAskRow
-      entry={entry}
-      source={props.source}
-      onOpen={() => props.onOpenClosed(entry.key)}
-    />
-  ) : (
-    <InboxSettledRow
-      entry={entry}
-      source={props.source}
-      onOpen={() =>
-        props.onOpenThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id })
-      }
-    />
-  );
-}
 
 /** A closed ask's row: what was answered, and where it stands (ClosedStateLabel). */
 function InboxClosedAskRow(props: { entry: InboxClosedAsk; source: string; onOpen: () => void }) {

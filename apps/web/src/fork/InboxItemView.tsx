@@ -1,6 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import { isHostPath } from "@t3tools/shared/path";
 import { T, useGT } from "gt-react";
 import {
   AlarmClockIcon,
@@ -97,7 +96,7 @@ import {
   useRouteInboxTab,
 } from "./inboxView";
 import { useInboxUiStore } from "./inboxUiStore";
-import { openInboxFile } from "./InboxFileTab";
+import { askFileFolder, openInboxFile } from "./InboxFileTab";
 import { useInboxPanelLink } from "./InboxRightPanel";
 import {
   inboxAnswerBlock,
@@ -397,8 +396,7 @@ function InboxAskBody(props: {
   const { item, desk } = props.row;
   const panelRef = props.threadRef ?? props.panelRef ?? null;
   const linkClicks = useInboxPanelLink(panelRef);
-  // The folder of the item's own file, which its relative links are written from.
-  const folder = isHostPath(item.path) ? item.path.slice(0, item.path.lastIndexOf("/")) : null;
+  const folder = askFileFolder(item.path);
   const resolved = new Map<string, AskItemTarget>();
   const askLinks = {
     environmentId: desk.environmentId ?? null,

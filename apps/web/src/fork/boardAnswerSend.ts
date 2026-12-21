@@ -13,7 +13,8 @@ import {
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
-import { useMessages } from "gt-react";
+import { useMessages, type useGT } from "gt-react";
+import { toastManager } from "~/components/ui/toast";
 
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
@@ -84,6 +85,24 @@ export type BoardAnswerSendResult =
   | { readonly kind: "no-model"; readonly projectTitle: string }
   /** `message` is the server's reason, if it gave one. */
   | { readonly kind: "failed"; readonly interrupted: boolean; readonly message: string | null };
+
+/** Says why an answer didn't go out, unless it was interrupted (the app left mid-send). */
+export function toastBoardSendFailure(
+  result: Exclude<BoardAnswerSendResult, { readonly kind: "sent" }>,
+  gt: ReturnType<typeof useGT>,
+) {
+  if (result.kind === "failed" && result.interrupted) return;
+  toastManager.add({
+    type: "error",
+    title: gt`Couldn't send the answer.`,
+    description:
+      result.kind === "skipped"
+        ? gt`Another answer for this ask is still sending.`
+        : result.kind === "no-model"
+          ? gt`${{ project: result.projectTitle }} has no model to start a thread with.`
+          : (result.message ?? undefined),
+  });
+}
 
 /**
  * Posts `Board <id>: <text>` once to the item's routed destination: queued behind the thread's

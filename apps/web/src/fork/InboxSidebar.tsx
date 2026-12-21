@@ -149,10 +149,7 @@ function useSidebarSection(
     if (returning.waitingFor === null) {
       const waiting = openInboxPlace(true);
       useInboxUiStore.setState({
-        spaceReturn:
-          waiting === null
-            ? null
-            : { spaceId: returning.spaceId, waitingFor: waiting, spaceSwitch: true },
+        spaceReturn: waiting === null ? null : { spaceId: returning.spaceId, waitingFor: waiting },
       });
       return;
     }
@@ -166,7 +163,7 @@ function useSidebarSection(
     ) {
       return;
     }
-    openInboxPlace(returning.spaceSwitch !== false, true);
+    openInboxPlace(returning.keepScroll !== true, true);
   }, [openInboxPlace, returning, router, waitedState]);
   // A chat whose ask's Board hasn't said (a read failed or not yet answered) may still be the
   // ask's: it keeps the Inbox's place until that Board says the ask is gone or another Space's.
@@ -188,7 +185,7 @@ function useSidebarSection(
       const waiting = openInboxPlace(false);
       if (waiting !== null && spaceId !== null) {
         useInboxUiStore.setState({
-          spaceReturn: { spaceId, waitingFor: waiting, spaceSwitch: false },
+          spaceReturn: { spaceId, waitingFor: waiting, keepScroll: true },
         });
       }
       return;

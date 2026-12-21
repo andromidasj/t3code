@@ -26,7 +26,7 @@ import {
 
 import { boardItemDomain, parseBoardItemKey, plainBoardText } from "./board.logic";
 import { boardAnswerMessage } from "./boardAnswer.logic";
-import { useSendBoardAnswer } from "./boardAnswerSend";
+import { toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
 import { retireBoardSentAnswer } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
 import {
@@ -243,17 +243,7 @@ export function InboxClosedAskPanel(props: {
       }
       return;
     }
-    if (result.kind === "failed" && result.interrupted) return;
-    toastManager.add({
-      type: "error",
-      title: gt`Couldn't send the answer.`,
-      description:
-        result.kind === "skipped"
-          ? gt`Another answer for this ask is still sending.`
-          : result.kind === "failed"
-            ? (result.message ?? undefined)
-            : undefined,
-    });
+    toastBoardSendFailure(result, gt);
   };
 
   if (entry === null) {

@@ -28,7 +28,7 @@ import {
   type BoardAnswerDestination,
   type BoardAnswerTarget,
 } from "./boardAnswer.logic";
-import { boardAnswerSending, useSendBoardAnswer } from "./boardAnswerSend";
+import { boardAnswerSending, toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
 import type { BoardData } from "./boardData";
 import {
   findBoardSentAnswer,
@@ -538,17 +538,7 @@ export function useMoveInboxAsk(
       }
       return;
     }
-    if (result.kind === "failed" && result.interrupted) return;
-    toastManager.add({
-      type: "error",
-      title: gt`Couldn't send the answer.`,
-      description:
-        result.kind === "skipped"
-          ? gt`Another answer for this ask is still sending.`
-          : result.kind === "no-model"
-            ? gt`${{ project: result.projectTitle }} has no model to start a thread with.`
-            : (result.message ?? undefined),
-    });
+    toastBoardSendFailure(result, gt);
   };
 }
 

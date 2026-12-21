@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import { isHostPath } from "@t3tools/shared/path";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
@@ -80,7 +79,7 @@ import {
 } from "./boardRows";
 import { BoardScheduledJobsSection, useBoardScheduledJobs } from "./BoardScheduledJobsSection";
 import { BOARD_PATH } from "./boardNavigation";
-import { openInboxFile } from "./InboxFileTab";
+import { askFileFolder, openInboxFile } from "./InboxFileTab";
 import { INBOX_PATH, useInboxMode } from "./inboxView";
 
 const BOARD_TAB_VIEWS = ["needs-me", "all", "today", "jobs"] as const;
@@ -186,13 +185,10 @@ export function BoardRightPanelTab(props: {
   // stays a link, never answering another Space's ask.
   const openFileIn = (found: BoardThreadRef | null, row: BoardItemRow | null) => {
     const target = found === null ? null : toThreadRef(found);
-    const folder =
-      row !== null && isHostPath(row.item.path)
-        ? row.item.path.slice(0, row.item.path.lastIndexOf("/"))
-        : null;
+    const folder = row === null ? null : askFileFolder(row.item.path);
     return (path: string, line: number | undefined) => {
       if (inboxMode) {
-        const base = folder ?? (isHostPath(path) ? path.slice(0, path.lastIndexOf("/")) : null);
+        const base = folder ?? askFileFolder(path);
         // A relative link with no item folder to read it from names no file.
         if (base === null) return;
         const environmentId = row?.desk.environmentId ?? threadRef.environmentId;

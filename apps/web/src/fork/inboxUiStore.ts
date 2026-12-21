@@ -8,11 +8,11 @@ interface InboxUiState {
   readonly expandedKey: string | null;
   /** The Space a switch just showed, whose Inbox place its sidebar opens (InboxSections), and the
    * remembered ask it waits on while that ask's Board hasn't said whether it still lists it; also
-   * set by Open Needs you, which waits the same way but keeps the scroll (`spaceSwitch` false). */
+   * set by Open Needs you, which waits the same way but keeps the scroll (`keepScroll`). */
   readonly spaceReturn: {
     readonly spaceId: string;
     readonly waitingFor: { readonly tab: InboxTab; readonly key: string } | null;
-    readonly spaceSwitch?: boolean;
+    readonly keepScroll?: true;
   } | null;
   /** The link an ask opened in the right panel of `hostRef` (its thread's, else the Inbox
    * page's), which stays open beside the next ask the Space shows (useInboxPanelLink). */

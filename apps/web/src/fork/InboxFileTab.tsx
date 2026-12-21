@@ -17,6 +17,10 @@ const FilePreviewPanel = lazy(() => import("~/components/files/FilePreviewPanel"
 
 const parentFolder = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 1));
 
+/** The folder of an ask's own file, which its relative links are written from; null if relative. */
+export const askFileFolder = (path: string) =>
+  isHostPath(path) ? path.slice(0, path.lastIndexOf("/")) : null;
+
 /**
  * Opens a file an ask links in the right panel of `hostRef` (its thread's, else the Inbox
  * page's), read on its desk's machine: `path` as the ask's Markdown resolved it, relative to

@@ -3699,7 +3699,7 @@ it("opens a file an ask without a thread links beside it, read from its desk's f
   expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" });
 });
 
-it("opens a link to another open ask beside the ask, with a way to open it as an ask", async () => {
+it("opens a link to another open ask beside the ask, read-only, with a way to open it as an ask", async () => {
   closeBoardTabsAfter();
   await using env = await mountInbox({
     view: "inbox",
@@ -3712,6 +3712,21 @@ it("opens a link to another open ask beside the ask, with a way to open it as an
   await card.getByRole("link", { name: "the launch note" }).click();
   await expect.element(boardTab().getByText("Send the launch note?")).toBeVisible();
   expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" });
+  // Its answers are the Inbox's, where its Space lists it.
+  expect(boardTab().getByRole("group", { name: "Answers" }).query()).toBeNull();
+  expect(
+    boardTab()
+      .getByRole("button", { name: /^Send it|^Hold/ })
+      .query(),
+  ).toBeNull();
+  expect(boardTab().getByRole("textbox").query()).toBeNull();
+
+  // Escape closes the item's tab, never showing the Board's list.
+  boardTab().element().focus();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(boardTab().query()).toBeNull());
+  expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" });
+  await card.getByRole("link", { name: "the launch note" }).click();
 
   await boardTab().getByRole("button", { name: "Open as ask" }).click();
   await vi.waitFor(() =>

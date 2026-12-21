@@ -231,6 +231,9 @@ export function BoardRightPanelTab(props: {
     else keepFocusInTab();
   };
 
+  // Inbox mode has no Board list (withoutBoardTab): its item's tab closes instead.
+  const closeItem = () => useRightPanelStore.getState().closeSurface(threadRef, surface.id);
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const container = containerRef.current;
     const target = event.target instanceof Element ? event.target : null;
@@ -249,7 +252,8 @@ export function BoardRightPanelTab(props: {
       if (key.type === "close") return;
       moveBoardRowFocus(container, key.step);
     } else if (key.type === "close") {
-      backToList();
+      if (inboxMode) closeItem();
+      else backToList();
     } else {
       // The arrows scroll the details; the stepper's buttons move between items.
       return;
@@ -288,10 +292,11 @@ export function BoardRightPanelTab(props: {
           onOpenFile={openFileIn(itemThread)}
           onSelectItem={showItem}
           onAnswered={backToList}
+          // The Inbox answers an ask only where its Space lists it, through Open as ask.
+          readOnly={inboxMode}
           // The Inbox steps through its own order; the Board's would mix the two.
           step={inboxMode ? null : itemStep}
           leading={
-            // Inbox mode has no Board list to go back to (withoutBoardTab).
             inboxMode ? null : (
               <Button size="xs" variant="ghost" className="-ml-2 shrink-0" onClick={backToList}>
                 <ArrowLeftIcon />

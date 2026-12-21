@@ -104,10 +104,12 @@ export function boardPanelHostRef(
 }
 
 // Board items and files open here only from the Inbox page's asks (InboxRightPanel).
-type BoardSurface = Extract<
-  RightPanelSurface,
-  { kind: "pull-request" | "thread" | "board" | "file" }
->;
+const BOARD_SURFACE_KINDS = ["pull-request", "thread", "board", "file"] as const;
+type BoardSurface = Extract<RightPanelSurface, { kind: (typeof BOARD_SURFACE_KINDS)[number] }>;
+const isBoardPanelSurface = (surface: RightPanelSurface): surface is BoardSurface =>
+  (BOARD_SURFACE_KINDS as ReadonlyArray<string>).includes(surface.kind) &&
+  // Only an item: the Inbox has no Board list (withoutBoardTab), whatever a saved panel held.
+  (surface.kind !== "board" || (surface.itemKey ?? null) !== null);
 export interface BoardPanelModel {
   readonly selection: BoardPanelSelection;
   readonly hostRef: ScopedThreadRef | null;
@@ -136,13 +138,7 @@ export function useBoardPanelModel(
     threadRef: hostRef,
     terminalLabelsById: new Map(),
   });
-  const surfaces = panelState.surfaces.filter(
-    (surface): surface is BoardSurface =>
-      surface.kind === "pull-request" ||
-      surface.kind === "thread" ||
-      surface.kind === "board" ||
-      surface.kind === "file",
-  );
+  const surfaces = panelState.surfaces.filter(isBoardPanelSurface);
   const baseTabs = boardBaseTabs(selection, hasDeskThread);
   const tabIds = [...baseTabs, ...surfaces.map((surface) => surface.id)];
   const activeTabId = resolveBoardActiveTab({
@@ -207,10 +203,8 @@ export function BoardRightPanel(props: {
       return { title: name, tooltip: surface.relativePath, icon: <FileTextIcon /> };
     }
     return {
-      title: surface?.kind === "pull-request" ? `#${surface.number}` : tabId,
-      ...(surface?.kind === "pull-request"
-        ? { tooltip: `${surface.repository}#${surface.number}` }
-        : {}),
+      title: surface === undefined ? tabId : `#${surface.number}`,
+      ...(surface === undefined ? {} : { tooltip: `${surface.repository}#${surface.number}` }),
       icon: <PullRequestGlyph.pullRequest />,
     };
   };

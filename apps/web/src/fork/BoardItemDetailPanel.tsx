@@ -80,6 +80,8 @@ export function BoardItemDetailPanel(props: {
   onSelectItem: (key: string) => void;
   /** Runs once an answer to the item is sent. */
   onAnswered: () => void;
+  /** Shows the item without its answers, or cards that answer the items it links. */
+  readOnly?: boolean;
   onOpenDraft?: (ref: ScopedThreadRef) => void;
   /** Where the item sits in the list it was opened from; null when that list does not show it. */
   step: BoardItemStep | null;
@@ -128,6 +130,7 @@ export function BoardItemDetailPanel(props: {
             markdownEnvironmentId={props.markdownEnvironmentId}
             mediaThreadRef={props.mediaThreadRef}
             panelRef={props.panelRef}
+            readOnly={props.readOnly === true}
           />
         ) : row === null ? (
           <p className="p-4 text-muted-foreground text-sm">
@@ -147,6 +150,7 @@ export function BoardItemDetailPanel(props: {
             onSelectItem={props.onSelectItem}
             onAnswered={props.onAnswered}
             onOpenDraft={props.onOpenDraft}
+            readOnly={props.readOnly === true}
           />
         )}
       </div>
@@ -161,6 +165,7 @@ function BoardDoneItemDetails(props: {
   markdownEnvironmentId: EnvironmentId | null;
   mediaThreadRef: ScopedThreadRef | null;
   panelRef: ScopedThreadRef | null;
+  readOnly: boolean;
 }) {
   const { desk, done } = props;
   const domain = boardItemDomain(desk, { domain: done.domain });
@@ -172,6 +177,7 @@ function BoardDoneItemDetails(props: {
       environmentId={props.markdownEnvironmentId ?? undefined}
       mediaThreadRef={props.mediaThreadRef ?? undefined}
       pullRequestPanelRef={props.panelRef ?? undefined}
+      boardItemCards={!props.readOnly}
     />
   );
   return (
@@ -256,6 +262,7 @@ function BoardItemDetails(props: {
   onSelectItem: (key: string) => void;
   onAnswered: () => void;
   onOpenDraft: ((ref: ScopedThreadRef) => void) | undefined;
+  readOnly: boolean;
 }) {
   const { item, desk } = props.row;
   const domain = boardItemDomain(desk, item);
@@ -279,6 +286,7 @@ function BoardItemDetails(props: {
               mediaThreadRef={mediaThreadRef}
               pullRequestPanelRef={pullRequestPanelRef}
               onOpenFileInPanel={onOpenFileInPanel}
+              boardItemCards={!props.readOnly}
             />
           </BoardNotReadyNote>
         )}
@@ -293,6 +301,7 @@ function BoardItemDetails(props: {
               mediaThreadRef={mediaThreadRef}
               pullRequestPanelRef={pullRequestPanelRef}
               onOpenFileInPanel={onOpenFileInPanel}
+              boardItemCards={!props.readOnly}
             />
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
@@ -322,19 +331,22 @@ function BoardItemDetails(props: {
               mediaThreadRef={mediaThreadRef}
               pullRequestPanelRef={pullRequestPanelRef}
               onOpenFileInPanel={onOpenFileInPanel}
+              boardItemCards={!props.readOnly}
             />
           </div>
         )}
 
-        <BoardItemAnswer
-          itemKey={props.row.key}
-          item={item}
-          desk={desk}
-          markdownEnvironmentId={props.markdownEnvironmentId}
-          panelThreadRef={props.panelRef}
-          onSent={props.onAnswered}
-          onOpenDraft={props.onOpenDraft}
-        />
+        {props.readOnly ? null : (
+          <BoardItemAnswer
+            itemKey={props.row.key}
+            item={item}
+            desk={desk}
+            markdownEnvironmentId={props.markdownEnvironmentId}
+            panelThreadRef={props.panelRef}
+            onSent={props.onAnswered}
+            onOpenDraft={props.onOpenDraft}
+          />
+        )}
 
         {item.unblocks.length === 0 ? null : (
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -380,6 +392,7 @@ function BoardItemDetails(props: {
               mediaThreadRef={mediaThreadRef}
               pullRequestPanelRef={pullRequestPanelRef}
               onOpenFileInPanel={onOpenFileInPanel}
+              boardItemCards={!props.readOnly}
             />
           </div>
         )}
@@ -398,6 +411,7 @@ function BoardItemDetails(props: {
                 mediaThreadRef={mediaThreadRef}
                 pullRequestPanelRef={pullRequestPanelRef}
                 onOpenFileInPanel={onOpenFileInPanel}
+                boardItemCards={!props.readOnly}
               />
             </div>
           </details>

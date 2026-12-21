@@ -1153,7 +1153,7 @@ export function InboxItemComposerBar(props: {
     <div
       ref={barRef}
       data-fork-inbox-composer-bar
-      // The sidebar's ⌘1–9 ask jumps read it to leave a question's keys to the question.
+      // Open Ask 1–9 reads it to leave a question's keys to the question.
       data-pending-question={props.pendingQuestion || undefined}
       className="relative flex flex-col pb-1.5"
     >

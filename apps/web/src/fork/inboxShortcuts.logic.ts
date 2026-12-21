@@ -51,7 +51,8 @@ export const DEFAULT_INBOX_SHORTCUTS: InboxShortcuts = {
   previous: "mod+shift+[",
   next: "mod+shift+]",
   answer: "1",
-  jumpToAsk: "mod+1",
+  // ⌘1–9 stay the sidebar's thread jumps from the Inbox too.
+  jumpToAsk: "",
   back: "escape",
   listDown: "arrowdown",
   listUp: "arrowup",
@@ -69,6 +70,9 @@ export function acceptsInboxShortcut(id: InboxShortcutId, value: string): boolea
   return !isDigitId(id) || /^[1-9]$/.test(shortcut.key);
 }
 
+/** Open Ask 1–9's default before ⌘1–9 went back to the thread jumps. */
+const OLD_JUMP_TO_ASK = "mod+1";
+
 const isModDigit = (value: unknown) => {
   const shortcut = typeof value === "string" ? parseKeybindingShortcut(value) : null;
   return (
@@ -84,24 +88,42 @@ const isModDigit = (value: unknown) => {
 
 /**
  * Settings saved while ⌘1–9 answered carry `quickAnswer`, the plain-digit answer key. Its value
- * (cleared included) becomes the answer key and the old ⌘1–9 opens asks, unless the old answer
- * key was customized: that chord keeps answering.
+ * (cleared included) becomes the answer key and the old ⌘-digit key opens asks (unbound when it
+ * was ⌘1, the old default), unless the old answer key was customized: that chord keeps
+ * answering.
  */
 function fromQuickAnswerSettings(
   record: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
   const { quickAnswer, answer, ...rest } = record;
-  if (isModDigit(answer)) return { ...rest, answer: quickAnswer, jumpToAsk: answer };
+  if (isModDigit(answer)) {
+    return { ...rest, answer: quickAnswer, jumpToAsk: answer === OLD_JUMP_TO_ASK ? "" : answer };
+  }
   const custom =
     typeof answer === "string" && answer !== "" && acceptsInboxShortcut("answer", answer);
   return { ...rest, answer: custom ? answer : quickAnswer };
+}
+
+/**
+ * Settings saves every key, the defaults included, so a `mod+1` saved before Top of List existed
+ * is the old default carried along (or chosen and indistinguishable from it): it loads unbound.
+ * Saved since, it is a choice and stays.
+ */
+function fromJumpToAskDefault(
+  record: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  return "listTop" in record || record.jumpToAsk !== OLD_JUMP_TO_ASK
+    ? record
+    : { ...record, jumpToAsk: "" };
 }
 
 /** Stored shortcuts that parse, else the default for that action; an empty string stays unbound. */
 export function normalizeInboxShortcuts(raw: unknown): InboxShortcuts {
   const saved =
     typeof raw === "object" && raw !== null ? (raw as Readonly<Record<string, unknown>>) : {};
-  const record = "quickAnswer" in saved ? fromQuickAnswerSettings(saved) : saved;
+  const record = fromJumpToAskDefault(
+    "quickAnswer" in saved ? fromQuickAnswerSettings(saved) : saved,
+  );
   const pick = (id: InboxShortcutId) => {
     const value = record[id];
     if (value === "") return "";

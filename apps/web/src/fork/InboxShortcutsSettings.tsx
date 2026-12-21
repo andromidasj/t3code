@@ -122,9 +122,11 @@ export function ForkInboxShortcutsSection(props: {
             devicePreference
             title={labels[id]}
             description={
-              id === "answer" || id === "jumpToAsk"
+              id === "answer"
                 ? gt`Record any digit; its modifiers apply to all nine.`
-                : undefined
+                : id === "jumpToAsk"
+                  ? gt`Record any digit; its modifiers apply to all nine. Unbound by default, so the sidebar's thread jumps work from the Inbox too.`
+                  : undefined
             }
             status={
               clashes.length === 0 && takesOver.length === 0 ? null : (

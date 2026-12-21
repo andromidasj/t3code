@@ -54,8 +54,19 @@ const conflicts = (id: InboxShortcutId, shortcuts: InboxShortcuts = DEFAULT_INBO
 
 describe("inboxShortcutConflicts", () => {
   it("names what an Inbox key takes over apart from what it clashes with", () => {
-    // The thread jumps it overlaps read as one; it yields to an open model picker.
-    expect(conflicts("jumpToAsk")).toEqual({ clashes: [], takesOver: ["thread.jump.1–3"] });
+    // Unbound by default, Open Ask 1–9 leaves the thread jumps alone.
+    expect(conflicts("jumpToAsk")).toEqual({ clashes: [], takesOver: [] });
+    // Bound onto them, the jumps it overlaps read as one; it yields to an open model picker.
+    const onJumps = { ...DEFAULT_INBOX_SHORTCUTS, jumpToAsk: "mod+1" };
+    expect(conflicts("jumpToAsk", onJumps)).toEqual({
+      clashes: [],
+      takesOver: ["thread.jump.1–3"],
+    });
+    // Off the jumps' chord, it takes nothing over.
+    expect(conflicts("jumpToAsk", { ...DEFAULT_INBOX_SHORTCUTS, jumpToAsk: "ctrl+1" })).toEqual({
+      clashes: [],
+      takesOver: [],
+    });
     expect(conflicts("answer")).toEqual({ clashes: [], takesOver: [] });
     expect(conflicts("previous")).toEqual({ clashes: [], takesOver: ["thread.previous"] });
     // The Inbox yields its keys to a focused terminal, so a terminal-only binding is no clash.
@@ -222,7 +233,7 @@ describe("inboxShortcuts", () => {
       ...DEFAULT_INBOX_SHORTCUTS,
       answer: "",
     });
-    // A custom answer chord keeps answering; ⌘1–9 opens asks.
+    // A custom answer chord keeps answering; Open Ask 1–9 keeps its default.
     for (const quickAnswer of ["", "1"]) {
       for (const answer of ["alt+2", "mod+shift+2"]) {
         expect(normalizeInboxShortcuts({ ...saved, answer, quickAnswer })).toEqual({
@@ -237,10 +248,29 @@ describe("inboxShortcuts", () => {
     expect(normalizeInboxShortcuts(saved).answer).toBe("mod+1");
   });
 
-  it("shows plain digits on the answers and ⌘1–9 for opening asks", () => {
+  it("loads Open Ask 1–9's old ⌘1 default unbound, and keeps a key chosen since or a cleared one", () => {
+    const { listTop: _, listBottom: __, ...before } = DEFAULT_INBOX_SHORTCUTS;
+    expect(normalizeInboxShortcuts({ ...before, jumpToAsk: "mod+1" }).jumpToAsk).toBe("");
+    expect(normalizeInboxShortcuts({ ...before, jumpToAsk: "mod+alt+3" }).jumpToAsk).toBe(
+      "mod+alt+3",
+    );
+    expect(normalizeInboxShortcuts({ ...before, jumpToAsk: "" }).jumpToAsk).toBe("");
+    // Saved with Top of List, ⌘1 is a choice made since.
+    expect(
+      normalizeInboxShortcuts({ ...DEFAULT_INBOX_SHORTCUTS, jumpToAsk: "mod+1" }).jumpToAsk,
+    ).toBe("mod+1");
+    // Nor does the move off ⌘1–9 answering bring ⌘1 back.
+    const { jumpToAsk: ___, ...answering } = { ...before, answer: "mod+1" };
+    expect(normalizeInboxShortcuts({ ...answering, quickAnswer: "1" }).jumpToAsk).toBe("");
+  });
+
+  it("shows plain digits on the answers and the asks' key, none while unbound", () => {
     expect(inboxShortcutLabel(DEFAULT_INBOX_SHORTCUTS, "answer", MAC)).toBe("1–9");
     expect(inboxAnswerLabel(DEFAULT_INBOX_SHORTCUTS, 3, MAC)).toBe("3");
-    expect(inboxShortcutLabel(DEFAULT_INBOX_SHORTCUTS, "jumpToAsk", MAC)).toBe("⌘1–9");
+    expect(inboxShortcutLabel(DEFAULT_INBOX_SHORTCUTS, "jumpToAsk", MAC)).toBeNull();
+    expect(
+      inboxShortcutLabel({ ...DEFAULT_INBOX_SHORTCUTS, jumpToAsk: "mod+1" }, "jumpToAsk", MAC),
+    ).toBe("⌘1–9");
   });
 
   it("answers by any digit with the answer key's modifiers, Numpad included", () => {
@@ -274,8 +304,10 @@ describe("inboxShortcuts", () => {
 
   it("names the digit chords the shown Inbox takes, for hints to leave out", () => {
     const label = (key: string) => formatShortcutLabel(parseKeybindingShortcut(key)!, MAC);
-    const claimed = inboxDigitChordLabels(DEFAULT_INBOX_SHORTCUTS, MAC);
+    const claimed = inboxDigitChordLabels({ ...DEFAULT_INBOX_SHORTCUTS, jumpToAsk: "mod+1" }, MAC);
     for (const digit of [1, 5, 9]) expect(claimed.has(label(`mod+${digit}`))).toBe(true);
+    // By default the Inbox takes only the plain digits, leaving ⌘1–9 to the thread jumps.
+    expect(inboxDigitChordLabels(DEFAULT_INBOX_SHORTCUTS, MAC).has(label("mod+1"))).toBe(false);
     // Remapped to Control, the Inbox leaves ⌘1–9 to the thread jumps.
     const remapped = inboxDigitChordLabels(
       { ...DEFAULT_INBOX_SHORTCUTS, jumpToAsk: "ctrl+1" },
@@ -289,7 +321,10 @@ describe("inboxShortcuts", () => {
   });
 
   it("builds every digit chord from the action's one shortcut", () => {
-    expect(inboxShortcut(DEFAULT_INBOX_SHORTCUTS, "jumpToAsk", 7)).toMatchObject({
+    expect(inboxShortcut(DEFAULT_INBOX_SHORTCUTS, "jumpToAsk", 7)).toBeNull();
+    expect(
+      inboxShortcut({ ...DEFAULT_INBOX_SHORTCUTS, jumpToAsk: "mod+1" }, "jumpToAsk", 7),
+    ).toMatchObject({
       key: "7",
       modKey: true,
     });

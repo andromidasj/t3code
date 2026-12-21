@@ -9,12 +9,14 @@ import {
   RuntimeRequestId,
   ScheduledTaskId,
   SourceControlProviderKind,
+  THREAD_JUMP_KEYBINDING_COMMANDS,
   ThreadId,
   TurnItemId,
   WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadLaunchInput,
   type ScheduledTask,
+  type ThreadJumpKeybindingCommand,
   type ProjectReadFileInput,
   type ProjectWriteFileInput,
 } from "@t3tools/contracts";
@@ -337,7 +339,10 @@ async function mountInbox(
     /** The other project last changed before any thread moved, so render is the one used last. */
     readonly otherIdle?: boolean;
     /** The app's own keybindings, after T3's defaults. */
-    readonly keybindings?: ReadonlyArray<{ readonly key: string; readonly command: "thread.next" }>;
+    readonly keybindings?: ReadonlyArray<{
+      readonly key: string;
+      readonly command: "thread.next" | ThreadJumpKeybindingCommand;
+    }>;
     /** Files the machine serves, by absolute path. */
     readonly files?: Readonly<Record<string, string>>;
   } = {},
@@ -1431,8 +1436,8 @@ it("takes In progress's old name, in a link, history or a stored place, for Runn
   await expect.element(page.getByRole("heading", { level: 1, name: "Running" })).toBeVisible();
 });
 
-it("opens the list's Nth ask with ⌘1–9, by its tab and filter, and leaves Threads its jumps", async () => {
-  await using env = await mountInbox({ view: "inbox" });
+it("opens the list's Nth ask with a bound Open Ask 1–9, by its tab and filter, and leaves Threads its jumps", async () => {
+  await using env = await mountInbox({ view: "inbox", inboxShortcuts: { jumpToAsk: "mod+1" } });
   const { router } = env;
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/budget"));
   await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
@@ -1464,6 +1469,67 @@ it("opens the list's Nth ask with ⌘1–9, by its tab and filter, and leaves Th
   await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
   expect(router.state.location.search).not.toHaveProperty("inboxItem");
   expect(onThreads(router)).toBe(true);
+});
+
+/** ⌘1–9 as thread jumps everywhere, as on desktop (T3's defaults bind them on desktop only). */
+const THREAD_JUMPS = THREAD_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({
+  key: `mod+${index + 1}`,
+  command,
+}));
+
+it("opens the sidebar's Nth thread with ⌘1–9 from the list, an open ask and the search field, and ⌥⇧⌘I comes back", async () => {
+  await using env = await mountInbox({ view: "inbox", keybindings: THREAD_JUMPS });
+  const { router } = env;
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/budget"));
+  // The thread whose row the sidebar badges ⌘2: the second in its jump order.
+  const second = () => {
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-sidebar-row]")];
+    return `/${rows[1]!.dataset.sidebarRow!.replace(":", "/")}`;
+  };
+  const jumpTwo = async () => {
+    const path = second();
+    await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe(path));
+    expect(onThreads(router)).toBe(true);
+  };
+
+  // From the Needs you list, and back to it.
+  await jumpTwo();
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(router.state.location.search).toEqual({});
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/budget"));
+
+  // From an open ask, folded and from its composer, and back to the ask.
+  await mainRow(/Send the launch note/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await userEvent.click(itemEditor());
+  await jumpTwo();
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  // Unfolded too.
+  await userEvent.keyboard("{ControlOrMeta>}g{/ControlOrMeta}");
+  await vi.waitFor(() => expect(useInboxUiStore.getState().expandedKey).toBe("studio/copy"));
+  (document.activeElement as HTMLElement | null)?.blur();
+  await jumpTwo();
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+
+  // From the list's search field.
+  await openFromList(router, /How much budget/);
+  await act(() => router.navigate({ to: "/inbox" }));
+  await userEvent.keyboard(searchKey);
+  await expect.element(searchField()).toHaveFocus();
+  await jumpTwo();
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(messageDispatches()).toEqual([]);
 });
 
 it("names an ask's own thread as its source, else its desk, never the thread answers go to", async () => {
@@ -2770,8 +2836,8 @@ it("closes Find in thread on Escape and stays on the ask", async () => {
   expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
 });
 
-it("opens asks with ⌘1–9 from the composer, steps with ⌘⇧] and ↑/↓, and Escape returns to the list", async () => {
-  await using env = await mountInbox({ view: "inbox" });
+it("opens asks with a bound Open Ask 1–9 from the composer, steps with ⌘⇧] and ↑/↓, and Escape returns to the list", async () => {
+  await using env = await mountInbox({ view: "inbox", inboxShortcuts: { jumpToAsk: "mod+1" } });
   const { router } = env;
   // ↑/↓ move through the main list and Enter opens.
   const firstRow = mainRow(/How much budget/);
@@ -4509,6 +4575,7 @@ it("leaves a bare digit to the thread's own pending question", async () => {
     view: "inbox",
     threads: [ASKING_THREAD],
     board: { ...BOARD, desks: [{ ...BOARD.desks[0]!, thread: askingLink }] },
+    inboxShortcuts: { jumpToAsk: "mod+1" },
   });
   const { router } = env;
   await mainRow(/Send the launch note\?/).click();
@@ -4522,7 +4589,7 @@ it("leaves a bare digit to the thread's own pending question", async () => {
     .element(page.getByRole("button", { name: /West/ }).first())
     .toHaveAttribute("aria-pressed", "true");
   expect(sentBoardAnswers()).toEqual([]);
-  // ⌘1–9, which the question leaves alone, still open asks.
+  // A bound Open Ask 1–9, which the question leaves alone, still opens asks.
   await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),

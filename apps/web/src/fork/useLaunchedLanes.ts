@@ -142,11 +142,14 @@ export function useForkLauncherEdges(): LauncherEdges {
           ? undefined
           : senderFromFirstItem(ref.threadId, item),
       );
-    // Quiet shells hold the item count through a run, so the live one says when to look again.
+    // Quiet shells hold these through a run, so the live one says when to look again.
     const live = (ref: LaunchedLaneRef) =>
       environmentThreadShells.threadShellAtom(scopeThreadRef(ref.environmentId, ref.threadId));
-    const ask = (ref: LaunchedLaneRef) =>
-      current.request([{ ...ref, state: String(registry.get(live(ref))?.itemCount ?? "") }], read);
+    const ask = (ref: LaunchedLaneRef) => {
+      const shell = registry.get(live(ref));
+      const started = shell != null && shell.latestRun !== null;
+      current.request([{ ...ref, state: `${shell?.itemCount ?? ""}:${started}`, started }], read);
+    };
     for (const ref of targets) ask(ref);
     const stops = targets.map((ref) => registry.subscribe(live(ref), () => ask(ref)));
     return () => {

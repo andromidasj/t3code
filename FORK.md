@@ -355,7 +355,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the feed lists only open runs, so this Mac remembers each desk's runs (bounded, in its
      storage, with its last 20 steps, by the desk's own Board folder and name there, so two
      Boards' desks of one name never mix) and ends one missing once that Board itself reads,
-     whatever its machine's others do, with no `runs.json` warning on the desk; a run that
+     whatever its machine's others do, with no `runs.json` warning on the desk (windows share the
+     record, so a read older than the one behind it changes nothing); a run that
      returns goes back to Running. An ended run opens read-only in the main panel: how it ended,
      Open owner thread, and its steps under "Last seen", which may still read as running; ↑/↓
      step through Recently closed's asks and runs. A closed
@@ -415,7 +416,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      question or focus from it, and one resolved anywhere leaves at once; the row says "+N more",
      and answering it opens the thread's next request in place before the Inbox moves on. A
      lane launched over MCP lists its requests, and those of the lanes under it, only once every
-     launcher up to their root is known, so they never show in the wrong Space first; where the
+     launcher up to their root is known (none, once a first run started without a launch message, as a
+     schedule's does), so they never show in the wrong Space first; where the
      sidebar shows it, moved or not, doesn't matter. One opens its
      thread inside the Inbox (`?inboxRequest=`) with that request's own card scrolled into view
      and focused, never another's, a bar naming the request with "N of M", ↑ and ↓
@@ -532,7 +534,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      entry), which ⌥⌘B and the size keys work and which stays open from ask to ask: files from
      its item's folder on its desk's machine (whatever is done with one, its images' loading,
      previews, downloads, the editor and **Open in file viewer** included, happens on that machine
-     or isn't offered), pull requests, and its desk's items, including the
+     or isn't offered; so do the links inside a file or item it opened), pull requests, and its desk's items, including the
      relative links board.py writes (`<id>-<slug>.md` for an open item, `done/<id>-<slug>.md` for
      a done one): a done item opens read-only, an open one with **Open as ask**, and a relative
      `.md` link to no item stays plain text.

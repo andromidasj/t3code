@@ -558,6 +558,8 @@ export interface BoardSourceStatus {
   /** Read from this client's saved setting because its environment declares no Board yet. */
   readonly legacy: boolean;
   readonly error: string | null;
+  /** When the read behind its data started, by this device's clock; null before a good one. */
+  readonly readAt: number | null;
 }
 
 export interface BoardDataSnapshot {
@@ -633,7 +635,7 @@ function withTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
 }
 
 // Each Board's last good read, so a failed read keeps showing what was there.
-const lastGood = new Map<string, BoardData>();
+const lastGood = new Map<string, { readonly data: BoardData; readonly readAt: number }>();
 // Each environment's latest Boards, so a new scope (an environment connecting) starts from them.
 const lastResults = new Map<string, EnvironmentBoards>();
 
@@ -727,17 +729,23 @@ async function loadEnvironment(
   const read = await Promise.all(
     entries.map(async (entry) => ({
       entry,
+      startedAt: Date.now(),
       result: await reads.board(entry.source, entry.legacy ? scope.legacyProjectKey : ""),
     })),
   );
   const boards: LoadedBoard[] = [];
   const statuses: BoardSourceStatus[] = [];
   const errors: string[] = [];
-  for (const { entry, result } of read) {
-    if (result.ok) lastGood.set(entry.source, result.data);
-    const data = result.ok ? result.data : lastGood.get(entry.source);
-    if (data !== undefined) {
-      boards.push({ source: entry.source, environmentId, environmentLabel: label, data });
+  for (const { entry, startedAt, result } of read) {
+    if (result.ok) lastGood.set(entry.source, { data: result.data, readAt: startedAt });
+    const good = lastGood.get(entry.source);
+    if (good !== undefined) {
+      boards.push({
+        source: entry.source,
+        environmentId,
+        environmentLabel: label,
+        data: good.data,
+      });
     }
     const error = result.ok ? null : result.error;
     if (error !== null) errors.push(`${label}: ${error}`);
@@ -747,6 +755,7 @@ async function loadEnvironment(
       environmentLabel: label,
       legacy: entry.legacy,
       error,
+      readAt: good?.readAt ?? null,
     });
   }
   return { known: true, boards, statuses, errors };

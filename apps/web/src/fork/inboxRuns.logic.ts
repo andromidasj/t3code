@@ -51,7 +51,7 @@ const runDeskKey = (desk: RunDesk) => `${desk.source ?? ""}|${deskSourceSlug(des
 
 const inboxRunKey = (desk: RunDesk, runId: string) => `${runDeskKey(desk)}/${runId}`;
 
-/** Whether a run or run desk key names its Board; builds before that kept the merged slug alone. */
+/** Whether a run's key names its Board; builds before that used the merged slug alone. */
 export const isRunKey = (key: string): boolean => key.includes("|");
 
 /** The desks' open runs: stalled, slow, offline, then running, each by when it started. */
@@ -190,8 +190,8 @@ export interface SeenRun {
   readonly thread: string | null;
   /** When it was first missing from a full read of its desk, or first final; null while open. */
   readonly endedAt: string | null;
-  /** Its last steps, bounded; absent in records from before they were kept. */
-  readonly steps?: ReadonlyArray<SeenRunStep> | undefined;
+  /** Its last steps, bounded. */
+  readonly steps: ReadonlyArray<SeenRunStep>;
 }
 
 const SEEN_STEPS = 20;
@@ -207,12 +207,15 @@ const seenSteps = (run: BoardRun): ReadonlyArray<SeenRunStep> =>
 /** The Board and what its own reads say, whatever a sibling Board's did. */
 export type RunBoard = Pick<BoardDataSnapshot, "data" | "boards" | "unasked">;
 
+const deskBoard = (board: RunBoard, desk: BoardDesk) =>
+  board.boards.find((status) => status.source === desk.source);
+
 /**
  * Whether the desk's feed is whole, so a run it doesn't list has ended: its own Board's latest
  * read went through, and board.py reported no trouble with the desk's `runs.json`.
  */
 function runFeedWhole(board: RunBoard, desk: BoardDesk): boolean {
-  const own = board.boards.find((status) => status.source === desk.source);
+  const own = deskBoard(board, desk);
   if (desk.runs === undefined || own === undefined || own.error !== null) return false;
   if (own.environmentId !== null && board.unasked.includes(own.environmentId)) return false;
   return !desk.errors.some((error) => error.startsWith("runs.json"));
@@ -229,55 +232,62 @@ export function boardRunState(board: RunBoard, key: string): "open" | "gone" | "
   return desk !== undefined && runFeedWhole(board, desk) ? "gone" : "unknown";
 }
 
-/** By desk (runDeskKey), then run id. */
-export type SeenRuns = Readonly<Record<string, Readonly<Record<string, SeenRun>>>>;
+/** One desk's runs by id, and when the Board read that last changed them started. */
+export interface SeenDeskRuns {
+  readonly readAt: number;
+  readonly runs: Readonly<Record<string, SeenRun>>;
+}
+
+/** By desk (runDeskKey). */
+export type SeenRuns = Readonly<Record<string, SeenDeskRuns>>;
 
 const ENDED_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 const SEEN_PER_DESK = 30;
 
 /**
- * The seen runs after a Board read: each listed run is recorded (back from ended if it was), and
- * one gone from a desk's whole feed (runFeedWhole) is ended now. Ended runs go after 7 days, and
- * those kept by merged slug at once; each desk keeps its newest 30. The same object when nothing
- * changed.
+ * The seen runs after a Board read; the same object when nothing changed. A read older than the one
+ * behind a desk's record changes nothing there: every window on this device shares the record, and
+ * a hidden one keeps an old Board.
  */
 export function noteSeenRuns(stored: SeenRuns, board: RunBoard, now: number): SeenRuns {
   const nowIso = new Date(now).toISOString();
-  let changed = false;
-  const next: Record<string, Record<string, SeenRun>> = {};
-  for (const [desk, runs] of Object.entries(stored)) {
-    if (isRunKey(desk)) next[desk] = { ...runs };
-    else changed = true;
-  }
+  const next: Record<string, SeenDeskRuns> = { ...stored };
   for (const desk of board.data?.desks ?? []) {
     if (desk.runs === undefined) continue;
-    const seen = (next[runDeskKey(desk)] ??= {});
+    const readAt = deskBoard(board, desk)?.readAt ?? null;
+    const deskKey = runDeskKey(desk);
+    const before = stored[deskKey];
+    if (readAt === null || (before !== undefined && readAt < before.readAt)) continue;
+    const seen: Record<string, SeenRun> = { ...before?.runs };
+    let changed = false;
     const listed = new Set<string>();
     for (const run of desk.runs) {
       listed.add(run.id);
-      const before = seen[run.id];
+      const known = seen[run.id];
       const entry: SeenRun = {
         title: run.title,
         status: run.status,
         environmentId: run.environmentId,
         threadId: run.threadId,
         thread: run.thread,
-        endedAt: finalRunStatus(run.status) === null ? null : (before?.endedAt ?? nowIso),
+        endedAt: finalRunStatus(run.status) === null ? null : (known?.endedAt ?? nowIso),
         steps: seenSteps(run),
       };
-      if (before === undefined || JSON.stringify(before) !== JSON.stringify(entry)) {
+      if (known === undefined || JSON.stringify(known) !== JSON.stringify(entry)) {
         seen[run.id] = entry;
         changed = true;
       }
     }
-    if (!runFeedWhole(board, desk)) continue;
-    for (const [id, entry] of Object.entries(seen)) {
-      if (listed.has(id) || entry.endedAt !== null) continue;
-      seen[id] = { ...entry, endedAt: nowIso };
-      changed = true;
+    if (runFeedWhole(board, desk)) {
+      for (const [id, entry] of Object.entries(seen)) {
+        if (listed.has(id) || entry.endedAt !== null) continue;
+        seen[id] = { ...entry, endedAt: nowIso };
+        changed = true;
+      }
     }
+    if (changed) next[deskKey] = { readAt, runs: seen };
   }
-  for (const [desk, runs] of Object.entries(next)) {
+  for (const [desk, { readAt, runs }] of Object.entries(next)) {
     const kept = Object.entries(runs)
       .filter(([, entry]) => entry.endedAt === null || now - time(entry.endedAt) <= ENDED_FOR_MS)
       // Listed runs first, then the latest ended.
@@ -287,11 +297,13 @@ export function noteSeenRuns(stored: SeenRuns, board: RunBoard, now: number): Se
           time(b.endedAt) - time(a.endedAt),
       )
       .slice(0, SEEN_PER_DESK);
-    if (kept.length !== Object.keys(runs).length) changed = true;
     if (kept.length === 0) delete next[desk];
-    else next[desk] = Object.fromEntries(kept);
+    else if (kept.length !== Object.keys(runs).length) {
+      next[desk] = { readAt, runs: Object.fromEntries(kept) };
+    }
   }
-  return changed ? next : stored;
+  const desks = new Set([...Object.keys(stored), ...Object.keys(next)]);
+  return [...desks].every((desk) => next[desk] === stored[desk]) ? stored : next;
 }
 
 /** A run that ended in the last 7 days, for Recently closed. */
@@ -318,24 +330,26 @@ export function inboxEndedRuns(
   now: number,
 ): InboxEndedRunEntry[] {
   return desks.flatMap((desk) =>
-    Object.entries(stored[runDeskKey(desk)] ?? {}).flatMap(([id, seen]): InboxEndedRunEntry[] => {
-      if (seen.endedAt === null || now - time(seen.endedAt) > ENDED_FOR_MS) return [];
-      // Listed again since, not final: Running has it.
-      if (desk.runs?.some((run) => run.id === id && finalRunStatus(run.status) === null)) {
-        return [];
-      }
-      return [
-        {
-          kind: "ended",
-          key: endedRunKey(inboxRunKey(desk, id)),
-          desk,
-          title: seen.title,
-          status: finalRunStatus(seen.status) ?? "ended",
-          thread: runOwnerRef(seen),
-          at: seen.endedAt,
-          steps: seen.steps ?? [],
-        },
-      ];
-    }),
+    Object.entries(stored[runDeskKey(desk)]?.runs ?? {}).flatMap(
+      ([id, seen]): InboxEndedRunEntry[] => {
+        if (seen.endedAt === null || now - time(seen.endedAt) > ENDED_FOR_MS) return [];
+        // Listed again since, not final: Running has it.
+        if (desk.runs?.some((run) => run.id === id && finalRunStatus(run.status) === null)) {
+          return [];
+        }
+        return [
+          {
+            kind: "ended",
+            key: endedRunKey(inboxRunKey(desk, id)),
+            desk,
+            title: seen.title,
+            status: finalRunStatus(seen.status) ?? "ended",
+            thread: runOwnerRef(seen),
+            at: seen.endedAt,
+            steps: seen.steps,
+          },
+        ];
+      },
+    ),
   );
 }

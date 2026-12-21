@@ -35,8 +35,10 @@ export type LaunchedLaneThread = Pick<
 export interface LaunchedLaneRef {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
-  /** The lane's state when asked (its item count): a read that found no first item tries again once it moves. */
+  /** The lane's state when asked: a read that found no launch message tries again once it moves. */
   readonly state?: string;
+  /** Whether its first run had started when asked (namesNoLauncher). */
+  readonly started?: boolean;
 }
 
 /** Each looked-up lane's launcher by the lane's key; null when its first message names none. */
@@ -75,11 +77,11 @@ export function launchMessageItemId(threadId: ThreadId): TurnItemId {
 }
 
 /**
- * Whether a lane with no launch message will never get one: `create_threads` without a prompt
- * sends none, so its history starts with something else. Any other launch message may still land.
+ * Whether a lane with no launch message will never get one. The server writes that message with the
+ * lane's first run, so a run without it started some other way: a schedule, or a later message to a
+ * thread created without a prompt. Before any run, it may still land.
  */
-export const namesNoLauncher = (ref: LaunchedLaneRef): boolean =>
-  ref.threadId.startsWith(CREATED_THREAD) && Number(ref.state ?? 0) > 0;
+export const namesNoLauncher = (ref: LaunchedLaneRef): boolean => ref.started === true;
 
 /**
  * The launcher a lane's first item names: an agent's message sent from a thread in the same

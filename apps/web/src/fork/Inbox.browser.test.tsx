@@ -428,7 +428,7 @@ async function mountInbox(
   localStorage.removeItem("t3code:fork:board-sent-answers");
   localStorage.removeItem("t3code:fork:board-answer-routes");
   localStorage.removeItem("t3code:fork:inbox-moves");
-  localStorage.removeItem("t3code:fork:inbox-runs-seen");
+  localStorage.removeItem("t3code:fork:inbox-runs-seen:v2");
   if (options.sentAnswers !== undefined) {
     localStorage.setItem("t3code:fork:board-sent-answers", JSON.stringify(options.sentAnswers));
   }
@@ -449,7 +449,7 @@ async function mountInbox(
     localStorage.removeItem("t3code:fork:board-sent-answers");
     localStorage.removeItem("t3code:fork:board-answer-routes");
     localStorage.removeItem("t3code:fork:inbox-moves");
-    localStorage.removeItem("t3code:fork:inbox-runs-seen");
+    localStorage.removeItem("t3code:fork:inbox-runs-seen:v2");
   });
   useInboxUiStore.setState({
     expandedKey: null,
@@ -7052,6 +7052,14 @@ it("ends an open ask's header path with its ID, which a click copies, and a thre
   );
   expect(path.element().querySelector("[data-inbox-path-segment] button")).toBeNull();
 
+  // Its field takes focus once the card shows, and Escape in a field stays there.
+  await vi.waitFor(() =>
+    expect(
+      document
+        .querySelector('form[data-v2-item-type="secret_request"]')
+        ?.contains(document.activeElement),
+    ).toBe(true),
+  );
   (document.activeElement as HTMLElement | null)?.blur();
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(requestRow(link)).not.toBeNull());
@@ -7418,25 +7426,29 @@ it("looks up an MCP-launched lane's first item again once its thread changes, af
     launchedBy: DESK_THREAD.id,
   };
   let ready = false;
+  let asked = 0;
   using _reads = answerRpc(
     ORCHESTRATION_V2_WS_METHODS.getTurnItem,
-    (input: { readonly threadId: ThreadId; readonly itemId: TurnItemId }) =>
-      Effect.succeed({
+    (input: { readonly threadId: ThreadId; readonly itemId: TurnItemId }) => {
+      if (input.threadId === lane.id) asked += 1;
+      return Effect.succeed({
         item:
           input.threadId === lane.id && !ready
             ? null
             : ((input.threadId === lane.id ? lane : DESK_THREAD).items.find(
                 (item) => item.id === input.itemId,
               ) ?? null),
-      }),
+      });
+    },
   );
   resetLauncherCache();
   onTestFinished(resetLauncherCache);
   updateForkSettings({ sidebarHierarchyEnabled: true });
-  await using _env = await mountInbox({ view: "inbox", threads: [lane] });
+  await using _env = await mountInbox({ view: "inbox", threads: [{ ...lane, runs: [] }] });
   await expect.element(mainRow(/How much budget/)).toBeVisible();
+  await vi.waitFor(() => expect(asked).toBeGreaterThan(0));
   expect(requestRow(lane)).toBeNull();
-  // The launch message lands: the thread's next change reads it again.
+  // The launch message lands with the first run: the thread's next change reads it again.
   ready = true;
   updateFakeThread({ ...lane, items: [...lane.items, { ...lane.items.at(-1)!, ordinal: 9 }] });
   await vi.waitFor(() => expect(requestRow(lane)).not.toBeNull());
@@ -7464,7 +7476,7 @@ it("lists an MCP-launched lane's approval in its launcher's Space with thread ne
   expect(requestRow(lane)).toBeNull();
 });
 
-it("lists a create_threads lane's approval in its creator's Space, and in its own when it was created without a prompt (closing xc#2)", async () => {
+it("lists a create_threads lane's approval in its creator's Space, and one that names no launcher in its own (closing xc#2, r2 #3)", async () => {
   const id = "thread:mcp:session:reviews:0";
   const prompted: FakeThread = {
     ...threadAskingApproval(id, { projectId: OTHER_PROJECT, working: "waiting" }),
@@ -7480,13 +7492,23 @@ it("lists a create_threads lane's approval in its creator's Space, and in its ow
     title: "Promptless lane",
     launchedBy: DESK_THREAD.id,
   };
+  // An agent's schedule starts a thread with no launch message either, under any id.
+  const scheduled: FakeThread = {
+    ...threadAskingApproval("0b1c-scheduled", { projectId: OTHER_PROJECT, working: "waiting" }),
+    title: "Scheduled thread",
+    launchedBy: DESK_THREAD.id,
+  };
   resetLauncherCache();
   onTestFinished(resetLauncherCache);
-  await using _env = await mountInbox({ view: "inbox", threads: [prompted, promptless] });
+  await using _env = await mountInbox({
+    view: "inbox",
+    threads: [prompted, promptless, scheduled],
+  });
   await vi.waitFor(() => expect(requestRow(prompted)).not.toBeNull());
   expect(requestRow(promptless)).toBeNull();
   await spaceDot(/^Elsewhere/).click();
   await vi.waitFor(() => expect(requestRow(promptless)).not.toBeNull());
+  await vi.waitFor(() => expect(requestRow(scheduled)).not.toBeNull());
   expect(requestRow(prompted)).toBeNull();
 });
 

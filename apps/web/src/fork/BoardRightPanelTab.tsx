@@ -42,6 +42,8 @@ import {
   findDeskThreadRef,
   findThreadDesk,
   resolveBoardTabDesk,
+  boardTodayContext,
+  findBoardDoneItem,
   type BoardItemRow,
   type BoardThreadRef,
 } from "./board.logic";
@@ -285,6 +287,18 @@ export function BoardRightPanelTab(props: {
   if (openItemKey !== null) {
     const row = surface.itemDone === true ? null : findBoardItem(data, openItemKey);
     const itemThread = row === null ? null : boardItemThreadRef(row, projects, threads);
+    // An item an ask links shows its images from its desk's machine, as the ask does.
+    const itemDesk = row?.desk ?? findBoardDoneItem(data, openItemKey)?.desk;
+    const inboxMediaThread =
+      !inboxMode || itemDesk === undefined
+        ? null
+        : boardTodayContext(
+            itemDesk,
+            findDeskThreadRef(itemDesk, projects, threads),
+            threads,
+            threadRef.environmentId,
+          ).mediaThread;
+    const mediaThread = inboxMediaThread ?? itemThread;
     return (
       <div
         {...containerProps}
@@ -299,7 +313,7 @@ export function BoardRightPanelTab(props: {
           markdownEnvironmentId={
             itemThread === null ? threadRef.environmentId : toThreadRef(itemThread).environmentId
           }
-          mediaThreadRef={itemThread === null ? threadRef : toThreadRef(itemThread)}
+          mediaThreadRef={mediaThread === null ? threadRef : toThreadRef(mediaThread)}
           panelRef={threadRef}
           onOpenFile={openFileIn(itemThread, row)}
           onSelectItem={showItem}

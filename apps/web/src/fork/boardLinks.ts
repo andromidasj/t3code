@@ -1,6 +1,7 @@
 import type { Element as HastElement } from "hast";
 import { createContext } from "react";
 import { setComposerInlineTokenExtension } from "@t3tools/client-runtime/composer-editor/mentions";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 
 import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
 import type { FileSurfaceOwner } from "~/rightPanelStore";
@@ -366,10 +367,14 @@ export function parseBoardLinkSource(
 export const BoardItemCardsAllowed = createContext(true);
 
 /**
- * The machine and folder of the file an ask opened, around its rendered Markdown, so a file it
- * links opens with them too: read there, with board links still links (InboxFileTab).
+ * The machine and folder of the file an ask opened, and a thread there to load media through,
+ * around its rendered Markdown: everything done with a file it links happens there too, in tabs of
+ * the same owner, with board links still links (InboxFileTab).
  */
-export const InboxFileOwner = createContext<FileSurfaceOwner | undefined>(undefined);
+export const InboxFileOwner = createContext<
+  | { readonly owner: FileSurfaceOwner; readonly mediaThreadRef: ScopedThreadRef | undefined }
+  | undefined
+>(undefined);
 
 /**
  * The board link a paragraph holds and nothing else, which renders as the item's card:

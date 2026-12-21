@@ -4,12 +4,14 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { isHostPath } from "@t3tools/shared/path";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useGT } from "gt-react";
 import { lazy, Suspense } from "react";
 
 import type { ReadOnlySourceQuoteSelection } from "~/components/files/ReadOnlySourcePreview";
 import type { DraftId } from "~/composerDraftStore";
 import { useRightPanelStore, type RightPanelSurface } from "~/rightPanelStore";
+import { useQuietThreadShells } from "~/state/entities";
 
 import { BoardItemCardsAllowed, InboxFileOwner } from "./boardLinks";
 
@@ -56,6 +58,7 @@ export function InboxFileTab(props: {
   const gt = useGT();
   const { hostRef, surface } = props;
   const { owner } = surface;
+  const threads = useQuietThreadShells();
   if (owner === undefined) {
     return (
       <p className="p-4 text-muted-foreground text-sm">
@@ -63,11 +66,15 @@ export function InboxFileTab(props: {
       </p>
     );
   }
+  // Media loads through any thread on the file's machine: the panel's own, else the first listed.
+  const there = threads.filter((thread) => thread.environmentId === owner.environmentId);
+  const mediaThread = there.find((thread) => thread.id === hostRef.threadId) ?? there[0];
+  const mediaThreadRef = mediaThread && scopeThreadRef(mediaThread.environmentId, mediaThread.id);
   const store = useRightPanelStore.getState;
   const reopen = (path: string) => (isHostPath(path) ? path : `${owner.root}/${path}`);
   return (
     <BoardItemCardsAllowed value={false}>
-      <InboxFileOwner value={owner}>
+      <InboxFileOwner value={{ owner, mediaThreadRef }}>
         <Suspense fallback={null}>
           <FilePreviewPanel
             key={`${owner.environmentId}:${owner.root}`}

@@ -25,12 +25,13 @@ const SOURCE = "t3-environment:env/boards/studio";
 /** A run's key on the Board at `source`. */
 const key = (id: string, source = SOURCE) => `${source}|studio/${id}`;
 type Status = RunBoard["boards"][number];
-const status = (source: string, error: string | null = null): Status => ({
+const status = (source: string, error: string | null = null, readAt = 1): Status => ({
   source,
   environmentId: "env",
   environmentLabel: "env",
   legacy: false,
   error,
+  readAt,
 });
 /** One Board's Studio desk as loaded from `source`, with `errors` board.py reported on it. */
 const loaded = (
@@ -133,7 +134,7 @@ describe("ended runs", () => {
 
   it("ends a run that leaves a fully read feed, keeps its final status, and brings it back", () => {
     const seen = noteSeenRuns({}, read(board([run("a"), run("b", { status: "done" })])), now);
-    expect(Object.keys(seen[`${SOURCE}|studio`]!)).toEqual(["a", "b"]);
+    expect(Object.keys(seen[`${SOURCE}|studio`]!.runs)).toEqual(["a", "b"]);
     const gone = noteSeenRuns(seen, read(board([])), later);
     const ended = inboxEndedRuns(gone, board([]).desks, later);
     expect(ended.map((entry) => [entry.key, entry.status])).toEqual([
@@ -220,8 +221,21 @@ describe("ended runs", () => {
     ).toEqual([["Beta", `run:${key("lint", beta)}`]]);
   });
 
-  it("drops what an older build kept by a desk's merged slug", () => {
-    const old = noteSeenRuns({}, read(board([run("a")])), now)[`${SOURCE}|studio`]!;
-    expect(noteSeenRuns({ studio: old }, read(board([])), later)).toEqual({});
+  it("settles on the newest read when two windows note different Boards (r2 #2)", () => {
+    const at = (readAt: number, runs: object[]) =>
+      read(board(runs), [status(SOURCE, null, readAt)]);
+    const hidden = at(1, [run("ending")]);
+    const shown = at(2, [run("starting")]);
+    const seen = noteSeenRuns(noteSeenRuns({}, hidden, now), shown, now);
+    expect(inboxEndedRuns(seen, shown.data!.desks, later).map((entry) => entry.key)).toEqual([
+      `run:${key("ending")}`,
+    ]);
+    expect(noteSeenRuns(seen, hidden, later)).toBe(seen);
+    expect(noteSeenRuns(seen, shown, later)).toBe(seen);
+    // Once the hidden window reads again, its Board counts.
+    const caughtUp = at(3, []);
+    expect(
+      inboxEndedRuns(noteSeenRuns(seen, caughtUp, later), caughtUp.data!.desks, later),
+    ).toHaveLength(2);
   });
 });

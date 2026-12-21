@@ -1,4 +1,4 @@
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
 import { workCell } from "./boardMap";
 import { T, useGT } from "gt-react";
 import {
@@ -158,6 +158,10 @@ export function BoardItemDetailPanel(props: {
   );
 }
 
+/** The machine an item an ask links has its files on (ChatMarkdown's `filesEnvironmentId`). */
+const deskFilesEnvironment = (desk: BoardDesk): EnvironmentId | undefined =>
+  desk.environmentId == null ? undefined : EnvironmentId.make(desk.environmentId);
+
 /** A closed item as its desk's `done` list keeps it, read-only: its ask, tags and summary. */
 function BoardDoneItemDetails(props: {
   desk: BoardDesk;
@@ -168,6 +172,7 @@ function BoardDoneItemDetails(props: {
   readOnly: boolean;
 }) {
   const { desk, done } = props;
+  const filesEnvironmentId = props.readOnly ? deskFilesEnvironment(desk) : undefined;
   const domain = boardItemDomain(desk, { domain: done.domain });
   const markdown = (text: string) => (
     <ChatMarkdown
@@ -175,6 +180,7 @@ function BoardDoneItemDetails(props: {
       text={rewriteBoardThreadLinks(text)}
       cwd={undefined}
       environmentId={props.markdownEnvironmentId ?? undefined}
+      filesEnvironmentId={filesEnvironmentId}
       mediaThreadRef={props.mediaThreadRef ?? undefined}
       pullRequestPanelRef={props.panelRef ?? undefined}
       boardItemCards={!props.readOnly}
@@ -267,6 +273,7 @@ function BoardItemDetails(props: {
   const { item, desk } = props.row;
   const domain = boardItemDomain(desk, item);
   const environmentId = props.markdownEnvironmentId ?? undefined;
+  const filesEnvironmentId = props.readOnly ? deskFilesEnvironment(desk) : undefined;
   const mediaThreadRef = props.mediaThreadRef ?? undefined;
   const pullRequestPanelRef = props.panelRef ?? undefined;
   const onOpenFileInPanel = props.onOpenFile ?? undefined;
@@ -283,6 +290,7 @@ function BoardItemDetails(props: {
               text={rewriteBoardThreadLinks(item.banner)}
               cwd={undefined}
               environmentId={environmentId}
+              filesEnvironmentId={filesEnvironmentId}
               mediaThreadRef={mediaThreadRef}
               pullRequestPanelRef={pullRequestPanelRef}
               onOpenFileInPanel={onOpenFileInPanel}
@@ -298,6 +306,7 @@ function BoardItemDetails(props: {
               text={rewriteBoardThreadLinks(item.ask)}
               cwd={undefined}
               environmentId={environmentId}
+              filesEnvironmentId={filesEnvironmentId}
               mediaThreadRef={mediaThreadRef}
               pullRequestPanelRef={pullRequestPanelRef}
               onOpenFileInPanel={onOpenFileInPanel}
@@ -328,6 +337,7 @@ function BoardItemDetails(props: {
               text={rewriteBoardThreadLinks(item.summary)}
               cwd={undefined}
               environmentId={environmentId}
+              filesEnvironmentId={filesEnvironmentId}
               mediaThreadRef={mediaThreadRef}
               pullRequestPanelRef={pullRequestPanelRef}
               onOpenFileInPanel={onOpenFileInPanel}
@@ -389,6 +399,7 @@ function BoardItemDetails(props: {
               text={rewriteBoardThreadLinks(details)}
               cwd={undefined}
               environmentId={environmentId}
+              filesEnvironmentId={filesEnvironmentId}
               mediaThreadRef={mediaThreadRef}
               pullRequestPanelRef={pullRequestPanelRef}
               onOpenFileInPanel={onOpenFileInPanel}
@@ -408,6 +419,7 @@ function BoardItemDetails(props: {
                 text={rewriteBoardThreadLinks(fold.text)}
                 cwd={undefined}
                 environmentId={environmentId}
+                filesEnvironmentId={filesEnvironmentId}
                 mediaThreadRef={mediaThreadRef}
                 pullRequestPanelRef={pullRequestPanelRef}
                 onOpenFileInPanel={onOpenFileInPanel}

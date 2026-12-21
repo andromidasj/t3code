@@ -159,29 +159,30 @@ function useUnfilteredInboxModel(active: boolean): {
   return { model, data, space };
 }
 
-const SEEN_RUNS_KEY = "t3code:fork:inbox-runs-seen";
+const SEEN_RUNS_KEY = "t3code:fork:inbox-runs-seen:v2";
 const SeenRunsSchema = Schema.Record(
   Schema.String,
-  Schema.Record(
-    Schema.String,
-    Schema.Struct({
-      title: Schema.String,
-      status: Schema.String,
-      environmentId: Schema.NullOr(Schema.String),
-      threadId: Schema.NullOr(Schema.String),
-      thread: Schema.NullOr(Schema.String),
-      endedAt: Schema.NullOr(Schema.String),
-      steps: Schema.optional(
-        Schema.Array(
+  Schema.Struct({
+    readAt: Schema.Number,
+    runs: Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        title: Schema.String,
+        status: Schema.String,
+        environmentId: Schema.NullOr(Schema.String),
+        threadId: Schema.NullOr(Schema.String),
+        thread: Schema.NullOr(Schema.String),
+        endedAt: Schema.NullOr(Schema.String),
+        steps: Schema.Array(
           Schema.Struct({
             name: Schema.String,
             status: Schema.Literals(boardRunStepStatuses),
             summary: Schema.NullOr(Schema.String),
           }),
         ),
-      ),
-    }),
-  ),
+      }),
+    ),
+  }),
 );
 const NO_SEEN_RUNS: SeenRuns = {};
 

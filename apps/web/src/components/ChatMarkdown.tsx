@@ -51,7 +51,7 @@ import {
   AssetWorkspaceAssetNotFoundError,
   AuthPreviewOperateScope,
   type EditorId,
-  type EnvironmentId,
+  EnvironmentId,
   type OrchestrationV2MessageMediaSizes,
   type ServerConfig,
   type ScopedThreadRef,
@@ -779,7 +779,7 @@ function useChatMarkdownState(
     agentDirectories,
     threadRef,
     mediaThreadRef,
-    filesEnvironmentId,
+    filesEnvironmentId: ownFilesEnvironmentId,
     pullRequestPanelRef,
     onOpenFileInPanel,
     boardItemCards: boardItemCardsProp = true,
@@ -804,13 +804,17 @@ function useChatMarkdownState(
   const gt = useGT();
   const boardItemCardsAllowed = use(BoardItemCardsAllowed);
   const boardItemCards = boardItemCardsProp && boardItemCardsAllowed;
-  const inboxFileOwner = use(InboxFileOwner);
+  const inboxFile = use(InboxFileOwner);
+  const inboxFileOwner = inboxFile?.owner;
+  const filesEnvironmentId =
+    ownFilesEnvironmentId ??
+    (inboxFileOwner === undefined ? undefined : EnvironmentId.make(inboxFileOwner.environmentId));
   const messages = useMessages();
   const resolvedTheme = useRenderedAppearance();
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const markdownRef = useRef<HTMLElement>(null);
   const mediaRequestId = useRef(0);
-  const mediaRef = [mediaThreadRef, threadRef].find(
+  const mediaRef = [mediaThreadRef, inboxFile?.mediaThreadRef, threadRef].find(
     (ref) =>
       ref !== undefined &&
       (filesEnvironmentId === undefined || ref.environmentId === filesEnvironmentId),
@@ -880,9 +884,20 @@ function useChatMarkdownState(
   const openMediaFile = onOpenFileInPanel
     ? (path: string) =>
         onOpenFileInPanel(cwd ? resolveWorkspaceFilePath(path, cwd) : path, undefined)
-    : fileThreadRef
-      ? (path: string) => useRightPanelStore.getState().openFile(fileThreadRef, path)
-      : undefined;
+    : threadRef && inboxFileOwner !== undefined
+      ? (path: string) =>
+          useRightPanelStore
+            .getState()
+            .openFile(
+              threadRef,
+              cwd ? resolveWorkspaceFilePath(path, cwd) : path,
+              undefined,
+              "kept",
+              inboxFileOwner,
+            )
+      : fileThreadRef
+        ? (path: string) => useRightPanelStore.getState().openFile(fileThreadRef, path)
+        : undefined;
   const openMarkdownMedia = (
     source: string,
     resolveFilePath?: () => Promise<string>,
@@ -1399,7 +1414,9 @@ function useChatMarkdownState(
         }
         onOpenInPanel={
           onOpenFileInPanel ??
-          (fileThreadRef ? (path) => openFileInPanel(fileLinkMeta, path) : undefined)
+          (fileThreadRef || inboxFileOwner !== undefined
+            ? (path) => openFileInPanel(fileLinkMeta, path)
+            : undefined)
         }
         resolveOpenInDiff={() => resolveOpenInDiff(fileLinkMeta)}
         onOpenMedia={

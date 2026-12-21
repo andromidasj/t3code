@@ -15,6 +15,8 @@ import { hostRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { markdownTree } from "../markdown/wordsHast";
+import { InboxFileOwner } from "../fork/boardLinks";
+import { FileMarkdownPreview } from "./files/FileMarkdownPreview";
 
 const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
   workspaceSearch: vi.fn(),
@@ -978,6 +980,76 @@ describe("ChatMarkdown files of another machine's desk", () => {
       expect(screen.container.querySelector("a")).toBeNull();
     }
     expect(openFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("ChatMarkdown in a file an ask opened", () => {
+  it("previews, downloads and opens what it links on the file's machine, in its owner's tabs (r2 #1)", async () => {
+    setup();
+    const desk = EnvironmentId.make("media");
+    const owner = { environmentId: "media", root: "/desks/studio" };
+    const threadRef = {
+      environmentId: EnvironmentId.make("workspace"),
+      threadId: ThreadId.make("answers"),
+    };
+    workspaceSearch.mockImplementation(async ({ input }: { input: { resource?: unknown } }) =>
+      AsyncResult.success(
+        input.resource === undefined
+          ? { entries: [] }
+          : { relativeUrl: `${window.location.origin}/icon-192x192.png`, expiresAt: 0 },
+      ),
+    );
+    using openFile = vi.spyOn(useRightPanelStore.getState(), "openFile");
+    await using screen = await render(
+      <InboxFileOwner
+        value={{
+          owner,
+          mediaThreadRef: { environmentId: desk, threadId: ThreadId.make("desk-thread") },
+        }}
+      >
+        <FileMarkdownPreview
+          cwd={owner.root}
+          relativePath="open/notes.md"
+          text="[proof](first.png)"
+          threadRef={threadRef}
+          workspaceMutationId={null}
+        />
+      </InboxFileOwner>,
+    );
+    const choose = async (element: Element, choice: string) => {
+      contextMenuChoice.value = choice;
+      await act(async () =>
+        element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+      );
+    };
+    const link = () => screen.getByText("proof").element();
+    await choose(link(), "download");
+    await choose(link(), "preview-media");
+    const shown = page.getByRole("dialog").getByRole("img", { name: "first.png" });
+    await expect.element(shown).toBeVisible();
+    const asked = [...workspaceSearch.mock.calls, ...filesystemMetadata.mock.calls];
+    expect(new Set(asked.map(([target]) => target.environmentId))).toEqual(new Set([desk]));
+    expect(workspaceSearch).toHaveBeenCalledWith({
+      environmentId: desk,
+      input: {
+        resource: {
+          _tag: "media-file",
+          threadId: "desk-thread",
+          path: "/desks/studio/open/first.png",
+          hostOnly: true,
+        },
+      },
+    });
+    await choose(shown.element(), "open-file");
+    await vi.waitFor(() =>
+      expect(openFile).toHaveBeenCalledExactlyOnceWith(
+        threadRef,
+        "/desks/studio/open/first.png",
+        undefined,
+        "kept",
+        owner,
+      ),
+    );
   });
 });
 

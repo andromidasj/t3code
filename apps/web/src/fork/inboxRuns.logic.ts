@@ -25,7 +25,7 @@ export interface InboxRunEntry {
 export type InboxEndedRunStatus = "ended" | "done" | "failed" | "stopped";
 
 /** A run status that says the run is over, which ends it while its feed still lists it. */
-export const finalRunStatus = (status: string): Exclude<InboxEndedRunStatus, "ended"> | null =>
+const finalRunStatus = (status: string): Exclude<InboxEndedRunStatus, "ended"> | null =>
   status === "done" || status === "failed" || status === "stopped" ? status : null;
 
 const STATE_ORDER: Readonly<Record<BoardRunState, number>> = {

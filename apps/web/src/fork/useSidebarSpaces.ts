@@ -295,32 +295,25 @@ export function useSidebarSpaces(input: {
     const to = spaces.findIndex((space) => space.id === id);
     if (to < 0) return;
     // A Space left on its Inbox comes back there: its sidebar opens the place once it shows.
-    if (isInboxMode(settings) && readLastSidebarView(id) === "inbox") {
-      completeSidebarRouteReveal(routeReveal);
-      if (routeThreadKey !== null) followedRouteKeys.set(routeReveal, routeThreadKey);
-      pendingRouteKeys.delete(routeReveal);
-      clearSelection();
-      pendingSlideRef.current = { targetId: id, direction: to > from ? 1 : -1 };
-      useInboxUiStore.setState({ spaceReturn: { spaceId: id, waitingFor: null } });
-      save(setActiveSpace(state, id));
-      return;
-    }
-    const returnKey = resolveSpaceReturnThread({
-      last: readSpaceLastThreads(),
-      spaceId: id,
-      currentThreadKey: routeThreadKey,
-      spaceIdsByThreadKey: view.spaceIdsByThreadKey,
-      isLive: (key) => {
-        const thread = threads.find(
-          (entry) => scopedThreadKey(scopeThreadRef(entry.environmentId, entry.id)) === key,
-        );
-        return (
-          thread !== undefined &&
-          thread.deletedAt === null &&
-          isLiveThread(thread, new Date().toISOString())
-        );
-      },
-    });
+    const inboxReturn = isInboxMode(settings) && readLastSidebarView(id) === "inbox";
+    const returnKey = inboxReturn
+      ? null
+      : resolveSpaceReturnThread({
+          last: readSpaceLastThreads(),
+          spaceId: id,
+          currentThreadKey: routeThreadKey,
+          spaceIdsByThreadKey: view.spaceIdsByThreadKey,
+          isLive: (key) => {
+            const thread = threads.find(
+              (entry) => scopedThreadKey(scopeThreadRef(entry.environmentId, entry.id)) === key,
+            );
+            return (
+              thread !== undefined &&
+              thread.deletedAt === null &&
+              isLiveThread(thread, new Date().toISOString())
+            );
+          },
+        });
     const returnRef = returnKey === null ? null : parseScopedThreadKey(returnKey);
     // The open chat stays unless the Space has a thread to return to, and the sidebar must not
     // snap back to the Space of the chat it leaves before the async navigation commits.
@@ -330,7 +323,9 @@ export function useSidebarSpaces(input: {
     else pendingRouteKeys.delete(routeReveal);
     clearSelection();
     pendingSlideRef.current = { targetId: id, direction: to > from ? 1 : -1 };
+    if (inboxReturn) useInboxUiStore.setState({ spaceReturn: { spaceId: id, waitingFor: null } });
     save(setActiveSpace(state, id));
+    if (inboxReturn) return;
     if (returnRef !== null) {
       void navigate({
         to: "/$environmentId/$threadId",

@@ -371,9 +371,13 @@ export function useRouteInboxItem(): string | null {
   return useLocation({ select: (location) => location.search.inboxItem ?? null });
 }
 
-/** The thread request the route opened from Needs you (its thread's key), or null. */
+/**
+ * The thread request view the route shows (its key), or null: a URL kept from before Inbox mode
+ * went off is a plain chat. The bar, composer, header path and keys all go by this.
+ */
 export function useRouteInboxRequest(): string | null {
-  return useLocation({ select: (location) => location.search.inboxRequest ?? null });
+  const routeRequest = useLocation({ select: (location) => location.search.inboxRequest ?? null });
+  return useInboxMode() ? routeRequest : null;
 }
 
 /**

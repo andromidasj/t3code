@@ -6711,54 +6711,110 @@ it("names the older of two pending questions in its row, bar and composer, and a
   await vi.waitFor(() => expect(composerQuestion()).toBe("asking-later"));
 });
 
-it("keeps a pending question in front when the same thread asks for an approval, then opens the approval once the question is answered (8d 1, xc#2)", async () => {
-  const asking = threadAskingQuestion({ title: "Pick regions" });
-  const approving = threadWithApprovalCard("asking");
-  const approvalItem = approving.items.at(-1)!;
-  const approvalRequest = approving.runtimeRequests![0]!;
-  const both: FakeThread = {
-    ...asking,
-    items: [
-      ...asking.items,
-      { ...approvalItem, ordinal: 4, startedAt: LATER_AT, updatedAt: LATER_AT },
-    ],
-    runtimeRequests: [...asking.runtimeRequests!, { ...approvalRequest, createdAt: LATER_AT }],
-    // The shell names an approval ahead of a question.
-    pendingRuntimeRequest: { id: approvalRequest.id, kind: "command", createdAt: LATER_AT },
-  };
+it("opens a thread's oldest pending question and answers it, though an official server's shell names only the newer (closing xc#1)", async () => {
+  const asking: FakeThread = { ...threadAskingTwice(), officialShell: true };
   await using env = await mountInbox({ view: "inbox", threads: [asking] });
   const { router } = env;
-  const questionKey = `${threadKey(asking)}:asking-question`;
   await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
+  expect(requestRow(asking)!.dataset.inboxKey).toBe(`${threadKey(asking)}:asking-later`);
   requestRow(asking)!.click();
-  await vi.waitFor(() => expect(revealedRequest()).toBe("asking-question"));
-
-  updateFakeThread(both, { detail: true });
-  await vi.waitFor(() => expect(approvalCard()).not.toBeNull());
+  await vi.waitFor(() => expect(composerQuestion()).toBe("asking-question"));
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({
+      inboxRequest: `${threadKey(asking)}:asking-question`,
+    }),
+  );
   await expect
     .element(waitingBar())
     .toMatchTextContent(/Has a question\s*Which region first\?\s*\+1 more/);
-  expect(router.state.location.search).toMatchObject({ inboxRequest: questionKey });
-  expect(revealedRequest()).toBe("asking-question");
-  expect(composerQuestion()).toBe("asking-question");
-
+  await vi.waitFor(() => expect(revealedRequest()).toBe("asking-question"));
   await page.getByRole("button", { name: /East/ }).first().click();
-  updateFakeThread(
-    {
-      ...answeredFirst(both),
-      pendingRuntimeRequest: { id: approvalRequest.id, kind: "command", createdAt: LATER_AT },
-    },
-    { detail: true },
+  await vi.waitFor(() =>
+    expect(runtimeResponses().map((command) => command.requestId)).toEqual(["asking-question"]),
   );
+
+  updateFakeThread(answeredFirst(asking), { detail: true });
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({
-      inboxRequest: `${threadKey(asking)}:${approvalRequest.id}`,
+      inboxRequest: `${threadKey(asking)}:asking-later`,
     }),
   );
-  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${asking.id}`);
-  await expect.element(waitingBar()).toMatchTextContent(/Needs approval\s*Run the migration/);
-  await vi.waitFor(() => expect(document.activeElement).toBe(approvalCard()));
+  await vi.waitFor(() => expect(composerQuestion()).toBe("asking-later"));
+  await vi.waitFor(() => expect(revealedRequest()).toBe("asking-later"));
 });
+
+it("keeps a thread's question in its composer on an old request link once Inbox mode is off (closing xc#7)", async () => {
+  const asking = threadAskingQuestion();
+  await using env = await mountInbox({ view: "inbox", threads: [asking] });
+  await act(() => updateForkSettings({ boardEnabled: false }));
+  await act(() =>
+    env.router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: asking.id },
+      search: { inboxRequest: `${threadKey(asking)}:answered-elsewhere` },
+    }),
+  );
+  await vi.waitFor(() => expect(composerQuestion()).toBe("asking-question"));
+  expect(document.querySelector("[data-inbox-request-bar]")).toBeNull();
+});
+
+it.each([
+  { server: "the fork's", officialShell: false },
+  { server: "an official", officialShell: true },
+])(
+  "keeps a pending question in front when the same thread asks for an approval, then opens the approval once the question is answered, on $server server (8d 1, xc#2, closing xc#1)",
+  async ({ officialShell }) => {
+    const asking = threadAskingQuestion({ title: "Pick regions", officialShell });
+    const approving = threadWithApprovalCard("asking");
+    const approvalItem = approving.items.at(-1)!;
+    const approvalRequest = approving.runtimeRequests![0]!;
+    const both: FakeThread = {
+      ...asking,
+      items: [
+        ...asking.items,
+        { ...approvalItem, ordinal: 4, startedAt: LATER_AT, updatedAt: LATER_AT },
+      ],
+      runtimeRequests: [...asking.runtimeRequests!, { ...approvalRequest, createdAt: LATER_AT }],
+      // The shell names an approval ahead of a question.
+      pendingRuntimeRequest: { id: approvalRequest.id, kind: "command", createdAt: LATER_AT },
+    };
+    await using env = await mountInbox({ view: "inbox", threads: [asking] });
+    const { router } = env;
+    const questionKey = `${threadKey(asking)}:asking-question`;
+    await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
+    requestRow(asking)!.click();
+    await vi.waitFor(() => expect(revealedRequest()).toBe("asking-question"));
+
+    updateFakeThread(both, { detail: true });
+    await vi.waitFor(() => expect(approvalCard()).not.toBeNull());
+    await expect
+      .element(waitingBar())
+      .toMatchTextContent(/Has a question\s*Which region first\?\s*\+1 more/);
+    expect(router.state.location.search).toMatchObject({ inboxRequest: questionKey });
+    expect(revealedRequest()).toBe("asking-question");
+    expect(composerQuestion()).toBe("asking-question");
+
+    await page.getByRole("button", { name: /East/ }).first().click();
+    await vi.waitFor(() =>
+      expect(runtimeResponses().map((command) => command.requestId)).toEqual(["asking-question"]),
+    );
+    updateFakeThread(
+      {
+        ...answeredFirst(both),
+        pendingRuntimeRequest: { id: approvalRequest.id, kind: "command", createdAt: LATER_AT },
+      },
+      { detail: true },
+    );
+    await vi.waitFor(() =>
+      expect(router.state.location.search).toMatchObject({
+        inboxRequest: `${threadKey(asking)}:${approvalRequest.id}`,
+      }),
+    );
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${asking.id}`);
+    await expect.element(waitingBar()).toMatchTextContent(/Needs approval\s*Run the migration/);
+    await vi.waitFor(() => expect(document.activeElement).toBe(approvalCard()));
+  },
+);
 
 /** `name`'s approval card, then a second one asked later ("Install the tool"), which its shell names. */
 function threadWithTwoApprovals(name: string, extra: Partial<FakeThread> = {}): FakeThread {
@@ -6834,42 +6890,57 @@ it("moves a thread's row to its next request once the oldest resolves elsewhere,
   expect(historyReads).toBe(0);
 });
 
-it("keeps a pending secret card in front when the same thread asks for an approval (r1 #2)", async () => {
-  // As the server records a secret: a waiting card only, with no runtime request beside it.
-  const secret = {
-    ...threadAskingForSecret("vault-first", "Deploy token", { title: "Ship the fix" }),
-    runtimeRequests: [],
-  };
-  const approving = threadWithApprovalCard("vault-first");
-  const both: FakeThread = {
-    ...secret,
-    items: [
-      ...secret.items,
-      { ...approving.items.at(-1)!, ordinal: 3, startedAt: LATER_AT, updatedAt: LATER_AT },
-    ],
-    runtimeRequests: [{ ...approving.runtimeRequests![0]!, createdAt: LATER_AT }],
-    pendingRuntimeRequest: {
-      id: approving.runtimeRequests![0]!.id,
-      kind: "command",
-      createdAt: LATER_AT,
-    },
-  };
-  await using env = await mountInbox({ view: "inbox", threads: [secret] });
-  const { router } = env;
-  const secretCard = () => document.querySelector('form[data-v2-item-type="secret_request"]');
-  await vi.waitFor(() => expect(requestRow(secret)).not.toBeNull());
-  requestRow(secret)!.click();
-  await vi.waitFor(() => expect(secretCard()?.contains(document.activeElement)).toBe(true));
+it.each([
+  { server: "the fork's", officialShell: false },
+  { server: "an official", officialShell: true },
+])(
+  "keeps a pending secret card in front when the same thread asks for an approval, on $server server (r1 #2, closing xc#1)",
+  async ({ officialShell }) => {
+    // As the server records a secret: a waiting card only, with no runtime request beside it.
+    // Its agent waits in the run.
+    const asked = threadAskingForSecret("vault-first", "Deploy token", { title: "Ship the fix" });
+    const run = { ...asked.runs[0]!, status: "waiting" as const, completedAt: null };
+    const secret: FakeThread = {
+      ...asked,
+      runs: [run],
+      working: "waiting",
+      items: asked.items.map((item) =>
+        item.type === "secret_request" ? { ...item, runId: run.id } : item,
+      ),
+      runtimeRequests: [],
+      officialShell,
+    };
+    const approving = threadWithApprovalCard("vault-first");
+    const both: FakeThread = {
+      ...secret,
+      items: [
+        ...secret.items,
+        { ...approving.items.at(-1)!, ordinal: 3, startedAt: LATER_AT, updatedAt: LATER_AT },
+      ],
+      runtimeRequests: [{ ...approving.runtimeRequests![0]!, createdAt: LATER_AT }],
+      pendingRuntimeRequest: {
+        id: approving.runtimeRequests![0]!.id,
+        kind: "command",
+        createdAt: LATER_AT,
+      },
+    };
+    await using env = await mountInbox({ view: "inbox", threads: [secret] });
+    const { router } = env;
+    const secretCard = () => document.querySelector('form[data-v2-item-type="secret_request"]');
+    await vi.waitFor(() => expect(requestRow(secret)).not.toBeNull());
+    requestRow(secret)!.click();
+    await vi.waitFor(() => expect(secretCard()?.contains(document.activeElement)).toBe(true));
 
-  updateFakeThread(both, { detail: true });
-  await vi.waitFor(() => expect(approvalCard()).not.toBeNull());
-  await expect
-    .element(waitingBar())
-    .toMatchTextContent(/Asking for a secret\s*Deploy token\s*\+1 more/);
-  expect(router.state.location.search).toMatchObject({ inboxRequest: requestKey(secret) });
-  expect(secretCard()?.contains(document.activeElement)).toBe(true);
-  expect(runtimeResponses()).toEqual([]);
-});
+    updateFakeThread(both, { detail: true });
+    await vi.waitFor(() => expect(approvalCard()).not.toBeNull());
+    await expect
+      .element(waitingBar())
+      .toMatchTextContent(/Asking for a secret\s*Deploy token\s*\+1 more/);
+    expect(router.state.location.search).toMatchObject({ inboxRequest: requestKey(secret) });
+    expect(secretCard()?.contains(document.activeElement)).toBe(true);
+    expect(runtimeResponses()).toEqual([]);
+  },
+);
 
 it("ends an open ask's header path with its ID, which a click copies, and a thread request's with its kind, which it doesn't", async () => {
   const secret = threadAskingForSecret("vault-path", "Deploy token", { title: "Ship the fix" });

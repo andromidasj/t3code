@@ -3,15 +3,13 @@ import { useGT } from "gt-react";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { WorkspaceBreadcrumbText } from "~/components/WorkspaceBreadcrumb";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
-import { useThreadShell } from "~/state/entities";
 
 import { findBoardItem } from "./board.logic";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { inboxThreadRequest, type InboxRequestKind } from "./inbox.logic";
 import { useScopedInboxItem } from "./InboxItemScope";
-import { useInboxRequestCard } from "./inboxRequests";
-import { useInboxMode, useRouteInboxRequest } from "./inboxView";
+import { useInboxRequestCard, useInboxRequestThread } from "./inboxRequests";
+import { useRouteInboxRequest } from "./inboxView";
 
 /**
  * The chat header path's last segment over an open ask, its ID (answers name an ask by it, so a
@@ -20,12 +18,9 @@ import { useInboxMode, useRouteInboxRequest } from "./inboxView";
 export function InboxHeaderPathSegment() {
   const itemKey = useScopedInboxItem();
   const requestKey = useRouteInboxRequest();
-  const inboxMode = useInboxMode();
   // Keyed, so a copy's confirmation stays with the ask it copied.
   if (itemKey !== null) return <InboxAskIdSegment key={itemKey} itemKey={itemKey} />;
-  return inboxMode && requestKey !== null ? (
-    <InboxRequestKindSegment requestKey={requestKey} />
-  ) : null;
+  return requestKey !== null ? <InboxRequestKindSegment requestKey={requestKey} /> : null;
 }
 
 function PathSeparator() {
@@ -84,7 +79,7 @@ function useRequestKindNames(): Readonly<Record<InboxRequestKind, string>> {
 
 function InboxRequestKindSegment(props: { readonly requestKey: string }) {
   const names = useRequestKindNames();
-  const shell = useThreadShell(useThreadRouteRef());
+  const shell = useInboxRequestThread();
   const card = useInboxRequestCard(props.requestKey);
   const request = shell === null ? null : inboxThreadRequest(shell);
   if (request === null) return null;

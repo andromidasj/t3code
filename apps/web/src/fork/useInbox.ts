@@ -95,9 +95,10 @@ import {
   useRouteInboxRequest,
   useRouteInboxTab,
 } from "./inboxView";
-import { useInboxRequestCards } from "./inboxRequests";
+import { useInboxRequestCards, useInboxRequestThread } from "./inboxRequests";
 import { useInboxUiStore } from "./inboxUiStore";
 import { openInboxSearch, useInboxSearch } from "./inboxSearch";
+import { sidebarThreadKey } from "./sidebarHierarchy";
 import { filterSpaceRequestThreads, filterSpaceThreads, type SpaceScope } from "./spacesView.logic";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 import { keepSpaceForRoute } from "./useSidebarSpaces";
@@ -127,7 +128,12 @@ function useUnfilteredInboxModel(active: boolean): {
   useEffect(() => {
     if (retired !== "") forgetInboxMoves(retired.split("\n"));
   }, [retired]);
-  const requestThreads = filterSpaceRequestThreads(space, threads);
+  const openThread = useInboxRequestThread();
+  const requestThreads = filterSpaceRequestThreads(space, threads).map((thread) =>
+    openThread !== null && sidebarThreadKey(thread) === sidebarThreadKey(openThread)
+      ? openThread
+      : thread,
+  );
   const requestCards = useInboxRequestCards(active ? requestThreads : NO_THREADS);
   const seenRuns = useSeenRuns(active ? board : null, Date.parse(now));
   if (!active) return { model: EMPTY_INBOX, data: null, space };

@@ -1,6 +1,7 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentThreadShell, ThreadStructure } from "@t3tools/client-runtime/state/shell";
+import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
@@ -268,10 +269,9 @@ const pendingKind = (kind: PendingEntry["kind"]): InboxRequestKind | null => {
 };
 
 /**
- * A thread's current request, as its sidebar badges read it; null with none. Of several pending
- * (the shell's `pendingRequests`, oldest first) it is the oldest, so a newer one never takes its
- * place, and the rest are `more`. A server without that set names one request. A subagent's
- * roll-up doesn't count; provider-native subagents ask on their parent.
+ * A thread's current request as its sidebar badges read it, or null: the oldest of the shell's
+ * `pendingRequests`, the rest `more`, else the one request a server without that set names. A
+ * subagent's roll-up doesn't count; provider-native subagents ask on their parent.
  */
 export function inboxThreadRequest(thread: EnvironmentThreadShell): InboxThreadRequest | null {
   const named = shellThreadRequest(thread);
@@ -284,6 +284,61 @@ export function inboxThreadRequest(thread: EnvironmentThreadShell): InboxThreadR
           return kind === null ? [] : [{ kind, requestId: entry.id, id: entry.id, at: entry.at }];
         });
   return { ...(queue[0] ?? named), more: Math.max(0, queue.length - 1) };
+}
+
+const LIVE_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
+
+/**
+ * The thread's shell with the pending set its loaded history shows, in the order the composer
+ * takes it: the approvals and questions it can act on, and the secret and link cards still waiting
+ * as the server judges them. The shell alone may name one request, never the oldest.
+ */
+export function withLoadedRequests(
+  thread: EnvironmentThreadShell,
+  loaded: ThreadStructure,
+): EnvironmentThreadShell {
+  const { approvals, userInputs } = derivePendingThreadRequests(loaded);
+  const actionable = new Set([...approvals, ...userInputs].map((request) => request.requestId));
+  const { source } = thread;
+  const named = source.pendingRuntimeRequest;
+  const liveRuns = new Set(
+    loaded.runs.filter((run) => LIVE_RUN_STATUSES.has(run.status)).map((run) => run.id),
+  );
+  const cards = loaded.turnItems.flatMap((item): PendingEntry[] => {
+    if (item.type !== "secret_request" && item.type !== "link_request") return [];
+    const asked = item.startedAt ?? item.updatedAt;
+    const at = DateTime.formatIso(asked);
+    const movedOnAt = thread.latestUserAuthoredMessageAt ?? null;
+    const waits =
+      item.status === "waiting" &&
+      (item.type === "secret_request"
+        ? item.runId !== null && liveRuns.has(item.runId)
+        : (movedOnAt === null || time(movedOnAt) <= time(at)) &&
+          !loaded.runs.some(
+            (run) => run.status === "completed" && DateTime.isGreaterThan(run.requestedAt, asked),
+          ));
+    const id = RuntimeRequestId.make(item.id);
+    return waits || id === named?.id
+      ? [
+          {
+            id,
+            kind: item.type === "secret_request" ? "secret" : "link",
+            at,
+          },
+        ]
+      : [];
+  });
+  const pendingRequests = [
+    ...(source.pendingRequests?.filter(
+      (entry) => entry.kind === "secret" || entry.kind === "link",
+    ) ?? cards),
+    ...loaded.runtimeRequests.flatMap((request): PendingEntry[] =>
+      actionable.has(request.id)
+        ? [{ id: request.id, kind: request.kind, at: DateTime.formatIso(request.createdAt) }]
+        : [],
+    ),
+  ].toSorted((a, b) => time(a.at) - time(b.at) || (a.id < b.id ? -1 : 1));
+  return { ...thread, source: { ...source, pendingRequests } };
 }
 
 /** The request a thread's shell names: an approval first, else its newest (inboxThreadRequest). */

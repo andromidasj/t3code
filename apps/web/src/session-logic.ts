@@ -236,16 +236,23 @@ export function deriveActiveWorkStartedAt(
   return startedAt ?? (runtime?.activeRunId == null ? sendStartedAt : null);
 }
 
+// Ties by id, as the thread's shell orders them, so both name the same request first.
+const oldestPendingFirst = (
+  left: { readonly createdAt: string; readonly requestId: string },
+  right: { readonly createdAt: string; readonly requestId: string },
+): number =>
+  left.createdAt.localeCompare(right.createdAt) || (left.requestId < right.requestId ? -1 : 1);
+
 export function derivePendingApprovals(
   approvals: ReadonlyArray<ThreadPendingApproval>,
 ): ThreadPendingApproval[] {
-  return [...approvals].toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
+  return [...approvals].toSorted(oldestPendingFirst);
 }
 
 export function derivePendingUserInputs(
   inputs: ReadonlyArray<ThreadPendingUserInput>,
 ): ThreadPendingUserInput[] {
-  return [...inputs].toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
+  return [...inputs].toSorted(oldestPendingFirst);
 }
 
 export type TaskListPlan = Extract<OrchestrationV2PlanArtifact, { readonly kind: "todo_list" }>;

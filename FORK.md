@@ -404,9 +404,11 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      ask and counted in Needs you. A row is one request, keyed by its thread and request id; a
      thread lists one row, its current request: the oldest still pending (ties by id), the first
      of the pending set the thread's shell carries (`pendingRequests`: runtime requests and
-     waiting secret and link cards, absent with none; a server without it names one request), so a
-     newer one never takes the row, the bar, the composer's question or focus from it, and one
-     resolved anywhere leaves at once; the row says "+N more",
+     waiting secret and link cards, absent with none). Once its thread is open, the thread's own
+     loaded requests give that order instead, for the row, the bar, the header path and the
+     composer alike, so a server without the set (an official one names one request, and the row
+     with it) opens on the oldest too. A newer one never takes the row, the bar, the composer's
+     question or focus from it, and one resolved anywhere leaves at once; the row says "+N more",
      and answering it opens the thread's next request in place before the Inbox moves on. A
      lane launched over MCP lists its requests only once its launcher is known, so they never
      show in the wrong Space first. One opens its
@@ -415,7 +417,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      and Back to Needs you (Escape too); once it's answered or declined anywhere while open it
      leaves, and the next row opens in its place (Back skips it), else the list. A request route
      whose request isn't listed (Back or a link to a resolved one, another Space's after a switch)
-     shows this Space's Needs you list and opens nothing. A Running ask whose thread waits on you reads "Waiting on
+     shows this Space's Needs you list and opens nothing. With Inbox mode off, that route is the
+     plain thread. A Running ask whose thread waits on you reads "Waiting on
      you: <ask>" there, with its request in Needs you, never twice. One **Filter**
      button, with how many picks are on, opens a menu: a bot picker (All bots or one desk, while
      the Space has more than one), **Area** (each domain, with its dot) and **Labels** as

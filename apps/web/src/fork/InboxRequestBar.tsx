@@ -14,7 +14,7 @@ import { useForkSettings } from "./forkSettings";
 import {
   findInboxRequest,
   inboxNeedsRows,
-  inboxRequestKey,
+  inboxThreadRequest,
   nextInboxAsk,
   type InboxItemEntry,
   type InboxRequestEntry,
@@ -22,6 +22,7 @@ import {
 } from "./inbox.logic";
 import { InboxAskSteps } from "./InboxItemView";
 import { inboxKeyActs } from "./inboxKeys";
+import { useInboxRequestThread } from "./inboxRequests";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import { inboxShortcutLabel, matchesInboxShortcut } from "./inboxShortcuts.logic";
 import { Age } from "./InboxSidebar";
@@ -30,7 +31,6 @@ import {
   inboxTabSearch,
   readActiveSpaceViewKey,
   useActiveSpaceViewKey,
-  useInboxMode,
   useRouteInboxRequest,
 } from "./inboxView";
 import {
@@ -62,9 +62,9 @@ const NO_INPUTS: never[] = [];
 
 /**
  * The requests the composer acts on in the Inbox's own view of a thread request (`enabled`): only
- * the one the route names (the thread's current one, see inboxThreadRequest), so a typed redirect
- * declines that approval alone, and an older approval or secret keeps the composer from asking a
- * newer question meanwhile. Elsewhere, an embedded or popped-out chat included, all of them.
+ * the thread's current one, as the bar and Needs you read it, so a typed redirect declines that
+ * approval alone, and an older approval or secret keeps the composer from asking a newer question
+ * meanwhile. Elsewhere, an embedded or popped-out chat included, all of them.
  */
 export function useInboxRequestComposerRequests<
   A extends { readonly requestId: string },
@@ -73,15 +73,10 @@ export function useInboxRequestComposerRequests<
   enabled: boolean,
   requests: { readonly approvals: A[]; readonly activeApproval: A | null; readonly inputs: Q[] },
 ): { readonly approvals: A[]; readonly activeApproval: A | null; readonly inputs: Q[] } {
-  const requestKey = useRouteInboxRequest();
-  const routeThread = useThreadRouteRef();
-  if (!enabled || requestKey === null || routeThread === null) return requests;
-  const shown = (request: { readonly requestId: string }) =>
-    requestKey ===
-    inboxRequestKey(
-      { environmentId: routeThread.environmentId, id: routeThread.threadId },
-      request.requestId,
-    );
+  const thread = useInboxRequestThread();
+  const current = thread === null ? null : (inboxThreadRequest(thread)?.requestId ?? null);
+  if (!enabled || current === null) return requests;
+  const shown = (request: { readonly requestId: string }) => request.requestId === current;
   const approvals = requests.approvals.filter(shown);
   const firstInput = requests.inputs[0];
   return {
@@ -157,9 +152,8 @@ function revealRequestCard(kind: InboxRequestKind, requestId: string | null): ()
  */
 export function InboxRequestBar() {
   const requestKey = useRouteInboxRequest();
-  const inboxMode = useInboxMode();
   // Keyed, so each request opened puts its own card in front.
-  return inboxMode && requestKey !== null ? (
+  return requestKey !== null ? (
     <InboxRequestBarShown key={requestKey} requestKey={requestKey} />
   ) : null;
 }

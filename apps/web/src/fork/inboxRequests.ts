@@ -1,5 +1,7 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { createEnvironmentRpcCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   ORCHESTRATION_V2_WS_METHODS,
@@ -7,16 +9,24 @@ import {
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import { proposedPlanTitle } from "@t3tools/shared/proposedPlanText";
+import { Atom } from "effect/reactivity";
 import { useEffect } from "react";
 import { create } from "zustand";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { environmentThreadShells } from "~/state/threads";
+import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 
-import { inboxRequestKey, inboxThreadRequest, type InboxRequestCard } from "./inbox.logic";
+import {
+  inboxRequestKey,
+  inboxThreadRequest,
+  withLoadedRequests,
+  type InboxRequestCard,
+} from "./inbox.logic";
+import { useRouteInboxRequest } from "./inboxView";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 
 const turnItemRead = createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -150,6 +160,38 @@ async function readPendingCard(
   if (recent._tag !== "Success") return null;
   const item = recent.value.turnItems.findLast((candidate) => isCardOf(candidate, pending));
   return { card: inboxRequestCard(item ?? null) };
+}
+
+/** The thread's quiet shell, carrying what its loaded history shows pending (withLoadedRequests). */
+const requestThreadAtom = Atom.family((key: string) => {
+  const ref = parseThreadKey(key);
+  let last: { readonly shell: EnvironmentThreadShell; readonly set: string } | null = null;
+  let value: EnvironmentThreadShell | null = null;
+  return Atom.make((get) => {
+    const shell = get(environmentThreadShells.quietThreadShellAtom(ref));
+    const loaded = get(environmentThreadDetails.quietThreadAtom(ref));
+    if (shell === null || loaded === null) return shell;
+    const next = withLoadedRequests(shell, loaded.projection);
+    const set = JSON.stringify(next.source.pendingRequests);
+    if (last?.shell !== shell || last.set !== set) {
+      last = { shell, set };
+      value = next;
+    }
+    return value;
+  }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`fork:inbox:request-thread:${key}`));
+});
+const NO_THREAD_ATOM = Atom.make<EnvironmentThreadShell | null>(null);
+
+/**
+ * The thread whose request the Inbox shows, as Needs you, the bar, the header path and the
+ * composer all read its current request (inboxThreadRequest); null outside a request view.
+ */
+export function useInboxRequestThread(): EnvironmentThreadShell | null {
+  const shown = useRouteInboxRequest() !== null;
+  const routeThread = useThreadRouteRef();
+  return useAtomValue(
+    shown && routeThread !== null ? requestThreadAtom(threadKey(routeThread)) : NO_THREAD_ATOM,
+  );
 }
 
 /** The thread's live state a missing card is read again on: its item count and request. */

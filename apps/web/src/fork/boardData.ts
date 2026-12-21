@@ -576,6 +576,8 @@ export interface BoardDataSnapshot {
   readonly unanswered: ReadonlyArray<string>;
   /** The environments whose latest read failed somewhere, so what they hold may be stale. */
   readonly failed: ReadonlyArray<string>;
+  /** The failed environments that couldn't say which Boards they have, so none was read again. */
+  readonly unasked: ReadonlyArray<string>;
 }
 
 const EMPTY_SNAPSHOT: BoardDataSnapshot = {
@@ -587,6 +589,7 @@ const EMPTY_SNAPSHOT: BoardDataSnapshot = {
   source: null,
   unanswered: [],
   failed: [],
+  unasked: [],
 };
 
 // The last snapshot any store published, for checks that run outside React (a detached send).
@@ -671,6 +674,8 @@ export interface EnvironmentBoards {
   readonly boards: readonly LoadedBoard[];
   readonly statuses: readonly BoardSourceStatus[];
   readonly errors: readonly string[];
+  /** Its declaration couldn't be read, so its Boards and statuses are an earlier answer's. */
+  readonly unasked?: boolean;
 }
 
 export interface BoardReads {
@@ -707,6 +712,7 @@ async function loadEnvironment(
       boards: previous?.boards ?? [],
       statuses: previous?.statuses ?? [],
       errors: [`${label}: ${error}`],
+      unasked: true,
     };
   }
   const entries =
@@ -777,7 +783,10 @@ export async function loadBoards(
 export function boardSnapshot(
   scope: BoardScope,
   results: ReadonlyMap<string, EnvironmentBoards>,
-): Pick<BoardDataSnapshot, "data" | "error" | "boards" | "source" | "unanswered" | "failed"> {
+): Pick<
+  BoardDataSnapshot,
+  "data" | "error" | "boards" | "source" | "unanswered" | "failed" | "unasked"
+> {
   const ordered = scope.environments.map((environment) => results.get(environment.environmentId));
   const answered = ordered.filter((result) => result !== undefined);
   const statuses = answered.flatMap((result) => result.statuses);
@@ -806,6 +815,9 @@ export function boardSnapshot(
       .map((environment) => environment.environmentId),
     failed: scope.environments
       .filter((environment) => (results.get(environment.environmentId)?.errors.length ?? 0) > 0)
+      .map((environment) => environment.environmentId),
+    unasked: scope.environments
+      .filter((environment) => results.get(environment.environmentId)?.unasked === true)
       .map((environment) => environment.environmentId),
   };
 }

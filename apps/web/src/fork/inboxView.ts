@@ -21,6 +21,7 @@ import {
   type ForkSettings,
 } from "./forkSettings";
 import { NO_INBOX_FILTER, readInboxTab, type InboxFilter, type InboxTab } from "./inbox.logic";
+import { isRunKey } from "./inboxRuns.logic";
 import { useInboxUiStore } from "./inboxUiStore";
 import { resolveSpaces } from "./spaces.logic";
 
@@ -71,7 +72,7 @@ export interface InboxPageSearch extends InboxSearch {
   readonly inboxFindIn?: string | undefined;
   /** A closed ask Recently closed shows, read-only, by its item key. */
   readonly inboxClosed?: string | undefined;
-  /** The run Running's job view shows, by its desk and run id (inboxRunKey). */
+  /** The run Running's job view shows, by its Board, desk and run id (inboxRunKey). */
   readonly inboxRun?: string | undefined;
 }
 
@@ -80,7 +81,9 @@ export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPa
   const find = askKeyFromUrl(search.inboxFind);
   const findIn = find === null ? null : askKeyFromUrl(search.inboxFindIn);
   const closed = askKeyFromUrl(search.inboxClosed);
-  const run = askKeyFromUrl(search.inboxRun);
+  const askedRun = askKeyFromUrl(search.inboxRun);
+  // One an older build kept names no Board, so it could be any desk's of that name.
+  const run = askedRun !== null && isRunKey(askedRun) ? askedRun : null;
   return {
     ...inboxTabSearchFromUrl(search),
     ...(item === null ? {} : { inboxItem: item }),

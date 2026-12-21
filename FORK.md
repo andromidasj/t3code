@@ -337,7 +337,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      event and age, and its `note` as an alert strip. It opens a full-panel job view
      (`?inboxRun=`, which a Space comes back to) with "N of M", ↑/↓ and ⇧⌘[ / ⇧⌘] through
      Running's list, runs and asks alike, and Escape back to its card. It reads the job from the
-     whole Space, whatever the search or picks, says it ended only once its desk was read in full
+     whole Space, whatever the search or picks, says it ended only once its desk's jobs were read in full
      (else "Couldn't read this job's board." with Try again, keeping the route), and shows: goal, state and since when, host, Open owner thread and the steps, done ones folded to
      their summary, done steps of rounds before the latest ("Review 2", "Fixes 2") folded into one
      row, a summary that lists things (one per line or `; `-separated, as Scope's) showing 5 and
@@ -353,7 +353,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the same ask and summary, read as plain text), the Space's settled threads, and runs that
      left their desk's feed, as Ended (or Done, Failed or Stopped when the run last seen said so):
      the feed lists only open runs, so this Mac remembers each desk's runs (bounded, in its
-     storage, with its last 20 steps) and ends one missing from a desk read in full; a run that
+     storage, with its last 20 steps, by the desk's own Board folder and name there, so two
+     Boards' desks of one name never mix) and ends one missing once that Board itself reads,
+     whatever its machine's others do, with no `runs.json` warning on the desk; a run that
      returns goes back to Running. An ended run opens read-only in the main panel: how it ended,
      Open owner thread, and its steps under "Last seen", which may still read as running; ↑/↓
      step through Recently closed's asks and runs. A closed

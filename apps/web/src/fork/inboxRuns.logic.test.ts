@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { parseBoardPayload, type BoardData } from "./boardData";
+import { mergeBoards, type LoadedBoard } from "./boardDiscovery";
 import {
+  boardRunState,
   inboxEndedRuns,
   inboxRuns,
   noteSeenRuns,
   runStepEvents,
   runStepRows,
   summaryItems,
-  type SeenRuns,
+  type RunBoard,
 } from "./inboxRuns.logic";
 
 const run = (id: string, extra: object = {}) => ({
@@ -19,13 +21,36 @@ const run = (id: string, extra: object = {}) => ({
   thread: `t3-thread://v2/env/${id}`,
   ...extra,
 });
-const board = (runs: object[] | undefined, environmentId = "env"): BoardData => {
-  const data = parseBoardPayload({
-    desks: [{ slug: "studio", name: "Studio", ...(runs === undefined ? {} : { runs }) }],
-  })!;
-  return { ...data, desks: data.desks.map((desk) => ({ ...desk, environmentId })) };
-};
-const read = (data: BoardData, failed: string[] = []) => ({ data, failed, unanswered: [] });
+const SOURCE = "t3-environment:env/boards/studio";
+/** A run's key on the Board at `source`. */
+const key = (id: string, source = SOURCE) => `${source}|studio/${id}`;
+type Status = RunBoard["boards"][number];
+const status = (source: string, error: string | null = null): Status => ({
+  source,
+  environmentId: "env",
+  environmentLabel: "env",
+  legacy: false,
+  error,
+});
+/** One Board's Studio desk as loaded from `source`, with `errors` board.py reported on it. */
+const loaded = (
+  runs: object[] | undefined,
+  { source = SOURCE, name = "Studio", errors = [] as string[] } = {},
+): LoadedBoard => ({
+  source,
+  environmentId: "env",
+  environmentLabel: "env",
+  data: parseBoardPayload({
+    desks: [{ slug: "studio", name, errors, ...(runs === undefined ? {} : { runs }) }],
+  })!,
+});
+const board = (...args: Parameters<typeof loaded>): BoardData =>
+  mergeBoards([loaded(...args)], "env")!;
+const read = (data: BoardData, boards: Status[] = [status(SOURCE)]): RunBoard => ({
+  data,
+  boards,
+  unasked: [],
+});
 
 describe("Running's runs", () => {
   it("orders stalled, slow, offline, then running, each by start", () => {
@@ -39,11 +64,11 @@ describe("Running's runs", () => {
       ]).desks,
     );
     expect(entries.map((entry) => entry.key)).toEqual([
-      "studio/c",
-      "studio/e",
-      "studio/b",
-      "studio/d",
-      "studio/a",
+      key("c"),
+      key("e"),
+      key("b"),
+      key("d"),
+      key("a"),
     ]);
     // An unknown state reads as running.
     expect(entries[3]!.run.state).toBe("running");
@@ -108,12 +133,12 @@ describe("ended runs", () => {
 
   it("ends a run that leaves a fully read feed, keeps its final status, and brings it back", () => {
     const seen = noteSeenRuns({}, read(board([run("a"), run("b", { status: "done" })])), now);
-    expect(Object.keys(seen.studio!)).toEqual(["a", "b"]);
+    expect(Object.keys(seen[`${SOURCE}|studio`]!)).toEqual(["a", "b"]);
     const gone = noteSeenRuns(seen, read(board([])), later);
     const ended = inboxEndedRuns(gone, board([]).desks, later);
     expect(ended.map((entry) => [entry.key, entry.status])).toEqual([
-      ["run:studio/a", "ended"],
-      ["run:studio/b", "done"],
+      [`run:${key("a")}`, "ended"],
+      [`run:${key("b")}`, "done"],
     ]);
     expect(ended[0]).toMatchObject({
       title: "Job a",
@@ -123,7 +148,7 @@ describe("ended runs", () => {
     // Back in the feed: Running has it again.
     const back = noteSeenRuns(gone, read(board([run("a")])), later + 60_000);
     expect(inboxEndedRuns(back, board([run("a")]).desks, later).map((entry) => entry.key)).toEqual([
-      "run:studio/b",
+      `run:${key("b")}`,
     ]);
     // A week later it is gone from Recently closed and from storage.
     const week = later + 7 * 24 * 3_600_000 + 1;
@@ -131,10 +156,72 @@ describe("ended runs", () => {
     expect(noteSeenRuns(gone, read(board([])), week)).toEqual({});
   });
 
-  it("proves nothing from a failed read or a Board without a feed, and changes nothing twice", () => {
-    const seen: SeenRuns = noteSeenRuns({}, read(board([run("a")])), now);
-    expect(noteSeenRuns(seen, read(board([]), ["env"]), later)).toBe(seen);
-    expect(noteSeenRuns(seen, read(board(undefined)), later)).toBe(seen);
+  it("ends a job only once its own Board reads whole, and changes nothing twice (closing xc#4)", () => {
+    const seen = noteSeenRuns({}, read(board([run("a")])), now);
+    const unread = [
+      read(board([]), [status(SOURCE, "read failed")]),
+      { ...read(board([])), unasked: ["env"] },
+      read(board(undefined)),
+      // board.py publishes no jobs, or drops one, when it can't read runs.json.
+      read(board([], { errors: ["runs.json: Expecting value: line 1 column 1 (char 0)"] })),
+    ];
+    for (const unknown of unread) {
+      expect(noteSeenRuns(seen, unknown, later)).toBe(seen);
+      expect(boardRunState(unknown, key("a"))).toBe("unknown");
+    }
+    expect(boardRunState(read(board([], { errors: ["ask.md: no title"] })), key("a"))).toBe("gone");
     expect(noteSeenRuns(seen, read(board([run("a")])), later)).toBe(seen);
+  });
+
+  const alpha = "t3-environment:env/alpha";
+  const beta = "t3-environment:env/beta";
+
+  it("records and ends the healthy Board's jobs while another on its machine fails (closing xc#6)", () => {
+    const alphaFailed = (runs: object[]) =>
+      read(mergeBoards([loaded(runs, { source: beta, name: "Beta" })], "env")!, [
+        status(alpha, "read failed"),
+        status(beta),
+      ]);
+    const seen = noteSeenRuns({}, alphaFailed([run("lint")]), now);
+    const done = noteSeenRuns(seen, alphaFailed([]), later);
+    expect(
+      inboxEndedRuns(done, alphaFailed([]).data!.desks, later).map((entry) => entry.title),
+    ).toEqual(["Job lint"]);
+  });
+
+  it("keeps two Boards' desks of one name apart as either fails (closing xc#5)", () => {
+    const both = read(
+      mergeBoards(
+        [
+          loaded([run("build")], { source: alpha, name: "Alpha" }),
+          loaded([run("test")], { source: beta, name: "Beta" }),
+        ],
+        "env",
+      )!,
+      [status(alpha), status(beta)],
+    );
+    const seen = noteSeenRuns({}, both, now);
+    expect(inboxRuns(both.data!.desks).map((entry) => entry.key)).toEqual([
+      key("build", alpha),
+      key("test", beta),
+    ]);
+    // After a reload Alpha fails its first read, so Beta's desk takes the bare slug.
+    const alphaFailed = (runs: object[]) =>
+      read(mergeBoards([loaded(runs, { source: beta, name: "Beta" })], "env")!, [
+        status(alpha, "read failed"),
+        status(beta),
+      ]);
+    const partial = noteSeenRuns(seen, alphaFailed([run("test"), run("lint")]), later);
+    expect(boardRunState(alphaFailed([]), key("build", alpha))).toBe("unknown");
+    expect(inboxEndedRuns(partial, alphaFailed([]).data!.desks, later)).toEqual([]);
+    const done = noteSeenRuns(partial, alphaFailed([]), later);
+    expect(
+      inboxEndedRuns(done, both.data!.desks, later).map((entry) => [entry.desk.name, entry.key]),
+    ).toEqual([["Beta", `run:${key("lint", beta)}`]]);
+  });
+
+  it("drops what an older build kept by a desk's merged slug", () => {
+    const old = noteSeenRuns({}, read(board([run("a")])), now)[`${SOURCE}|studio`]!;
+    expect(noteSeenRuns({ studio: old }, read(board([])), later)).toEqual({});
   });
 });

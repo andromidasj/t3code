@@ -246,7 +246,7 @@ describe("inboxFacets", () => {
         rows.map((row) => row.key),
       );
     };
-    const all = [["studio/Launch"], ["studio/fork/r1", "studio/fork/r2"], ["studio/fork/r0"]];
+    const all = [["studio/Launch"], ["|studio/fork/r1", "|studio/fork/r2"], ["studio/fork/r0"]];
     expect(kept({ domains: ["money"] })).toEqual(all);
     expect(kept({ labels: ["urgent"] })).toEqual(all);
     expect(kept({ desk: "studio" })).toEqual(all);

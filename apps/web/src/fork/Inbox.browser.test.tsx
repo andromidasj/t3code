@@ -7619,7 +7619,9 @@ const boardWithRuns = (runs: ReadonlyArray<unknown> = RUNS) => ({
   desks: [{ ...BOARD.desks[0]!, runs }],
 });
 const runningList = () => page.getByRole("region", { name: "Running" });
-const runKey = (id: string) => `studio/${id}`;
+/** A run's key on the mounted environment's Board folder, or a `second` one's. */
+const runKey = (id: string, { folder = "", desk = "studio" } = {}) =>
+  `t3-environment:${ENVIRONMENT_ID}/inbox-board-${boardFolders}${folder}|${desk}/${id}`;
 
 it("lists the desks' open runs in Running before the answered asks, stalled first, and counts them (8d 2)", async () => {
   await using _env = await mountInbox({ view: "inbox", board: boardWithRuns() });
@@ -7750,6 +7752,7 @@ it("moves a run that left the feed to Recently closed as Ended, and back to Runn
 
 it("opens a job hidden by Running's search, and says when its Board can't be read rather than that it ended (r1 #12, #13)", async () => {
   let failing = false;
+  const second = (id: string) => runKey(id, { folder: "-second" });
   const other = { name: "Other", slug: "other", items: [], rows: [], today: [], errors: [] };
   await using env = await mountInbox({
     view: "inbox",
@@ -7761,11 +7764,11 @@ it("opens a job hidden by Running's search, and says when its Board can't be rea
   await vi.waitFor(() => expect(rowKeys(runningList())).toHaveLength(4));
   await userEvent.keyboard(searchKey);
   await insertText("benchmarks");
-  await vi.waitFor(() => expect(rowKeys(runningList())).toEqual([runKey("render/bench")]));
+  await vi.waitFor(() => expect(rowKeys(runningList())).toEqual([second("render/bench")]));
   await act(() =>
     router.navigate({
       to: "/inbox",
-      search: { inboxTab: "running", inboxRun: runKey("render/nightly") },
+      search: { inboxTab: "running", inboxRun: second("render/nightly") },
     }),
   );
   const view = page.getByRole("article", { name: "Job" });
@@ -7779,7 +7782,7 @@ it("opens a job hidden by Running's search, and says when its Board can't be rea
   const main = () => document.querySelector("[data-inbox-main]")?.textContent ?? "";
   await vi.waitFor(() => expect(main()).toMatch(/Couldn't read this job's board/));
   expect(main()).not.toMatch(/no longer running/);
-  expect(router.state.location.search).toMatchObject({ inboxRun: runKey("render/nightly") });
+  expect(router.state.location.search).toMatchObject({ inboxRun: second("render/nightly") });
   failing = false;
   await page.getByRole("button", { name: "Try again" }).click();
   await expect.element(view.getByRole("heading", { name: "Nightly build" })).toBeVisible();
@@ -7892,7 +7895,9 @@ it("lists another Space's runs only in that Space (8d 2)", async () => {
   await spaceDot(/^Elsewhere/).click();
   await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
   await tab(/^Running/).click();
-  await vi.waitFor(() => expect(rowKeys(runningList())).toEqual(["other/other/far"]));
+  await vi.waitFor(() =>
+    expect(rowKeys(runningList())).toEqual([runKey("other/far", { desk: "other" })]),
+  );
 });
 
 const DAY_MS = 24 * 60 * 60 * 1000;

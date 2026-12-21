@@ -1,4 +1,5 @@
 import { boardThreadLinkRef, type HeldThread } from "./boardAnswer.logic";
+import { deskSourceSlug } from "./boardDiscovery";
 import type {
   BoardDataSnapshot,
   BoardDesk,
@@ -11,7 +12,7 @@ import type {
 /** One open run a desk's Board lists, as a Running card. */
 export interface InboxRunEntry {
   readonly kind: "run";
-  /** Its desk and run id. */
+  /** Its desk's own Board, that Board's slug for the desk, and the run id (inboxRunKey). */
   readonly key: string;
   readonly desk: BoardDesk;
   readonly run: BoardRun;
@@ -40,7 +41,18 @@ const time = (iso: string | null) => {
   return Number.isNaN(value) ? 0 : value;
 };
 
-const inboxRunKey = (desk: Pick<BoardDesk, "slug">, runId: string) => `${desk.slug}/${runId}`;
+type RunDesk = Pick<BoardDesk, "slug" | "sourceSlug" | "source">;
+
+/**
+ * A desk as its runs are kept and routed: its Board and the slug that Board gives it, since the
+ * merged slug (mergeBoards) changes with which other Boards loaded.
+ */
+const runDeskKey = (desk: RunDesk) => `${desk.source ?? ""}|${deskSourceSlug(desk)}`;
+
+const inboxRunKey = (desk: RunDesk, runId: string) => `${runDeskKey(desk)}/${runId}`;
+
+/** Whether a run or run desk key names its Board; builds before that kept the merged slug alone. */
+export const isRunKey = (key: string): boolean => key.includes("|");
 
 /** The desks' open runs: stalled, slow, offline, then running, each by when it started. */
 export function inboxRuns(desks: ReadonlyArray<BoardDesk>): InboxRunEntry[] {
@@ -192,27 +204,32 @@ const seenSteps = (run: BoardRun): ReadonlyArray<SeenRunStep> =>
     summary: step.summary === null ? null : step.summary.slice(0, SEEN_SUMMARY_CHARS),
   }));
 
+/** The Board and what its own reads say, whatever a sibling Board's did. */
+export type RunBoard = Pick<BoardDataSnapshot, "data" | "boards" | "unasked">;
+
 /**
- * Whether the run's desk was read in full, so a run it doesn't list (or lists as final) has
- * ended; "unknown" while that desk's read fails, hasn't answered or isn't there.
+ * Whether the desk's feed is whole, so a run it doesn't list has ended: its own Board's latest
+ * read went through, and board.py reported no trouble with the desk's `runs.json`.
  */
-export function boardRunState(
-  board: Pick<BoardDataSnapshot, "data" | "failed" | "unanswered">,
-  key: string,
-): "open" | "gone" | "unknown" {
-  const desk = board.data?.desks.find((entry) => key.startsWith(`${entry.slug}/`));
-  const run = desk?.runs?.find((entry) => inboxRunKey(desk, entry.id) === key);
-  if (run !== undefined && finalRunStatus(run.status) === null) return "open";
-  const environmentId = desk?.environmentId ?? null;
-  return desk?.runs === undefined ||
-    environmentId === null ||
-    board.failed.includes(environmentId) ||
-    board.unanswered.includes(environmentId)
-    ? "unknown"
-    : "gone";
+function runFeedWhole(board: RunBoard, desk: BoardDesk): boolean {
+  const own = board.boards.find((status) => status.source === desk.source);
+  if (desk.runs === undefined || own === undefined || own.error !== null) return false;
+  if (own.environmentId !== null && board.unasked.includes(own.environmentId)) return false;
+  return !desk.errors.some((error) => error.startsWith("runs.json"));
 }
 
-/** By desk slug, then run id. */
+/**
+ * Whether the run is listed open, or has ended: its desk's feed is whole and doesn't list it (or
+ * lists it as final). "unknown" otherwise.
+ */
+export function boardRunState(board: RunBoard, key: string): "open" | "gone" | "unknown" {
+  const desk = board.data?.desks.find((entry) => key.startsWith(`${runDeskKey(entry)}/`));
+  const run = desk?.runs?.find((entry) => inboxRunKey(desk, entry.id) === key);
+  if (run !== undefined && finalRunStatus(run.status) === null) return "open";
+  return desk !== undefined && runFeedWhole(board, desk) ? "gone" : "unknown";
+}
+
+/** By desk (runDeskKey), then run id. */
 export type SeenRuns = Readonly<Record<string, Readonly<Record<string, SeenRun>>>>;
 
 const ENDED_FOR_MS = 7 * 24 * 60 * 60 * 1000;
@@ -220,28 +237,21 @@ const SEEN_PER_DESK = 30;
 
 /**
  * The seen runs after a Board read: each listed run is recorded (back from ended if it was), and
- * one gone from a desk whose read answered in full is ended now. A desk whose read failed or
- * hasn't answered, or a Board without a runs feed, proves nothing. Ended runs go after 7 days;
- * each desk keeps its newest 30. The same object when nothing changed.
+ * one gone from a desk's whole feed (runFeedWhole) is ended now. Ended runs go after 7 days, and
+ * those kept by merged slug at once; each desk keeps its newest 30. The same object when nothing
+ * changed.
  */
-export function noteSeenRuns(
-  stored: SeenRuns,
-  board: Pick<BoardDataSnapshot, "data" | "failed" | "unanswered">,
-  now: number,
-): SeenRuns {
+export function noteSeenRuns(stored: SeenRuns, board: RunBoard, now: number): SeenRuns {
   const nowIso = new Date(now).toISOString();
   let changed = false;
   const next: Record<string, Record<string, SeenRun>> = {};
-  for (const [slug, runs] of Object.entries(stored)) next[slug] = { ...runs };
+  for (const [desk, runs] of Object.entries(stored)) {
+    if (isRunKey(desk)) next[desk] = { ...runs };
+    else changed = true;
+  }
   for (const desk of board.data?.desks ?? []) {
     if (desk.runs === undefined) continue;
-    const environmentId = desk.environmentId ?? null;
-    const judged =
-      environmentId !== null &&
-      !board.failed.includes(environmentId) &&
-      !board.unanswered.includes(environmentId);
-    if (!judged) continue;
-    const seen = (next[desk.slug] ??= {});
+    const seen = (next[runDeskKey(desk)] ??= {});
     const listed = new Set<string>();
     for (const run of desk.runs) {
       listed.add(run.id);
@@ -260,13 +270,14 @@ export function noteSeenRuns(
         changed = true;
       }
     }
+    if (!runFeedWhole(board, desk)) continue;
     for (const [id, entry] of Object.entries(seen)) {
       if (listed.has(id) || entry.endedAt !== null) continue;
       seen[id] = { ...entry, endedAt: nowIso };
       changed = true;
     }
   }
-  for (const [slug, runs] of Object.entries(next)) {
+  for (const [desk, runs] of Object.entries(next)) {
     const kept = Object.entries(runs)
       .filter(([, entry]) => entry.endedAt === null || now - time(entry.endedAt) <= ENDED_FOR_MS)
       // Listed runs first, then the latest ended.
@@ -277,8 +288,8 @@ export function noteSeenRuns(
       )
       .slice(0, SEEN_PER_DESK);
     if (kept.length !== Object.keys(runs).length) changed = true;
-    if (kept.length === 0) delete next[slug];
-    else next[slug] = Object.fromEntries(kept);
+    if (kept.length === 0) delete next[desk];
+    else next[desk] = Object.fromEntries(kept);
   }
   return changed ? next : stored;
 }
@@ -307,7 +318,7 @@ export function inboxEndedRuns(
   now: number,
 ): InboxEndedRunEntry[] {
   return desks.flatMap((desk) =>
-    Object.entries(stored[desk.slug] ?? {}).flatMap(([id, seen]): InboxEndedRunEntry[] => {
+    Object.entries(stored[runDeskKey(desk)] ?? {}).flatMap(([id, seen]): InboxEndedRunEntry[] => {
       if (seen.endedAt === null || now - time(seen.endedAt) > ENDED_FOR_MS) return [];
       // Listed again since, not final: Running has it.
       if (desk.runs?.some((run) => run.id === id && finalRunStatus(run.status) === null)) {

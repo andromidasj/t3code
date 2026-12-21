@@ -109,6 +109,7 @@ async function setup(stack: DisposableStack, board: object = BOARD) {
     boards: [],
     source,
     unanswered: [],
+    unasked: [],
     failed: [],
     refresh: () => {},
   });

@@ -33,9 +33,9 @@ import {
 } from "./boardAnswer.logic";
 import type { HeldThread } from "./boardAnswer.logic";
 import { boardAnswerSending, toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
-import { boardRunStepStatuses, type BoardData, type BoardDataSnapshot } from "./boardData";
+import { boardRunStepStatuses, type BoardData } from "./boardData";
 import { boardProjectEntries } from "./homeProjects.logic";
-import { inboxEndedRuns, noteSeenRuns, type SeenRuns } from "./inboxRuns.logic";
+import { inboxEndedRuns, noteSeenRuns, type RunBoard, type SeenRuns } from "./inboxRuns.logic";
 import {
   findBoardSentAnswer,
   latestBoardSentAnswer,
@@ -189,10 +189,7 @@ const NO_SEEN_RUNS: SeenRuns = {};
  * The desks' runs as this device last saw them (noteSeenRuns), kept up to date with `board`:
  * how Recently closed knows a run ended, since a desk's feed only lists open ones.
  */
-function useSeenRuns(
-  board: Pick<BoardDataSnapshot, "data" | "failed" | "unanswered"> | null,
-  now: number,
-): SeenRuns {
+function useSeenRuns(board: RunBoard | null, now: number): SeenRuns {
   const [stored] = useLocalStorage(SEEN_RUNS_KEY, NO_SEEN_RUNS, SeenRunsSchema);
   const seen = board === null ? stored : noteSeenRuns(stored, board, now);
   const changed = seen === stored ? null : JSON.stringify(seen);

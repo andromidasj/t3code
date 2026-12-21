@@ -40,7 +40,7 @@ const firstLine = (text: string | null | undefined): string | null => {
 };
 
 /** What a request's card asks, by the card's own words; null for an item that is no card. */
-export function inboxRequestCard(item: OrchestrationV2TurnItem | null): InboxRequestCard | null {
+function inboxRequestCard(item: OrchestrationV2TurnItem | null): InboxRequestCard | null {
   switch (item?.type) {
     case "secret_request":
       return { kind: "secret", title: item.label };

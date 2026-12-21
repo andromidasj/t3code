@@ -2622,6 +2622,37 @@ it("unfolds the thread's conversation above the card with ⌘G and folds it agai
   await vi.waitFor(() => expect(pane()).not.toBeNull());
 });
 
+it("lets Tab reveal an unfolded ask's answer below the fold, not hold the ask at its start", async () => {
+  await using _env = await mountInbox({ view: "inbox", board: boardWithAsks(1, 80) });
+  await mainRow(/Ask number 1\?/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  await expect.element(card).toBeVisible();
+  await userEvent.keyboard("{ControlOrMeta>}g{/ControlOrMeta}");
+  const timeline = () => document.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+  await vi.waitFor(() => expect(timeline().querySelector("[data-fork-inbox-card]")).not.toBeNull());
+  const cardTop = () =>
+    card.element().getBoundingClientRect().top - timeline().getBoundingClientRect().top;
+  await vi.waitFor(() => expect(Math.abs(cardTop())).toBeLessThan(40));
+  const answer = card.getByRole("button", { name: /^Yes/ });
+  const inView = () => {
+    const button = answer.element().getBoundingClientRect();
+    const view = timeline().getBoundingClientRect();
+    return button.top >= view.top && button.bottom <= view.bottom;
+  };
+  expect(inView()).toBe(false);
+
+  // From the card's own controls, by keyboard alone.
+  card
+    .getByRole("button", { name: /Hide conversation/ })
+    .element()
+    .focus();
+  await userEvent.keyboard("{Tab}");
+  await expect.element(answer).toHaveFocus();
+  await vi.waitFor(() => expect(inView()).toBe(true));
+  await expect.element(card.getByText("Line 80 of the details.")).toBeInTheDocument();
+  expect(inView()).toBe(true);
+});
+
 it("closes Find in thread on Escape and stays on the ask", async () => {
   await using env = await mountInbox({ view: "inbox", threadFind: true });
   const { router } = env;

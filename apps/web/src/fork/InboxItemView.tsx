@@ -911,7 +911,7 @@ const askHolds = new WeakMap<HTMLElement, { readonly place: string; target: numb
  * An unfolded ask, under its thread's conversation in the timeline: each ask it shows opens at its
  * start, and a Space switch back finds it where it was left. The timeline's own opening and
  * restore land after it, and keep no place inside its footer, so the ask holds its place until
- * the user moves the timeline.
+ * the user moves the timeline or focus moves into the ask.
  */
 function showExpandedAsk(node: HTMLElement | null, itemKey: string) {
   const scrollNode = node?.closest<HTMLElement>(".messages-timeline-scroll") ?? null;
@@ -946,11 +946,18 @@ function showExpandedAsk(node: HTMLElement | null, itemKey: string) {
     // timeline is) and its follow let go.
     viewport?.navigate({ releasesFollow: true });
   };
+  // Focus moving into the ask (Tab, which the timeline hears no key for) lets the browser reveal
+  // the focused control, so an answer Enter would press is never held offscreen.
+  const release = () => {
+    held.target = null;
+  };
   const frame = requestAnimationFrame(keep);
   scrollNode.addEventListener("scroll", keep, { passive: true });
+  node.addEventListener("focusin", release);
   return () => {
     cancelAnimationFrame(frame);
     scrollNode.removeEventListener("scroll", keep);
+    node.removeEventListener("focusin", release);
     stopListening?.();
   };
 }

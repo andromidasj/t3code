@@ -638,17 +638,33 @@ it("keeps one flat list under the Space, the Inbox's places then Threads' list, 
   expect(sidebarShape()).toEqual(shape);
   expect(page.getByRole("list", { name: "Running", exact: true }).query()).toBeNull();
 
-  // The key brings Threads back on its thread, then the place the Inbox showed.
+  // From Running's ask the key opens Needs you; from there it brings Threads back on its
+  // thread, then the place the Inbox showed.
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() =>
+    expect(router.state.location).toMatchObject({ pathname: "/inbox", search: {} }),
+  );
   await userEvent.keyboard(openInboxKey);
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`),
   );
   expect(onThreads(router)).toBe(true);
   expect(sidebarShape()).toEqual(shape);
+  await act(() =>
+    router.navigate({ to: "/inbox", search: { inboxTab: "running", inboxItem: "studio/deploy" } }),
+  );
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: OTHER_THREAD.id },
+    }),
+  );
   await userEvent.keyboard(openInboxKey);
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/deploy" }),
   );
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({}));
   await userEvent.keyboard(openInboxKey);
   await vi.waitFor(() => expect(onThreads(router)).toBe(true));
 
@@ -1019,7 +1035,7 @@ it("puts focus on the Inbox list as it opens: its last focused row, else its fir
   await userEvent.keyboard("{ArrowDown}");
   expect(focusedKey()).toBe("studio/copy");
 
-  // A section link focuses its tab's list, on its first row when the last one isn't there.
+  // A section link focuses its tab's list on the row last selected in that tab, else its first.
   await sections()
     .getByRole("button", { name: /^Snoozed/ })
     .click();
@@ -1027,15 +1043,15 @@ it("puts focus on the Inbox list as it opens: its last focused row, else its fir
   await sections()
     .getByRole("button", { name: /^Needs you/ })
     .click();
-  await vi.waitFor(() => expect(focusedKey()).toBe("studio/budget"));
-  await userEvent.keyboard("{ArrowDown}");
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/copy"));
+  await userEvent.keyboard("{ArrowUp}");
 
   // Back from Threads, the row last focused takes focus again.
   await userEvent.keyboard(openInboxKey);
   await vi.waitFor(() => expect(onThreads(router)).toBe(true));
   await userEvent.keyboard(openInboxKey);
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
-  await vi.waitFor(() => expect(focusedKey()).toBe("studio/copy"));
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/budget"));
 });
 
 it("brings each view back where it was left: Threads' thread, the Inbox's tab or open ask", async () => {
@@ -1048,10 +1064,17 @@ it("brings each view back where it was left: Threads' thread, the Inbox's tab or
   await sections()
     .getByRole("button", { name: /^Snoozed/ })
     .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxTab: "snoozed" }),
+  );
 
   // The key brings each view back.
-  await userEvent.keyboard(openInboxKey);
-  await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: OTHER_THREAD.id },
+    }),
+  );
   await userEvent.keyboard(openInboxKey);
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxTab: "snoozed" }),
@@ -1128,6 +1151,74 @@ function boardWithAsks(count: number, lines = 1) {
     ],
   };
 }
+
+it("opens Needs you with the key from Running, Snoozed and Recently closed, as its selection and scroll were left, and the last thread from Needs you", async () => {
+  const [studio, ...others] = BOARD_WITH_DONE.desks;
+  const board = {
+    ...BOARD_WITH_DONE,
+    desks: [
+      { ...studio!, items: [...boardWithAsks(30).desks[0]!.items, ...studio!.items] },
+      ...others,
+    ],
+  };
+  await using env = await mountInbox({ view: "inbox", board, replySeen: true });
+  const { router } = env;
+  await vi.waitFor(() => expect(rowKeys(mainAsks()).length).toBeGreaterThan(30));
+  const list = () => mainList().element();
+  await vi.waitFor(() => expect(focusedKey()).toBe(rowKeys(mainList())[0]));
+  await userEvent.keyboard(listBottomKey);
+  const selected = rowKeys(mainList()).at(-1);
+  await vi.waitFor(() => expect(focusedKey()).toBe(selected));
+  const top = list().scrollTop;
+  expect(top).toBeGreaterThan(0);
+  const backOnNeedsYou = async () => {
+    await vi.waitFor(() =>
+      expect(router.state.location).toMatchObject({ pathname: "/inbox", search: {} }),
+    );
+    await vi.waitFor(() => expect(focusedKey()).toBe(selected));
+    expect(list().scrollTop).toBe(top);
+  };
+
+  // From another tab's list, or an ask opened from one, the key opens Needs you as it was.
+  await tab(/^Running/).click();
+  await vi.waitFor(() => expect(rowKeys(acting())).toEqual(["studio/deploy"]));
+  await userEvent.keyboard(openInboxKey);
+  await backOnNeedsYou();
+  await tab(/^Running/).click();
+  await mainRow(/Deploy the fix\?/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({
+      inboxTab: "running",
+      inboxItem: "studio/deploy",
+    }),
+  );
+  await userEvent.keyboard(openInboxKey);
+  await backOnNeedsYou();
+  await tab(/^Snoozed/).click();
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/renewal"));
+  await userEvent.keyboard(openInboxKey);
+  await backOnNeedsYou();
+  await openClosedAsk(router, /Move hosting/);
+  await expect.element(closedCard().getByRole("heading", { name: "Move hosting?" })).toBeVisible();
+  await userEvent.keyboard(openInboxKey);
+  await backOnNeedsYou();
+
+  // On Needs you, its list or an ask opened from it, the key goes back to the last thread, and
+  // from there to the Inbox's place.
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(onThreads(router)).toBe(true));
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() =>
+    expect(router.state.location).toMatchObject({ pathname: "/inbox", search: {} }),
+  );
+  await vi.waitFor(() => expect(focusedKey()).toBe(selected));
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxItem: selected }));
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(onThreads(router)).toBe(true));
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxItem: selected }));
+});
 
 it("keeps each Space's list on a switch away and back: its selected row and its scroll", async () => {
   await using env = await mountInbox({ view: "inbox", board: boardWithAsks(30) });
@@ -1361,15 +1452,17 @@ it("takes a reply the Inbox opened for Threads' place, and switches between it a
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxTab: "snoozed" }),
   );
+  // From Snoozed the key opens Needs you, and from there the thread.
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() =>
+    expect(router.state.location).toMatchObject({ pathname: "/inbox", search: {} }),
+  );
   await userEvent.keyboard(openInboxKey);
   await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherPath));
   await userEvent.keyboard(openInboxKey);
   await vi.waitFor(() =>
-    expect(router.state.location.search).toMatchObject({ inboxTab: "snoozed" }),
+    expect(router.state.location).toMatchObject({ pathname: "/inbox", search: {} }),
   );
-  await sections()
-    .getByRole("button", { name: /^Needs you/ })
-    .click();
   await mainRow(/Thread reply/).click();
   const replyPath = `/${ENVIRONMENT_ID}/${REPLY_THREAD.id}`;
   await vi.waitFor(() => expect(router.state.location.pathname).toBe(replyPath));
@@ -3321,7 +3414,12 @@ it("brings back a new-thread ask's card on its tab after the switch to Threads a
   );
   expect(router.state.location.pathname).toBe("/inbox");
 
-  await userEvent.keyboard(openInboxKey);
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: OTHER_THREAD.id },
+    }),
+  );
   await vi.waitFor(() => expect(onThreads(router)).toBe(true));
   await userEvent.keyboard(openInboxKey);
   await vi.waitFor(() =>

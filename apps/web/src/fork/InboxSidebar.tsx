@@ -37,6 +37,7 @@ import {
   INBOX_PATH,
   inboxScrollPlace,
   inboxTabSearch,
+  locationInboxTab,
   readSidebarViewRoute,
   rememberThreadsPlace,
   useActiveSpaceViewKey,
@@ -234,14 +235,19 @@ function useSidebarSection(
       replace: true,
     });
   });
-  return { shown, choose };
+  // Needs you's list from another tab of the Inbox: its selection and scroll as last left.
+  const openNeedsYou = () => {
+    armInboxScroll(spaceId, inboxScrollPlace({ tab: "needs" }));
+    void navigate({ to: INBOX_PATH, search: inboxTabSearch("needs") });
+  };
+  return { shown, choose, openNeedsYou };
 }
 
 /**
  * Inbox mode's sidebar under the Space's header, one flat list always shown: the Inbox's places
  * with their counts (the main panel's lists), a divider, then the Threads label over the list
- * below. Owns Open Needs you's key: the Space's last Inbox place, and from the Inbox back to its
- * last thread.
+ * below. Owns Open Needs you's key: from a thread the Space's last Inbox place, from another tab
+ * of the Inbox Needs you, and from Needs you back to the last thread.
  */
 export function InboxSections(props: {
   readonly spaceId: string | null;
@@ -254,14 +260,22 @@ export function InboxSections(props: {
   const inboxMode = useInboxMode();
   const router = useRouter();
   const { all, model, space } = useInbox(inboxMode);
-  const { shown, choose } = useSidebarSection(props.spaceId, model, space, props.onNewThread);
+  const { shown, choose, openNeedsYou } = useSidebarSection(
+    props.spaceId,
+    model,
+    space,
+    props.onNewThread,
+  );
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
     if (!matchesInboxShortcut(event, inboxShortcuts, "openInbox", navigator.platform)) return;
     const scope = { router, pendingQuestion: inboxPendingQuestionShown() };
     if (!inboxKeyActs(event, "openInbox", inboxShortcuts, scope)) return;
     event.preventDefault();
-    choose(shown ? "threads" : "inbox");
+    // An ask is under the tab it was opened from (its route's inboxTab), a thread request Needs you's.
+    if (!shown) choose("inbox");
+    else if (locationInboxTab(router.state.location) !== "needs") openNeedsYou();
+    else choose("threads");
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the window's Open Needs you key, which goes back to the thread from the Inbox, while Inbox mode is on
   useEffect(() => {
@@ -362,7 +376,14 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
               ) : (
                 <Tooltip>
                   <TooltipTrigger render={<button {...rowProps} />}>{content}</TooltipTrigger>
-                  <TooltipPopup side="right">{`${labels[id]} · ${keyLabel}`}</TooltipPopup>
+                  <TooltipPopup side="right">
+                    <span className="flex flex-col gap-0.5">
+                      <span>{`${labels[id]} · ${keyLabel}`}</span>
+                      <span className="text-muted-foreground">
+                        {gt`From Needs you, the same key goes back to your last thread.`}
+                      </span>
+                    </span>
+                  </TooltipPopup>
                 </Tooltip>
               )}
             </li>

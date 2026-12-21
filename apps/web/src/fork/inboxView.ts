@@ -140,9 +140,9 @@ const ViewRouteSchema = Schema.Struct({
       closed: Schema.optional(Schema.String),
     }),
   ),
-  /** The row last selected in a tab's list (or the ask open from it) and where it sat. */
-  focus: Schema.optional(
-    Schema.Struct({ tab: Schema.String, key: Schema.String, index: Schema.Number }),
+  /** By tab, the row last selected in its list (or the ask open from it) and where it sat. */
+  focuses: Schema.optional(
+    Schema.Record(Schema.String, Schema.Struct({ key: Schema.String, index: Schema.Number })),
   ),
 });
 export type SidebarViewRoute = typeof ViewRouteSchema.Type;
@@ -230,18 +230,22 @@ export function rememberInboxFocus(tab: InboxTab, key: string, index: number): v
   writeLocalStorageValue(
     VIEW_ROUTES_KEY,
     (current) => {
-      const focus = current[space]?.focus;
-      return focus?.tab === tab && focus.key === key && focus.index === index
+      const focuses = current[space]?.focuses;
+      const focus = focuses?.[tab];
+      return focus?.key === key && focus.index === index
         ? current
-        : { ...current, [space]: { ...current[space], focus: { tab, key, index } } };
+        : {
+            ...current,
+            [space]: { ...current[space], focuses: { ...focuses, [tab]: { key, index } } },
+          };
     },
     NO_VIEW_ROUTES,
     ViewRoutesSchema,
   );
 }
 
-// Where each Space's list or open ask was scrolled, this session only, by Space then place.
-const scrollTops = new Map<string, { readonly place: string; readonly top: number }>();
+// Where each Space's lists and open asks were scrolled, this session only, by Space then place.
+const scrollTops = new Map<string, Map<string, number>>();
 let pendingScroll: { readonly space: string; readonly place: string; readonly top: number } | null =
   null;
 
@@ -250,17 +254,20 @@ export const inboxScrollPlace = (input: { readonly tab: InboxTab } | { readonly 
   "item" in input ? `ask:${input.item}` : `list:${input.tab}`;
 
 export function rememberInboxScroll(place: string, top: number): void {
-  scrollTops.set(sidebarViewKey(readActiveSpaceViewKey()), { place, top });
+  const space = sidebarViewKey(readActiveSpaceViewKey());
+  const places = scrollTops.get(space) ?? new Map<string, number>();
+  places.set(place, top);
+  scrollTops.set(space, places);
 }
 
 /**
- * A Space switch returns to the Space's list or ask (`place`) where it was scrolled, when that is
- * where it was left (takeInboxScroll).
+ * A Space switch, or Open Needs you back from another tab, returns to the Space's list or ask
+ * (`place`) where it was last scrolled (takeInboxScroll).
  */
 export function armInboxScroll(spaceId: string | null, place: string): void {
   const space = sidebarViewKey(spaceId);
-  const saved = scrollTops.get(space);
-  pendingScroll = saved?.place === place ? { space, ...saved } : null;
+  const top = scrollTops.get(space)?.get(place);
+  pendingScroll = top === undefined ? null : { space, place, top };
 }
 
 /**
@@ -503,9 +510,11 @@ export function focusInboxList(list?: HTMLElement | null, keepScroll = false): v
   if (!node || node.contains(active) || isEditableFocused(active)) return;
   if (active?.closest(HOLDS_KEYBOARD) || isContextMenuOpen()) return;
   const rows = inboxRows(node);
-  const { focus } = readSidebarViewRoute(readActiveSpaceViewKey());
+  const tab = node.dataset.inboxTab;
+  const focus =
+    tab === undefined ? undefined : readSidebarViewRoute(readActiveSpaceViewKey()).focuses?.[tab];
   const selected =
-    focus === undefined || focus.tab !== node.dataset.inboxTab
+    focus === undefined
       ? rows[0]
       : (rows.find((row) => row.dataset.inboxKey === focus.key) ??
         rows[Math.min(focus.index, rows.length - 1)]);

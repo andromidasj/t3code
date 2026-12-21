@@ -122,11 +122,13 @@ export function ForkInboxShortcutsSection(props: {
             devicePreference
             title={labels[id]}
             description={
-              id === "answer"
-                ? gt`Record any digit; its modifiers apply to all nine.`
-                : id === "jumpToAsk"
-                  ? gt`Record any digit; its modifiers apply to all nine. Unbound by default, so the sidebar's thread jumps work from the Inbox too.`
-                  : undefined
+              id === "openInbox"
+                ? gt`From a thread, opens the Inbox where you left it; from Running, Snoozed or Recently closed, opens Needs you; from Needs you, goes back to your last thread.`
+                : id === "answer"
+                  ? gt`Record any digit; its modifiers apply to all nine.`
+                  : id === "jumpToAsk"
+                    ? gt`Record any digit; its modifiers apply to all nine. Unbound by default, so the sidebar's thread jumps work from the Inbox too.`
+                    : undefined
             }
             status={
               clashes.length === 0 && takesOver.length === 0 ? null : (

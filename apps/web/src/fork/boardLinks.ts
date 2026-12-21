@@ -3,6 +3,7 @@ import { createContext } from "react";
 import { setComposerInlineTokenExtension } from "@t3tools/client-runtime/composer-editor/mentions";
 
 import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
+import type { FileSurfaceOwner } from "~/rightPanelStore";
 
 import {
   boardItemKey,
@@ -363,6 +364,12 @@ export function parseBoardLinkSource(
  * Space that lists the item.
  */
 export const BoardItemCardsAllowed = createContext(true);
+
+/**
+ * The machine and folder of the file an ask opened, around its rendered Markdown, so a file it
+ * links opens with them too: read there, with board links still links (InboxFileTab).
+ */
+export const InboxFileOwner = createContext<FileSurfaceOwner | undefined>(undefined);
 
 /**
  * The board link a paragraph holds and nothing else, which renders as the item's card:

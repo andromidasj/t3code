@@ -107,6 +107,7 @@ import {
 import {
   BoardItemCardsAllowed,
   hastTextHasBoardLink,
+  InboxFileOwner,
   parseBoardLinkHref,
   standaloneBoardLink,
 } from "~/fork/boardLinks";
@@ -797,6 +798,7 @@ function useChatMarkdownState(
   const gt = useGT();
   const boardItemCardsAllowed = use(BoardItemCardsAllowed);
   const boardItemCards = boardItemCardsProp && boardItemCardsAllowed;
+  const inboxFileOwner = use(InboxFileOwner);
   const messages = useMessages();
   const resolvedTheme = useRenderedAppearance();
   const diffThemeName = useDiffThemeName(resolvedTheme);
@@ -1216,15 +1218,26 @@ function useChatMarkdownState(
     // the checkout of its repository, and a side chat's can be its own folder.
     const panelRoot = threadPanelRoot(rightPanelHostRef(threadRef));
     const openAt = (path: string) =>
-      useRightPanelStore
-        .getState()
-        .openFile(
-          threadRef,
-          cwd && panelRoot !== undefined && cwd !== panelRoot
-            ? resolveWorkspaceFilePath(path, cwd)
-            : path,
-          fileLinkMeta.line,
-        );
+      // Fork: a file an Inbox file tab links opens on that tab's machine and folder.
+      inboxFileOwner !== undefined
+        ? useRightPanelStore
+            .getState()
+            .openFile(
+              threadRef,
+              cwd ? resolveWorkspaceFilePath(path, cwd) : path,
+              fileLinkMeta.line,
+              "kept",
+              inboxFileOwner,
+            )
+        : useRightPanelStore
+            .getState()
+            .openFile(
+              threadRef,
+              cwd && panelRoot !== undefined && cwd !== panelRoot
+                ? resolveWorkspaceFilePath(path, cwd)
+                : path,
+              fileLinkMeta.line,
+            );
     if (
       fileLinkMeta.workspaceLookupPath === null ||
       !cwd ||

@@ -4018,7 +4018,10 @@ it("keeps a board link in a Markdown file an ask opened a link, never a card tha
     board: { ...studio, desks: [...studio.desks, other] },
     files: {
       "/desks/studio/open/notes/report.md":
-        "Before you pick:\n\n[the vendor](t3-board://other/vendor)\n",
+        "Before you pick:\n\n[the vendor](t3-board://other/vendor)\n\n" +
+        "Also [the vendor notes](/desks/studio/open/notes/vendor.md).\n",
+      "/desks/studio/open/notes/vendor.md":
+        "Vendor notes.\n\n[the vendor](t3-board://other/vendor)\n",
     },
   });
   await mainRow(/How much budget/).click();
@@ -4076,7 +4079,10 @@ it("keeps a board link a link in a file opened from a read-only item an ask's li
     },
     files: {
       "/desks/studio/open/notes/report.md":
-        "Before you pick:\n\n[the vendor](t3-board://other/vendor)\n",
+        "Before you pick:\n\n[the vendor](t3-board://other/vendor)\n\n" +
+        "Also [the vendor notes](/desks/studio/open/notes/vendor.md).\n",
+      "/desks/studio/open/notes/vendor.md":
+        "Vendor notes.\n\n[the vendor](t3-board://other/vendor)\n",
     },
   });
   await mainRow(/How much budget/).click();
@@ -4099,6 +4105,20 @@ it("keeps a board link a link in a file opened from a read-only item an ask's li
       owner: { environmentId: ENVIRONMENT_ID, root: "/desks/studio" },
     }),
   );
+  // A file the report links opens the same way, its board link still a link (r1 #1).
+  await page.getByRole("link", { name: "the vendor notes" }).click();
+  await expect.element(page.getByText("Vendor notes.")).toBeVisible();
+  expect(
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, deskRef).surfaces,
+  ).toContainEqual(
+    expect.objectContaining({
+      kind: "file",
+      relativePath: "/desks/studio/open/notes/vendor.md",
+      owner: { environmentId: ENVIRONMENT_ID, root: "/desks/studio" },
+    }),
+  );
+  expect(page.getByRole("button", { name: "Approve the vendor?" }).query()).toBeNull();
+  expect(page.getByRole("button", { name: /^Approve it/ }).query()).toBeNull();
   expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
   expect(sentBoardAnswers()).toEqual([]);
 });

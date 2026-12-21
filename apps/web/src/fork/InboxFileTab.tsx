@@ -10,7 +10,7 @@ import { lazy, Suspense } from "react";
 import type { DraftId } from "~/composerDraftStore";
 import { useRightPanelStore, type RightPanelSurface } from "~/rightPanelStore";
 
-import { BoardItemCardsAllowed } from "./boardLinks";
+import { BoardItemCardsAllowed, InboxFileOwner } from "./boardLinks";
 
 const FilePreviewPanel = lazy(() => import("~/components/files/FilePreviewPanel"));
 
@@ -60,38 +60,40 @@ export function InboxFileTab(props: {
   const reopen = (path: string) => (isHostPath(path) ? path : `${owner.root}/${path}`);
   return (
     <BoardItemCardsAllowed value={false}>
-      <Suspense fallback={null}>
-        <FilePreviewPanel
-          key={`${owner.environmentId}:${owner.root}`}
-          environmentId={EnvironmentId.make(owner.environmentId)}
-          cwd={owner.root}
-          projectName={owner.root.split("/").at(-1) ?? owner.root}
-          threadRef={hostRef}
-          composerDraftTarget={props.composerDraftTarget}
-          keybindings={props.keybindings}
-          availableEditors={[]}
-          openInShortcutEnabled={false}
-          relativePath={surface.relativePath}
-          revealLine={surface.revealLine}
-          revealRequestId={surface.revealRequestId}
-          onOpenFile={(path, tabMode) =>
-            store().openFile(hostRef, reopen(path), undefined, tabMode, owner)
-          }
-          onNavigateFolder={(path) =>
-            store().openFile(
-              hostRef,
-              path === "" ? owner.root : reopen(path),
-              undefined,
-              "kept",
-              owner,
-            )
-          }
-          folderTrail={surface.folderTrail}
-          onPendingChange={() => {}}
-          selectedFilePending={false}
-          workspaceMutationId={null}
-        />
-      </Suspense>
+      <InboxFileOwner value={owner}>
+        <Suspense fallback={null}>
+          <FilePreviewPanel
+            key={`${owner.environmentId}:${owner.root}`}
+            environmentId={EnvironmentId.make(owner.environmentId)}
+            cwd={owner.root}
+            projectName={owner.root.split("/").at(-1) ?? owner.root}
+            threadRef={hostRef}
+            composerDraftTarget={props.composerDraftTarget}
+            keybindings={props.keybindings}
+            availableEditors={[]}
+            openInShortcutEnabled={false}
+            relativePath={surface.relativePath}
+            revealLine={surface.revealLine}
+            revealRequestId={surface.revealRequestId}
+            onOpenFile={(path, tabMode) =>
+              store().openFile(hostRef, reopen(path), undefined, tabMode, owner)
+            }
+            onNavigateFolder={(path) =>
+              store().openFile(
+                hostRef,
+                path === "" ? owner.root : reopen(path),
+                undefined,
+                "kept",
+                owner,
+              )
+            }
+            folderTrail={surface.folderTrail}
+            onPendingChange={() => {}}
+            selectedFilePending={false}
+            workspaceMutationId={null}
+          />
+        </Suspense>
+      </InboxFileOwner>
     </BoardItemCardsAllowed>
   );
 }

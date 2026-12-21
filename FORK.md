@@ -302,10 +302,12 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      divider, then a plain THREADS label (a heading, not a control) and the Space's thread
      list, its native rows as ever, filling the rest and scrolling; search lists threads in place
      of the places. Running was In progress; links and places kept from earlier builds open it. A place opens its list in the main panel, a thread its chat. ⌥⇧⌘I (**Inbox: Open Needs
-     you**, `Ctrl+Alt+Shift+I` off macOS; the Needs you row's tooltip shows it) opens the Space's
-     last Inbox place (its list, or its open ask while still listed; else Needs you), and from the
-     Inbox goes back to the Space's last thread, as the route last showed them on this Mac; "/"
-     opens on whichever it showed last. Threads has no Pinned
+     you**, `Ctrl+Alt+Shift+I` off macOS; the Needs you row's tooltip shows it) opens, from a
+     thread, the Space's last Inbox place (its list, or its open ask while still listed; else
+     Needs you); from Running, Snoozed or Recently closed (their lists, or an ask opened from
+     them), the Needs you list on its own selected row and scroll (else its first row); and from
+     Needs you (its list, an ask or a thread request opened from it), the Space's last thread, as
+     the route last showed them on this Mac; "/" opens on whichever it showed last. Threads has no Pinned
      Grid. Inbox mode has no Home and no
      Board, in either section: no rows, Board list tab (nor one in the right panel's + menu), ⌥⇧⌘H or
      ⌥⇧⌘B, launch page or palette entry; only a Board item an ask's link opens shows beside it. A Board link (or a link card's **Open in the Inbox**)
@@ -315,7 +317,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Switching back returns each where it was left: Threads on its thread (while it exists and the
      Space lists it; with none, from the list, a new thread in the Space's project, as its
      new-thread button picks it; from an ask, its thread as a plain chat), the Inbox on its list
-     with its selected row, or on its open ask ("N of M" as it reads now) while that tab still
+     with the row last selected in that list (each list keeps its own), or on its open ask ("N of M" as it reads now) while that tab still
      lists it, else on that list with the row now nearest where the ask sat selected; the list or
      ask comes back at its scroll (kept for the session). The Inbox reads the Space's Board items
      ("asks"), as the Board does. The main panel's Inbox list (`/inbox`) is titled after the place
@@ -324,7 +326,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      asks. (The Needs you tab is not upstream's Needs you thread status, a thread whose
      agent waits on something only you can finish; that status shows on thread rows.) Running
      lists the asks a bot acts on (`status: working`, or answered from this Mac) as compact cards,
-     "Working on your answer: <ask> · <thread>" with its age, Stuck ones first (red dot: nothing
+     "Working on your answer: <ask> · <thread>" with its age ("Waiting on you" while its thread
+     waits on a request of yours, which Needs you lists), Stuck ones first (red dot: nothing
      touched it for 3 hours), newest activity first, and nothing else: running threads, the
      Board's work and what waits on others, Today and Scheduled jobs stay on the Board, off the
      Inbox, and Running's count and the Space dots count only these asks. Recently closed lists
@@ -357,16 +360,27 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Parked tab of earlier builds opens Snoozed. Needs you lists `urgent` first, then now before
      anytime, then what unblocks the most, then the oldest; that order also drives stepping and
      auto-advance. It also lists **Replies** (threads you started or wrote in whose finished
-     reply you haven't opened) under its asks; a reply opens its thread as usual. One **Filter**
+     reply you haven't opened) under its asks; a reply opens its thread as usual. Among its asks it lists the Space's
+     threads waiting on you, live from the thread itself (whatever gives a sidebar row its Input or
+     Approval badge: a secret or machine-link card, an approval, a provider question, a plan to
+     review), whether or not a Board ask names the thread, a lane's or subagent's in its root
+     thread's Space and never another's: the thread's title, what it asks ("Asking for a
+     secret", "Needs approval", "Has a question") and its card's own title (read once per request
+     with `getTurnItem`), its machine and how long it has waited, sorted by that wait like an
+     ask and counted in Needs you. One opens its thread inside the Inbox (`?inboxRequest=`) with
+     its card scrolled into view and focused, a bar naming the request with "N of M", ↑ and ↓
+     and Back to Needs you (Escape too); once it's answered or declined anywhere it leaves, and
+     the next row opens, else the list. A Running ask whose thread waits on you reads "Waiting on
+     you: <ask>" there, with its request in Needs you, never twice. One **Filter**
      button, with how many picks are on, opens a menu: a bot picker (All bots or one desk, while
      the Space has more than one), **Area** (each domain, with its dot) and **Labels** as
      checkboxes, each with what it would list in the open place, and **Clear filter**; the picks
      show as small pills beside the title, each removing its pick. They filter every list and
-     count on the page except threads, which have none of them, kept per Space on this Mac; the
+     count on the page except threads (replies and waiting threads), which have none of them, kept per Space on this Mac; the
      sidebar's counts stay whole. ⌘F (**Inbox: Search the List**) or the header's search button
      opens a search field at the top of the list, kept per Space and per list for the session:
      it narrows the list as you type, any case, on the ask, summary, details, desk and source
-     thread title, marks the matches, says how many rows match, and stacks with the picks (the
+     thread title (a waiting thread on its title and its request's), marks the matches, says how many rows match, and stacks with the picks (the
      sidebar's counts stay whole). ↓ goes to the first result and Enter opens it; an ask opened
      while it searches counts and steps within the results ("1 of 2"), and Escape from it comes
      back to them; Escape in the list clears and closes the search. ⌘F acts only while an Inbox
@@ -407,7 +421,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the `Board <id>:` prefix, and the provider's predicted next prompt stays off there. An ask
      without answer buttons says to type the answer. Under the full conversation the card sits
      on its own tinted surface labelled **Your ask**. Right after an answer, a "Sent to <thread> ·
-     Open" bar shows above the ask the Inbox advanced to, for 8 seconds (held while hovered or
+     Open" bar floats just above the composer of the ask the Inbox advanced to (for a card-alone
+     ask, at the main panel's foot in the same spot), out of the page's flow so neither the ask,
+     the thread nor the composer moves as it comes and goes (it fades in, never slides), for 8 seconds (held while hovered or
      focused) or until anything else opens, another Space included, or another answer or move goes out, and never again; Open, or ⌘⌥O on the Inbox list or an open ask, opens that thread in
      Threads, where a wrong answer can be stopped. The key opens the bar's answer, else the open
      ask's own, else the last answer's thread. An answered ask moves to Running and the next one in its tab
@@ -417,10 +433,14 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      shows (fold it with ⌘G as usual), with `Sent "<answer>" to <thread>` and "The bot is working
      on your answer." in place of its answers, which take nothing while that answer stands. Keys: ↑/↓ and Enter
      in the lists (the main list takes focus whenever it opens, on its last focused row, else its
-     first, unless a field, dialog or menu has it), ⌘1–⌘9 open the Nth ask of the tab shown, as
-     filtered (replies don't count, and a digit past the last ask does nothing), while the
-     Inbox list or an ask shows (instead of the thread jumps, from the
-     composer too; elsewhere they stay the thread jumps), plain 1–9 answer while focus is outside a text field, ⌘G, ⌘⇧[ and ⌘⇧] step through the tab (as do
+     first, unless a field, dialog or menu has it), ⌘↑ and ⌘↓ (**Inbox: Top of List**, **Bottom of
+     List**) select and show a list's first or last row without opening it, over a search's
+     results from its field too (never in an open ask or another field), ⌘1–⌘9 stay the sidebar's
+     thread jumps from the Inbox too (its list, an open ask, the search field, the right panel),
+     opening that thread as a plain chat, from which ⌥⇧⌘I comes back; **Inbox: Open Ask 1–9**,
+     unbound by default, opens the Nth ask of the tab shown instead once given a key (as
+     filtered; replies don't count, and a digit past the last ask does nothing), taking over the
+     thread jumps only when bound to their own keys, plain 1–9 answer while focus is outside a text field, ⌘G, ⌘⇧[ and ⌘⇧] step through the tab (as do
      thread.previous/next's own keys, Ctrl+Tab and Ctrl+Shift+Tab on desktop, which step the
      Inbox's rows instead of the threads while an Inbox list or ask shows), and Escape goes back
      to the list with the ask's row focused. Escape in an ask never stops its thread's running
@@ -433,14 +453,15 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Settings → Keybindings → Inbox
      changes or clears each of these keys on this Mac (one key for all nine answers, one for
      all nine asks: the modifiers recorded with any digit; keys saved while ⌘1–9 answered keep
-     their plain-digit answer key, cleared or not, and leave ⌘1–9 to the asks, unless the
-     answer key was changed from ⌘1–9: that one keeps answering; keys saved before Search the List get its ⌘F), and names any app, Board, Space or panel-size shortcut
+     their plain-digit answer key, cleared or not, and leave ⌘1–9 to the thread jumps, unless the
+     answer key was changed from ⌘1–9: that one keeps answering; keys saved before Search the List get its ⌘F;
+     keys saved before Top of List load Open Ask 1–9's old ⌘1 default unbound, any other key it had kept), and names any app, Board, Space or panel-size shortcut
      one shares; the buttons' hints show the current keys (the sidebar has no key legend). An ask whose answers would start a new
      thread, or have nowhere to go, opens as its card in the Inbox's main panel instead of over a
      thread: the Board's answer form (its reply, "Answers go to a new thread in <project>" and
      Change, where a thread picked reopens the ask over it), with the same checks, keys 1–9,
      Escape back to the list and the next ask once answered. Every other change of ask (an answer's
-     advance, ↑/↓, the step keys, ⌘1–9, a row) opens the new one at its top. Closing the last ask
+     advance, ↑/↓, the step keys, Open Ask 1–9, a row) opens the new one at its top. Closing the last ask
      of Needs you any way (an answer, a move, or the ask leaving the Board while open) lands on its
      empty list, inbox zero (the `InboxZero` piece): a mountain valley at first light (an hour
      before sunrise until noon), alpenglow (noon until 30 minutes after sunset) or blue hour,
@@ -544,4 +565,5 @@ before showing its settings, the fork's included.
 | Inbox per Space: main-panel list, ask view over its thread  | none (fork-only)           | the Board patch is dropped              |
 | Inbox stands in for the Board in Inbox view                 | none (fork-only)           | the Board patch is dropped              |
 | Inbox mode: flat places over Threads, no Home or Board      | none (fork-only)           | the Board patch is dropped              |
+| Needs you lists threads waiting on you, from thread state   | none (fork-only)           | the Board patch is dropped              |
 | Space dots, one Space per swipe, Inbox Filter menu          | none (fork-only)           | the Spaces patch is dropped             |

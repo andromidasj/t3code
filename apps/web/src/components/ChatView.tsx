@@ -4267,6 +4267,8 @@ export default function ChatView(props: ChatViewProps) {
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+              // Fork: an Inbox ask or request names itself at the end of the path.
+              forkInboxPath={!embedded && !poppedOut}
             />
           </header>
         )}

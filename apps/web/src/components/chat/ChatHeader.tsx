@@ -54,6 +54,8 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+// Fork: the open ask's ID (or a thread request's kind) ends the header path.
+import { InboxHeaderPathSegment } from "~/fork/InboxHeaderPath";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -69,6 +71,8 @@ interface ChatHeaderProps {
   onNewThreadInProject?: (() => void) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  /** Fork: ends the path with the Inbox ask or request this view shows. */
+  forkInboxPath?: boolean | undefined;
 }
 
 function resolveRenameCommit(input: {
@@ -94,6 +98,7 @@ export const ChatHeader = memo(function ChatHeader({
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
+  forkInboxPath,
 }: ChatHeaderProps) {
   const gt = useGT();
   const projects = useProjects();
@@ -452,6 +457,7 @@ export const ChatHeader = memo(function ChatHeader({
               </T>
             </SharedTooltipTrigger>
           ) : null}
+          {renamingTitle === null && forkInboxPath ? <InboxHeaderPathSegment /> : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}

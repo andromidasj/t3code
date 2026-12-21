@@ -454,7 +454,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      error. A thread row opens its thread.
      An ask opens alone in the main panel, over the thread its answers go to (the Board's rule, with this Mac's Change
      pick), in the Space that lists it even when that thread is another Space's, and counts as
-     read once its card shows, with the conversation folded away: the ask, its domain, type and age, "from
+     read once its card shows, with the conversation folded away. The header path ends with the ask's ID
+     (project / thread / ID, in mono), which a click copies ("Copied" for a moment), as answers name
+     an ask by it; a thread request Needs you opened ends it with its kind instead, not copyable. Then the ask, its domain, type and age, "from
      <thread> ↗" (the ask's own thread, which it opens in Threads; else "from <desk>"), **Snooze**, where it sits in its tab ("2 of 5"), and ↑ and ↓ to the previous and next row of its tab (exactly
      as the step keys go, with their keys, off where they open nothing), then its card with its summary, details,
      folded History/Background/For sections and its answers, the recommended one filled, each

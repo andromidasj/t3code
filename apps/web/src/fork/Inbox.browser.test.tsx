@@ -6835,6 +6835,35 @@ it("keeps a pending secret card in front when the same thread asks for an approv
   expect(runtimeResponses()).toEqual([]);
 });
 
+it("ends an open ask's header path with its ID, which a click copies, and a thread request's with its kind, which it doesn't", async () => {
+  const secret = threadAskingForSecret("vault-path", "Deploy token", { title: "Ship the fix" });
+  await using env = await mountInbox({ view: "inbox", threads: [secret] });
+  const { router } = env;
+  const path = page.getByRole("navigation", { name: "Thread breadcrumb" });
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  const askId = path.getByRole("button", { name: "Copy ask ID budget" });
+  await expect.element(askId).toHaveTextContent("budget");
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await askId.click();
+  expect(write).toHaveBeenCalledWith("budget");
+  await expect.element(askId).toHaveTextContent("Copied");
+
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(requestRow(secret)).not.toBeNull());
+  requestRow(secret)!.click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxRequest: requestKey(secret) }),
+  );
+  await vi.waitFor(() =>
+    expect(path.element().textContent).toMatch(/Ship the fix\/Secret request$/),
+  );
+  expect(path.element().querySelector("[data-inbox-path-segment] button")).toBeNull();
+});
+
 it("declines only the shown approval when a typed message redirects from an Inbox request, leaving the next one pending (r1 #1)", async () => {
   const both = threadWithTwoApprovals("redirect", { working: "waiting" });
   await using env = await mountInbox({ view: "inbox", threads: [both] });

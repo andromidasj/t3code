@@ -298,13 +298,13 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      is no Inbox, and Home and the Board return (this Mac keeps Spaces on). Under the Space's
      header the sidebar is one flat list that never changes shape: the Inbox's places **Needs
      you** (its count amber while it holds any), **Running** (a still green dot while it holds
-     any) and **Snoozed**, each with its whole count (the Inbox page's picks don't narrow it), a
-     divider, then a plain THREADS label (a heading, not a control) and the Space's thread
+     any), **Projects** and **Snoozed**, each with its whole count (the Inbox page's picks don't
+     narrow it), then up to 4 project widgets for the Space (below), a divider, then a plain THREADS label (a heading, not a control) and the Space's thread
      list, its native rows as ever, filling the rest and scrolling; search lists threads in place
      of the places. Running was In progress; links and places kept from earlier builds open it. A place opens its list in the main panel, a thread its chat. ⌥⇧⌘I (**Inbox: Open Needs
      you**, `Ctrl+Alt+Shift+I` off macOS; the Needs you row's tooltip shows it) opens, from a
      thread, the Space's last Inbox place (its list, or its open ask while still listed; else
-     Needs you); from Running, Snoozed or Recently closed (their lists, or an ask opened from
+     Needs you); from Running, Projects, Snoozed or Recently closed (their lists, or an ask opened from
      them), the Needs you list on its own selected row and scroll (else its first row); and from
      Needs you (its list, an ask or a thread request opened from it), the Space's last thread, as
      the route last showed them on this Mac; "/" opens on whichever it showed last. Threads has no Pinned
@@ -325,17 +325,32 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      **Snoozed**; each list ends in a small **Recently closed** link to the last 7 days' closed
      asks. (The Needs you tab is not upstream's Needs you thread status, a thread whose
      agent waits on something only you can finish; that status shows on thread rows.) Running
-     lists the asks a bot acts on (`status: working`, or answered from this Mac) as compact cards,
+     lists, as compact cards in one order, the open runs its desks publish (`desks[i].runs`, the
+     stall watchdog's feed of `agent-run` jobs, by their desk's Space) stalled, slow, offline,
+     then running, then the asks a bot acts on (`status: working`, or answered from this Mac),
+     Stuck ones first (red dot: nothing touched it for 3 hours), newest activity first. A run's
+     card shows its title and project (the Projects entry whose thread lineage holds its owner
+     thread, else its id's prefix), its state (Running, Slow amber, Stalled red, Offline muted),
+     a step bar (done, current, pending; failed and stopped their own), the step it's on, its last
+     event and age, and its `note` as an alert strip. It opens a full-panel job view
+     (`?inboxRun=`) with "N of M", ↑/↓ and ⇧⌘[ / ⇧⌘] through the runs and Escape back to its
+     card: goal, state and since when, host, Open owner thread and the steps, done ones folded to
+     their summary, done steps of rounds before the latest ("Review 2", "Fixes 2") folded into one
+     row, a summary that lists things (one per line or `; `-separated, as Scope's) showing 5 and
+     "N more", and the current step's last 4 events with Show N earlier. An ask's card reads
      "Working on your answer: <ask> · <thread>" with its age ("Waiting on you" while its thread
-     waits on a request of yours, which Needs you lists), Stuck ones first (red dot: nothing
-     touched it for 3 hours), newest activity first, and nothing else: running threads, the
+     waits on a request of yours in any Space, which Needs you lists). Running threads, the
      Board's work and what waits on others, Today and Scheduled jobs stay on the Board, off the
-     Inbox, and Running's count and the Space dots count only these asks. Recently closed lists
+     Inbox; Running's count holds its runs and asks. Recently closed lists
      the last 7 days under Today, Yesterday and This week (this Mac's days): each desk's
      `done` list, asks answered from this Mac that have left the Board since (for a desk whose
      board.py has no `done` yet, and only once that desk's read came back whole; an ask in both
      shows once, as done, with this Mac's answer only if it was for the question that closed:
-     the same ask and summary, read as plain text), and the Space's settled threads. A closed
+     the same ask and summary, read as plain text), the Space's settled threads, and runs that
+     left their desk's feed, as Ended (or Done, Failed or Stopped when the run last seen said so):
+     the feed lists only open runs, so this Mac remembers each desk's runs (bounded, in its
+     storage) and ends one missing from a desk read in full; a run that returns goes back to
+     Running. An ended run opens its owner thread. A closed
      ask's row shows this Mac's answer (else its summary) and where it stands: Done (a run there
      completed after the answer, or a later turn followed it), Still going (its answer's thread
      is running), No reply (otherwise: the desk closing it or a failed run isn't a reply) or
@@ -357,7 +372,21 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      to a closed ask opens it there. Snoozed lists this Mac's snoozes and start times still ahead, soonest first, each
      "wakes Mon 9:00 AM", then the asks with "No wake time" (this Mac's parks, `when: later`, and
      asks not ready yet, whose banner says why), oldest first. A link or a switch back to the
-     Parked tab of earlier builds opens Snoozed. Needs you lists `urgent` first, then now before
+     Parked tab of earlier builds opens Snoozed. **Projects** lists the desks' `projects` (the
+     bots keep them, BOARD.md `open/projects.json`) by priority, then due date, then name, as
+     cards: name, health, due date, the chunks as a bar and a list, next, what it waits on and for
+     how long, the Linear link, and, through its project thread's lineage (as Home's), its open
+     asks, live runs (each opens its job view) and pull requests (in the right panel); a project
+     without a thread has no lineage and matches nothing. ↑/↓, ⌘↑/⌘↓, Enter (its thread), ⌘F
+     (names, next steps, chunk titles) and Escape work as in the other lists. Health comes from
+     the entry's facts only, by this Mac's calendar: Overdue (past due), Due soon (due within 3
+     days with chunks open), Waiting (amber after a day, or an hour on its due date), Stale
+     (unchanged 7 days by board.py's `updatedAt`; never without it), else On track, in that
+     order, as a dot and word. The sidebar's widget slot renders widgets by kind, only `project`
+     so far (later kinds, from a bot-written file, render nothing here): the Space's pinned
+     projects, else its first 4, each with its health dot, chunk bar, one line (the active
+     chunk's note, else "Waiting on X · 2d", else next) and due date; one opens its card in
+     Projects, selected. Needs you lists `urgent` first, then now before
      anytime, then what unblocks the most, then the oldest; that order also drives stepping and
      auto-advance. It also lists **Replies** (threads you started or wrote in whose finished
      reply you haven't opened) under its asks; a reply opens its thread as usual. Among its asks it lists the Space's
@@ -368,8 +397,12 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      secret", "Needs approval", "Has a question") and its card's own title (read once per request
      with `getTurnItem`), its machine and how long it has waited, sorted by that wait like an
      ask and counted in Needs you. A row is one request, keyed by its thread and request id; a
-     thread's shell names one pending request at a time (an approval first, else its newest), so
-     a thread waiting on two lists the one it names, and its next is a new row. One opens its
+     thread lists one row, its current request: the oldest still pending (ties by id), read from
+     the open thread's live detail and other threads' records once per change, so a newer one never
+     takes the row, the bar, the composer's question or focus from it; the row says "+N more",
+     and answering it opens the thread's next request in place before the Inbox moves on. A
+     lane launched over MCP lists its requests only once its launcher is known, so they never
+     show in the wrong Space first. One opens its
      thread inside the Inbox (`?inboxRequest=`) with that request's own card scrolled into view
      and focused, never another's, a bar naming the request with "N of M", ↑ and ↓
      and Back to Needs you (Escape too); once it's answered or declined anywhere while open it

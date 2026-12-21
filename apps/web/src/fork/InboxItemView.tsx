@@ -39,7 +39,7 @@ import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { useThreadShell } from "~/state/entities";
+import { useQuietThreadShells, useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { useRouter } from "@tanstack/react-router";
 
@@ -858,7 +858,7 @@ function InboxAskProgress(props: {
   const { row } = props;
   const { sent } = useInboxItem(row.key);
   const { environments } = useEnvironments();
-  const waiting = inboxAskThreadWaits(useInboxModel(true), row, environments, sent);
+  const waiting = inboxAskThreadWaits(useQuietThreadShells(), row, environments, sent);
   return (
     <div data-inbox-ask-progress className="flex flex-col gap-1.5">
       {sent === null ? null : (

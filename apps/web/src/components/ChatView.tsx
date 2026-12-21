@@ -68,7 +68,7 @@ import {
   useForkInboxRoute,
   withInboxAskTimeline,
 } from "~/fork/InboxItemView";
-import { InboxRequestBar } from "~/fork/InboxRequestBar";
+import { InboxRequestBar, useInboxRequestComposerInputs } from "~/fork/InboxRequestBar";
 import { useInboxMode, useRouteInboxRequest } from "~/fork/inboxView";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
 import {
@@ -1799,6 +1799,8 @@ export default function ChatView(props: ChatViewProps) {
     composerRef,
     setThreadError,
   });
+  // Fork: on a thread request the Inbox opened, the composer asks a question only while it is the request shown.
+  const forkComposerUserInputs = useInboxRequestComposerInputs(pendingUserInputs);
   const [heldApprovalRequestIds, setHeldApprovalRequestIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -4649,7 +4651,7 @@ export default function ChatView(props: ChatViewProps) {
                                 activePendingApproval={activePendingApproval}
                                 pendingApprovals={pendingApprovals}
                                 onHeldRequestIdsChange={onHeldRequestIdsChange}
-                                pendingUserInputs={pendingUserInputs}
+                                pendingUserInputs={forkComposerUserInputs}
                                 activePendingIsResponding={activePendingIsResponding}
                                 respondingRequestIds={respondingRequestIds}
                                 runtimeMode={runtimeMode}

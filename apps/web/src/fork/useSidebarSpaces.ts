@@ -55,6 +55,7 @@ import {
 } from "./spaces.logic";
 import type { LauncherEdges } from "./sidebarLineage";
 import { buildSpacesView, type SpacesView } from "./spacesView.logic";
+import { unresolvedLaneKeys, useForkLauncherSenders } from "./useLaunchedLanes";
 import {
   withThreadPlacementItem,
   type ThreadPlacementMenuInput,
@@ -176,6 +177,7 @@ export function useSidebarSpaces(input: {
   const router = useRouter();
   const settings = useForkSettings();
   const threads = useQuietThreadShells();
+  const launcherSenders = useForkLauncherSenders();
   // `YYYY-MM-DDTHH:mm` in UTC; badges only need snooze wakes to the minute.
   const nowMinute = useNowMinute();
   const localLastVisitedAt = useUiStateStore((store) => store.threadLastVisitedAtById);
@@ -212,6 +214,12 @@ export function useSidebarSpaces(input: {
           !routeKept,
         routeDraftProject: input.routeDraftProject,
         ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
+        unresolvedLanes: unresolvedLaneKeys(
+          threads,
+          launcherSenders,
+          settings,
+          `${nowMinute}:00.000Z`,
+        ),
         now: `${nowMinute}:00.000Z`,
         localLastVisitedAt,
         placementOverrides: settings.threadPlacementOverrides,

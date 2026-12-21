@@ -81,7 +81,7 @@ import {
   useOpenClosedAsk,
 } from "./InboxClosedAsk";
 import { InboxAskPanel, useAnswerableAskKey } from "./InboxItemView";
-import { useInboxRequestLabels } from "./InboxRequestBar";
+import { InboxRequestMore, useInboxRequestLabels } from "./InboxRequestBar";
 import { retryInboxRequestCards } from "./inboxRequests";
 import { InboxRightPanel, useInboxPanelRef } from "./InboxRightPanel";
 import { useInboxItemScope, useInboxShown } from "./InboxItemScope";
@@ -394,7 +394,7 @@ function InboxMainList(props: {
             stuck={stuck}
             thread={runningThreadTitle(entry)}
             // Its thread waits on the user, not the bot.
-            waiting={inboxAskThreadWaits(model, entry.row, environments, entry.sent)}
+            waiting={inboxAskThreadWaits(shells, entry.row, environments, entry.sent)}
             onOpen={() => void openItem(entry.row, { tab })}
           />
         ) : (
@@ -1214,6 +1214,12 @@ function InboxRequestRow(props: {
             {" "}
             <SearchHighlight text={detail} />
           </span>
+          {entry.more === 0 ? null : (
+            <>
+              {" "}
+              <InboxRequestMore count={entry.more} />
+            </>
+          )}
         </span>
         <span className="w-14 shrink-0 whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
           {entry.at === null ? null : <Age at={entry.at} />}

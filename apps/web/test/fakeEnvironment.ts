@@ -249,6 +249,11 @@ export interface FakeThread {
   readonly unseenReply?: true;
   /** Makes its latest run still open: generating, or waiting on another thread. */
   readonly working?: "running" | "waiting";
+  /**
+   * Makes this a lane a bot launched over MCP from that thread in this environment: no parent in
+   * its lineage, only a first message (`turn-item:message:<id>`) whose sender names the launcher.
+   */
+  readonly launchedBy?: ThreadId;
   /** When it last moved (an ISO time), instead of the fixtures' shared time. */
   readonly activeAt?: string;
   /** Makes this a lane an agent delegated from that thread with `delegate_task`. */
@@ -276,6 +281,31 @@ export interface FakeThread {
   /** Plan mode, whose active proposed plan (in `plans`) waits on the user's review. */
   readonly interactionMode?: OrchestrationV2ThreadShell["interactionMode"];
   readonly plans?: OrchestrationV2ThreadProjection["plans"];
+}
+
+/**
+ * A lane `launcher` launched over MCP: its first item is the launch message naming the launcher,
+ * at the id `t3_thread_launch` gives it, then `turns` of history.
+ */
+export function launchedLaneWithHistory(name: string, launcher: ThreadId): FakeThread {
+  const thread = threadWithHistory(name, 1);
+  const launch = {
+    ...base(
+      thread.id,
+      thread.runs[0]!.id,
+      `turn-item:message:${encodeURIComponent(thread.id)}`,
+      -1,
+    ),
+    type: "user_message",
+    messageId: MessageId.make(name),
+    text: "Brief",
+    attachments: [],
+    inputIntent: "turn_start",
+    createdBy: "agent",
+    creationSource: "mcp",
+    senderThreadId: launcher,
+  } satisfies OrchestrationV2TurnItem;
+  return { ...thread, launchedBy: launcher, items: [launch, ...thread.items] };
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -335,8 +365,12 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
       ...(thread.sideChatOf ? { sideChat: true } : {}),
     },
     forkedFrom: null,
-    createdBy: agentLane ? "agent" : "user",
-    creationSource: thread.providerSubagentOf ? "provider" : thread.delegatedTaskOf ? "mcp" : "web",
+    createdBy: agentLane || thread.launchedBy !== undefined ? "agent" : "user",
+    creationSource: thread.providerSubagentOf
+      ? "provider"
+      : thread.delegatedTaskOf || thread.launchedBy !== undefined
+        ? "mcp"
+        : "web",
     latestRunId: latest?.id ?? null,
     activeRunId: thread.working && latest ? latest.id : null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
@@ -773,9 +807,26 @@ export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
   return dispatched;
 }
 
-/** Replaces the thread of the same id and sends its new shell, as the server does on a change. */
-export function updateFakeThread(thread: FakeThread): void {
+/**
+ * Replaces the thread of the same id and sends its new shell, as the server does on a change;
+ * with `detail`, its open detail subscription gets the new projection too.
+ */
+export function updateFakeThread(
+  thread: FakeThread,
+  options: { readonly detail?: boolean } = {},
+): void {
   threads = threads.map((candidate) => (candidate.id === thread.id ? thread : candidate));
+  const detail = options.detail === true ? threadSubscribers.get(thread.id) : undefined;
+  if (detail !== undefined) {
+    sequence += 1;
+    Effect.runSync(
+      Queue.offer(detail, {
+        kind: "snapshot",
+        snapshotSequence: sequence,
+        projection: projectionOf(thread),
+      }),
+    );
+  }
   if (shellSubscriber === null) return;
   sequence += 1;
   Effect.runSync(

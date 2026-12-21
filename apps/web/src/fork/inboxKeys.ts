@@ -31,7 +31,7 @@ export interface InboxKeyScope {
   readonly router: Pick<AnyRouter, "state">;
   /** An element of the handler's surface: its keys act only while it shows. */
   readonly surface?: HTMLElement | null;
-  /** The thread shows a provider question, which takes its own digit keys. */
+  /** The thread shows a provider question, which takes its own digit keys; read from the page when unset. */
   readonly pendingQuestion?: boolean;
 }
 
@@ -113,7 +113,10 @@ export function inboxKeyActs(
           (event.target instanceof Element && event.target.closest(MENUS) !== null)
         ? "field"
         : null,
-    questionKey: scope.pendingQuestion === true && pendingQuestionShortcutDigit(event) !== null,
+    // Every Inbox key yields a question's digits, whichever action a custom binding gave them.
+    questionKey:
+      (scope.pendingQuestion ?? inboxPendingQuestionShown()) &&
+      pendingQuestionShortcutDigit(event) !== null,
   });
 }
 

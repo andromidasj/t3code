@@ -55,6 +55,7 @@ import {
   answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
+  launchedLaneWithHistory,
   projectionOf,
   rejectPendingCommand,
   threadWithHistory,
@@ -77,6 +78,7 @@ import { DEFAULT_INBOX_SHORTCUTS, type InboxShortcuts } from "./inboxShortcuts.l
 import { inboxMoveAnswer, inboxSnoozeTimes } from "./inboxMoves.logic";
 import { useInboxUiStore } from "./inboxUiStore";
 import { readActiveSpaceViewKey, startSentNoticeTracking } from "./inboxView";
+import { resetLauncherCache } from "./useLaunchedLanes";
 import { inboxZeroVariant, systemTimeZone } from "./inboxZero.logic";
 
 // The socket is the only fake layer; see test/appScenarios.renders.tsx.
@@ -6531,64 +6533,188 @@ it("leaves a provider question opened from Needs you its digits, with Open Ask o
   expect(router.state.location.search.inboxItem).toBeUndefined();
 });
 
-it("names and reveals one request a thread, the one its row lists, among others pending (r1 #4)", async () => {
-  const question = ASKING_THREAD.items.find((item) => item.type === "user_input_request")!;
+const LATER_AT = DateTime.makeUnsafe("2026-03-17T19:20:00.000Z");
+const ASKED_QUESTION = ASKING_THREAD.items.find((item) => item.type === "user_input_request")!;
+const ASKED_REQUEST = ASKING_THREAD.runtimeRequests![0]!;
+/** The request whose card holds focus, by its id. */
+const revealedRequest = () =>
+  (document.activeElement as HTMLElement | null)
+    ?.closest("[data-request-id]")
+    ?.getAttribute("data-request-id") ?? null;
+/** The request the composer's question panel answers. */
+const composerQuestion = () =>
+  document.querySelector("[data-pending-user-input-toggle]")?.getAttribute("data-request-id") ??
+  null;
+const waitingBar = () => page.getByRole("region", { name: "Waiting on you" });
+
+it("leaves a provider question opened from Needs you its digits, with Next Ask on a plain digit (xc#6)", async () => {
+  const asking = threadAskingQuestion();
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [asking],
+    inboxShortcuts: { next: "1", answer: "" },
+  });
+  const { router } = env;
+  await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
+  requestRow(asking)!.click();
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-pending-user-input-toggle]")).not.toBeNull(),
+  );
+  document.querySelector<HTMLElement>("[data-pending-user-input-toggle]")!.focus();
+  await userEvent.keyboard("1");
+  await expect
+    .element(page.getByRole("button", { name: /East/ }).first())
+    .toHaveAttribute("aria-pressed", "true");
+  expect(router.state.location.search).toMatchObject({ inboxRequest: requestKey(asking) });
+});
+
+it("names a thread's oldest pending request, never a later one its shell names, with how many more wait (r1 #4, 8d 1)", async () => {
   // A secret asked after a question still open: the shell names the secret.
   const vault = threadAskingForSecret("vault-asking", "Deploy token", { title: "Ship the fix" });
   const secretAfterQuestion: FakeThread = {
     ...vault,
-    items: [...vault.items, { ...question, threadId: vault.id, ordinal: 1 }],
-    runtimeRequests: ASKING_THREAD.runtimeRequests!,
+    items: [...vault.items, { ...ASKED_QUESTION, threadId: vault.id, ordinal: 1 }],
+    runtimeRequests: [
+      ASKED_REQUEST,
+      ...vault.runtimeRequests.map((request) => ({ ...request, createdAt: LATER_AT })),
+    ],
+    pendingRuntimeRequest: { ...vault.pendingRuntimeRequest, createdAt: LATER_AT },
   };
-  // Two questions: the shell names the later, the composer asks the earlier first.
-  const late = RuntimeRequestId.make("asking-late");
-  const twoQuestions = threadAskingQuestion({
+  await using env = await mountInbox({ view: "inbox", threads: [secretAfterQuestion] });
+  const { router } = env;
+  await vi.waitFor(() => expect(requestRow(secretAfterQuestion)).not.toBeNull());
+  await expect
+    .element(page.elementLocator(requestRow(secretAfterQuestion)!))
+    .toMatchTextContent(/Has a question: Which region first\? \+1 more/);
+  requestRow(secretAfterQuestion)!.click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({
+      inboxRequest: `${threadKey(secretAfterQuestion)}:asking-question`,
+    }),
+  );
+  await expect
+    .element(waitingBar())
+    .toMatchTextContent(/Has a question\s*Which region first\?\s*\+1 more/);
+  await vi.waitFor(() => expect(revealedRequest()).toBe("asking-question"));
+  expect(composerQuestion()).toBe("asking-question");
+});
+
+/** ASKING_THREAD asking a second question after its first, which its shell names. */
+function threadAskingTwice(): FakeThread {
+  const late = RuntimeRequestId.make("asking-later");
+  const asking = threadAskingQuestion({
+    title: "Pick regions",
     items: [
       ...ASKING_THREAD.items,
       {
-        ...question,
+        ...ASKED_QUESTION,
         id: TurnItemId.make(`turn-item:runtime-request:${late}`),
         requestId: late,
         ordinal: 3,
-        questions: [{ ...question.questions[0]!, id: "last", question: "Which region last?" }],
+        startedAt: LATER_AT,
+        completedAt: LATER_AT,
+        updatedAt: LATER_AT,
+        questions: [
+          { ...ASKED_QUESTION.questions[0]!, id: "last", question: "Which region last?" },
+        ],
       },
     ],
-    runtimeRequests: [
-      ...ASKING_THREAD.runtimeRequests!,
-      { ...ASKING_THREAD.runtimeRequests![0]!, id: late },
-    ],
+    runtimeRequests: [ASKED_REQUEST, { ...ASKED_REQUEST, id: late, createdAt: LATER_AT }],
   });
-  const twoQuestionsLate: FakeThread = {
-    ...twoQuestions,
-    pendingRuntimeRequest: { id: late, kind: "user_input", createdAt: REQUEST_AT },
+  return {
+    ...asking,
+    pendingRuntimeRequest: { id: late, kind: "user_input", createdAt: LATER_AT, blocking: false },
   };
-  await using env = await mountInbox({
-    view: "inbox",
-    threads: [secretAfterQuestion, twoQuestionsLate],
-  });
+}
+
+/** The thread with its first question answered: its runtime request resolved. */
+const answeredFirst = (thread: FakeThread): FakeThread => ({
+  ...thread,
+  runtimeRequests: thread.runtimeRequests!.map((request) =>
+    request.id === ASKED_REQUEST.id
+      ? { ...request, status: "resolved" as const, resolvedAt: LATER_AT }
+      : request,
+  ),
+});
+
+it("names the older of two pending questions in its row, bar and composer, and answering it opens the newer on the same thread (8d 1, xc#1)", async () => {
+  const asking = threadAskingTwice();
+  await using env = await mountInbox({ view: "inbox", threads: [asking] });
   const { router } = env;
-  const bar = page.getByRole("region", { name: "Waiting on you" });
-  const revealed = () =>
-    (document.activeElement as HTMLElement | null)
-      ?.closest("[data-request-id]")
-      ?.getAttribute("data-request-id") ?? null;
-
-  await vi.waitFor(() => expect(requestRow(secretAfterQuestion)).not.toBeNull());
-  requestRow(secretAfterQuestion)!.click();
-  await expect.element(bar).toMatchTextContent(/Asking for a secret\s*Deploy token/);
-  await expect.element(page.getByText("Which region first?")).toBeVisible();
-  await vi.waitFor(() => expect(revealed()).toBe(secretAfterQuestion.pendingRuntimeRequest!.id));
-
-  await act(() => router.navigate({ to: "/inbox" }));
-  await vi.waitFor(() => expect(requestRow(twoQuestionsLate)).not.toBeNull());
+  await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
   await expect
-    .element(page.elementLocator(requestRow(twoQuestionsLate)!))
-    .toMatchTextContent(/Has a question: Which region last\?/);
-  requestRow(twoQuestionsLate)!.click();
-  await expect.element(bar).toMatchTextContent(/Has a question\s*Which region last\?/);
-  // The earlier question in front is another request's: not this row's card to reveal.
-  await expect.element(page.getByText("Which region first?")).toBeVisible();
-  expect(revealed()).not.toBe("asking-question");
+    .element(page.elementLocator(requestRow(asking)!))
+    .toMatchTextContent(/Pick regions Has a question: Which region first\? \+1 more/);
+  requestRow(asking)!.click();
+  await expect
+    .element(waitingBar())
+    .toMatchTextContent(/Has a question\s*Which region first\?\s*\+1 more/);
+  await vi.waitFor(() => expect(composerQuestion()).toBe("asking-question"));
+  await vi.waitFor(() => expect(revealedRequest()).toBe("asking-question"));
+  await page.getByRole("button", { name: /East/ }).first().click();
+  await vi.waitFor(() =>
+    expect(runtimeResponses().map((command) => command.requestId)).toEqual(["asking-question"]),
+  );
+
+  updateFakeThread(answeredFirst(asking), { detail: true });
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({
+      inboxRequest: `${threadKey(asking)}:asking-later`,
+    }),
+  );
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${asking.id}`);
+  await expect.element(waitingBar()).toMatchTextContent(/Has a question\s*Which region last\?/);
+  expect(waitingBar().element().textContent).not.toMatch(/more/);
+  await vi.waitFor(() => expect(composerQuestion()).toBe("asking-later"));
+});
+
+it("keeps a pending question in front when the same thread asks for an approval, then opens the approval once the question is answered (8d 1, xc#2)", async () => {
+  const asking = threadAskingQuestion({ title: "Pick regions" });
+  const approving = threadWithApprovalCard("asking");
+  const approvalItem = approving.items.at(-1)!;
+  const approvalRequest = approving.runtimeRequests![0]!;
+  const both: FakeThread = {
+    ...asking,
+    items: [
+      ...asking.items,
+      { ...approvalItem, ordinal: 4, startedAt: LATER_AT, updatedAt: LATER_AT },
+    ],
+    runtimeRequests: [...asking.runtimeRequests!, { ...approvalRequest, createdAt: LATER_AT }],
+    // The shell names an approval ahead of a question.
+    pendingRuntimeRequest: { id: approvalRequest.id, kind: "command", createdAt: LATER_AT },
+  };
+  await using env = await mountInbox({ view: "inbox", threads: [asking] });
+  const { router } = env;
+  const questionKey = `${threadKey(asking)}:asking-question`;
+  await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
+  requestRow(asking)!.click();
+  await vi.waitFor(() => expect(revealedRequest()).toBe("asking-question"));
+
+  updateFakeThread(both, { detail: true });
+  await vi.waitFor(() => expect(approvalCard()).not.toBeNull());
+  await expect
+    .element(waitingBar())
+    .toMatchTextContent(/Has a question\s*Which region first\?\s*\+1 more/);
+  expect(router.state.location.search).toMatchObject({ inboxRequest: questionKey });
+  expect(revealedRequest()).toBe("asking-question");
+  expect(composerQuestion()).toBe("asking-question");
+
+  await page.getByRole("button", { name: /East/ }).first().click();
+  updateFakeThread(
+    {
+      ...answeredFirst(both),
+      pendingRuntimeRequest: { id: approvalRequest.id, kind: "command", createdAt: LATER_AT },
+    },
+    { detail: true },
+  );
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({
+      inboxRequest: `${threadKey(asking)}:${approvalRequest.id}`,
+    }),
+  );
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${asking.id}`);
+  await expect.element(waitingBar()).toMatchTextContent(/Needs approval\s*Run the migration/);
+  await vi.waitFor(() => expect(document.activeElement).toBe(approvalCard()));
 });
 
 it("titles a provider question by its own words whatever id its provider gave the card, and search finds it (r1 #5)", async () => {
@@ -6637,6 +6763,24 @@ it("reads a request's card again when its first read found none, on the next vis
   await expect
     .element(page.elementLocator(requestRow(secret)!))
     .toMatchTextContent(/Ship the API Asking for a secret: Deploy API key/);
+});
+
+it("shows a request's card title as soon as its item lands mid-run, searchable without revisiting Needs you (xc#5)", async () => {
+  const full = threadWithApprovalCard("arrives", { title: "Thread arrives", working: "waiting" });
+  // The request shows before its card's item, which lands while the run waits.
+  await using _env = await mountInbox({
+    view: "inbox",
+    threads: [{ ...full, items: full.items.slice(0, -1) }],
+  });
+  await vi.waitFor(() => expect(requestRow(full)).not.toBeNull());
+  expect(requestRow(full)!.textContent).not.toContain("Run the migration");
+  updateFakeThread(full);
+  await expect
+    .element(page.elementLocator(requestRow(full)!))
+    .toMatchTextContent(/Thread arrives Needs approval: Run the migration/);
+  await userEvent.keyboard(searchKey);
+  await insertText("run the migration");
+  await vi.waitFor(() => expect(rowKeys(mainList())).toEqual([requestKey(full)]));
 });
 
 it("lists a thread waiting on a secret in Needs you without an ask, opens it to its card, and moves on once it's entered", async () => {
@@ -6796,6 +6940,66 @@ it("reads Waiting on you on a Running ask whose answers go to its desk's waiting
   await expect
     .element(page.getByText(/^Waiting on you: its thread needs your answer/))
     .toBeVisible();
+});
+
+it("reads Waiting on you on a Running ask whose desk thread waits in another Space (xc#4)", async () => {
+  const waiting = threadAskingApproval("waiting-in-other", {
+    title: "Elsewhere lane",
+    projectId: OTHER_PROJECT,
+    working: "waiting",
+  });
+  const board = structuredClone(BOARD);
+  board.desks[0]!.thread = `t3-thread://v2/${ENVIRONMENT_ID}/${waiting.id}`;
+  await using _env = await mountInbox({ view: "inbox", threads: [waiting], board });
+  await tab(/^Running/).click();
+  await expect
+    .element(acting().getByRole("button", { name: /Deploy the fix\?/ }))
+    .toMatchTextContent(/^Waiting on you: Deploy the fix\?/);
+  // Its request lists in its own Space's Needs you, not this one's.
+  expect(requestRow(waiting)).toBeNull();
+});
+
+it("lists an MCP-launched lane's approval nowhere until its launcher is known, then in the launcher's Space (xc#3)", async () => {
+  const launched = launchedLaneWithHistory("launch-cross", DESK_THREAD.id);
+  const lane: FakeThread = {
+    ...threadAskingApproval("launch-cross", { projectId: OTHER_PROJECT, working: "waiting" }),
+    title: "Real lane",
+    items: launched.items,
+    launchedBy: DESK_THREAD.id,
+  };
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  using _reads = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.getTurnItem,
+    (input: { readonly threadId: ThreadId; readonly itemId: TurnItemId }) =>
+      Effect.promise(async () => {
+        if (input.threadId === lane.id) await held;
+        return {
+          item:
+            (input.threadId === lane.id ? lane : DESK_THREAD).items.find(
+              (item) => item.id === input.itemId,
+            ) ?? null,
+        };
+      }),
+  );
+  resetLauncherCache();
+  onTestFinished(resetLauncherCache);
+  updateForkSettings({ sidebarHierarchyEnabled: true });
+  await using _env = await mountInbox({ view: "inbox", threads: [lane] });
+  await expect.element(mainRow(/How much budget/)).toBeVisible();
+  expect(requestRow(lane)).toBeNull();
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await expect.element(tab(/^Needs you/)).toBeVisible();
+  expect(requestRow(lane)).toBeNull();
+  expect(tab(/^Needs you/).element().textContent).toBe("Needs you");
+
+  release();
+  await spaceDot(/^Studio/).click();
+  await vi.waitFor(() => expect(requestRow(lane)).not.toBeNull());
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  expect(requestRow(lane)).toBeNull();
 });
 
 it("lists a delegated lane's approval in its root thread's Space, and a request in another Space only there", async () => {

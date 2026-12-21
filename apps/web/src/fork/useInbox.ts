@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
@@ -89,7 +90,7 @@ import {
   useRouteInboxRequest,
   useRouteInboxTab,
 } from "./inboxView";
-import { useInboxRequestCards } from "./inboxRequests";
+import { useInboxRequestCards, useRouteThreadRequestQueue } from "./inboxRequests";
 import { useInboxUiStore } from "./inboxUiStore";
 import { openInboxSearch, useInboxSearch } from "./inboxSearch";
 import { filterSpaceRequestThreads, filterSpaceThreads, type SpaceScope } from "./spacesView.logic";
@@ -122,7 +123,8 @@ function useUnfilteredInboxModel(active: boolean): {
     if (retired !== "") forgetInboxMoves(retired.split("\n"));
   }, [retired]);
   const requestThreads = filterSpaceRequestThreads(space, threads);
-  const requestCards = useInboxRequestCards(active ? requestThreads : NO_THREADS);
+  const routeQueue = useRouteThreadRequestQueue();
+  const requests = useInboxRequestCards(active ? requestThreads : NO_THREADS, routeQueue);
   if (!active) return { model: EMPTY_INBOX, data: null, space };
   const model = buildInbox({
     data,
@@ -131,7 +133,8 @@ function useUnfilteredInboxModel(active: boolean): {
     moves: moves.shown,
     threads: filterSpaceThreads(space, threads),
     requestThreads,
-    requestCards,
+    requestCards: requests.cards,
+    requestQueues: requests.queues,
     rules: {
       now,
       localLastVisitedAt,
@@ -330,14 +333,17 @@ function inboxItemThread(
     : null;
 }
 
-/** Whether the thread an ask opens over waits on the user, which Needs you lists as a request. */
+/**
+ * Whether the thread an ask opens over waits on the user, which Needs you lists as a request
+ * (in that thread's own Space, maybe another), by the shells this client holds.
+ */
 export function inboxAskThreadWaits(
-  model: Pick<InboxModel, "requests">,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
   row: BoardItemRow,
   environments: Parameters<typeof resolveInboxItemTarget>[1],
   sent: BoardSentAnswer | null,
 ): boolean {
-  return inboxThreadWaits(model, inboxItemThread(row, environments, sent));
+  return inboxThreadWaits(threads, inboxItemThread(row, environments, sent));
 }
 
 /**

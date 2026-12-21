@@ -1,7 +1,5 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
@@ -84,8 +82,8 @@ export type InboxRequestKind = "secret" | "link" | "approval" | "question" | "pl
 export interface InboxRequestEntry {
   readonly kind: "request";
   /**
-   * The thread's key (sidebarThreadKey) and the request's own (inboxThreadRequest's `id`): a
-   * later request of the thread is another row. The shell names one pending request a thread.
+   * The thread's key (sidebarThreadKey) and the request's own (inboxThreadRequest's `id`): the
+   * thread's current request, its oldest pending; the next one is another row once it resolves.
    */
   readonly key: string;
   /** The runtime request whose card it opens to; null for a plan or work with no request. */
@@ -96,6 +94,8 @@ export interface InboxRequestEntry {
   readonly title: string | null;
   /** When it started waiting; null when the shell doesn't say. */
   readonly at: string | null;
+  /** How many more of the thread's requests wait behind it. */
+  readonly more: number;
 }
 
 export type InboxEntry = InboxItemEntry | InboxReplyEntry | InboxRequestEntry;
@@ -215,18 +215,82 @@ function isUnseenReply(thread: EnvironmentThreadShell, rules: InboxThreadRules):
   });
 }
 
+/** One of a thread's pending runtime requests, as its detail or a read of its records lists it. */
+export interface InboxPendingRequest {
+  readonly id: string;
+  readonly kind: "approval" | "question";
+  readonly at: string;
+}
+
+/** The pending runtime requests a thread's records list, the ones its cards answer. */
+export function inboxPendingRequests(
+  requests: ReadonlyArray<{
+    readonly id: string;
+    readonly kind: string;
+    readonly status: string;
+    readonly createdAt: DateTime.Utc;
+  }>,
+): ReadonlyArray<InboxPendingRequest> {
+  return requests.flatMap((request): InboxPendingRequest[] =>
+    request.status !== "pending" ||
+    request.kind === "auth_refresh" ||
+    request.kind === "dynamic_tool_call"
+      ? []
+      : [
+          {
+            id: request.id,
+            kind: request.kind === "user_input" ? "question" : "approval",
+            at: DateTime.formatIso(request.createdAt),
+          },
+        ],
+  );
+}
+
 /**
- * What a thread's own pending request asks of the user, as the sidebar's Input and Approval
- * badges read it; null with none. A roll-up of a subagent's request (pendingSubagentRequest)
- * doesn't count: the subagent lists its own. Provider-native subagents ask on their parent.
+ * A thread's current request, as its sidebar badges read it; null with none. Of several pending
+ * (`pending` beside the one its shell names) it is the oldest, ties by id, so a newer one never
+ * takes its place. A subagent's roll-up doesn't count; provider-native subagents ask on their parent.
  */
-export function inboxThreadRequest(thread: EnvironmentThreadShell): {
+export function inboxThreadRequest(
+  thread: EnvironmentThreadShell,
+  pending: ReadonlyArray<InboxPendingRequest> | null = null,
+): {
   readonly kind: InboxRequestKind;
   /** The runtime request's id; null for a plan, or work with no request to name. */
   readonly requestId: string | null;
   /** What this request is among the thread's: its request id, or the run whose plan it is. */
   readonly id: string;
   readonly at: string | null;
+  /** How many more of the thread's requests wait behind it. */
+  readonly more: number;
+} | null {
+  const named = shellThreadRequest(thread);
+  if (named === null || named.requestId === null || pending === null) return named;
+  const namedId = named.requestId;
+  const queue = [
+    ...pending,
+    ...(pending.some((request) => request.id === namedId)
+      ? []
+      : [{ id: namedId, kind: named.kind, at: named.at }]),
+  ].toSorted((a, b) => time(a.at) - time(b.at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const current = queue[0]!;
+  if (current.id === namedId) return { ...named, more: queue.length - 1 };
+  return {
+    kind: current.kind,
+    requestId: current.id,
+    id: current.id,
+    at: current.at,
+    more: queue.length - 1,
+  };
+}
+
+/** The request a thread's shell names: an approval first, else its newest (inboxThreadRequest). */
+function shellThreadRequest(thread: EnvironmentThreadShell): {
+  readonly kind: InboxRequestKind;
+  readonly requestId: string | null;
+  readonly id: string;
+  readonly at: string | null;
+  readonly more: number;
 } | null {
   if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
   if (thread.settledOverride === "settled") return null;
@@ -241,6 +305,7 @@ export function inboxThreadRequest(thread: EnvironmentThreadShell): {
     requestId,
     id: requestId ?? kind,
     at,
+    more: 0,
   });
   const pendingAt = pending === null ? null : DateTime.formatIso(pending.createdAt);
   if (thread.hasPendingApprovals) return asked("approval", pendingAt);
@@ -258,6 +323,7 @@ export function inboxThreadRequest(thread: EnvironmentThreadShell): {
     requestId: null,
     id: `plan:${thread.latestRun?.runId ?? ""}`,
     at: thread.latestRun?.completedAt ?? null,
+    more: 0,
   };
 }
 
@@ -602,6 +668,8 @@ export function buildInbox(input: {
   readonly requestThreads?: ReadonlyArray<EnvironmentThreadShell>;
   /** The cards of the threads' pending requests read so far, by inboxRequestKey. */
   readonly requestCards?: ReadonlyMap<string, InboxRequestCard>;
+  /** Each waiting thread's pending runtime requests known so far, by sidebarThreadKey. */
+  readonly requestQueues?: ReadonlyMap<string, ReadonlyArray<InboxPendingRequest>>;
 }): InboxModel {
   const lists = rankBoardItems(input.data);
   const now = time(input.rules.now);
@@ -650,7 +718,10 @@ export function buildInbox(input: {
     .toSorted((a, b) => time(b.at) - time(a.at));
   const requests = (input.requestThreads ?? input.threads).flatMap(
     (thread): InboxRequestEntry[] => {
-      const request = inboxThreadRequest(thread);
+      const request = inboxThreadRequest(
+        thread,
+        input.requestQueues?.get(sidebarThreadKey(thread)) ?? null,
+      );
       if (request === null) return [];
       const key = inboxRequestKey(thread, request.id);
       const card = input.requestCards?.get(key);
@@ -663,6 +734,7 @@ export function buildInbox(input: {
           request: card?.kind ?? request.kind,
           title: card?.title ?? null,
           at: request.at,
+          more: request.more,
         },
       ];
     },
@@ -794,16 +866,19 @@ export function inboxTabAsks(
   return tab === "needs" ? inboxNeedsRows(model, now) : inboxTabItems(model, tab);
 }
 
-/** Whether Needs you lists a pending request of the thread. */
+/**
+ * Whether the thread waits on the user's own answer (a request Needs you lists in its root
+ * thread's Space, whichever Space that is), from its shell among `threads`.
+ */
 export function inboxThreadWaits(
-  model: Pick<InboxModel, "requests">,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
   ref: { readonly environmentId: string; readonly threadId: string } | null,
 ): boolean {
   if (ref === null) return false;
-  const key = scopedThreadKey(
-    scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId)),
+  const thread = threads.find(
+    (candidate) => candidate.environmentId === ref.environmentId && candidate.id === ref.threadId,
   );
-  return model.requests.some((entry) => sidebarThreadKey(entry.thread) === key);
+  return thread !== undefined && inboxThreadRequest(thread) !== null;
 }
 
 /** The thread request Needs you lists by its key, or null. */

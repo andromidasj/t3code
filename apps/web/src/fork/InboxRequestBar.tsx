@@ -20,6 +20,7 @@ import {
 } from "./inbox.logic";
 import { InboxAskSteps } from "./InboxItemView";
 import { inboxKeyActs } from "./inboxKeys";
+import { sidebarThreadKey } from "./sidebarHierarchy";
 import { inboxShortcutLabel, matchesInboxShortcut } from "./inboxShortcuts.logic";
 import { Age } from "./InboxSidebar";
 import {
@@ -53,6 +54,26 @@ export function useInboxRequestLabels(): Readonly<Record<InboxRequestKind, strin
     plan: gt({ context: "a thread waiting on the user to review its plan" })`Has a plan to review`,
     action: gt({ context: "a thread waiting on something only the user can do" })`Waiting on you`,
   };
+}
+
+const NO_INPUTS: never[] = [];
+
+/**
+ * The provider questions the composer asks on a thread request the Inbox opened: its first, only
+ * while that is the request the route names (the thread's current one, see inboxThreadRequest),
+ * so an older approval or secret keeps the composer from asking a newer question meanwhile.
+ */
+export function useInboxRequestComposerInputs<T extends { readonly requestId: string }>(
+  inputs: T[],
+): T[] {
+  const requestKey = useRouteInboxRequest();
+  const routeThread = useThreadRouteRef();
+  if (requestKey === null || routeThread === null || inputs.length === 0) return inputs;
+  const threadKey = sidebarThreadKey({
+    environmentId: routeThread.environmentId,
+    id: routeThread.threadId,
+  });
+  return requestKey === `${threadKey}:${inputs[0]!.requestId}` ? inputs : NO_INPUTS;
 }
 
 const CARD_WAIT_MS = 5000;
@@ -168,6 +189,24 @@ function InboxRequestBarShown(props: { readonly requestKey: string }) {
     if (listed === null && !threadLoaded) return;
     listedRequest = null;
     const current = new Map(rows.map((row) => [row.key, row]));
+    // The thread's next request opens first, staying on the thread, before the next row.
+    const threadKey =
+      routeThread === null
+        ? null
+        : sidebarThreadKey({ environmentId: routeThread.environmentId, id: routeThread.threadId });
+    const sameThread = rows.find(
+      (row) =>
+        row.kind === "request" &&
+        row.key !== props.requestKey &&
+        sidebarThreadKey(row.thread) === threadKey,
+    );
+    if (
+      sameThread !== undefined &&
+      (listed === null || listed.spaceId === readActiveSpaceViewKey())
+    ) {
+      void openEntry(sameThread, "needs", { replace: true });
+      return;
+    }
     const next =
       listed === null || listed.spaceId !== readActiveSpaceViewKey()
         ? null
@@ -256,11 +295,24 @@ function InboxRequestSummary(props: {
       {entry.title === null ? null : (
         <span className="min-w-0 truncate text-muted-foreground">{entry.title}</span>
       )}
+      {entry.more === 0 ? null : <InboxRequestMore count={entry.more} />}
       {entry.at === null ? null : (
         <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
           <Age at={entry.at} />
         </span>
       )}
+    </span>
+  );
+}
+
+/** "+1 more": the thread's other requests waiting behind the one shown. */
+export function InboxRequestMore(props: { readonly count: number }) {
+  const gt = useGT();
+  return (
+    <span data-inbox-request-more className="shrink-0 text-muted-foreground text-xs tabular-nums">
+      {gt({
+        context: "how many more of a thread's requests wait behind the one shown",
+      })`+${{ count: props.count }} more`}
     </span>
   );
 }

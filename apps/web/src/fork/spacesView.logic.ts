@@ -97,15 +97,21 @@ function threadSpaceIds<T extends SpacesThread>(
 
 /**
  * The Space a thread's pending request belongs to: its root thread's project's, which a lane's
- * own project doesn't change.
+ * own project doesn't change. None while its root is a launched lane whose launcher isn't known
+ * yet (`unresolved`), which would put it in the lane's own project's Space meanwhile.
  */
 function requestSpaceId<T extends SpacesThread>(
   thread: T,
   lineage: LineageIndex<T>,
   spaceByRefKey: ReadonlyMap<string, string>,
   launchers: LauncherEdges | undefined,
+  unresolved: ReadonlySet<string> | undefined,
 ): string | undefined {
-  return spaceByRefKey.get(lineageProjectKey(lineageRootThread(thread, lineage, launchers)));
+  const root = lineageRootThread(thread, lineage, launchers);
+  if (unresolved?.has(scopedThreadKey(scopeThreadRef(root.environmentId, root.id)))) {
+    return undefined;
+  }
+  return spaceByRefKey.get(lineageProjectKey(root));
 }
 
 export type SpaceTileStatus = "needs" | "working" | "idle";
@@ -169,6 +175,8 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   readonly placementOverrides?: ThreadPlacementOverrides;
   /** Same-environment launched lanes' launchers. */
   readonly launcherEdges?: LauncherEdges;
+  /** Launched lanes whose launcher isn't known yet, whose requests no Space lists meanwhile. */
+  readonly unresolvedLanes?: ReadonlySet<string>;
 }): SpacesView<T, G> {
   const resolved = resolveSpaces(input.state);
   const projects = indexSpaceProjects(resolved, input.groups);
@@ -216,7 +224,13 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
     // A request waits in its root thread's Space only, as its Needs you lists it.
     const requestSpace =
       needs && inboxThreadRequest(thread) !== null
-        ? requestSpaceId(thread, lineage, projects.spaceByRefKey, input.launcherEdges)
+        ? requestSpaceId(
+            thread,
+            lineage,
+            projects.spaceByRefKey,
+            input.launcherEdges,
+            input.unresolvedLanes,
+          )
         : null;
     const spaceIds =
       requestSpace === null
@@ -323,6 +337,8 @@ export function resolveSpaceScope<T extends SpacesThread, G extends SpacesGroup>
   readonly groups: ReadonlyArray<G>;
   readonly threads: ReadonlyArray<T>;
   readonly launcherEdges?: LauncherEdges;
+  /** Launched lanes whose launcher isn't known yet, whose requests no Space lists meanwhile. */
+  readonly unresolvedLanes?: ReadonlySet<string>;
 }): SpaceScope | null {
   const resolved = resolveSpaces(input.state);
   if (resolved.spaces.length < 2) return null;
@@ -339,7 +355,15 @@ export function resolveSpaceScope<T extends SpacesThread, G extends SpacesGroup>
     ) {
       threadKeys.add(key);
     }
-    if (requestSpaceId(thread, lineage, projects.spaceByRefKey, input.launcherEdges) === space.id) {
+    if (
+      requestSpaceId(
+        thread,
+        lineage,
+        projects.spaceByRefKey,
+        input.launcherEdges,
+        input.unresolvedLanes,
+      ) === space.id
+    ) {
       requestThreadKeys.add(key);
     }
   }

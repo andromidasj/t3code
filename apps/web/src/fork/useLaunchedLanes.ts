@@ -8,7 +8,7 @@ import { useQuietThreadShells } from "~/state/entities";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 
 import { isLiveThread } from "./liveThreads.logic";
-import { useForkSettings } from "./forkSettings";
+import { useForkSettings, type ForkSettings } from "./forkSettings";
 import {
   isLaunchedLaneCandidate,
   launcherLookupTargets,
@@ -18,6 +18,7 @@ import {
 } from "./launchedLanes";
 import { createLauncherCache, type LauncherCache } from "./launcherCache";
 import { readFirstTurnItem } from "./launcherLookup";
+import { sidebarThreadKey } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
 
 const LOOKUP_CONCURRENCY = 2;
@@ -138,3 +139,39 @@ export function useForkLauncherEdges(): LauncherEdges {
 export function readForkLauncherEdges(threads: readonly EnvironmentThreadShell[]): LauncherEdges {
   return resolveLauncherEdges(threads, cache.snapshot());
 }
+
+/** The session's launcher answers so far, re-rendering as each arrives. */
+export function useForkLauncherSenders(): LauncherSenders {
+  const current = cache;
+  return useSyncExternalStore(current.subscribe, current.snapshot, current.snapshot);
+}
+
+/**
+ * The launched lanes the hierarchy looks up whose launcher hasn't answered yet: their root, and so
+ * the Space their requests belong to, isn't known. None while the hierarchy is off.
+ */
+export function unresolvedLaneKeys(
+  threads: readonly EnvironmentThreadShell[],
+  senders: LauncherSenders,
+  settings: Pick<ForkSettings, "sidebarHierarchyEnabled" | "threadPlacementOverrides">,
+  now: string,
+): ReadonlySet<string> {
+  if (!settings.sidebarHierarchyEnabled) return NO_LANES;
+  const keys = new Set<string>();
+  for (const thread of threads) {
+    const key = sidebarThreadKey(thread);
+    if (senders.has(key)) continue;
+    if (
+      isLaunchedLaneCandidate(
+        thread,
+        (live) => isLiveThread(live, now),
+        settings.threadPlacementOverrides,
+      )
+    ) {
+      keys.add(key);
+    }
+  }
+  return keys;
+}
+
+const NO_LANES: ReadonlySet<string> = new Set();

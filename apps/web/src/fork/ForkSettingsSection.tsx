@@ -192,6 +192,24 @@ export function ForkSettingsSection() {
           }
         />
       ) : null}
+      {inboxMode ? (
+        <SettingsRow
+          devicePreference
+          title={gt`Inbox layout`}
+          description={gt`Full opens an ask over the whole main panel. Split keeps the list on the left and opens the ask in the panel beside it.`}
+          control={
+            <BoardHeaderMenu
+              label={gt`Inbox layout`}
+              value={settings.inboxLayout}
+              options={[
+                { value: "full", label: gt({ context: "Inbox layout" })`Full` },
+                { value: "split", label: gt({ context: "Inbox layout" })`Split` },
+              ]}
+              onChange={(inboxLayout) => updateForkSettings({ inboxLayout })}
+            />
+          }
+        />
+      ) : null}
       <SettingsRow
         devicePreference
         title={gt`Show projects & bots in @ mentions`}

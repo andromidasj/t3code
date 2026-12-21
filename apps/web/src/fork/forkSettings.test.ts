@@ -83,3 +83,11 @@ describe("inboxShortcuts", () => {
     });
   });
 });
+
+describe("inboxLayout", () => {
+  it("opens asks full until Split is chosen, and reads anything else as Full", () => {
+    expect(readForkSettings(storage({ spacesEnabled: true })).inboxLayout).toBe("full");
+    expect(readForkSettings(storage({ inboxLayout: "wide" })).inboxLayout).toBe("full");
+    expect(readForkSettings(storage({ inboxLayout: "split" })).inboxLayout).toBe("split");
+  });
+});

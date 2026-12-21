@@ -29,6 +29,9 @@ export type ThreadPlacement = "main" | "background";
 /** Placement exceptions by `environmentId:threadId` key; absent threads follow the automatic rule. */
 export type ThreadPlacementOverrides = Readonly<Record<string, ThreadPlacement>>;
 
+/** Where an Inbox ask opens: over the whole main panel, or in the panel beside its list. */
+export type InboxLayout = "full" | "split";
+
 export interface ForkSettings {
   /** The Board's row at the top of the sidebar; it also gates the Board's shortcut and launch. */
   readonly boardEnabled: boolean;
@@ -67,6 +70,7 @@ export interface ForkSettings {
   readonly panelSizeShortcuts: PanelSizeShortcuts;
   /** The Inbox's keys (Settings, Keybindings, Inbox). */
   readonly inboxShortcuts: InboxShortcuts;
+  readonly inboxLayout: InboxLayout;
 }
 
 export const FORK_SETTINGS_STORAGE_KEY = "t3code:fork:settings:v1";
@@ -91,6 +95,7 @@ export const DEFAULT_FORK_SETTINGS: ForkSettings = {
   openInSidePanelOnClick: true,
   panelSizeShortcuts: DEFAULT_PANEL_SIZE_SHORTCUTS,
   inboxShortcuts: DEFAULT_INBOX_SHORTCUTS,
+  inboxLayout: "full",
 };
 
 type ForkSettingsStorage = Pick<Storage, "getItem" | "setItem">;
@@ -217,6 +222,7 @@ function parseForkSettings(raw: string | null): ForkSettings {
         : DEFAULT_FORK_SETTINGS.openInSidePanelOnClick,
     panelSizeShortcuts: normalizePanelSizeShortcuts(record.panelSizeShortcuts),
     inboxShortcuts: normalizeInboxShortcuts(record.inboxShortcuts),
+    inboxLayout: record.inboxLayout === "split" ? "split" : DEFAULT_FORK_SETTINGS.inboxLayout,
   };
 }
 

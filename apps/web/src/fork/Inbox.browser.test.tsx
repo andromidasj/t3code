@@ -6737,6 +6737,31 @@ it("reads Waiting on you on a Running ask whose thread waits on the user, listin
   expect(page.getByText("The bot is working on your answer.").query()).toBeNull();
 });
 
+it("reads Waiting on you on a Running ask whose answers go to its desk's waiting thread (r1 #9)", async () => {
+  const waiting = threadAskingApproval("desk-approving", {
+    title: "Desk lane",
+    working: "running",
+  });
+  const board = structuredClone(BOARD);
+  board.desks[0]!.thread = `t3-thread://v2/${ENVIRONMENT_ID}/${waiting.id}`;
+  await using env = await mountInbox({ view: "inbox", threads: [waiting], board });
+  const { router } = env;
+  await vi.waitFor(() => expect(requestRow(waiting)).not.toBeNull());
+  await tab(/^Running/).click();
+  await expect
+    .element(acting().getByRole("button", { name: /Deploy the fix\?/ }))
+    .toMatchTextContent(/^Waiting on you: Deploy the fix\?/);
+  await acting()
+    .getByRole("button", { name: /Deploy the fix\?/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${waiting.id}`),
+  );
+  await expect
+    .element(page.getByText(/^Waiting on you: its thread needs your answer/))
+    .toBeVisible();
+});
+
 it("lists a delegated lane's approval in its root thread's Space, and a request in another Space only there", async () => {
   const lane = threadAskingApproval("lane-approve", {
     title: "Approve the deploy",

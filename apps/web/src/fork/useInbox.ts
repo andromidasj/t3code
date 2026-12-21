@@ -54,6 +54,7 @@ import {
   inboxFacets,
   inboxSequence,
   inboxTabAsks,
+  inboxThreadWaits,
   nextInboxAsk,
   resolveInboxFilter,
   searchInbox,
@@ -310,16 +311,33 @@ function inboxItemLocation(
   tab: InboxTab,
   sent: BoardSentAnswer | null,
 ) {
-  const target = resolveInboxItemTarget(row, environments);
   return {
-    params:
-      sent !== null
-        ? { environmentId: sent.environmentId, threadId: sent.threadId }
-        : target.kind === "thread"
-          ? { environmentId: target.environmentId, threadId: target.threadId }
-          : null,
+    params: inboxItemThread(row, environments, sent),
     search: { inboxItem: row.key, ...inboxTabSearch(tab) },
   };
+}
+
+/** The thread an ask opens over: the one its standing answer went to, else its answers' own. */
+function inboxItemThread(
+  row: BoardItemRow,
+  environments: Parameters<typeof resolveInboxItemTarget>[1],
+  sent: BoardSentAnswer | null,
+): { readonly environmentId: string; readonly threadId: string } | null {
+  if (sent !== null) return { environmentId: sent.environmentId, threadId: sent.threadId };
+  const target = resolveInboxItemTarget(row, environments);
+  return target.kind === "thread"
+    ? { environmentId: target.environmentId, threadId: target.threadId }
+    : null;
+}
+
+/** Whether the thread an ask opens over waits on the user, which Needs you lists as a request. */
+export function inboxAskThreadWaits(
+  model: Pick<InboxModel, "requests">,
+  row: BoardItemRow,
+  environments: Parameters<typeof resolveInboxItemTarget>[1],
+  sent: BoardSentAnswer | null,
+): boolean {
+  return inboxThreadWaits(model, inboxItemThread(row, environments, sent));
 }
 
 /**

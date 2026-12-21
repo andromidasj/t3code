@@ -51,7 +51,6 @@ import {
   isInboxFilterActive,
   inboxClosedDay,
   inboxNeedsRows,
-  inboxThreadWaits,
   isClosedAsk,
   type InboxClosedAsk,
   type InboxClosedEntry,
@@ -105,6 +104,7 @@ import {
   inboxTabSearch,
 } from "./inboxView";
 import {
+  inboxAskThreadWaits,
   resolveInboxItemTarget,
   useInbox,
   useInboxAnswerBlock,
@@ -394,7 +394,7 @@ function InboxMainList(props: {
             stuck={stuck}
             thread={runningThreadTitle(entry)}
             // Its thread waits on the user, not the bot.
-            waiting={inboxThreadWaits(model, entry.sent ?? askThreadRef(entry.row))}
+            waiting={inboxAskThreadWaits(model, entry.row, environments, entry.sent)}
             onOpen={() => void openItem(entry.row, { tab })}
           />
         ) : (

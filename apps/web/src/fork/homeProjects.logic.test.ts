@@ -467,6 +467,30 @@ describe("Projects entries", () => {
     expect(launch!.prs[0]).toMatchObject({ environmentId, projectId, number: 21 });
   });
 
+  it("goes by the newest copy of a pull request across the lineage, whichever thread holds it (closing xc#8)", () => {
+    const merged = {
+      ...projectThread,
+      pullRequests: [
+        {
+          ...pr,
+          snapshot: {
+            ...pr.snapshot!,
+            state: "merged" as const,
+            syncedAt: "2026-11-12T12:00:00.000Z",
+          },
+        },
+      ],
+    };
+    const project = desks([{ name: "A", thread: `t3-thread://v2/${environmentId}/launch` }]);
+    // The lane still holds yesterday's open copy.
+    for (const threads of [
+      [merged, lane],
+      [lane, merged],
+    ]) {
+      expect(boardProjectEntries(project, threads)[0]!.prs).toEqual([]);
+    }
+  });
+
   it("reads a project link's thread id as written when this client holds it, else decoded (r1 #11)", () => {
     const launched = makeThreadFixture({ id: ThreadId.make("mcp:launch:abc"), environmentId });
     const literal = makeThreadFixture({ id: ThreadId.make("odd%3Aid"), environmentId });

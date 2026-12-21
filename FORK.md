@@ -384,7 +384,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      bots keep them, BOARD.md `open/projects.json`) by priority, then due date, then name, as
      cards: name, health, due date, the chunks as a bar and a list, next, what it waits on and for
      how long, the Linear link, and, through its project thread's lineage (as Home's), its open
-     asks, live runs (each opens its job view) and pull requests (in the right panel); a project
+     asks, live runs (each opens its job view) and open pull requests, by the newest copy any of its
+     threads has (in the right panel); a project
      without a thread has no lineage and matches nothing. ↑/↓, ⌘↑/⌘↓, Enter (its thread), ⌘F
      (names, next steps, chunk titles) and Escape work as in the other lists. Health comes from
      the entry's facts only, by this Mac's calendar: Overdue (past due), Due soon (due within 3

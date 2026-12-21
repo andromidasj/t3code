@@ -189,6 +189,15 @@ function threadPullLinks(thread: EnvironmentThreadShell) {
     : linked;
 }
 
+type PullCopy = Pick<ReturnType<typeof threadPullLinks>[number], "snapshot">;
+
+/** Whether a thread's copy of a pull request replaces another's, so a stale one never revives it. */
+const isNewerPullCopy = (copy: PullCopy, held: PullCopy): boolean =>
+  !held.snapshot ||
+  (copy.snapshot !== null &&
+    copy.snapshot !== undefined &&
+    Date.parse(copy.snapshot.syncedAt) > Date.parse(held.snapshot.syncedAt));
+
 export function homeProjectLinks(
   threads: readonly EnvironmentThreadShell[],
   desks: readonly BoardDesk[],
@@ -270,13 +279,7 @@ export function homeProjectLinks(
         project(key, name);
         owners.add(key);
       }
-      // Keep closed snapshots in the index so a stale duplicate never revives a PR.
-      if (
-        previous?.snapshot &&
-        (!link.snapshot ||
-          Date.parse(previous.snapshot.syncedAt) >= Date.parse(link.snapshot.syncedAt))
-      )
-        continue;
+      if (previous !== undefined && !isNewerPullCopy(link, previous)) continue;
       pulls.set(id, {
         key: id,
         label: link.repository + "#" + link.number,
@@ -554,16 +557,17 @@ export function boardProjectEntries(
       let entryKey = `${desk.slug}/${plan.name || plan.thread || ""}`;
       while (seenKeys.has(entryKey)) entryKey += "+";
       seenKeys.add(entryKey);
-      const prs = new Map<string, ProjectPullRequest>();
+      // Each thread keeps its own copy of a pull request, so the newest says whether it closed.
+      const pulls = new Map<string, ProjectPullRequest & PullCopy>();
       for (const thread of members) {
         if (thread.archivedAt !== null) continue;
         for (const link of threadPullLinks(thread)) {
-          const state = link.snapshot?.state;
           const url = webUrl(link.url);
-          if (state === "closed" || state === "merged" || url === null) continue;
           const id = threadPullRequestKeyOf(link);
-          if (prs.has(id)) continue;
-          prs.set(id, {
+          const previous = pulls.get(id);
+          if (url === null || (previous !== undefined && !isNewerPullCopy(link, previous)))
+            continue;
+          pulls.set(id, {
             key: id,
             label: link.repository + "#" + link.number,
             title: link.snapshot?.title ?? thread.title,
@@ -573,9 +577,13 @@ export function boardProjectEntries(
             host: link.host,
             repository: link.repository,
             number: link.number,
+            snapshot: link.snapshot,
           });
         }
       }
+      const prs = [...pulls.values()].filter(
+        ({ snapshot }) => snapshot?.state !== "closed" && snapshot?.state !== "merged",
+      );
       return {
         key: entryKey,
         desk,
@@ -583,7 +591,7 @@ export function boardProjectEntries(
         name,
         thread: ref,
         lineage: key === null ? NO_LINEAGE : new Set([key, ...members.map(sidebarThreadKey)]),
-        prs: [...prs.values()],
+        prs,
       };
     })
     .toSorted((a, b) => compareProjectPlans(a.plan, a.name, b.plan, b.name));

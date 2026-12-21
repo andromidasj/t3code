@@ -1,34 +1,22 @@
-import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
 import { createEnvironmentRpcCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   ORCHESTRATION_V2_WS_METHODS,
-  RuntimeRequestId,
   TurnItemId,
-  type OrchestrationV2PendingRuntimeRequestSummary,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import { proposedPlanTitle } from "@t3tools/shared/proposedPlanText";
-import { Atom } from "effect/reactivity";
 import { useEffect } from "react";
 import { create } from "zustand";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
-import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
+import { environmentThreadShells } from "~/state/threads";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 
-import {
-  inboxPendingRequests,
-  inboxRequestKey,
-  inboxThreadRequest,
-  type InboxPendingRequest,
-  type InboxRequestCard,
-} from "./inbox.logic";
+import { inboxRequestKey, inboxThreadRequest, type InboxRequestCard } from "./inbox.logic";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 
 const turnItemRead = createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -43,7 +31,10 @@ const recordsRead = createEnvironmentRpcCommand(connectionAtomRuntime, {
 const READ_OPTIONS = { reportFailure: false, reportDefect: false } as const;
 
 /** The request a card is read for: its id, and whether it is a secret or link card. */
-type CardRequest = Pick<OrchestrationV2PendingRuntimeRequestSummary, "id" | "userOnly">;
+interface CardRequest {
+  readonly id: string;
+  readonly userOnly: boolean;
+}
 
 /**
  * The turn item a pending request's card most likely is: a secret or link card's id is the
@@ -157,7 +148,7 @@ async function readPendingCard(
   return { card: inboxRequestCard(item ?? null) };
 }
 
-/** The thread's live state a missing card or queue is read again on: its item count and request. */
+/** The thread's live state a missing card is read again on: its item count and request. */
 const threadState = (thread: Pick<EnvironmentThreadShell, "itemCount" | "source">) =>
   `${thread.itemCount}/${thread.source.pendingRuntimeRequest?.id ?? ""}`;
 
@@ -173,17 +164,14 @@ async function readRequestCard(thread: EnvironmentThreadShell, request: ThreadRe
   if (reading.has(key) || key in useRequestCardStore.getState().cards) return;
   if (tried.get(key) === state) return;
   tried.set(key, state);
-  const named = thread.source.pendingRuntimeRequest;
   reading.add(key);
   const read =
     request.kind === "plan" || request.requestId === null
       ? await readPlanCard(thread)
-      : await readPendingCard(
-          thread,
-          named?.id === request.requestId
-            ? named
-            : { id: RuntimeRequestId.make(request.requestId) },
-        );
+      : await readPendingCard(thread, {
+          id: request.requestId,
+          userOnly: request.kind === "secret" || request.kind === "link",
+        });
   reading.delete(key);
   const card = read?.card ?? null;
   if (card === null) {
@@ -196,62 +184,18 @@ async function readRequestCard(thread: EnvironmentThreadShell, request: ThreadRe
   useRequestCardStore.setState((current) => ({ cards: { ...current.cards, [key]: card } }));
 }
 
-/** Each waiting thread's pending runtime requests as last read, by sidebarThreadKey. */
-const useRequestQueueStore = create<{
-  readonly queues: Readonly<Record<string, ReadonlyArray<InboxPendingRequest>>>;
-}>(() => ({ queues: {} }));
-
-const queueReading = new Set<string>();
-const queueRead = new Map<string, string>();
-
-/** Reads the thread's pending runtime requests (no transcript) once per live state. */
-async function readRequestQueue(thread: EnvironmentThreadShell): Promise<void> {
-  const key = sidebarThreadKey(thread);
-  const state = threadState(thread);
-  if (queueReading.has(key) || queueRead.get(key) === state) return;
-  queueReading.add(key);
-  queueRead.set(key, state);
-  const result = await runAtomCommand(
-    appAtomRegistry,
-    recordsRead,
-    {
-      environmentId: thread.environmentId,
-      input: { threadId: thread.id, fields: ["runtimeRequests"] },
-    },
-    READ_OPTIONS,
-  );
-  queueReading.delete(key);
-  if (result._tag !== "Success") {
-    queueRead.delete(key);
-  } else {
-    const requests = inboxPendingRequests(result.value.runtimeRequests);
-    useRequestQueueStore.setState((current) => ({
-      queues: { ...current.queues, [key]: requests },
-    }));
-  }
-  const live = liveShell(thread);
-  if (live !== null && threadState(live) !== state) void readRequestQueue(live);
-}
-
 /**
- * The cards of the threads' current requests (readPendingCard, readPlanCard) and each waiting
- * thread's pending runtime requests, read as Needs you lists them, again as the thread's live
- * item count or request moves (quiet shells hold through a run), and a missing card on a revisit.
+ * The cards of the threads' current requests (readPendingCard, readPlanCard), read as Needs you
+ * lists them, again as the thread's live item count or request moves (quiet shells hold through
+ * a run), and a missing card on a revisit.
  */
 export function useInboxRequestCards(
   threads: ReadonlyArray<EnvironmentThreadShell>,
-  queues: ReadonlyMap<string, ReadonlyArray<InboxPendingRequest>>,
-): {
-  readonly cards: ReadonlyMap<string, InboxRequestCard>;
-  readonly queues: ReadonlyMap<string, ReadonlyArray<InboxPendingRequest>>;
-} {
+): ReadonlyMap<string, InboxRequestCard> {
   const cards = useRequestCardStore((state) => state.cards);
   const visits = useRequestCardStore((state) => state.visits);
-  const read = useRequestQueueStore((state) => state.queues);
-  const known = new Map(Object.entries(read));
-  for (const [key, queue] of queues) known.set(key, queue);
   const requests = threads.flatMap((thread) => {
-    const request = inboxThreadRequest(thread, known.get(sidebarThreadKey(thread)) ?? null);
+    const request = inboxThreadRequest(thread);
     return request === null || (request.kind !== "plan" && request.requestId === null)
       ? []
       : [{ thread, request }];
@@ -271,14 +215,10 @@ export function useInboxRequestCards(
       if (thread !== undefined && sidebarThreadKey(entry.thread) !== sidebarThreadKey(thread)) {
         continue;
       }
-      const shell = thread ?? entry.thread;
-      if (entry.request.requestId !== null && !queues.has(sidebarThreadKey(shell))) {
-        void readRequestQueue(shell);
-      }
-      void readRequestCard(shell, entry.request);
+      void readRequestCard(thread ?? entry.thread, entry.request);
     }
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads each request's card and its thread's pending requests from their environment as they appear, again as the thread's live state moves, and a missing card again as Needs you is visited
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads each request's card from its environment as it appears, again as the thread's live state moves, and a missing card again as Needs you is visited
   useEffect(() => {
     if (wanted === "") return;
     readAll();
@@ -291,41 +231,5 @@ export function useInboxRequestCards(
       for (const stop of stops) stop();
     };
   }, [readAll, watchedThreads, wanted]);
-  return { cards: new Map(Object.entries(cards)), queues: known };
-}
-
-const NO_QUEUES: ReadonlyMap<string, ReadonlyArray<InboxPendingRequest>> = new Map();
-const NO_DETAIL_ATOM = Atom.make<EnvironmentThreadStructure | null>(null).pipe(
-  Atom.withLabel("fork-inbox-request-detail:none"),
-);
-
-const pendingKey = (detail: EnvironmentThreadStructure | null) =>
-  detail === null ? "" : JSON.stringify(inboxPendingRequests(detail.projection.runtimeRequests));
-
-/**
- * The shown thread's pending runtime requests from its live detail (which its chat already
- * holds), by its sidebarThreadKey, so its row, bar, card and composer name one request as it
- * resolves; kept for its row once the thread is left, too.
- */
-export function useRouteThreadRequestQueue(): ReadonlyMap<
-  string,
-  ReadonlyArray<InboxPendingRequest>
-> {
-  const ref = useThreadRouteRef();
-  const key = useAtomValue(
-    ref === null ? NO_DETAIL_ATOM : environmentThreadDetails.quietThreadAtom(ref),
-    pendingKey,
-  );
-  const threadKey =
-    ref === null ? null : sidebarThreadKey({ environmentId: ref.environmentId, id: ref.threadId });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the thread's detail-read requests for its row once the chat that holds its detail closes
-  useEffect(() => {
-    if (threadKey === null || key === "") return;
-    const requests = JSON.parse(key) as ReadonlyArray<InboxPendingRequest>;
-    useRequestQueueStore.setState((current) => ({
-      queues: { ...current.queues, [threadKey]: requests },
-    }));
-  }, [key, threadKey]);
-  if (threadKey === null || key === "") return NO_QUEUES;
-  return new Map([[threadKey, JSON.parse(key) as ReadonlyArray<InboxPendingRequest>]]);
+  return new Map(Object.entries(cards));
 }

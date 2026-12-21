@@ -10872,6 +10872,126 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect("lists a thread's pending requests and waiting cards oldest first", () =>
+    Effect.gen(function* () {
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      const suffix = "shell-pending-set";
+      const threadId = yield* addRolledBackRecoveryCandidate(suffix);
+      const runId = RunId.make(`run:${suffix}:rolled-back`);
+      const nodeId = NodeId.make(`node:${suffix}:rolled-back`);
+      const now = yield* DateTime.now;
+      yield* sql`
+        UPDATE orchestration_v2_projection_runs
+        SET status = 'running', payload_json = json_set(payload_json, '$.status', 'running')
+        WHERE run_id = ${runId}
+      `;
+      const request = (
+        id: string,
+        kind: "command" | "user_input",
+        seconds: number,
+        status: "pending" | "resolved" = "pending",
+      ) =>
+        projectionStore.apply({
+          id: EventId.make(`event:${suffix}:${id}:${status}`),
+          type: "runtime-request.updated",
+          threadId,
+          runId,
+          nodeId,
+          driver,
+          occurredAt: now,
+          payload: {
+            id: RuntimeRequestId.make(id),
+            nodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind,
+            status,
+            responseCapability: {
+              type: "live",
+              providerSessionId: ProviderSessionId.make(`session:${suffix}`),
+            },
+            createdAt: DateTime.add(now, { seconds }),
+            resolvedAt: status === "resolved" ? DateTime.add(now, { seconds: 60 }) : null,
+          },
+        });
+      const pendingSets = Effect.gen(function* () {
+        const snapshot = (yield* projectionStore.getShellSnapshot()).threads.find(
+          (thread) => thread.id === threadId,
+        );
+        const memory = ProjectionStore.threadShellFromProjection(
+          yield* projectionStore.getThreadProjection(threadId),
+        );
+        return [snapshot, memory].map((shell) =>
+          shell?.pendingRequests?.map((entry) => `${entry.kind}:${entry.id}`),
+        );
+      });
+
+      // A question, then two approvals: the shell names the newest approval, the set keeps order.
+      yield* request(`question:${suffix}`, "user_input", 1);
+      yield* request(`first:${suffix}`, "command", 2);
+      yield* request(`second:${suffix}`, "command", 3);
+      const ordered = [
+        `user_input:question:${suffix}`,
+        `command:first:${suffix}`,
+        `command:second:${suffix}`,
+      ];
+      assert.deepEqual(yield* pendingSets, [ordered, ordered]);
+      const named = (yield* projectionStore.getShellSnapshot()).threads.find(
+        (thread) => thread.id === threadId,
+      )?.pendingRuntimeRequest;
+      assert.equal(named?.id, `second:${suffix}`);
+
+      // A secret card older than every request leads the set; the shell still names an approval.
+      yield* projectionStore.apply({
+        id: EventId.make(`event:${suffix}:secret`),
+        type: "turn-item.updated",
+        threadId,
+        runId,
+        nodeId,
+        driver,
+        occurredAt: now,
+        payload: {
+          id: TurnItemId.make(`secret:${suffix}`),
+          threadId,
+          runId,
+          nodeId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 2,
+          status: "waiting",
+          title: null,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: DateTime.add(now, { seconds: 10 }),
+          type: "secret_request",
+          label: "Deploy token",
+          reason: "Test pending input",
+          secretStatus: "pending",
+        },
+      });
+      const withSecret = [`secret:secret:${suffix}`, ...ordered];
+      assert.deepEqual(yield* pendingSets, [withSecret, withSecret]);
+
+      // Resolving the question in place drops it from the set.
+      yield* request(`question:${suffix}`, "user_input", 1, "resolved");
+      const afterAnswer = [`secret:secret:${suffix}`, ...ordered.slice(1)];
+      assert.deepEqual(yield* pendingSets, [afterAnswer, afterAnswer]);
+
+      // With nothing pending the shell leaves the set out.
+      yield* request(`first:${suffix}`, "command", 2, "resolved");
+      yield* request(`second:${suffix}`, "command", 3, "resolved");
+      yield* sql`
+        UPDATE orchestration_v2_projection_runs
+        SET status = 'completed', payload_json = json_set(payload_json, '$.status', 'completed')
+        WHERE run_id = ${runId}
+      `;
+      assert.deepEqual(yield* pendingSets, [undefined, undefined]);
+    }),
+  );
+
   it.effect("counts history inherited by fork shells, but not by side chats", () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;

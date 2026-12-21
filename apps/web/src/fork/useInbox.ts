@@ -94,7 +94,7 @@ import {
   useRouteInboxRequest,
   useRouteInboxTab,
 } from "./inboxView";
-import { useInboxRequestCards, useRouteThreadRequestQueue } from "./inboxRequests";
+import { useInboxRequestCards } from "./inboxRequests";
 import { useInboxUiStore } from "./inboxUiStore";
 import { openInboxSearch, useInboxSearch } from "./inboxSearch";
 import { filterSpaceRequestThreads, filterSpaceThreads, type SpaceScope } from "./spacesView.logic";
@@ -127,8 +127,7 @@ function useUnfilteredInboxModel(active: boolean): {
     if (retired !== "") forgetInboxMoves(retired.split("\n"));
   }, [retired]);
   const requestThreads = filterSpaceRequestThreads(space, threads);
-  const routeQueue = useRouteThreadRequestQueue();
-  const requests = useInboxRequestCards(active ? requestThreads : NO_THREADS, routeQueue);
+  const requestCards = useInboxRequestCards(active ? requestThreads : NO_THREADS);
   const seenRuns = useSeenRuns(active ? board : null, Date.parse(now));
   if (!active) return { model: EMPTY_INBOX, data: null, space };
   const launchedLanes = readForkLauncherEdges(threads);
@@ -140,8 +139,7 @@ function useUnfilteredInboxModel(active: boolean): {
     moves: moves.shown,
     threads: filterSpaceThreads(space, threads),
     requestThreads,
-    requestCards: requests.cards,
-    requestQueues: requests.queues,
+    requestCards,
     projects: boardProjectEntries(desks, threads, launchedLanes),
     endedRuns: inboxEndedRuns(seenRuns, desks, Date.parse(now)),
     rules: {

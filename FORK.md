@@ -397,9 +397,11 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      secret", "Needs approval", "Has a question") and its card's own title (read once per request
      with `getTurnItem`), its machine and how long it has waited, sorted by that wait like an
      ask and counted in Needs you. A row is one request, keyed by its thread and request id; a
-     thread lists one row, its current request: the oldest still pending (ties by id), read from
-     the open thread's live detail and other threads' records once per change, so a newer one never
-     takes the row, the bar, the composer's question or focus from it; the row says "+N more",
+     thread lists one row, its current request: the oldest still pending (ties by id), the first
+     of the pending set the thread's shell carries (`pendingRequests`: runtime requests and
+     waiting secret and link cards, absent with none; a server without it names one request), so a
+     newer one never takes the row, the bar, the composer's question or focus from it, and one
+     resolved anywhere leaves at once; the row says "+N more",
      and answering it opens the thread's next request in place before the Inbox moves on. A
      lane launched over MCP lists its requests only once its launcher is known, so they never
      show in the wrong Space first. One opens its

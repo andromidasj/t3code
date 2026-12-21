@@ -12,6 +12,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   RunId,
+  RuntimeRequestId,
   ServerConfig,
   ThreadId,
   TurnItemId,
@@ -413,6 +414,36 @@ export function threadWithHistory(
 const parentOf = (thread: FakeThread) =>
   thread.sideChatOf ?? thread.providerSubagentOf ?? thread.delegatedTaskOf;
 
+/**
+ * The shell's pending set, as the server builds it: waiting secret and link cards and pending
+ * runtime requests (a fixture's runtime record of a card counts once), oldest first.
+ */
+function pendingRequestsOf(
+  thread: FakeThread,
+): Pick<OrchestrationV2ThreadShell, "pendingRequests"> {
+  const cards = thread.items.flatMap((item) =>
+    (item.type === "secret_request" || item.type === "link_request") && item.status === "waiting"
+      ? [
+          {
+            id: RuntimeRequestId.make(item.id),
+            kind: item.type === "secret_request" ? ("secret" as const) : ("link" as const),
+            at: DateTime.formatIso(item.startedAt ?? item.updatedAt),
+          },
+        ]
+      : [],
+  );
+  const cardIds = new Set<string>(cards.map((card) => card.id));
+  const entries = [
+    ...cards,
+    ...(thread.runtimeRequests ?? []).flatMap((request) =>
+      request.status === "pending" && !cardIds.has(request.id)
+        ? [{ id: request.id, kind: request.kind, at: DateTime.formatIso(request.createdAt) }]
+        : [],
+    ),
+  ].toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at) || (a.id < b.id ? -1 : 1));
+  return entries.length === 0 ? {} : { pendingRequests: entries };
+}
+
 function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const latest = thread.runs.at(-1);
   const modelSelection = thread.modelSelection ?? MODEL;
@@ -452,6 +483,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     status: thread.working ?? (latest ? "completed" : "idle"),
     ...(thread.working ? { latestRunStartedAt: activeAt, latestRunCompletedAt: null } : {}),
     pendingRuntimeRequest: thread.pendingRuntimeRequest ?? null,
+    ...pendingRequestsOf(thread),
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
     hasActionableProposedPlan: (thread.plans ?? []).some(

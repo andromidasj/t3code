@@ -3,6 +3,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import {
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2GetThreadProjectionError,
   PlanId,
   ProjectId,
   ProviderInstanceId,
@@ -16,6 +17,7 @@ import {
   WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadLaunchInput,
+  type OrchestrationV2TurnItem,
   type ScheduledTask,
   type ThreadJumpKeybindingCommand,
   type ProjectReadFileInput,
@@ -6720,6 +6722,117 @@ it("keeps a pending question in front when the same thread asks for an approval,
   expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${asking.id}`);
   await expect.element(waitingBar()).toMatchTextContent(/Needs approval\s*Run the migration/);
   await vi.waitFor(() => expect(document.activeElement).toBe(approvalCard()));
+});
+
+/** `name`'s approval card, then a second one asked later ("Install the tool"), which its shell names. */
+function threadWithTwoApprovals(name: string, extra: Partial<FakeThread> = {}): FakeThread {
+  const first = threadWithApprovalCard(name, extra);
+  const request = first.runtimeRequests![0]!;
+  const id = RuntimeRequestId.make(`${name}-second`);
+  const nodeId = NodeId.make(`${name}-second-node`);
+  return {
+    ...first,
+    items: [
+      ...first.items,
+      {
+        ...first.items.at(-1)!,
+        ordinal: 3,
+        nodeId,
+        id: TurnItemId.make(`turn-item:runtime-request:${id}`),
+        requestId: id,
+        prompt: "Install the tool",
+        startedAt: LATER_AT,
+        updatedAt: LATER_AT,
+      } as OrchestrationV2TurnItem,
+    ],
+    runtimeRequests: [request, { ...request, id, nodeId, createdAt: LATER_AT }],
+    pendingRuntimeRequest: { id, kind: "command", createdAt: LATER_AT },
+  };
+}
+
+it("moves a thread's row to its next request once the oldest resolves elsewhere, though its shell names the same one, reading no request history (r1 #3, #4, #19, x1 #2)", async () => {
+  const both = threadWithTwoApprovals("remote", { title: "Thread remote", working: "waiting" });
+  const first = both.runtimeRequests![0]!;
+  // The shell alone names the queue: no read of the thread's request history, which may fail.
+  let historyReads = 0;
+  using _reads = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.getThreadProjection,
+    (input: { readonly fields?: ReadonlyArray<string> }) => {
+      if (input.fields?.includes("runtimeRequests") === true) {
+        historyReads += 1;
+        return Effect.fail(
+          new OrchestrationV2GetThreadProjectionError({
+            threadId: both.id,
+            message: "Failed to load the request history",
+          }),
+        );
+      }
+      return Effect.succeed(projectionOf(both));
+    },
+  );
+  await using _env = await mountInbox({ view: "inbox", threads: [both] });
+  await vi.waitFor(() => expect(requestRow(both)).not.toBeNull());
+  await expect
+    .element(page.elementLocator(requestRow(both)!))
+    .toMatchTextContent(/Needs approval: Run the migration \+1 more/);
+  // Allowed on another client: the card and request resolve in place, the shell still names the second.
+  updateFakeThread({
+    ...both,
+    items: both.items.map((item) =>
+      item.type === "approval_request" && item.requestId === first.id
+        ? { ...item, status: "completed", completedAt: LATER_AT }
+        : item,
+    ),
+    runtimeRequests: [
+      { ...first, status: "resolved", resolvedAt: LATER_AT, decision: "accept" },
+      both.runtimeRequests![1]!,
+    ],
+  });
+  await vi.waitFor(() =>
+    expect(requestRow(both)?.dataset.inboxKey).toBe(`${threadKey(both)}:remote-second`),
+  );
+  await expect
+    .element(page.elementLocator(requestRow(both)!))
+    .toMatchTextContent(/Needs approval: Install the tool/);
+  expect(requestRow(both)!.textContent).not.toMatch(/more/);
+  expect(historyReads).toBe(0);
+});
+
+it("keeps a pending secret card in front when the same thread asks for an approval (r1 #2)", async () => {
+  // As the server records a secret: a waiting card only, with no runtime request beside it.
+  const secret = {
+    ...threadAskingForSecret("vault-first", "Deploy token", { title: "Ship the fix" }),
+    runtimeRequests: [],
+  };
+  const approving = threadWithApprovalCard("vault-first");
+  const both: FakeThread = {
+    ...secret,
+    items: [
+      ...secret.items,
+      { ...approving.items.at(-1)!, ordinal: 3, startedAt: LATER_AT, updatedAt: LATER_AT },
+    ],
+    runtimeRequests: [{ ...approving.runtimeRequests![0]!, createdAt: LATER_AT }],
+    pendingRuntimeRequest: {
+      id: approving.runtimeRequests![0]!.id,
+      kind: "command",
+      createdAt: LATER_AT,
+    },
+  };
+  await using env = await mountInbox({ view: "inbox", threads: [secret] });
+  const { router } = env;
+  const secretCard = () => document.querySelector('form[data-v2-item-type="secret_request"]');
+  await vi.waitFor(() => expect(requestRow(secret)).not.toBeNull());
+  requestRow(secret)!.click();
+  await vi.waitFor(() => expect(secretCard()?.contains(document.activeElement)).toBe(true));
+
+  updateFakeThread(both, { detail: true });
+  await vi.waitFor(() => expect(approvalCard()).not.toBeNull());
+  await expect
+    .element(waitingBar())
+    .toMatchTextContent(/Asking for a secret\s*Deploy token\s*\+1 more/);
+  expect(router.state.location.search).toMatchObject({ inboxRequest: requestKey(secret) });
+  expect(secretCard()?.contains(document.activeElement)).toBe(true);
+  expect(runtimeResponses()).toEqual([]);
 });
 
 it("titles a provider question by its own words whatever id its provider gave the card, and search finds it (r1 #5)", async () => {

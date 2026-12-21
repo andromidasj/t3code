@@ -111,12 +111,20 @@ export function useLastSidebarView(spaceId: string | null): SidebarView {
   return views[sidebarViewKey(spaceId)] ?? "threads";
 }
 
+/** The section the Space last showed, read now; null for a Space this device never showed. */
+export const readLastSidebarView = (spaceId: string | null): SidebarView | null =>
+  readLocalStorageValue(VIEW_KEY, NO_VIEWS, ViewsSchema)[sidebarViewKey(spaceId)] ?? null;
+
 const VIEW_ROUTES_KEY = "t3code:fork:sidebar-view-routes";
 const ViewRouteSchema = Schema.Struct({
   /** The thread Threads showed, as a scoped thread key; null when it showed none. */
   thread: Schema.optional(Schema.NullOr(Schema.String)),
   /** The Inbox's tab and the ask it had open. */
   inbox: Schema.optional(Schema.Struct({ tab: Schema.String, item: Schema.NullOr(Schema.String) })),
+  /** The row last selected in a tab's list (or the ask open from it) and where it sat. */
+  focus: Schema.optional(
+    Schema.Struct({ tab: Schema.String, key: Schema.String, index: Schema.Number }),
+  ),
 });
 export type SidebarViewRoute = typeof ViewRouteSchema.Type;
 const ViewRoutesSchema = Schema.Record(Schema.String, ViewRouteSchema);
@@ -144,26 +152,94 @@ function routePlace(router: Pick<AnyRouter, "state">): {
  * Inbox's tab and ask. The Inbox | Threads switch comes back to them, and "/" to the section.
  */
 export function startSidebarViewTracking(router: AnyRouter): () => void {
-  const record = () => {
-    if (!readInboxMode()) return;
-    const place = routePlace(router);
-    if (place === null) return;
-    const key = sidebarViewKey(activeSpaceViewKey(readForkSettings()));
-    writeLocalStorageValue(
-      VIEW_KEY,
-      (current) => (current[key] === place.view ? current : { ...current, [key]: place.view }),
-      NO_VIEWS,
-      ViewsSchema,
-    );
-    writeLocalStorageValue(
-      VIEW_ROUTES_KEY,
-      (current) => ({ ...current, [key]: { ...current[key], ...place.route } }),
-      NO_VIEW_ROUTES,
-      ViewRoutesSchema,
-    );
-  };
+  const record = () => recordSidebarPlace(router);
   record();
   return router.subscribe("onResolved", record);
+}
+
+/**
+ * Records the place the route shows for the active Space (startSidebarViewTracking), also when a
+ * Space switch keeps the route, which then becomes the new Space's place.
+ */
+export function recordSidebarPlace(router: Pick<AnyRouter, "state">): void {
+  if (!readInboxMode()) return;
+  const place = routePlace(router);
+  if (place === null) return;
+  writeSidebarPlace(readActiveSpaceViewKey(), place.view, place.route);
+}
+
+function writeSidebarPlace(spaceId: string | null, view: SidebarView, route: SidebarViewRoute) {
+  const key = sidebarViewKey(spaceId);
+  writeLocalStorageValue(
+    VIEW_KEY,
+    (current) => (current[key] === view ? current : { ...current, [key]: view }),
+    NO_VIEWS,
+    ViewsSchema,
+  );
+  writeLocalStorageValue(
+    VIEW_ROUTES_KEY,
+    (current) => ({ ...current, [key]: { ...current[key], ...route } }),
+    NO_VIEW_ROUTES,
+    ViewRoutesSchema,
+  );
+}
+
+/**
+ * Records a chat whose ask left the Inbox under it as Threads' place: the route still names the
+ * ask, so the tracking took it for the Inbox's. `threadKey` is null for another Space's thread.
+ */
+export function rememberThreadsPlace(spaceId: string | null, threadKey: string | null): void {
+  writeSidebarPlace(spaceId, "threads", threadKey === null ? {} : { thread: threadKey });
+}
+
+/** Remembers the row selected in `tab`'s list, or the ask open from it, for the active Space. */
+export function rememberInboxFocus(tab: InboxTab, key: string, index: number): void {
+  const space = sidebarViewKey(readActiveSpaceViewKey());
+  writeLocalStorageValue(
+    VIEW_ROUTES_KEY,
+    (current) => {
+      const focus = current[space]?.focus;
+      return focus?.tab === tab && focus.key === key && focus.index === index
+        ? current
+        : { ...current, [space]: { ...current[space], focus: { tab, key, index } } };
+    },
+    NO_VIEW_ROUTES,
+    ViewRoutesSchema,
+  );
+}
+
+// Where each Space's list or open ask was scrolled, this session only, by Space then place.
+const scrollTops = new Map<string, { readonly place: string; readonly top: number }>();
+let pendingScroll: { readonly space: string; readonly place: string; readonly top: number } | null =
+  null;
+
+/** The scroll place of a tab's list, or of an open ask. */
+export const inboxScrollPlace = (input: { readonly tab: InboxTab } | { readonly item: string }) =>
+  "item" in input ? `ask:${input.item}` : `list:${input.tab}`;
+
+export function rememberInboxScroll(place: string, top: number): void {
+  scrollTops.set(sidebarViewKey(readActiveSpaceViewKey()), { place, top });
+}
+
+/**
+ * A Space switch returns to the Space's list or ask (`place`) where it was scrolled, when that is
+ * where it was left (takeInboxScroll).
+ */
+export function armInboxScroll(spaceId: string | null, place: string): void {
+  const space = sidebarViewKey(spaceId);
+  const saved = scrollTops.get(space);
+  pendingScroll = saved?.place === place ? { space, ...saved } : null;
+}
+
+/**
+ * The scroll a Space switch saved for `place`, once, as the place first shows after it; null
+ * for any other showing, which opens at the top.
+ */
+export function takeInboxScroll(place: string): number | null {
+  const pending = pendingScroll;
+  if (pending === null || pending.place !== place) return null;
+  pendingScroll = null;
+  return pending.space === sidebarViewKey(readActiveSpaceViewKey()) ? pending.top : null;
 }
 
 /** Where each view of the Space was last left on this device. */
@@ -353,16 +429,32 @@ export function moveInboxFocus(container: HTMLElement, step: 1 | -1): boolean {
 const LIST_SELECTOR = "[data-inbox-list]";
 const HOLDS_KEYBOARD = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
+/** Remembers the list row taking focus as its tab's selection (rememberInboxFocus). */
+export function rememberInboxRowFocus(list: HTMLElement, row: HTMLElement): void {
+  const tab = readInboxTab(list.dataset.inboxTab);
+  const key = row.dataset.inboxKey;
+  if (tab === undefined || key === undefined) return;
+  rememberInboxFocus(tab, key, Math.max(0, inboxRows(list).indexOf(row)));
+}
+
 /**
- * Puts focus on the main Inbox list (`list`, else the shown one): its last focused row, else its
- * first, so its keys work at once. Leaves it where it is in a text field, a dialog or a menu.
+ * Puts focus on the main Inbox list (`list`, else the shown one), so its keys work at once: the
+ * row last selected in its tab, else the one now where that row sat (it closed or moved), else
+ * its first. Leaves it where it is in a text field, a dialog or a menu. `keepScroll` leaves the
+ * list where a Space switch scrolled it.
  */
-export function focusInboxList(list?: HTMLElement | null): void {
+export function focusInboxList(list?: HTMLElement | null, keepScroll = false): void {
   const node = list ?? document.querySelector<HTMLElement>(LIST_SELECTOR);
   const active = document.activeElement;
   if (!node || node.contains(active) || isEditableFocused(active)) return;
   if (active?.closest(HOLDS_KEYBOARD) || isContextMenuOpen()) return;
   const rows = inboxRows(node);
-  const { focusKey } = useInboxUiStore.getState();
-  focusInboxRow(rows.find((row) => row.dataset.inboxKey === focusKey) ?? rows[0]);
+  const { focus } = readSidebarViewRoute(readActiveSpaceViewKey());
+  const selected =
+    focus === undefined || focus.tab !== node.dataset.inboxTab
+      ? rows[0]
+      : (rows.find((row) => row.dataset.inboxKey === focus.key) ??
+        rows[Math.min(focus.index, rows.length - 1)]);
+  if (keepScroll) selected?.focus({ preventScroll: true });
+  else focusInboxRow(selected);
 }

@@ -82,7 +82,12 @@ import {
   rememberBoardSentAnswer,
   useAnsweredBoardData,
 } from "./boardSentAnswers";
-import { rememberInboxOpened, toggleInboxConversation, useRouteInboxTab } from "./inboxView";
+import {
+  rememberInboxFocus,
+  rememberInboxOpened,
+  toggleInboxConversation,
+  useRouteInboxTab,
+} from "./inboxView";
 import { useInboxUiStore } from "./inboxUiStore";
 import {
   inboxAnswerBlock,
@@ -670,6 +675,10 @@ function InboxAskSteps(props: { readonly itemKey: string }) {
     { id: "next", entry: target(1), icon: <ArrowDownIcon /> },
   ] as const;
   const position = sequence.findIndex((entry) => entry.key === props.itemKey) + 1;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stores the open ask as its tab's selection, where the list (and a Space switch back) puts focus, or near it once it closes
+  useEffect(() => {
+    if (position > 0) rememberInboxFocus(tab, props.itemKey, position - 1);
+  }, [position, props.itemKey, tab]);
   return (
     <span className="inline-flex items-center gap-0.5">
       {position === 0 ? null : (

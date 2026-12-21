@@ -397,7 +397,7 @@ async function mountInbox(
     localStorage.removeItem("t3code:fork:board-answer-routes");
     localStorage.removeItem("t3code:fork:inbox-moves");
   });
-  useInboxUiStore.setState({ expandedKey: null, focusKey: null, sentNotice: null });
+  useInboxUiStore.setState({ expandedKey: null, spaceReturn: null, sentNotice: null });
   updateForkSettings({
     boardEnabled: true,
     spacesEnabled: !options.spacesOff,
@@ -1126,6 +1126,104 @@ it("brings Threads back to a thread only while its Space lists it, staying in th
   });
   await expect.element(spaceDot(/^Elsewhere/)).toHaveAttribute("aria-current", "true");
   expect(readForkSettings().activeSpaceId).toBe("elsewhere");
+});
+
+/** The main list's row of one of boardWithAsks' asks, by its key. */
+const askRow = (key: string | undefined) =>
+  mainRow(new RegExp(`Ask number ${key?.replace("studio/a", "")}\\?`));
+
+/** Studio's desk with `count` asks waiting now, each `lines` lines long. */
+function boardWithAsks(count: number, lines = 1) {
+  const desk = BOARD.desks[0]!;
+  const details = Array.from({ length: lines }, (_, line) => `Line ${line + 1} of the details.`);
+  return {
+    ...BOARD,
+    desks: [
+      {
+        ...desk,
+        items: Array.from({ length: count }, (_, index) => ({
+          id: `a${index + 1}`,
+          type: "decide",
+          ask: `Ask number ${index + 1}?`,
+          when: "now",
+          details: details.join("\n\n"),
+          options: ["Yes", "No"],
+        })),
+      },
+    ],
+  };
+}
+
+it("keeps each Space's list on a switch away and back: its selected row and its scroll", async () => {
+  await using env = await mountInbox({ view: "inbox", board: boardWithAsks(30) });
+  const { router } = env;
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(30));
+  const selected = rowKeys(mainAsks())[19];
+  await vi.waitFor(() => expect(focusedKey()).toBe(rowKeys(mainAsks())[0]));
+  for (let step = 0; step < 19; step += 1) await userEvent.keyboard("{ArrowDown}");
+  expect(focusedKey()).toBe(selected);
+  const list = () => mainList().element();
+  list().scrollTop = 300;
+  list().dispatchEvent(new Event("scroll"));
+
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
+  await spaceDot(/^Studio/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("studio"));
+  await vi.waitFor(() => expect(focusedKey()).toBe(selected));
+  expect(router.state.location.pathname).toBe("/inbox");
+  expect(list().scrollTop).toBe(300);
+});
+
+it("brings a Space back on its open ask after a switch, with its N of M", async () => {
+  await using env = await mountInbox({ view: "inbox", board: boardWithAsks(3, 80) });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  const position = () => card.element().querySelector("[data-inbox-ask-position]")?.textContent;
+  const pane = () => document.querySelector<HTMLElement>("[data-fork-inbox-pane]");
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(3));
+  const second = rowKeys(mainAsks())[1];
+  await askRow(second).click();
+  await vi.waitFor(() => expect(position()).toBe("2 of 4"));
+
+  // Elsewhere, never shown, keeps the chat; its Inbox's list is its place then.
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await spaceDot(/^Studio/).click();
+  await vi.waitFor(() => expect(router.state.location.search).toMatchObject({ inboxItem: second }));
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
+  await vi.waitFor(() => expect(position()).toBe("2 of 4"));
+  expect(pane()).not.toBeNull();
+
+  // Elsewhere comes back on its list, as left.
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
+});
+
+it("brings a Space back on its list, near where its open ask sat, once that ask has closed", async () => {
+  const board = boardWithAsks(3);
+  await using env = await mountInbox({ view: "inbox", board });
+  const { router } = env;
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(3));
+  const [first, second, third] = rowKeys(mainAsks());
+  await askRow(second).click();
+  await vi.waitFor(() => expect(router.state.location.search).toMatchObject({ inboxItem: second }));
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+
+  // The desk closes the ask meanwhile: Studio's list comes back on the row now in its place.
+  board.desks[0]!.items = board.desks[0]!.items.filter((item) => `studio/${item.id}` !== second);
+  await refreshBoard();
+  await spaceDot(/^Studio/).click();
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual([first, third]));
+  expect(router.state.location.search).not.toHaveProperty("inboxItem");
+  await vi.waitFor(() => expect(focusedKey()).toBe(third));
 });
 
 it("takes a reply the Inbox opened for Threads' place, and switches between it and the list", async () => {

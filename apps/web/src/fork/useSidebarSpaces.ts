@@ -12,7 +12,7 @@ import type {
   ScopedProjectRef,
   ScopedThreadRef,
 } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
   useEffect,
@@ -41,7 +41,8 @@ import {
   updateForkSettings,
   useForkSettings,
 } from "./forkSettings";
-import { isInboxMode } from "./inboxView";
+import { useInboxUiStore } from "./inboxUiStore";
+import { isInboxMode, readLastSidebarView, recordSidebarPlace } from "./inboxView";
 import { readSpaceLastThreads, writeSpaceLastThreads } from "./spaceLastThreads";
 import {
   pruneSpaceLastThreads,
@@ -172,6 +173,7 @@ export function useSidebarSpaces(input: {
 }): ForkSidebarSpaces {
   const gt = useGT();
   const navigate = useNavigate();
+  const router = useRouter();
   const settings = useForkSettings();
   const threads = useQuietThreadShells();
   // `YYYY-MM-DDTHH:mm` in UTC; badges only need snooze wakes to the minute.
@@ -292,6 +294,17 @@ export function useSidebarSpaces(input: {
     const from = spaces.indexOf(shownSpace);
     const to = spaces.findIndex((space) => space.id === id);
     if (to < 0) return;
+    // A Space left on its Inbox comes back there: its sidebar opens the place once it shows.
+    if (isInboxMode(settings) && readLastSidebarView(id) === "inbox") {
+      completeSidebarRouteReveal(routeReveal);
+      if (routeThreadKey !== null) followedRouteKeys.set(routeReveal, routeThreadKey);
+      pendingRouteKeys.delete(routeReveal);
+      clearSelection();
+      pendingSlideRef.current = { targetId: id, direction: to > from ? 1 : -1 };
+      useInboxUiStore.setState({ spaceReturn: id });
+      save(setActiveSpace(state, id));
+      return;
+    }
     const returnKey = resolveSpaceReturnThread({
       last: readSpaceLastThreads(),
       spaceId: id,
@@ -323,6 +336,9 @@ export function useSidebarSpaces(input: {
         to: "/$environmentId/$threadId",
         params: { environmentId: returnRef.environmentId, threadId: returnRef.threadId },
       });
+    } else {
+      // The route stays, so no route change records it as the new Space's place.
+      recordSidebarPlace(router);
     }
   };
   const openThreadInSpace = (ref: ScopedThreadRef, id: string) => {

@@ -1,12 +1,13 @@
-import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { AlarmClockIcon, BotIcon, InboxIcon } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 
 import { useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
+import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 import { readThreadShell } from "~/state/entities";
@@ -28,10 +29,13 @@ import {
 } from "./inboxShortcuts.logic";
 import { inboxKeyActs, inboxPendingQuestionShown } from "./inboxKeys";
 import {
+  armInboxScroll,
   focusInboxList,
   INBOX_PATH,
+  inboxScrollPlace,
   inboxTabSearch,
   readSidebarViewRoute,
+  rememberThreadsPlace,
   useActiveSpaceViewKey,
   useInboxMode,
   useLastSidebarView,
@@ -41,6 +45,7 @@ import {
 } from "./inboxView";
 import type { SpaceScope } from "./spacesView.logic";
 import { useInboxShown } from "./InboxItemScope";
+import { useInboxUiStore } from "./inboxUiStore";
 import { useInbox, useOpenInboxItem } from "./useInbox";
 
 export function useInboxTabLabels(): Readonly<Record<InboxTab, string>> {
@@ -74,7 +79,7 @@ export function useForkInboxHome(): boolean {
  * The Inbox | Threads switch for the shown Space: each comes back where it was left
  * (SidebarViewRoute), the Inbox's tab or listed ask, Threads' thread while it exists in the Space.
  * Else Threads shows an open ask's thread as a plain chat, or from the list starts the Space's new
- * thread.
+ * thread. A Space switch to a Space left on its Inbox opens its place the same way.
  */
 function useSidebarSection(
   spaceId: string | null,
@@ -84,22 +89,46 @@ function useSidebarSection(
 ) {
   const shown = useInboxShown();
   const routeItem = useRouteInboxItem();
+  const routeThread = useThreadRouteRef();
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
   const navigate = useNavigate();
   const openItem = useOpenInboxItem();
-  const choose = useStableCallback((next: SidebarView) => {
-    if ((next === "inbox") === shown) return;
+  // The tab's list where its open ask closed or left it puts focus near it (focusInboxList). A
+  // Space switch also brings back where that place was scrolled.
+  const openInboxPlace = useStableCallback((spaceSwitch: boolean) => {
     const left = readSidebarViewRoute(spaceId);
-    if (next === "inbox") {
-      const tab = readInboxTab(left.inbox?.tab) ?? "needs";
-      const ask = inboxTabItems(model, tab).find((entry) => entry.key === left.inbox?.item);
-      if (ask !== undefined) {
-        void openItem(ask.row, { tab });
-        return;
-      }
-      void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab) });
+    const tab = readInboxTab(left.inbox?.tab) ?? "needs";
+    const ask = inboxTabItems(model, tab).find((entry) => entry.key === left.inbox?.item);
+    if (spaceSwitch) {
+      armInboxScroll(spaceId, inboxScrollPlace(ask === undefined ? { tab } : { item: ask.key }));
+    }
+    if (ask !== undefined) {
+      void openItem(ask.row, { tab });
       return;
     }
+    void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab) });
+  });
+  const spaceReturn = useInboxUiStore((state) => state.spaceReturn);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the Inbox place of the Space a switch just showed, once its Inbox is the one this renders
+  useLayoutEffect(() => {
+    if (spaceReturn === null || spaceReturn !== spaceId) return;
+    useInboxUiStore.setState({ spaceReturn: null });
+    openInboxPlace(true);
+  }, [openInboxPlace, spaceId, spaceReturn]);
+  const staleThread =
+    !shown && routeItem !== null && routeThread !== null ? scopedThreadKey(routeThread) : null;
+  const staleListed = staleThread !== null && (space === null || space.threadKeys.has(staleThread));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stores a chat whose ask left the Inbox under it as Threads' place, which the route tracking took for the Inbox's
+  useEffect(() => {
+    if (staleThread !== null) rememberThreadsPlace(spaceId, staleListed ? staleThread : null);
+  }, [spaceId, staleListed, staleThread]);
+  const choose = useStableCallback((next: SidebarView) => {
+    if ((next === "inbox") === shown) return;
+    if (next === "inbox") {
+      openInboxPlace(false);
+      return;
+    }
+    const left = readSidebarViewRoute(spaceId);
     // Another Space's thread would take the sidebar along to that Space.
     const threadRef =
       left.thread && (space === null || space.threadKeys.has(left.thread))

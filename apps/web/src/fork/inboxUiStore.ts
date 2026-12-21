@@ -3,9 +3,8 @@ import { create } from "zustand";
 interface InboxUiState {
   /** The item whose full conversation shows above its card; any other item opens collapsed. */
   readonly expandedKey: string | null;
-  /** The row the main list focuses when it next shows: the last one focused there, or the ask
-   * Escape came back from. */
-  readonly focusKey: string | null;
+  /** The Space a switch just showed, whose Inbox place its sidebar opens (InboxSections). */
+  readonly spaceReturn: string | null;
   /** The ask just answered from the item view, whose "Sent to" bar shows above the ask it advanced
    * to, in the Space it was answered in, until it times out, the app leaves that page, or a newer
    * answer or move goes out (retireSentNotice). */
@@ -18,10 +17,10 @@ interface InboxUiState {
   } | null;
 }
 
-/** Session state: what the Inbox has unfolded, and where the list's focus returns. */
+/** Session state: what the Inbox has unfolded, and the Space whose Inbox place reopens. */
 export const useInboxUiStore = create<InboxUiState>(() => ({
   expandedKey: null,
-  focusKey: null,
+  spaceReturn: null,
   sentNotice: null,
 }));
 

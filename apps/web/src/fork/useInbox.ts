@@ -396,7 +396,8 @@ export function useBackToInboxList() {
   const router = useRouter();
   return () => {
     const { location } = router.state;
-    useInboxUiStore.setState({ focusKey: location.search.inboxItem ?? null, sentNotice: null });
+    // The open ask is its tab's selection already (InboxAskSteps), so the list focuses its row.
+    useInboxUiStore.setState({ sentNotice: null });
     void navigate({ to: INBOX_PATH, search: inboxTabSearch(locationInboxTab(location)) });
   };
 }

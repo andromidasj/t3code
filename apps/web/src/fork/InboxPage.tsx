@@ -91,13 +91,17 @@ import { onInboxListKeyDown } from "./inboxKeys";
 import {
   focusInboxList,
   INBOX_PATH,
+  inboxScrollPlace,
   isInboxAskUnread,
+  rememberInboxRowFocus,
+  rememberInboxScroll,
+  takeInboxScroll,
+  useActiveSpaceViewKey,
   useInboxOpened,
   useInboxMode,
   useRouteInboxTab,
   inboxTabSearch,
 } from "./inboxView";
-import { useInboxUiStore } from "./inboxUiStore";
 import {
   resolveInboxItemTarget,
   useInbox,
@@ -128,6 +132,7 @@ export function InboxPage() {
   const labels = useInboxTabLabels();
   const askKey = useInboxItemScope(inboxItem ?? null);
   const pullRequestPanelRef = useInboxPullRequestPanelRef();
+  const spaceKey = useActiveSpaceViewKey();
   if (!inboxMode) return <Navigate to="/" replace />;
 
   // Every desk of the Space's Board, so one with only Today or jobs can be picked too.
@@ -179,9 +184,9 @@ export function InboxPage() {
               pullRequestPanelRef={pullRequestPanelRef}
             />
           ) : (
-            /* Keyed so the list opens afresh, and takes focus, on each tab. */
+            /* Keyed so the list opens afresh, and takes focus, on each tab and in each Space. */
             <InboxMainList
-              key={tab}
+              key={`${spaceKey ?? ""}:${tab}`}
               model={model}
               tab={tab}
               label={labels[tab]}
@@ -439,10 +444,14 @@ function InboxMainList(props: {
   const empty = groups.every((group) => group.entries.length === 0) && replies.length === 0;
   const listRef = useRef<HTMLDivElement>(null);
   const ready = props.boardRead && !empty;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves DOM focus onto the list as it opens, or as its rows first load, so its keys work without a click
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves DOM focus onto the list as it opens, or as its rows first load, so its keys work without a click; after a Space switch, at the list's scroll then
   useEffect(() => {
-    if (ready) focusInboxList(listRef.current);
-  }, [ready]);
+    const list = listRef.current;
+    if (!ready || list === null) return;
+    const top = takeInboxScroll(inboxScrollPlace({ tab }));
+    if (top !== null) list.scrollTop = top;
+    focusInboxList(list, top !== null);
+  }, [ready, tab]);
   // Counted, not measured: `ch` sizes the column to the longest source, so rows stay cheap.
   const sourceChars = Math.max(
     0,
@@ -452,13 +461,18 @@ function InboxMainList(props: {
     <div
       ref={listRef}
       data-inbox-list
+      data-inbox-tab={tab}
       role="region"
       aria-label={props.label}
       onKeyDown={(event) => onInboxListKeyDown(event, inboxShortcuts, { router })}
       onFocus={(event) => {
-        const key = event.target instanceof HTMLElement ? event.target.dataset.inboxKey : undefined;
-        if (key !== undefined) useInboxUiStore.setState({ focusKey: key });
+        if (event.target instanceof HTMLElement && event.target.dataset.inboxRow !== undefined) {
+          rememberInboxRowFocus(event.currentTarget, event.target);
+        }
       }}
+      onScroll={(event) =>
+        rememberInboxScroll(inboxScrollPlace({ tab }), event.currentTarget.scrollTop)
+      }
       className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
     >
       {empty ? <InboxEmpty tab={tab} filtered={props.filtered} /> : null}

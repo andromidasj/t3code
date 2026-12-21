@@ -35,6 +35,8 @@ export type LaunchedLaneThread = Pick<
 export interface LaunchedLaneRef {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  /** The lane's state when asked (its item count): a read that found no first item tries again once it moves. */
+  readonly state?: string;
 }
 
 /** Each looked-up lane's launcher by the lane's key; null when its first message names none. */

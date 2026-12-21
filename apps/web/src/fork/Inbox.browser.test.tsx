@@ -7183,6 +7183,61 @@ it("lists an MCP-launched lane's approval nowhere until its launcher is known, t
   expect(requestRow(lane)).toBeNull();
 });
 
+it("looks up an MCP-launched lane's first item again once its thread changes, after a read that found none (r1 #7)", async () => {
+  const launched = launchedLaneWithHistory("launch-late", DESK_THREAD.id);
+  const lane: FakeThread = {
+    ...threadAskingApproval("launch-late", { projectId: OTHER_PROJECT, working: "waiting" }),
+    title: "Late lane",
+    items: launched.items,
+    launchedBy: DESK_THREAD.id,
+  };
+  let ready = false;
+  using _reads = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.getTurnItem,
+    (input: { readonly threadId: ThreadId; readonly itemId: TurnItemId }) =>
+      Effect.succeed({
+        item:
+          input.threadId === lane.id && !ready
+            ? null
+            : ((input.threadId === lane.id ? lane : DESK_THREAD).items.find(
+                (item) => item.id === input.itemId,
+              ) ?? null),
+      }),
+  );
+  resetLauncherCache();
+  onTestFinished(resetLauncherCache);
+  updateForkSettings({ sidebarHierarchyEnabled: true });
+  await using _env = await mountInbox({ view: "inbox", threads: [lane] });
+  await expect.element(mainRow(/How much budget/)).toBeVisible();
+  expect(requestRow(lane)).toBeNull();
+  // The launch message lands: the thread's next change reads it again.
+  ready = true;
+  updateFakeThread({ ...lane, items: [...lane.items, { ...lane.items.at(-1)!, ordinal: 9 }] });
+  await vi.waitFor(() => expect(requestRow(lane)).not.toBeNull());
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  expect(requestRow(lane)).toBeNull();
+});
+
+it("lists an MCP-launched lane's approval in its launcher's Space with thread nesting off (r1 #8)", async () => {
+  const launched = launchedLaneWithHistory("launch-flat", DESK_THREAD.id);
+  const lane: FakeThread = {
+    ...threadAskingApproval("launch-flat", { projectId: OTHER_PROJECT, working: "waiting" }),
+    title: "Flat lane",
+    items: launched.items,
+    launchedBy: DESK_THREAD.id,
+  };
+  resetLauncherCache();
+  onTestFinished(resetLauncherCache);
+  updateForkSettings({ sidebarHierarchyEnabled: false });
+  await using _env = await mountInbox({ view: "inbox", threads: [lane] });
+  await vi.waitFor(() => expect(requestRow(lane)).not.toBeNull());
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await expect.element(tab(/^Needs you/)).toBeVisible();
+  expect(requestRow(lane)).toBeNull();
+});
+
 it("lists a delegated lane's approval in its root thread's Space, and a request in another Space only there", async () => {
   const lane = threadAskingApproval("lane-approve", {
     title: "Approve the deploy",

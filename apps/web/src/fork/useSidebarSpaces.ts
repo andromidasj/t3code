@@ -55,6 +55,7 @@ import {
 } from "./spaces.logic";
 import type { LauncherEdges } from "./sidebarLineage";
 import { buildSpacesView, type SpacesView } from "./spacesView.logic";
+import { resolveLauncherEdges } from "./launchedLanes";
 import { unresolvedLaneKeys, useForkLauncherSenders } from "./useLaunchedLanes";
 import {
   withThreadPlacementItem,
@@ -214,6 +215,7 @@ export function useSidebarSpaces(input: {
           !routeKept,
         routeDraftProject: input.routeDraftProject,
         ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
+        requestLaunchers: resolveLauncherEdges(threads, launcherSenders),
         unresolvedLanes: unresolvedLaneKeys(
           threads,
           launcherSenders,

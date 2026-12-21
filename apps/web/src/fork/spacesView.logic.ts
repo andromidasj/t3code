@@ -173,8 +173,10 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   readonly now: string;
   readonly localLastVisitedAt: Readonly<Record<string, string>>;
   readonly placementOverrides?: ThreadPlacementOverrides;
-  /** Same-environment launched lanes' launchers. */
+  /** Same-environment launched lanes' launchers, as the sidebar nests them. */
   readonly launcherEdges?: LauncherEdges;
+  /** The launchers a request's root follows, nested or not; else `launcherEdges`. */
+  readonly requestLaunchers?: LauncherEdges;
   /** Launched lanes whose launcher isn't known yet, whose requests no Space lists meanwhile. */
   readonly unresolvedLanes?: ReadonlySet<string>;
 }): SpacesView<T, G> {
@@ -228,7 +230,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
             thread,
             lineage,
             projects.spaceByRefKey,
-            input.launcherEdges,
+            input.requestLaunchers ?? input.launcherEdges,
             input.unresolvedLanes,
           )
         : null;
@@ -337,6 +339,8 @@ export function resolveSpaceScope<T extends SpacesThread, G extends SpacesGroup>
   readonly groups: ReadonlyArray<G>;
   readonly threads: ReadonlyArray<T>;
   readonly launcherEdges?: LauncherEdges;
+  /** The launchers a request's root follows, nested or not; else `launcherEdges`. */
+  readonly requestLaunchers?: LauncherEdges;
   /** Launched lanes whose launcher isn't known yet, whose requests no Space lists meanwhile. */
   readonly unresolvedLanes?: ReadonlySet<string>;
 }): SpaceScope | null {
@@ -360,7 +364,7 @@ export function resolveSpaceScope<T extends SpacesThread, G extends SpacesGroup>
         thread,
         lineage,
         projects.spaceByRefKey,
-        input.launcherEdges,
+        input.requestLaunchers ?? input.launcherEdges,
         input.unresolvedLanes,
       ) === space.id
     ) {

@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { ThreadId, type EnvironmentId } from "@t3tools/contracts";
 import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
@@ -6,6 +7,7 @@ import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useQuietThreadShells } from "~/state/entities";
 import { useConnectedEnvironmentIds } from "~/state/environments";
+import { environmentThreadShells } from "~/state/threads";
 
 import { isLiveThread } from "./liveThreads.logic";
 import { useForkSettings, type ForkSettings } from "./forkSettings";
@@ -14,6 +16,7 @@ import {
   launcherLookupTargets,
   resolveLauncherEdges,
   senderFromFirstItem,
+  type LaunchedLaneRef,
   type LauncherSenders,
 } from "./launchedLanes";
 import { createLauncherCache, type LauncherCache } from "./launcherCache";
@@ -89,36 +92,46 @@ export function reloadLauncherCache(): void {
 }
 
 /**
+ * The launched lanes looked up: the ones the sidebar would list as ownerless bot lanes. Their
+ * launchers decide the Space their requests belong to, so they're looked up whether or not the
+ * hierarchy nests them.
+ */
+function launchedLaneCandidates(
+  threads: readonly EnvironmentThreadShell[],
+  settings: Pick<ForkSettings, "threadPlacementOverrides">,
+  now: string,
+): EnvironmentThreadShell[] {
+  return threads.filter((thread) =>
+    isLaunchedLaneCandidate(
+      thread,
+      (live) => isLiveThread(live, now),
+      settings.threadPlacementOverrides,
+    ),
+  );
+}
+
+/**
  * The launcher edges of same-environment launched lanes. Looks up the lanes the sidebar would
- * list as ownerless bot lanes, and the launched lanes up their launcher chains, once each; none
- * while the hierarchy is off. Until a lane's answer arrives it keeps no edge, so it stays where
- * it lands without one.
+ * list as ownerless bot lanes, and the launched lanes up their launcher chains, once each (a lane
+ * whose first message isn't there yet again as its thread moves). The edges are none while the
+ * hierarchy is off. Until a lane's answer arrives it keeps no edge, so it stays where it lands.
  */
 export function useForkLauncherEdges(): LauncherEdges {
   const threads: readonly EnvironmentThreadShell[] = useQuietThreadShells();
   const connectedEnvironmentIds = useConnectedEnvironmentIds();
-  const { sidebarHierarchyEnabled, threadPlacementOverrides } = useForkSettings();
+  const settings = useForkSettings();
   const registry = useContext(RegistryContext);
   const nowMinute = useNowMinute();
   const current = cache;
-  const senders = useSyncExternalStore(current.subscribe, current.snapshot, current.snapshot);
+  const senders = useForkLauncherSenders();
   const previousConnectedRef = useRef<ReadonlySet<EnvironmentId>>(new Set());
   const connectedSet = new Set(connectedEnvironmentIds);
-  const now = `${nowMinute}:00.000Z`;
-  const candidates = sidebarHierarchyEnabled
-    ? threads.filter((thread) =>
-        isLaunchedLaneCandidate(
-          thread,
-          (live) => isLiveThread(live, now),
-          threadPlacementOverrides,
-        ),
-      )
-    : [];
+  const candidates = launchedLaneCandidates(threads, settings, `${nowMinute}:00.000Z`);
   const targets = launcherLookupTargets(candidates, threads, senders).filter((ref) =>
     connectedSet.has(ref.environmentId),
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- queues connected environments' unanswered lanes in the session's launcher cache and clears failure cooldowns when an environment reconnects
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- queues connected environments' unanswered lanes in the session's launcher cache, again as a lane's live shell moves (its first message may land late), and clears failure cooldowns when an environment reconnects
   useEffect(() => {
     const previous = previousConnectedRef.current;
     for (const environmentId of connectedEnvironmentIds) {
@@ -126,12 +139,23 @@ export function useForkLauncherEdges(): LauncherEdges {
     }
     previousConnectedRef.current = new Set(connectedEnvironmentIds);
     if (targets.length === 0) return;
-    current.request(targets, (ref) =>
-      readFirstTurnItem(registry, ref).then((item) => senderFromFirstItem(ref.threadId, item)),
-    );
+    const read = (ref: LaunchedLaneRef) =>
+      readFirstTurnItem(registry, ref).then((item) =>
+        item === null ? undefined : senderFromFirstItem(ref.threadId, item),
+      );
+    // Quiet shells hold the item count through a run, so the live one says when to look again.
+    const live = (ref: LaunchedLaneRef) =>
+      environmentThreadShells.threadShellAtom(scopeThreadRef(ref.environmentId, ref.threadId));
+    const ask = (ref: LaunchedLaneRef) =>
+      current.request([{ ...ref, state: String(registry.get(live(ref))?.itemCount ?? "") }], read);
+    for (const ref of targets) ask(ref);
+    const stops = targets.map((ref) => registry.subscribe(live(ref), () => ask(ref)));
+    return () => {
+      for (const stop of stops) stop();
+    };
   }, [connectedEnvironmentIds, registry, targets]);
 
-  if (!sidebarHierarchyEnabled) return NO_EDGES;
+  if (!settings.sidebarHierarchyEnabled) return NO_EDGES;
   return resolveLauncherEdges(threads, senders);
 }
 
@@ -147,31 +171,18 @@ export function useForkLauncherSenders(): LauncherSenders {
 }
 
 /**
- * The launched lanes the hierarchy looks up whose launcher hasn't answered yet: their root, and so
- * the Space their requests belong to, isn't known. None while the hierarchy is off.
+ * The launched lanes looked up whose launcher hasn't answered yet: their root, and so the Space
+ * their requests belong to, isn't known.
  */
 export function unresolvedLaneKeys(
   threads: readonly EnvironmentThreadShell[],
   senders: LauncherSenders,
-  settings: Pick<ForkSettings, "sidebarHierarchyEnabled" | "threadPlacementOverrides">,
+  settings: Pick<ForkSettings, "threadPlacementOverrides">,
   now: string,
 ): ReadonlySet<string> {
-  if (!settings.sidebarHierarchyEnabled) return NO_LANES;
-  const keys = new Set<string>();
-  for (const thread of threads) {
-    const key = sidebarThreadKey(thread);
-    if (senders.has(key)) continue;
-    if (
-      isLaunchedLaneCandidate(
-        thread,
-        (live) => isLiveThread(live, now),
-        settings.threadPlacementOverrides,
-      )
-    ) {
-      keys.add(key);
-    }
-  }
-  return keys;
+  return new Set(
+    launchedLaneCandidates(threads, settings, now)
+      .map(sidebarThreadKey)
+      .filter((key) => !senders.has(key)),
+  );
 }
-
-const NO_LANES: ReadonlySet<string> = new Set();

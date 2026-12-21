@@ -3,8 +3,11 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { LaunchedLaneRef, LauncherSenders } from "./launchedLanes";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 
-/** Reads a lane's launcher: the thread id, or null when its first message names none. */
-export type LauncherReader = (ref: LaunchedLaneRef) => Promise<ThreadId | null>;
+/**
+ * Reads a lane's launcher: the thread id, null when its first message names none, or undefined
+ * when that message isn't there yet.
+ */
+export type LauncherReader = (ref: LaunchedLaneRef) => Promise<ThreadId | null | undefined>;
 
 export interface LauncherCache {
   /** Every answer so far, by lane key. A new map only when an answer arrives. */
@@ -12,16 +15,17 @@ export interface LauncherCache {
   readonly subscribe: (listener: () => void) => () => void;
   /**
    * Queues the lanes not answered, queued or in flight yet, at most `concurrency` reads at a
-   * time. A lane whose read failed waits `retryAfterMs` before another try.
+   * time. A lane whose read failed waits `retryAfterMs` before another try; one whose first
+   * message wasn't there yet waits for its `state` to move.
    */
   readonly request: (refs: readonly LaunchedLaneRef[], read: LauncherReader) => void;
-  /** Drops failure cooldowns for `environmentId` so a reconnect retries right away. */
+  /** Drops failure cooldowns and missing marks for `environmentId` so a reconnect retries right away. */
   readonly clearFailuresForEnvironment: (environmentId: EnvironmentId) => void;
 }
 
 /**
  * A lane's launcher never changes, so each answer, a miss included, is kept for the app session
- * and the lane is never read again.
+ * and the lane is never read again. A first message not there yet is no answer.
  */
 export function createLauncherCache(options: {
   readonly concurrency: number;
@@ -35,6 +39,7 @@ export function createLauncherCache(options: {
   const queued: Array<{ key: string; ref: LaunchedLaneRef; read: LauncherReader }> = [];
   const pending = new Set<string>();
   const failedAt = new Map<string, number>();
+  const missingAt = new Map<string, string>();
   const listeners = new Set<() => void>();
   let inFlight = 0;
 
@@ -52,7 +57,8 @@ export function createLauncherCache(options: {
           inFlight -= 1;
           pending.delete(key);
           failedAt.delete(key);
-          settle(key, sender);
+          if (sender === undefined) missingAt.set(key, ref.state ?? "");
+          else settle(key, sender);
           pump();
         },
         () => {
@@ -75,6 +81,8 @@ export function createLauncherCache(options: {
       for (const ref of refs) {
         const key = sidebarThreadKey({ environmentId: ref.environmentId, id: ref.threadId });
         if (senders.has(key) || pending.has(key)) continue;
+        if (missingAt.get(key) === (ref.state ?? "")) continue;
+        missingAt.delete(key);
         const failed = failedAt.get(key);
         if (failed !== undefined && now() - failed < options.retryAfterMs) continue;
         pending.add(key);
@@ -86,6 +94,9 @@ export function createLauncherCache(options: {
       const prefix = `${environmentId}:`;
       for (const key of failedAt.keys()) {
         if (key.startsWith(prefix)) failedAt.delete(key);
+      }
+      for (const key of missingAt.keys()) {
+        if (key.startsWith(prefix)) missingAt.delete(key);
       }
     },
   };

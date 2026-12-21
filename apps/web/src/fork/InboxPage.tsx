@@ -634,6 +634,7 @@ function InboxRecentlyClosedLink(props: { count: number }) {
 
 function InboxEmpty(props: { tab: InboxTab; filtered: boolean }) {
   const gt = useGT();
+  if (props.tab === "needs" && !props.filtered) return <InboxZero />;
   const text = props.filtered
     ? gt`No asks here match this filter.`
     : {
@@ -647,6 +648,24 @@ function InboxEmpty(props: { tab: InboxTab; filtered: boolean }) {
       <EmptyHeader>
         <EmptyMedia variant="icon">{props.filtered ? <FilterIcon /> : <InboxIcon />}</EmptyMedia>
         <EmptyDescription>{text}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+/**
+ * Inbox zero: Needs you with nothing waiting, where answering, moving or losing the last ask
+ * lands. Its own piece so new artwork can take its place.
+ */
+function InboxZero() {
+  const gt = useGT();
+  return (
+    <Empty size="compact" data-inbox-zero>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <InboxIcon />
+        </EmptyMedia>
+        <EmptyDescription>{gt`Nothing needs you here.`}</EmptyDescription>
       </EmptyHeader>
     </Empty>
   );

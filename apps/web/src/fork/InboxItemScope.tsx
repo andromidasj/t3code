@@ -1,8 +1,17 @@
-import { useLocation } from "@tanstack/react-router";
-import { createContext, use, type ReactNode } from "react";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { createContext, use, useEffect, type ReactNode } from "react";
 
-import { INBOX_PATH, useInboxMode, useRouteInboxItem } from "./inboxView";
-import { useInboxItemInSpace } from "./useInbox";
+import { findBoardItem } from "./board.logic";
+import { useAnsweredBoardData } from "./boardSentAnswers";
+import { inboxTabItems } from "./inbox.logic";
+import {
+  INBOX_PATH,
+  inboxTabSearch,
+  useInboxMode,
+  useRouteInboxItem,
+  useRouteInboxTab,
+} from "./inboxView";
+import { useInboxItemInSpace, useInboxModel } from "./useInbox";
 
 const ScopedInboxItemContext = createContext<string | null>(null);
 
@@ -11,11 +20,37 @@ const ScopedInboxItemContext = createContext<string | null>(null);
  * the item. Sits above the chat, so the Space's scoping never re-renders it.
  */
 export function ForkInboxItemScope(props: { readonly children: ReactNode }) {
+  const routeItem = useRouteInboxItem();
+  const scoped = useInboxItemScope(routeItem);
+  const inboxMode = useInboxMode();
   return (
-    <ScopedInboxItemContext value={useInboxItemScope(useRouteInboxItem())}>
+    <ScopedInboxItemContext value={scoped}>
       {props.children}
+      {inboxMode && routeItem !== null && scoped === null ? (
+        <InboxZeroWhenAskLeaves itemKey={routeItem} />
+      ) : null}
     </ScopedInboxItemContext>
   );
+}
+
+/**
+ * An open ask that leaves the Board while it was its tab's last goes to that tab's list, empty of
+ * asks now (inbox zero on Needs you), rather than leaving its chat as a plain one.
+ */
+function InboxZeroWhenAskLeaves(props: { readonly itemKey: string }) {
+  const tab = useRouteInboxTab();
+  const board = useAnsweredBoardData(true);
+  const model = useInboxModel(true);
+  const navigate = useNavigate();
+  const left =
+    board.data !== null &&
+    findBoardItem(board.data, props.itemKey) === null &&
+    inboxTabItems(model, tab).length === 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Board closing the open ask happens outside the app; its tab's empty list takes its place
+  useEffect(() => {
+    if (left) void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab), replace: true });
+  }, [left, navigate, tab]);
+  return null;
 }
 
 /**

@@ -295,6 +295,8 @@ async function mountInbox(
     readonly keepDevice?: boolean;
     /** More threads beside the desk's, the other project's and the unseen reply. */
     readonly threads?: ReadonlyArray<FakeThread>;
+    /** The reply thread's last reply has been read, so Needs you lists no reply. */
+    readonly replySeen?: boolean;
     /** The desk's thread is mid-turn. */
     readonly deskRunning?: boolean;
     /** The Board the environment serves; null declares none. */
@@ -327,42 +329,50 @@ async function mountInbox(
       }
     : DESK_THREAD;
   stack.use(
-    installFakeEnvironment([desk, OTHER_THREAD, REPLY_THREAD, ...(options.threads ?? [])], {
-      acceptCommands: true,
-      extraProjects: [
-        {
-          id: OTHER_PROJECT,
-          title: "Other",
-          ...(options.otherIdle ? { updatedAt: "2026-01-01T00:00:00.000Z" } : {}),
-          ...(options.otherOnGitHub
-            ? {
-                repositoryIdentity: {
-                  canonicalKey: "github.com/acme/other",
-                  locator: {
-                    source: "git-remote",
-                    remoteName: "origin",
-                    remoteUrl: "https://github.com/acme/other.git",
-                  },
-                  provider: SourceControlProviderKind.make("github"),
-                  owner: "acme",
-                  name: "other",
-                },
-              }
-            : {}),
-        },
+    installFakeEnvironment(
+      [
+        desk,
+        OTHER_THREAD,
+        options.replySeen ? threadWithHistory("reply", 1) : REPLY_THREAD,
+        ...(options.threads ?? []),
       ],
-      ...(options.holdCommand ? { holdCommand: options.holdCommand } : {}),
-      ...(options.threadFind ? { threadFind: true } : {}),
-      ...(options.settings ? { settings: options.settings } : {}),
-      ...(options.keybindings
-        ? {
-            keybindings: [
-              ...DEFAULT_RESOLVED_KEYBINDINGS,
-              ...options.keybindings.flatMap((rule) => compileResolvedKeybindingRule(rule) ?? []),
-            ],
-          }
-        : {}),
-    }),
+      {
+        acceptCommands: true,
+        extraProjects: [
+          {
+            id: OTHER_PROJECT,
+            title: "Other",
+            ...(options.otherIdle ? { updatedAt: "2026-01-01T00:00:00.000Z" } : {}),
+            ...(options.otherOnGitHub
+              ? {
+                  repositoryIdentity: {
+                    canonicalKey: "github.com/acme/other",
+                    locator: {
+                      source: "git-remote",
+                      remoteName: "origin",
+                      remoteUrl: "https://github.com/acme/other.git",
+                    },
+                    provider: SourceControlProviderKind.make("github"),
+                    owner: "acme",
+                    name: "other",
+                  },
+                }
+              : {}),
+          },
+        ],
+        ...(options.holdCommand ? { holdCommand: options.holdCommand } : {}),
+        ...(options.threadFind ? { threadFind: true } : {}),
+        ...(options.settings ? { settings: options.settings } : {}),
+        ...(options.keybindings
+          ? {
+              keybindings: [
+                ...DEFAULT_RESOLVED_KEYBINDINGS,
+                ...options.keybindings.flatMap((rule) => compileResolvedKeybindingRule(rule) ?? []),
+              ],
+            }
+          : {}),
+      },
+    ),
   );
   stack.use(
     declareBoard(() => (options.board === undefined ? BOARD : options.board), options.boardHeld),
@@ -2103,12 +2113,10 @@ it("opens an answered ask's own answer by key, not a later answer's", async () =
     ]),
   );
 
-  // Answered last, with nothing left to open: no bar names the earlier send, and the key opens
-  // the answer that just went out.
-  await vi.waitFor(() =>
-    expect(card.getByRole("status").filter({ hasText: "Sent to" }).query()).toBeNull(),
-  );
-  await userEvent.click(itemEditor());
+  // Answered last, it lands on the emptied list: no bar names the earlier send, and the key
+  // opens the answer that just went out.
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(page.getByText(/^Sent to/).query()).toBeNull();
   await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
   await vi.waitFor(() => {
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`);
@@ -2195,7 +2203,7 @@ it("retires the Sent to bar when the open ask is answered from a link card in it
   });
 });
 
-it("retires the Sent to bar when the last ask is snoozed, with nothing left to open", async () => {
+it("retires the Sent to bar when the last ask is snoozed, landing on its emptied list", async () => {
   await using env = await answerBudgetIntoCopy(OTHER_THREAD);
   const card = page.getByRole("article", { name: "Ask" });
   await card.getByRole("button", { name: /^Snooze/ }).click();
@@ -2207,10 +2215,9 @@ it("retires the Sent to bar when the last ask is snoozed, with nothing left to o
       { threadId: OTHER_THREAD.id, text: "Board copy: Park" },
     ]),
   );
-  await vi.waitFor(() =>
-    expect(card.getByRole("status").filter({ hasText: "Sent to" }).query()).toBeNull(),
-  );
-  expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/copy" });
+  await vi.waitFor(() => expect(env.router.state.location.pathname).toBe("/inbox"));
+  expect(env.router.state.location.search).not.toHaveProperty("inboxItem");
+  expect(page.getByText(/^Sent to/).query()).toBeNull();
 });
 
 it("drops a Sent bar whose advance another page beat, so a later visit to its ask shows none", () => {
@@ -2286,6 +2293,106 @@ it("shows where the last answer went only on the ask it advanced to, in its Spac
   expect(strip().query()).toBeNull();
 });
 
+/** BOARD with budget the only ask in Needs you. */
+const lastAskBoard = () => {
+  const board = structuredClone(BOARD);
+  board.desks[0]!.items = board.desks[0]!.items.filter((item) => item.id !== "copy");
+  return board;
+};
+
+/** Opens budget, the last ask in Needs you, over the desk's thread. */
+async function openLastAsk(router: AnyRouter) {
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+  await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
+}
+
+/** Needs you's list with no ask left in it: inbox zero. */
+async function expectInboxZero(router: AnyRouter) {
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(router.state.location.search).toEqual({});
+  await expect.element(page.getByRole("heading", { level: 1, name: "Needs you" })).toBeVisible();
+  expect(mainAsks().query()).toBeNull();
+}
+
+it("lands on inbox zero once the last ask in Needs you is answered by a button", async () => {
+  // Its reply read, Needs you holds the ask alone.
+  await using env = await mountInbox({ view: "inbox", board: lastAskBoard(), replySeen: true });
+  const { router } = env;
+  await openLastAsk(router);
+  await page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: /^Use the maximum/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(sentBoardAnswers()).toMatchObject([{ text: "Board budget: Use the maximum" }]),
+  );
+  await expectInboxZero(router);
+  await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
+  expect(document.querySelector("[data-inbox-zero]")).not.toBeNull();
+  // A page of its own: no Sent to bar, and ⌥⌘O still opens the answer's thread.
+  expect(page.getByText(/^Sent to/).query()).toBeNull();
+  await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
+  );
+});
+
+it("lands on inbox zero once the last ask is answered from the composer", async () => {
+  await using env = await mountInbox({ view: "inbox", board: lastAskBoard() });
+  const { router } = env;
+  await openLastAsk(router);
+  await userEvent.click(itemEditor());
+  await insertText("Hold at the maximum");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(sentBoardAnswers()).toMatchObject([{ text: "Board budget: Hold at the maximum" }]),
+  );
+  await expectInboxZero(router);
+});
+
+it("lands on inbox zero once the last ask is answered by a ⌘1–9 answer key", async () => {
+  await using env = await mountInbox({
+    view: "inbox",
+    board: lastAskBoard(),
+    inboxShortcuts: { answer: "mod+1", jumpToAsk: "" },
+  });
+  const { router } = env;
+  await openLastAsk(router);
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(sentBoardAnswers()).toMatchObject([{ text: "Board budget: Use the maximum" }]),
+  );
+  await expectInboxZero(router);
+});
+
+it("lands on inbox zero once the last ask is parked from its card", async () => {
+  await using env = await mountInbox({ view: "inbox", board: lastAskBoard() });
+  const { router } = env;
+  await openLastAsk(router);
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("button", { name: /^Snooze/ }).click();
+  await page.getByRole("menuitem", { name: "Snooze", exact: true }).click();
+  await page.getByRole("menuitem", { name: "No wake time", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(sentBoardAnswers()).toMatchObject([{ text: "Board budget: Park" }]),
+  );
+  await expectInboxZero(router);
+});
+
+it("lands on inbox zero once the last ask leaves the Board while it is open", async () => {
+  const board = lastAskBoard();
+  await using env = await mountInbox({ view: "inbox", board });
+  const { router } = env;
+  await openLastAsk(router);
+  board.desks[0]!.items = board.desks[0]!.items.filter((item) => item.id !== "budget");
+  await refreshBoard();
+  await expectInboxZero(router);
+});
+
 it("shows an ask without answer buttons cleanly and takes its answer from the composer", async () => {
   const venue = { id: "venue", type: "decide", ask: "Pick a venue?", when: "now", options: [] };
   const board = { ...BOARD, desks: [{ ...BOARD.desks[0]!, items: [venue] }] };
@@ -2306,7 +2413,11 @@ it("shows an ask without answer buttons cleanly and takes its answer from the co
       { threadId: DESK_THREAD.id, text: "Board venue: The park" },
     ]),
   );
-  // Answered, it says where the answer went instead of asking for one.
+  // Answered, the last ask leaves for its emptied list; opened again from Running, it says where
+  // the answer went instead of asking for one.
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await tab(/^Running/).click();
+  await mainRow(/Pick a venue\?/).click();
   await expect.element(card.getByText(/^Sent "The park" to/)).toBeVisible();
   expect(card.getByText("Type your answer below.", { exact: false }).query()).toBeNull();
 });

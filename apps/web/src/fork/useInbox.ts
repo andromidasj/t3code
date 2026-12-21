@@ -351,20 +351,23 @@ export function useOpenLastAnswerKey(
 
 /**
  * Opens the ask after `answeredKey` in its tab once it is answered, reading the list as it stood
- * before the answer moved it, with `beforeOpen` told its key first. Stays put when it was the last
- * one, or when the user has already moved on from the answered ask.
+ * before the answer moved it, with `beforeOpen` told its key first. The last one goes to its tab's
+ * list, empty of asks now (inbox zero on Needs you). Stays put when the user has already moved on
+ * from the answered ask.
  */
 function useInboxAdvance(model: InboxModel) {
   const openItem = useOpenInboxItem();
+  const navigate = useNavigate();
   const router = useRouter();
   return (answeredKey: string, beforeOpen?: (nextKey: string) => void): void => {
     const { search } = router.state.location;
     if (search.inboxItem !== answeredKey) return;
-    const next = nextInboxAsk(
-      inboxTabItems(model, locationInboxTab(router.state.location)),
-      answeredKey,
-    );
-    if (next === null) return;
+    const tab = locationInboxTab(router.state.location);
+    const next = nextInboxAsk(inboxTabItems(model, tab), answeredKey);
+    if (next === null) {
+      void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab) });
+      return;
+    }
     beforeOpen?.(next.key);
     void openItem(next.row);
   };

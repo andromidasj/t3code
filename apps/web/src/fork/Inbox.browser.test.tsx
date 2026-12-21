@@ -1646,6 +1646,17 @@ it("opens the sidebar's Nth thread with ⌘1–9 from the list, an open ask and 
   expect(messageDispatches()).toEqual([]);
 });
 
+it("leaves ⌘1–9 to the Inbox's filter menu while it has the keyboard (r1 #10)", async () => {
+  await using env = await mountInbox({ view: "inbox", keybindings: THREAD_JUMPS });
+  const { router } = env;
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/budget"));
+  await filterButton().click();
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  await userEvent.keyboard("{ControlOrMeta>}2{/ControlOrMeta}");
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  expect(router.state.location.pathname).toBe("/inbox");
+});
+
 it("names an ask's own thread as its source, else its desk, never the thread answers go to", async () => {
   const otherLink = `t3-thread://v2/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
   const desk = BOARD.desks[0]!;

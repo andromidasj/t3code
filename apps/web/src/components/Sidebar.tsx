@@ -275,6 +275,7 @@ import { SidebarPagesNav } from "~/fork/SidebarPagesNav";
 import { InboxSections } from "~/fork/InboxSidebar";
 import { useForkSettings } from "~/fork/forkSettings";
 import { useInboxShown } from "~/fork/InboxItemScope";
+import { overlayOwnsKey } from "~/fork/inboxKeys";
 import { inboxDigitChordLabels } from "~/fork/inboxShortcuts.logic";
 import { SidebarFilterBar } from "~/fork/SidebarFilterBar";
 import { useForkSidebarNesting } from "~/fork/useForkSidebarNesting";
@@ -3812,6 +3813,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (jumpIndex === null) return;
+      // Fork: from the Inbox, not while a menu, dialog or overlay of its own has the keyboard.
+      if (forkInboxActive && overlayOwnsKey(event)) return;
       navigateToRowKey(orderedRowKeys[jumpIndex] ?? null);
     };
     const onCaptureKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, true);

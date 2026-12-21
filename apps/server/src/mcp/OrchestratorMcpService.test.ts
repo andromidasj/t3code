@@ -5223,17 +5223,23 @@ describe("OrchestratorMcpService send to a thread waiting on a question", () => 
     }
     for (const [message, answer] of [
       ["request-1: Green", "Green"],
-      ["Green request-1", "Green"],
-      ["Re request-1 : Green", "Re Green"],
-      ["Green", "Green"],
+      ["request-1 Green ", "Green"],
+      ["request-1: Green request-1", "Green request-1"],
+      ["request-1", ""],
+      ["request-12: Green", undefined],
+      ["Re request-1: Green", undefined],
+      ['{"pendingQuestionRequestIds":["request-1"]}', undefined],
     ] as const) {
-      assert.strictEqual(OrchestratorMcpService.withoutRequestId(message, "request-1"), answer);
+      assert.strictEqual(OrchestratorMcpService.markedAnswer(message, "request-1"), answer);
     }
   });
 
   const driver = ProviderDriverKind.make("codex");
   const instanceId = ProviderInstanceId.make("codex");
   const modelSelection = { instanceId, model: "gpt-5.4" };
+  const threadId = ThreadId.make("thread:mcp-send-question");
+  const questionId = RuntimeRequestId.make("request:mcp-send-question");
+  const approvalId = RuntimeRequestId.make("request:mcp-send-approval");
   const client: McpInvocationScope = {
     environmentId: EnvironmentId.make("environment:mcp-send-question"),
     requestNamespace: "client:mcp-send-question",
@@ -5243,147 +5249,237 @@ describe("OrchestratorMcpService send to a thread waiting on a question", () => 
     issuedAt: 1,
   };
 
-  it.effect.each(["with answer", "naming its id"] as const)(
+  const askingLayer = Effect.fn(function* (
+    name: string,
+    wrapThreads?: (
+      real: ThreadManagementService.ThreadManagementService["Service"],
+    ) => ThreadManagementService.ThreadManagementService["Service"],
+  ) {
+    const cwd = yield* checkpointWorkspace(name);
+    const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
+    const responses: Array<ProviderAdapter.ProviderAdapterRuntimeRequestResponseInput> = [];
+    const adapter = McpToolkitSupport.makeScriptedProviderAdapter({
+      instanceId,
+      driver,
+      model: modelSelection.model,
+      cwd,
+      capabilities: CodexProviderCapabilities,
+      turns,
+      onRespond: (response) => Effect.sync(() => void responses.push(response)),
+    });
+    const layer = layerIsolatedMcpEnvironment({
+      name,
+      adapters: [adapter],
+      ...(wrapThreads === undefined ? {} : { wrapThreads }),
+    });
+    return { layer, cwd, name, turns, responses };
+  });
+
+  /** Starts the thread's first turn, with helpers to open requests on it and end it. */
+  const startAskingThread = Effect.fn(function* (setup: {
+    readonly cwd: string;
+    readonly name: string;
+    readonly turns: ReadonlyArray<McpToolkitSupport.ScriptedStartedTurn>;
+  }) {
+    const { cwd, name, turns } = setup;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+    const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+    const watch = (predicate: (event: OrchestrationV2StoredEvent["event"]) => boolean) =>
+      orchestrator.streamDomainEvents.pipe(
+        Stream.filter(predicate),
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.forkScoped,
+      );
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create"),
+      threadId,
+      projectId: ProjectId.make(`project:${name}`),
+      title: "Asks",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: cwd,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const running = yield* watch(
+      (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+    );
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("start"),
+      threadId,
+      messageId: MessageId.make("message:start"),
+      text: "Ask me a colour",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* worker.drain();
+    yield* Fiber.join(running);
+    const asking = turns[0]!;
+    const providerTurn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns[0]!;
+    const now = yield* DateTime.now;
+    const open = Effect.fn(function* (
+      id: RuntimeRequestId,
+      kind: "question" | "async question" | "approval",
+    ) {
+      const opened = yield* watch(
+        (event) => event.type === "runtime-request.updated" && event.payload.id === id,
+      );
+      const questionItem = {
+        type: "turn_item.updated",
+        driver,
+        turnItem: {
+          id: TurnItemId.make(`item:${id}`),
+          threadId,
+          runId: asking.turn.runId,
+          nodeId: asking.turn.rootNodeId,
+          providerThreadId: providerTurn.providerThreadId,
+          providerTurnId: providerTurn.id,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "waiting",
+          title: null,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+          type: "user_input_request",
+          requestId: id,
+          ...(kind === "async question" ? { responseMode: "message" as const } : {}),
+          questions: [
+            {
+              id: "colour",
+              header: "Colour",
+              question: "Which colour?",
+              options: [
+                { label: "Red", description: "Red" },
+                { label: "Green", description: "Green" },
+              ],
+            },
+          ],
+        },
+      } satisfies ProviderAdapter.ProviderAdapterEvent;
+      for (const event of [
+        ...(kind === "approval" ? [] : [questionItem]),
+        {
+          type: "runtime_request.updated",
+          driver,
+          runtimeRequest: {
+            id,
+            nodeId: asking.turn.rootNodeId,
+            providerTurnId: providerTurn.id,
+            nativeRequestRef: null,
+            kind: kind === "approval" ? "command" : "user_input",
+            status: "pending",
+            responseCapability:
+              kind === "async question"
+                ? { type: "message" }
+                : {
+                    type: "live",
+                    providerSessionId: asking.turn.providerThread.providerSessionId!,
+                  },
+            createdAt: now,
+            resolvedAt: null,
+          },
+        },
+      ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>) {
+        yield* Queue.offer(asking.events, event);
+      }
+      yield* Fiber.join(opened);
+      yield* worker.drain();
+    });
+    const endTurn = Effect.gen(function* () {
+      const settled = yield* watch(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.id === asking.turn.runId &&
+          event.payload.status === "completed",
+      );
+      for (const event of [
+        {
+          type: "provider_turn.updated",
+          driver,
+          providerTurn: { ...providerTurn, status: "completed", completedAt: now },
+        },
+        {
+          type: "turn.terminal",
+          driver,
+          providerThreadId: providerTurn.providerThreadId,
+          providerTurnId: providerTurn.id,
+          runOrdinal: asking.turn.runOrdinal,
+          status: "completed",
+          failure: null,
+          threadDisposition: "reusable",
+        },
+      ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>) {
+        yield* Queue.offer(asking.events, event);
+      }
+      yield* Fiber.join(settled);
+      yield* worker.drain();
+    });
+    const pendingIds = Effect.map(orchestrator.getThreadProjection(threadId), (projection) =>
+      projection.runtimeRequests
+        .filter((entry) => entry.status === "pending")
+        .map((entry) => entry.id)
+        .toSorted(),
+    );
+    const userMessages = Effect.map(
+      orchestrator.getThreadProjection(threadId),
+      (projection) => projection.messages.filter((message) => message.role === "user").length,
+    );
+    return {
+      orchestrator,
+      worker,
+      service,
+      asking,
+      open,
+      endTurn,
+      pendingIds,
+      userMessages,
+    };
+  });
+
+  const withAskingThread = <E, R>(
+    name: string,
+    body: (
+      thread: Effect.Success<ReturnType<typeof startAskingThread>> &
+        Effect.Success<ReturnType<typeof askingLayer>>,
+    ) => Effect.Effect<void, E, R>,
+    wrapThreads?: Parameters<typeof askingLayer>[1],
+  ) =>
+    Effect.gen(function* () {
+      const setup = yield* askingLayer(name, wrapThreads);
+      yield* Effect.gen(function* () {
+        yield* body({ ...setup, ...(yield* startAskingThread(setup)) });
+      }).pipe(Effect.provide(setup.layer));
+    });
+
+  it.effect.each(["with answer", "with a leading id"] as const)(
     "answers the question only %s, and holds every other message until it is answered",
     (how) =>
-      Effect.gen(function* () {
-        const cwd = yield* checkpointWorkspace("mcp-send-question");
-        const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
-        const responses: Array<ProviderAdapter.ProviderAdapterRuntimeRequestResponseInput> = [];
-        const adapter = McpToolkitSupport.makeScriptedProviderAdapter({
-          instanceId,
-          driver,
-          model: modelSelection.model,
-          cwd,
-          capabilities: CodexProviderCapabilities,
+      withAskingThread(
+        "mcp-send-question",
+        Effect.fn(function* ({
+          orchestrator,
+          worker,
+          service,
           turns,
-          onRespond: (response) => Effect.sync(() => void responses.push(response)),
-        });
-        const layerTest = layerIsolatedMcpEnvironment({
-          name: "mcp-send-question",
-          adapters: [adapter],
-        });
-        yield* Effect.gen(function* () {
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
-          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          const threadId = ThreadId.make("thread:mcp-send-question");
-          const questionId = RuntimeRequestId.make("request:mcp-send-question");
-          const approvalId = RuntimeRequestId.make("request:mcp-send-approval");
-          const watch = (predicate: (event: OrchestrationV2StoredEvent["event"]) => boolean) =>
-            orchestrator.streamDomainEvents.pipe(
-              Stream.filter(predicate),
-              Stream.take(1),
-              Stream.runDrain,
-              Effect.forkScoped,
-            );
-          yield* orchestrator.dispatch({
-            type: "thread.create",
-            commandId: CommandId.make("create"),
-            threadId,
-            projectId: ProjectId.make("project:mcp-send-question"),
-            title: "Asks",
-            modelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            branch: null,
-            worktreePath: cwd,
-            createdBy: "user",
-            creationSource: "web",
-          });
-          const running = yield* watch(
-            (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
-          );
-          yield* orchestrator.dispatch({
-            type: "message.dispatch",
-            commandId: CommandId.make("start"),
-            threadId,
-            messageId: MessageId.make("message:start"),
-            text: "Ask me a colour",
-            attachments: [],
-            dispatchMode: { type: "start_immediately" },
-            createdBy: "user",
-            creationSource: "web",
-          });
-          yield* worker.drain();
-          yield* Fiber.join(running);
-          const asking = turns[0]!;
-          const providerTurn = (yield* orchestrator.getThreadProjection(threadId))
-            .providerTurns[0]!;
-          const now = yield* DateTime.now;
-          const request = (id: RuntimeRequestId, kind: "user_input" | "command") =>
-            ({
-              type: "runtime_request.updated",
-              driver,
-              runtimeRequest: {
-                id,
-                nodeId: asking.turn.rootNodeId,
-                providerTurnId: providerTurn.id,
-                nativeRequestRef: null,
-                kind,
-                status: "pending",
-                responseCapability: {
-                  type: "live",
-                  providerSessionId: asking.turn.providerThread.providerSessionId!,
-                },
-                createdAt: now,
-                resolvedAt: null,
-              },
-            }) satisfies ProviderAdapter.ProviderAdapterEvent;
-          const asked = yield* watch(
-            (event) => event.type === "runtime-request.updated" && event.payload.id === approvalId,
-          );
-          for (const event of [
-            request(questionId, "user_input"),
-            {
-              type: "turn_item.updated",
-              driver,
-              turnItem: {
-                id: TurnItemId.make("item:mcp-send-question"),
-                threadId,
-                runId: asking.turn.runId,
-                nodeId: asking.turn.rootNodeId,
-                providerThreadId: providerTurn.providerThreadId,
-                providerTurnId: providerTurn.id,
-                nativeItemRef: null,
-                parentItemId: null,
-                ordinal: 1,
-                status: "waiting",
-                title: null,
-                startedAt: now,
-                completedAt: null,
-                updatedAt: now,
-                type: "user_input_request",
-                requestId: questionId,
-                questions: [
-                  {
-                    id: "colour",
-                    header: "Colour",
-                    question: "Which colour?",
-                    options: [
-                      { label: "Red", description: "Red" },
-                      { label: "Green", description: "Green" },
-                    ],
-                  },
-                ],
-              },
-            },
-            request(approvalId, "command"),
-          ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>) {
-            yield* Queue.offer(asking.events, event);
-          }
-          yield* Fiber.join(asked);
-          yield* worker.drain();
-          const pendingIds = Effect.map(orchestrator.getThreadProjection(threadId), (projection) =>
-            projection.runtimeRequests
-              .filter((entry) => entry.status === "pending")
-              .map((entry) => entry.id)
-              .toSorted(),
-          );
-          const userMessages = Effect.map(
-            orchestrator.getThreadProjection(threadId),
-            (projection) => projection.messages.filter((message) => message.role === "user").length,
-          );
+          responses,
+          asking,
+          open,
+          endTurn,
+          pendingIds,
+          userMessages,
+        }) {
+          yield* open(questionId, "question");
+          yield* open(approvalId, "approval");
 
           const held = yield* service.sendToThread(client, {
             threadId,
@@ -5392,6 +5488,17 @@ describe("OrchestratorMcpService send to a thread waiting on a question", () => 
           });
           if (held.delivery !== "held") return assert.fail(`delivered as ${held.delivery}`);
           assert.equal(held.status, "queued");
+          // An id quoted in data, or inside a longer token, names nothing.
+          for (const message of [
+            JSON.stringify({ pendingQuestionRequestIds: [questionId] }),
+            `Green ${questionId}`,
+            `${questionId}x: Green`,
+          ]) {
+            assert.equal(
+              (yield* service.sendToThread(client, { threadId, message })).delivery,
+              "held",
+            );
+          }
           const stale = yield* service.sendToThread(client, {
             threadId,
             message: "Green",
@@ -5424,51 +5531,156 @@ describe("OrchestratorMcpService send to a thread waiting on a question", () => 
           assert.deepEqual(responses, [{ requestId: questionId, answers: { colour: "Green" } }]);
           assert.deepEqual(yield* pendingIds, [approvalId]);
 
-          const settled = yield* watch(
-            (event) =>
-              event.type === "run.updated" &&
-              event.payload.id === asking.turn.runId &&
-              event.payload.status === "completed",
+          const promoted = yield* orchestrator.streamDomainEvents.pipe(
+            Stream.filter(
+              (event) =>
+                event.type === "run.updated" &&
+                event.payload.id === held.runId &&
+                event.payload.status !== "queued",
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped,
           );
-          const promoted = yield* watch(
-            (event) =>
-              event.type === "run.updated" &&
-              event.payload.id === held.runId &&
-              event.payload.status !== "queued",
-          );
-          const next = yield* watch(
-            (event) =>
-              event.type === "provider-turn.updated" &&
-              event.payload.status === "running" &&
-              event.payload.id !== providerTurn.id,
-          );
-          for (const event of [
-            {
-              type: "provider_turn.updated",
-              driver,
-              providerTurn: { ...providerTurn, status: "completed", completedAt: now },
-            },
-            {
-              type: "turn.terminal",
-              driver,
-              providerThreadId: providerTurn.providerThreadId,
-              providerTurnId: providerTurn.id,
-              runOrdinal: asking.turn.runOrdinal,
-              status: "completed",
-              failure: null,
-              threadDisposition: "reusable",
-            },
-          ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>) {
-            yield* Queue.offer(asking.events, event);
-          }
-          yield* Fiber.join(settled);
-          yield* worker.drain();
+          yield* endTurn;
           yield* Fiber.join(promoted);
           yield* worker.drain();
-          yield* Fiber.join(next);
           assert.equal(turns[1]?.turn.runId, held.runId);
           assert.include(turns[1]?.turn.message.text, "Status: still working");
-        }).pipe(Effect.provide(layerTest));
-      }),
+        }),
+      ),
   );
+
+  it.effect(
+    "holds an agent's send behind a pending approval rather than steering into its turn",
+    () =>
+      withAskingThread(
+        "mcp-send-approval",
+        Effect.fn(function* ({ service, open }) {
+          yield* open(approvalId, "approval");
+          const sent = yield* service.sendToThread(client, { threadId, message: "Still working" });
+          assert.include(sent, { delivery: "held", status: "queued" });
+        }),
+      ),
+  );
+
+  it.effect("holds a send behind a pending secret card, which no message answers", () =>
+    withAskingThread(
+      "mcp-send-secret",
+      Effect.fn(function* ({ orchestrator, worker, service, asking }) {
+        const cardId = TurnItemId.make("item:mcp-send-secret");
+        yield* orchestrator.dispatch({
+          type: "secret_request.record",
+          commandId: CommandId.make("secret-card"),
+          threadId,
+          runId: asking.turn.runId,
+          nodeId: asking.turn.rootNodeId,
+          turnItemId: cardId,
+          label: "API key",
+          reason: "To call the API",
+          secretStatus: "pending",
+        });
+        yield* worker.drain();
+        const sent = yield* service.sendToThread(client, {
+          threadId,
+          message: "Still working",
+          mode: "queue",
+        });
+        assert.include(sent, { delivery: "held" });
+        const answered = yield* service
+          .sendToThread(client, {
+            threadId,
+            message: "sk-123",
+            answer: RuntimeRequestId.make(cardId),
+          })
+          .pipe(Effect.flip);
+        assert.equal(answered.code, "invalid_request");
+        assert.include(answered.message, "secret card");
+      }),
+    ),
+  );
+
+  it.effect(
+    "refuses a send no run would hold behind an async question, and answers it into the run that receives it",
+    () =>
+      withAskingThread(
+        "mcp-send-async-question",
+        Effect.fn(function* ({
+          orchestrator,
+          service,
+          asking,
+          open,
+          endTurn,
+          pendingIds,
+          userMessages,
+        }) {
+          yield* open(questionId, "async question");
+          yield* endTurn;
+          assert.deepEqual(yield* pendingIds, [questionId]);
+          const sentBefore = yield* userMessages;
+          const refused = yield* service
+            .sendToThread(client, { threadId, message: "Status update", mode: "queue" })
+            .pipe(Effect.flip);
+          assert.equal(refused.code, "thread_not_sendable");
+          assert.include(refused.message, `answer: ${questionId}`);
+          assert.equal(yield* userMessages, sentBefore);
+
+          const answered = yield* service.sendToThread(client, {
+            threadId,
+            message: "Green",
+            answer: questionId,
+          });
+          const receiving = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+            (run) => run.userMessageId === MessageId.make(`async-answer:${questionId}`),
+          );
+          assert.isDefined(receiving);
+          assert.notEqual(receiving.id, asking.turn.runId);
+          assert.include(answered, { delivery: "answered", runId: receiving.id });
+        }),
+      ),
+  );
+
+  it.effect("fails a retry of a rejected answer again instead of reporting it answered", () => {
+    let stale: ReadonlyArray<OrchestrationV2RuntimeRequest> | undefined;
+    return withAskingThread(
+      "mcp-send-rejected-answer",
+      Effect.fn(function* ({ orchestrator, service, open, pendingIds }) {
+        yield* open(questionId, "question");
+        stale = (yield* orchestrator.getThreadProjection(threadId)).runtimeRequests;
+        // The user answers between the send's read and its dispatch.
+        yield* orchestrator.dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("user-answer"),
+          threadId,
+          requestId: questionId,
+          answers: { colour: "Red" },
+        });
+        const send = service.sendToThread(client, {
+          threadId,
+          message: "Green",
+          answer: questionId,
+          clientRequestId: "answer-once",
+        });
+        const first = yield* Effect.flip(send);
+        stale = undefined;
+        assert.deepEqual(yield* pendingIds, []);
+        const retry = yield* Effect.flip(send);
+        assert.deepEqual([retry.code, retry.message], [first.code, first.message]);
+      }),
+      (real) =>
+        ThreadManagementService.ThreadManagementService.of({
+          ...real,
+          getThreadRecords: ((id, fields, filter) =>
+            real
+              .getThreadRecords(id, fields, filter)
+              .pipe(
+                Effect.map((records) =>
+                  stale !== undefined && filter?.runtimeRequestStatuses !== undefined
+                    ? { ...records, runtimeRequests: stale }
+                    : records,
+                ),
+              )) as typeof real.getThreadRecords,
+        }),
+    );
+  });
 });

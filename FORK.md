@@ -372,8 +372,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      a thread waiting on two lists the one it names, and its next is a new row. One opens its
      thread inside the Inbox (`?inboxRequest=`) with that request's own card scrolled into view
      and focused, never another's, a bar naming the request with "N of M", ↑ and ↓
-     and Back to Needs you (Escape too); once it's answered or declined anywhere it leaves, and
-     the next row opens, else the list. A Running ask whose thread waits on you reads "Waiting on
+     and Back to Needs you (Escape too); once it's answered or declined anywhere while open it
+     leaves, and the next row opens in its place (Back skips it), else the list. A request route
+     whose request isn't listed (Back or a link to a resolved one, another Space's after a switch)
+     shows this Space's Needs you list and opens nothing. A Running ask whose thread waits on you reads "Waiting on
      you: <ask>" there, with its request in Needs you, never twice. One **Filter**
      button, with how many picks are on, opens a menu: a bot picker (All bots or one desk, while
      the Space has more than one), **Area** (each domain, with its dot) and **Labels** as

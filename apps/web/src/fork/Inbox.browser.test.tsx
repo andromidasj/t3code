@@ -6225,6 +6225,19 @@ function threadAskingForSecret(name: string, label: string, extra: Partial<FakeT
         secretStatus: "pending",
       },
     ],
+    runtimeRequests: [
+      {
+        id: RuntimeRequestId.make(id),
+        nodeId: NodeId.make(`${name}-node`),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input",
+        status: "pending",
+        responseCapability: { type: "message" },
+        createdAt: REQUEST_AT,
+        resolvedAt: null,
+      },
+    ],
     pendingRuntimeRequest: {
       id: RuntimeRequestId.make(id),
       kind: "user_input",
@@ -6629,6 +6642,7 @@ it("lists a thread waiting on a secret in Needs you without an ask, opens it to 
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxRequest: requestKey(secret) }),
   );
+  await expect.element(bar).toMatchTextContent(/Deploy token/);
   updateFakeThread({ ...secret, pendingRuntimeRequest: null });
   await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
   await vi.waitFor(() => {
@@ -6636,6 +6650,60 @@ it("lists a thread waiting on a secret in Needs you without an ask, opens it to 
     expect(router.state.location.search.inboxItem).toMatch(/^studio\//);
   });
   await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
+});
+
+it("never brings back a resolved request on Back, nor opens the next row it once had (x1 #3, r1 #8)", async () => {
+  const first = threadAskingForSecret("back-first", "First token", { title: "First" });
+  const second = threadAskingForSecret("back-second", "Second token", { title: "Second" });
+  await using env = await mountInbox({ view: "inbox", threads: [first, second] });
+  const { router } = env;
+  const onList = () => {
+    expect(router.state.location.pathname).toBe("/inbox");
+    expect(router.state.location.search).toEqual({});
+  };
+  // Resolved in front: the next row opens in its place, so Back skips it.
+  await vi.waitFor(() => expect(requestRow(first)).not.toBeNull());
+  requestRow(first)!.click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxRequest: requestKey(first) }),
+  );
+  const bar = page.getByRole("region", { name: "Waiting on you" });
+  await expect.element(bar).toMatchTextContent(/First token/);
+  updateFakeThread({ ...first, pendingRuntimeRequest: null });
+  await vi.waitFor(() => {
+    expect(router.state.location.pathname).not.toBe("/inbox");
+    expect(router.state.location.search.inboxRequest).not.toBe(requestKey(first));
+  });
+  await act(() => router.history.back());
+  await vi.waitFor(onList);
+
+  // Left open, then resolved elsewhere: Back to it shows Needs you's list, opening nothing.
+  requestRow(second)!.click();
+  await expect.element(bar).toMatchTextContent(/Second token/);
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(onList);
+  updateFakeThread({ ...second, pendingRuntimeRequest: null });
+  await vi.waitFor(() => expect(requestRow(second)).toBeNull());
+  await act(() => router.history.back());
+  await vi.waitFor(onList);
+  expect(page.getByRole("region", { name: "Waiting on you" }).query()).toBeNull();
+});
+
+it("opens nothing in the Space switched to from an open request (r1 #2)", async () => {
+  const first = threadAskingForSecret("switch", "Switch token", { title: "Switch" });
+  const second = threadAskingForSecret("second-request", "Other token", { title: "Other" });
+  await using env = await mountInbox({ view: "inbox", threads: [first, second] });
+  const { router } = env;
+  await vi.waitFor(() => expect(requestRow(first)).not.toBeNull());
+  requestRow(first)!.click();
+  await expect
+    .element(page.getByRole("region", { name: "Waiting on you" }))
+    .toMatchTextContent(/Switch token/);
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(router.state.location.search).toEqual({});
 });
 
 it("reads Waiting on you on a Running ask whose thread waits on the user, listing its request once in Needs you", async () => {

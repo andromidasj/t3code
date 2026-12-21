@@ -344,11 +344,11 @@ export function useOpenInboxEntry() {
   const openItem = useOpenInboxItem();
   const openRequest = useOpenInboxRequest();
   const openThread = useOpenThread();
-  return (entry: InboxEntry, tab: InboxTab) =>
+  return (entry: InboxEntry, tab: InboxTab, options: { readonly replace?: boolean } = {}) =>
     entry.kind === "item"
-      ? openItem(entry.row, { tab })
+      ? openItem(entry.row, { tab, ...options })
       : entry.kind === "request"
-        ? openRequest(entry)
+        ? openRequest(entry, options)
         : openThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id });
 }
 

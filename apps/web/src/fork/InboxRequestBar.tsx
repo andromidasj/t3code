@@ -6,13 +6,15 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "~/components/ui/button";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
+import { useThreadShell } from "~/state/entities";
 
 import { useForkSettings } from "./forkSettings";
 import {
   findInboxRequest,
   inboxNeedsRows,
   nextInboxAsk,
-  type InboxEntry,
+  type InboxItemEntry,
   type InboxRequestEntry,
   type InboxRequestKind,
 } from "./inbox.logic";
@@ -20,7 +22,14 @@ import { InboxAskSteps } from "./InboxItemView";
 import { inboxKeyActs } from "./inboxKeys";
 import { inboxShortcutLabel, matchesInboxShortcut } from "./inboxShortcuts.logic";
 import { Age } from "./InboxSidebar";
-import { INBOX_PATH, inboxTabSearch, useInboxMode, useRouteInboxRequest } from "./inboxView";
+import {
+  INBOX_PATH,
+  inboxTabSearch,
+  readActiveSpaceViewKey,
+  useActiveSpaceViewKey,
+  useInboxMode,
+  useRouteInboxRequest,
+} from "./inboxView";
 import {
   useBackToInboxList,
   useInboxModel,
@@ -48,9 +57,14 @@ export function useInboxRequestLabels(): Readonly<Record<InboxRequestKind, strin
 
 const CARD_WAIT_MS = 5000;
 
-// Where the open request sat among Needs you's rows while listed, for the row to open once it
-// resolves. Kept outside the bar, which the thread's view remounts as the request settles.
-let listedRequest: { readonly key: string; readonly rows: ReadonlyArray<InboxEntry> } | null = null;
+// The open request as this route last listed it in its Space, with Needs you's rows then, for the
+// row to open once it resolves. Kept outside the bar, which the thread's view can remount as the
+// request settles; leaving the route forgets it, so Back to it never advances.
+let listedRequest: {
+  readonly key: string;
+  readonly spaceId: string | null;
+  readonly rows: ReadonlyArray<InboxItemEntry | InboxRequestEntry>;
+} | null = null;
 
 /**
  * Scrolls the request's own pending card (by its id, or the actionable plan) into view once its
@@ -103,7 +117,7 @@ function revealRequestCard(kind: InboxRequestKind, requestId: string | null): ()
 /**
  * Over a thread Needs you opened for its pending request: what it asks, where it sits in Needs
  * you with ↑ and ↓, and the way back (Escape too). Once the request resolves, anywhere, the next
- * row of Needs you opens, else its list. Null on any other route.
+ * row of Needs you opens, else its list, which also replaces a route to one no longer listed.
  */
 export function InboxRequestBar() {
   const requestKey = useRouteInboxRequest();
@@ -128,24 +142,51 @@ function InboxRequestBarShown(props: { readonly requestKey: string }) {
   const entry = findInboxRequest(model, props.requestKey);
   const barRef = useRef<HTMLDivElement>(null);
 
+  const spaceId = useActiveSpaceViewKey();
+  const routeThread = useThreadRouteRef();
+  const threadLoaded = useThreadShell(routeThread) !== null;
   const rows = inboxNeedsRows(searched, Date.parse(`${useNowMinute()}:00.000Z`));
   const present = entry !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps Needs you's rows as they read while the request was listed, which the advance below reads after it leaves
   useLayoutEffect(() => {
-    if (present) listedRequest = { key: props.requestKey, rows };
+    if (present) listedRequest = { key: props.requestKey, spaceId, rows };
   });
-  const advance = useStableCallback(() => {
-    if (listedRequest?.key !== props.requestKey) return;
-    const next = nextInboxAsk(listedRequest.rows, props.requestKey);
-    listedRequest = null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- forgets the listed request once its route is left (Escape, a step, Back), so coming back to it never advances
+  useEffect(
+    () => () => {
+      const left = router.state.location.search.inboxRequest !== props.requestKey;
+      if (left && listedRequest?.key === props.requestKey) listedRequest = null;
+    },
+    [router, props.requestKey],
+  );
+  // Seen pending in this Space, then gone: the next row still listed opens in its place, replacing
+  // it in history. Unlisted otherwise (Back or a link to a resolved one, another Space's after a
+  // switch), Needs you's list replaces it once the thread has loaded, opening nothing.
+  const settle = useStableCallback(() => {
     if (router.state.location.search.inboxRequest !== props.requestKey) return;
-    if (next === null) void navigate({ to: INBOX_PATH, search: inboxTabSearch("needs") });
-    else void openEntry(next, "needs");
+    const listed = listedRequest?.key === props.requestKey ? listedRequest : null;
+    if (listed === null && !threadLoaded) return;
+    listedRequest = null;
+    const current = new Map(rows.map((row) => [row.key, row]));
+    const next =
+      listed === null || listed.spaceId !== readActiveSpaceViewKey()
+        ? null
+        : nextInboxAsk(
+            listed.rows.filter((row) => row.key === props.requestKey || current.has(row.key)),
+            props.requestKey,
+          );
+    const open = next === null ? undefined : current.get(next.key);
+    if (open === undefined) {
+      void navigate({ to: INBOX_PATH, search: inboxTabSearch("needs"), replace: true });
+    } else {
+      void openEntry(open, "needs", { replace: true });
+    }
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the request resolves in the thread or elsewhere, outside the Inbox; the next row of Needs you takes its place
+  const unlisted = present ? null : `${threadLoaded}:${spaceId}`;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the request resolves in the thread or elsewhere, outside the Inbox, or the route names one no longer listed; Needs you takes its place
   useEffect(() => {
-    if (!present) advance();
-  }, [advance, present]);
+    if (unlisted !== null) settle();
+  }, [settle, unlisted]);
 
   const requestId = entry?.requestId ?? null;
   const kind = entry?.request ?? null;

@@ -62,12 +62,22 @@ function inboxRequestCard(item: OrchestrationV2TurnItem | null): InboxRequestCar
   }
 }
 
-/** The cards read this session, by inboxRequestKey; null for a request with no card. */
+/** The cards read this session, by inboxRequestKey, and how many times Needs you was visited. */
 const useRequestCardStore = create<{
-  readonly cards: Readonly<Record<string, InboxRequestCard | null>>;
-}>(() => ({ cards: {} }));
+  readonly cards: Readonly<Record<string, InboxRequestCard>>;
+  readonly visits: number;
+}>(() => ({ cards: {}, visits: 0 }));
 
 const reading = new Set<string>();
+// A card not read yet (none there, or the read failed) was last tried at this thread state; it
+// reads again once the thread changes (its card's item lands) or Needs you is visited again.
+const tried = new Map<string, string>();
+
+/** Reads again each card not read yet, as Needs you shows. */
+export function retryInboxRequestCards(): void {
+  tried.clear();
+  useRequestCardStore.setState((state) => ({ visits: state.visits + 1 }));
+}
 
 type ThreadRequest = NonNullable<ReturnType<typeof inboxThreadRequest>>;
 /** A card as read; null when the read failed, which leaves the row on its kind alone. */
@@ -133,9 +143,14 @@ async function readPendingCard(
   return { card: inboxRequestCard(item ?? null) };
 }
 
+const threadState = (thread: EnvironmentThreadShell) => `${thread.itemCount}/${thread.updatedAt}`;
+
 async function readRequestCard(thread: EnvironmentThreadShell, request: ThreadRequest) {
   const key = inboxRequestKey(thread, request.id);
+  const state = threadState(thread);
   if (reading.has(key) || key in useRequestCardStore.getState().cards) return;
+  if (tried.get(key) === state) return;
+  tried.set(key, state);
   const pending = thread.source.pendingRuntimeRequest;
   reading.add(key);
   const read =
@@ -143,12 +158,14 @@ async function readRequestCard(thread: EnvironmentThreadShell, request: ThreadRe
       ? await readPlanCard(thread)
       : await readPendingCard(thread, pending);
   reading.delete(key);
-  if (read === null) return;
-  useRequestCardStore.setState((state) => ({ cards: { ...state.cards, [key]: read.card } }));
+  const card = read?.card ?? null;
+  if (card === null) return;
+  tried.delete(key);
+  useRequestCardStore.setState((current) => ({ cards: { ...current.cards, [key]: card } }));
 }
 
 /**
- * The cards of the threads' requests, each read once, as Needs you lists the threads: a pending
+ * The cards of the threads' requests, each read until one is found, as Needs you lists them: a pending
  * request's with one `getTurnItem` (a single item, not the thread's history) or, named by its
  * provider, from the thread's recent window; a plan's heading from the thread's plan records.
  */
@@ -156,23 +173,26 @@ export function useInboxRequestCards(
   threads: ReadonlyArray<EnvironmentThreadShell>,
 ): ReadonlyMap<string, InboxRequestCard> {
   const cards = useRequestCardStore((state) => state.cards);
+  const visits = useRequestCardStore((state) => state.visits);
   const requests = threads.flatMap((thread) => {
     const request = inboxThreadRequest(thread);
     return request === null || (request.kind !== "plan" && request.requestId === null)
       ? []
       : [{ thread, request }];
   });
-  const wanted = requests
-    .map(({ thread, request }) => inboxRequestKey(thread, request.id))
+  const keys = requests
+    .map(({ thread, request }) => {
+      const key = inboxRequestKey(thread, request.id);
+      return key in cards ? key : `${key}@${threadState(thread)}`;
+    })
     .join("\n");
+  const wanted = keys === "" ? "" : `${visits}\n${keys}`;
   const read = useStableCallback(() => {
     for (const { thread, request } of requests) void readRequestCard(thread, request);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads each new request's card from its environment, once, as it appears
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads each request's card from its environment as it appears, and one not read yet again as its thread changes or Needs you is visited
   useEffect(() => {
     if (wanted !== "") read();
   }, [read, wanted]);
-  const shown = new Map<string, InboxRequestCard>();
-  for (const [key, card] of Object.entries(cards)) if (card !== null) shown.set(key, card);
-  return shown;
+  return new Map(Object.entries(cards));
 }

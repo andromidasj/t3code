@@ -83,6 +83,7 @@ import {
 } from "./InboxClosedAsk";
 import { InboxAskPanel, useAnswerableAskKey } from "./InboxItemView";
 import { useInboxRequestLabels } from "./InboxRequestBar";
+import { retryInboxRequestCards } from "./inboxRequests";
 import { InboxRightPanel, useInboxPanelRef } from "./InboxRightPanel";
 import { useInboxItemScope, useInboxShown } from "./InboxItemScope";
 import { InboxMoveMenuItems, InboxSnoozeTimes } from "./InboxMoveMenu";
@@ -283,6 +284,10 @@ function InboxMainList(props: {
 }) {
   const gt = useGT();
   const { tab, model } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each visit to Needs you reads again the thread requests' cards not read yet from their environments
+  useEffect(() => {
+    if (tab === "needs") retryInboxRequestCards();
+  }, [tab]);
   const searching = props.search !== null && props.search.trim() !== "";
   const spaceKey = useActiveSpaceViewKey();
   const closeSearch = () => {

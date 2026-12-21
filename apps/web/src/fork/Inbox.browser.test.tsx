@@ -6563,6 +6563,33 @@ it("titles a provider question by its own words whatever id its provider gave th
   );
 });
 
+it("reads a request's card again when its first read found none, on the next visit to Needs you (r1 #6)", async () => {
+  const secret = threadAskingForSecret("vault-late", "Deploy API key", { title: "Ship the API" });
+  // The card's item lands only after the request shows.
+  let saved = false;
+  let reads = 0;
+  using _reads = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.getTurnItem,
+    (input: { readonly itemId: TurnItemId }) => {
+      reads += 1;
+      return Effect.succeed({
+        item: saved ? (secret.items.find((item) => item.id === input.itemId) ?? null) : null,
+      });
+    },
+  );
+  await using _env = await mountInbox({ view: "inbox", threads: [secret] });
+  await vi.waitFor(() => expect(requestRow(secret)).not.toBeNull());
+  await vi.waitFor(() => expect(reads).toBeGreaterThan(0));
+  expect(requestRow(secret)!.textContent).not.toContain("Deploy API key");
+  saved = true;
+  await tab(/^Running/).click();
+  await tab(/^Needs you/).click();
+  await vi.waitFor(() => expect(requestRow(secret)).not.toBeNull());
+  await expect
+    .element(page.elementLocator(requestRow(secret)!))
+    .toMatchTextContent(/Ship the API Asking for a secret: Deploy API key/);
+});
+
 it("lists a thread waiting on a secret in Needs you without an ask, opens it to its card, and moves on once it's entered", async () => {
   const secret = threadAskingForSecret("vault", "Deploy token", { title: "Ship the fix" });
   await using env = await mountInbox({ view: "inbox", threads: [secret] });

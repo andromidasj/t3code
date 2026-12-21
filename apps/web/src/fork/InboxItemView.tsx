@@ -165,6 +165,12 @@ function useInboxItem(itemKey: string | null) {
   return { row, sent, sentAnswers: board.sent, loaded: board.data !== null };
 }
 
+/** The open ask's key while its reply field is shown, so a file's quote has somewhere to go. */
+export function useAnswerableAskKey(itemKey: string | null): string | null {
+  const { row, sent } = useInboxItem(itemKey);
+  return row === null || isInboxAskInProgress(row.item, sent) ? null : row.key;
+}
+
 /** Marks the ask a card shows as read on this device, as it reads now. */
 function useMarkInboxAskRead(row: BoardItemRow | null) {
   const fingerprint = row === null ? null : boardAnswerFingerprint(row.item);

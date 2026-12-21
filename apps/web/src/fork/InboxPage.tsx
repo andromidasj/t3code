@@ -78,7 +78,7 @@ import {
   useClosedAskState,
   useOpenClosedAsk,
 } from "./InboxClosedAsk";
-import { InboxAskPanel } from "./InboxItemView";
+import { InboxAskPanel, useAnswerableAskKey } from "./InboxItemView";
 import { InboxRightPanel, useInboxPanelRef } from "./InboxRightPanel";
 import { useInboxItemScope, useInboxShown } from "./InboxItemScope";
 import { InboxMoveMenuItems, InboxSnoozeTimes } from "./InboxMoveMenu";
@@ -132,6 +132,7 @@ export function InboxPage() {
   const navigate = useNavigate();
   const labels = useInboxTabLabels();
   const askKey = useInboxItemScope(inboxItem ?? null);
+  const replyTo = useAnswerableAskKey(askKey);
   const panelRef = useInboxPanelRef();
   const spaceKey = useActiveSpaceViewKey();
   if (!inboxMode) return <Navigate to="/" replace />;
@@ -211,7 +212,7 @@ export function InboxPage() {
             />
           )}
         </div>
-        {panelRef === null ? null : <InboxRightPanel hostRef={panelRef} replyTo={askKey} />}
+        {panelRef === null ? null : <InboxRightPanel hostRef={panelRef} replyTo={replyTo} />}
       </div>
     </SidebarInset>
   );

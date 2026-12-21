@@ -74,6 +74,7 @@ import {
 } from "./boardSentAnswers";
 import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./forkSettings";
 import { DEFAULT_INBOX_SHORTCUTS, type InboxShortcuts } from "./inboxShortcuts.logic";
+import { inboxMoveAnswer, inboxSnoozeTimes } from "./inboxMoves.logic";
 import { useInboxUiStore } from "./inboxUiStore";
 import { readActiveSpaceViewKey, startSentNoticeTracking } from "./inboxView";
 import { inboxZeroVariant, systemTimeZone } from "./inboxZero.logic";
@@ -5294,13 +5295,18 @@ it("opens the open ask's snooze times from Snooze in one click, picks one by key
   await vi.waitFor(() => expect(document.activeElement).toBe(snooze.element()));
   expect(page.getByRole("menu").query()).toBeNull();
 
+  // A Saturday, so Tomorrow and Monday name different days.
+  const now = new Date("2026-12-19T15:00:00.000Z");
+  using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
+  vi.setSystemTime(now);
   await snooze.click();
+  const tomorrow = inboxSnoozeTimes(now).tomorrow;
   await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
   await vi.waitFor(() =>
     expect(sentBoardAnswers()).toMatchObject([
       {
         threadId: DESK_THREAD.id,
-        text: expect.stringMatching(/^Board budget: Snooze until \d{4}-\d{2}-\d{2} 9:00 AM$/),
+        text: `Board budget: ${inboxMoveAnswer({ kind: "snooze", until: tomorrow })}`,
       },
     ]),
   );

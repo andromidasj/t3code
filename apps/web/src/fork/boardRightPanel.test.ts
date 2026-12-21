@@ -19,6 +19,7 @@ import {
   type BoardProjectInput,
 } from "./board.logic";
 import type { BoardData, BoardDesk } from "./boardData";
+import { openInboxFile } from "./InboxFileTab";
 
 const ENV = EnvironmentId.make("bots");
 const DEV = EnvironmentId.make("dev");
@@ -116,6 +117,52 @@ describe("Board right panel tab", () => {
     expect(panel().surfaces).toEqual([
       { id: "board", kind: "board", itemKey: "chief/x", scope: "all" },
     ]);
+  });
+});
+
+describe("an ask's file tabs", () => {
+  /** A reload: the saved panel read back, through the storage migration when `migrate`. */
+  async function reload(migrate: boolean) {
+    const { storage, name, version } = useRightPanelStore.persist.getOptions();
+    const persisted = await storage!.getItem(name!);
+    useRightPanelStore.setState(useRightPanelStore.getInitialState());
+    await storage!.setItem(name!, migrate ? { ...persisted!, version: version! - 1 } : persisted!);
+    await useRightPanelStore.persist.rehydrate();
+  }
+
+  it("reads each file on its desk's machine, after a reload too, and one machine's file apart from another's", async () => {
+    // The Inbox page's panel lives on the primary (dev); the desk is on bots.
+    const host = scopeThreadRef(DEV, ThreadId.make("board-links"));
+    const base = "/home/me/desks/eng/open";
+    openInboxFile(host, ENV, base, "/home/me/.agent-runs/eng/REPORT.md", undefined);
+    openInboxFile(host, ENV, base, "notes/plan.md", 3);
+    openInboxFile(host, DEV, base, "notes/plan.md", undefined);
+    const owned = () =>
+      panel(host).surfaces.map((surface) =>
+        surface.kind === "file" ? [surface.id, surface.relativePath, surface.owner] : null,
+      );
+    const expected = [
+      [
+        "file:bots:/home/me/.agent-runs/eng/REPORT.md",
+        "/home/me/.agent-runs/eng/REPORT.md",
+        { environmentId: ENV, root: "/home/me/.agent-runs/eng" },
+      ],
+      [
+        "file:bots:/home/me/desks/eng/open/notes/plan.md",
+        "/home/me/desks/eng/open/notes/plan.md",
+        { environmentId: ENV, root: "/home/me/desks/eng" },
+      ],
+      [
+        "file:dev:/home/me/desks/eng/open/notes/plan.md",
+        "/home/me/desks/eng/open/notes/plan.md",
+        { environmentId: DEV, root: "/home/me/desks/eng" },
+      ],
+    ];
+    expect(owned()).toEqual(expected);
+    await reload(false);
+    expect(owned()).toEqual(expected);
+    await reload(true);
+    expect(owned()).toEqual(expected);
   });
 });
 

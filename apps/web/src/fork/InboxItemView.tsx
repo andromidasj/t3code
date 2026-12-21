@@ -96,7 +96,7 @@ import {
   useRouteInboxTab,
 } from "./inboxView";
 import { useInboxUiStore } from "./inboxUiStore";
-import { openInboxFile } from "./InboxRightPanel";
+import { openInboxFile } from "./InboxFileTab";
 import {
   inboxAnswerBlock,
   resolveInboxItemTarget,
@@ -406,21 +406,14 @@ function InboxAskBody(props: {
       }
     },
   };
+  // Read on the desk's own machine, in whichever panel hosts the ask, even when its answers go
+  // to a thread on another machine.
   const deskEnvironment = desk.environmentId ?? props.environmentId;
   const onOpenFile =
-    props.threadRef !== undefined || props.panelRef == null || folder === null || !deskEnvironment
+    panelRef === null || folder === null || !deskEnvironment
       ? undefined
       : (path: string, line: number | undefined) =>
-          openInboxFile(
-            props.panelRef!,
-            {
-              environmentId: EnvironmentId.make(deskEnvironment),
-              base: folder,
-              root: folder.slice(0, Math.max(folder.lastIndexOf("/"), 1)),
-            },
-            path,
-            line,
-          );
+          openInboxFile(panelRef, EnvironmentId.make(deskEnvironment), folder, path, line);
   const markdown = (text: string, inline = false) => (
     <ChatMarkdown
       inline={inline}

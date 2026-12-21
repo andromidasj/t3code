@@ -3694,9 +3694,38 @@ it("opens a file an ask without a thread links beside it, read from its desk's f
     state.surfaces.filter((surface) => surface.kind === "file"),
   );
   expect(files).toEqual([
-    expect.objectContaining({ relativePath: "/desks/studio/open/notes/plan.txt" }),
+    expect.objectContaining({
+      relativePath: "/desks/studio/open/notes/plan.txt",
+      owner: { environmentId: ENVIRONMENT_ID, root: "/desks/studio" },
+    }),
   ]);
   expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" });
+});
+
+it("opens a file an ask over its thread links in the thread's panel, read on its desk's machine", async () => {
+  closeBoardTabsAfter();
+  await using env = await mountInbox({
+    view: "inbox",
+    board: boardWithLinkedAsk("The numbers are in [the plan](notes/plan.txt)."),
+  });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  await card.getByRole("link", { name: "the plan" }).click();
+  const deskRef = { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id };
+  await vi.waitFor(() =>
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, deskRef).surfaces,
+    ).toContainEqual(
+      expect.objectContaining({
+        kind: "file",
+        relativePath: "/desks/studio/open/notes/plan.txt",
+        owner: { environmentId: ENVIRONMENT_ID, root: "/desks/studio" },
+      }),
+    ),
+  );
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
+  expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
 });
 
 it("opens a link to another open ask beside the ask, read-only, with a way to open it as an ask", async () => {

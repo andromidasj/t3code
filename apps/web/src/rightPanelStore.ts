@@ -77,6 +77,8 @@ export type RightPanelSurface =
       attachment?: ChatFileAttachment;
       /** Deepest workspace path retained for navigating back down after moving up. */
       folderTrail?: string;
+      /** Fork: an Inbox ask's file, read in its desk's folder on that machine, not the host's. */
+      owner?: FileSurfaceOwner;
     }
   | {
       id: `pull-request:${string}`;
@@ -126,6 +128,12 @@ export type RightPanelSurface =
     }
   /** Fork: the bot Board beside a thread (apps/web/src/fork/BoardRightPanelTab). */
   | BoardSurface;
+
+/** Fork: the machine and folder a file tab reads from (see InboxFileTab). */
+export interface FileSurfaceOwner {
+  readonly environmentId: string;
+  readonly root: string;
+}
 
 export interface BoardSurfacePatch {
   /** The drilled-in item's key (`<desk slug>/<item id>`); null shows the list. */
@@ -300,6 +308,8 @@ interface RightPanelStoreState {
     relativePath: string,
     line?: number,
     tabMode?: FileTabMode,
+    /** Fork: reads it on another machine; its tab is that machine's (see FileSurfaceOwner). */
+    owner?: FileSurfaceOwner,
   ) => void;
   keepFile: (ref: ScopedThreadRef, relativePath: string) => void;
   /** Drops the file's line reveal once the user dismisses it, only while it is still `revealRequestId`. */
@@ -496,18 +506,25 @@ function normalizeWorkspaceFilePath(requestedPath: string): string {
     : requestedPath.replace(/\/+$/, "") || requestedPath;
 }
 
+const fileSurfaceId = (relativePath: string, owner?: FileSurfaceOwner) =>
+  owner === undefined
+    ? (`file:${relativePath}` as const)
+    : (`file:${owner.environmentId}:${relativePath}` as const);
+
 const fileSurface = (
   relativePath: string,
   revealLine: number | null,
   revealRequestId: number,
   tabMode?: FileTabMode,
+  owner?: FileSurfaceOwner,
 ): FileSurface => ({
-  id: `file:${relativePath}`,
+  id: fileSurfaceId(relativePath, owner),
   kind: "file",
   relativePath,
   revealLine,
   revealRequestId,
   ...(tabMode === "preview" ? { tabMode: "preview" } : {}),
+  ...(owner === undefined ? {} : { owner }),
 });
 
 const attachmentSurface = (attachment: ChatFileAttachment): RightPanelSurface => ({
@@ -979,10 +996,14 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                         surface.revealRequestId >= 0
                           ? surface.revealRequestId
                           : 0;
-                      const { tabMode, ...rest } = surface;
+                      const { tabMode, owner, ...rest } = surface;
                       return [
                         {
                           ...rest,
+                          ...(typeof owner?.environmentId === "string" &&
+                          typeof owner.root === "string"
+                            ? { owner: { environmentId: owner.environmentId, root: owner.root } }
+                            : {}),
                           revealLine,
                           revealRequestId,
                           ...(tabMode === "preview" &&
@@ -1491,17 +1512,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             ),
           }));
         }),
-      openFile: (ref, requestedPath, line, tabMode = "kept") =>
+      openFile: (ref, requestedPath, line, tabMode = "kept", owner) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {
-            if (requestedPath === ".") {
+            if (requestedPath === "." && owner === undefined) {
               return upsertSurface(current, singletonSurface("files"));
             }
             const relativePath = normalizeWorkspaceFilePath(requestedPath);
             const withoutStandaloneExplorer = current.surfaces.filter(
               (surface) => surface.kind !== "files",
             );
-            const surfaceId = `file:${relativePath}` as const;
+            const surfaceId = fileSurfaceId(relativePath, owner);
             const existing = withoutStandaloneExplorer.find(
               (surface): surface is FileSurface =>
                 surface.id === surfaceId && surface.kind === "file",
@@ -1512,6 +1533,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               normalizeRevealLine(line),
               ++lastFileRevealRequestId,
               preview ? "preview" : "kept",
+              owner,
             );
             const previewIndex = preview
               ? withoutStandaloneExplorer.findIndex(isPreviewFileSurface)
@@ -1800,7 +1822,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           const surfaces = current.surfaces.filter(
             (surface) =>
               surface.kind !== "files" &&
-              (surface.kind !== "file" || surface.attachment !== undefined),
+              (surface.kind !== "file" ||
+                surface.attachment !== undefined ||
+                surface.owner !== undefined),
           );
           if (surfaces.length === current.surfaces.length) return current;
           const activeStillExists = surfaces.some(

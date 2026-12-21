@@ -1,0 +1,90 @@
+import {
+  EnvironmentId,
+  type ResolvedKeybindingsConfig,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import { isHostPath } from "@t3tools/shared/path";
+import { useGT } from "gt-react";
+import { lazy, Suspense } from "react";
+
+import { useRightPanelStore, type RightPanelSurface } from "~/rightPanelStore";
+
+const FilePreviewPanel = lazy(() => import("~/components/files/FilePreviewPanel"));
+
+const parentFolder = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 1));
+
+/**
+ * Opens a file an ask links in the right panel of `hostRef` (its thread's, else the Inbox
+ * page's), read on its desk's machine: `path` as the ask's Markdown resolved it, relative to
+ * `base` (the folder its item's file is in) unless absolute. The tab keeps that machine and the
+ * folder it reads from: the desk's (the folder above `base`), or the file's own outside it.
+ */
+export function openInboxFile(
+  hostRef: ScopedThreadRef,
+  environmentId: EnvironmentId,
+  base: string,
+  path: string,
+  line: number | undefined,
+) {
+  const absolute = isHostPath(path) ? path : `${base}/${path.replace(/^\.\//, "")}`;
+  const deskRoot = parentFolder(base);
+  const root = absolute.startsWith(`${deskRoot}/`) ? deskRoot : parentFolder(absolute);
+  useRightPanelStore.getState().openFile(hostRef, absolute, line, "kept", { environmentId, root });
+}
+
+/**
+ * A file tab an ask opened (openInboxFile), read on its own machine whichever panel hosts it. A
+ * tab saved without its machine can't say where to read, so it asks for the link again.
+ */
+export function InboxFileTab(props: {
+  hostRef: ScopedThreadRef;
+  surface: Extract<RightPanelSurface, { kind: "file" }>;
+  keybindings: ResolvedKeybindingsConfig;
+}) {
+  const gt = useGT();
+  const { hostRef, surface } = props;
+  const { owner } = surface;
+  if (owner === undefined) {
+    return (
+      <p className="p-4 text-muted-foreground text-sm">
+        {gt`Open the link in the ask again to show this file.`}
+      </p>
+    );
+  }
+  const store = useRightPanelStore.getState;
+  const reopen = (path: string) => (isHostPath(path) ? path : `${owner.root}/${path}`);
+  return (
+    <Suspense fallback={null}>
+      <FilePreviewPanel
+        key={`${owner.environmentId}:${owner.root}`}
+        environmentId={EnvironmentId.make(owner.environmentId)}
+        cwd={owner.root}
+        projectName={owner.root.split("/").at(-1) ?? owner.root}
+        threadRef={hostRef}
+        composerDraftTarget={hostRef}
+        keybindings={props.keybindings}
+        availableEditors={[]}
+        openInShortcutEnabled={false}
+        relativePath={surface.relativePath}
+        revealLine={surface.revealLine}
+        revealRequestId={surface.revealRequestId}
+        onOpenFile={(path, tabMode) =>
+          store().openFile(hostRef, reopen(path), undefined, tabMode, owner)
+        }
+        onNavigateFolder={(path) =>
+          store().openFile(
+            hostRef,
+            path === "" ? owner.root : reopen(path),
+            undefined,
+            "kept",
+            owner,
+          )
+        }
+        folderTrail={surface.folderTrail}
+        onPendingChange={() => {}}
+        selectedFilePending={false}
+        workspaceMutationId={null}
+      />
+    </Suspense>
+  );
+}

@@ -38,6 +38,8 @@ import {
   loadPullRequestDetailPanel,
   loadThreadPullRequestsPanel,
 } from "./rightPanelSurfacePreload";
+// Fork: a file an Inbox ask opened beside it, read on its desk's machine.
+import { InboxFileTab } from "~/fork/InboxFileTab";
 
 const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
@@ -322,6 +324,11 @@ export function RightPanelSurfaceContent(props: {
       );
     case "files":
     case "file": {
+      if (surface.kind === "file" && surface.owner !== undefined) {
+        return (
+          <InboxFileTab hostRef={threadRef} surface={surface} keybindings={props.keybindings} />
+        );
+      }
       const files = props.files;
       const attachment = surface.kind === "file" ? surface.attachment : undefined;
       if (!attachment && (files.projectName === null || !files.workspaceRoot)) return null;

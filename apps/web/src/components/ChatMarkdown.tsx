@@ -282,7 +282,7 @@ interface ChatMarkdownProps {
   /** Fork: real thread used only for loading and previewing local media without opening files in its panel. */
   mediaThreadRef?: ScopedThreadRef | undefined;
   pullRequestPanelRef?: ScopedThreadRef | undefined;
-  /** Fork: opens file links in a side panel when the Markdown has no `threadRef`, such as a Board item's. */
+  /** Fork: opens file links in a side panel, such as a Board item's; over `threadRef`'s own. */
   onOpenFileInPanel?: ((path: string, line: number | undefined) => void) | undefined;
   /** Fork: a Board item link alone in its paragraph renders as the item's card. */
   boardItemCards?: boolean | undefined;
@@ -1355,7 +1355,8 @@ function useChatMarkdownState(
           markdownFileCopyPaths(fileLinkMeta, await resolveHostPath(), cwd)
         }
         onOpenInPanel={
-          threadRef ? (path) => openFileInPanel(fileLinkMeta, path) : onOpenFileInPanel
+          onOpenFileInPanel ??
+          (threadRef ? (path) => openFileInPanel(fileLinkMeta, path) : undefined)
         }
         resolveOpenInDiff={() => resolveOpenInDiff(fileLinkMeta)}
         onOpenMedia={

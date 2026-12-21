@@ -4,6 +4,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import * as Schema from "effect/Schema";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { threadShortcutContext } from "~/components/Sidebar.logic";
@@ -13,6 +14,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { resolveShortcutCommand, threadTraversalDirectionFromCommand } from "~/keybindings";
+import { useLocalStorage, writeLocalStorageValue } from "~/hooks/useLocalStorage";
 import { isWorkspaceElementVisible } from "~/lib/workspaceFocus";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readProjects, useProjects, useQuietThreadShells } from "~/state/entities";
@@ -30,7 +32,9 @@ import {
   type BoardAnswerTarget,
 } from "./boardAnswer.logic";
 import { boardAnswerSending, toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
-import type { BoardData } from "./boardData";
+import type { BoardData, BoardDataSnapshot } from "./boardData";
+import { boardProjectEntries } from "./homeProjects.logic";
+import { inboxEndedRuns, noteSeenRuns, type SeenRuns } from "./inboxRuns.logic";
 import {
   findBoardSentAnswer,
   latestBoardSentAnswer,
@@ -125,7 +129,10 @@ function useUnfilteredInboxModel(active: boolean): {
   const requestThreads = filterSpaceRequestThreads(space, threads);
   const routeQueue = useRouteThreadRequestQueue();
   const requests = useInboxRequestCards(active ? requestThreads : NO_THREADS, routeQueue);
+  const seenRuns = useSeenRuns(active ? board : null, Date.parse(now));
   if (!active) return { model: EMPTY_INBOX, data: null, space };
+  const launchedLanes = readForkLauncherEdges(threads);
+  const desks = data?.desks ?? [];
   const model = buildInbox({
     data,
     reads: board,
@@ -135,14 +142,58 @@ function useUnfilteredInboxModel(active: boolean): {
     requestThreads,
     requestCards: requests.cards,
     requestQueues: requests.queues,
+    projects: boardProjectEntries(desks, threads, launchedLanes),
+    endedRuns: inboxEndedRuns(seenRuns, desks, Date.parse(now)),
     rules: {
       now,
       localLastVisitedAt,
       placementOverrides: threadPlacementOverrides,
-      launchedLanes: readForkLauncherEdges(threads),
+      launchedLanes,
     },
   });
   return { model, data, space };
+}
+
+const SEEN_RUNS_KEY = "t3code:fork:inbox-runs-seen";
+const SeenRunsSchema = Schema.Record(
+  Schema.String,
+  Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      title: Schema.String,
+      status: Schema.String,
+      environmentId: Schema.NullOr(Schema.String),
+      threadId: Schema.NullOr(Schema.String),
+      thread: Schema.NullOr(Schema.String),
+      endedAt: Schema.NullOr(Schema.String),
+    }),
+  ),
+);
+const NO_SEEN_RUNS: SeenRuns = {};
+
+/**
+ * The desks' runs as this device last saw them (noteSeenRuns), kept up to date with `board`:
+ * how Recently closed knows a run ended, since a desk's feed only lists open ones.
+ */
+function useSeenRuns(
+  board: Pick<BoardDataSnapshot, "data" | "failed" | "unanswered"> | null,
+  now: number,
+): SeenRuns {
+  const [stored] = useLocalStorage(SEEN_RUNS_KEY, NO_SEEN_RUNS, SeenRunsSchema);
+  const seen = board === null ? stored : noteSeenRuns(stored, board, now);
+  const changed = seen === stored ? null : JSON.stringify(seen);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the runs a Board read listed in this device's storage, which is all that remembers a run after it leaves its feed
+  useEffect(() => {
+    if (changed !== null) {
+      writeLocalStorageValue(
+        SEEN_RUNS_KEY,
+        JSON.parse(changed) as SeenRuns,
+        NO_SEEN_RUNS,
+        SeenRunsSchema,
+      );
+    }
+  }, [changed]);
+  return seen;
 }
 
 /**

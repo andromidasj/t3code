@@ -1,5 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
@@ -24,6 +25,13 @@ import {
   type BoardSentAnswers,
 } from "./boardSentAnswers";
 import type { ThreadPlacementOverrides } from "./forkSettings";
+import type { BoardProjectEntry } from "./homeProjects.logic";
+import {
+  inboxRuns,
+  runOwnerRef,
+  type InboxEndedRunEntry,
+  type InboxRunEntry,
+} from "./inboxRuns.logic";
 import { standingInboxMove, type InboxMoveRecords } from "./inboxMoves.logic";
 import { isLiveThread } from "./liveThreads.logic";
 import {
@@ -35,7 +43,7 @@ import {
 import { isForkListedLineage, type LauncherEdges } from "./sidebarLineage";
 
 /** The Inbox's tabs, in header order. */
-export const INBOX_TABS = ["needs", "running", "snoozed", "closed"] as const;
+export const INBOX_TABS = ["needs", "running", "projects", "snoozed", "closed"] as const;
 export type InboxTab = (typeof INBOX_TABS)[number];
 
 const isInboxTab = (value: unknown): value is InboxTab =>
@@ -137,7 +145,16 @@ export interface InboxSettledEntry {
   readonly at: string;
 }
 
-export type InboxClosedEntry = InboxClosedAsk | InboxSettledEntry;
+export type InboxClosedEntry = InboxClosedAsk | InboxSettledEntry | InboxEndedRunEntry;
+
+/** A desk's project in the Projects tab, with the open asks and live runs of its lineage. */
+export interface InboxProjectEntry {
+  readonly kind: "project";
+  readonly key: string;
+  readonly project: BoardProjectEntry;
+  readonly asks: ReadonlyArray<InboxItemEntry | InboxRequestEntry>;
+  readonly runs: ReadonlyArray<InboxRunEntry>;
+}
 
 /** What the Running tab lists: answered asks, each group newest activity first. */
 export interface InboxInflight {
@@ -150,6 +167,10 @@ export interface InboxInflight {
 const NO_INFLIGHT: InboxInflight = { stuck: [], acting: [] };
 
 export interface InboxModel {
+  /** Running's open runs from the desks' feeds, in inboxRuns' order. */
+  readonly runs: ReadonlyArray<InboxRunEntry>;
+  /** The desks' projects, in priority, due and name order. */
+  readonly projects: ReadonlyArray<InboxProjectEntry>;
   /** In compareInboxUrgency's order. */
   readonly needs: ReadonlyArray<InboxItemEntry>;
   /** The Space's threads waiting on the user, unordered; inboxNeedsRows orders them among the asks. */
@@ -168,6 +189,8 @@ export interface InboxModel {
 }
 
 export const EMPTY_INBOX: InboxModel = {
+  runs: [],
+  projects: [],
   needs: [],
   requests: [],
   replies: [],
@@ -670,6 +693,10 @@ export function buildInbox(input: {
   readonly requestCards?: ReadonlyMap<string, InboxRequestCard>;
   /** Each waiting thread's pending runtime requests known so far, by sidebarThreadKey. */
   readonly requestQueues?: ReadonlyMap<string, ReadonlyArray<InboxPendingRequest>>;
+  /** The Space's desks' projects (boardProjectEntries). */
+  readonly projects?: ReadonlyArray<BoardProjectEntry>;
+  /** The Space's desks' runs that left their feeds lately (inboxEndedRuns). */
+  readonly endedRuns?: ReadonlyArray<InboxEndedRunEntry>;
 }): InboxModel {
   const lists = rankBoardItems(input.data);
   const now = time(input.rules.now);
@@ -741,8 +768,33 @@ export function buildInbox(input: {
   );
   const newestFirst = (entries: ReadonlyArray<InboxItemEntry>) =>
     entries.toSorted((a, b) => time(b.at) - time(a.at));
+  const runs = inboxRuns(input.data?.desks ?? []);
+  const sortedNeeds = needs.toSorted((a, b) => compareInboxUrgency(a.row.item, b.row.item, now));
+  const projects = (input.projects ?? []).map((project): InboxProjectEntry => {
+    const reaches = (ref: { readonly environmentId: string; readonly threadId: string } | null) =>
+      ref !== null &&
+      project.lineage.has(
+        sidebarThreadKey({
+          environmentId: EnvironmentId.make(ref.environmentId),
+          id: ThreadId.make(ref.threadId),
+        }),
+      );
+    return {
+      kind: "project",
+      key: project.key,
+      project,
+      asks: inboxNeedsRows({ needs: sortedNeeds, requests }, now).filter((entry) =>
+        entry.kind === "request"
+          ? project.lineage.has(sidebarThreadKey(entry.thread))
+          : reaches(boardThreadLinkRef(entry.row.item.thread)),
+      ),
+      runs: runs.filter((entry) => reaches(runOwnerRef(entry.run))),
+    };
+  });
   return {
-    needs: needs.toSorted((a, b) => compareInboxUrgency(a.row.item, b.row.item, now)),
+    runs,
+    projects,
+    needs: sortedNeeds,
     requests,
     replies,
     inflight: {
@@ -751,14 +803,18 @@ export function buildInbox(input: {
     },
     snoozed: [...snoozed, ...notReady].toSorted(compareSnoozed),
     notReady,
-    closed: inboxClosed(input.data, input.reads, input.sent, input.threads, input.rules),
+    closed: [
+      ...inboxClosed(input.data, input.reads, input.sent, input.threads, input.rules),
+      ...(input.endedRuns ?? []),
+    ].toSorted((a, b) => time(b.at) - time(a.at)),
   };
 }
 
-/** A tab's asks, top to bottom. Closed has none. */
+/** A tab's asks, top to bottom. Closed and Projects have none. */
 export function inboxTabItems(model: InboxModel, tab: InboxTab): ReadonlyArray<InboxItemEntry> {
   switch (tab) {
     case "closed":
+    case "projects":
       return [];
     case "running":
       return [...model.inflight.stuck, ...model.inflight.acting];
@@ -767,37 +823,73 @@ export function inboxTabItems(model: InboxModel, tab: InboxTab): ReadonlyArray<I
   }
 }
 
+/** A card Running lists: an open run from a desk's feed, or an answered ask a bot is acting on. */
+export type InboxRunningEntry = InboxRunEntry | InboxItemEntry;
+
 /**
- * A card Running lists: an answered ask a bot is acting on, the one kind so far. Another kind
- * (scheduled work, say) joins this union and inboxRunningEntries.
+ * Running's cards in one order: runs stalled, slow, offline, then running, then stuck asks,
+ * then the other answered asks, newest activity first.
  */
-export type InboxRunningEntry = InboxItemEntry;
+export const inboxRunningEntries = (model: InboxModel): ReadonlyArray<InboxRunningEntry> => [
+  ...model.runs,
+  ...inboxTabItems(model, "running"),
+];
 
-/** Running's cards, in the order its steps take them: stuck asks first, then newest activity. */
-export const inboxRunningEntries = (model: InboxModel): ReadonlyArray<InboxRunningEntry> =>
-  inboxTabItems(model, "running");
+/** A row the desk, domain and label picks apply to. */
+type InboxTaggedEntry =
+  | InboxItemEntry
+  | InboxClosedAsk
+  | InboxRunEntry
+  | InboxEndedRunEntry
+  | InboxProjectEntry;
 
-/** A row the domain and label picks apply to. */
-type InboxTaggedEntry = InboxItemEntry | InboxClosedAsk;
+const NO_TAGS: Pick<BoardItem, "domain" | "labels"> = { domain: null, labels: [] };
 
-const entryTags = (entry: InboxTaggedEntry): Pick<BoardItem, "domain" | "labels"> =>
-  entry.kind === "item" ? entry.row.item : entry;
+const entryTags = (entry: InboxTaggedEntry): Pick<BoardItem, "domain" | "labels"> => {
+  switch (entry.kind) {
+    case "item":
+      return entry.row.item;
+    case "closed":
+      return entry;
+    case "run":
+      return { domain: entry.run.domain, labels: [] };
+    default:
+      return NO_TAGS;
+  }
+};
 
 const entryDesk = (entry: InboxTaggedEntry) =>
-  entry.kind === "item" ? entry.row.desk : entry.desk;
+  entry.kind === "item"
+    ? entry.row.desk
+    : entry.kind === "project"
+      ? entry.project.desk
+      : entry.desk;
 
 export const isClosedAsk = (entry: InboxClosedEntry): entry is InboxClosedAsk =>
   entry.kind === "closed";
 
 /** The rows of a tab the picks apply to: every row but threads. */
 function inboxTabTagged(model: InboxModel, tab: InboxTab): ReadonlyArray<InboxTaggedEntry> {
-  return tab === "closed" ? model.closed.filter(isClosedAsk) : inboxTabItems(model, tab);
+  switch (tab) {
+    case "closed":
+      return model.closed.filter(
+        (entry): entry is InboxClosedAsk | InboxEndedRunEntry => entry.kind !== "settled",
+      );
+    case "running":
+      return inboxRunningEntries(model);
+    case "projects":
+      return model.projects;
+    default:
+      return inboxTabItems(model, tab);
+  }
 }
 
-/** The tabs that list live asks: Closed lists what left the Board. */
-export type InboxAskTab = Exclude<InboxTab, "closed">;
+/** The tabs that list live asks: Closed lists what left the Board, Projects the desks' plans. */
+export type InboxAskTab = Exclude<InboxTab, "closed" | "projects">;
 
-const ASK_TABS = INBOX_TABS.filter((tab): tab is InboxAskTab => tab !== "closed");
+const ASK_TABS = INBOX_TABS.filter(
+  (tab): tab is InboxAskTab => tab !== "closed" && tab !== "projects",
+);
 
 /** The tab an ask sits in now and its entry there, or null when the Inbox doesn't list it. */
 export function findInboxAsk(
@@ -838,10 +930,23 @@ export function inboxMovePlace(model: InboxModel, key: string): InboxMovePlace |
 export const isAsleep = (place: InboxMovePlace | null): boolean =>
   place === "snoozed" || place === "noWakeTime";
 
-/** How many rows a tab lists; Needs you counts its asks and thread requests, not its replies. */
+/**
+ * How many rows a tab lists; Needs you counts its asks and thread requests, not its replies, and
+ * Running its runs and answered asks.
+ */
 export function inboxTabCount(model: InboxModel, tab: InboxTab): number {
-  if (tab === "closed") return model.closed.length;
-  return inboxTabItems(model, tab).length + (tab === "needs" ? model.requests.length : 0);
+  switch (tab) {
+    case "closed":
+      return model.closed.length;
+    case "projects":
+      return model.projects.length;
+    case "running":
+      return inboxRunningEntries(model).length;
+    case "needs":
+      return inboxTabItems(model, tab).length + model.requests.length;
+    case "snoozed":
+      return inboxTabItems(model, tab).length;
+  }
 }
 
 /**
@@ -908,6 +1013,8 @@ export function filterInbox(model: InboxModel, filter: InboxFilter): InboxModel 
   const passes = (entry: InboxTaggedEntry) => passesInboxFilter(entry, filter);
   const keep = <T extends InboxTaggedEntry>(entries: ReadonlyArray<T>) => entries.filter(passes);
   return {
+    runs: keep(model.runs),
+    projects: keep(model.projects),
     needs: keep(model.needs),
     requests: model.requests,
     replies: model.replies,
@@ -960,10 +1067,24 @@ export function searchInbox(
     case "running":
       return {
         ...model,
+        runs: model.runs.filter(({ run, desk }) =>
+          hit([run.title, run.goal, run.lastEvent?.text, run.note, run.host, desk.name]),
+        ),
         inflight: {
           stuck: model.inflight.stuck.filter(item),
           acting: model.inflight.acting.filter(item),
         },
+      };
+    case "projects":
+      return {
+        ...model,
+        projects: model.projects.filter(({ project }) =>
+          hit([
+            project.name,
+            project.plan.next,
+            ...(project.plan.chunks ?? []).map((chunk) => chunk.title),
+          ]),
+        ),
       };
     case "snoozed":
       return {
@@ -977,13 +1098,15 @@ export function searchInbox(
         closed: model.closed.filter((entry) =>
           entry.kind === "settled"
             ? hit([entry.thread.title])
-            : hit([
-                plainBoardText(entry.ask),
-                plainBoardText(entry.summary),
-                entry.answer?.text,
-                entry.desk.name,
-                titleOf(entry.thread),
-              ]),
+            : entry.kind === "ended"
+              ? hit([entry.title, entry.desk.name])
+              : hit([
+                  plainBoardText(entry.ask),
+                  plainBoardText(entry.summary),
+                  entry.answer?.text,
+                  entry.desk.name,
+                  titleOf(entry.thread),
+                ]),
         ),
       };
   }

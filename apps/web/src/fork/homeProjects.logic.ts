@@ -12,7 +12,12 @@ import { parseUrl } from "@t3tools/shared/url";
 import * as Schema from "effect/Schema";
 
 import { boardProjectKey, boardThreadKey, parseBoardThreadHref } from "./board.logic";
-import type { BoardDesk, BoardProjectChunk, BoardProjectWaiting } from "./boardData";
+import type {
+  BoardDesk,
+  BoardProjectChunk,
+  BoardProjectPlan,
+  BoardProjectWaiting,
+} from "./boardData";
 import { workCell } from "./boardMap";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import {
@@ -169,6 +174,20 @@ function pinnedProjectThreads(
   return null;
 }
 
+/** A thread's pull requests as its PR chip lists them, with its branch's when not linked. */
+function threadPullLinks(thread: EnvironmentThreadShell) {
+  const links = thread.pullRequests;
+  const branch = thread.branchPullRequest ?? thread.linkedPullRequest;
+  const branchKey = branch && legacyThreadPullRequestKey(branch);
+  const linked = visibleThreadPullRequests(links);
+  const includeBranch =
+    branchKey &&
+    !links.some((link) => threadPullRequestKeyOf(link) === threadPullRequestKeyOf(branchKey));
+  return includeBranch && branch && branchKey
+    ? [...linked, { ...branch, ...branchKey, snapshot: null }]
+    : linked;
+}
+
 export function homeProjectLinks(
   threads: readonly EnvironmentThreadShell[],
   desks: readonly BoardDesk[],
@@ -188,7 +207,7 @@ export function homeProjectLinks(
   const boardPlans = new Map<string, KeptPlan>();
   for (const desk of desks) {
     for (const plan of desk.projects ?? []) {
-      const ref = parseBoardThreadHref(plan.thread);
+      const ref = parseBoardThreadHref(plan.thread ?? "");
       if (!ref) continue;
       const verified = plan.verified;
       boardPlans.set(
@@ -240,19 +259,7 @@ export function homeProjectLinks(
     if (!settled) project(key, name).threads.push(thread);
     threadProjects.set(boardThreadKey(thread), key);
 
-    const links = thread.pullRequests;
-    const branch = thread.branchPullRequest ?? thread.linkedPullRequest;
-    const branchKey = branch && legacyThreadPullRequestKey(branch);
-    const linked = visibleThreadPullRequests(links);
-    const includeBranch =
-      branchKey &&
-      !links.some((link) => threadPullRequestKeyOf(link) === threadPullRequestKeyOf(branchKey));
-    const visible =
-      includeBranch && branch && branchKey
-        ? [...linked, { ...branch, ...branchKey, snapshot: null }]
-        : linked;
-
-    for (const link of visible) {
+    for (const link of threadPullLinks(thread)) {
       const url = webUrl(link.url);
       if (!url) continue;
       const id = threadPullRequestKeyOf(link);
@@ -401,12 +408,211 @@ export function homeProjects(
         stage: verifiedStage(plan?.verified ?? null),
       };
     })
-    .sort(
-      (a, b) =>
-        (Number(a.plan?.priority) || Infinity) - (Number(b.plan?.priority) || Infinity) ||
-        (a.plan?.due || "z").localeCompare(b.plan?.due || "z") ||
-        a.name.localeCompare(b.name),
-    );
+    .sort((a, b) => compareProjectPlans(a.plan, a.name, b.plan, b.name));
+}
+
+type PlanOrder = Pick<HomePlan, "priority" | "due"> | undefined;
+
+/** Projects' order: priority (unset last), then the sooner due date (unset last), then name. */
+function compareProjectPlans(a: PlanOrder, aName: string, b: PlanOrder, bName: string) {
+  return (
+    (Number(a?.priority) || Infinity) - (Number(b?.priority) || Infinity) ||
+    (a?.due || "z").localeCompare(b?.due || "z") ||
+    aName.localeCompare(bName)
+  );
 }
 
 export type HomeProjectRow = ReturnType<typeof homeProjects>[number];
+
+export type ProjectHealth = "overdue" | "dueSoon" | "waiting" | "stale" | "onTrack";
+
+const DAY = 24 * HOUR;
+const DUE_SOON_DAYS = 3;
+const STALE_MS = 7 * DAY;
+
+/** `ms`'s calendar date (YYYY-MM-DD) in `timeZone`. */
+function zonedDate(ms: number, timeZone: string) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(ms);
+}
+
+const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY;
+
+/**
+ * A project's health from its entry's facts at `now`, by the calendar of `timeZone` (this Mac's):
+ * past due, due within 3 days with work open, waiting (amber after a day, or after an hour on its
+ * due date), stale (unchanged for 7 days; never without `updatedAt`), else on track.
+ */
+export function projectHealth(
+  plan: Pick<BoardProjectPlan, "due" | "chunks" | "verified" | "waiting" | "updatedAt">,
+  now: number,
+  timeZone: string,
+): { readonly health: ProjectHealth; readonly amber: boolean } {
+  const today = zonedDate(now, timeZone);
+  const due = /^\d{4}-\d{2}-\d{2}$/.test(plan.due) ? plan.due : null;
+  if (due !== null && due < today) return { health: "overdue", amber: false };
+  // Without chunks, its verified checkpoints say whether work is still open.
+  const verified = plan.verified;
+  const open =
+    plan.chunks === null
+      ? verified === null ||
+        verifiedStage(checkpoints.filter((step) => verified.includes(step))) !== "complete"
+      : plan.chunks.some((chunk) => chunk.state !== "done");
+  if (due !== null && open && daysBetween(today, due) <= DUE_SOON_DAYS) {
+    return { health: "dueSoon", amber: false };
+  }
+  if (plan.waiting !== null) {
+    const waited = now - Date.parse(plan.waiting.since);
+    return { health: "waiting", amber: waited >= DAY || (due === today && waited >= HOUR) };
+  }
+  if (plan.updatedAt !== null && now - Date.parse(plan.updatedAt) > STALE_MS) {
+    return { health: "stale", amber: false };
+  }
+  return { health: "onTrack", amber: false };
+}
+
+/** An open pull request of a project's threads, as its card lists it. */
+export interface ProjectPullRequest {
+  readonly key: string;
+  readonly label: string;
+  readonly title: string;
+  readonly url: string;
+  readonly environmentId: string;
+  readonly projectId: string;
+  readonly host: string;
+  readonly repository: string;
+  readonly number: number;
+}
+
+/** A desk's project as the Inbox's Projects lists it, with the threads it reaches. */
+export interface BoardProjectEntry {
+  /** Its desk and name (else its thread link). */
+  readonly key: string;
+  readonly desk: BoardDesk;
+  readonly plan: BoardProjectPlan;
+  /** The entry's name, else its thread's title; empty with neither. */
+  readonly name: string;
+  readonly thread: { readonly environmentId: string; readonly threadId: string } | null;
+  /** The project thread and every thread under it (scopedThreadKey); empty without a thread. */
+  readonly lineage: ReadonlySet<string>;
+  readonly prs: ReadonlyArray<ProjectPullRequest>;
+}
+
+const NO_LINEAGE: ReadonlySet<string> = new Set();
+
+/**
+ * The desks' projects in priority, due and name order. A project with a thread reaches it and
+ * the threads under it (as Home's lineage does), and lists their open pull requests; one
+ * without has no lineage, so nothing matches it.
+ */
+export function boardProjectEntries(
+  desks: ReadonlyArray<BoardDesk>,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  launchers?: LauncherEdges,
+): BoardProjectEntry[] {
+  const plans = desks.flatMap((desk) =>
+    (desk.projects ?? []).map((plan) => {
+      const ref = parseBoardThreadHref(plan.thread ?? "");
+      return {
+        desk,
+        plan,
+        ref,
+        key:
+          ref === null
+            ? null
+            : scopedThreadKey(
+                scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId)),
+              ),
+      };
+    }),
+  );
+  const roots = new Set(plans.flatMap((plan) => (plan.key === null ? [] : [plan.key])));
+  const reached = new Map<string, EnvironmentThreadShell[]>();
+  if (roots.size > 0) {
+    const index = indexLineageThreads(threads);
+    for (const thread of threads) {
+      if (thread.deletedAt !== null) continue;
+      const own = sidebarThreadKey(thread);
+      const keys = [own, ...lineageAncestorKeys(thread, index, launchers)];
+      for (const key of new Set(keys)) {
+        if (roots.has(key)) reached.set(key, [...(reached.get(key) ?? []), thread]);
+      }
+    }
+  }
+  const seenKeys = new Set<string>();
+  return plans
+    .map(({ desk, plan, ref, key }): BoardProjectEntry => {
+      const members = key === null ? [] : (reached.get(key) ?? []);
+      const root = members.find((thread) => sidebarThreadKey(thread) === key);
+      const name = plan.name || root?.title || "";
+      let entryKey = `${desk.slug}/${plan.name || plan.thread || ""}`;
+      while (seenKeys.has(entryKey)) entryKey += "+";
+      seenKeys.add(entryKey);
+      const prs = new Map<string, ProjectPullRequest>();
+      for (const thread of members) {
+        if (thread.archivedAt !== null) continue;
+        for (const link of threadPullLinks(thread)) {
+          const state = link.snapshot?.state;
+          const url = webUrl(link.url);
+          if (state === "closed" || state === "merged" || url === null) continue;
+          const id = threadPullRequestKeyOf(link);
+          if (prs.has(id)) continue;
+          prs.set(id, {
+            key: id,
+            label: link.repository + "#" + link.number,
+            title: link.snapshot?.title ?? thread.title,
+            url: url.href,
+            environmentId: thread.environmentId,
+            projectId: thread.projectId,
+            host: link.host,
+            repository: link.repository,
+            number: link.number,
+          });
+        }
+      }
+      return {
+        key: entryKey,
+        desk,
+        plan,
+        name,
+        thread: ref,
+        lineage: key === null ? NO_LINEAGE : new Set([key, ...members.map(sidebarThreadKey)]),
+        prs: [...prs.values()],
+      };
+    })
+    .toSorted((a, b) => compareProjectPlans(a.plan, a.name, b.plan, b.name));
+}
+
+/** How many project widgets the sidebar shows for a Space. */
+export const PROJECT_WIDGETS = 4;
+
+/** The projects the sidebar's widgets show: the pinned ones, else the first by priority. */
+export function pickProjectWidgets<
+  T extends { readonly project: { readonly plan: Pick<BoardProjectPlan, "pinned"> } },
+>(projects: ReadonlyArray<T>): ReadonlyArray<T> {
+  const pinned = projects.filter((entry) => entry.project.plan.pinned);
+  return (pinned.length > 0 ? pinned : projects).slice(0, PROJECT_WIDGETS);
+}
+
+/** A project widget's one line: its active chunk's note, else what it waits on, else its next step. */
+export function projectWidgetLine(
+  plan: Pick<BoardProjectPlan, "chunks" | "waiting" | "next">,
+  now: number,
+):
+  | { readonly kind: "note"; readonly text: string }
+  | { readonly kind: "waiting"; readonly on: string; readonly elapsed: string }
+  | { readonly kind: "next"; readonly text: string }
+  | null {
+  const note = plan.chunks?.find((chunk) => chunk.state === "active" && chunk.note !== "")?.note;
+  if (note !== undefined) return { kind: "note", text: note };
+  if (plan.waiting !== null) {
+    // The largest unit only: a widget has room for "2d", not "2d 3h".
+    const elapsed = formatElapsed(now - Date.parse(plan.waiting.since)).split(" ")[0]!;
+    return { kind: "waiting", on: plan.waiting.on, elapsed };
+  }
+  return plan.next === "" ? null : { kind: "next", text: plan.next };
+}

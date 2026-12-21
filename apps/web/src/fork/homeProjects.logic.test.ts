@@ -11,10 +11,14 @@ import { makeThreadFixture } from "~/test-fixtures";
 import { boardProjectKey } from "./board.logic";
 import { parseBoardPayload } from "./boardData";
 import {
+  boardProjectEntries,
   chunkProgress,
   formatElapsed,
   homeProjectLinks,
   homeProjects,
+  pickProjectWidgets,
+  projectHealth,
+  projectWidgetLine,
   verifiedStage,
 } from "./homeProjects.logic";
 import { sidebarThreadKey } from "./sidebarHierarchy";
@@ -325,5 +329,188 @@ describe("project chunks", () => {
       "1d",
       "1d 3h",
     ]);
+  });
+});
+
+describe("project health", () => {
+  const chunks = [
+    { title: "Outline", state: "done", note: "" },
+    { title: "Draft", state: "active", note: "" },
+  ] as const;
+  const plan = (extra: object = {}) => ({
+    due: "",
+    chunks,
+    verified: null,
+    waiting: null,
+    updatedAt: null,
+    ...extra,
+  });
+  const CENTRAL = "America/Chicago";
+  // Monday 2026-12-21, 1:00 PM in Chicago.
+  const now = Date.parse("2026-12-21T19:00:00.000Z");
+  const health = (extra: object, at = now, zone = CENTRAL) =>
+    projectHealth(plan(extra), at, zone).health;
+
+  it("reads overdue, due soon, waiting, stale and on track from the entry's facts", () => {
+    expect(health({ due: "2026-12-20" })).toBe("overdue");
+    expect(health({ due: "2026-12-24" })).toBe("dueSoon");
+    expect(health({ due: "2026-12-25" })).toBe("onTrack");
+    // Every chunk done: nothing left to be due.
+    expect(
+      health({ due: "2026-12-22", chunks: [{ title: "Outline", state: "done", note: "" }] }),
+    ).toBe("onTrack");
+    // Without chunks, the checkpoints say whether work is open.
+    expect(health({ due: "2026-12-22", chunks: null, verified: ["scope"] })).toBe("dueSoon");
+    expect(
+      health({
+        due: "2026-12-22",
+        chunks: null,
+        verified: ["scope", "build", "qa", "rollout", "analytics"],
+      }),
+    ).toBe("onTrack");
+    expect(health({ waiting: { on: "Legal", since: "2026-12-21T18:00:00.000Z" } })).toBe("waiting");
+    expect(health({ updatedAt: "2026-12-13T12:00:00-06:00" })).toBe("stale");
+    expect(health({ updatedAt: "2026-12-15T12:00:00-06:00" })).toBe("onTrack");
+    // No stamp, never stale.
+    expect(health({})).toBe("onTrack");
+  });
+
+  it("ranks overdue over due soon over waiting over stale", () => {
+    const waiting = { on: "Legal", since: "2026-12-01T12:00:00.000Z" };
+    const old = "2026-11-01T12:00:00-06:00";
+    expect(health({ due: "2026-12-20", waiting, updatedAt: old })).toBe("overdue");
+    expect(health({ due: "2026-12-22", waiting, updatedAt: old })).toBe("dueSoon");
+    expect(health({ waiting, updatedAt: old })).toBe("waiting");
+  });
+
+  it("turns a wait amber after a day, or after an hour on the due date", () => {
+    const since = (hours: number) => ({
+      on: "Legal",
+      since: new Date(now - hours * 3_600_000).toISOString(),
+    });
+    const amber = (extra: object) => projectHealth(plan(extra), now, CENTRAL).amber;
+    expect(amber({ waiting: since(23) })).toBe(false);
+    expect(amber({ waiting: since(24) })).toBe(true);
+    // Due today counts as due soon, which outranks the wait; past the due date it is overdue.
+    expect(projectHealth(plan({ due: "2026-12-21", waiting: since(1) }), now, CENTRAL)).toEqual({
+      health: "dueSoon",
+      amber: false,
+    });
+    const done = [{ title: "Outline", state: "done", note: "" }];
+    expect(amber({ due: "2026-12-21", chunks: done, waiting: since(0.5) })).toBe(false);
+    expect(amber({ due: "2026-12-21", chunks: done, waiting: since(1) })).toBe(true);
+    expect(amber({ due: "2026-12-29", chunks: done, waiting: since(1) })).toBe(false);
+  });
+
+  it("turns over at midnight on the Mac's calendar, not Central's", () => {
+    // 11:59 PM and 12:00 AM in Chicago, while Tokyo is already into the next day.
+    const before = Date.parse("2026-12-22T05:59:00.000Z");
+    const after = Date.parse("2026-12-22T06:00:00.000Z");
+    expect(health({ due: "2026-12-21" }, before)).toBe("dueSoon");
+    expect(health({ due: "2026-12-21" }, after)).toBe("overdue");
+    expect(health({ due: "2026-12-21" }, before, "Asia/Tokyo")).toBe("overdue");
+    expect(health({ due: "2026-12-25" }, before)).toBe("onTrack");
+    expect(health({ due: "2026-12-25" }, before, "Asia/Tokyo")).toBe("dueSoon");
+  });
+});
+
+describe("Projects entries", () => {
+  const environmentId = EnvironmentId.make("env");
+  const projectThread = makeThreadFixture({
+    id: ThreadId.make("launch"),
+    environmentId,
+    projectId,
+    title: "Launch thread",
+  });
+  const lane = makeThreadFixture({
+    id: ThreadId.make("lane"),
+    environmentId,
+    projectId,
+    lineage: {
+      rootThreadId: projectThread.id,
+      parentThreadId: projectThread.id,
+      relationshipToParent: "subagent",
+    },
+    pullRequests: [
+      pr,
+      { ...pr, number: 22, url: pr.url + "2", snapshot: { ...pr.snapshot!, state: "merged" } },
+    ],
+  });
+  const stranger = makeThreadFixture({ id: ThreadId.make("stranger"), environmentId, projectId });
+  const desks = (projects: object[]) =>
+    parseBoardPayload({ desks: [{ slug: "studio", name: "Studio", projects }] })!.desks;
+
+  it("orders by priority, then due date, then name, and reaches a project thread's lineage", () => {
+    const entries = boardProjectEntries(
+      desks([
+        { name: "Zine", priority: "2", due: "" },
+        { name: "Atlas", priority: "2", due: "" },
+        { name: "", thread: `t3-thread://v2/${environmentId}/${projectThread.id}`, priority: "1" },
+        { name: "Soon", priority: "2", due: "2027-01-05" },
+        { name: "Unranked", priority: "" },
+      ]),
+      [projectThread, lane, stranger],
+    );
+    expect(entries.map((entry) => entry.name)).toEqual([
+      "Launch thread",
+      "Soon",
+      "Atlas",
+      "Zine",
+      "Unranked",
+    ]);
+    const [launch] = entries;
+    expect([...launch!.lineage].toSorted()).toEqual(
+      [sidebarThreadKey(projectThread), sidebarThreadKey(lane)].toSorted(),
+    );
+    // Its lane's open pull request; the merged one is done.
+    expect(launch!.prs.map((entry) => entry.label)).toEqual(["example/client#21"]);
+    expect(launch!.prs[0]).toMatchObject({ environmentId, projectId, number: 21 });
+  });
+
+  it("gives a project without a thread no lineage, so nothing matches it", () => {
+    const [entry] = boardProjectEntries(desks([{ name: "Solo", thread: "" }]), [
+      projectThread,
+      lane,
+    ]);
+    expect(entry).toMatchObject({ name: "Solo", thread: null, prs: [] });
+    expect(entry!.lineage.size).toBe(0);
+  });
+});
+
+describe("project widgets", () => {
+  const entry = (name: string, pinned: boolean) => ({
+    name,
+    project: { plan: { pinned } },
+  });
+
+  it("shows the pinned projects, else the first four by priority", () => {
+    const listed = ["A", "B", "C", "D", "E"].map((name) => entry(name, false));
+    expect(pickProjectWidgets(listed).map((widget) => widget.name)).toEqual(["A", "B", "C", "D"]);
+    const pinned = [entry("A", false), entry("B", true), entry("C", false), entry("D", true)];
+    expect(pickProjectWidgets(pinned).map((widget) => widget.name)).toEqual(["B", "D"]);
+  });
+
+  it("reads its line from the active chunk's note, else the wait, else what's next", () => {
+    const now = Date.parse("2026-12-21T19:00:00.000Z");
+    const waiting = { on: "Legal", since: "2026-12-19T15:00:00.000Z" };
+    const chunks = [
+      { title: "Draft", state: "active", note: "Second pass" },
+      { title: "Review", state: "waiting", note: "With legal" },
+    ] as const;
+    expect(projectWidgetLine({ chunks, waiting, next: "Ship" }, now)).toEqual({
+      kind: "note",
+      text: "Second pass",
+    });
+    const quiet = [{ title: "Draft", state: "active", note: "" }] as const;
+    expect(projectWidgetLine({ chunks: quiet, waiting, next: "Ship" }, now)).toEqual({
+      kind: "waiting",
+      on: "Legal",
+      elapsed: "2d",
+    });
+    expect(projectWidgetLine({ chunks: null, waiting: null, next: "Ship" }, now)).toEqual({
+      kind: "next",
+      text: "Ship",
+    });
+    expect(projectWidgetLine({ chunks: null, waiting: null, next: "" }, now)).toBeNull();
   });
 });

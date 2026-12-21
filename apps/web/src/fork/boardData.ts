@@ -1,5 +1,6 @@
 import { parseScopedProjectKey } from "@t3tools/client-runtime/environment";
 import { AuthFilesystemReadScope } from "@t3tools/contracts";
+import { parseUrl } from "@t3tools/shared/url";
 import { getMessages, msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
@@ -107,10 +108,12 @@ export interface BoardDomain {
   readonly color: string;
 }
 
-/** A project's plan as its project thread keeps it on the Board, for Work Home. */
+/** A project's plan as its desk keeps it on the Board, for the Inbox's Projects and Work Home. */
 export interface BoardProjectPlan {
-  /** The project thread's `t3-thread://` link. */
-  readonly thread: string;
+  /** Empty from a board.py that predates names. */
+  readonly name: string;
+  /** The project thread's `t3-thread://` link; null for a desk without project threads. */
+  readonly thread: string | null;
   readonly priority: string;
   readonly due: string;
   readonly next: string;
@@ -120,6 +123,12 @@ export interface BoardProjectPlan {
   readonly chunks: ReadonlyArray<BoardProjectChunk> | null;
   /** What the project waits on, since an ISO time; null when nothing blocks it. */
   readonly waiting: BoardProjectWaiting | null;
+  /** Shown among the sidebar's project widgets. */
+  readonly pinned: boolean;
+  /** When the entry's content last changed (ISO), as board.py stamps it; null when unstamped. */
+  readonly updatedAt: string | null;
+  /** The Linear project's https URL, or null. */
+  readonly linear: string | null;
 }
 
 export const boardChunkStates = ["done", "active", "waiting", "todo"] as const;
@@ -136,8 +145,60 @@ export interface BoardProjectWaiting {
   readonly since: string;
 }
 
+/** How the stall watchdog judges an open run (RUNS.md); an unknown state reads as running. */
+export const boardRunStates = ["running", "slow", "stalled", "offline"] as const;
+export type BoardRunState = (typeof boardRunStates)[number];
+
+const boardRunStepStatuses = ["pending", "running", "done", "failed", "stopped"] as const;
+export type BoardRunStepStatus = (typeof boardRunStepStatuses)[number];
+
+export interface BoardRunStep {
+  readonly name: string;
+  readonly status: BoardRunStepStatus;
+  readonly startedAt: string | null;
+  readonly endedAt: string | null;
+  readonly summary: string | null;
+}
+
+export interface BoardRunEvent {
+  readonly at: string;
+  readonly text: string;
+  /** The step it was logged in, by name; null when the job didn't say. */
+  readonly step: string | null;
+}
+
+/** One long AI job's run file as the desk's Board publishes it (`desks[i].runs`, RUNS.md). */
+export interface BoardRun {
+  /** `<project>/<slug>`. */
+  readonly id: string;
+  readonly title: string;
+  readonly goal: string | null;
+  readonly host: string | null;
+  /** The run file's own status: running, done, failed or stopped, or whatever a job wrote. */
+  readonly status: string;
+  readonly state: BoardRunState;
+  readonly stateSince: string | null;
+  readonly steps: ReadonlyArray<BoardRunStep>;
+  /** The running step's index, or null. */
+  readonly current: number | null;
+  /** The last few, oldest first. */
+  readonly events: ReadonlyArray<BoardRunEvent>;
+  readonly lastEvent: { readonly at: string; readonly text: string } | null;
+  readonly startedAt: string | null;
+  readonly updatedAt: string | null;
+  readonly environmentId: string | null;
+  readonly threadId: string | null;
+  /** The owner thread's `t3-thread://` link. */
+  readonly thread: string | null;
+  /** One line for the card's alert strip. */
+  readonly note: string | null;
+  readonly domain: string | null;
+}
+
 export interface BoardDesk {
   readonly projects?: readonly BoardProjectPlan[];
+  /** Empty from a board.py that predates the Running feed. */
+  readonly runs?: readonly BoardRun[];
   readonly benchmarks?: readonly ReaderScore[];
   readonly name: string;
   readonly slug: string;
@@ -295,11 +356,26 @@ function parseToday(value: unknown): BoardTodayEvent | null {
   return { t: value.t, text: value.text };
 }
 
+const isoOrNull = (value: unknown) => {
+  const iso = textOrNull(value);
+  return iso !== null && Number.isFinite(Date.parse(iso)) ? iso : null;
+};
+
+function httpsOrNull(value: unknown): string | null {
+  const url = parseUrl(text(value).trim());
+  return url !== null && url.protocol === "https:" && !url.username && !url.password
+    ? url.href
+    : null;
+}
+
+/** A malformed optional field is dropped, not the entry; one with neither name nor thread is. */
 function parseProjectPlan(value: unknown): BoardProjectPlan | null {
   if (!isRecord(value)) return null;
-  const thread = text(value.thread).trim();
-  if (thread === "") return null;
+  const name = text(value.name).trim();
+  const thread = textOrNull(text(value.thread).trim());
+  if (name === "" && thread === null) return null;
   return {
+    name,
     thread,
     priority: text(value.priority).trim(),
     due: text(value.due).trim(),
@@ -307,6 +383,64 @@ function parseProjectPlan(value: unknown): BoardProjectPlan | null {
     verified: Array.isArray(value.verified) ? texts(value.verified) : null,
     chunks: parseChunks(value.chunks),
     waiting: parseWaiting(value.waiting),
+    pinned: value.pinned === true,
+    updatedAt: isoOrNull(value.updatedAt),
+    linear: httpsOrNull(value.linear),
+  };
+}
+
+function parseRunStep(value: unknown): BoardRunStep | null {
+  if (!isRecord(value)) return null;
+  const name = text(value.name).trim();
+  if (name === "") return null;
+  return {
+    name,
+    status: boardRunStepStatuses.find((known) => known === value.status) ?? "pending",
+    startedAt: isoOrNull(value.startedAt),
+    endedAt: isoOrNull(value.endedAt),
+    summary: textOrNull(text(value.summary).trim()),
+  };
+}
+
+function parseRunEvent(value: unknown): BoardRunEvent | null {
+  if (!isRecord(value)) return null;
+  const at = isoOrNull(value.at);
+  const said = text(value.text).trim();
+  return at === null || said === ""
+    ? null
+    : { at, text: said, step: textOrNull(text(value.step).trim()) };
+}
+
+/** Every field is optional but the id; only the fields the Inbox reads are kept. */
+function parseRun(value: unknown): BoardRun | null {
+  if (!isRecord(value)) return null;
+  const id = text(value.id).trim();
+  if (id === "") return null;
+  const steps = (Array.isArray(value.steps) ? value.steps : []).map(parseRunStep).filter(present);
+  const current = finite(value.current);
+  const last = parseRunEvent(value.lastEvent);
+  return {
+    id,
+    title: text(value.title).trim() || id,
+    goal: textOrNull(text(value.goal).trim()),
+    host: textOrNull(text(value.host).trim()),
+    status: text(value.status).trim() || "running",
+    state: boardRunStates.find((known) => known === value.state) ?? "running",
+    stateSince: isoOrNull(value.stateSince),
+    steps,
+    current:
+      current !== null && Number.isInteger(current) && current >= 0 && current < steps.length
+        ? current
+        : null,
+    events: (Array.isArray(value.events) ? value.events : []).map(parseRunEvent).filter(present),
+    lastEvent: last === null ? null : { at: last.at, text: last.text },
+    startedAt: isoOrNull(value.startedAt),
+    updatedAt: isoOrNull(value.updatedAt),
+    environmentId: textOrNull(text(value.environmentId).trim()),
+    threadId: textOrNull(text(value.threadId).trim()),
+    thread: textOrNull(text(value.thread).trim()),
+    note: textOrNull(text(value.note).trim()),
+    domain: textOrNull(text(value.domain).trim()),
   };
 }
 
@@ -338,6 +472,7 @@ function parseDesk(value: unknown): BoardDesk | null {
     name: name || slug,
     benchmarks: list(value.benchmarks).map(readerScore).filter(present),
     projects: list(value.projects).map(parseProjectPlan).filter(present),
+    ...(Array.isArray(value.runs) ? { runs: value.runs.map(parseRun).filter(present) } : {}),
     slug,
     items: list(value.items).map(parseItem).filter(present),
     done: list(value.done).map(parseDone).filter(present),

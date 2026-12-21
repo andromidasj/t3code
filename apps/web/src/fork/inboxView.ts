@@ -71,6 +71,8 @@ export interface InboxPageSearch extends InboxSearch {
   readonly inboxFindIn?: string | undefined;
   /** A closed ask Recently closed shows, read-only, by its item key. */
   readonly inboxClosed?: string | undefined;
+  /** The run Running's job view shows, by its desk and run id (inboxRunKey). */
+  readonly inboxRun?: string | undefined;
 }
 
 export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPageSearch {
@@ -78,12 +80,14 @@ export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPa
   const find = askKeyFromUrl(search.inboxFind);
   const findIn = find === null ? null : askKeyFromUrl(search.inboxFindIn);
   const closed = askKeyFromUrl(search.inboxClosed);
+  const run = askKeyFromUrl(search.inboxRun);
   return {
     ...inboxTabSearchFromUrl(search),
     ...(item === null ? {} : { inboxItem: item }),
     ...(find === null ? {} : { inboxFind: find }),
     ...(findIn === null ? {} : { inboxFindIn: findIn }),
     ...(closed === null ? {} : { inboxClosed: closed }),
+    ...(run === null ? {} : { inboxRun: run }),
   };
 }
 

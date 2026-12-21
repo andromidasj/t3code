@@ -1,7 +1,7 @@
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { AlarmClockIcon, BotIcon, InboxIcon } from "lucide-react";
+import { AlarmClockIcon, BotIcon, FolderKanbanIcon, InboxIcon } from "lucide-react";
 import { useEffect, useLayoutEffect } from "react";
 
 import { useSidebar } from "~/components/ui/sidebar";
@@ -15,6 +15,7 @@ import { readThreadShell } from "~/state/entities";
 import { boardAskState, parseBoardItemKey } from "./board.logic";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { InboxCountChip } from "./InboxCountChip";
+import { inboxWidgets, InboxWidgetSlot } from "./InboxProjects";
 import { useForkSettings } from "./forkSettings";
 import {
   findInboxRequest,
@@ -58,6 +59,7 @@ export function useInboxTabLabels(): Readonly<Record<InboxTab, string>> {
   return {
     needs: gt({ context: "inbox tab of asks waiting on the user" })`Needs you`,
     running: gt({ context: "inbox list of answered asks a bot is acting on" })`Running`,
+    projects: gt({ context: "inbox list of the bots' projects" })`Projects`,
     closed: gt({ context: "inbox list of asks closed in the last 7 days" })`Recently closed`,
     snoozed: gt({ context: "inbox tab of asks that come back later" })`Snoozed`,
   };
@@ -287,6 +289,7 @@ export function InboxSections(props: {
   return (
     <div data-fork-space-slide className="flex flex-col gap-px px-1 pt-1 not-pointer-fine:pt-4">
       <InboxSectionRows all={all} />
+      <InboxWidgetSlot widgets={inboxWidgets(all.projects)} />
       <div role="separator" className="mx-2 my-1 border-sidebar-border border-t" />
       <h2 className="px-2 pt-1.5 pb-1 font-medium text-2xs text-sidebar-muted-foreground uppercase tracking-wide">
         <T context="sidebar section that lists threads">Threads</T>
@@ -301,6 +304,7 @@ const SECTION_ROW_CLASS =
 const PLACE_ICONS: Readonly<Record<SidebarTab, React.ReactNode>> = {
   needs: <InboxIcon aria-hidden className="size-4 shrink-0" />,
   running: <BotIcon aria-hidden className="size-4 shrink-0" />,
+  projects: <FolderKanbanIcon aria-hidden className="size-4 shrink-0" />,
   snoozed: <AlarmClockIcon aria-hidden className="size-4 shrink-0" />,
 };
 

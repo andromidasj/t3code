@@ -58,9 +58,9 @@ import {
   type InboxSettledEntry,
   type InboxModel,
   type InboxMovePlace,
+  type InboxProjectEntry,
   type InboxReplyEntry,
   type InboxRequestEntry,
-  type InboxRunningEntry,
   type InboxTab,
 } from "./inbox.logic";
 import { InboxFilterMenu, InboxFilterPills } from "./InboxFilterMenu";
@@ -84,6 +84,9 @@ import { InboxAskPanel, useAnswerableAskKey } from "./InboxItemView";
 import { InboxRequestMore, useInboxRequestLabels } from "./InboxRequestBar";
 import { retryInboxRequestCards } from "./inboxRequests";
 import { InboxRightPanel, useInboxPanelRef } from "./InboxRightPanel";
+import { InboxProjectCard } from "./InboxProjects";
+import { EndedRunLabel, InboxRunCard, InboxRunPanel, useOpenInboxRun } from "./InboxRuns";
+import type { InboxRunEntry } from "./inboxRuns.logic";
 import { useInboxItemScope, useInboxShown } from "./InboxItemScope";
 import { InboxMoveMenuItems, InboxSnoozeTimes } from "./InboxMoveMenu";
 import { inboxWakeLabel } from "./inboxMoves.logic";
@@ -118,7 +121,17 @@ import {
   useOpenLastAnswerKey,
 } from "./useInbox";
 
-type InboxListEntry = InboxItemEntry | InboxRequestEntry | InboxClosedEntry;
+type InboxListEntry =
+  | InboxItemEntry
+  | InboxRequestEntry
+  | InboxClosedEntry
+  | InboxRunEntry
+  | InboxProjectEntry;
+
+/** The project a run belongs to: the Projects entry whose lineage holds it, else its id's prefix. */
+const runProject = (model: InboxModel, entry: InboxRunEntry) =>
+  model.projects.find((project) => project.runs.some((run) => run.key === entry.key))?.project
+    .name || (entry.run.id.includes("/") ? entry.run.id.split("/")[0]! : "");
 
 /**
  * The Space's Inbox in the main panel: the place its sidebar section opened (InboxSections) as
@@ -128,7 +141,9 @@ type InboxListEntry = InboxItemEntry | InboxRequestEntry | InboxClosedEntry;
 export function InboxPage() {
   const inboxMode = useInboxMode();
   const tab = useRouteInboxTab();
-  const { inboxItem, inboxFind, inboxFindIn, inboxClosed } = useSearch({ from: "/_chat/inbox" });
+  const { inboxItem, inboxFind, inboxFindIn, inboxClosed, inboxRun } = useSearch({
+    from: "/_chat/inbox",
+  });
   const { all, model: picked, filter, setFilter, data } = useInbox(inboxMode);
   const model = useSearchedInboxModel(picked);
   useInboxStepKeys(model);
@@ -191,6 +206,17 @@ export function InboxPage() {
             />
           ) : askKey !== null ? (
             <InboxAskPanel key={askKey} itemKey={askKey} panelRef={panelRef} />
+          ) : tab === "running" && inboxRun !== undefined ? (
+            <InboxRunPanel
+              key={inboxRun}
+              entry={model.runs.find((entry) => entry.key === inboxRun) ?? null}
+              sequence={model.runs}
+              project={(() => {
+                const entry = all.runs.find((candidate) => candidate.key === inboxRun);
+                return entry === undefined ? "" : runProject(all, entry);
+              })()}
+              pending={(board.data === null && board.loading) || board.unanswered.length > 0}
+            />
           ) : tab === "closed" && inboxClosed !== undefined ? (
             <InboxClosedAskPanel
               key={inboxClosed}
@@ -329,13 +355,15 @@ function InboxMainList(props: {
         }))
       : tab === "running"
         ? [{ id: "running", label: null, entries: inboxRunningEntries(model) }]
-        : [
-            {
-              id: tab,
-              label: null,
-              entries: tab === "snoozed" ? model.snoozed : inboxNeedsRows(model, now),
-            },
-          ];
+        : tab === "projects"
+          ? [{ id: "projects", label: null, entries: model.projects }]
+          : [
+              {
+                id: tab,
+                label: null,
+                entries: tab === "snoozed" ? model.snoozed : inboxNeedsRows(model, now),
+              },
+            ];
   const shellTitles = new Map(
     shells.map((shell) => [
       scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id)),
@@ -368,11 +396,16 @@ function InboxMainList(props: {
         return (own && shellTitles.get(scopedThreadKey(own))) ?? entry.row.desk.name;
       }
       case "closed":
+      case "run":
+      case "ended":
         return entry.desk.name;
+      case "project":
+        return entry.project.desk.name;
       case "settled":
         return settled;
     }
   };
+  const openRun = useOpenInboxRun();
   const row = (entry: InboxListEntry) => {
     const stuck = stuckKeys.has(entry.key);
     switch (entry.kind) {
@@ -384,6 +417,33 @@ function InboxMainList(props: {
             machine={sourceOf(entry)}
             labels={requestLabels}
             onOpen={() => void openRequest(entry)}
+          />
+        );
+      case "run":
+        return (
+          <InboxRunCard
+            key={entry.key}
+            entry={entry}
+            project={runProject(model, entry)}
+            onOpen={() => openRun(entry.key)}
+          />
+        );
+      case "project":
+        return <InboxProjectCard key={entry.key} entry={entry} source={sourceOf(entry)} />;
+      case "ended":
+        return (
+          <InboxClosedRowFrame
+            key={entry.key}
+            entryKey={entry.key}
+            source={sourceOf(entry)}
+            color={null}
+            title={entry.title}
+            detail=""
+            at={entry.at}
+            state={<EndedRunLabel status={entry.status} />}
+            onOpen={() => {
+              if (entry.thread !== null) void openThread(entry.thread);
+            }}
           />
         );
       case "item":
@@ -553,8 +613,11 @@ function InboxMainList(props: {
                 <div
                   key={group.id}
                   role="list"
-                  aria-label={gt`Asks`}
-                  className={cn("flex flex-col", tab === "running" && "gap-1.5")}
+                  aria-label={tab === "projects" ? gt`Projects` : gt`Asks`}
+                  className={cn(
+                    "flex flex-col",
+                    (tab === "running" || tab === "projects") && "gap-1.5",
+                  )}
                 >
                   {group.entries.map(row)}
                 </div>
@@ -680,6 +743,7 @@ function InboxEmpty(props: {
           : {
               needs: gt`Nothing needs you here.`,
               running: gt`Nothing running here.`,
+              projects: gt`No projects here.`,
               closed: gt`Nothing closed in the last 7 days.`,
               snoozed: gt`No snoozed asks.`,
             }[props.tab];
@@ -969,12 +1033,9 @@ function InboxAskRow(props: {
 const RUNNING_CARD_CLASS =
   "flex w-full min-w-0 items-start gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent";
 
-/**
- * One of Running's cards. Answered asks a bot is acting on are its only kind for now; another
- * (InboxRunningEntry) gets a case here. It opens the ask, as a row does.
- */
+/** One of Running's cards for an answered ask a bot is acting on. It opens the ask, as a row does. */
 function InboxRunningCard(props: {
-  entry: InboxRunningEntry;
+  entry: InboxItemEntry;
   stuck: boolean;
   /** Where its answer went (see InboxMainList). */
   thread: string;
@@ -984,58 +1045,52 @@ function InboxRunningCard(props: {
 }) {
   const gt = useGT();
   const { entry } = props;
-  switch (entry.kind) {
-    case "item":
-      return (
-        <div role="listitem" className="flex">
-          <button
-            type="button"
-            data-inbox-row
-            data-inbox-key={entry.key}
-            onClick={props.onOpen}
-            className={RUNNING_CARD_CLASS}
-          >
-            <span className="flex w-3 shrink-0 justify-center pt-1.5">
-              {props.stuck ? (
-                <StuckMark />
-              ) : (
-                <span
-                  aria-hidden
-                  className={cn(
-                    "size-1.5 rounded-full",
-                    props.waiting ? "bg-warning" : "bg-success",
-                  )}
-                />
-              )}
+  return (
+    <div role="listitem" className="flex">
+      <button
+        type="button"
+        data-inbox-row
+        data-inbox-key={entry.key}
+        onClick={props.onOpen}
+        className={RUNNING_CARD_CLASS}
+      >
+        <span className="flex w-3 shrink-0 justify-center pt-1.5">
+          {props.stuck ? (
+            <StuckMark />
+          ) : (
+            <span
+              aria-hidden
+              className={cn("size-1.5 rounded-full", props.waiting ? "bg-warning" : "bg-success")}
+            />
+          )}
+        </span>
+        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
+          <span className="text-muted-foreground">
+            {props.waiting
+              ? gt({
+                  context:
+                    "a Running card whose thread waits on the user, before the ask it works on",
+                })`Waiting on you:`
+              : gt({
+                  context: "a Running card, before the ask a bot works on",
+                })`Working on your answer:`}{" "}
+          </span>
+          <span className="font-medium text-foreground">
+            <SearchHighlight text={plainBoardText(entry.row.item.ask)} />
+          </span>
+          {props.thread === "" ? null : (
+            <span className="text-muted-foreground">
+              {" · "}
+              <SearchHighlight text={props.thread} />
             </span>
-            <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
-              <span className="text-muted-foreground">
-                {props.waiting
-                  ? gt({
-                      context:
-                        "a Running card whose thread waits on the user, before the ask it works on",
-                    })`Waiting on you:`
-                  : gt({
-                      context: "a Running card, before the ask a bot works on",
-                    })`Working on your answer:`}{" "}
-              </span>
-              <span className="font-medium text-foreground">
-                <SearchHighlight text={plainBoardText(entry.row.item.ask)} />
-              </span>
-              {props.thread === "" ? null : (
-                <span className="text-muted-foreground">
-                  {" · "}
-                  <SearchHighlight text={props.thread} />
-                </span>
-              )}
-            </span>
-            <span className="w-14 shrink-0 whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
-              {entry.at === null ? null : <Age at={entry.at} />}
-            </span>
-          </button>
-        </div>
-      );
-  }
+          )}
+        </span>
+        <span className="w-14 shrink-0 whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
+          {entry.at === null ? null : <Age at={entry.at} />}
+        </span>
+      </button>
+    </div>
+  );
 }
 
 function StuckMark() {

@@ -308,6 +308,81 @@ export function launchedLaneWithHistory(name: string, launcher: ThreadId): FakeT
   return { ...thread, launchedBy: launcher, items: [launch, ...thread.items] };
 }
 
+/**
+ * A long job's run as a desk's Board publishes it in `desks[i].runs` (bot-desk RUNS.md), owned by
+ * `owner` here: a build halfway through its steps, logging events as it goes.
+ */
+export function fakeBoardRun(
+  id: string,
+  owner: ThreadId,
+  overrides: Readonly<Record<string, unknown>> = {},
+): Record<string, unknown> {
+  const at = (minute: number) => `2026-03-17T19:${String(minute).padStart(2, "0")}:00.000Z`;
+  return {
+    id,
+    title: "Nightly build",
+    desk: "studio",
+    space: null,
+    domain: null,
+    goal: "Ship a signed build to the beta channel.",
+    host: "build-mac",
+    status: "running",
+    steps: [
+      { name: "Fetch", status: "done", startedAt: at(0), endedAt: at(2), summary: "Pulled main" },
+      { name: "Compile", status: "running", startedAt: at(2), endedAt: null, summary: null },
+      { name: "Sign", status: "pending", startedAt: null, endedAt: null, summary: null },
+    ],
+    current: 1,
+    events: [1, 2, 3, 4, 5, 6].map((n) => ({
+      at: at(2 + n),
+      text: `Compiled ${n * 10}%`,
+      step: "Compile",
+    })),
+    lastEvent: { at: at(8), text: "Compiled 60%" },
+    heartbeatAt: at(8),
+    startedAt: at(0),
+    slowAfterMin: 45,
+    stallAfterMin: 5,
+    updatedAt: at(8),
+    environmentId: ENVIRONMENT_ID,
+    threadId: owner,
+    thread: `t3-thread://v2/${ENVIRONMENT_ID}/${owner}`,
+    state: "running",
+    stateSince: at(0),
+    idleSince: null,
+    nudgedAt: null,
+    askId: null,
+    note: null,
+    checkedAt: at(8),
+    ...overrides,
+  };
+}
+
+/** A project as a desk's Board publishes it in `desks[i].projects` (bot-desk BOARD.md). */
+export function fakeBoardProject(
+  name: string,
+  overrides: Readonly<Record<string, unknown>> = {},
+): Record<string, unknown> {
+  return {
+    name,
+    thread: "",
+    priority: "2",
+    due: "",
+    next: "Draft the next step",
+    verified: null,
+    chunks: [
+      { title: "Outline", state: "done", note: "" },
+      { title: "Draft", state: "active", note: "" },
+      { title: "Review", state: "todo", note: "" },
+    ],
+    waiting: null,
+    pinned: false,
+    linear: null,
+    updatedAt: "2026-03-17T12:00:00-05:00",
+    ...overrides,
+  };
+}
+
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
 export function threadWithHistory(
   name: string,

@@ -685,6 +685,104 @@ describe("parseBoardPayload", () => {
     expect(parsed!.desks[1]?.done).toEqual([]);
   });
 
+  it("reads a project's optional fields, dropping a malformed one but not the entry", () => {
+    const parsed = parseBoardPayload({
+      desks: [
+        {
+          slug: "studio",
+          projects: [
+            {
+              name: "Atlas",
+              thread: "",
+              priority: "1",
+              pinned: true,
+              updatedAt: "2026-12-20T09:00:00-06:00",
+              linear: "https://linear.app/acme/project/atlas-1",
+            },
+            { name: "Zine", pinned: "yes", updatedAt: "last week", linear: "http://linear.app/x" },
+            { thread: "t3-thread://v2/env/t1" },
+            { priority: "3" },
+            "not a project",
+          ],
+        },
+      ],
+    });
+    expect(parsed!.desks[0]!.projects).toEqual([
+      {
+        name: "Atlas",
+        thread: null,
+        priority: "1",
+        due: "",
+        next: "",
+        verified: null,
+        chunks: null,
+        waiting: null,
+        pinned: true,
+        updatedAt: "2026-12-20T09:00:00-06:00",
+        linear: "https://linear.app/acme/project/atlas-1",
+      },
+      expect.objectContaining({ name: "Zine", pinned: false, updatedAt: null, linear: null }),
+      expect.objectContaining({ name: "", thread: "t3-thread://v2/env/t1", pinned: false }),
+    ]);
+  });
+
+  it("reads a desk's runs with every field optional but the id", () => {
+    const parsed = parseBoardPayload({
+      desks: [
+        {
+          slug: "studio",
+          runs: [
+            {
+              id: "app/build",
+              title: "Build",
+              state: "stalled",
+              stateSince: "2026-12-21T09:00:00Z",
+              owner: "secret-thread",
+              steps: [
+                { name: "Fetch", status: "done", summary: "Pulled" },
+                { name: "Compile", status: "exploded" },
+                { status: "done" },
+              ],
+              current: 1,
+              events: [{ at: "2026-12-21T09:01:00Z", text: "Started", step: "Compile" }, {}],
+              lastEvent: { at: "2026-12-21T09:01:00Z", text: "Started" },
+              note: "Nudged once.",
+              thread: "t3-thread://v2/env/t1",
+            },
+            { id: "app/odd", state: "dreaming", current: 4 },
+            { title: "No id" },
+            7,
+          ],
+        },
+        { slug: "older" },
+      ],
+    });
+    const [studio, older] = parsed!.desks;
+    expect(studio!.runs).toHaveLength(2);
+    const [build, odd] = studio!.runs!;
+    expect(build).toMatchObject({
+      id: "app/build",
+      title: "Build",
+      state: "stalled",
+      steps: [
+        { name: "Fetch", status: "done", summary: "Pulled" },
+        { name: "Compile", status: "pending", summary: null },
+      ],
+      current: 1,
+      events: [{ text: "Started", step: "Compile" }],
+      note: "Nudged once.",
+      thread: "t3-thread://v2/env/t1",
+    });
+    expect(build).not.toHaveProperty("owner");
+    expect(odd).toMatchObject({
+      title: "app/odd",
+      state: "running",
+      status: "running",
+      current: null,
+    });
+    expect(older!.runs).toBeUndefined();
+  });
+
   it("rejects payloads without desks", () => {
     expect(parseBoardPayload(null)).toBeNull();
     expect(parseBoardPayload({ built: "x" })).toBeNull();

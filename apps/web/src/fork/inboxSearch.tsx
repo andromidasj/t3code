@@ -38,7 +38,8 @@ export function openInboxSearch(router: Pick<AnyRouter, "state" | "navigate">): 
   const onList =
     location.pathname === INBOX_PATH &&
     location.search.inboxItem === undefined &&
-    location.search.inboxClosed === undefined;
+    location.search.inboxClosed === undefined &&
+    location.search.inboxRun === undefined;
   if (onList && input !== null) {
     input.focus();
     input.select();

@@ -9,7 +9,7 @@ import { lazy, Suspense } from "react";
 
 import { useRightPanelStore, type RightPanelSurface } from "~/rightPanelStore";
 
-import { BoardItemCardsAllowed } from "./BoardItemLink";
+import { BoardItemCardsAllowed } from "./boardLinks";
 
 const FilePreviewPanel = lazy(() => import("~/components/files/FilePreviewPanel"));
 

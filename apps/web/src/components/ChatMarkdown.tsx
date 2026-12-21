@@ -101,11 +101,15 @@ import { MarkdownThreadLink } from "./chat/MarkdownThreadLink";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import {
   BoardItemCard,
-  BoardItemCardsAllowed,
   BoardItemInlineLink,
   renderBoardInlineMarkdownChildren,
 } from "~/fork/BoardItemLink";
-import { hastTextHasBoardLink, parseBoardLinkHref, standaloneBoardLink } from "~/fork/boardLinks";
+import {
+  BoardItemCardsAllowed,
+  hastTextHasBoardLink,
+  parseBoardLinkHref,
+  standaloneBoardLink,
+} from "~/fork/boardLinks";
 import { artifactTemplateFromHastProperties } from "@t3tools/shared/codexArtifactTemplates";
 import {
   decodeMarkdownLinkEscapes,

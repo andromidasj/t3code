@@ -1,4 +1,5 @@
 import type { Element as HastElement } from "hast";
+import { createContext } from "react";
 import { setComposerInlineTokenExtension } from "@t3tools/client-runtime/composer-editor/mentions";
 
 import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
@@ -355,6 +356,13 @@ export function parseBoardLinkSource(
   const target = match === null ? null : parseBoardLinkHref(match[2] ?? "");
   return target === null ? null : { ...target, label: match?.[1]?.trim() || target.itemId };
 }
+
+/**
+ * False around Markdown the Inbox shows beside an ask (a file it opened): a board link there stays
+ * a link, as in the ask's own text, since an answering card would answer outside the Inbox of the
+ * Space that lists the item.
+ */
+export const BoardItemCardsAllowed = createContext(true);
 
 /**
  * The board link a paragraph holds and nothing else, which renders as the item's card:

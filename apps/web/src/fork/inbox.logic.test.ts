@@ -17,7 +17,6 @@ import {
   inboxPriority,
   isStuckAsk,
   inboxAskTab,
-  isStuckWork,
   readInboxTab,
   type InboxItemEntry,
 } from "./inbox.logic";
@@ -189,7 +188,7 @@ describe("inboxFacets", () => {
   });
 });
 
-describe("isStuckAsk and isStuckWork", () => {
+describe("isStuckAsk", () => {
   const hoursAgo = (hours: number) => new Date(NOW - hours * 60 * 60 * 1000).toISOString();
 
   it("calls a working ask stuck once nothing touched it for 3 hours", () => {
@@ -197,11 +196,6 @@ describe("isStuckAsk and isStuckWork", () => {
     expect(isStuckAsk({ at: hoursAgo(3) }, NOW)).toBe(true);
     // An ask the bot never checked has nothing to measure from.
     expect(isStuckAsk({ at: null }, NOW)).toBe(false);
-  });
-
-  it("calls running or waiting work stuck after 2 days without activity", () => {
-    expect(isStuckWork({ at: hoursAgo(47) }, NOW)).toBe(false);
-    expect(isStuckWork({ at: hoursAgo(48) }, NOW)).toBe(true);
   });
 });
 

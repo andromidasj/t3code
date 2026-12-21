@@ -1,4 +1,3 @@
-import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 
@@ -15,7 +14,7 @@ import {
   type BoardTagFilter,
 } from "./board.logic";
 import { boardThreadLinkRef } from "./boardAnswer.logic";
-import type { BoardData, BoardDesk, BoardDomain, BoardItem, BoardWorkRow } from "./boardData";
+import type { BoardData, BoardDesk, BoardDomain, BoardItem } from "./boardData";
 import {
   findBoardSentAnswer,
   type BoardSentAnswer,
@@ -25,18 +24,12 @@ import type { ThreadPlacementOverrides } from "./forkSettings";
 import { standingInboxMove, type InboxMoveRecords } from "./inboxMoves.logic";
 import { isLiveThread } from "./liveThreads.logic";
 import {
-  isBackgroundBotThread,
   isHumanThread,
   isThreadRunning,
   isWaitingOnUser,
   sidebarThreadKey,
 } from "./sidebarHierarchy";
-import {
-  indexLineageThreads,
-  isForkListedLineage,
-  lineageAncestorKeys,
-  type LauncherEdges,
-} from "./sidebarLineage";
+import { isForkListedLineage, type LauncherEdges } from "./sidebarLineage";
 
 /** The Inbox's tabs, in header order. */
 export const INBOX_TABS = ["needs", "running", "snoozed", "closed"] as const;
@@ -78,29 +71,6 @@ export interface InboxReplyEntry {
 
 export type InboxEntry = InboxItemEntry | InboxReplyEntry;
 
-/** One of the Space's top-level threads at work, its background lanes nested under it. */
-export interface InboxThreadEntry {
-  readonly kind: "thread";
-  readonly key: string;
-  readonly thread: EnvironmentThreadShell;
-  /** Its lanes running or waiting; the thread itself may be idle while they work. */
-  readonly lanes: number;
-  /** Waiting on the user, another thread or a queue, rather than generating. */
-  readonly waiting: boolean;
-  /** The latest activity of the thread or its working lanes. */
-  readonly at: string | null;
-}
-
-/** A row of the Board's work table: work under way outside the Inbox's asks. */
-export interface InboxWorkEntry {
-  readonly kind: "work";
-  readonly key: string;
-  readonly desk: BoardDesk;
-  readonly row: BoardWorkRow;
-}
-
-export type InboxProgressEntry = InboxItemEntry | InboxThreadEntry;
-
 /** An ask that left the Board lately: closed by its desk, or answered here and gone since. */
 export interface InboxClosedAsk {
   readonly kind: "closed";
@@ -128,18 +98,15 @@ export interface InboxSettledEntry {
 
 export type InboxClosedEntry = InboxClosedAsk | InboxSettledEntry;
 
-/** What the Running tab lists, in its order. Each group is newest activity first. */
+/** What the Running tab lists: answered asks, each group newest activity first. */
 export interface InboxInflight {
-  /** Working asks the bot hasn't looked at for 3 hours, and work idle for 2 days. */
-  readonly stuck: ReadonlyArray<InboxProgressEntry>;
+  /** Working asks the bot hasn't looked at for 3 hours. */
+  readonly stuck: ReadonlyArray<InboxItemEntry>;
   /** Answered from this Mac while that answer still stands, or `status: working`. */
   readonly acting: ReadonlyArray<InboxItemEntry>;
-  readonly running: ReadonlyArray<InboxThreadEntry>;
-  /** The Board's work rows, in its order. */
-  readonly others: ReadonlyArray<InboxWorkEntry>;
 }
 
-const NO_INFLIGHT: InboxInflight = { stuck: [], acting: [], running: [], others: [] };
+const NO_INFLIGHT: InboxInflight = { stuck: [], acting: [] };
 
 export interface InboxModel {
   /** In compareInboxUrgency's order. */
@@ -205,74 +172,10 @@ function isUnseenReply(thread: EnvironmentThreadShell, rules: InboxThreadRules):
 }
 
 const ASK_STUCK_MS = 3 * 60 * 60 * 1000;
-const WORK_STUCK_MS = 2 * 24 * 60 * 60 * 1000;
 
 /** A working ask nothing has touched for 3 hours: no check by the bot, no answer from here. */
 export const isStuckAsk = (entry: Pick<InboxItemEntry, "at">, now: number) =>
   entry.at !== null && now - time(entry.at) >= ASK_STUCK_MS;
-
-/** Work running or waiting with no activity for 2 days. */
-export const isStuckWork = (entry: Pick<InboxThreadEntry, "at">, now: number) =>
-  entry.at !== null && now - time(entry.at) >= WORK_STUCK_MS;
-
-/** Running or waiting, the way Home reads it, else null. */
-function threadWork(thread: EnvironmentThreadShell): "running" | "waiting" | null {
-  const run = thread.latestRun;
-  if (isWaitingOnUser(thread)) return "waiting";
-  if (!threadRuntimeIsActive(thread.runtime) && !isThreadRunning(thread)) return null;
-  return thread.blockedOnThreadWait ||
-    thread.runtime?.status === "waiting" ||
-    run?.status === "waiting" ||
-    run?.status === "queued" ||
-    run?.status === "completed"
-    ? "waiting"
-    : "running";
-}
-
-/** When the thread last moved: an update, its run asking, starting or ending, or a question. */
-function threadActivityAt(thread: EnvironmentThreadShell): string | null {
-  const run = thread.latestRun;
-  return [
-    thread.updatedAt,
-    run?.requestedAt,
-    run?.startedAt,
-    run?.completedAt,
-    thread.pendingUserInputAt,
-  ].reduce<string | null>((newest, value) => latest(newest, value ?? null), null);
-}
-
-/**
- * The Space's threads at work, one row per top-level thread: a bot's lane counts under the
- * nearest thread above it that isn't a lane itself, the way the sidebar nests them.
- */
-function inboxRunningWork(
-  threads: ReadonlyArray<EnvironmentThreadShell>,
-  rules: InboxThreadRules,
-): InboxThreadEntry[] {
-  const index = indexLineageThreads(threads);
-  const isLane = (thread: EnvironmentThreadShell) =>
-    isBackgroundBotThread(thread, rules.placementOverrides, rules.launchedLanes);
-  const groups = new Map<string, { at: string | null; waiting: boolean; lanes: number }>();
-  for (const thread of threads) {
-    if (thread.deletedAt !== null || !isLiveThread(thread, rules.now)) continue;
-    const work = threadWork(thread);
-    if (work === null) continue;
-    const key = sidebarThreadKey(thread);
-    const ancestors = isLane(thread) ? lineageAncestorKeys(thread, index, rules.launchedLanes) : [];
-    const top =
-      ancestors.find((candidate) => !isLane(index.get(candidate)!)) ?? ancestors.at(-1) ?? key;
-    const group = groups.get(top) ?? { at: null, waiting: true, lanes: 0 };
-    groups.set(top, {
-      at: latest(group.at, threadActivityAt(thread)),
-      waiting: group.waiting && work === "waiting",
-      lanes: group.lanes + Number(top !== key),
-    });
-  }
-  return [...groups].flatMap(([key, group]) => {
-    const thread = index.get(key);
-    return thread === undefined ? [] : [{ kind: "thread" as const, key, thread, ...group }];
-  });
-}
 
 const CLOSED_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -457,28 +360,14 @@ export function buildInbox(input: {
       at: thread.latestRun?.completedAt ?? null,
     }))
     .toSorted((a, b) => time(b.at) - time(a.at));
-  const newestFirst = <T extends { readonly at: string | null }>(entries: ReadonlyArray<T>) =>
+  const newestFirst = (entries: ReadonlyArray<InboxItemEntry>) =>
     entries.toSorted((a, b) => time(b.at) - time(a.at));
-  const running = inboxRunningWork(input.threads, input.rules);
-  const others = (input.data?.desks ?? []).flatMap((desk) =>
-    desk.rows.map((row): InboxWorkEntry => ({
-      kind: "work",
-      key: `${desk.slug}#${row.id}`,
-      desk,
-      row,
-    })),
-  );
   return {
     needs: needs.toSorted((a, b) => compareInboxUrgency(a.row.item, b.row.item, now)),
     replies,
     inflight: {
-      stuck: newestFirst([
-        ...acting.filter((entry) => isStuckAsk(entry, now)),
-        ...running.filter((entry) => isStuckWork(entry, now)),
-      ]),
+      stuck: newestFirst(acting.filter((entry) => isStuckAsk(entry, now))),
       acting: newestFirst(acting.filter((entry) => !isStuckAsk(entry, now))),
-      running: newestFirst(running.filter((entry) => !isStuckWork(entry, now))),
-      others,
     },
     snoozed: [...snoozed, ...notReady].toSorted(compareSnoozed),
     notReady,
@@ -486,15 +375,13 @@ export function buildInbox(input: {
   };
 }
 
-const isItem = (entry: { readonly kind: string }): entry is InboxItemEntry => entry.kind === "item";
-
 /** A tab's asks, top to bottom. Closed has none. */
 export function inboxTabItems(model: InboxModel, tab: InboxTab): ReadonlyArray<InboxItemEntry> {
   switch (tab) {
     case "closed":
       return [];
     case "running":
-      return [...model.inflight.stuck.filter(isItem), ...model.inflight.acting];
+      return [...model.inflight.stuck, ...model.inflight.acting];
     default:
       return model[tab];
   }
@@ -511,14 +398,10 @@ export const inboxRunningEntries = (model: InboxModel): ReadonlyArray<InboxRunni
   inboxTabItems(model, "running");
 
 /** A row the domain and label picks apply to. */
-type InboxTaggedEntry = InboxItemEntry | InboxWorkEntry | InboxClosedAsk;
+type InboxTaggedEntry = InboxItemEntry | InboxClosedAsk;
 
 const entryTags = (entry: InboxTaggedEntry): Pick<BoardItem, "domain" | "labels"> =>
-  entry.kind === "item"
-    ? entry.row.item
-    : entry.kind === "closed"
-      ? entry
-      : { domain: entry.row.domain ?? null, labels: entry.row.labels ?? [] };
+  entry.kind === "item" ? entry.row.item : entry;
 
 const entryDesk = (entry: InboxTaggedEntry) =>
   entry.kind === "item" ? entry.row.desk : entry.desk;
@@ -527,14 +410,7 @@ const isClosedAsk = (entry: InboxClosedEntry): entry is InboxClosedAsk => entry.
 
 /** The rows of a tab the picks apply to: every row but threads. */
 function inboxTabTagged(model: InboxModel, tab: InboxTab): ReadonlyArray<InboxTaggedEntry> {
-  switch (tab) {
-    case "running":
-      return [...inboxTabItems(model, tab), ...model.inflight.others];
-    case "closed":
-      return model.closed.filter(isClosedAsk);
-    default:
-      return inboxTabItems(model, tab);
-  }
+  return tab === "closed" ? model.closed.filter(isClosedAsk) : inboxTabItems(model, tab);
 }
 
 /** The tabs that list live asks: Closed lists what left the Board. */
@@ -583,20 +459,7 @@ export const isAsleep = (place: InboxMovePlace | null): boolean =>
 
 /** How many rows a tab lists; Needs you counts its asks, not its replies. */
 export function inboxTabCount(model: InboxModel, tab: InboxTab): number {
-  const { inflight } = model;
-  switch (tab) {
-    case "running":
-      return (
-        inflight.stuck.length +
-        inflight.acting.length +
-        inflight.running.length +
-        inflight.others.length
-      );
-    case "closed":
-      return model.closed.length;
-    default:
-      return inboxTabItems(model, tab).length;
-  }
+  return tab === "closed" ? model.closed.length : inboxTabItems(model, tab).length;
 }
 
 /** The rows a tab lists, top to bottom: Needs you lists its replies after its asks. */
@@ -626,12 +489,7 @@ export function filterInbox(model: InboxModel, filter: InboxFilter): InboxModel 
   return {
     needs: keep(model.needs),
     replies: model.replies,
-    inflight: {
-      stuck: model.inflight.stuck.filter((entry) => entry.kind === "thread" || passes(entry)),
-      acting: keep(model.inflight.acting),
-      running: model.inflight.running,
-      others: keep(model.inflight.others),
-    },
+    inflight: { stuck: keep(model.inflight.stuck), acting: keep(model.inflight.acting) },
     snoozed: keep(model.snoozed),
     notReady: keep(model.notReady),
     closed: model.closed.filter((entry) => entry.kind === "settled" || passes(entry)),

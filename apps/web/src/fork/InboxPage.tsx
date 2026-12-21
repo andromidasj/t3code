@@ -16,7 +16,6 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { draftPenClassName } from "~/components/sidebar/SidebarThreadRow";
 import { Badge } from "~/components/ui/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "~/components/ui/empty";
-import { Spinner } from "~/components/ui/spinner";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { SidebarInset } from "~/components/ui/sidebar";
@@ -27,33 +26,17 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
-import { useProjects, useQuietThreadShells, useVisibleThreadShells } from "~/state/entities";
-import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
+import { useQuietThreadShells } from "~/state/entities";
+import { useEnvironments } from "~/state/environments";
 
-import {
-  boardItemDomain,
-  boardProjectKey,
-  collectBoardToday,
-  deskProjectKeys,
-  plainBoardText,
-  type BoardItemRow,
-} from "./board.logic";
+import { boardItemDomain, plainBoardText, type BoardItemRow } from "./board.logic";
 import { boardThreadLinkRef } from "./boardAnswer.logic";
 import { useHasBoardReplyDraft } from "./BoardItemAnswer";
-import type { BoardData, BoardDataSnapshot } from "./boardData";
+import type { BoardDataSnapshot } from "./boardData";
 import { resolveBoardAsk, type BoardAskRef } from "./boardLinks";
-import { workCell, waitingOwner } from "./boardMap";
-import {
-  BoardFoldSection,
-  BoardScheduledJobsSection,
-  useBoardScheduledJobs,
-} from "./BoardScheduledJobsSection";
 import { BoardRefreshStatus } from "./boardPanels";
-import { BoardTodayRows } from "./boardRows";
 import { useBoardData } from "./boardData";
 import { useBoardSentAnswers, type BoardSentAnswers } from "./boardSentAnswers";
-import { filterSpaceThreads } from "./spacesView.logic";
-import { useSpaceScope } from "./useSpaceScope";
 import { useForkSettings } from "./forkSettings";
 import {
   findInboxAsk,
@@ -69,8 +52,6 @@ import {
   type InboxReplyEntry,
   type InboxRunningEntry,
   type InboxTab,
-  type InboxThreadEntry,
-  type InboxWorkEntry,
 } from "./inbox.logic";
 import { InboxFilterMenu, InboxFilterPills } from "./InboxFilterMenu";
 import { InboxAskPanel } from "./InboxItemView";
@@ -106,7 +87,7 @@ import {
   useOpenLastAnswerKey,
 } from "./useInbox";
 
-type InboxListEntry = InboxItemEntry | InboxThreadEntry | InboxWorkEntry | InboxClosedEntry;
+type InboxListEntry = InboxItemEntry | InboxClosedEntry;
 
 /**
  * The Space's Inbox in the main panel: the place its sidebar section opened (InboxSections) as
@@ -180,16 +161,6 @@ export function InboxPage() {
               label={labels[tab]}
               filtered={filtered}
               boardRead={board.data !== null || !board.loading}
-              footer={
-                tab === "running" ? (
-                  <InboxBoardActivity
-                    data={data}
-                    desk={filter.desk}
-                    today={board.source !== null}
-                    pullRequestPanelRef={panelRef}
-                  />
-                ) : null
-              }
             />
           )}
         </div>
@@ -242,8 +213,6 @@ function InboxMainList(props: {
   filtered: boolean;
   /** The Board has been read, so its asks lead the list rather than arriving under its replies. */
   boardRead: boolean;
-  /** Below the tab's rows and above Recently closed, such as Running's Today and Scheduled jobs. */
-  footer: React.ReactNode;
 }) {
   const gt = useGT();
   const { tab, model } = props;
@@ -261,8 +230,7 @@ function InboxMainList(props: {
   // An open ask's card has its own, for the answer its "Sent to" strip names.
   useOpenLastAnswerKey(null, () => undefined);
   const replies = tab === "needs" ? model.replies : [];
-  const { inflight } = model;
-  const stuckKeys = new Set(inflight.stuck.map((entry) => entry.key));
+  const stuckKeys = new Set(model.inflight.stuck.map((entry) => entry.key));
   const groups: ReadonlyArray<{
     readonly id: string;
     /** Null for the tab's own rows, listed first. */
@@ -272,24 +240,7 @@ function InboxMainList(props: {
     tab === "closed"
       ? [{ id: "closed", label: null, entries: model.closed }]
       : tab === "running"
-        ? [
-            { id: "running", label: null, entries: inboxRunningEntries(model) },
-            {
-              id: "work",
-              label: gt({ context: "inbox group of threads running or waiting" })`Running work`,
-              entries: [
-                ...inflight.stuck.filter((entry) => entry.kind === "thread"),
-                ...inflight.running,
-              ],
-            },
-            {
-              id: "others",
-              label: gt({
-                context: "inbox group of the Board's work rows, waiting on other people",
-              })`Waiting on others`,
-              entries: inflight.others,
-            },
-          ]
+        ? [{ id: "running", label: null, entries: inboxRunningEntries(model) }]
         : [{ id: tab, label: null, entries: tab === "snoozed" ? model.snoozed : model.needs }];
   const shellTitles = new Map(
     shells.map((shell) => [
@@ -316,14 +267,10 @@ function InboxMainList(props: {
         const own = askThreadRef(entry.row);
         return (own && shellTitles.get(scopedThreadKey(own))) ?? entry.row.desk.name;
       }
-      case "work":
-        return workSource(entry);
       case "closed":
         return entry.desk.name;
       case "settled":
         return settled;
-      case "thread":
-        return "";
     }
   };
   const row = (entry: InboxListEntry) => {
@@ -352,29 +299,6 @@ function InboxMainList(props: {
             sentAnswers={sentAnswers}
             onOpen={() => void openItem(entry.row, { tab })}
             onMove={(move) => void moveAsk(entry.row, move)}
-          />
-        );
-      case "thread":
-        return (
-          <InboxThreadRow
-            key={entry.key}
-            entry={entry}
-            stuck={stuck}
-            onOpen={() =>
-              void openThread({
-                environmentId: entry.thread.environmentId,
-                threadId: entry.thread.id,
-              })
-            }
-          />
-        );
-      case "work":
-        return (
-          <InboxWorkRow
-            key={entry.key}
-            entry={entry}
-            source={sourceOf(entry)}
-            onOpenThread={openThread}
           />
         );
       case "closed":
@@ -474,80 +398,12 @@ function InboxMainList(props: {
           )}
         </div>
       )}
-      {props.footer === null ? null : (
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 pt-2">{props.footer}</div>
-      )}
       {tab === "closed" ? null : (
         <div className="mx-auto flex w-full max-w-5xl px-2 pt-1 pb-6">
           <InboxRecentlyClosedLink count={model.closed.length} />
         </div>
       )}
     </div>
-  );
-}
-
-/**
- * The Board's Today (what the bots logged today) and Scheduled jobs, folded at the bottom of In
- * progress, for the desk picked or every desk of the Space. Jobs come from the environments
- * themselves, so they show without a Board; Today only with one (`today`).
- */
-function InboxBoardActivity(props: {
-  data: BoardData | null;
-  desk: string | null;
-  today: boolean;
-  pullRequestPanelRef: ScopedThreadRef | null;
-}) {
-  const gt = useGT();
-  const projects = useProjects();
-  const threads = useVisibleThreadShells();
-  const space = useSpaceScope(threads);
-  const connectedIds = useConnectedEnvironmentIds();
-  const openThread = useOpenThread();
-  const { data } = props;
-  const desk = data?.desks.find((entry) => entry.slug === props.desk) ?? null;
-  const projectNames = new Map(
-    projects.map((project) => [boardProjectKey(project.environmentId, project.id), project.title]),
-  );
-  // A Space's jobs are those of its bots' projects; without Spaces, every job.
-  const jobProjects =
-    desk !== null
-      ? deskProjectKeys(desk, projects)
-      : space === null
-        ? null
-        : new Set((data?.desks ?? []).flatMap((entry) => [...deskProjectKeys(entry, projects)]));
-  const jobs = useBoardScheduledJobs(connectedIds, projectNames, jobProjects);
-  const jobsSection = <BoardScheduledJobsSection rows={jobs.rows} collapsible />;
-  if (!props.today) return jobsSection;
-  const today = collectBoardToday(data, props.desk);
-  return (
-    <>
-      <BoardFoldSection
-        title={gt({ context: "board section, what the bots did today" })`Today`}
-        count={today.length}
-        collapsible
-        defaultOpen={false}
-      >
-        {today.length === 0 ? (
-          <p className="px-3 text-muted-foreground text-sm">{gt`Nothing logged today yet.`}</p>
-        ) : (
-          <div className="flex flex-col">
-            <BoardTodayRows
-              rows={today}
-              data={data}
-              showDesk={desk === null}
-              threads={filterSpaceThreads(space, threads)}
-              projects={projects}
-              fallbackEnvironmentId={connectedIds[0] ?? null}
-              panelRef={props.pullRequestPanelRef}
-              onOpenThread={(ref) => void openThread(ref)}
-              // A linked ask stays a link: an inline card would answer it outside this Space's Inbox.
-              boardItemCards={false}
-            />
-          </div>
-        )}
-      </BoardFoldSection>
-      {jobsSection}
-    </>
   );
 }
 
@@ -948,106 +804,6 @@ function StuckMark() {
 /** A row's whole highlight is its background: no ring, border or bar, focused or not. */
 const ROW_BUTTON_CLASS =
   "flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent";
-
-/** A top-level thread at work: running or waiting, its working lanes, and its last activity. */
-function InboxThreadRow(props: { entry: InboxThreadEntry; stuck: boolean; onOpen: () => void }) {
-  const gt = useGT();
-  const { entry } = props;
-  const title = inboxThreadTitle(entry.thread.title, gt);
-  return (
-    <div
-      role="listitem"
-      className="flex [contain-intrinsic-size:auto_3rem] [content-visibility:auto]"
-    >
-      <button
-        type="button"
-        data-inbox-row
-        data-inbox-key={entry.key}
-        onClick={props.onOpen}
-        className={ROW_BUTTON_CLASS}
-      >
-        <span className="flex w-3 shrink-0 justify-center pt-1.5">
-          {props.stuck ? <StuckMark /> : null}
-        </span>
-        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
-          <span className="font-medium">{title}</span>
-          {entry.lanes === 0 ? null : (
-            <span className="text-muted-foreground">
-              {" "}
-              {gt({
-                context: "background lanes nested under a thread",
-              })`+${{ count: entry.lanes }} lanes`}
-            </span>
-          )}
-        </span>
-        <span className="flex shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs">
-          {entry.waiting ? (
-            gt({ context: "thread status" })`Waiting`
-          ) : (
-            <>
-              <Spinner size="xs" tone="muted" />
-              {gt({ context: "thread status" })`Running`}
-            </>
-          )}
-          <span className="w-14 whitespace-nowrap text-right tabular-nums">
-            {entry.at === null ? null : <Age at={entry.at} />}
-          </span>
-        </span>
-      </button>
-    </div>
-  );
-}
-
-/** A row of the Board's work table: what it is, who and what it waits on, and its domain. */
-function InboxWorkRow(props: {
-  entry: InboxWorkEntry;
-  source: string;
-  onOpenThread: (ref: { readonly environmentId: string; readonly threadId: string }) => void;
-}) {
-  const gt = useGT();
-  const { desk, row } = props.entry;
-  const domain = boardItemDomain(desk, { domain: row.domain ?? null });
-  const title = workCell(row, "what", "what for", "title") || row.id;
-  const owner = waitingOwner(row).others;
-  const thread = boardThreadLinkRef(row.url);
-  const detail = [
-    owner,
-    row.blockedBy.length === 0 ? null : gt`blocked by ${{ blockers: row.blockedBy.join(", ") }}`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  return (
-    <div
-      role="listitem"
-      className="flex [contain-intrinsic-size:auto_3rem] [content-visibility:auto]"
-    >
-      <button
-        type="button"
-        data-inbox-row
-        data-inbox-key={props.entry.key}
-        onClick={() => {
-          if (thread !== null) props.onOpenThread(thread);
-          else if (row.url !== null) window.open(row.url, "_blank", "noopener,noreferrer");
-        }}
-        className={ROW_BUTTON_CLASS}
-      >
-        <span className="w-3 shrink-0" />
-        <span className="hidden w-(--inbox-source-width) shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
-          <SourceDot color={domain?.color ?? null} />
-          <span className="truncate">{props.source}</span>
-        </span>
-        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
-          <span className="font-medium">{title}</span>
-          {detail === "" ? null : <span className="text-muted-foreground"> {detail}</span>}
-        </span>
-      </button>
-    </div>
-  );
-}
-
-/** A work row's source: its domain, else its desk. */
-const workSource = (entry: InboxWorkEntry): string =>
-  boardItemDomain(entry.desk, { domain: entry.row.domain ?? null })?.label ?? entry.desk.name;
 
 /** What finished: an ask its desk closed or that left after an answer, or a settled thread. */
 function InboxClosedRow(props: {

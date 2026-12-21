@@ -926,79 +926,6 @@ it("opens an ask over another Space's chat in the Space that lists it, read once
   expect(copyUnread()).toBe(false);
 });
 
-it("leaves a linked ask unread when the link lands in a Space that doesn't list it", async () => {
-  // Elsewhere's bot logged a link to Studio's ask in its Today.
-  const other = {
-    name: "Other",
-    slug: "other",
-    items: [],
-    rows: [],
-    today: [
-      {
-        t: "2026-12-18T09:00:00-06:00",
-        text: "Asked about [the launch note](t3-board://studio/copy)",
-      },
-    ],
-    errors: [],
-  };
-  await using env = await mountInbox({
-    view: "inbox",
-    board: { ...BOARD, desks: [...BOARD.desks, other] },
-  });
-  const { router } = env;
-  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
-  const copyUnread = () =>
-    document.querySelector('[data-inbox-key="studio/copy"] [data-inbox-unread]') !== null;
-  expect(copyUnread()).toBe(true);
-
-  localStorage.removeItem("t3code:fork:space-last-threads");
-  await spaceDot(/^Elsewhere/).click();
-  await userEvent.keyboard(openInboxKey);
-  await expect.element(sections()).toBeVisible();
-  await tab(/^Running/).click();
-  const today = page.getByRole("region", { name: "Today" });
-  await today.getByRole("button", { name: "Today" }).click();
-  await today.getByRole("link", { name: "the launch note" }).click();
-  await vi.waitFor(() => expect(router.state.location.search).toEqual({}));
-  expect(router.state.location.pathname).toBe("/inbox");
-  await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
-
-  await spaceDot(/^Studio/).click();
-  await act(() => router.navigate({ to: "/inbox" }));
-  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
-  expect(copyUnread()).toBe(true);
-});
-
-it("keeps a standalone linked ask in another Space's Today a link, not a card that answers it", async () => {
-  const other = {
-    name: "Other",
-    slug: "other",
-    items: [],
-    rows: [],
-    today: [{ t: "2026-12-18T09:00:00-06:00", text: "[the launch note](t3-board://studio/copy)" }],
-    errors: [],
-  };
-  await using env = await mountInbox({
-    view: "inbox",
-    board: { ...BOARD, desks: [...BOARD.desks, other] },
-  });
-  await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
-  localStorage.removeItem("t3code:fork:space-last-threads");
-  await spaceDot(/^Elsewhere/).click();
-  await userEvent.keyboard(openInboxKey);
-  await expect.element(sections()).toBeVisible();
-  await tab(/^Running/).click();
-  const today = page.getByRole("region", { name: "Today" });
-  await today.getByRole("button", { name: "Today" }).click();
-  await expect.element(today.getByRole("link", { name: "the launch note" })).toBeVisible();
-  expect(today.getByRole("button", { name: "Send the launch note?" }).query()).toBeNull();
-  expect(today.getByRole("button", { name: /^Send it/ }).query()).toBeNull();
-  await today.getByRole("link", { name: "the launch note" }).click();
-  await vi.waitFor(() => expect(env.router.state.location.search).toEqual({}));
-  await expect.element(page.getByText("Nothing needs you here.")).toBeVisible();
-  expect(sentBoardAnswers()).toEqual([]);
-});
-
 const focusedKey = () => (document.activeElement as HTMLElement | null)?.dataset.inboxKey;
 
 it("leaves ⌘1–9 to the thread while no Inbox list or ask shows", async () => {
@@ -4880,140 +4807,6 @@ it("sends nothing when the app leaves the ask for a thread while the picker is u
   expect(sentBoardAnswers()).toEqual([]);
 });
 
-it("folds the Board's Today and Scheduled jobs at the bottom of Running, by the bot picked", async () => {
-  const penny = {
-    name: "Penny",
-    slug: "penny",
-    items: [],
-    rows: [],
-    today: [{ t: "2026-12-18T08:00:00-06:00", text: "Paid the rent" }],
-    errors: [],
-  };
-  const board = {
-    ...BOARD,
-    desks: [
-      // Named after its project, so its jobs are the Space's.
-      {
-        ...BOARD.desks[0]!,
-        name: "Render",
-        today: [{ t: "2026-12-18T09:00:00-06:00", text: "Shipped the fix" }],
-      },
-      penny,
-    ],
-  };
-  const job: ScheduledTask = {
-    id: ScheduledTaskId.make("nightly"),
-    title: "Nightly backup",
-    prompt: "Back up",
-    enabled: true,
-    schedule: { type: "interval", everyMs: 3_600_000 },
-    projectId: PROJECT_ID,
-    threadId: DESK_THREAD.id,
-    sendMode: "queue",
-    workspaceStrategy: { type: "root" },
-    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
-    runtimeMode: "full-access",
-    interactionMode: "default",
-    createdBy: "user",
-    creationSource: "web",
-    createdAt: "2026-11-01T00:00:00.000Z",
-    updatedAt: "2026-11-01T00:00:00.000Z",
-    nextRunAt: null,
-    lastRunAt: "2026-11-25T08:00:00.000Z",
-    lastRunStatus: "succeeded",
-    lastRunError: null,
-    runCount: 3,
-  };
-  // Elsewhere's, failing: neither listed in Studio nor opening its jobs.
-  const elsewhere: ScheduledTask = {
-    ...job,
-    id: ScheduledTaskId.make("sync"),
-    title: "Elsewhere sync",
-    projectId: OTHER_PROJECT,
-    threadId: OTHER_THREAD.id,
-    lastRunStatus: "failed",
-    lastRunError: "Timed out",
-  };
-  scheduledJobs.tasks = [job, elsewhere];
-  onTestFinished(() => {
-    scheduledJobs.tasks = [];
-  });
-  await using _env = await mountInbox({ view: "inbox", board });
-  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(2));
-  // Not on Needs you.
-  expect(page.getByRole("region", { name: "Today" }).query()).toBeNull();
-
-  await tab(/^Running/).click();
-  await vi.waitFor(() => expect(rowKeys(acting())).toEqual(["studio/deploy"]));
-  const today = page.getByRole("region", { name: "Today" });
-  const jobs = page.getByRole("region", { name: "Scheduled jobs" });
-  // Both start folded, below the tab's rows.
-  await expect
-    .element(today.getByRole("button", { name: "Today" }))
-    .toHaveAttribute("aria-expanded", "false");
-  await expect.element(today).toMatchTextContent(/Today2$/);
-  await expect
-    .element(jobs.getByRole("button", { name: "Scheduled jobs" }))
-    .toHaveAttribute("aria-expanded", "false");
-  expect(page.getByText("Shipped the fix").query()).toBeNull();
-  // The Recently closed link ends the list, after them.
-  const closedLink = mainList()
-    .getByRole("button", { name: /^Recently closed/ })
-    .element();
-  expect(
-    jobs.element().compareDocumentPosition(closedLink) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  await today.getByRole("button", { name: "Today" }).click();
-  await expect.element(page.getByText("Shipped the fix")).toBeVisible();
-  await expect.element(page.getByText("Paid the rent")).toBeVisible();
-  await jobs.getByRole("button", { name: "Scheduled jobs" }).click();
-  await expect.element(jobs.getByText("Nightly backup")).toBeVisible();
-  expect(jobs.getByText("Elsewhere sync").query()).toBeNull();
-
-  // The bot picker narrows Today to its desk.
-  await pickFilter(/^Penny/, "menuitemradio");
-  await vi.waitFor(() => expect(page.getByText("Shipped the fix").query()).toBeNull());
-  await expect.element(page.getByText("Paid the rent")).toBeVisible();
-});
-
-it("lists scheduled jobs on Running without a Board, open while one fails", async () => {
-  scheduledJobs.tasks = [
-    {
-      id: ScheduledTaskId.make("nightly"),
-      title: "Nightly backup",
-      prompt: "Back up",
-      enabled: true,
-      schedule: { type: "interval", everyMs: 3_600_000 },
-      projectId: PROJECT_ID,
-      threadId: DESK_THREAD.id,
-      sendMode: "queue",
-      workspaceStrategy: { type: "root" },
-      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      createdBy: "user",
-      creationSource: "web",
-      createdAt: "2026-11-01T00:00:00.000Z",
-      updatedAt: "2026-11-01T00:00:00.000Z",
-      nextRunAt: null,
-      lastRunAt: "2026-11-25T08:00:00.000Z",
-      lastRunStatus: "failed",
-      lastRunError: "Disk full",
-      runCount: 3,
-    },
-  ];
-  onTestFinished(() => {
-    scheduledJobs.tasks = [];
-  });
-  await using _env = await mountInbox({ view: "inbox", board: null, oneSpace: true });
-  await tab(/^Running/).click();
-  // Today goes once the environment says it has no Board; the jobs stay.
-  await vi.waitFor(() => expect(page.getByRole("region", { name: "Today" }).query()).toBeNull());
-  const jobs = page.getByRole("region", { name: "Scheduled jobs" });
-  await expect.element(jobs.getByText("Nightly backup")).toBeVisible();
-  await expect.element(jobs).toMatchTextContent(/1 failed/);
-});
-
 it("retires an unpark once the ask is answered, so it leaves Needs you for Running", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
@@ -5109,26 +4902,53 @@ const BOARD_AT_WORK = {
   ],
 };
 
-it("lists Running's asks as cards, stuck first, then running work with its lanes and work waiting on others", async () => {
-  await using env = await mountInbox({
+it("lists only answered asks on Running, stuck first, with no threads, work rows, Today or jobs", async () => {
+  scheduledJobs.tasks = [
+    {
+      id: ScheduledTaskId.make("nightly"),
+      title: "Nightly backup",
+      prompt: "Back up",
+      enabled: true,
+      schedule: { type: "interval", everyMs: 3_600_000 },
+      projectId: PROJECT_ID,
+      threadId: DESK_THREAD.id,
+      sendMode: "queue",
+      workspaceStrategy: { type: "root" },
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "user",
+      creationSource: "web",
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+      nextRunAt: null,
+      lastRunAt: "2026-11-25T08:00:00.000Z",
+      lastRunStatus: "failed",
+      lastRunError: "Disk full",
+      runCount: 3,
+    },
+  ];
+  onTestFinished(() => {
+    scheduledJobs.tasks = [];
+  });
+  const board = {
+    ...BOARD_AT_WORK,
+    desks: [
+      {
+        ...BOARD_AT_WORK.desks[0]!,
+        today: [{ t: "2026-12-18T09:00:00-06:00", text: "Shipped the fix" }],
+      },
+    ],
+  };
+  await using _env = await mountInbox({
     view: "inbox",
-    board: BOARD_AT_WORK,
+    board,
     threads: [BUILD_THREAD, REVIEW_THREAD, ...BUILD_LANES, STALE_THREAD],
   });
-  const { router } = env;
   await tab(/^Running/).click();
-  const group = (name: string) => mainList().getByRole("list", { name, exact: true });
-  await vi.waitFor(() =>
-    expect(
-      // The tab's groups, not the Board's Today and Scheduled jobs folded below them.
-      [...(mainList().query()?.querySelectorAll("section:has(> [role='list'])") ?? [])].map(
-        (section) => section.getAttribute("aria-label"),
-      ),
-    ).toEqual(["Running work", "Waiting on others"]),
-  );
   // Each ask a compact card, "Working on your answer: <ask> · <thread>" and its age; one
   // unchecked for 3 hours first, marked stuck.
-  expect(rowKeys(acting())).toEqual(["studio/migrate", "studio/deploy"]);
+  await vi.waitFor(() => expect(rowKeys(acting())).toEqual(["studio/migrate", "studio/deploy"]));
   const migrate = acting()
     .getByRole("button", { name: /Working on your answer: / })
     .first();
@@ -5137,38 +4957,20 @@ it("lists Running's asks as cards, stuck first, then running work with its lanes
   expect(
     getComputedStyle(acting().element().querySelector("[data-inbox-row]")!).borderTopWidth,
   ).toBe("1px");
-  // One row per top-level thread, its lanes counted under it; a thread idle 2 days first, stuck.
-  expect(rowKeys(group("Running work"))).toEqual([
-    threadKey(STALE_THREAD),
-    threadKey(BUILD_THREAD),
-    threadKey(REVIEW_THREAD),
-  ]);
-  await expect
-    .element(group("Running work").getByRole("img", { name: "Stuck" }).first())
-    .toBeVisible();
-  const build = group("Running work").getByRole("button", { name: /Thread build/ });
-  await expect.element(build).toMatchTextContent("+2 lanes");
-  await expect.element(build).toMatchTextContent("Running");
-  await expect
-    .element(group("Running work").getByRole("button", { name: /Thread review/ }))
-    .toMatchTextContent("Waiting");
-  await expect
-    .element(group("Waiting on others").getByRole("button", { name: /Ship the render fix/ }))
-    .toMatchTextContent("Dana · blocked by W0");
-  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(6));
-
-  // Ops keeps Ops asks and work rows, and every thread.
+  // Nothing else: no running threads or lanes, no work waiting on others, no Today or jobs.
+  expect(rowKeys(mainList())).toEqual(["studio/migrate", "studio/deploy"]);
+  expect(mainList().element().querySelector("section")).toBeNull();
+  expect(page.getByText("Shipped the fix").query()).toBeNull();
+  expect(page.getByText("Ship the render fix").query()).toBeNull();
+  expect(page.getByText("Nightly backup").query()).toBeNull();
+  expect(page.getByRole("region", { name: "Scheduled jobs" }).query()).toBeNull();
+  // Its count and its still dot are the answered asks alone, whatever the threads do.
+  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(2));
   await pickFilter(/^Ops/, "menuitemcheckbox");
-  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(6));
-  await pickFilter(/^Ops/, "menuitemcheckbox");
-  await pickFilter(/^Money/, "menuitemcheckbox");
-  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(6));
+  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(2));
   await clearFilter();
-
-  await build.click();
-  await vi.waitFor(() =>
-    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${BUILD_THREAD.id}`),
-  );
+  // The Recently closed link still ends it.
+  await expect.element(mainList().getByRole("button", { name: /^Recently closed/ })).toBeVisible();
 });
 
 const SETTLED_THREAD: FakeThread = {

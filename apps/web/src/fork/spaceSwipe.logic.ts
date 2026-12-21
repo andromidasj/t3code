@@ -24,6 +24,11 @@ const SWIPE_RISE_RATIO = 1.5;
 const SWIPE_REVERSE_PX = 4;
 /** Sideways travel toward a Space that doesn't exist that plays the edge bounce. */
 export const EDGE_BOUNCE_PX = 12;
+/**
+ * A native scroll begin this soon after a switch that came between gestures is the same fingers:
+ * the gesture's first wheel reaches the page before Electron's begin does.
+ */
+const NATIVE_LEAD_IN_MS = 50;
 
 /** One sideways gesture so far. */
 export interface SpaceSwipeState {
@@ -42,6 +47,13 @@ export interface SpaceSwipeState {
   readonly stretchFrom: number;
   /** A stretch's travel that rose out of the decayed tail, until the next confirms it; else 0. */
   readonly rise: number;
+  /**
+   * Electron's trackpad scroll bracket on macOS: "open" from scroll begin, "ended" after scroll
+   * end; null on the web, where the wheel's own pattern marks gestures.
+   */
+  readonly native: "open" | "ended" | null;
+  /** When the gesture switched or bounced, for a begin that follows it at once. */
+  readonly spentAt: number;
 }
 
 /** No gesture under way; also where a new physical gesture (Electron's scroll begin) starts. */
@@ -54,6 +66,8 @@ export const SPACE_SWIPE_IDLE: SpaceSwipeState = {
   stretch: 0,
   stretchFrom: Number.NEGATIVE_INFINITY,
   rise: 0,
+  native: null,
+  spentAt: Number.NEGATIVE_INFINITY,
 };
 
 /** The wheel's travel in pixels; line-mode wheels report lines. */
@@ -98,16 +112,39 @@ const isQuietSince = (state: SpaceSwipeState, now: number) =>
  * under way going, and after a quiet starts a new one from nothing.
  */
 export function touchSpaceSwipe(state: SpaceSwipeState, now: number): SpaceSwipeState {
-  return isQuietSince(state, now)
+  return isQuietSince(state, now) && state.native !== "open"
     ? { ...SPACE_SWIPE_IDLE, lastAt: now }
     : { ...state, lastAt: now };
 }
 
-const spentAt = (direction: -1 | 1, now: number): SpaceSwipeState => ({
+/**
+ * Electron's trackpad scroll begin: fingers touched down, so a new gesture starts, unless the
+ * gesture already switched on its first wheel, which arrives before the begin does.
+ */
+export function beginNativeSpaceSwipe(state: SpaceSwipeState, now: number): SpaceSwipeState {
+  const leadIn =
+    state.native !== "open" && state.spent !== null && now - state.spentAt <= NATIVE_LEAD_IN_MS;
+  return leadIn
+    ? { ...state, native: "open", lastAt: now }
+    : { ...SPACE_SWIPE_IDLE, native: "open", lastAt: now };
+}
+
+/**
+ * Electron's trackpad scroll end, after the gesture's momentum (Chromium holds a lifted
+ * gesture's end until it knows no momentum follows). Wheels after it still belong to it until the
+ * next begin or a quiet.
+ */
+export function endNativeSpaceSwipe(state: SpaceSwipeState): SpaceSwipeState {
+  return state.native === "open" ? { ...state, native: "ended" } : state;
+}
+
+const spentAt = (state: SpaceSwipeState, direction: -1 | 1, now: number): SpaceSwipeState => ({
   ...SPACE_SWIPE_IDLE,
+  native: state.native,
   lastAt: now,
   spent: direction,
   stretchFrom: now,
+  spentAt: now,
 });
 
 /**
@@ -161,27 +198,37 @@ export function stepSpaceSwipe(
   if (!isHorizontalSwipe(input.dx, input.dy)) {
     return { state: touchSpaceSwipe(state, input.now), step: { kind: "scroll" } };
   }
-  let current = isQuietSince(state, input.now) ? SPACE_SWIPE_IDLE : state;
+  // An open native gesture is one gesture however long it rests or however its speed rises.
+  let current =
+    state.native !== "open" && isQuietSince(state, input.now) ? SPACE_SWIPE_IDLE : state;
   if (current.spent !== null) {
+    if (current.native !== null) {
+      return { state: { ...current, lastAt: input.now }, step: { kind: "ignore" } };
+    }
     current = readTail({ ...current, spent: current.spent }, input.dx, input.now);
     if (current.spent !== null) return { state: current, step: { kind: "ignore" } };
   }
   const travel = current.travel + input.dx;
-  const next: SpaceSwipeState = { ...SPACE_SWIPE_IDLE, travel, lastAt: input.now };
+  const next: SpaceSwipeState = {
+    ...SPACE_SWIPE_IDLE,
+    native: current.native,
+    travel,
+    lastAt: input.now,
+  };
   if (travel === 0) return { state: next, step: { kind: "drag", offset: 0 } };
   const direction: -1 | 1 = travel > 0 ? 1 : -1;
   if (!input.canGo(direction)) {
     // Short of the bounce the content rests, so a drag that reversed past the end lets go.
     return Math.abs(travel) >= EDGE_BOUNCE_PX
       ? {
-          state: spentAt(direction, input.now),
+          state: spentAt(current, direction, input.now),
           step: { kind: "bounce", direction },
         }
       : { state: next, step: { kind: "drag", offset: 0 } };
   }
   if (Math.abs(travel) >= SWIPE_THRESHOLD_PX) {
     return {
-      state: spentAt(direction, input.now),
+      state: spentAt(current, direction, input.now),
       step: { kind: "switch", direction },
     };
   }

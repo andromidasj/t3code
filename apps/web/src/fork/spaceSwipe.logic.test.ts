@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  beginNativeSpaceSwipe,
   EDGE_BOUNCE_PX,
   edgeBounceFrames,
+  endNativeSpaceSwipe,
   isHorizontalSwipe,
   SPACE_SWIPE_IDLE,
   spaceShortcutIndex,
@@ -31,6 +33,38 @@ function replay(
     return result.step;
   });
 }
+
+type NativeEvent = "begin" | "end" | readonly [dx: number, gap: number, dy?: number];
+
+/** Like replay, with Electron's trackpad scroll begin and end between the wheels (macOS desktop). */
+function replayNative(events: ReadonlyArray<NativeEvent>): SpaceSwipeStep[] {
+  let state = SPACE_SWIPE_IDLE;
+  let now = 1000;
+  return events.flatMap((event) => {
+    if (event === "begin") {
+      state = beginNativeSpaceSwipe(state, now);
+      return [];
+    }
+    if (event === "end") {
+      state = endNativeSpaceSwipe(state);
+      return [];
+    }
+    const [dx, gap, dy = 0] = event;
+    now += gap;
+    const result = stepSpaceSwipe(state, { dx, dy, now, canGo: always });
+    state = result.state;
+    return [result.step];
+  });
+}
+
+/** Round 7's diagonal flick (r7 xc#1): both axes decay, a few frames tip into vertical scrolls. */
+const DIAGONAL_X = [
+  18, 30, 34, 31, 28, 25, 22, 20, 18, 16, 15, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1,
+];
+const DIAGONAL_Y = [
+  14, 24, 27, 25, 22, 21, 19, 16, 14, 13, 12, 10, 9, 8, 7, 6, 6, 5, 4, 3, 2, 2, 1,
+];
+const diagonalFlick = DIAGONAL_X.map((dx, index) => [dx, 16, DIAGONAL_Y[index]!] as const);
 
 const switches = (steps: ReadonlyArray<SpaceSwipeStep>) =>
   steps.flatMap((step) => (step.kind === "switch" ? [step.direction] : []));
@@ -234,6 +268,46 @@ describe("Space swipe", () => {
         (step) => step.kind === "bounce",
       ),
     ).toHaveLength(2);
+  });
+});
+
+describe("Space swipe on macOS desktop (native gesture bracket)", () => {
+  it("switches once for one diagonal flick that the web rule would switch twice", () => {
+    expect(switches(replay(diagonalFlick))).toEqual([1, 1]);
+    expect(switches(replayNative(["begin", ...diagonalFlick, "end"]))).toEqual([1]);
+  });
+
+  it("switches again at once for a second gesture right behind the first", () => {
+    const steps = replayNative([
+      "begin",
+      ...diagonalFlick.slice(0, 8),
+      "end",
+      "begin",
+      ...diagonalFlick,
+      "end",
+    ]);
+    expect(switches(steps)).toEqual([1, 1]);
+  });
+
+  it("gives momentum after the end to the ended gesture, however it speeds up", () => {
+    const rising = [2, 1, 1, 8, 14, 20, 1, 1].map((dx) => [dx, 16] as const);
+    const steps = replayNative(["begin", [42, 16], "end", ...rising]);
+    expect(switches(steps)).toEqual([1]);
+    expect(steps.slice(1).every((step) => step.kind === "ignore")).toBe(true);
+  });
+
+  it("keeps a switch from the gesture's first wheel, which arrives before its begin", () => {
+    const steps = replayNative([
+      "begin",
+      [42, 16],
+      "end",
+      [42, 300],
+      "begin",
+      [30, 16],
+      [30, 16],
+      "end",
+    ]);
+    expect(switches(steps)).toEqual([1, 1]);
   });
 });
 

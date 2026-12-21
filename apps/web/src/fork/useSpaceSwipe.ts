@@ -2,9 +2,12 @@ import { useEffect } from "react";
 
 import { claimHistorySwipe } from "~/components/HistorySwipeNavigation";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { isMacPlatform } from "~/lib/utils";
 
 import {
+  beginNativeSpaceSwipe,
   edgeBounceFrames,
+  endNativeSpaceSwipe,
   isHorizontalSwipe,
   scrollsHorizontally,
   SPACE_SWIPE_IDLE,
@@ -73,19 +76,28 @@ export function useSpaceSwipe(
   const canGo = useStableCallback(options.canGo);
   const onSwitch = useStableCallback(options.onSwitch);
   const { enabled } = options;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps a non-passive wheel listener on the sidebar while Spaces can switch, so a sideways swipe never scrolls or navigates back
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the sidebar wheel listener (and on macOS desktop the trackpad gesture bracket) while Spaces can switch, so a sideways swipe never also scrolls or navigates back
   useEffect(() => {
     if (frame === null || !enabled) return;
     let state = SPACE_SWIPE_IDLE;
     let releaseTimer: ReturnType<typeof setTimeout> | undefined;
     let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
     let dragging = false;
-    // Chromium fires this as fingers touch down for a new trackpad gesture, so a second swipe
-    // needn't wait out the first one's quiet. Momentum follows fingers lifting, so lifting (scroll
-    // end) must not start a gesture.
-    const unsubscribeScrollBegin = window.desktopBridge?.onTrackpadScrollBegin(() => {
-      state = SPACE_SWIPE_IDLE;
-    });
+    const bridge = window.desktopBridge;
+    // macOS desktop marks each trackpad gesture, momentum included, with Electron's scroll begin
+    // and end. Chromium sends them only for a gesture whose first wheel the page let through, so
+    // there the wheels are never cancelled; the web reads gestures from the wheel's pattern.
+    const native =
+      bridge !== undefined && isMacPlatform(navigator.platform)
+        ? [
+            bridge.onTrackpadScrollBegin(() => {
+              state = beginNativeSpaceSwipe(state, performance.now());
+            }),
+            bridge.onTrackpadScrollEnd(() => {
+              state = endNativeSpaceSwipe(state);
+            }),
+          ]
+        : null;
     // The gesture ends with the quiet that resets its travel.
     const releaseOnQuiet = () => {
       clearTimeout(releaseTimer);
@@ -116,7 +128,7 @@ export function useSpaceSwipe(
         if (dragging) releaseOnQuiet();
         return;
       }
-      event.preventDefault();
+      if (native === null) event.preventDefault();
       clearTimeout(releaseTimer);
       clearTimeout(cleanupTimer);
       if (step.kind === "ignore") return;
@@ -144,11 +156,11 @@ export function useSpaceSwipe(
       setSlideOffset(frame, step.offset, false);
       releaseOnQuiet();
     };
-    frame.addEventListener("wheel", onWheel, { passive: false });
+    frame.addEventListener("wheel", onWheel, { passive: native !== null });
     return () => {
       clearTimeout(releaseTimer);
       clearTimeout(cleanupTimer);
-      unsubscribeScrollBegin?.();
+      for (const unsubscribe of native ?? []) unsubscribe();
       frame.removeEventListener("wheel", onWheel);
       clearSlideStyles(frame);
     };

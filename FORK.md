@@ -549,7 +549,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      beside it, kept for when it is open again this session and never shown with another ask. None
      of it touches its thread's own right panel or details, which come back as they were in Threads.
      The panel has no thread details, terminal, diff or new tabs, so a command in the conversation
-     has no Run button there. Opening focuses the panel, never an answer; ↑/↓ in the list only move
+     has no Run button there, and a tool's diff opens in the thread itself. Opening focuses the panel, never an answer; ↑/↓ in the list only move
      the highlight, and answer keys, an ask's or a question's, do nothing while another row or its
      buttons have focus. Escape goes from the ask to its row, then closes it. Closing its own tab,
      or ⌥⌘B, closes it too, and ⌥⌘B opens the last one again; maximize hides the list and holds from

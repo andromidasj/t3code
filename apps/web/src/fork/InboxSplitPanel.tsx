@@ -33,7 +33,6 @@ import type { RightPanelTabsHandle } from "~/components/RightPanelTabs";
 import { toastManager } from "~/components/ui/toast";
 import { useMobileSidebarSheetMounted } from "~/components/ui/sidebar";
 import type { DraftId } from "~/composerDraftStore";
-import { useDiffPanelStore } from "~/diffPanelStore";
 import { useOpenSurfaceInMainView } from "~/hooks/useOpenSurfaceInMainView";
 import { useRightPanelSheetLayout } from "~/hooks/useRightPanelSheetLayout";
 import { useRightPanelSurfaceClose } from "~/hooks/useRightPanelSurfaceClose";
@@ -239,8 +238,10 @@ export function InboxSplitPanel(props: {
   const tabs = useRef<RightPanelTabsHandle>(null);
 
   const own: InboxSurface = { ...OWN_TAB, title: open.title };
-  // Nothing here opens a terminal, and it would have no drawer to run beside.
-  const shown = stored.surfaces.filter((surface) => surface.kind !== "terminal");
+  // A terminal would have no drawer to run beside, and a diff's choice is saved by thread.
+  const shown = stored.surfaces.filter(
+    (surface) => surface.kind !== "terminal" && surface.kind !== "diff",
+  );
   const surfaces: ReadonlyArray<RightPanelSurface> = shown.some((entry) => entry.kind === "inbox")
     ? shown.map((surface) => (surface.kind === "inbox" ? own : surface))
     : [own, ...shown];
@@ -510,10 +511,7 @@ function InboxSplitLink(props: {
   }
   const parentPanel: SideChatParentPanel = {
     hostRef,
-    openToolDiff: (target) => {
-      useDiffPanelStore.getState().selectToolCall(ref, target);
-      store().open(ref, "diff");
-    },
+    openToolDiff: noop,
     runShellCommand: noop,
   };
   return (

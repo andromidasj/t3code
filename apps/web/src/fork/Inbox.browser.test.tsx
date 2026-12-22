@@ -49,6 +49,7 @@ import {
   useComposerDraftStore,
 } from "~/composerDraftStore";
 import { openCommandPalette } from "~/commandPaletteBus";
+import { useDiffPanelStore } from "~/diffPanelStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import {
   inboxAskPanelRef,
@@ -8556,6 +8557,61 @@ it("Split: a link stays with the ask that opened it, from its card alone, over a
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   await expect.element(askCard()).toBeVisible();
   await stepsToCopy();
+});
+
+it("Split: a tool's diff opens in the thread itself, and no key opens one beside the ask (8e closing xc#2)", async () => {
+  closeBoardTabsAfter();
+  const history = threadWithHistory("editing", 1);
+  const editing: FakeThread = {
+    ...history,
+    items: history.items.flatMap((item) =>
+      item.type === "assistant_message"
+        ? [
+            {
+              ...item,
+              id: TurnItemId.make("edit-1"),
+              type: "file_change" as const,
+              fileName: "src/limit.ts",
+              additions: 1,
+              deletions: 1,
+            } as unknown as (typeof history.items)[number],
+            item,
+          ]
+        : [item],
+    ),
+  };
+  const ref = scopeThreadRef(ENVIRONMENT_ID, editing.id);
+  const saved = () => useDiffPanelStore.getState().byThreadKey[scopedThreadKey(ref)];
+  await using env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    threads: [editing],
+    board: boardOverTwoThreads(editing),
+  });
+  const { router } = env;
+  await act(() => useDiffPanelStore.getState().selectGitScope(ref, "unstaged"));
+  onTestFinished(() => useDiffPanelStore.getState().removeThread(ref));
+  await mainRow(/Send the launch note\?/).click();
+  await expect.element(askCard()).toBeVisible();
+  await userEvent.keyboard("{ControlOrMeta>}d{/ControlOrMeta}");
+  await userEvent.keyboard("{ControlOrMeta>}g{/ControlOrMeta}");
+  await expect.element(page.getByRole("button", { name: /^Hide conversation/ })).toBeVisible();
+  expect(splitTabs()).toEqual(["Send the launch note?*"]);
+  expect(saved()).toEqual({ kind: "unstaged" });
+
+  await page.getByRole("button", { name: /^Worked for/ }).click();
+  await page.getByRole("button", { name: "Changed 1 file" }).click();
+  await page.getByRole("button", { name: "Open diff" }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${editing.id}`),
+  );
+  await vi.waitFor(() => expect(splitTabs()).toHaveLength(1));
+  expect(saved()).toMatchObject({ kind: "tool-call", itemId: "edit-1" });
+  const { byThreadKey } = useRightPanelStore.getState();
+  const kindsIn = (panel: typeof ref) =>
+    selectThreadRightPanelState(byThreadKey, panel).surfaces.map((surface) => surface.kind);
+  expect(kindsIn(ref)).toEqual(["diff"]);
+  expect(kindsIn(inboxAskPanelRef(ENVIRONMENT_ID, "ask", "studio/copy"))).toEqual(["inbox"]);
 });
 
 it("Split: an answer opens the next ask without the last one's links, and the last answer closes the panel on inbox zero (8e 3, 5)", async () => {

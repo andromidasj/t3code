@@ -9,12 +9,14 @@ import { PoppedOutThreadState } from "~/components/ThreadPopoutHost";
 import { useOpenThreadFamily, useThreadLoadFailure } from "~/components/ThreadRouteView";
 import { useDiffPanelStore } from "~/diffPanelStore";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
-import { useRightPanelStore } from "~/rightPanelStore";
+import { hostRightPanel, useRightPanelStore } from "~/rightPanelStore";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentShellStatus } from "~/state/shell";
 import { environmentThreadShells, useEnvironmentThread } from "~/state/threads";
 import { useThreadPopout } from "~/threadPopoutStore";
 import { isThreadRouteSnapshotAuthoritative, resolveThreadRouteRenderState } from "~/threadRoutes";
+
+import { useOpenThread } from "./useInbox";
 
 /**
  * The thread of an ask or a request in the Split layout's panel: the app's own chat, told which one
@@ -54,12 +56,18 @@ export function InboxSplitChat(props: {
     draftThreadExists: false,
   });
   const loadFailure = useThreadLoadFailure(unlisted, renderState, unlistedDetail.error);
-  // The panel has no terminal, so ChatView offers no command to run (see `forkInboxPane` there).
+  const openThread = useOpenThread();
+  // The panel has no terminal, so ChatView offers no command to run (see `forkInboxPane` there), and
+  // no diff, whose choice is saved by thread: a tool's opens in the thread itself.
   const parentPanel: SideChatParentPanel = {
     hostRef,
     openToolDiff: (target) => {
+      // Its own panel, which this one stands in for until it goes.
+      const release = hostRightPanel(threadRef, threadRef);
       useDiffPanelStore.getState().selectToolCall(threadRef, target);
       useRightPanelStore.getState().open(threadRef, "diff");
+      release();
+      void openThread(threadRef);
     },
     runShellCommand: () => {},
   };

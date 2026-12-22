@@ -3438,10 +3438,8 @@ export default function ChatView(props: ChatViewProps) {
       focusComposerStable();
     },
     commands: {
-      // Fork: an ask's pane has no terminal drawer or details, and the panel around it takes its keys.
-      ...(inboxPane
-        ? { "diff.toggle": rightPanelShortcuts["diff.toggle"] }
-        : { ...terminalShortcuts, ...rightPanelShortcuts }),
+      // Fork: an ask's pane has no terminal, diff or details, and the panel around it takes its keys.
+      ...(inboxPane ? {} : { ...terminalShortcuts, ...rightPanelShortcuts }),
       ...threadLifecycleShortcuts,
       "rightPanel.close": ({ event }) => {
         if (!activeRightPanelSurface) return false;

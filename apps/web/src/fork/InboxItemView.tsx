@@ -9,7 +9,6 @@ import {
   ArrowUpRightIcon,
   BotIcon,
   ChevronDownIcon,
-  ChevronRightIcon,
   CheckIcon,
   MessagesSquareIcon,
   ReplyIcon,
@@ -58,6 +57,8 @@ import { useRouter } from "@tanstack/react-router";
 
 import { askCitationMessageId } from "./askCitation";
 import { AskQuestions } from "./AskQuestions";
+import { AskBotTurn, AskFold, AskReplyView, AskRounds, AskTurnLine } from "./AskTurns";
+import { askOpenRound, askReply, askReturn } from "./askTurns.logic";
 import { askDetails, splitAskQuestions } from "./askQuestions.logic";
 import {
   boardAskRevision,
@@ -268,10 +269,13 @@ function InboxItemHeader(props: { readonly itemKey: string }) {
   const meta: Array<{ readonly key: string; readonly node: ReactNode }> = [];
   if (domain !== null) meta.push({ key: "domain", node: domain.label });
   meta.push({ key: "type", node: boardItemTypeLabel(row.item.type, gt) });
-  if (row.item.checked !== null) meta.push({ key: "age", node: <Age at={row.item.checked} /> });
+  // The turn line above, when it shows, says since when.
+  if (row.item.checked !== null && row.item.turn !== "bot" && askReply(row.item) === null)
+    meta.push({ key: "age", node: <Age at={row.item.checked} /> });
   return (
     <header data-fork-inbox-header className="flex min-w-0 flex-col gap-1">
       <h2 className="font-semibold text-base leading-snug">{plainBoardText(row.item.ask)}</h2>
+      <AskTurnLine item={row.item} desk={row.desk} />
       <div
         data-ask-chrome
         className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs"
@@ -374,29 +378,30 @@ export function InboxItemCard(props: {
           row={row}
           environmentId={props.threadRef.environmentId}
           threadRef={props.threadRef}
-        />
-        {props.pendingApproval && !expanded ? (
-          <p
-            data-ask-chrome
-            className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs"
-          >
-            {gt`This thread is waiting for your approval.`}
-            <Button size="xs" variant="outline" onClick={() => toggleInboxConversation(itemKey)}>
-              {gt`Show conversation`}
-            </Button>
-          </p>
-        ) : null}
-        <div ref={observeAnswers} data-ask-chrome>
-          <InboxAnswerButtons
-            variant="card"
-            row={row}
-            sent={sentAnswers}
-            inbox={props.inbox}
-            threadRef={props.threadRef}
-            composerRef={props.composerRef}
-            pendingQuestion={props.pendingQuestion}
-          />
-        </div>
+        >
+          {props.pendingApproval && !expanded ? (
+            <p
+              data-ask-chrome
+              className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs"
+            >
+              {gt`This thread is waiting for your approval.`}
+              <Button size="xs" variant="outline" onClick={() => toggleInboxConversation(itemKey)}>
+                {gt`Show conversation`}
+              </Button>
+            </p>
+          ) : null}
+          <div ref={observeAnswers} data-ask-chrome>
+            <InboxAnswerButtons
+              variant="card"
+              row={row}
+              sent={sentAnswers}
+              inbox={props.inbox}
+              threadRef={props.threadRef}
+              composerRef={props.composerRef}
+              pendingQuestion={props.pendingQuestion}
+            />
+          </div>
+        </InboxAskBody>
       </div>
     </>
   );
@@ -447,10 +452,8 @@ const CARD_CLASS =
   "flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5";
 
 /**
- * The ask's not-ready warning, summary, details, folded History/Background/For sections and the
- * follow-up questions its bot answered, on its card. Its links open beside it: files from its desk's folder, pull requests, and its desk's
- * items (relative `.md` links to them included), in its thread's right panel, else the Inbox
- * page's.
+ * An ask's text on its card, with its links opening beside it (`panelRef` for one with no thread).
+ * `children`, its answers, go under that text, or under its bot's reply once it has a history.
  */
 function InboxAskBody(props: {
   readonly row: BoardItemRow;
@@ -459,7 +462,9 @@ function InboxAskBody(props: {
   readonly threadRef: ScopedThreadRef | undefined;
   /** The Inbox page's right panel, beside an ask without a thread. */
   readonly panelRef?: ScopedThreadRef | null;
+  readonly children: ReactNode;
 }) {
+  const gt = useGT();
   const { item, desk } = props.row;
   const panelRef = props.threadRef ?? props.panelRef ?? null;
   const linkClicks = useInboxPanelLink(panelRef);
@@ -517,6 +522,28 @@ function InboxAskBody(props: {
   );
   const { details, questions } = splitAskQuestions(askDetails(item));
   const folds = item.details === null ? [] : item.folds;
+  const reply = askReply(item);
+  const open = askOpenRound(item);
+  const earlier = (open ?? askReturn(item))?.earlier ?? [];
+  const text = (
+    <>
+      {item.summary === "" ? null : (
+        <div className="text-sm leading-relaxed">{markdown(item.summary, true)}</div>
+      )}
+      {details.trim() === "" ? null : (
+        <div className="border-border border-t pt-3 text-sm first:border-t-0 first:pt-0">
+          {markdown(details)}
+        </div>
+      )}
+      {folds.map((fold) => (
+        <AskFold key={fold.title} title={fold.title}>
+          {markdown(fold.text)}
+        </AskFold>
+      ))}
+      <AskQuestions questions={questions} renderMarkdown={markdown} />
+    </>
+  );
+  const moved = reply !== null || open !== null;
   return (
     <AskBoardLinks value={askLinks}>
       {/* One gallery across the banner, summary, details and folds. */}
@@ -524,27 +551,26 @@ function InboxAskBody(props: {
         {item.banner === null ? null : (
           <BoardNotReadyNote>{markdown(item.banner, true)}</BoardNotReadyNote>
         )}
-        {item.summary === "" ? null : (
-          <div className="text-sm leading-relaxed">{markdown(item.summary, true)}</div>
+        {moved ? null : text}
+        {reply === null ? null : (
+          <AskReplyView key={reply.entry.at} text={reply.entry.text} renderMarkdown={markdown} />
         )}
-        {details.trim() === "" ? null : (
-          <div className="border-border border-t pt-3 text-sm">{markdown(details)}</div>
-        )}
-        {folds.map((fold) => (
-          <details
-            key={fold.title}
-            data-ask-fold
-            className="group/fold rounded-lg border border-border"
-          >
-            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
-              <ChevronRightIcon className="size-3.5 shrink-0 group-open/fold:rotate-90" />
-              {fold.title}
-            </summary>
-            <div className="border-border border-t px-3 py-3">{markdown(fold.text)}</div>
-          </details>
-        ))}
-        <AskQuestions questions={questions} renderMarkdown={markdown} />
       </div>
+      {props.children}
+      {!moved && earlier.length === 0 ? null : (
+        <div className="contents" data-image-gallery {...linkClicks}>
+          {moved ? (
+            <AskFold title={gt`Original ask`}>
+              <div className="flex flex-col gap-3">{text}</div>
+            </AskFold>
+          ) : null}
+          {earlier.length === 0 ? null : (
+            <AskFold title={gt`Earlier rounds (${{ count: earlier.length }})`}>
+              <AskRounds rounds={earlier} deskName={desk.name} renderMarkdown={markdown} />
+            </AskFold>
+          )}
+        </div>
+      )}
     </AskBoardLinks>
   );
 }
@@ -648,22 +674,23 @@ export function InboxAskPanel(props: {
                   environmentId={environmentId}
                   threadRef={undefined}
                   panelRef={props.panelRef}
-                />
-                {inProgress ? (
-                  <InboxAskProgress row={row} panelThreadRef={null} />
-                ) : (
-                  <BoardItemAnswer
-                    key={row.key}
-                    itemKey={row.key}
-                    item={row.item}
-                    desk={row.desk}
-                    markdownEnvironmentId={environmentId}
-                    panelThreadRef={null}
-                    numbered
-                    onSent={() => advanceRef.current?.(row.key)}
-                    onPickDestination={() => void openItem(row, { replace: true })}
-                  />
-                )}
+                >
+                  {inProgress ? (
+                    <InboxAskProgress row={row} panelThreadRef={null} />
+                  ) : (
+                    <BoardItemAnswer
+                      key={row.key}
+                      itemKey={row.key}
+                      item={row.item}
+                      desk={row.desk}
+                      markdownEnvironmentId={environmentId}
+                      panelThreadRef={null}
+                      numbered
+                      onSent={() => advanceRef.current?.(row.key)}
+                      onPickDestination={() => void openItem(row, { replace: true })}
+                    />
+                  )}
+                </InboxAskBody>
               </div>
             </>
           )}
@@ -984,6 +1011,14 @@ function InboxAskProgress(props: {
   const { environments } = useEnvironments();
   const waiting = inboxAskThreadWaits(useQuietThreadShells(), row, environments, sent);
   useQueuedAnswerRevision(row, sent);
+  if (row.item.turn === "bot") {
+    return (
+      <>
+        {props.pickOnly ? <AskTurnLine item={row.item} desk={row.desk} /> : null}
+        <AskBotTurn item={row.item} waiting={waiting} />
+      </>
+    );
+  }
   return (
     <div data-inbox-ask-progress className="flex flex-col gap-1.5">
       {sent === null ? null : (

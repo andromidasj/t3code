@@ -65,6 +65,7 @@ import {
   plainBoardText,
   type BoardItemRow,
 } from "./board.logic";
+import { askListLine } from "./askTurns.logic";
 import { boardThreadLinkRef, readableBoardAnswer } from "./boardAnswer.logic";
 import { useHasBoardReplyDraft } from "./BoardItemAnswer";
 import type { BoardDataSnapshot } from "./boardData";
@@ -1144,7 +1145,7 @@ function InboxAskRow(props: {
       ? gt`You answered: ${{ answer: readableBoardAnswer(sent.answer) }}`
       : item.banner !== null
         ? item.banner
-        : plainBoardText(item.summary);
+        : askListLine(item);
   const [menuOpen, setMenuOpen] = useState(false);
   const openThread = useOpenThread();
   const openOwner = ownerRef === null ? null : () => void openThread(ownerRef);

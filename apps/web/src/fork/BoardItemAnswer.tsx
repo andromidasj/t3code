@@ -38,8 +38,6 @@ import {
   useLocalStorage,
   writeLocalStorageValue,
 } from "~/hooks/useLocalStorage";
-import { useNowMinute } from "~/hooks/useNowMinute";
-import { usePrimarySettings } from "~/hooks/useSettings";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useShortcutModifierState } from "~/shortcutModifierState";
@@ -51,13 +49,13 @@ import {
   useVisibleThreadShells,
 } from "~/state/entities";
 import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
-import { formatDateTimeTimestamp, formatShortTimestamp } from "~/timestampFormat";
 
 import { matchDeskProjects } from "./board.logic";
 import {
   BOARD_FALLBACK_ENVIRONMENT,
   boardAnswerChoices,
   boardAnswerMessage,
+  boardAnswerPreview,
   boardDestinationKey,
   boardItemAnswers,
   boardItemRouting,
@@ -88,7 +86,7 @@ import {
   questionTakesInboxAnswerKey,
 } from "./inboxShortcuts.logic";
 import { inboxComposerItem } from "./inboxView";
-import { SentAnswerLink } from "./SentAnswerLink";
+import { SentAnswerLink, SentTime } from "./SentAnswerLink";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
 
@@ -665,9 +663,6 @@ function AnsweredLink(props: { readonly sent: BoardSentMessage }) {
   );
 }
 
-/** Longer than any card is wide, so the rest of a long message stays out of the page. */
-const RETURNED_PREVIEW_CHARS = 200;
-
 /**
  * Why an answered ask is back, on one line: the reason and a link to the message always show, and
  * a preview of the message takes what room is left.
@@ -677,9 +672,6 @@ function ReturnedNote(props: {
   readonly release: BoardAnswerRelease;
 }) {
   const { sent, release } = props;
-  const preview = Array.from(readableBoardAnswer(sent.answer).replace(/\s+/g, " "))
-    .slice(0, RETURNED_PREVIEW_CHARS)
-    .join("");
   return (
     <p
       data-board-revised-answer={release}
@@ -700,21 +692,8 @@ function ReturnedNote(props: {
           </T>
         )}
       </span>{" "}
-      <span className="min-w-0 truncate">"{preview}"</span>
+      <span className="min-w-0 truncate">"{boardAnswerPreview(sent.answer)}"</span>
     </p>
-  );
-}
-
-/** "3:42 PM", with its date once that isn't today. */
-function SentTime(props: { at: string }) {
-  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const today = new Date(`${useNowMinute()}:00.000Z`).toDateString();
-  return (
-    <time dateTime={props.at} className="tabular-nums">
-      {new Date(props.at).toDateString() === today
-        ? formatShortTimestamp(props.at, timestampFormat)
-        : formatDateTimeTimestamp(props.at, timestampFormat)}
-    </time>
   );
 }
 

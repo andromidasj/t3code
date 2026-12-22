@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, type RefObject } from "react";
 
+import ChatMarkdown from "~/components/ChatMarkdown";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 import { toastManager } from "~/components/ui/toast";
@@ -23,7 +24,14 @@ import {
   useThreadVisibleTurnItems,
 } from "~/state/entities";
 
-import { boardItemDomain, parseBoardItemKey, plainBoardText } from "./board.logic";
+import { AskRounds } from "./AskTurns";
+import { askRounds } from "./askTurns.logic";
+import {
+  boardItemDomain,
+  parseBoardItemKey,
+  plainBoardText,
+  rewriteBoardThreadLinks,
+} from "./board.logic";
 import { boardAnswerMessage, readableBoardAnswer } from "./boardAnswer.logic";
 import { toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
 import { retireBoardSentAnswer, reviseBoardSentAnswer } from "./boardSentAnswers";
@@ -252,13 +260,19 @@ export function InboxClosedAskPanel(props: {
   const threadStatus = useThreadStatus(threadRef);
   const history = useThreadHistory(threadRef);
   const itemId = entry === null ? null : (parseBoardItemKey(entry.key)?.itemId ?? null);
+  const rounds = askRounds(entry?.turns ?? []);
+  // A history says what was sent and what came of it, so the thread needn't.
   const evidence =
-    itemId === null || entry === null
+    itemId === null || entry === null || rounds.length > 0
       ? ({ kind: "none" } as const)
       : closedAskEvidence(items, itemId, entry.answer);
   const state = entry === null ? null : inboxClosedState(entry, shell);
   const answered =
-    evidence.kind === "located" || evidence.kind === "unlocated" ? evidence.answer : null;
+    evidence.kind === "located" || evidence.kind === "unlocated"
+      ? evidence.answer
+      : rounds.length > 0
+        ? (entry?.answer ?? null)
+        : null;
   // Until the thread's history settles, the answer's message may just not have arrived.
   const loading =
     threadRef !== null &&
@@ -427,30 +441,57 @@ export function InboxClosedAskPanel(props: {
           {entry.summary === "" ? null : (
             <p className="text-sm leading-relaxed">{plainBoardText(entry.summary)}</p>
           )}
-          <section
-            data-inbox-closed-answer
-            aria-label={gt`Your answer`}
-            className="flex flex-col gap-1 border-border border-t pt-3 first:border-t-0 first:pt-0"
-          >
-            {answered === null ? (
-              <p className="flex items-center gap-1.5 text-muted-foreground text-sm">
-                <BotIcon aria-hidden className="size-3.5 shrink-0" />
-                {gt`Closed by the bot`}
-              </p>
-            ) : (
-              <>
-                <p className="font-medium text-2xs text-muted-foreground uppercase tracking-wide">
-                  {gt`You answered`}
-                  {" · "}
-                  <Age at={answered.at} />
+          {rounds.length === 0 ? null : (
+            <section
+              data-inbox-closed-rounds
+              aria-label={gt`Rounds`}
+              className="border-border border-t pt-3 first:border-t-0 first:pt-0"
+            >
+              <AskRounds
+                rounds={rounds}
+                deskName={entry.desk.name}
+                renderMarkdown={(text, inline) => (
+                  <ChatMarkdown
+                    inline={inline ?? false}
+                    text={rewriteBoardThreadLinks(text)}
+                    cwd={undefined}
+                    environmentId={
+                      entry.desk.environmentId == null
+                        ? undefined
+                        : EnvironmentId.make(entry.desk.environmentId)
+                    }
+                    boardItemCards={false}
+                  />
+                )}
+              />
+            </section>
+          )}
+          {rounds.length > 0 ? null : (
+            <section
+              data-inbox-closed-answer
+              aria-label={gt`Your answer`}
+              className="flex flex-col gap-1 border-border border-t pt-3 first:border-t-0 first:pt-0"
+            >
+              {answered === null ? (
+                <p className="flex items-center gap-1.5 text-muted-foreground text-sm">
+                  <BotIcon aria-hidden className="size-3.5 shrink-0" />
+                  {gt`Closed by the bot`}
                 </p>
-                <p className="whitespace-pre-line text-sm wrap-anywhere">
-                  {readableBoardAnswer(answered.text)}
-                </p>
-              </>
-            )}
-          </section>
-          {answered === null ? null : (
+              ) : (
+                <>
+                  <p className="font-medium text-2xs text-muted-foreground uppercase tracking-wide">
+                    {gt`You answered`}
+                    {" · "}
+                    <Age at={answered.at} />
+                  </p>
+                  <p className="whitespace-pre-line text-sm wrap-anywhere">
+                    {readableBoardAnswer(answered.text)}
+                  </p>
+                </>
+              )}
+            </section>
+          )}
+          {answered === null || rounds.length > 0 ? null : (
             <section
               data-inbox-closed-next
               aria-label={gt`What happened next`}

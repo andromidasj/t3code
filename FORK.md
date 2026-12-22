@@ -306,6 +306,17 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      **Add**: ⌘-click or ⌘Enter in the reply adds it, and ⌘-click on an answer adds that answer.
      **Explain this** on a supported
      item opens a separate Side chat draft; it never submits an answer.
+     A desk that keeps ask histories (`turns: true` in its `open/board.json`; bot-desk BOARD.md, "Ask
+     histories") says whose turn each ask is, and none of the rules above run for its asks: `turn`
+     alone puts one in Needs you or Running, on every Mac, wherever the answer was sent from. This
+     Mac's record of a sent answer only bridges until the history has its message id (one with no id,
+     any message of his at or after it; a reply its bot wrote after it also ends it). A returned ask
+     opens with the bot's reply: its first line, then the points that need him (`- [?]`), the ones
+     left out (`- [-]`) and the ones done (`- [x]`, three before "N more done"), then the answer
+     buttons, with "Original ask" and "Earlier rounds" folded below; its row and its live card show
+     the reply's first line. One handed back with no reply keeps the one-line note. On the bot's
+     turn it shows the bot's latest `working` line and what he sent since it last asked. A closed ask
+     lists its rounds. An ask with no `turn` behaves as it did before.
      An open item shows "3 of 12" with previous/next buttons, in the list's order and filter,
      in views that list items (Needs me, All); they stop at either end. Keys, on the Board
      page and in the tab while focus is on the Board (never in a field): ↓/↑ move down

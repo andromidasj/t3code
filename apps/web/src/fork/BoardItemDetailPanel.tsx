@@ -20,6 +20,8 @@ import { Kbd } from "~/components/ui/kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 
+import { AskReplyView, AskTurnLine } from "./AskTurns";
+import { askReply } from "./askTurns.logic";
 import {
   boardItemDomain,
   findBoardDoneItem,
@@ -273,6 +275,7 @@ function BoardItemDetails(props: {
   readOnly: boolean;
 }) {
   const { item, desk } = props.row;
+  const reply = askReply(item);
   const domain = boardItemDomain(desk, item);
   const environmentId = props.markdownEnvironmentId ?? undefined;
   const filesEnvironmentId = props.readOnly ? deskFilesEnvironment(desk) : undefined;
@@ -330,6 +333,27 @@ function BoardItemDetails(props: {
             )}
           </div>
         </div>
+
+        <AskTurnLine item={item} desk={desk} />
+        {reply === null ? null : (
+          <AskReplyView
+            key={reply.entry.at}
+            text={reply.entry.text}
+            renderMarkdown={(text, inline) => (
+              <ChatMarkdown
+                inline={inline ?? false}
+                text={rewriteBoardThreadLinks(text)}
+                cwd={undefined}
+                environmentId={environmentId}
+                filesEnvironmentId={filesEnvironmentId}
+                mediaThreadRef={mediaThreadRef}
+                pullRequestPanelRef={pullRequestPanelRef}
+                onOpenFileInPanel={onOpenFileInPanel}
+                boardItemCards={false}
+              />
+            )}
+          />
+        )}
 
         {item.summary === "" ? null : (
           <div className="text-sm leading-relaxed">

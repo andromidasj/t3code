@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -6,9 +7,30 @@ import {
   boardAnswerMessage,
   boardItemAnswers,
   fallbackDestination,
+  readableBoardAnswer,
   resolveBoardAnswerTarget,
   type BoardAnswerRouting,
 } from "./boardAnswer.logic";
+
+it("reads an answer's quotes as their words and comments, not as links", () => {
+  const quote = (text: string, comment?: string) =>
+    serializeAssistantCitation({
+      version: 1,
+      environmentId: EnvironmentId.make("bots"),
+      threadId: ThreadId.make("desk"),
+      messageId: MessageId.make("board-ask:bots/studio/budget"),
+      text,
+      ...(comment === undefined ? {} : { comment }),
+      start: 0,
+      end: text.length,
+      prefix: "",
+      suffix: "",
+    });
+  expect(readableBoardAnswer("Use the maximum")).toBe("Use the maximum");
+  expect(
+    readableBoardAnswer(`${quote("the [largest] request", "why\nthis?")} and ${quote("limit")} ok`),
+  ).toBe("“the [largest] request” (why this?) and “limit” ok");
+});
 
 describe("boardItemAnswers", () => {
   it("offers the item's options, else Done / Snooze / Can't on a do item", () => {

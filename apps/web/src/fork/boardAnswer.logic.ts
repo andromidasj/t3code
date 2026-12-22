@@ -1,4 +1,8 @@
 import { isListedThreadLineage } from "@t3tools/contracts";
+import {
+  assistantCitationLabel,
+  collectAssistantCitations,
+} from "@t3tools/shared/assistantCitations";
 
 import {
   findDeskThreadRef,
@@ -25,6 +29,19 @@ export function boardItemAnswers(
 /** The reply a desk's thread acts on: `Board <id>: <option or text>`. */
 export const boardAnswerMessage = (itemId: string, answer: string) =>
   `Board ${itemId}: ${answer.trim()}`;
+
+/** An answer as text to read: each quote in it as “its words” (its comment), not the link it went out as. */
+export function readableBoardAnswer(answer: string): string {
+  let text = "";
+  let cursor = 0;
+  for (const { citation, start, end } of collectAssistantCitations(answer)) {
+    const { comment, ...quote } = citation;
+    text += `${answer.slice(cursor, start)}“${assistantCitationLabel(quote).trim()}”`;
+    if (comment !== undefined) text += ` (${comment.replace(/\s+/g, " ")})`;
+    cursor = end;
+  }
+  return (text + answer.slice(cursor)).trim();
+}
 
 // The last resort for an item whose desk names no thread and matches no project here (Josh's
 // chief of staff desk).

@@ -2,7 +2,10 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useSidebarProjectGroups } from "~/hooks/useSidebarProjectGroups";
+import { useProjects } from "~/state/entities";
 
+import { boardForSpace, parseBoardItemKey } from "./board.logic";
+import type { BoardData } from "./boardData";
 import { useForkSettings } from "./forkSettings";
 import { resolveLauncherEdges } from "./launchedLanes";
 import { resolveSpaceScope, type SpaceScope } from "./spacesView.logic";
@@ -38,4 +41,24 @@ export function useSpaceScope(threads: readonly EnvironmentThreadShell[]): Space
     requestLaunchers: launchers,
     unresolvedLanes,
   });
+}
+
+/** The Space to show for the ask `key` names when only another one lists its desk, else null. */
+export function useSpaceOfAsk(data: BoardData | null, key: string | null): string | null {
+  const { spacesEnabled, spaces, defaultSpaceId, activeSpaceId } = useForkSettings();
+  const groups = useSidebarProjectGroups();
+  const projects = useProjects();
+  const deskSlug = key === null ? undefined : parseBoardItemKey(key)?.deskSlug;
+  if (!spacesEnabled || deskSlug === undefined) return null;
+  const lists = (spaceId: string | null) =>
+    boardForSpace(
+      data,
+      projects,
+      resolveSpaceScope({
+        state: { spaces, defaultSpaceId, activeSpaceId: spaceId },
+        groups,
+        threads: NO_THREADS,
+      }),
+    )?.desks.some((desk) => desk.slug === deskSlug) === true;
+  return lists(activeSpaceId) ? null : (spaces.find((space) => lists(space.id))?.id ?? null);
 }

@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
@@ -25,7 +26,7 @@ import {
 } from "~/state/entities";
 
 import { boardItemDomain, parseBoardItemKey, plainBoardText } from "./board.logic";
-import { boardAnswerMessage } from "./boardAnswer.logic";
+import { boardAnswerMessage, readableBoardAnswer } from "./boardAnswer.logic";
 import { toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
 import { retireBoardSentAnswer, reviseBoardSentAnswer } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
@@ -306,7 +307,9 @@ export function InboxClosedAskPanel(props: {
       return;
     }
     // The citation path pages the thread's history to the message, and says so if it's gone.
-    const text = boardAnswerMessage(itemId, answered.text);
+    const sentText = boardAnswerMessage(itemId, answered.text);
+    // A quote in the answer shows there as its card, so only the text before it can be found.
+    const text = sentText.slice(0, collectAssistantCitations(sentText)[0]?.start);
     const quote = (text.split(/\r?\n/, 1)[0] ?? "").trim().slice(0, 500);
     openAssistantCitation(
       navigate,
@@ -457,7 +460,7 @@ export function InboxClosedAskPanel(props: {
                   {" · "}
                   <Age at={answered.at} />
                 </p>
-                <p className="text-sm">{answered.text}</p>
+                <p className="text-sm">{readableBoardAnswer(answered.text)}</p>
               </>
             )}
           </section>

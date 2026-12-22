@@ -61,6 +61,7 @@ import {
   boardDestinationKey,
   boardItemAnswers,
   boardItemRouting,
+  readableBoardAnswer,
   resolveBoardAnswerTarget,
   threadLinkDestination,
   type BoardAnswerChoice,
@@ -284,7 +285,7 @@ export function BoardItemAnswer(props: {
       return (
         <>
           <CheckIcon className="size-3.5 shrink-0 text-success" />
-          <span>{gt`Sent "${{ answer: sent.answer }}" to`}</span>
+          <span>{gt`Sent "${{ answer: readableBoardAnswer(sent.answer) }}" to`}</span>
           {threadLink(sent.environmentId, sent.threadId)}
           <span>
             · <SentTime at={sent.sentAt} />
@@ -522,8 +523,8 @@ export function BoardItemAnswer(props: {
           )}
         >
           {revised.reworded
-            ? gt`You answered "${{ answer: revised.answer }}". This ask has changed since.`
-            : gt`You answered "${{ answer: revised.answer }}". This ask was snoozed after that.`}
+            ? gt`You answered "${{ answer: readableBoardAnswer(revised.answer) }}". This ask has changed since.`
+            : gt`You answered "${{ answer: readableBoardAnswer(revised.answer) }}". This ask was snoozed after that.`}
         </p>
       )}
       {pick === null ? null : (
@@ -533,7 +534,7 @@ export function BoardItemAnswer(props: {
         >
           <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-success/24 bg-success/8 px-2.5 py-1 font-medium text-foreground text-sm dark:bg-success/16">
             <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
-            <span className="line-clamp-3 wrap-anywhere">{pick.answer}</span>
+            <span className="line-clamp-3 wrap-anywhere">{readableBoardAnswer(pick.answer)}</span>
           </span>
           <span className="inline-flex min-w-0 items-center gap-1">
             <span className="shrink-0">

@@ -4495,6 +4495,13 @@ export default function ChatView(props: ChatViewProps) {
                   bottomInset={composerReservedHeight}
                   pendingApproval={activePendingApproval !== null}
                   pendingQuestion={pendingUserInputs.length > 0}
+                  onCite={citeAssistantTextStable}
+                  getShortcutContext={getShortcutContextStable}
+                  onAskInSideChat={
+                    sideChat.available && sideChatDisabledReason === null
+                      ? askInSideChatStable
+                      : undefined
+                  }
                 />
               ) : null}
               {showScrollToBottom && !isThreadFindActive && (

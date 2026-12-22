@@ -50,8 +50,9 @@ import { cn } from "~/lib/utils";
 import { useQuietThreadShells } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 
+import { toastCitedAskGone } from "./askCitation";
 import { boardItemDomain, findBoardItem, plainBoardText, type BoardItemRow } from "./board.logic";
-import { boardThreadLinkRef } from "./boardAnswer.logic";
+import { boardThreadLinkRef, readableBoardAnswer } from "./boardAnswer.logic";
 import { useHasBoardReplyDraft } from "./BoardItemAnswer";
 import type { BoardDataSnapshot } from "./boardData";
 import { resolveBoardAsk, type BoardAskRef } from "./boardLinks";
@@ -63,7 +64,8 @@ import {
   useBoardSentAnswers,
   type BoardSentAnswers,
 } from "./boardSentAnswers";
-import { useForkSettings } from "./forkSettings";
+import { updateForkSettings, useForkSettings } from "./forkSettings";
+import { useSpaceOfAsk } from "./useSpaceScope";
 import {
   findInboxAsk,
   findInboxRequest,
@@ -460,7 +462,8 @@ function useOpenSplitItemInFull(input: {
 /**
  * Opens an ask where the Inbox lists it, for a way in that doesn't know its tab (a Board link,
  * the Board page): once the Board that holds it is read, the way a row opens it (it counts as
- * read then), in its tab; else open on Recently closed when it closed lately, else the list.
+ * read then), in its tab; else open on Recently closed when it closed lately, else the list, which a
+ * clicked quote of it says. An ask another Space lists shows that Space first.
  */
 function InboxFindAsk(props: {
   find: BoardAskRef;
@@ -470,7 +473,9 @@ function InboxFindAsk(props: {
   const gt = useGT();
   const openItem = useOpenInboxItem();
   const navigate = useNavigate();
+  const router = useRouter();
   const key = resolveBoardAsk(props.board, props.find);
+  const otherSpace = useSpaceOfAsk(props.board.data, key ?? null);
   const open = useStableCallback((resolved: string | null) => {
     const found = resolved === null ? null : findInboxAsk(props.all, resolved);
     if (found !== null) {
@@ -480,6 +485,12 @@ function InboxFindAsk(props: {
     const closed = props.all.closed.find(
       (candidate) => isClosedAsk(candidate) && candidate.key === resolved,
     );
+    if (
+      closed === undefined &&
+      router.state.location.state.assistantCitationActivation !== undefined
+    ) {
+      void toastCitedAskGone();
+    }
     void navigate({
       to: INBOX_PATH,
       search:
@@ -491,8 +502,10 @@ function InboxFindAsk(props: {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- navigates once the Board that holds the ask has answered, through the same open a row uses
   useEffect(() => {
-    if (key !== undefined) open(key);
-  }, [key, open]);
+    if (key === undefined) return;
+    if (otherSpace !== null) updateForkSettings({ activeSpaceId: otherSpace });
+    else open(key);
+  }, [key, open, otherSpace]);
   return (
     <p className="px-4 py-16 text-center text-muted-foreground text-sm">{gt`Loading the board…`}</p>
   );
@@ -1047,7 +1060,7 @@ function InboxAskRow(props: {
   const sent = props.entry.sent;
   const detail =
     sent !== null
-      ? gt`You answered: ${{ answer: sent.answer }}`
+      ? gt`You answered: ${{ answer: readableBoardAnswer(sent.answer) }}`
       : item.banner !== null
         ? item.banner
         : plainBoardText(item.summary);
@@ -1284,7 +1297,7 @@ function InboxClosedAskRow(props: {
   const domain = boardItemDomain(entry.desk, { domain: entry.domain });
   const detail =
     entry.answer !== null
-      ? gt`You answered: ${{ answer: entry.answer.text }}`
+      ? gt`You answered: ${{ answer: readableBoardAnswer(entry.answer.text) }}`
       : plainBoardText(entry.summary);
   return (
     <InboxListRow

@@ -494,7 +494,16 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      it). A banner on the composer reads "Answering: <ask> · in <thread>"; only its tooltip shows
      the `Board <id>:` prefix, and the provider's predicted next prompt stays off there. An ask
      without answer buttons says to type the answer. Under the full conversation the card sits
-     on its own tinted surface labelled **Your ask**. Right after an answer, a "Sent to <thread> ·
+     on its own tinted surface labelled **Your ask**. Text selected in an open ask's card (question,
+     summary, not-ready note, details, open folds; never its status lines or answers) takes the
+     same **Cite** button and `chat.citeSelection` key as a reply, and **Ask in side chat** where
+     the thread offers it, while the composer below takes the ask's answer. The quote lands there
+     with its comment field open and goes out in the answer. It is an ordinary citation of the
+     answer's thread whose message id names the ask (`board-ask:<machine>/<desk>/<item>`), so the
+     server and other clients need nothing for it. Clicking it, in the composer or a sent message,
+     shows the text on the open card, else opens the ask in its Space and tab, or its closed view,
+     else says it's gone. Wherever your answer shows, a quote in it reads as “its words” (your
+     comment). An ask with no composer (a card alone, the Board) offers no Cite. Right after an answer, a "Sent to <thread> ·
      Open" bar floats just above the composer of the ask the Inbox advanced to (for a card-alone
      ask, at the main panel's foot in the same spot), out of the page's flow so neither the ask,
      the thread nor the composer moves as it comes and goes (it fades in, never slides), for 8 seconds (held while hovered or

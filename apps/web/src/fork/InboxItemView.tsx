@@ -27,6 +27,7 @@ import {
 import { create } from "zustand";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
+import { AssistantSelectionToolbar } from "~/components/chat/AssistantSelectionToolbar";
 import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
 import type { TimelineViewport } from "~/components/chat/timelineViewport";
 import { Button } from "~/components/ui/button";
@@ -48,6 +49,7 @@ import {
 import { useEnvironments } from "~/state/environments";
 import { useRouter } from "@tanstack/react-router";
 
+import { askCitationMessageId } from "./askCitation";
 import {
   boardAskRevision,
   boardItemDomain,
@@ -252,7 +254,10 @@ function InboxItemHeader(props: { readonly itemKey: string }) {
   return (
     <header data-fork-inbox-header className="flex min-w-0 flex-col gap-1">
       <h2 className="font-semibold text-base leading-snug">{plainBoardText(row.item.ask)}</h2>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs">
+      <div
+        data-ask-chrome
+        className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs"
+      >
         {meta.map((part, index) => (
           <Fragment key={part.key}>
             {index === 0 ? null : <span aria-hidden>·</span>}
@@ -300,6 +305,7 @@ export function InboxItemCard(props: {
   const { itemKey } = props.inbox;
   const { row, sentAnswers, loaded } = useInboxItem(itemKey);
   useMarkInboxAskRead(row);
+  const { block } = useInboxAnswerBlock(row, props.threadRef, sentAnswers);
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
   const { inboxShortcuts } = useForkSettings();
   // Whether the answer buttons are on screen, for the Latest ask bar above the composer.
@@ -326,7 +332,7 @@ export function InboxItemCard(props: {
   const content = (
     <>
       <InboxItemHeader itemKey={itemKey} />
-      <div className="flex flex-wrap gap-1">
+      <div data-ask-chrome className="flex flex-wrap gap-1">
         <InboxCardMoves row={row} threadRef={props.threadRef} sent={sentAnswers} />
         <InboxAskSteps itemKey={itemKey} />
         <Button
@@ -352,14 +358,17 @@ export function InboxItemCard(props: {
           threadRef={props.threadRef}
         />
         {props.pendingApproval && !expanded ? (
-          <p className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+          <p
+            data-ask-chrome
+            className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs"
+          >
             {gt`This thread is waiting for your approval.`}
             <Button size="xs" variant="outline" onClick={() => toggleInboxConversation(itemKey)}>
               {gt`Show conversation`}
             </Button>
           </p>
         ) : null}
-        <div ref={observeAnswers}>
+        <div ref={observeAnswers} data-ask-chrome>
           <InboxAnswerButtons
             variant="card"
             row={row}
@@ -373,17 +382,34 @@ export function InboxItemCard(props: {
       </div>
     </>
   );
+  const messageId = askCitationMessageId(row);
+  // Its text is citable, as a reply's is, while the composer below takes its answer.
+  const citationSource =
+    block === null && !props.pendingQuestion
+      ? {
+          "data-assistant-citation-source": messageId,
+          "data-assistant-citation-environment": props.threadRef.environmentId,
+          "data-assistant-citation-thread": props.threadRef.threadId,
+        }
+      : {};
   return (
     <article
       {...(expanded ? { ref: (node: HTMLElement | null) => showExpandedAsk(node, itemKey) } : {})}
+      {...citationSource}
       data-fork-inbox-card
+      data-ask-message={messageId}
+      // Where a click on a quote of it puts focus.
+      tabIndex={-1}
       aria-label={gt`Ask`}
-      className="chat-content-lane flex flex-col gap-3 py-4"
+      className="chat-content-lane flex flex-col gap-3 py-4 outline-none"
     >
       {expanded ? (
         // Under the conversation, its own surface keeps the ask from reading as a chat message.
         <div className="flex flex-col gap-1.5">
-          <p className="px-1 font-medium text-2xs text-muted-foreground uppercase tracking-wide">
+          <p
+            data-ask-chrome
+            className="px-1 font-medium text-2xs text-muted-foreground uppercase tracking-wide"
+          >
             <T context="label above the user's open ask, under the thread's conversation">
               Your ask
             </T>
@@ -487,7 +513,11 @@ function InboxAskBody(props: {
           <div className="border-border border-t pt-3 text-sm">{markdown(details)}</div>
         )}
         {folds.map((fold) => (
-          <details key={fold.title} className="group/fold rounded-lg border border-border">
+          <details
+            key={fold.title}
+            data-ask-fold
+            className="group/fold rounded-lg border border-border"
+          >
             <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
               <ChevronRightIcon className="size-3.5 shrink-0 group-open/fold:rotate-90" />
               {fold.title}
@@ -574,6 +604,7 @@ export function InboxAskPanel(props: {
         <article
           ref={ref}
           data-fork-inbox-card
+          data-ask-message={row === null ? undefined : askCitationMessageId(row)}
           // Escape in its reply field comes back here, for the panel's keys.
           data-board-keys
           tabIndex={-1}
@@ -1055,6 +1086,8 @@ function showExpandedAsk(node: HTMLElement | null, itemKey: string) {
   };
 }
 
+type SelectionToolbarProps = ComponentProps<typeof AssistantSelectionToolbar>;
+
 /** The collapsed item view: the card alone where the conversation would be. */
 export function InboxItemPane(props: {
   readonly inbox: ForkInboxRoute;
@@ -1063,22 +1096,42 @@ export function InboxItemPane(props: {
   readonly bottomInset: number;
   readonly pendingApproval: boolean;
   readonly pendingQuestion: boolean;
+  /** The chat's own Cite, its shortcut's context, and Ask in side chat where it is offered. */
+  readonly onCite: NonNullable<SelectionToolbarProps["onCite"]>;
+  readonly getShortcutContext: SelectionToolbarProps["getShortcutContext"];
+  readonly onAskInSideChat: SelectionToolbarProps["onAskInSideChat"] | undefined;
 }) {
+  // The covered timeline's toolbar can't see the card, so the pane has its own for its selections.
+  const [viewport, setViewport] = useState<HTMLElement | null>(null);
   return (
-    <InboxAskScroll
-      itemKey={props.inbox.itemKey}
-      data-fork-inbox-pane
-      className="chat-composer-lane absolute inset-0 z-[5] overflow-y-auto bg-background pt-2"
-      style={{ paddingBottom: props.bottomInset + 16 }}
+    <div
+      ref={setViewport}
+      data-assistant-citation-viewport="true"
+      className="absolute inset-0 z-[5]"
     >
-      <InboxItemCard
-        inbox={props.inbox}
+      <AssistantSelectionToolbar
+        viewport={viewport}
+        isWorking={false}
         threadRef={props.threadRef}
-        composerRef={props.composerRef}
-        pendingApproval={props.pendingApproval}
-        pendingQuestion={props.pendingQuestion}
+        onCite={props.onCite}
+        {...(props.onAskInSideChat ? { onAskInSideChat: props.onAskInSideChat } : {})}
+        getShortcutContext={props.getShortcutContext}
       />
-    </InboxAskScroll>
+      <InboxAskScroll
+        itemKey={props.inbox.itemKey}
+        data-fork-inbox-pane
+        className="chat-composer-lane absolute inset-0 overflow-y-auto bg-background pt-2"
+        style={{ paddingBottom: props.bottomInset + 16 }}
+      >
+        <InboxItemCard
+          inbox={props.inbox}
+          threadRef={props.threadRef}
+          composerRef={props.composerRef}
+          pendingApproval={props.pendingApproval}
+          pendingQuestion={props.pendingQuestion}
+        />
+      </InboxAskScroll>
+    </div>
   );
 }
 

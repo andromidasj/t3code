@@ -32,6 +32,10 @@ import {
   DEFAULT_RESOLVED_KEYBINDINGS,
   compileResolvedKeybindingRule,
 } from "@t3tools/shared/keybindings";
+import {
+  collectAssistantCitations,
+  serializeAssistantCitation,
+} from "@t3tools/shared/assistantCitations";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -374,6 +378,7 @@ async function mountInbox(
         | "thread.next"
         | "rightPanel.close"
         | "rightPanel.toggleMaximized"
+        | "chat.citeSelection"
         | ThreadJumpKeybindingCommand;
     }>;
     /** Files the machine serves, by absolute path. */
@@ -4049,6 +4054,174 @@ it("moves an answered ask to Snoozed when its desk gives it a start, and asks ag
   await mainRow(/How much budget/).click();
   await expect.element(line()).toBeInTheDocument();
   await expect.element(choices()).toBeInTheDocument();
+});
+
+/** The text node holding `text` inside `root`, and where it starts there. */
+function textAt(root: Element, text: string): [Text, number] {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const at = (node as Text).data.indexOf(text);
+    if (at >= 0) return [node as Text, at];
+  }
+  throw new Error(`No text: ${text}`);
+}
+
+/** Drags a selection inside `root` from the start of `from` to the end of `to`. */
+function dragSelect(root: Element, from: string, to: string) {
+  const [start, startAt] = textAt(root, from);
+  const [end, endAt] = textAt(root, to);
+  const pointer = { bubbles: true, button: 0, isPrimary: true };
+  start.parentElement!.dispatchEvent(new PointerEvent("pointerdown", pointer));
+  document.getSelection()!.setBaseAndExtent(start, startAt, end, endAt + to.length);
+  end.parentElement!.dispatchEvent(new PointerEvent("pointerup", pointer));
+  end.parentElement!.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, detail: 1 }));
+}
+
+const CITE_KEY = [{ key: "mod+l", command: "chat.citeSelection" as const }];
+const citeKey = "{ControlOrMeta>}l{/ControlOrMeta}";
+const citeToolbar = () => page.getByRole("toolbar", { name: "Selection actions" });
+const citeButton = () => page.getByRole("button", { name: "Cite selection in composer" });
+const citeComment = () => page.getByRole("textbox", { name: "Comment on selected text" });
+
+it("cites across an ask's summary and details with the shortcut, and the quote goes out as its answer, readable wherever the pick shows", async () => {
+  await using env = await mountInbox({ view: "inbox", keybindings: CITE_KEY });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  await mainRow(/How much budget/).click();
+  await expect.element(card).toBeVisible();
+  // A drag that runs on into the answers stops at the ask's own text; its closed fold stays out.
+  dragSelect(card.element(), "expected request", "Add a safety margin");
+  await expect.element(citeButton()).toBeVisible();
+  await userEvent.keyboard(citeKey);
+  await expect.element(citeComment()).toHaveFocus();
+  // The answer's digit is text here, and Escape is the comment's.
+  await userEvent.keyboard("1 or 2?");
+  expect(messageDispatches()).toHaveLength(0);
+  await expect.element(citeComment()).toHaveValue("1 or 2?");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(citeComment().query()).toBeNull());
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{End}");
+  await insertText("Use the maximum");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+
+  const [sent] = messageDispatches() as ReadonlyArray<{ readonly text: string }>;
+  expect(sent!.text).toMatch(/^Board budget: \[Assistant quote\]/);
+  const [quote] = collectAssistantCitations(sent!.text);
+  expect(quote?.citation).toMatchObject({
+    threadId: DESK_THREAD.id,
+    messageId: `board-ask:${ENVIRONMENT_ID}/studio/budget`,
+    text: "expected request.\nRequests above the limit fail. See the fix.",
+    comment: "1 or 2?",
+  });
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  const pick = "“expected request. Requests above the limit fail. See the fix.” (1 or 2?)";
+  await tab(/^Running/).click();
+  await mainRow(/How much budget/).click();
+  await expect.element(card).toMatchTextContent(pick);
+  expect(card.element().textContent).not.toContain("t3-citation");
+  // Its bot has it now, so nothing here takes a quote.
+  expect(document.querySelector('[data-assistant-citation-source^="board-ask:"]')).toBeNull();
+});
+
+it.each(["full", "split"] as const)(
+  "%s: one toolbar follows the selection between a reply and the ask under it, and Escape closes it, not the ask",
+  async (layout) => {
+    await using env = await mountInbox({ view: "inbox", layout, keybindings: CITE_KEY });
+    const card = page.getByRole("article", { name: "Ask" });
+    await mainRow(/How much budget/).click();
+    await card.getByRole("button", { name: /^Show full conversation/ }).click();
+    await expect.element(card.getByText("Your ask")).toBeInTheDocument();
+    const reply = await vi.waitFor(() => {
+      const node = document.querySelector('[data-assistant-citation-source^="desk-assistant"]');
+      expect(node).not.toBeNull();
+      return node!;
+    });
+    reply.scrollIntoView({ block: "center" });
+    const words = reply.textContent!.trim().slice(0, 6);
+    dragSelect(reply, words, words);
+    await expect.element(citeButton()).toBeVisible();
+    dragSelect(card.element(), "How much budget", "largest expected");
+    await expect.element(citeButton()).toBeVisible();
+    expect(citeToolbar().elements()).toHaveLength(1);
+    const { search } = env.router.state.location;
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(citeToolbar().query()).toBeNull());
+    expect(env.router.state.location.search).toEqual(search);
+    dragSelect(card.element(), "How much budget", "largest expected");
+    await citeButton().click();
+    await expect.element(citeComment()).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    // Its chip shows the text on the card that is already open.
+    const chip = page.getByRole("link", { name: /^View cited assistant text: How much budget/ });
+    await chip.click();
+    await vi.waitFor(() => expect(document.activeElement).toBe(card.element()));
+    expect(env.router.state.location.search).toEqual(search);
+  },
+);
+
+/** A quote of an ask, as a message holds it. */
+const askQuote = (askId: string, text: string) =>
+  serializeAssistantCitation({
+    version: 1,
+    environmentId: ENVIRONMENT_ID,
+    threadId: DESK_THREAD.id,
+    messageId: MessageId.make(`board-ask:${ENVIRONMENT_ID}/studio/${askId}`),
+    text,
+    start: 0,
+    end: text.length,
+    prefix: "",
+    suffix: "",
+  });
+
+it.each([
+  { name: "opens the ask", askId: "copy", space: "studio", lands: { inboxItem: "studio/copy" } },
+  {
+    name: "opens the ask in the Space that lists it",
+    askId: "copy",
+    space: "elsewhere",
+    lands: { inboxItem: "studio/copy" },
+  },
+  {
+    name: "opens the closed ask",
+    askId: "logo",
+    space: "studio",
+    lands: { inboxTab: "closed", inboxClosed: "studio/logo" },
+  },
+  { name: "says the ask is gone", askId: "nope", space: "studio", lands: {}, gone: true },
+])("a sent quote of an ask, clicked, $name", async ({ askId, space, lands, gone }) => {
+  const history = threadWithHistory("quoter", 1);
+  const quoter: FakeThread = {
+    ...history,
+    ...(space === "elsewhere" ? { projectId: OTHER_PROJECT } : {}),
+    items: history.items.map((item) =>
+      item.type === "user_message"
+        ? { ...item, text: `See ${askQuote(askId, "the draft")}` }
+        : item,
+    ),
+  };
+  const desk = BOARD.desks[0]!;
+  const done = [
+    { id: "logo", ask: "Pick the logo", type: "decide", closedAt: "2099-01-02T10:00:00-06:00" },
+  ];
+  await using env = await mountInbox({
+    view: "threads",
+    threads: [quoter],
+    board: { ...BOARD, desks: [{ ...desk, done }] },
+  });
+  const { router } = env;
+  await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${quoter.id}` }));
+  await expect
+    .element(spaceDot(space === "studio" ? /^Studio/ : /^Elsewhere/))
+    .toHaveAttribute("aria-current", "true");
+  await page.getByRole("link", { name: /^Go to quoted response: the draft/ }).click();
+  await vi.waitFor(() => expect(router.state.location.search).toEqual(lands));
+  await expect.element(spaceDot(/^Studio/)).toHaveAttribute("aria-current", "true");
+  if (gone) await expect.element(page.getByText("The cited ask is unavailable")).toBeVisible();
+  else expect(page.getByText("The cited ask is unavailable").query()).toBeNull();
 });
 
 it("offers an answered ask's choices again once its queued answer is removed from the thread", async () => {

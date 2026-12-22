@@ -8091,6 +8091,12 @@ it("never brings back a resolved request on Back, nor opens the next row it once
   // Left open, then resolved elsewhere: Back to it shows Needs you's list, opening nothing.
   requestRow(second)!.click();
   await expect.element(bar).toMatchTextContent(/Second token/);
+  // Its field takes focus once it shows, and an Escape typed there stays there.
+  await vi.waitFor(() =>
+    expect(
+      document.activeElement?.closest('form[data-v2-item-type="secret_request"]'),
+    ).toBeTruthy(),
+  );
   (document.activeElement as HTMLElement | null)?.blur();
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(onList);

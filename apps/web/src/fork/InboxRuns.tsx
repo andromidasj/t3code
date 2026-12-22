@@ -201,7 +201,7 @@ export function EndedRunLabel(props: { status: InboxEndedRunStatus }) {
     stopped: gt({ context: "a long AI job that was stopped" })`Stopped`,
   }[props.status];
   return (
-    <span data-inbox-ended-run={props.status} className="text-muted-foreground text-xs">
+    <span data-inbox-ended-run={props.status} className="text-muted-foreground">
       {label}
     </span>
   );

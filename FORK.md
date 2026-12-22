@@ -398,7 +398,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      chunk's note, else "Waiting on X · 2d", else next) and due date; one opens its card in
      Projects, selected, clearing a Projects search or bot pick that would hide it. Needs you lists `urgent` first, then now before
      anytime, then what unblocks the most, then the oldest; that order also drives stepping and
-     auto-advance. It also lists **Replies** (threads you started or wrote in whose finished
+     auto-advance, and its rows sit under two headings: **Now** (urgent, started and now asks, and
+     threads waiting on you) and **When you can** (the rest), an empty one hidden. It also lists **Replies** (threads you started or wrote in whose finished
      reply you haven't opened) under its asks; a reply opens its thread as usual. Among its asks it lists the Space's
      threads waiting on you, live from the thread itself (whatever gives a sidebar row its Input or
      Approval badge: a secret or machine-link card, an approval, a provider question, a plan to
@@ -431,24 +432,29 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      button, with how many picks are on, opens a menu: a bot picker (All bots or one desk, while
      the Space has more than one), **Area** (each domain, with its dot) and **Labels** as
      checkboxes, each with what it would list in the open place, and **Clear filter**; the picks
-     show as small pills beside the title, each removing its pick. They filter every list and
+     show as small pills under the toolbar, each removing its pick. They filter every list and
      count on the page except threads (replies and waiting threads), which have none of them,
      and runs and projects, which only the bot picker filters, kept per Space on this Mac; the
-     sidebar's counts stay whole. ⌘F (**Inbox: Search the List**) or the header's search button
-     opens a search field at the top of the list, kept per Space and per list for the session:
-     it narrows the list as you type, any case, on the ask, summary, details, desk and source
+     sidebar's counts stay whole. The page looks like the pull request list (`WorkspacePageContainer`,
+     its toolbar, headings and rows; `InboxListRow` copies that row's classes): the place's name
+     alone in the header, then a toolbar with the search, Filter and refresh, which Inbox zero
+     hides, keeping refresh in the header. ⌘F (**Inbox: Search the List**) focuses the search,
+     kept per Space and per list for the session: it narrows the list as you type, any case, on the ask, summary, details, desk and source
      thread title (a waiting thread on its title and its request's), marks the matches, says how many rows match, and stacks with the picks (the
      sidebar's counts stay whole). ↓ goes to the first result and Enter opens it; an ask opened
      while it searches counts and steps within the results ("1 of 2"), and Escape from it comes
-     back to them; Escape in the list clears and closes the search. ⌘F acts only while an Inbox
+     back to them; Escape clears the search, and in an empty search field goes back to the list. ⌘F acts only while an Inbox
      list or ask is in front: over a thread, an ask's ⌘F opens its Inbox list's search, not Find
      in thread, until Show full conversation puts the thread in front; a plain thread keeps its
-     own Find. The header's refresh rereads the bot
-     board, and warns while it fails. An ask's row shows a
-     dot until you open the ask (again once it changes), a pen while it has an unsent answer, its
-     source (the ask's own `thread`, else its desk's name), the ask and its summary, its labels, priority bars (4: urgent or past its
-     start, 3: now, 2: unblocks others) and age; on hover, Snooze, Open thread and ⋯ take the
-     place of its labels and age. A selected or focused row shows a plain background. Its ⋯ menu (also
+     own Find. Refresh rereads the bot
+     board, and warns while it fails. An ask's row has the icon of its kind (decide, send, do; a
+     waiting thread's own, in amber), a blue dot, blue icon and bold title until you open the ask
+     (again once it changes), the ask with its labels and priority bars (4: urgent or past its
+     start, 3: now, 2: unblocks others), and under it its source (the ask's own `thread`, else its
+     desk's name), its summary, and at the right its kind (or "Unsent draft" with a pen, when it
+     wakes, or how it closed) and age; on hover, Snooze, Open thread and ⋯ take the
+     place of its labels and bars. Beside an open ask the title takes up to two lines and the
+     summary its own. A selected or focused row shows a plain background. Its ⋯ menu (also
      right-click), like the open ask's **Snooze** button, offers (while the ask could take
      an answer: not on Running) **Snooze ▸** (Later
      today: 3 hours on; Tomorrow 9 AM; Monday 9 AM: the next Monday, a week out on a Monday; Pick

@@ -676,6 +676,7 @@ describe("parseBoardPayload", () => {
       {
         id: "logo",
         ask: "Pick the logo",
+        type: "decide",
         summary: "Round.",
         domain: "brand",
         labels: ["press"],

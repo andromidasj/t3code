@@ -86,7 +86,7 @@ export function ClosedStateLabel(props: { state: InboxClosedState }) {
     done: gt({ context: "a closed ask the bot finished" })`Done`,
   }[props.state];
   return (
-    <span data-inbox-closed-state={props.state} className="text-muted-foreground text-xs">
+    <span data-inbox-closed-state={props.state} className="text-muted-foreground">
       {label}
     </span>
   );

@@ -444,6 +444,7 @@ describe("Recently closed", () => {
         {
           id: "rotate",
           ask: "Delete the old keys?",
+          type: "decide",
           summary: "",
           domain: null,
           labels: [],
@@ -472,6 +473,7 @@ describe("Recently closed", () => {
         {
           id: "budget",
           ask: "Approve the budget?",
+          type: "decide",
           summary,
           domain: null,
           labels: [],
@@ -522,6 +524,7 @@ describe("Recently closed", () => {
         {
           id: "merge",
           ask: "Merge `b` first?",
+          type: "decide",
           summary: "After `b` lands.",
           domain: null,
           labels: [],
@@ -549,6 +552,7 @@ describe("Recently closed", () => {
         {
           id: "rotate",
           ask: "Rotate?",
+          type: "decide",
           summary: "",
           domain: null,
           labels: [],

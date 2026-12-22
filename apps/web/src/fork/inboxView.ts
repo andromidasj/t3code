@@ -518,7 +518,7 @@ export function moveInboxFocus(container: HTMLElement, step: 1 | -1): boolean {
 
 /**
  * Moves focus to the container's first or last Inbox row and shows it, without opening it; false
- * when it has none. The top is the list's own top, so the row clears the sticky search field.
+ * when it has none. The top is the list's own top, so its toolbar shows too.
  */
 export function focusInboxEdge(container: HTMLElement, edge: "top" | "bottom"): boolean {
   const rows = inboxRows(container);
@@ -530,7 +530,7 @@ export function focusInboxEdge(container: HTMLElement, edge: "top" | "bottom"): 
   return true;
 }
 
-/** A list's search field (InboxSearchBar). */
+/** A list's search field (InboxSearchField). */
 export const INBOX_SEARCH_INPUT = "[data-inbox-search-input]";
 
 /** The Split layout's panel content, whichever of its tabs shows. */

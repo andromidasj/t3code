@@ -116,6 +116,8 @@ export interface InboxClosedAsk {
   readonly key: string;
   readonly desk: BoardDesk;
   readonly ask: string;
+  /** Its Board item type; empty when its desk doesn't list it. */
+  readonly type: string;
   readonly summary: string;
   /** The answer sent from this Mac; null for one the bot closed without it. */
   readonly answer: InboxClosedAnswer | null;
@@ -430,6 +432,7 @@ function inboxClosed(
         key,
         desk,
         ask: done.ask,
+        type: done.type,
         summary: done.summary,
         answer:
           answer === undefined || !isBoardSentAnswerFor(answer, done) ? null : closedAnswer(answer),
@@ -451,6 +454,7 @@ function inboxClosed(
       key,
       desk,
       ask: answer.ask,
+      type: "",
       summary: "",
       answer: closedAnswer(answer),
       deskClosed: false,
@@ -688,6 +692,13 @@ export function inboxNeedsRows(
   return [...model.needs, ...model.requests].toSorted((a, b) =>
     compareInboxUrgency(urgency(a), urgency(b), now),
   );
+}
+
+/** Whether a Needs you row is one for now: a thread request, or an ask that is urgent or `now`. */
+export function isInboxRowNow(entry: InboxItemEntry | InboxRequestEntry, now: number): boolean {
+  if (entry.kind === "request") return true;
+  const { item } = entry.row;
+  return isUrgent(item) || item.when === "now" || hasStarted(item, now);
 }
 
 export type InboxPriority = 1 | 2 | 3 | 4;

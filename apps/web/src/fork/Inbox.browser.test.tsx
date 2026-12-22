@@ -514,7 +514,7 @@ async function mountInbox(
 const mainList = () =>
   page.getByRole("region", { name: /^(Needs you|Running|Snoozed|Recently closed)$/ });
 /** The shown tab's asks, without the Replies that Needs you lists under them. */
-const mainAsks = () => mainList().getByRole("list", { name: "Asks" });
+const mainAsks = () => mainList().getByLabelText("Asks", { exact: true });
 /** Running's cards: asks a bot acts on after an answer. */
 const acting = () => mainAsks();
 /** Opens an ask from its tab's list in the main panel, from wherever an ask is open. */
@@ -1693,6 +1693,33 @@ it("leaves ⌘1–9 to the Inbox's filter menu while it has the keyboard (r1 #10
   expect(router.state.location.pathname).toBe("/inbox");
 });
 
+it("groups Needs you under Now and When you can over its toolbar, and keeps Refresh on inbox zero", async () => {
+  const secret = threadAskingForSecret("grouped", "Deploy token", { title: "Ship the fix" });
+  {
+    await using _env = await mountInbox({ view: "inbox", threads: [secret], replySeen: true });
+    const group = (name: string) => mainList().getByRole("region", { name, exact: true });
+    await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(3));
+    await vi.waitFor(() =>
+      expect(rowKeys(group("Now")).toSorted()).toEqual(
+        ["studio/budget", requestKey(secret)].toSorted(),
+      ),
+    );
+    expect(rowKeys(group("When you can"))).toEqual(["studio/copy"]);
+    await expect.element(mainList().getByRole("button", { name: /^Refresh/ })).toBeVisible();
+    // A group with nothing in it goes.
+    await pickFilter(/^Ops/, "menuitemcheckbox");
+    await vi.waitFor(() => expect(group("When you can").query()).toBeNull());
+  }
+  await using _zero = await mountInbox({
+    view: "inbox",
+    board: { ...BOARD, desks: [{ ...BOARD.desks[0]!, items: [] }] },
+    replySeen: true,
+  });
+  await expect.element(page.getByRole("heading", { name: "Inbox zero" })).toBeVisible();
+  expect(searchField().query()).toBeNull();
+  await expect.element(page.getByRole("button", { name: /^Refresh/ })).toBeVisible();
+});
+
 it("names an ask's own thread as its source, else its desk, never the thread answers go to", async () => {
   const otherLink = `t3-thread://v2/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
   const desk = BOARD.desks[0]!;
@@ -1706,8 +1733,8 @@ it("names an ask's own thread as its source, else its desk, never the thread ans
   const { router } = env;
   await expect
     .element(mainRow(/Send the launch note/))
-    .toMatchTextContent(new RegExp(`^Thread ${OTHER_THREAD.id}`));
-  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/^Studio/);
+    .toMatchTextContent(new RegExp(`Send the launch note\\?.*Thread ${OTHER_THREAD.id}`));
+  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/hold\?Studio/);
 
   const header = () => document.querySelector("[data-fork-inbox-header]")?.textContent ?? "";
   await mainRow(/How much budget/).click();
@@ -1726,7 +1753,7 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   // The Space's home is the list, not a new chat.
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
-  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/^Studio/);
+  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/hold\?Studio.*Decide/);
   await expect.element(mainRow(/How much budget/)).toMatchTextContent("Reserve enough");
   await expect
     .element(mainRow(/How much budget/).getByRole("img", { name: "Priority 3 of 4" }))
@@ -1896,7 +1923,7 @@ it("marks an ask read once opened, and shows its unsent answer until it is sent"
     await using env = await mountInbox({ view: "inbox" });
     const { router } = env;
     const unread = (name: RegExp) => mainRow(name).getByRole("img", { name: "Unread" });
-    const draft = (name: RegExp) => mainRow(name).getByRole("img", { name: "Unsent draft" });
+    const draft = (name: RegExp) => mainRow(name).getByText("Unsent draft");
     await expect.element(unread(/How much budget/)).toBeVisible();
     await expect.element(unread(/Send the launch note/)).toBeVisible();
     expect(draft(/How much budget/).query()).toBeNull();
@@ -1919,7 +1946,7 @@ it("marks an ask read once opened, and shows its unsent answer until it is sent"
   await using env = await mountInbox({ view: "inbox", keepDevice: true });
   const { router } = env;
   const budget = () => mainRow(/How much budget/);
-  await expect.element(budget().getByRole("img", { name: "Unsent draft" })).toBeVisible();
+  await expect.element(budget().getByText("Unsent draft")).toBeVisible();
   expect(budget().getByRole("img", { name: "Unread" }).query()).toBeNull();
   await budget().click();
   await vi.waitFor(() =>
@@ -1935,7 +1962,7 @@ it("marks an ask read once opened, and shows its unsent answer until it is sent"
   await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
   await tab(/^Running/).click();
   await vi.waitFor(() => expect(rowKeys(acting())).toContain("studio/budget"));
-  expect(budget().getByRole("img", { name: "Unsent draft" }).query()).toBeNull();
+  expect(budget().getByText("Unsent draft").query()).toBeNull();
 });
 
 /** Shows a row highlighted by its background alone: no ring, inset border, left bar or outline. */
@@ -2077,7 +2104,6 @@ it("keeps a snoozed row's ask readable at phone width, its labels, wake time and
     .filter({ hasText: /Send the launch note/ });
   await expect.element(item.getByRole("button", { name: "Wake now" })).toBeVisible();
   await expect.element(item).toMatchTextContent(/wakes Tomorrow 9:00\sAM/);
-  // The widest copy: a wide row shows the source in a column of its own instead.
   const width = (text: string) =>
     Math.max(
       ...item
@@ -5909,8 +5935,7 @@ it("opens a result with Enter, counts and steps it within the results, and Escap
   await vi.waitFor(() =>
     expect(rowKeys(mainAsks())).toEqual(["studio/renewal", "studio/offsite", "studio/invoice"]),
   );
-  await page.getByRole("button", { name: "Search the list" }).click();
-  await expect.element(searchField()).toHaveFocus();
+  await userEvent.click(searchField());
   await userEvent.keyboard("in");
   await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/renewal", "studio/invoice"]));
   await userEvent.keyboard("{Enter}");
@@ -5930,14 +5955,22 @@ it("opens a result with Enter, counts and steps it within the results, and Escap
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/renewal", "studio/invoice"]));
   await expect.element(searchField()).toHaveValue("in");
-  // Escape in the list: the query clears and the field closes.
+  // Escape in the list: the query clears.
   await vi.waitFor(() =>
     expect(document.activeElement?.closest("[data-inbox-row]")).not.toBeNull(),
   );
   await userEvent.keyboard("{Escape}");
-  await vi.waitFor(() => expect(searchField().query()).toBeNull());
   await vi.waitFor(() =>
     expect(rowKeys(mainAsks())).toEqual(["studio/renewal", "studio/offsite", "studio/invoice"]),
+  );
+  // Escape in the field: the query clears first, then the list takes focus back.
+  await userEvent.click(searchField());
+  await userEvent.keyboard("in{Escape}");
+  await expect.element(searchField()).toHaveValue("");
+  await expect.element(searchField()).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() =>
+    expect(document.activeElement?.closest("[data-inbox-row]")).not.toBeNull(),
   );
 });
 
@@ -6040,7 +6073,7 @@ it("keeps each list's search for the session, per Space and per list", async () 
   // Another list has its own.
   await tab(/^Snoozed/).click();
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(3));
-  expect(searchField().query()).toBeNull();
+  await expect.element(searchField()).toHaveValue("");
   await userEvent.keyboard(searchKey);
   await userEvent.keyboard("pay");
   await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/invoice"]));
@@ -6583,7 +6616,7 @@ it("lists a plan by its heading and opens it to the plan's card, past an older a
   await vi.waitFor(() => expect(requestRow(plan)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(plan)!))
-    .toMatchTextContent(/Billing move Has a plan to review: Move billing/);
+    .toMatchTextContent(/Billing move.*Move billing.*Has a plan to review/);
   await userEvent.keyboard(searchKey);
   await insertText("move invoices");
   await vi.waitFor(() =>
@@ -6693,7 +6726,7 @@ it("names a thread's oldest pending request, never a later one its shell names, 
   await vi.waitFor(() => expect(requestRow(secretAfterQuestion)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(secretAfterQuestion)!))
-    .toMatchTextContent(/Has a question: Which region first\? \+1 more/);
+    .toMatchTextContent(/\+1 more.*Which region first\?.*Has a question/);
   requestRow(secretAfterQuestion)!.click();
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({
@@ -6752,7 +6785,7 @@ it("names the older of two pending questions in its row, bar and composer, and a
   await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(asking)!))
-    .toMatchTextContent(/Pick regions Has a question: Which region first\? \+1 more/);
+    .toMatchTextContent(/Pick regions.*\+1 more.*Which region first\?.*Has a question/);
   requestRow(asking)!.click();
   await expect
     .element(waitingBar())
@@ -6931,7 +6964,7 @@ it("moves a thread's row to its next request once the oldest resolves elsewhere,
   await vi.waitFor(() => expect(requestRow(both)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(both)!))
-    .toMatchTextContent(/Needs approval: Run the migration \+1 more/);
+    .toMatchTextContent(/\+1 more.*Run the migration.*Needs approval/);
   // Allowed on another client: the card and request resolve in place, the shell still names the second.
   updateFakeThread({
     ...both,
@@ -6950,7 +6983,7 @@ it("moves a thread's row to its next request once the oldest resolves elsewhere,
   );
   await expect
     .element(page.elementLocator(requestRow(both)!))
-    .toMatchTextContent(/Needs approval: Install the tool/);
+    .toMatchTextContent(/Install the tool.*Needs approval/);
   expect(requestRow(both)!.textContent).not.toMatch(/more/);
   expect(historyReads).toBe(0);
 });
@@ -7170,7 +7203,7 @@ it("titles a provider question by its own words whatever id its provider gave th
   await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(asking)!))
-    .toMatchTextContent(/Pick regions Has a question: Which region first\?/);
+    .toMatchTextContent(/Pick regions.*Which region first\?.*Has a question/);
   await userEvent.keyboard(searchKey);
   await insertText("which region first");
   await vi.waitFor(() =>
@@ -7202,7 +7235,7 @@ it("reads a request's card again when its first read found none, on the next vis
   await vi.waitFor(() => expect(requestRow(secret)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(secret)!))
-    .toMatchTextContent(/Ship the API Asking for a secret: Deploy API key/);
+    .toMatchTextContent(/Ship the API.*Deploy API key.*Asking for a secret/);
 });
 
 it("shows a request's card title as soon as its item lands mid-run, searchable without revisiting Needs you (xc#5)", async () => {
@@ -7217,7 +7250,7 @@ it("shows a request's card title as soon as its item lands mid-run, searchable w
   updateFakeThread(full);
   await expect
     .element(page.elementLocator(requestRow(full)!))
-    .toMatchTextContent(/Thread arrives Needs approval: Run the migration/);
+    .toMatchTextContent(/Thread arrives.*Run the migration.*Needs approval/);
   await userEvent.keyboard(searchKey);
   await insertText("run the migration");
   await vi.waitFor(() => expect(rowKeys(mainList())).toEqual([requestKey(full)]));
@@ -7231,7 +7264,7 @@ it("lists a thread waiting on a secret in Needs you without an ask, opens it to 
   await vi.waitFor(() => expect(requestRow(secret)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(secret)!))
-    .toMatchTextContent(/Ship the fix Asking for a secret: Deploy token/);
+    .toMatchTextContent(/Ship the fix.*Deploy token.*Asking for a secret/);
   await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(3));
   // Search finds it by the card's title as well as the thread's.
   await userEvent.keyboard(searchKey);
@@ -7337,7 +7370,7 @@ it("reads Waiting on you on a Running ask whose thread waits on the user, listin
   await vi.waitFor(() => expect(requestRow(waiting)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(waiting)!))
-    .toMatchTextContent(/Deploy lane Needs approval/);
+    .toMatchTextContent(/Deploy lane.*Needs approval/);
   expect(document.querySelectorAll(`[data-inbox-key^="${threadKey(waiting)}"]`)).toHaveLength(1);
   await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(3));
 
@@ -8327,7 +8360,7 @@ it("opens a widget's own card through a Projects search that hides it, clearing 
   );
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/Beacon"));
   expect(rowKeys(projectsList())).toHaveLength(5);
-  expect(page.getByRole("searchbox").query()).toBeNull();
+  await expect.element(searchField()).toHaveValue("");
   // A search that keeps the card stays.
   await userEvent.keyboard(searchKey);
   await insertText("logo");
@@ -8423,7 +8456,9 @@ const splitTabs = () =>
       `${node.textContent?.trim()}${node.getAttribute("aria-pressed") === "true" ? "*" : ""}`,
   );
 const panelTab = (name: string | RegExp) =>
-  page.elementLocator(document.body).getByRole("button", { name, pressed: false });
+  page
+    .elementLocator(document.querySelector("[data-right-panel-tab-list]")!)
+    .getByRole("button", { name, pressed: false });
 const openRows = () =>
   rowKeys(mainList()).filter(
     (key) => document.querySelector(`[data-inbox-key="${key}"][aria-current="true"]`) !== null,

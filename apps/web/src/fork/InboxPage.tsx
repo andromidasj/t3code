@@ -6,22 +6,40 @@ import {
   AlarmClockIcon,
   ArchiveIcon,
   ArrowUpRightIcon,
+  BotIcon,
+  CircleCheckIcon,
+  CircleDashedIcon,
+  CircleSlashIcon,
+  CircleXIcon,
+  ClockIcon,
   EllipsisIcon,
   FilterIcon,
+  HandIcon,
   InboxIcon,
+  KeyRoundIcon,
+  LinkIcon,
+  ListChecksIcon,
+  ListTodoIcon,
+  MessageCircleQuestionMarkIcon,
+  MessageSquareIcon,
   SearchIcon,
+  SendIcon,
+  ShieldQuestionMarkIcon,
+  SplitIcon,
   SquarePenIcon,
+  ZapIcon,
+  type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { draftPenClassName } from "~/components/sidebar/SidebarThreadRow";
 import { Badge } from "~/components/ui/badge";
-import { Kbd } from "~/components/ui/kbd";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "~/components/ui/empty";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { SidebarInset } from "~/components/ui/sidebar";
+import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/WorkspaceBreadcrumb";
+import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { queuedRunEditDraftId, useThreadHasUnsentDraft } from "~/composerDraftStore";
 import { isElectron } from "~/env";
@@ -38,6 +56,7 @@ import { useHasBoardReplyDraft } from "./BoardItemAnswer";
 import type { BoardDataSnapshot } from "./boardData";
 import { resolveBoardAsk, type BoardAskRef } from "./boardLinks";
 import { BoardRefreshStatus } from "./boardPanels";
+import { boardItemTypeLabel } from "./boardRows";
 import { useBoardData } from "./boardData";
 import {
   useAnsweredBoardData,
@@ -56,6 +75,7 @@ import {
   isInboxFilterActive,
   inboxClosedDay,
   inboxNeedsRows,
+  isInboxRowNow,
   isClosedAsk,
   type InboxClosedAsk,
   type InboxClosedEntry,
@@ -69,15 +89,9 @@ import {
   type InboxTab,
 } from "./inbox.logic";
 import { InboxFilterMenu, InboxFilterPills } from "./InboxFilterMenu";
+import { InboxGroup, InboxListRow, InboxRows, InboxRowStatus } from "./InboxListRow";
 import { InboxZero } from "./InboxZero";
-import {
-  InboxSearchBar,
-  InboxSearchQuery,
-  openInboxSearch,
-  SearchHighlight,
-  useInboxSearch,
-} from "./inboxSearch";
-import { inboxAriaKeyShortcut, inboxShortcutLabel } from "./inboxShortcuts.logic";
+import { InboxSearchField, InboxSearchQuery, SearchHighlight, useInboxSearch } from "./inboxSearch";
 import { inboxSearchKey, setInboxSearch, useInboxUiStore } from "./inboxUiStore";
 import {
   ClosedStateLabel,
@@ -113,6 +127,7 @@ import { onInboxListKeyDown } from "./inboxKeys";
 import {
   focusInboxList,
   INBOX_PATH,
+  INBOX_SEARCH_INPUT,
   inboxScrollPlace,
   isInboxAskUnread,
   rememberInboxRowFocus,
@@ -154,10 +169,8 @@ type InboxListEntry =
   | InboxProjectEntry;
 
 /**
- * The Space's Inbox in the main panel: the place its sidebar section opened (InboxSections) as
- * the title, with its bot, domain and label picks as pills beside it and in the Filter menu, and
- * its asks, or the card of one whose answers start a new thread (InboxAskPanel). In the Split layout
- * the list stays, and whatever it opens shows in the right panel beside it (InboxSplit).
+ * The Space's Inbox in the main panel, in the pull requests page's shell: one place's list under
+ * its toolbar, or what it opened alone (Full) or in the right panel beside the list (Split).
  */
 export function InboxPage() {
   const gt = useGT();
@@ -171,7 +184,6 @@ export function InboxPage() {
   const model = useSearchedInboxModel(picked);
   useInboxStepKeys(model);
   const search = useInboxSearch(tab);
-  const router = useRouter();
   const board = useBoardData(inboxMode);
   const navigate = useNavigate();
   const labels = useInboxTabLabels();
@@ -264,6 +276,17 @@ export function InboxPage() {
   const maximizedAway = splitOpen && maximized;
   // Projects' own links open in the page's panel, which has the toggle and its keys there.
   const pagePanel = !split || (tab === "projects" && !splitOpen);
+  const listShown = inboxFind === undefined && (split || (askKey === null && detail === null));
+  const unreadAsks = board.failed.length > 0 || desks.some((desk) => desk.errors.length > 0);
+  // Needs you with nothing waiting, filters off, no search and every Board and desk read.
+  const zero =
+    tab === "needs" &&
+    model.needs.length + model.requests.length + model.replies.length === 0 &&
+    !filtered &&
+    (search ?? "").trim() === "" &&
+    !unreadAsks &&
+    !pending;
+  const connectBoard = () => void navigate({ to: "/settings/labs" });
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none [&_button:enabled]:cursor-pointer">
@@ -285,46 +308,30 @@ export function InboxPage() {
           <WorkspacePageHeader
             electron={isElectron}
             reserveNativeControls={isElectron && !splitOpen}
-            className="border-border/60 border-b"
+            className="relative bg-background"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-2 [-webkit-app-region:no-drag]">
-              <h1 className="flex min-w-0 shrink-0 items-center gap-2 font-semibold text-sm">
-                <InboxIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                <span className="truncate">{labels[tab]}</span>
-              </h1>
-              <InboxFilterPills
-                all={all}
-                tab={tab}
-                filter={filter}
-                desks={desks}
-                onChange={setFilter}
-              />
-            </div>
-            <div className="ms-auto flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
-              <InboxSearchButton onClick={() => openInboxSearch(router)} />
-              <InboxFilterMenu
-                all={all}
-                tab={tab}
-                filter={filter}
-                desks={desks}
-                onChange={setFilter}
-              />
-              <BoardRefreshStatus
-                board={board}
-                onConnect={() => void navigate({ to: "/settings/labs" })}
-              />
-              {pagePanel || splitOpen ? null : (
-                <>
-                  {/* In the header, where a no-drag button beats the drag region under it. */}
-                  <span aria-hidden className="w-7 shrink-0 sm:w-6" />
-                  <InboxSplitTitlebarControls
-                    open={false}
-                    available={reopenSplit !== null}
-                    onToggle={() => reopenSplit?.()}
-                  />
-                </>
-              )}
-            </div>
+            <WorkspaceBreadcrumb ariaLabel={gt`Inbox breadcrumb`}>
+              <WorkspaceBreadcrumbItem current>
+                <h1 className="truncate">{labels[tab]}</h1>
+              </WorkspaceBreadcrumbItem>
+            </WorkspaceBreadcrumb>
+            <div className="min-w-0 flex-1" />
+            {listShown && !zero ? null : (
+              <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+                <BoardRefreshStatus board={board} onConnect={connectBoard} />
+              </div>
+            )}
+            {pagePanel || splitOpen ? null : (
+              <>
+                {/* In the header, where a no-drag button beats the drag region under it. */}
+                <span aria-hidden className="w-7 shrink-0 sm:w-5" />
+                <InboxSplitTitlebarControls
+                  open={false}
+                  available={reopenSplit !== null}
+                  onToggle={() => reopenSplit?.()}
+                />
+              </>
+            )}
           </WorkspacePageHeader>
           {inboxFind !== undefined ? (
             <InboxFindAsk
@@ -346,9 +353,31 @@ export function InboxPage() {
               label={labels[tab]}
               filtered={filtered}
               search={search}
+              zero={zero}
               boardRead={board.data !== null || !board.loading}
-              unreadAsks={board.failed.length > 0 || desks.some((desk) => desk.errors.length > 0)}
-              pending={(board.data === null && board.loading) || board.unanswered.length > 0}
+              unreadAsks={unreadAsks}
+              pending={pending}
+              toolbar={
+                <>
+                  <InboxFilterMenu
+                    all={all}
+                    tab={tab}
+                    filter={filter}
+                    desks={desks}
+                    onChange={setFilter}
+                  />
+                  <BoardRefreshStatus board={board} onConnect={connectBoard} outlined />
+                </>
+              }
+              pills={
+                <InboxFilterPills
+                  all={all}
+                  tab={tab}
+                  filter={filter}
+                  desks={desks}
+                  onChange={setFilter}
+                />
+              }
             />
           )}
         </div>
@@ -485,8 +514,14 @@ function InboxMainList(props: {
   unreadAsks: boolean;
   /** A Board hasn't answered yet, so an empty Needs you may still fill. */
   pending: boolean;
-  /** The list's search query while its field is open (searchInbox already applied), else null. */
+  /** The list's search query (searchInbox already applied), or null. */
   search: string | null;
+  /** Inbox zero: its scene alone, with no toolbar. */
+  zero: boolean;
+  /** Right of the search field. */
+  toolbar: ReactNode;
+  /** Under the search field. */
+  pills: ReactNode;
 }) {
   const gt = useGT();
   const { tab, model, openKey } = props;
@@ -496,8 +531,9 @@ function InboxMainList(props: {
   }, [tab]);
   const searching = props.search !== null && props.search.trim() !== "";
   const spaceKey = useActiveSpaceViewKey();
-  const closeSearch = () => {
-    setInboxSearch(inboxSearchKey(spaceKey, tab), null);
+  const leaveSearch = () => {
+    // focusInboxList leaves focus in a text field.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     focusInboxList(listRef.current);
   };
   const openItem = useOpenInboxItem();
@@ -522,29 +558,43 @@ function InboxMainList(props: {
     yesterday: gt({ context: "Recently closed group" })`Yesterday`,
     week: gt({ context: "Recently closed group" })`This week`,
   };
+  const needsRows = tab === "needs" ? inboxNeedsRows(model, now) : [];
   const groups: ReadonlyArray<{
     readonly id: string;
     /** Null for the tab's own rows, listed first. */
     readonly label: string | null;
+    readonly icon: LucideIcon;
     readonly entries: ReadonlyArray<InboxListEntry>;
   }> =
     tab === "closed"
       ? (["today", "yesterday", "week"] as const).map((day) => ({
           id: day,
           label: closedDays[day],
+          icon: ArchiveIcon,
           entries: model.closed.filter((entry) => inboxClosedDay(entry.at, new Date(now)) === day),
         }))
       : tab === "running"
-        ? [{ id: "running", label: null, entries: inboxRunningEntries(model) }]
+        ? [{ id: "running", label: null, icon: InboxIcon, entries: inboxRunningEntries(model) }]
         : tab === "projects"
-          ? [{ id: "projects", label: null, entries: model.projects }]
-          : [
-              {
-                id: tab,
-                label: null,
-                entries: tab === "snoozed" ? model.snoozed : inboxNeedsRows(model, now),
-              },
-            ];
+          ? [{ id: "projects", label: null, icon: InboxIcon, entries: model.projects }]
+          : tab === "snoozed"
+            ? [{ id: "snoozed", label: null, icon: InboxIcon, entries: model.snoozed }]
+            : [
+                {
+                  id: "now",
+                  label: gt({ context: "Needs you group of the asks to answer first" })`Now`,
+                  icon: ZapIcon,
+                  entries: needsRows.filter((entry) => isInboxRowNow(entry, now)),
+                },
+                {
+                  id: "anytime",
+                  label: gt({
+                    context: "Needs you group of the asks that can wait",
+                  })`When you can`,
+                  icon: ClockIcon,
+                  entries: needsRows.filter((entry) => !isInboxRowNow(entry, now)),
+                },
+              ];
   const shellTitles = new Map(
     shells.map((shell) => [
       scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id)),
@@ -614,15 +664,20 @@ function InboxMainList(props: {
         return <InboxProjectCard key={entry.key} entry={entry} source={sourceOf(entry)} />;
       case "ended":
         return (
-          <InboxClosedRowFrame
+          <InboxListRow
             key={entry.key}
             entryKey={entry.key}
+            glyph={ListChecksIcon}
             source={sourceOf(entry)}
-            color={null}
+            sourceColor={null}
             title={entry.title}
-            detail=""
+            summary=""
             at={entry.at}
-            state={<EndedRunLabel status={entry.status} />}
+            status={
+              <InboxRowStatus icon={ENDED_RUN_ICONS[entry.status]}>
+                <EndedRunLabel status={entry.status} />
+              </InboxRowStatus>
+            }
             shown={entry.key === openKey}
             onOpen={() => openClosed(entry.key)}
           />
@@ -685,14 +740,6 @@ function InboxMainList(props: {
 
   const empty = groups.every((group) => group.entries.length === 0) && replies.length === 0;
   const results = groups.reduce((count, group) => count + group.entries.length, 0) + replies.length;
-  // Needs you with nothing waiting, filters off, no search and every Board and desk read.
-  const zero =
-    empty &&
-    tab === "needs" &&
-    !props.filtered &&
-    !searching &&
-    !props.unreadAsks &&
-    !props.pending;
   const listRef = useRef<HTMLDivElement>(null);
   const ready = props.boardRead && !empty;
   const focusList = useStableCallback((list: HTMLElement, keepScroll: boolean) => {
@@ -714,11 +761,6 @@ function InboxMainList(props: {
       ?.querySelector('[data-inbox-row][aria-current="true"]')
       ?.scrollIntoView({ block: "nearest" });
   }, [openKey, ready]);
-  // Counted, not measured: `ch` sizes the column to the longest source, so rows stay cheap.
-  const sourceChars = Math.max(
-    0,
-    ...groups.flatMap((group) => group.entries.map((entry) => sourceOf(entry).length)),
-  );
   const listProps = {
     ref: listRef,
     "data-inbox-list": true,
@@ -726,12 +768,15 @@ function InboxMainList(props: {
     role: "region",
     "aria-label": props.label,
     onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (props.search !== null && !event.nativeEvent.isComposing) {
+      // Not from a row's menu or the Filter menu, whose keys React bubbles here from their portals.
+      const inside = event.target instanceof Node && event.currentTarget.contains(event.target);
+      if (inside && props.search !== null && !event.nativeEvent.isComposing) {
         const row = event.target instanceof HTMLElement ? event.target : null;
         const bare = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
         if (event.key === "Escape" && bare) {
           event.preventDefault();
-          closeSearch();
+          setInboxSearch(inboxSearchKey(spaceKey, tab), null);
+          leaveSearch();
           return;
         }
         // Up from the first result goes back to the search field.
@@ -742,7 +787,7 @@ function InboxMainList(props: {
           event.currentTarget.querySelector("[data-inbox-row]") === row
         ) {
           event.preventDefault();
-          event.currentTarget.querySelector<HTMLElement>("[data-inbox-search-input]")?.focus();
+          event.currentTarget.querySelector<HTMLElement>(INBOX_SEARCH_INPUT)?.focus();
           return;
         }
       }
@@ -756,15 +801,10 @@ function InboxMainList(props: {
     onScroll: (event: React.UIEvent<HTMLDivElement>) =>
       rememberInboxScroll(inboxScrollPlace({ tab }), event.currentTarget.scrollTop),
   };
-  const searchBar =
-    props.search === null ? null : (
-      <InboxSearchBar tab={tab} query={props.search} results={results} onClose={closeSearch} />
-    );
-  if (zero) {
+  if (props.zero) {
     return (
       // Inbox zero's scene runs edge to edge, with no scrollbar gutters beside it.
       <div {...listProps} className="min-h-0 flex-1 overflow-y-auto">
-        {searchBar}
         <InboxZero
           closedToday={
             model.closed.filter(
@@ -776,127 +816,100 @@ function InboxMainList(props: {
       </div>
     );
   }
+  const shownGroups = groups.filter((group) => group.entries.length > 0);
+  const lists = shownGroups.map((group) =>
+    group.label !== null ? (
+      <InboxGroup
+        key={group.id}
+        label={group.label}
+        icon={group.icon}
+        rows={group.entries.map(row)}
+      />
+    ) : tab === "running" || tab === "projects" ? (
+      <div
+        key={group.id}
+        role="list"
+        aria-label={tab === "projects" ? gt`Projects` : gt`Asks`}
+        className="flex flex-col gap-1.5"
+      >
+        {group.entries.map(row)}
+      </div>
+    ) : (
+      <InboxRows key={group.id} label={gt`Asks`} rows={group.entries.map(row)} />
+    ),
+  );
   return (
     <div
       {...listProps}
       // Anchoring on rows still at their content-visibility placeholder size would throw a
-      // restored scroll back to the top.
-      className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
+      // restored scroll back to the top. The scroll padding keeps a row the keys reach clear of
+      // the fade.
+      className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 scroll-pt-(--workspace-titlebar-scroll-fade-height) scroll-pb-2 overflow-y-auto [overflow-anchor:none]"
     >
-      {searchBar}
-      {empty ? (
-        <InboxEmpty
-          tab={tab}
-          filtered={props.filtered}
-          searching={searching}
-          unreadAsks={props.unreadAsks}
-          pending={props.pending}
-        />
-      ) : null}
-      {empty ? null : (
-        <InboxSearchQuery query={searching ? (props.search ?? "") : ""}>
-          <div
-            className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 py-2"
-            style={
-              {
-                "--inbox-source-width": `min(${sourceChars + 2}ch + 0.875rem, 11rem)`,
-              } as CSSProperties
-            }
-          >
-            {groups.map((group) =>
-              group.entries.length === 0 ? null : group.label === null ? (
-                <div
-                  key={group.id}
-                  role="list"
-                  aria-label={tab === "projects" ? gt`Projects` : gt`Asks`}
-                  className={cn(
-                    "flex flex-col",
-                    (tab === "running" || tab === "projects") && "gap-1.5",
-                  )}
-                >
-                  {group.entries.map(row)}
+      <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 basis-full @lg/inbox:flex-1 @lg/inbox:basis-0">
+              <InboxSearchField
+                tab={tab}
+                query={props.search ?? ""}
+                results={results}
+                onLeave={leaveSearch}
+              />
+            </div>
+            {props.toolbar}
+          </div>
+          {props.pills}
+        </div>
+        {empty ? (
+          <InboxEmpty
+            tab={tab}
+            filtered={props.filtered}
+            searching={searching}
+            unreadAsks={props.unreadAsks}
+            pending={props.pending}
+          />
+        ) : (
+          <InboxSearchQuery query={searching ? (props.search ?? "") : ""}>
+            <div className="flex flex-col gap-3">
+              {tab === "needs" && lists.length > 0 ? (
+                <div role="group" aria-label={gt`Asks`} className="flex flex-col gap-3">
+                  {lists}
                 </div>
               ) : (
-                <InboxGroup key={group.id} label={group.label}>
-                  {group.entries.map(row)}
-                </InboxGroup>
-              ),
-            )}
-            {replies.length === 0 ? null : (
-              <InboxGroup
-                label={gt({
-                  context: "inbox group of the user's threads with an unseen reply",
-                })`Replies`}
-              >
-                {replies.map((entry) => (
-                  <InboxReplyRow
-                    key={entry.key}
-                    entry={entry}
-                    onOpen={() =>
-                      void openThread({
-                        environmentId: entry.thread.environmentId,
-                        threadId: entry.thread.id,
-                      })
-                    }
-                  />
-                ))}
-              </InboxGroup>
-            )}
+                lists
+              )}
+              {replies.length === 0 ? null : (
+                <InboxGroup
+                  label={gt({
+                    context: "inbox group of the user's threads with an unseen reply",
+                  })`Replies`}
+                  icon={MessageSquareIcon}
+                  rows={replies.map((entry) => (
+                    <InboxReplyRow
+                      key={entry.key}
+                      entry={entry}
+                      machine={machineOf(entry.thread.environmentId)}
+                      onOpen={() =>
+                        void openThread({
+                          environmentId: entry.thread.environmentId,
+                          threadId: entry.thread.id,
+                        })
+                      }
+                    />
+                  ))}
+                />
+              )}
+            </div>
+          </InboxSearchQuery>
+        )}
+        {tab === "closed" ? null : (
+          <div className="flex">
+            <InboxRecentlyClosedLink count={model.closed.length} />
           </div>
-        </InboxSearchQuery>
-      )}
-      {tab === "closed" ? null : (
-        <div className="mx-auto flex w-full max-w-5xl px-2 pt-1 pb-6">
-          <InboxRecentlyClosedLink count={model.closed.length} />
-        </div>
-      )}
+        )}
+      </WorkspacePageContainer>
     </div>
-  );
-}
-
-/** Opens the list's search, as Search the List's key does, which it names. */
-function InboxSearchButton(props: { onClick: () => void }) {
-  const gt = useGT();
-  const { inboxShortcuts } = useForkSettings();
-  const label = inboxShortcutLabel(inboxShortcuts, "searchList", navigator.platform);
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label={gt`Search the list`}
-            aria-keyshortcuts={inboxAriaKeyShortcut(
-              inboxShortcuts,
-              "searchList",
-              navigator.platform,
-            )}
-            onClick={props.onClick}
-          />
-        }
-      >
-        <SearchIcon />
-      </TooltipTrigger>
-      <TooltipPopup>
-        {gt`Search the list`}
-        {label === null ? null : <Kbd className="ms-1.5">{label}</Kbd>}
-      </TooltipPopup>
-    </Tooltip>
-  );
-}
-
-/** A labelled group of rows under a tab's asks. */
-function InboxGroup(props: { label: string; children: React.ReactNode }) {
-  return (
-    <section aria-label={props.label} className="flex flex-col gap-1">
-      <h2 className="px-3 font-medium text-2xs text-muted-foreground uppercase tracking-wide">
-        {props.label}
-      </h2>
-      <div role="list" aria-label={props.label} className="flex flex-col">
-        {props.children}
-      </div>
-    </section>
   );
 }
 
@@ -988,14 +1001,18 @@ function useInboxAskHasDraft(
   return target.kind === "thread" ? threadDraft : boardDraft;
 }
 
-function InboxDraftMark() {
-  const gt = useGT();
-  return (
-    <span role="img" aria-label={gt`Unsent draft`} className="inline-flex">
-      <SquarePenIcon aria-hidden className={draftPenClassName} />
-    </span>
-  );
-}
+/** An ask's kind as the Board draws it. */
+const askGlyph = (type: string): LucideIcon =>
+  type === "send" ? SendIcon : type === "decide" ? SplitIcon : ListTodoIcon;
+
+const REQUEST_GLYPHS: Readonly<Record<InboxRequestEntry["request"], LucideIcon>> = {
+  secret: KeyRoundIcon,
+  link: LinkIcon,
+  approval: ShieldQuestionMarkIcon,
+  question: MessageCircleQuestionMarkIcon,
+  plan: ListChecksIcon,
+  action: HandIcon,
+};
 
 function InboxAskRow(props: {
   entry: InboxItemEntry;
@@ -1041,195 +1058,128 @@ function InboxAskRow(props: {
   // Snooze, Open thread and ⋯ stand in for the labels and age on hover.
   const hasActions = place !== null || openOwner !== null;
   const asleep = isAsleep(place);
-  const labels = item.labels.map((label) => (
-    <Badge key={label} size="sm" variant={label === "urgent" ? "error" : "outline"}>
-      {label}
-    </Badge>
-  ));
-  const wakeNow = (
-    <Button size="xs" variant="outline" onClick={() => props.onMove({ kind: "unpark" })}>
-      {gt`Wake now`}
-    </Button>
-  );
-  // The row is one box: its button covers it (after:inset-0) and it carries the highlight, so
-  // Wake now, outside the button, sits inside both. The wake time sits under the ask with Wake
-  // now and the labels when narrow, beside the source when medium, and before the bars when wide.
-  return (
-    <div
-      role="listitem"
-      className={cn(
-        "group/row relative flex flex-wrap rounded-lg transition-colors [contain-intrinsic-size:auto_4rem] [content-visibility:auto] has-[[data-inbox-row]:focus-visible]:bg-accent",
-        props.shown
-          ? "not-has-[[data-inbox-row]:focus-visible]:bg-primary/8 dark:not-has-[[data-inbox-row]:focus-visible]:bg-primary/20"
-          : "hover:not-has-[[data-inbox-row]:focus-visible]:bg-accent/50",
+  const kind = boardItemTypeLabel(item.type, gt);
+  const actions = (
+    <>
+      {/* A snoozed row's Wake now sits beside it; ⋯ changes its time. */}
+      {place === null || isAsleep(place) ? null : (
+        <Menu>
+          <MenuTrigger
+            data-inbox-row-action
+            aria-label={gt`Snooze ${{ ask }}`}
+            render={<Button size="icon-xs" variant="ghost" />}
+          >
+            <AlarmClockIcon />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <InboxSnoozeTimes place={place} onMove={props.onMove} />
+          </MenuPopup>
+        </Menu>
       )}
+      {openOwner === null ? null : (
+        <Button
+          data-inbox-row-action
+          size="icon-xs"
+          variant="ghost"
+          aria-label={gt`Open the thread of ${{ ask }}`}
+          onClick={openOwner}
+        >
+          <ArrowUpRightIcon />
+        </Button>
+      )}
+      <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+        <MenuTrigger
+          data-inbox-row-action
+          aria-label={gt`More for ${{ ask }}`}
+          render={<Button size="icon-xs" variant="ghost" />}
+        >
+          <EllipsisIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          {place === null ? null : (
+            <InboxMoveMenuItems place={place} onMove={props.onMove} submenu={openOwner !== null} />
+          )}
+          {openOwner === null ? null : (
+            <>
+              {place === null ? null : <MenuSeparator />}
+              <MenuItem onClick={openOwner}>{gt`Open thread`}</MenuItem>
+            </>
+          )}
+        </MenuPopup>
+      </Menu>
+    </>
+  );
+  return (
+    <InboxListRow
+      entryKey={props.entry.key}
+      glyph={askGlyph(item.type)}
+      mark={
+        // A stuck row's red dot stands in for the unread one; its bold title still says unread.
+        props.stuck ? <StuckMark /> : props.unread ? <UnreadMark /> : null
+      }
+      title={ask}
+      unread={props.unread}
+      signals={
+        <>
+          {item.labels.map((label) => (
+            <Badge key={label} size="sm" variant={label === "urgent" ? "error" : "outline"}>
+              {label}
+            </Badge>
+          ))}
+          <PriorityBars level={priority} />
+        </>
+      }
+      source={props.source}
+      sourceColor={domain?.color ?? null}
+      summary={detail}
+      status={
+        wake ? (
+          <>
+            {draft ? (
+              <SquarePenIcon
+                role="img"
+                aria-label={gt`Unsent draft`}
+                className={draftPenClassName}
+              />
+            ) : null}
+            <InboxRowStatus icon={AlarmClockIcon}>
+              <WakeLabel at={props.entry.wakeAt} />
+            </InboxRowStatus>
+          </>
+        ) : draft ? (
+          <InboxRowStatus
+            icon={SquarePenIcon}
+            iconClassName={draftPenClassName}
+          >{gt`Unsent draft`}</InboxRowStatus>
+        ) : kind === "" ? null : (
+          <InboxRowStatus icon={askGlyph(item.type)}>{kind}</InboxRowStatus>
+        )
+      }
+      at={props.entry.at}
+      shown={props.shown}
+      onOpen={props.onOpen}
+      actions={hasActions ? actions : null}
+      trailing={
+        // One slot on every Snoozed row, so their columns line up.
+        wake ? (
+          <span className={cn("relative shrink-0 pr-3", !asleep && "invisible")}>
+            <Button
+              size="xs"
+              variant="outline"
+              {...(asleep ? {} : { "aria-hidden": true, tabIndex: -1 })}
+              onClick={() => props.onMove({ kind: "unpark" })}
+            >
+              {gt`Wake now`}
+            </Button>
+          </span>
+        ) : null
+      }
       onContextMenu={(event) => {
-        if (place === null && openOwner === null) return;
+        if (!hasActions) return;
         event.preventDefault();
         setMenuOpen(true);
       }}
-    >
-      <button
-        type="button"
-        data-inbox-row
-        data-inbox-key={props.entry.key}
-        aria-current={props.shown || undefined}
-        onClick={props.onOpen}
-        className="flex min-w-0 flex-1 items-start gap-3 px-3 py-2.5 text-left outline-none after:absolute after:inset-0 after:rounded-lg"
-      >
-        <span className="flex w-3 shrink-0 flex-col items-center gap-1.5 pt-1.5">
-          {props.stuck ? <StuckMark /> : null}
-          {/* A stuck row's red dot stands in for the unread one; its bold title still says unread. */}
-          {props.unread && !props.stuck ? (
-            <span
-              data-inbox-unread
-              role="img"
-              aria-label={gt`Unread`}
-              className="size-2 rounded-full bg-primary"
-            />
-          ) : null}
-          {draft ? <InboxDraftMark /> : null}
-        </span>
-        <span className="hidden w-(--inbox-source-width) shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
-          <SourceDot color={domain?.color ?? null} />
-          <span className="truncate">
-            <SearchHighlight text={props.source} />
-          </span>
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span
-            className={cn(
-              "flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs",
-              wake ? "@4xl/inbox:hidden" : "@2xl/inbox:hidden",
-            )}
-          >
-            <span className="flex min-w-0 items-center gap-1.5 @2xl/inbox:hidden">
-              <SourceDot color={domain?.color ?? null} />
-              <span className="truncate">
-                <SearchHighlight text={props.source} />
-              </span>
-            </span>
-            {wake ? (
-              <span className="hidden min-w-0 items-center gap-1.5 @md/inbox:flex">
-                <span aria-hidden className="@2xl/inbox:hidden">
-                  ·
-                </span>
-                <WakeLabel at={props.entry.wakeAt} />
-              </span>
-            ) : null}
-          </span>
-          <span className="line-clamp-2 text-sm leading-snug">
-            <span className={cn("text-foreground", props.unread ? "font-semibold" : "font-medium")}>
-              <SearchHighlight text={ask} />
-            </span>
-            {detail === "" ? null : (
-              <span className="text-muted-foreground">
-                {" "}
-                <SearchHighlight text={detail} />
-              </span>
-            )}
-          </span>
-        </span>
-        {/* The row's actions take this corner while they show. */}
-        <span
-          data-inbox-row-meta
-          className={cn(
-            "flex shrink-0 items-center justify-end gap-2 pt-0.5",
-            hasActions &&
-              "min-w-20 group-hover/row:invisible group-has-data-popup-open/row:invisible group-has-[[data-inbox-row-action]:focus-visible]/row:invisible",
-          )}
-        >
-          {labels.length === 0 ? null : (
-            <span className="hidden items-center gap-2 @md/inbox:flex">{labels}</span>
-          )}
-          {wake ? (
-            <span className="hidden @4xl/inbox:flex">
-              <WakeLabel at={props.entry.wakeAt} />
-            </span>
-          ) : null}
-          <PriorityBars level={priority} />
-          <span className="w-14 whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums">
-            {props.entry.at === null ? null : <Age at={props.entry.at} />}
-          </span>
-        </span>
-      </button>
-      {wake ? (
-        // One slot on every Snoozed row, so their columns line up; clear of Open thread and ⋯,
-        // which show over this corner on hover.
-        <span className="relative hidden shrink-0 items-start pt-2 pr-16 @md/inbox:flex">
-          {asleep ? (
-            wakeNow
-          ) : (
-            <span aria-hidden className="invisible">
-              <Button size="xs" variant="outline" tabIndex={-1}>
-                {gt`Wake now`}
-              </Button>
-            </span>
-          )}
-        </span>
-      ) : null}
-      {wake || labels.length > 0 ? (
-        <span className="relative flex basis-full flex-wrap items-center gap-2 pr-3 pb-2.5 pl-9 @md/inbox:hidden">
-          {asleep ? wakeNow : null}
-          {wake ? <WakeLabel at={props.entry.wakeAt} /> : null}
-          {labels}
-        </span>
-      ) : null}
-      {hasActions ? (
-        <span className="absolute top-1.5 right-2 flex items-center gap-0.5 opacity-0 group-hover/row:opacity-100 has-focus-visible:opacity-100 has-data-popup-open:opacity-100">
-          {/* A snoozed row's Wake now sits beside it; ⋯ changes its time. */}
-          {place === null || isAsleep(place) ? null : (
-            <Menu>
-              <MenuTrigger
-                data-inbox-row-action
-                aria-label={gt`Snooze ${{ ask }}`}
-                render={<Button size="icon-xs" variant="ghost" />}
-              >
-                <AlarmClockIcon />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                <InboxSnoozeTimes place={place} onMove={props.onMove} />
-              </MenuPopup>
-            </Menu>
-          )}
-          {openOwner === null ? null : (
-            <Button
-              data-inbox-row-action
-              size="icon-xs"
-              variant="ghost"
-              aria-label={gt`Open the thread of ${{ ask }}`}
-              onClick={openOwner}
-            >
-              <ArrowUpRightIcon />
-            </Button>
-          )}
-          <Menu open={menuOpen} onOpenChange={setMenuOpen}>
-            <MenuTrigger
-              data-inbox-row-action
-              aria-label={gt`More for ${{ ask }}`}
-              render={<Button size="icon-xs" variant="ghost" />}
-            >
-              <EllipsisIcon />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              {place === null ? null : (
-                <InboxMoveMenuItems
-                  place={place}
-                  onMove={props.onMove}
-                  submenu={openOwner !== null}
-                />
-              )}
-              {openOwner === null ? null : (
-                <>
-                  {place === null ? null : <MenuSeparator />}
-                  <MenuItem onClick={openOwner}>{gt`Open thread`}</MenuItem>
-                </>
-              )}
-            </MenuPopup>
-          </Menu>
-        </span>
-      ) : null}
-    </div>
+    />
   );
 }
 
@@ -1304,14 +1254,22 @@ function StuckMark() {
     <span
       role="img"
       aria-label={gt({ context: "an inbox row nothing has moved in a while" })`Stuck`}
-      className="size-2 rounded-full bg-destructive"
+      className="size-1.5 rounded-full bg-destructive"
     />
   );
 }
 
-/** A row's whole highlight is its background: no ring, border or bar, focused, open or neither. */
-const ROW_BUTTON_CLASS =
-  "flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent not-focus-visible:aria-[current=true]:bg-primary/8 dark:not-focus-visible:aria-[current=true]:bg-primary/20";
+function UnreadMark() {
+  const gt = useGT();
+  return (
+    <span
+      data-inbox-unread
+      role="img"
+      aria-label={gt`Unread`}
+      className="size-1.5 rounded-full bg-primary"
+    />
+  );
+}
 
 /** A closed ask's row: what was answered, and where it stands (ClosedStateLabel). */
 function InboxClosedAskRow(props: {
@@ -1329,122 +1287,77 @@ function InboxClosedAskRow(props: {
       ? gt`You answered: ${{ answer: entry.answer.text }}`
       : plainBoardText(entry.summary);
   return (
-    <InboxClosedRowFrame
+    <InboxListRow
       entryKey={entry.key}
+      glyph={entry.type === "" ? CircleCheckIcon : askGlyph(entry.type)}
       source={props.source}
-      color={domain?.color ?? null}
+      sourceColor={domain?.color ?? null}
       title={plainBoardText(entry.ask)}
-      detail={detail}
+      summary={detail}
       at={entry.at}
-      state={<ClosedStateLabel state={state} />}
+      status={
+        <InboxRowStatus icon={CLOSED_ICONS[state]}>
+          <ClosedStateLabel state={state} />
+        </InboxRowStatus>
+      }
       shown={props.shown}
       onOpen={props.onOpen}
     />
   );
 }
 
+const CLOSED_ICONS: Readonly<Record<ReturnType<typeof useClosedAskState>, LucideIcon>> = {
+  bot: BotIcon,
+  going: CircleDashedIcon,
+  noReply: CircleSlashIcon,
+  done: CircleCheckIcon,
+};
+
+const ENDED_RUN_ICONS: Readonly<Record<InboxEndedRunEntry["status"], LucideIcon>> = {
+  ended: CircleDashedIcon,
+  done: CircleCheckIcon,
+  failed: CircleXIcon,
+  stopped: CircleSlashIcon,
+};
+
 function InboxSettledRow(props: { entry: InboxSettledEntry; source: string; onOpen: () => void }) {
   const gt = useGT();
   return (
-    <InboxClosedRowFrame
+    <InboxListRow
       entryKey={props.entry.key}
+      glyph={MessageSquareIcon}
       source={props.source}
-      color={null}
+      sourceColor={null}
       title={inboxThreadTitle(props.entry.thread.title, gt)}
-      detail=""
+      summary=""
       at={props.entry.at}
-      state={null}
-      shown={false}
       onOpen={props.onOpen}
     />
   );
 }
 
-function InboxClosedRowFrame(props: {
-  entryKey: string;
-  source: string;
-  color: string | null;
-  title: string;
-  detail: string;
-  at: string;
-  state: React.ReactNode;
-  shown: boolean;
-  onOpen: () => void;
-}) {
-  return (
-    <div
-      role="listitem"
-      className="flex [contain-intrinsic-size:auto_3rem] [content-visibility:auto]"
-    >
-      <button
-        type="button"
-        data-inbox-row
-        data-inbox-key={props.entryKey}
-        aria-current={props.shown || undefined}
-        onClick={props.onOpen}
-        className={ROW_BUTTON_CLASS}
-      >
-        <span className="w-3 shrink-0" />
-        <span className="hidden w-(--inbox-source-width) shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
-          <SourceDot color={props.color} />
-          <span className="truncate">
-            <SearchHighlight text={props.source} />
-          </span>
-        </span>
-        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
-          <span className="font-medium">
-            <SearchHighlight text={props.title} />
-          </span>
-          {props.detail === "" ? null : (
-            <span className="text-muted-foreground">
-              {" "}
-              <SearchHighlight text={props.detail} />
-            </span>
-          )}
-        </span>
-        {props.state === null ? null : (
-          <span className="shrink-0 whitespace-nowrap pt-0.5 text-xs">{props.state}</span>
-        )}
-        <span className="w-14 shrink-0 whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
-          <Age at={props.at} />
-        </span>
-      </button>
-    </div>
-  );
-}
-
-function InboxReplyRow(props: { entry: InboxReplyEntry; onOpen: () => void }) {
+function InboxReplyRow(props: { entry: InboxReplyEntry; machine: string; onOpen: () => void }) {
   const gt = useGT();
-  const title = inboxThreadTitle(props.entry.thread.title, gt);
   return (
-    <div role="listitem" className="flex">
-      <button
-        type="button"
-        data-inbox-row
-        data-inbox-key={props.entry.key}
-        onClick={props.onOpen}
-        className={ROW_BUTTON_CLASS}
-      >
-        <span className="flex w-3 shrink-0 justify-center pt-1.5">
-          <span aria-hidden className="size-2 rounded-full bg-primary" />
-        </span>
-        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
-          <span className="font-semibold">
-            <SearchHighlight text={title} />
-          </span>
-          <span className="text-muted-foreground"> {gt`Reply waiting`}</span>
-        </span>
-        <span className="w-14 shrink-0 whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
-          {props.entry.at === null ? null : <Age at={props.entry.at} />}
-        </span>
-      </button>
-    </div>
+    <InboxListRow
+      entryKey={props.entry.key}
+      glyph={MessageSquareIcon}
+      mark={<UnreadMark />}
+      title={inboxThreadTitle(props.entry.thread.title, gt)}
+      unread
+      source={props.machine}
+      sourceColor={null}
+      summary=""
+      status={<InboxRowStatus icon={MessageSquareIcon}>{gt`Reply waiting`}</InboxRowStatus>}
+      at={props.entry.at}
+      onOpen={props.onOpen}
+    />
   );
 }
 
 /**
- * A thread waiting on the user, among Needs you's asks: its title, what it asks for and the
- * card's own title, its machine and how long it has waited.
+ * A thread waiting on the user, among Needs you's asks: its title, the card's own title, what it
+ * asks for, its machine and how long it has waited.
  */
 function InboxRequestRow(props: {
   entry: InboxRequestEntry;
@@ -1455,48 +1368,27 @@ function InboxRequestRow(props: {
 }) {
   const gt = useGT();
   const { entry } = props;
-  const detail = [props.labels[entry.request], entry.title]
-    .filter((part) => part !== null)
-    .join(": ");
+  const glyph = REQUEST_GLYPHS[entry.request];
   return (
-    <div role="listitem" className="flex">
-      <button
-        type="button"
-        data-inbox-row
-        data-inbox-key={entry.key}
-        data-inbox-request={entry.request}
-        aria-current={props.shown || undefined}
-        onClick={props.onOpen}
-        className={ROW_BUTTON_CLASS}
-      >
-        <span className="flex w-3 shrink-0 justify-center pt-1.5">
-          <span aria-hidden className="size-2 rounded-full bg-warning" />
-        </span>
-        <span className="hidden w-(--inbox-source-width) shrink-0 items-center gap-1.5 pt-0.5 text-muted-foreground text-xs @2xl/inbox:flex">
-          <span className="truncate">
-            <SearchHighlight text={props.machine} />
-          </span>
-        </span>
-        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">
-          <span className="font-medium">
-            <SearchHighlight text={inboxThreadTitle(entry.thread.title, gt)} />
-          </span>
-          <span className="text-muted-foreground">
-            {" "}
-            <SearchHighlight text={detail} />
-          </span>
-          {entry.more === 0 ? null : (
-            <>
-              {" "}
-              <InboxRequestMore count={entry.more} />
-            </>
-          )}
-        </span>
-        <span className="w-14 shrink-0 whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
-          {entry.at === null ? null : <Age at={entry.at} />}
-        </span>
-      </button>
-    </div>
+    <InboxListRow
+      entryKey={entry.key}
+      request={entry.request}
+      glyph={glyph}
+      glyphClassName="text-warning"
+      title={inboxThreadTitle(entry.thread.title, gt)}
+      signals={entry.more === 0 ? null : <InboxRequestMore count={entry.more} />}
+      source={props.machine}
+      sourceColor={null}
+      summary={entry.title ?? ""}
+      status={
+        <InboxRowStatus icon={glyph} iconClassName="text-warning">
+          <SearchHighlight text={props.labels[entry.request]} />
+        </InboxRowStatus>
+      }
+      at={entry.at}
+      shown={props.shown}
+      onOpen={props.onOpen}
+    />
   );
 }
 
@@ -1510,26 +1402,9 @@ function WakeLabel(props: { at: string | null }) {
     tomorrow: gt({ context: "an ask wakes tomorrow, before a time" })`Tomorrow`,
   };
   const when = props.at === null ? null : inboxWakeLabel(props.at, now, locale, day);
-  return (
-    <span className="whitespace-nowrap text-muted-foreground text-xs">
-      {when === null
-        ? gt({ context: "a snoozed ask that wakes only by hand" })`No wake time`
-        : gt`wakes ${{ when }}`}
-    </span>
-  );
-}
-
-function SourceDot(props: { color: string | null }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "size-2 shrink-0 rounded-full",
-        props.color === null && "bg-muted-foreground/40",
-      )}
-      style={props.color === null ? undefined : { background: props.color }}
-    />
-  );
+  return when === null
+    ? gt({ context: "a snoozed ask that wakes only by hand" })`No wake time`
+    : gt`wakes ${{ when }}`;
 }
 
 const BAR_HEIGHTS = ["h-1/4", "h-2/4", "h-3/4", "h-full"] as const;

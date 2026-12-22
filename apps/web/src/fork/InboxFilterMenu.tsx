@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { FilterIcon, XIcon } from "lucide-react";
+import { ListFilterIcon, XIcon } from "lucide-react";
 
 import { Button } from "~/components/ui/button";
 import {
@@ -72,14 +72,14 @@ export function InboxFilterMenu(props: {
     <Menu>
       <MenuTrigger
         aria-label={picks === 0 ? gt`Filter` : gt`Filter, ${{ count: picks }} on`}
-        render={<Button size="xs" variant={picks === 0 ? "ghost" : "secondary"} />}
+        render={<Button variant="outline" />}
       >
-        <FilterIcon />
+        <ListFilterIcon className="size-4" />
         {gt({ context: "button that opens the inbox's filter menu" })`Filter`}
         {picks === 0 ? null : (
           <span
             aria-hidden
-            className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 font-semibold text-2xs text-background tabular-nums leading-none"
+            className="rounded-full bg-muted px-1.5 text-muted-foreground text-xs tabular-nums"
           >
             {picks}
           </span>
@@ -174,7 +174,7 @@ export function InboxFilterMenu(props: {
   );
 }
 
-/** The filter's picks as small pills beside the place's title, each removing its pick. */
+/** The filter's picks as small pills under the toolbar, each removing its pick. */
 export function InboxFilterPills(props: {
   readonly all: InboxModel;
   readonly tab: InboxTab;
@@ -211,10 +211,7 @@ export function InboxFilterPills(props: {
     })),
   ];
   return (
-    <ul
-      aria-label={gt`Filters on`}
-      className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden"
-    >
+    <ul aria-label={gt`Filters on`} className="flex min-w-0 flex-wrap items-center gap-1">
       {pills.map((pill) => (
         <li key={pill.key}>
           <button

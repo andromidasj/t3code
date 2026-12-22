@@ -87,6 +87,7 @@ export interface BoardWorkRow {
 export interface BoardDoneItem {
   readonly id: string;
   readonly ask: string;
+  readonly type: string;
   readonly summary: string;
   readonly domain: string | null;
   readonly labels: ReadonlyArray<string>;
@@ -341,6 +342,7 @@ function parseDone(value: unknown): BoardDoneItem | null {
   return {
     id,
     ask: text(value.ask, id),
+    type: text(value.type),
     summary: text(value.summary).trim(),
     domain: textOrNull(value.domain),
     labels: texts(value.labels),

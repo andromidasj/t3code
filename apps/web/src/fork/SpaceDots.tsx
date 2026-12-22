@@ -24,12 +24,14 @@ const NO_VISITS: Readonly<Record<string, string>> = {};
  */
 function useSpacesWaiting(view: ForkSpacesView | null): ReadonlySet<string> {
   const inboxMode = useInboxMode();
-  const board = useAnsweredBoardData(inboxMode && view !== null);
+  // A lone Space shows no dots, so it reads no Board for them.
+  const dotsShown = view !== null && view.resolved.spaces.length > 1;
+  const board = useAnsweredBoardData(inboxMode && dotsShown);
   const projects = useProjects();
   const moves = useInboxMoveRecords();
   const now = `${useNowMinute()}:00.000Z`;
   const waiting = new Set<string>();
-  if (view === null) return waiting;
+  if (view === null || !dotsShown) return waiting;
   const { resolved, stats, projects: spaceProjects } = view;
   for (const space of resolved.spaces) {
     if ((stats.get(space.id)?.needsCount ?? 0) > 0) {
@@ -75,9 +77,12 @@ export function SpaceDots(props: { readonly spaces: ForkSidebarSpaces }) {
   }
   const playFlash = useStableCallback((node: HTMLSpanElement | null) => {
     if (node === null) return;
+    const rise = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "none"
+      : "translateY(2px)";
     const animation = node.animate(
       [
-        { opacity: 0, transform: "translateY(2px)" },
+        { opacity: 0, transform: rise },
         { opacity: 1, transform: "none", offset: 0.15 },
         { opacity: 1, transform: "none", offset: 0.75 },
         { opacity: 0, transform: "none" },
@@ -122,14 +127,14 @@ export function SpaceDots(props: { readonly spaces: ForkSidebarSpaces }) {
                     data-testid={`space-dot-${space.id}`}
                     data-dot={asks ? "needs" : undefined}
                     onClick={() => spaces.switchTo(space.id)}
-                    className="group/dot relative flex size-6 cursor-pointer items-center justify-center rounded-md outline-none hover:bg-sidebar-row-hover focus-visible:bg-sidebar-row-active"
+                    className="group/dot relative flex size-6 cursor-pointer items-center justify-center rounded-md outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   />
                 }
               >
                 <span
                   aria-hidden
                   className={cn(
-                    "size-1.5 rounded-full transition-colors duration-200",
+                    "size-1.5 rounded-full transition-colors duration-200 motion-reduce:transition-none",
                     on
                       ? "bg-sidebar-foreground"
                       : "bg-sidebar-muted-foreground/35 group-hover/dot:bg-sidebar-muted-foreground",

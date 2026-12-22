@@ -7,6 +7,7 @@ import { useState } from "react";
 import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { RelativeTime } from "~/components/RelativeTime";
+import { Badge } from "~/components/ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
@@ -21,6 +22,7 @@ import {
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { useForkSettings } from "./forkSettings";
+import { RUNNING_TEXT_CLASS } from "./runningLook";
 import {
   buildRunningThreads,
   runningThreadsBreakdown,
@@ -96,7 +98,9 @@ function RunningThreadsPill() {
               />
             }
           >
-            <Spinner size="xs" tone="muted" />
+            <span className={cn("inline-flex", RUNNING_TEXT_CLASS)}>
+              <Spinner aria-hidden role="presentation" size="xs" />
+            </span>
             <span>{model.totalCount}</span>
           </PopoverTrigger>
           <PopoverPopup
@@ -112,7 +116,9 @@ function RunningThreadsPill() {
                 <span className="font-medium text-sm">
                   {gt({ context: "popover title, threads working right now" })`Running now`}
                 </span>
-                <CountBadge count={model.totalCount} />
+                <Badge size="sm" variant="secondary">
+                  {model.totalCount}
+                </Badge>
               </div>
               {model.groups.map((group) => (
                 <MachineGroup
@@ -130,14 +136,6 @@ function RunningThreadsPill() {
   );
 }
 
-function CountBadge(props: { readonly count: number }) {
-  return (
-    <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 font-medium text-2xs tabular-nums leading-none text-muted-foreground">
-      {props.count}
-    </span>
-  );
-}
-
 function MachineGroup(props: {
   readonly group: RunningThreadGroup;
   readonly projectByKey: ReadonlyMap<string, Parameters<typeof ProjectFavicon>[0]["project"]>;
@@ -152,7 +150,9 @@ function MachineGroup(props: {
       <div className="flex items-center gap-1.5 px-1 text-muted-foreground text-xs">
         <EnvironmentMachineIcon aria-hidden kind={group.machine} className="size-3.5 shrink-0" />
         <span className="min-w-0 flex-1 truncate font-medium">{group.label}</span>
-        <CountBadge count={group.threads.length} />
+        <Badge size="sm" variant="secondary">
+          {group.threads.length}
+        </Badge>
       </div>
       {group.threads.map((row) => (
         <ThreadRow
@@ -180,7 +180,7 @@ function ThreadRow(props: {
     <button
       type="button"
       data-testid="running-thread-row"
-      className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-1 text-start text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-sm px-1 text-start text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       onClick={() => props.onOpen(row)}
     >
       <span className="flex size-4 shrink-0 items-center justify-center">
@@ -192,9 +192,9 @@ function ThreadRow(props: {
       </span>
       <span className="min-w-0 flex-1 truncate">{title}</span>
       {row.background ? (
-        <span className="shrink-0 rounded-sm border border-border px-1 text-2xs text-muted-foreground leading-4">
-          {gt({ context: "short tag, a bot's background thread" })`bg`}
-        </span>
+        <Badge size="sm" variant="outline">
+          {gt({ context: "short tag, a bot's background thread" })`Background`}
+        </Badge>
       ) : null}
       <span className="shrink-0 whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums">
         <RelativeTime timestamp={row.since} />

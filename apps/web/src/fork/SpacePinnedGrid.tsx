@@ -11,8 +11,10 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
+import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 
 import { TileChildrenBadge, TileChildrenDrawer } from "./NestedThreads";
+import { RUNNING_TEXT_CLASS } from "./runningLook";
 import type { NestedChildThreads } from "./sidebarHierarchy";
 import { setGridLabel, setGridThread } from "./spaces.logic";
 import type { SpaceGridTile } from "./spacesView.logic";
@@ -188,7 +190,7 @@ const maskStyle = (...layers: string[]): CSSProperties => {
 const WORKING_SWEEP: CSSProperties = {
   animationDuration: "1.6s",
   background:
-    "conic-gradient(from 0deg, transparent 0 38%, var(--info) 93%, transparent 93.5%), color-mix(in oklab, var(--info) 16%, transparent)",
+    "conic-gradient(from 0deg, transparent 0 38%, currentColor 93%, transparent 93.5%), color-mix(in oklab, currentColor 16%, transparent)",
 };
 
 function SpaceGridTileView(props: {
@@ -218,16 +220,17 @@ function SpaceGridTileView(props: {
           ? gt({ context: "space grid status" })`New reply`
           : gt({ context: "space grid status" })`Idle`;
   const avatar = (
-    <span className="relative size-12 shrink-0 transition-transform duration-100 group-active/tile:scale-96">
+    <span className="relative size-12 shrink-0 transition-transform duration-100 group-active/tile:scale-96 motion-reduce:transition-none">
       {tile.status === "working" ? (
         <span
           aria-hidden
           data-testid="space-grid-ring-working"
-          className="pointer-events-none absolute -inset-1 rounded-full"
+          className={cn("pointer-events-none absolute -inset-1 rounded-full", RUNNING_TEXT_CLASS)}
           style={maskStyle(RING_BAND, ...(providerEntry === null ? [] : [RING_CUTOUT]))}
         >
           <span
-            className="absolute inset-0 animate-spin rounded-full motion-reduce:animate-none"
+            ref={observeVisibleAnimation}
+            className="absolute inset-0 rounded-full motion-safe:visible-animate-spin"
             style={WORKING_SWEEP}
           />
         </span>
@@ -235,7 +238,7 @@ function SpaceGridTileView(props: {
         <span
           aria-hidden
           data-testid="space-grid-ring-needs"
-          className="pointer-events-none absolute -inset-1 animate-pulse rounded-full bg-warning motion-reduce:animate-none"
+          className="pointer-events-none absolute -inset-1 rounded-full bg-warning"
           style={maskStyle(RING_BAND, ...(providerEntry === null ? [] : [RING_CUTOUT]))}
         />
       ) : null}
@@ -277,7 +280,7 @@ function SpaceGridTileView(props: {
       ) : null}
     </span>
   );
-  const tileClass = "flex w-full flex-col items-center gap-1.5 rounded-xl px-1 pt-2 pb-1.5";
+  const tileClass = "flex w-full flex-col items-center gap-1.5 rounded-xl px-0.5 pt-2 pb-1.5";
   return (
     <div
       data-testid={`space-grid-tile-${tile.key}`}
@@ -287,33 +290,36 @@ function SpaceGridTileView(props: {
         "group/tile relative w-[calc((100%-1rem)/3)] rounded-xl transition-colors duration-150",
         !props.renaming && "hover:bg-sidebar-row-hover has-focus-visible:bg-sidebar-row-hover",
         tile.selected &&
-          "bg-sidebar-row-selected ring-1 ring-foreground/5 ring-inset hover:bg-sidebar-row-selected",
+          "bg-sidebar-row-active hover:bg-sidebar-row-active light:ring-1 light:ring-inset light:ring-sidebar-border/70",
       )}
     >
       {props.renaming ? (
         <div className={tileClass}>
           {avatar}
-          <input
-            autoFocus
-            defaultValue={tile.label}
-            maxLength={40}
-            aria-label={gt`Tile label`}
-            spellCheck={false}
-            data-testid="space-grid-rename"
-            className="h-4 w-full rounded-sm border border-ring bg-background px-1 text-center text-2xs leading-3.5 text-foreground outline-none ring-3 ring-ring/20"
-            onFocus={(event) => event.currentTarget.select()}
-            onBlur={(event) => props.onCommitLabel(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              event.stopPropagation();
-              if (event.key === "Enter") {
-                event.preventDefault();
-                props.onCommitLabel(event.currentTarget.value);
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                props.onCancelRename();
-              }
-            }}
-          />
+          {/* As tall as a two-line name, so the grid holds still. */}
+          <span className="flex h-7 w-full items-start px-0.5">
+            <input
+              autoFocus
+              defaultValue={tile.label}
+              maxLength={40}
+              aria-label={gt`Tile label`}
+              spellCheck={false}
+              data-testid="space-grid-rename"
+              className="h-4 w-full rounded-sm border border-ring bg-background px-1 text-center text-2xs leading-3.5 text-foreground outline-none ring-3 ring-ring/20"
+              onFocus={(event) => event.currentTarget.select()}
+              onBlur={(event) => props.onCommitLabel(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                event.stopPropagation();
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  props.onCommitLabel(event.currentTarget.value);
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  props.onCancelRename();
+                }
+              }}
+            />
+          </span>
         </div>
       ) : (
         <Tooltip>
@@ -348,7 +354,8 @@ function SpaceGridTileView(props: {
             ) : null}
             <span
               className={cn(
-                "flex h-3.5 max-w-full items-center justify-center px-1.5 text-2xs leading-3.5",
+                // Room for two lines whatever the name, so every row of the grid is as tall.
+                "flex h-7 max-w-full justify-center px-1.5 text-2xs leading-3.5",
                 tile.selected || tile.unread
                   ? "text-sidebar-foreground"
                   : "text-sidebar-foreground/80",
@@ -361,10 +368,10 @@ function SpaceGridTileView(props: {
                   <span
                     aria-hidden
                     data-testid="space-grid-unread"
-                    className="absolute top-1/2 -left-2.5 size-1.5 -translate-y-1/2 rounded-full bg-info"
+                    className="absolute top-1 -left-2.5 size-1.5 rounded-full bg-info"
                   />
                 ) : null}
-                <span className="block truncate">{tile.label}</span>
+                <span className="line-clamp-2 text-center wrap-break-word">{tile.label}</span>
               </span>
             </span>
           </TooltipTrigger>

@@ -1,12 +1,15 @@
 import { useGT, part, plural } from "gt-react";
-import { ChevronRightIcon, MessageCircleQuestionIcon, ShieldQuestionIcon } from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
+import type { CSSProperties } from "react";
 
 import { ProjectFavicon, type ProjectFaviconProject } from "~/components/ProjectFavicon";
 import { RelativeTime } from "~/components/RelativeTime";
+import { TopStatusIcon } from "~/components/sidebar/SidebarThreadRow";
+import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 
 import type { ActionNeededRow, ActionNeededThread } from "./actionNeeded.logic";
-import { SpaceGlyph, tintedStyle } from "./spaceLook";
+import { SpaceGlyph, spaceTintColor } from "./spaceLook";
 import type { SidebarSpace } from "./spaces.logic";
 
 type Row = ActionNeededRow<ActionNeededThread>;
@@ -49,9 +52,9 @@ export function ActionNeededStrip(props: {
         <span className="font-medium text-sidebar-foreground">
           {gt({ context: "sidebar strip of threads waiting on the user" })`Action needed`}
         </span>
-        <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-warning-surface px-1 text-2xs font-semibold tabular-nums leading-none text-warning-foreground">
+        <Badge size="sm" variant="warning">
           {rows.length}
-        </span>
+        </Badge>
         <span className="ms-auto truncate text-2xs text-sidebar-muted-foreground">{summary}</span>
       </div>
       <ul className="flex max-h-64 flex-col gap-px overflow-y-auto px-1 pb-1">
@@ -91,7 +94,6 @@ function ActionNeededRowView(props: {
         ? gt`Untitled thread`
         : row.parent.title;
   const approval = row.kind === "approval";
-  const KindIcon = approval ? ShieldQuestionIcon : MessageCircleQuestionIcon;
   const kindLabel = approval
     ? gt({ context: "thread status: needs approval" })`Approval`
     : gt({ context: "thread status: needs user input" })`Input`;
@@ -114,7 +116,7 @@ function ActionNeededRowView(props: {
                 KIND_BADGE_CLASS[row.kind],
               )}
             >
-              <KindIcon aria-hidden className="size-3" />
+              <TopStatusIcon icon={row.kind} className="size-3" />
               {kindLabel}
             </span>
             <span className="min-w-0 flex-1 truncate text-sm text-sidebar-foreground">{title}</span>
@@ -125,18 +127,22 @@ function ActionNeededRowView(props: {
             ) : null}
             {parentTitle !== null ? <span className="min-w-0 truncate">{parentTitle}</span> : null}
             {space !== null ? (
-              <span
+              <Badge
+                size="sm"
+                variant="label"
                 data-testid="action-needed-space"
-                style={tintedStyle(space.tint, { fill: 16, edge: 28, text: 66 })}
-                className="inline-flex h-3.5 max-w-24 shrink-0 items-center gap-0.5 rounded-sm px-1 leading-none"
+                style={{ "--label": spaceTintColor(space.tint) } as CSSProperties}
+                className="max-w-24"
               >
                 <SpaceGlyph icon={space.icon} className="size-2.5 shrink-0" />
                 <span className="truncate">{space.name}</span>
+              </Badge>
+            ) : null}
+            {project !== null || parentTitle !== null || space !== null ? (
+              <span aria-hidden className="shrink-0">
+                ·
               </span>
             ) : null}
-            <span aria-hidden className="shrink-0">
-              ·
-            </span>
             <span className="shrink-0 tabular-nums">
               <RelativeTime timestamp={row.thread.updatedAt} />
             </span>
@@ -144,7 +150,7 @@ function ActionNeededRowView(props: {
         </span>
         <ChevronRightIcon
           aria-hidden
-          className="size-3.5 shrink-0 text-sidebar-muted-foreground transition-transform group-hover/action:translate-x-0.5 motion-reduce:transition-none"
+          className="size-3.5 shrink-0 text-sidebar-muted-foreground transition-transform group-hover/action:translate-x-0.5 motion-reduce:transform-none motion-reduce:transition-none"
         />
       </button>
     </li>

@@ -2,15 +2,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { useGT, part, plural } from "gt-react";
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  CircleAlertIcon,
-  MessageCircleQuestionIcon,
-  PanelRightIcon,
-  ShieldQuestionIcon,
-  XIcon,
-} from "lucide-react";
+import { CheckIcon, ChevronDownIcon, PanelRightIcon, XIcon } from "lucide-react";
 import {
   sideThreadOpenIntentOf,
   type SideThreadOpenIntent,
@@ -18,6 +10,8 @@ import {
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent, ReactNode } from "react";
 
 import { ProjectFavicon, type ProjectFaviconProject } from "~/components/ProjectFavicon";
+import { TopStatusIcon } from "~/components/sidebar/SidebarThreadRow";
+import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 import { contextMenuSourceOf } from "~/contextMenuSource";
@@ -25,6 +19,7 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { useThreadShell } from "~/state/entities";
 
 import { activeChildStatus } from "./hybridThreads.logic";
+import { RUNNING_TEXT_CLASS } from "./runningLook";
 import { forkSidePanelOpenTarget } from "./sidePanelLanes";
 import {
   sidebarThreadKey,
@@ -37,20 +32,17 @@ type Thread = EnvironmentThreadShell;
 /** "finished": a finished child, or a parent whose children all finished. */
 type ShownStatus = ActiveChildStatus | "finished";
 
-const STATUS_TONE: Record<ShownStatus, string> = {
+const STATUS_TONE: Record<ShownStatus, string | undefined> = {
   approval: "text-warning-foreground",
   input: "text-indigo-600 dark:text-indigo-300",
   failed: "text-error-foreground",
-  working: "text-info-foreground",
+  working: RUNNING_TEXT_CLASS,
   finished: "text-sidebar-muted-foreground",
 };
 
-const STATUS_ICON = {
-  approval: ShieldQuestionIcon,
-  input: MessageCircleQuestionIcon,
-  failed: CircleAlertIcon,
-  finished: CheckIcon,
-} as const;
+/** The open row, as the app's own thread rows show it; the edge gives way to the focus ring. */
+const SELECTED_ROW_CLASS =
+  "bg-sidebar-row-active text-sidebar-foreground light:not-focus-visible:ring-1 light:not-focus-visible:ring-inset light:not-focus-visible:ring-sidebar-border/70";
 
 /** What the parent's toggle counts: the active children, or the finished ones when none are. */
 const toggleCount = (nested: NestedChildThreads<unknown>) =>
@@ -64,8 +56,11 @@ function ChildStatusIcon(props: { readonly status: ShownStatus; readonly classNa
       </span>
     );
   }
-  const Icon = STATUS_ICON[props.status];
-  return <Icon aria-hidden className={cn("shrink-0", props.className)} />;
+  return props.status === "finished" ? (
+    <CheckIcon aria-hidden className={cn("shrink-0", props.className)} />
+  ) : (
+    <TopStatusIcon icon={props.status} className={props.className} />
+  );
 }
 
 function useStatusLabel() {
@@ -81,6 +76,9 @@ function useStatusLabel() {
             ? gt({ context: "background thread status" })`failed`
             : gt({ context: "background thread status" })`working`;
 }
+
+// Grows an 18px pill's clickable area to 24px without moving what is beside it.
+const HIT_AREA_CLASS = "after:absolute after:-inset-0.75 after:rounded-full";
 
 // The pill sits inside the parent's row, so it keeps clicks, keys and drags to itself.
 const stopRowEvent = (event: { stopPropagation: () => void }) => event.stopPropagation();
@@ -120,6 +118,7 @@ export function NestedChildrenPill(props: {
       aria-expanded={expanded}
       aria-label={childCountLabel(gt, statusLabel, nested)}
       className={cn(
+        HIT_AREA_CLASS,
         "pointer-events-auto relative z-20 inline-flex h-4.5 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-sidebar-border bg-sidebar-control-surface px-1.5 text-2xs font-medium tabular-nums outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         STATUS_TONE[shown],
       )}
@@ -326,7 +325,7 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
           "flex h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-start text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           canOpenInSidePanel && "pe-7",
           selected
-            ? "bg-sidebar-row-selected text-sidebar-foreground"
+            ? SELECTED_ROW_CLASS
             : status === "finished"
               ? "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
               : "text-sidebar-foreground/85 hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
@@ -364,37 +363,43 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
         <ChildStatusIcon status={status} className={cn("size-3.5", STATUS_TONE[status])} />
         <span className={cn("min-w-0 flex-1 truncate", selected && "font-medium")}>{title}</span>
         {environmentLabel !== null ? (
-          <span className="max-w-20 shrink-0 truncate rounded-sm border border-sidebar-border px-1 text-2xs leading-4 text-sidebar-muted-foreground">
+          <span className="max-w-20 shrink-0 truncate text-secondary-label">
             {environmentLabel}
           </span>
         ) : null}
       </button>
       {canOpenInSidePanel ? (
-        <SharedTooltipTrigger
-          side="right"
-          label={inSidePanel ? gt`Shown in side panel` : gt`Open in side panel`}
-          render={
-            <button
-              type="button"
-              data-testid="fork-nested-child-side-panel"
-              aria-label={
-                inSidePanel
-                  ? gt`Show ${{ title }} in side panel`
-                  : gt`Open ${{ title }} in side panel`
-              }
-              aria-pressed={inSidePanel}
-              className={cn(
-                "absolute top-1/2 right-1 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm outline-none transition-opacity hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                inSidePanel
-                  ? "text-info-foreground opacity-100"
-                  : "text-sidebar-muted-foreground opacity-0 group-hover/nested-child:opacity-100",
-              )}
-              onClick={openInSidePanel}
-            />
-          }
+        <span
+          className={cn(
+            "absolute inset-y-0 right-0.5 flex items-center",
+            !inSidePanel &&
+              "opacity-0 focus-within:opacity-100 group-hover/nested-child:opacity-100 pointer-coarse:opacity-100",
+          )}
         >
-          <PanelRightIcon aria-hidden className="size-3.5" />
-        </SharedTooltipTrigger>
+          <SharedTooltipTrigger
+            side="right"
+            label={inSidePanel ? gt`Shown in side panel` : gt`Open in side panel`}
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                data-testid="fork-nested-child-side-panel"
+                aria-label={
+                  inSidePanel
+                    ? gt`Show ${{ title }} in side panel`
+                    : gt`Open ${{ title }} in side panel`
+                }
+                aria-pressed={inSidePanel}
+                onClick={openInSidePanel}
+              />
+            }
+          >
+            <PanelRightIcon
+              aria-hidden
+              className={cn("size-3.5", inSidePanel && "text-info-foreground")}
+            />
+          </SharedTooltipTrigger>
+        </span>
       ) : null}
     </li>
   );
@@ -404,7 +409,7 @@ const BADGE_TONE: Record<ShownStatus, string> = {
   approval: "bg-warning-surface text-warning-foreground ring-warning/40",
   input: "bg-indigo-500/15 text-indigo-600 ring-indigo-500/35 dark:text-indigo-300",
   failed: "bg-error-surface text-error-foreground ring-error/40",
-  working: "bg-sidebar-control-surface text-info-foreground ring-foreground/10",
+  working: cn("bg-sidebar-control-surface ring-foreground/10", RUNNING_TEXT_CLASS),
   finished: "bg-sidebar-control-surface text-sidebar-muted-foreground ring-foreground/10",
 };
 
@@ -427,6 +432,7 @@ export function TileChildrenBadge(props: {
       aria-expanded={props.open}
       aria-label={gt`${{ label: props.tileLabel }}: ${{ children: childCountLabel(gt, statusLabel, nested) }}`}
       className={cn(
+        HIT_AREA_CLASS,
         "absolute top-1 left-1 z-10 inline-flex h-4.5 min-w-4.5 cursor-pointer items-center justify-center gap-0.5 rounded-full px-1 text-2xs font-semibold tabular-nums ring-1 ring-inset outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none",
         BADGE_TONE[shown],
         props.open && "ring-2",
@@ -459,7 +465,7 @@ export function TileChildrenDrawer(
       aria-label={gt`Background threads of ${{ title: props.tileLabel }}`}
       className="mx-2 mb-1.5 rounded-lg border border-sidebar-border bg-sidebar-control-surface/50 pb-1"
     >
-      <div className="flex h-7 items-center gap-1.5 ps-2.5 pe-1 text-xs">
+      <div className="flex h-7 items-center gap-1.5 ps-2.5 pe-0.5 text-xs">
         {props.project !== null ? (
           <ProjectFavicon project={props.project} className="size-3.5 shrink-0" />
         ) : null}
@@ -471,15 +477,15 @@ export function TileChildrenDrawer(
             {gt({ context: "background threads running or waiting" })`${{ count }} active`}
           </span>
         ) : null}
-        <button
-          type="button"
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
           data-testid="space-grid-children-close"
           aria-label={gt`Close`}
-          className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           onClick={props.onClose}
         >
-          <XIcon aria-hidden className="size-3.5" />
-        </button>
+          <XIcon aria-hidden />
+        </Button>
       </div>
       <NestedChildList {...props} label={props.tileLabel} />
     </section>
@@ -515,7 +521,7 @@ export function HiddenParentRow(props: {
         className={cn(
           "flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 text-start text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           props.selected
-            ? "bg-sidebar-row-selected text-sidebar-foreground"
+            ? SELECTED_ROW_CLASS
             : "text-sidebar-muted-foreground/80 hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
         )}
         onClick={() => props.onOpen(ref)}
@@ -545,7 +551,7 @@ export function HiddenParentRow(props: {
             type="button"
             data-testid="fork-hidden-parent-settle"
             aria-label={gt`Settle background threads of ${{ title }}`}
-            className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-md px-1 text-2xs text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/hidden-parent:opacity-100"
+            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/hidden-parent:opacity-100 pointer-coarse:opacity-100"
             onClick={(event) => {
               event.stopPropagation();
               props.onSettleChildren();

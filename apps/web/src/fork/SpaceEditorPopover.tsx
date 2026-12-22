@@ -6,13 +6,16 @@ import {
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useRef, useState, type RefObject } from "react";
+import { useRef, useState, type CSSProperties, type RefObject } from "react";
 
 import { ProjectEnvironmentBadge } from "~/components/ProjectEnvironmentBadge";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
+import { Input } from "~/components/ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { useEnvironmentMachines, usePrimaryEnvironmentId } from "~/state/environments";
@@ -48,19 +51,16 @@ export function SpaceEditorPopover(props: {
     <Popover open={spaces.editorOpen} onOpenChange={spaces.setEditorOpen}>
       <PopoverTrigger
         render={
-          <button
+          <Button
             ref={triggerRef}
-            type="button"
+            size="icon-xs"
+            variant="ghost-muted"
             aria-label={gt`Edit ${{ space: space.name }} Space`}
             data-testid="space-editor-trigger"
-            className={cn(
-              "flex size-6.5 shrink-0 cursor-pointer items-center justify-center rounded-lg text-sidebar-muted-foreground outline-none transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              spaces.editorOpen && "bg-sidebar-row-hover text-sidebar-foreground",
-            )}
           />
         }
       >
-        <EllipsisIcon className="size-4" />
+        <EllipsisIcon />
       </PopoverTrigger>
       <PopoverPopup
         anchor={triggerRef}
@@ -150,7 +150,8 @@ function SpaceEditor({
     <div className="flex flex-col gap-1 text-sm" data-testid="space-editor">
       <div className="mb-1 flex items-center gap-2">
         <SpaceBadge icon={space.icon} tint={space.tint} />
-        <input
+        <Input
+          size="sm"
           ref={nameRef}
           // A Space added from the editor remounts it, and its name is the next thing to set.
           autoFocus
@@ -159,7 +160,7 @@ function SpaceEditor({
           spellCheck={false}
           aria-label={gt`Space name`}
           placeholder={gt`Space name`}
-          className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 font-semibold text-sm outline-none transition-colors focus:border-ring focus:ring-1 focus:ring-inset focus:ring-ring"
+          className="min-w-0 flex-1"
           onFocus={(event) => event.currentTarget.select()}
           onChange={(event) => {
             const next = event.currentTarget.value;
@@ -190,7 +191,8 @@ function SpaceEditor({
                   : undefined
               }
               className={cn(
-                "flex h-6.5 w-5.5 cursor-pointer items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                // An outline, since the chosen look's own shadow would replace a ring.
+                "flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
                 space.icon !== icon &&
                   "text-muted-foreground hover:bg-accent hover:text-foreground",
               )}
@@ -203,35 +205,40 @@ function SpaceEditor({
       </div>
       <div className="flex h-7.5 items-center gap-1.5">
         <span className="w-7 shrink-0 text-muted-foreground text-xs">{gt`Tint`}</span>
-        <div className="flex gap-2.5 pl-1.5" role="group" aria-label={gt`Space tint`}>
+        <div className="flex gap-0.5 pl-0.5" role="group" aria-label={gt`Space tint`}>
           {SPACE_TINT_IDS.map((tint) => (
             <button
               key={tint}
               type="button"
               aria-label={tintLabels[tint]}
               aria-pressed={space.tint === tint}
-              style={{
-                background: tint === "none" ? undefined : spaceTintColor(tint),
-                // The chosen swatch gets a ring with a gap, drawn as shadows so it needs no offset.
-                boxShadow:
-                  space.tint === tint
-                    ? `0 0 0 2px var(--popover), 0 0 0 3.5px ${spaceTintColor(tint)}`
-                    : undefined,
-              }}
-              className={cn(
-                "size-4 cursor-pointer rounded-full outline-none transition-[box-shadow,scale] hover:scale-112 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                tint === "none"
-                  ? "border border-dashed border-foreground/40"
-                  : "ring-1 ring-black/15 ring-inset",
-              )}
+              className="group/tint flex size-6 cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring"
               onClick={() => save(updateSpace(state, space.id, { tint }))}
-            />
+            >
+              <span
+                aria-hidden
+                style={{
+                  background: tint === "none" ? undefined : spaceTintColor(tint),
+                  // The chosen swatch gets a ring with a gap, drawn as shadows so it needs no offset.
+                  boxShadow:
+                    space.tint === tint
+                      ? `0 0 0 2px var(--popover), 0 0 0 3.5px ${spaceTintColor(tint)}`
+                      : undefined,
+                }}
+                className={cn(
+                  "size-4 rounded-full transition-[box-shadow,scale] group-hover/tint:scale-112 motion-reduce:transition-none",
+                  tint === "none"
+                    ? "border border-dashed border-foreground/40"
+                    : "ring-1 ring-black/15 ring-inset",
+                )}
+              />
+            </button>
           ))}
         </div>
       </div>
 
       <div className="-mx-3 my-1.5 h-px bg-border" />
-      <div className="flex items-center justify-between gap-2 px-0.5 pb-0.5 font-semibold text-muted-foreground text-xs">
+      <div className="flex items-center justify-between gap-2 px-0.5 pb-0.5 font-medium text-muted-foreground text-xs">
         <span className="truncate">{gt`Projects in ${{ space: space.name }}`}</span>
         <span className="font-normal tabular-nums">{mine.length}</span>
       </div>
@@ -270,7 +277,7 @@ function SpaceEditor({
       ) : null}
       {others.length > 0 ? (
         <>
-          <div className="mt-1.5 flex items-center justify-between gap-2 px-0.5 pb-0.5 font-semibold text-muted-foreground text-xs">
+          <div className="mt-1.5 flex items-center justify-between gap-2 px-0.5 pb-0.5 font-medium text-muted-foreground text-xs">
             <span>{gt`Move from another Space`}</span>
           </div>
           <div className="flex max-h-40 flex-col overflow-y-auto">
@@ -287,13 +294,15 @@ function SpaceEditor({
                 <ProjectFavicon project={group} className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1 truncate">{group.displayName}</span>
                 {environmentBadge(group)}
-                <span
-                  style={tintedStyle(from.tint, { fill: 15, text: 58 })}
-                  className="flex h-4 max-w-20 shrink-0 items-center gap-1 rounded-full px-1.5 font-semibold text-3xs"
+                <Badge
+                  size="sm"
+                  variant="label"
+                  style={{ "--label": spaceTintColor(from.tint) } as CSSProperties}
+                  className="max-w-20"
                 >
-                  <SpaceGlyph icon={from.icon} className="size-2.5 shrink-0" />
+                  <SpaceGlyph icon={from.icon} className="size-2.5" />
                   <span className="truncate">{from.name}</span>
-                </span>
+                </Badge>
               </button>
             ))}
           </div>
@@ -313,24 +322,34 @@ function SpaceEditor({
         />
       </label>
       <div className="mt-1 flex items-center gap-1">
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={index <= 0}
-          aria-label={gt`Move left`}
-          onClick={() => save(moveSpace(state, space.id, -1))}
+        <SharedTooltipTrigger
+          label={gt`Move left`}
+          render={
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              disabled={index <= 0}
+              aria-label={gt`Move left`}
+              onClick={() => save(moveSpace(state, space.id, -1))}
+            />
+          }
         >
           <ChevronLeftIcon />
-        </Button>
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={index >= resolved.spaces.length - 1}
-          aria-label={gt`Move right`}
-          onClick={() => save(moveSpace(state, space.id, 1))}
+        </SharedTooltipTrigger>
+        <SharedTooltipTrigger
+          label={gt`Move right`}
+          render={
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              disabled={index >= resolved.spaces.length - 1}
+              aria-label={gt`Move right`}
+              onClick={() => save(moveSpace(state, space.id, 1))}
+            />
+          }
         >
           <ChevronRightIcon />
-        </Button>
+        </SharedTooltipTrigger>
         <Button
           size="xs"
           variant="ghost-destructive"

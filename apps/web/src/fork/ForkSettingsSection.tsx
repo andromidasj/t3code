@@ -1,6 +1,5 @@
-import { HomeProfilePicker } from "./HomeProfile";
+import { useHomeProfile } from "./HomeProfile";
 import { useHomeOnLaunch } from "./boardSource";
-import { BoardHeaderMenu } from "./boardRows";
 import { BoardSourcesStatus } from "./BoardFileSettings";
 import { T, useGT, part, plural } from "gt-react";
 import { PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
@@ -8,7 +7,15 @@ import { PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
+import { isMacPlatform } from "~/lib/utils";
 
 import {
   addForkSpace,
@@ -32,6 +39,8 @@ import { isBoardPagesMode, isInboxMode } from "./inboxView";
 export function ForkSettingsSection() {
   const gt = useGT();
   const settings = useForkSettings();
+  const [homeProfile, setHomeProfile] = useHomeProfile();
+  const alternateKey = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
   const [homeOnLaunch, setHomeOnLaunch] = useHomeOnLaunch();
   const inboxMode = isInboxMode(settings);
   const boardPages = isBoardPagesMode(settings);
@@ -47,7 +56,11 @@ export function ForkSettingsSection() {
       <SettingsRow
         devicePreference
         title={gt`Board`}
-        description={gt`Show the Board at the top of the sidebar and turn on its shortcut; with Spaces on, each Space's Inbox stands in for Home and the Board. Pull requests, Issues and Usage are under Settings, General, Navigation entries.`}
+        description={
+          settings.spacesEnabled
+            ? gt`Give each Space an Inbox in place of Home and the Board.`
+            : gt`Show Home and the Board at the top of the sidebar and turn on their shortcuts.`
+        }
         control={
           <Switch
             checked={settings.boardEnabled}
@@ -59,13 +72,23 @@ export function ForkSettingsSection() {
       <SettingsRow
         devicePreference
         title={gt`Home profile`}
-        description={gt`Personal shows reader benchmarks. Work shows projects, pull requests and Linear tickets. This choice stays on this device and uses its existing connections.`}
-        control={<HomeProfilePicker />}
+        description={gt`Personal shows reader benchmarks; Work shows projects, pull requests and Linear tickets.`}
+        control={
+          <SettingsSelect
+            label={gt`Home profile`}
+            value={homeProfile}
+            options={[
+              { value: "personal", label: gt`Personal` },
+              { value: "work", label: gt`Work` },
+            ]}
+            onChange={setHomeProfile}
+          />
+        }
       />
       <SettingsRow
         devicePreference
         title={gt`Board web page`}
-        description={gt`Optional. The Board's web address, shown in the Board's Web view. The Board's data comes from its environment.`}
+        description={gt`An optional address to show in the Board's Web view.`}
         status={
           boardUrlInvalid ? (
             <span className="text-destructive-foreground">
@@ -102,14 +125,14 @@ export function ForkSettingsSection() {
         title={gt`Open Board on launch`}
         description={
           inboxMode
-            ? gt`Off while Spaces are on: each Space's Inbox stands in for Home and the Board.`
-            : gt`Start on the Board instead of a new thread when the app opens.`
+            ? gt`Not used while each Space's Inbox takes the place of Home and the Board.`
+            : gt`Start on the Board or Home instead of a new thread when the app opens.`
         }
         control={
           <div className="flex items-center gap-3">
             {settings.openBoardOnLaunch && boardPages && (
-              <BoardHeaderMenu
-                label={gt({ context: "board view menu" })`View`}
+              <SettingsSelect
+                label={gt`Page to open on launch`}
                 value={homeOnLaunch ? "home" : "board"}
                 options={[
                   { value: "board", label: gt`Board` },
@@ -132,7 +155,7 @@ export function ForkSettingsSection() {
       <SettingsRow
         devicePreference
         title={gt`Collapse routine bot updates`}
-        description={gt`Fold consecutive agent-to-agent and automation turns in a thread into a single expandable strip, keeping approvals, errors, and 👉 Needs you messages expanded.`}
+        description={gt`Fold messages between agents and from schedules into one line; approvals, errors and anything that needs you stay open.`}
         control={
           <Switch
             checked={settings.collapseAgentTurns}
@@ -146,7 +169,7 @@ export function ForkSettingsSection() {
       <SettingsRow
         devicePreference
         title={gt`Nest background threads`}
-        description={gt`Nest bots' background threads (that you never wrote in) under the thread they came from, fold finished ones behind a toggle, settle them along with that thread, list hidden ones waiting on you under Action needed, and show how many threads are running beside Settings.`}
+        description={gt`List threads your agents start under the thread they came from; settling that thread settles them too.`}
         control={
           <Switch
             checked={settings.sidebarHierarchyEnabled}
@@ -159,21 +182,21 @@ export function ForkSettingsSection() {
       />
       <SettingsRow
         devicePreference
-        title={gt`Arc-style Spaces sidebar`}
-        description={gt`Organize projects into swipeable Spaces with a per-Space pinned thread grid (Ctrl+1–9). Replaces saved views and the project menu while on.`}
+        title={gt`Spaces`}
+        description={gt`Show one set of projects at a time and swipe between them; this replaces saved views and the project menu.`}
         control={
           <Switch
             checked={settings.spacesEnabled}
             onCheckedChange={(checked) => updateForkSettings({ spacesEnabled: Boolean(checked) })}
-            aria-label={gt`Arc-style Spaces sidebar`}
+            aria-label={gt`Spaces`}
           />
         }
       />
       {settings.spacesEnabled ? (
         <SettingsRow
           devicePreference
-          title={gt`Spaces`}
-          description={gt`The dots above Settings show once there are two. You can also add one from ••• beside the Space's name.`}
+          title={gt`Your Spaces`}
+          description={gt`Add one here or from the ••• menu beside a Space's name in the sidebar.`}
           control={
             <div className="flex items-center gap-2">
               <span className="text-muted-foreground text-xs" data-testid="fork-space-count">
@@ -196,9 +219,9 @@ export function ForkSettingsSection() {
         <SettingsRow
           devicePreference
           title={gt`Inbox layout`}
-          description={gt`Full opens an ask over the whole main panel. Split keeps the list on the left and opens the ask in the panel beside it.`}
+          description={gt`Full opens an item in place of the list; Split opens it beside the list.`}
           control={
-            <BoardHeaderMenu
+            <SettingsSelect
               label={gt`Inbox layout`}
               value={settings.inboxLayout}
               options={[
@@ -213,7 +236,7 @@ export function ForkSettingsSection() {
       <SettingsRow
         devicePreference
         title={gt`Show projects & bots in @ mentions`}
-        description={gt`List projects first in the composer's @ menu; picking one types @Name so the agent knows which bot you mean.`}
+        description={gt`List projects first in the composer's @ menu, so you can tell the agent which bot you mean.`}
         control={
           <Switch
             checked={settings.composerProjectMentions}
@@ -241,7 +264,7 @@ export function ForkSettingsSection() {
       <SettingsRow
         devicePreference
         title={gt`Disable swipe-to-navigate back/forward`}
-        description={gt`Stops two-finger horizontal swipes from triggering browser-style back/forward navigation. Keyboard shortcuts and header arrows still work.`}
+        description={gt`Stop two-finger sideways swipes from going back or forward; shortcuts and the header arrows still work.`}
         control={
           <Switch
             checked={settings.disableHistorySwipeNavigation}
@@ -254,22 +277,26 @@ export function ForkSettingsSection() {
       />
       <SettingsRow
         devicePreference
-        title={gt`Open lanes and other machines' threads in the side panel`}
-        description={gt`On: a plain click on a nested lane in the sidebar or Pinned Grid, or on a chat link to a thread on another connected machine, opens it in the side panel beside the current thread; ⌘-click (Ctrl-click off macOS) or a middle click opens it full screen. Off: a plain click opens it full screen, and ⌘/Ctrl-click, a middle click or the lane's panel button opens it in the side panel.`}
+        title={gt`Open background and other machines' threads in the side panel`}
+        description={
+          settings.openInSidePanelOnClick
+            ? gt`A click opens them beside the current thread; ${{ key: alternateKey }}-click opens them full screen.`
+            : gt`A click opens them full screen; ${{ key: alternateKey }}-click opens them beside the current thread.`
+        }
         control={
           <Switch
             checked={settings.openInSidePanelOnClick}
             onCheckedChange={(checked) =>
               updateForkSettings({ openInSidePanelOnClick: Boolean(checked) })
             }
-            aria-label={gt`Open lanes and other machines' threads in the side panel`}
+            aria-label={gt`Open background and other machines' threads in the side panel`}
           />
         }
       />
       <SettingsRow
         devicePreference
         title={gt`Right panel size keys`}
-        description={gt`Size the open right panel to 2/3, 1/2 or 1/3 of the space beside the sidebar. Click a key, then press the new one; Backspace clears it and Escape keeps it. Right Panel: Toggle Maximized (Settings, Keybindings) still makes it full screen.`}
+        description={gt`Shortcuts that resize the open right panel; click one and press new keys, or Backspace to clear it.`}
       >
         <PanelSizeShortcutsControl shortcuts={settings.panelSizeShortcuts} />
       </SettingsRow>
@@ -277,12 +304,42 @@ export function ForkSettingsSection() {
         <SettingsRow
           devicePreference
           title={gt`Saved sidebar views`}
-          description={gt`Project selections saved from the sidebar. Rename or delete them here; save new ones from the sidebar with Save view.`}
+          description={gt`Rename or delete the project views you saved from the sidebar.`}
         >
           <SidebarFilterPresetsControl presets={settings.sidebarFilterPresets} />
         </SettingsRow>
       ) : null}
     </SettingsSection>
+  );
+}
+
+function SettingsSelect<Value extends string>(props: {
+  readonly label: string;
+  readonly value: Value;
+  readonly options: ReadonlyArray<{ readonly value: Value; readonly label: string }>;
+  readonly onChange: (value: Value) => void;
+}) {
+  return (
+    <div className="w-full min-w-0 sm:w-40">
+      <Select
+        items={props.options}
+        value={props.value}
+        onValueChange={(value) => {
+          if (value !== null) props.onChange(value);
+        }}
+      >
+        <SelectTrigger size="sm" className="w-full min-w-0" aria-label={props.label}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup align="end" alignItemWithTrigger={false}>
+          {props.options.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    </div>
   );
 }
 

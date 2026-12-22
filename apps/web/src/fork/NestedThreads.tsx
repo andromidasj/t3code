@@ -407,7 +407,8 @@ const NestedChildRow = memo(function NestedChildRow(props: {
       {canOpenInSidePanel ? (
         <span
           className={cn(
-            "absolute inset-y-0 right-0.5 flex items-center",
+            // Clips the button's 44px touch target, which would cover the rows above and below.
+            "absolute inset-y-0 right-0.5 flex items-center overflow-clip",
             !inSidePanel &&
               "opacity-0 focus-within:opacity-100 group-hover/nested-child:opacity-100 pointer-coarse:opacity-100",
           )}
@@ -501,7 +502,8 @@ export function TileChildrenDrawer(
       aria-label={gt`Background threads of ${{ title: props.tileLabel }}`}
       className="mx-2 mb-1.5 rounded-lg border border-sidebar-border bg-sidebar-control-surface/50 pb-1"
     >
-      <div className="flex h-7 items-center gap-1.5 ps-2.5 pe-0.5 text-xs">
+      {/* Clipped, or Close's 44px touch target would cover the tiles and the first row. */}
+      <div className="flex h-7 items-center gap-1.5 overflow-clip ps-2.5 pe-0.5 text-xs">
         {props.project !== null ? (
           <ProjectFavicon project={props.project} className="size-3.5 shrink-0" />
         ) : null}

@@ -97,7 +97,7 @@ function SidebarProjectViews(props: {
             <button
               type="button"
               aria-label={gt`Delete view ${{ name: preset.name }}`}
-              className="pointer-events-none absolute -end-2 -top-2 flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-focus-within/chip:pointer-events-auto group-focus-within/chip:opacity-100 group-hover/chip:pointer-events-auto group-hover/chip:opacity-100"
+              className="pointer-events-none absolute -end-2 -top-2 flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-focus-within/chip:pointer-events-auto group-focus-within/chip:opacity-100 group-hover/chip:pointer-events-auto group-hover/chip:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100"
               onClick={() =>
                 updateForkSettings({
                   sidebarFilterPresets: removeSidebarFilterPreset(presets, preset.id),

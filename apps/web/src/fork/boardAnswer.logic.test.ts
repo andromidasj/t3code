@@ -32,6 +32,23 @@ it("reads an answer's quotes as their words and comments, not as links", () => {
   ).toBe("“the [largest] request” (why this?) and “limit” ok");
 });
 
+it("reads an answer's images as [image] and its other attachments and links by name", () => {
+  const answer = [
+    "short flow: sign in does nothing",
+    "![image.png](t3-context://v1/image/image_a) then ![](t3-context://v1/image/image_b)",
+    "see [notes.md](t3-context://v1/file/file_a), [Terminal 1 lines 3-4](t3-context://v1/terminal/t_a),",
+    "[<Button>](t3-context://v1/element/e_a), [Old title](t3-context://v1/thread/th_a) and [Login.tsx](apps/web/src/Login.tsx) ok",
+  ].join("\n");
+  expect(readableBoardAnswer(answer)).toBe(
+    [
+      "short flow: sign in does nothing",
+      "[image] then [image]",
+      "see notes.md, Terminal 1 lines 3-4,",
+      "<Button>, Old title and Login.tsx ok",
+    ].join("\n"),
+  );
+});
+
 describe("boardItemAnswers", () => {
   it("offers the item's options, else Done / Snooze / Can't on a do item", () => {
     const options = [{ label: "Main bedroom", recommended: true }];

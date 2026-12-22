@@ -2311,6 +2311,13 @@ it("says what the composer's send does in a banner, with the ask's prefix only i
   expect(destination.getBoundingClientRect().width).toBeGreaterThan(20);
 });
 
+/** On the open ask's card, why it is back after an answer. */
+const returnedNote = () =>
+  page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("paragraph")
+    .filter({ has: page.getByRole("link", { name: /^you answered/ }) });
+
 /** BOARD with the budget ask's answers going to this thread. */
 const budgetIn = (threadId: ThreadId) => {
   const board = structuredClone(BOARD);
@@ -3503,10 +3510,11 @@ it("sends a follow-up on an answered ask, keeps the ask open with both shown, an
   await vi.waitFor(() => expect(unreadRows()).toContain("studio/budget"));
   await mainRow(/How much budget/).click();
   await expect.element(card.getByRole("group", { name: "Answers" })).toBeInTheDocument();
+  // Of the two sent, the note previews the last.
   await expect
-    .element(card)
+    .element(returnedNote())
     .toMatchTextContent(
-      /You answered "Use dashes in the drafts" · "Which drafts did you change\?"\. The bot worked on it/,
+      /^Bot worked on it after you answered .*\d.*: "Which drafts did you change\?"$/,
     );
   await tab(/^Needs you/).click();
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toContain("studio/budget"));
@@ -4282,8 +4290,133 @@ it("keeps his pick, marked sent, where an answered ask's choices were when its b
   await mainRow(/How much budget/).click();
   await expect.element(choices()).toBeInTheDocument();
   await expect
-    .element(card.getByText('You answered "Use the maximum". This ask has changed since.'))
-    .toBeInTheDocument();
+    .element(returnedNote())
+    .toMatchTextContent(/^Changed since you answered .*\d.*: "Use the maximum"$/);
+});
+
+/** A typed answer as the composer sends it: many lines, pasted images, a file. */
+const LONG_ANSWER = [
+  "short flow: when i click on sign in, nothing happens ![image.png](t3-context://v1/image/image_1)",
+  "",
+  ...Array.from(
+    { length: 8 },
+    (_, point) =>
+      `${point + 1}. The step after this one loses what was typed, so it has to be entered again.`,
+  ),
+  "![image.png](t3-context://v1/image/image_2) ![image.png](t3-context://v1/image/image_3)",
+  "and [notes.md](t3-context://v1/file/file_1)",
+].join("\n");
+
+/** Mounts with the long answer sent on Budget, into a chat that holds it early in a long history. */
+async function mountLongAnswer(sent: Record<string, unknown> = {}) {
+  const name = `long-answer-${"messageId" in sent ? "old" : "new"}`;
+  const history = threadWithHistory(name, 12);
+  const messageId = `${name}-user-2`;
+  const thread: FakeThread = {
+    ...history,
+    items: history.items.map((item) =>
+      item.type === "user_message" && item.messageId === messageId
+        ? { ...item, text: `Board budget: ${LONG_ANSWER}` }
+        : item,
+    ),
+  };
+  const board = budgetIn(thread.id);
+  const ask = board.desks[0]!.items[0]!;
+  const env = await mountInbox({
+    view: "inbox",
+    board,
+    threads: [thread],
+    sentAnswers: {
+      "studio/budget": {
+        ...sentAnswer(ask.ask, LONG_ANSWER, "2099-01-01T08:00:00.000Z"),
+        fingerprint: boardAnswerFingerprint({
+          ask: ask.ask,
+          summary: ask.summary ?? "",
+          options: [
+            { label: "Use the maximum", recommended: true },
+            { label: "Add a safety margin", recommended: false },
+          ],
+        }),
+        threadId: thread.id,
+        messageId,
+        ...sent,
+      },
+    },
+  });
+  return { env, thread, messageId, ask };
+}
+
+// Dec 22: a returned ask printed the whole message above its buttons, image links and all.
+it("names a returned ask's reason and long answer on one line, whose link lands on the message", async () => {
+  const { env: mounted, thread, messageId, ask } = await mountLongAnswer();
+  await using env = mounted;
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  // While it stands, its card reads the images as words, and its row leaves the answer out.
+  await tab(/^Running/).click();
+  await expect.element(mainRow(/How much budget/)).toBeVisible();
+  expect(mainList().element().textContent).not.toContain("t3-context");
+  await mainRow(/How much budget/).click();
+  await expect
+    .element(card.getByRole("list", { name: "What you sent" }))
+    .toMatchTextContent(/nothing happens \[image\]/);
+  expect(document.querySelector("[data-fork-inbox-card]")!.textContent).not.toContain("t3-context");
+
+  ask.summary = "The largest request doubled.";
+  await refreshBoard();
+  await tab(/^Needs you/).click();
+  await mainRow(/How much budget/).click();
+  const note = returnedNote();
+  await expect
+    .element(note)
+    .toMatchTextContent(
+      /^Changed since you answered .*\d.*: "short flow: .* \[image\] 1\. The step/,
+    );
+  for (const width of [1400, 390]) {
+    await page.viewport(width, 900);
+    await vi.waitFor(() => {
+      const [reason, preview] = [...note.element().children] as HTMLElement[];
+      const box = note.element().getBoundingClientRect();
+      expect(box.height).toBeLessThan(20);
+      expect(reason!.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
+      expect(reason!.scrollWidth).toBeLessThanOrEqual(reason!.clientWidth);
+      expect(preview!.scrollWidth).toBeGreaterThan(preview!.clientWidth);
+      // A phone's width can go to the reason alone.
+      if (width > 390) expect(preview!.clientWidth).toBeGreaterThan(200);
+    });
+  }
+  expect(card.element().textContent).not.toMatch(/t3-context|image\.png/);
+
+  await page.viewport(1400, 900);
+  await note.getByRole("link", { name: /^you answered/ }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${thread.id}`),
+  );
+  await vi.waitFor(
+    () => {
+      const message = document.querySelector<HTMLElement>("[data-citation-highlighted]");
+      expect(message?.dataset.assistantCitationSource).toBe(messageId);
+      const view = document.querySelector(".messages-timeline-scroll")!.getBoundingClientRect();
+      const { top } = message!.getBoundingClientRect();
+      expect(top).toBeGreaterThanOrEqual(view.top);
+      expect(top).toBeLessThan(view.bottom);
+    },
+    { timeout: 5_000 },
+  );
+  expect(page.getByText("The quoted text has changed").query()).toBeNull();
+});
+
+it("opens a returned ask's thread from an answer an older build sent, without its message", async () => {
+  const { env: mounted, thread, ask } = await mountLongAnswer({ messageId: undefined });
+  await using env = mounted;
+  ask.summary = "The largest request doubled.";
+  await refreshBoard();
+  await mainRow(/How much budget/).click();
+  await returnedNote().getByRole("link").click();
+  await vi.waitFor(() =>
+    expect(env.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${thread.id}`),
+  );
+  expect(env.router.state.location.search).not.toHaveProperty("inboxItem");
 });
 
 it("moves an answered ask to Snoozed when its desk gives it a start, and asks again even once that start is cleared", async () => {
@@ -4293,8 +4426,7 @@ it("moves an answered ask to Snoozed when its desk gives it a start, and asks ag
   const { router } = env;
   const card = page.getByRole("article", { name: "Ask" });
   const choices = () => card.getByRole("group", { name: "Answers" });
-  const line = () =>
-    card.getByText('You answered "Use the maximum". This ask was snoozed after that.');
+  const returned = /^Snoozed after you answered .*\d.*: "Use the maximum"$/;
   await mainRow(/How much budget/).click();
   await card.getByRole("button", { name: /^Use the maximum/ }).click();
   await vi.waitFor(() =>
@@ -4306,7 +4438,7 @@ it("moves an answered ask to Snoozed when its desk gives it a start, and asks ag
   await refreshBoard();
   await tab(/^Snoozed/).click();
   await mainRow(/How much budget/).click();
-  await expect.element(line()).toBeInTheDocument();
+  await expect.element(returnedNote()).toMatchTextContent(returned);
   await expect.element(choices()).toBeInTheDocument();
 
   ask.startsAt = null;
@@ -4314,7 +4446,7 @@ it("moves an answered ask to Snoozed when its desk gives it a start, and asks ag
   await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
   await tab(/^Needs you/).click();
   await mainRow(/How much budget/).click();
-  await expect.element(line()).toBeInTheDocument();
+  await expect.element(returnedNote()).toMatchTextContent(returned);
   await expect.element(choices()).toBeInTheDocument();
 });
 
@@ -4326,7 +4458,6 @@ it("shows the questions a bot answered in their own section, and a new one bring
   const card = page.getByRole("article", { name: "Ask" });
   const choices = () => card.getByRole("group", { name: "Answers" });
   const section = card.getByRole("region", { name: "Your questions" });
-  const ownWords = () => card.getByText(/^You answered/);
   await mainRow(/How much budget/).click();
   await expect.element(choices()).toBeInTheDocument();
   expect(section.query()).toBeNull();
@@ -4357,7 +4488,7 @@ it("shows the questions a bot answered in their own section, and a new one bring
   await expect.element(card.getByRole("heading", { name: "Limits" })).toBeVisible();
   expect(card.element().textContent).not.toMatch(/Your questions.*Limits/);
   await expect.element(choices()).toBeInTheDocument();
-  expect(ownWords().query()).toBeNull();
+  expect(returnedNote().query()).toBeNull();
 
   // Long answers open in place, and close again.
   const last = section.getByText("Step 29.");
@@ -6840,6 +6971,28 @@ it("shows a queued answer as edited in its thread, on the card and its row (r2 #
   await vi.waitFor(() => expect(readBoardSentAnswers()["lab/rotate"]?.answer).toBe("Not yet"));
   await userEvent.keyboard("{Escape}");
   await expect.element(mainRow(/Rotate the keys/)).toMatchTextContent("You answered: Not yet");
+});
+
+it("keeps a closed ask's long answer whole, line by line, with its images as words", async () => {
+  const long: FakeThread = {
+    ...ANSWERED_THREAD,
+    items: ANSWERED_THREAD.items.map((item) =>
+      item.type === "user_message" && item.messageId === "answered-user-1"
+        ? { ...item, text: `Board rotate: ${LONG_ANSWER}` }
+        : item,
+    ),
+  };
+  await using env = await mountClosed([long]);
+  await openClosedAsk(env.router, /Rotate the keys/);
+  const answer = closedCard().getByRole("region", { name: "Your answer" });
+  await expect.element(answer).toMatchTextContent(/nothing happens \[image\].*8\. The step/s);
+  const text = (answer.element() as HTMLElement).innerText;
+  expect(text).toContain("nothing happens [image]\n\n1. The step");
+  expect(text).toContain("[image] [image]\nand notes.md");
+  await userEvent.keyboard("{Escape}");
+  const row = mainRow(/Rotate the keys/);
+  await expect.element(row).toMatchTextContent(/You answered: short flow: .*\[image\]/);
+  expect(row.element().textContent).not.toContain("t3-context");
 });
 
 it("shows a closed ask's answer in its thread, scrolled to that message and highlighted", async () => {

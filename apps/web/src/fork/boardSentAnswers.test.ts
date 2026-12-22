@@ -126,21 +126,22 @@ describe("answers sent from this Mac", () => {
     ]) {
       expect(findBoardSentAnswer(receipt, "chief/a", rewritten)).toBeNull();
       expect(statusOf(withAnswersFromHere(board(rewritten), receipt))).toBeNull();
-      expect(findRevisedBoardAnswer(receipt, "chief/a", rewritten)?.answers).toEqual(["Done"]);
+      expect(findRevisedBoardAnswer(receipt, "chief/a", rewritten)?.sent.answer).toBe("Done");
     }
   });
 
   const MONDAY = "2026-12-14T09:00:00-06:00";
   const answerTo = (asked: BoardItem, later: BoardItem) => {
     const receipt = sent(asked, { ...boardSentAsk(asked), answer: "snooze until Monday" });
+    const revised = findRevisedBoardAnswer(receipt, "chief/a", later);
     return {
       held: findBoardSentAnswer(receipt, "chief/a", later) !== null,
-      revised: findRevisedBoardAnswer(receipt, "chief/a", later),
+      revised: revised && { answer: revised.sent.answer, release: revised.release },
     };
   };
   const RELEASED = {
     held: false,
-    revised: { answers: ["snooze until Monday"], release: "rescheduled" },
+    revised: { answer: "snooze until Monday", release: "rescheduled" },
   };
   const HELD = { held: true, revised: null };
 
@@ -284,8 +285,8 @@ describe("answers sent from this Mac", () => {
     expect(readAt(asked, later(2))).toEqual(["Done"]);
     expect(readAt(working, later(3))).toEqual(["Done"]);
     expect(readAt(asked, later(4))).toBeNull();
-    expect(findRevisedBoardAnswer(readBoardSentAnswers(), "chief/a", asked)).toEqual({
-      answers: ["Done"],
+    expect(findRevisedBoardAnswer(readBoardSentAnswers(), "chief/a", asked)).toMatchObject({
+      sent: { answer: "Done" },
       release: "handedBack",
     });
     expect(statusOf(withAnswersFromHere(board(asked), readBoardSentAnswers()))).toBeNull();

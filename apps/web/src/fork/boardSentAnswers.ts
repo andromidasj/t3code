@@ -286,14 +286,14 @@ export function findBoardSentAnswer(
 export type BoardAnswerRelease = "reworded" | "rescheduled" | "handedBack";
 
 /**
- * What was sent for this item before it asked again, oldest first, and why it did. Null for a
- * question, which its bot answered on the ask.
+ * The last message sent for this item before it asked again, and why it did. Null for a question,
+ * which its bot answered on the ask.
  */
 export function findRevisedBoardAnswer(
   sent: BoardSentAnswers,
   key: string,
   item: AnsweredAsk & AskStatus,
-): { readonly answers: ReadonlyArray<string>; readonly release: BoardAnswerRelease } | null {
+): { readonly sent: BoardSentAnswer; readonly release: BoardAnswerRelease } | null {
   const entry = heldAnswer(sent, key);
   if (entry === null || questionedSince(entry, item)) return null;
   const release = !readsAsAnswered(entry, item)
@@ -303,9 +303,7 @@ export function findRevisedBoardAnswer(
       : handedBackSince(entry, item)
         ? "handedBack"
         : null;
-  return release === null
-    ? null
-    : { answers: boardSentMessages(entry).map((message) => message.answer), release };
+  return release === null ? null : { sent: entry, release };
 }
 
 /** The keys of answers whose ask its desk has closed since, not marked `closed` yet. */

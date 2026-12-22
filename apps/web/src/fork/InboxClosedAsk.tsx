@@ -444,7 +444,9 @@ export function InboxClosedAskPanel(props: {
                   {" · "}
                   <Age at={answered.at} />
                 </p>
-                <p className="text-sm">{readableBoardAnswer(answered.text)}</p>
+                <p className="whitespace-pre-line text-sm wrap-anywhere">
+                  {readableBoardAnswer(answered.text)}
+                </p>
               </>
             )}
           </section>

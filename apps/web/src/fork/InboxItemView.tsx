@@ -54,7 +54,7 @@ import {
 import { useEnvironments } from "~/state/environments";
 import { useProjectIconFallbacks } from "~/state/projects";
 import { textDirection } from "~/textDirection";
-import { Link, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 
 import { askCitationMessageId } from "./askCitation";
 import { AskQuestions } from "./AskQuestions";
@@ -119,6 +119,7 @@ import {
   useRouteInboxTab,
 } from "./inboxView";
 import { useInboxOpened } from "./inboxOpened";
+import { SentAnswerLink } from "./SentAnswerLink";
 import { useInboxUiStore } from "./inboxUiStore";
 import { askFileFolder, openInboxFile } from "./InboxFileTab";
 import { useInboxPanelLink } from "./InboxRightPanel";
@@ -137,7 +138,6 @@ import {
   useMoveInboxAsk,
   useOpenInboxEntry,
   useOpenInboxItem,
-  useOpenSentAnswer,
   useOpenThread,
   useOpenLastAnswerKey,
 } from "./useInbox";
@@ -699,7 +699,6 @@ function SentThreadLink(props: { readonly entry: BoardSentAnswer }) {
     project,
     useClientSettings(selectProjectGroupingSettings),
   );
-  const openSentAnswer = useOpenSentAnswer();
   const { inboxShortcuts } = useForkSettings();
   const keyLabel = inboxShortcutLabel(inboxShortcuts, "openLastAnswer", navigator.platform);
   const title = thread === null ? gt`its thread` : inboxThreadTitle(thread.title, gt);
@@ -709,19 +708,7 @@ function SentThreadLink(props: { readonly entry: BoardSentAnswer }) {
         render={
           <ContextChip
             kind="thread"
-            render={
-              <Link
-                to="/$environmentId/$threadId"
-                params={{ environmentId, threadId }}
-                onClick={(event) => {
-                  // A modified click stays the link's own, as on any link.
-                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                  event.preventDefault();
-                  void openSentAnswer(entry);
-                }}
-                draggable={false}
-              />
-            }
+            render={<SentAnswerLink sent={entry} />}
             aria-label={title}
             aria-keyshortcuts={inboxAriaKeyShortcut(
               inboxShortcuts,

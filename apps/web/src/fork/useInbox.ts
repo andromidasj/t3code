@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, MessageId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { useLocation, useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
@@ -552,9 +551,9 @@ export function showMessageInThread(
   messageId: string,
   text: string,
 ): void {
-  // A quote in the message shows there as its card, so only the text before it can be found.
-  const own = text.slice(0, collectAssistantCitations(text)[0]?.start);
-  const quote = (own.split(/\r?\n/, 1)[0] ?? "").trim().slice(0, 500);
+  // A quote, image, link or Markdown shows there as something else, so only the plain text before
+  // the first one can be found.
+  const quote = (text.split(/\r?\n|!?\[|[`*_~$<\\&]|https?:/, 1)[0] ?? "").trim().slice(0, 500);
   openAssistantCitation(
     navigate,
     {

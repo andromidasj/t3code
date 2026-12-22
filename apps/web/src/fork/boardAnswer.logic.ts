@@ -3,6 +3,8 @@ import {
   assistantCitationLabel,
   collectAssistantCitations,
 } from "@t3tools/shared/assistantCitations";
+import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 
 import {
   findDeskThreadRef,
@@ -30,8 +32,16 @@ export function boardItemAnswers(
 export const boardAnswerMessage = (itemId: string, answer: string) =>
   `Board ${itemId}: ${answer.trim()}`;
 
-/** An answer as text to read: each quote in it as “its words” (its comment), not the link it went out as. */
-export function readableBoardAnswer(answer: string): string {
+/**
+ * An answer as text to read, not the links it went out as: each quote in it as “its words” (its
+ * comment), each image as [image], and any other attachment, file or thread by its name.
+ */
+export function readableBoardAnswer(sent: string): string {
+  const answer = composerFileLinksToPlainText(
+    replaceComposerContextReferences(sent, (reference) =>
+      reference.kind === "image" ? "[image]" : reference.label,
+    ),
+  );
   let text = "";
   let cursor = 0;
   for (const { citation, start, end } of collectAssistantCitations(answer)) {

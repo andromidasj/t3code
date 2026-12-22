@@ -297,8 +297,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      its queued message edited away or removed (read when the ask is open), or its desk closing the ask (seen in the desk's
      `done` and kept on this Mac, for when the same id opens again) lets go of it too. An item the
      bot is working on takes no answer. A bot that never acts leaves it under the Inbox's Running,
-     where it turns Stuck. Reworded, snoozed or handed back, the ask offers its answers again under one line with
-     what was sent and which of the three happened. Tab and Enter work the buttons; Enter
+     where it turns Stuck. Reworded, snoozed or handed back, the ask offers its answers again under one line,
+     whatever was sent: which of the three happened, when you answered (a link that opens the chat at
+     the last message sent), and as much of that message as fits. Tab and Enter work the buttons; Enter
      sends the reply, Escape leaves it for the arrows. **Add to my message** beside an answer or Send
      appends to the current chat draft without sending. From the standalone Board it opens the
      draft in the existing answer thread instead. Holding ⌘ (Ctrl off macOS) turns Send into
@@ -526,7 +527,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      server and other clients need nothing for it. Clicking it, in the composer or a sent message,
      shows the text on the open card, else opens the ask in its Space and tab, or its closed view,
      else says it's gone. Wherever your answer shows, a quote in it reads as “its words” (your
-     comment). An ask with no composer (a card alone, the Board) offers no Cite. Right after an answer, a "Sent to
+     comment), an image as [image], and any other attachment, file or thread by its name. An ask with no composer (a card alone, the Board) offers no Cite. Right after an answer, a "Sent to
      <thread>" bar, the thread's name its link, floats just above the composer of the ask the Inbox
      advanced to (for a card-alone ask, at the main panel's foot in the same spot), out of the
      page's flow so neither the ask, the thread nor the composer moves as it comes and goes (it

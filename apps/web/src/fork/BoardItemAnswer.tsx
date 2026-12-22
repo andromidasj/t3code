@@ -77,6 +77,8 @@ import {
   recordBoardSentAnswer,
   useBoardAnswerRoute,
   useBoardSentAnswers,
+  type BoardAnswerRelease,
+  type BoardSentMessage,
 } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
 import {
@@ -86,6 +88,7 @@ import {
   questionTakesInboxAnswerKey,
 } from "./inboxShortcuts.logic";
 import { inboxComposerItem } from "./inboxView";
+import { SentAnswerLink } from "./SentAnswerLink";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
 
@@ -170,7 +173,6 @@ export function BoardItemAnswer(props: {
   const answers = boardItemAnswers(item);
   const sent = findBoardSentAnswer(sentAnswers, itemKey, item);
   const revised = findRevisedBoardAnswer(sentAnswers, itemKey, item);
-  const revisedText = revised?.answers.map(readableBoardAnswer).join('" · "') ?? "";
   const routing = boardItemRouting({ item, desk: props.desk }, override, {
     environments,
     projects,
@@ -301,7 +303,7 @@ export function BoardItemAnswer(props: {
       return (
         <>
           <Spinner className="size-3.5" />
-          <span>{gt`Sending "${{ answer: pending }}"…`}</span>
+          <span>{gt`Sending "${{ answer: readableBoardAnswer(pending) }}"…`}</span>
         </>
       );
     }
@@ -521,19 +523,7 @@ export function BoardItemAnswer(props: {
         </div>
       ) : null}
       {revised === null || working ? null : (
-        <p
-          data-board-revised-answer={revised.release}
-          className={cn(
-            "min-w-0 text-muted-foreground text-xs",
-            props.buttonsOnly ? "truncate" : "wrap-anywhere",
-          )}
-        >
-          {revised.release === "reworded"
-            ? gt`You answered "${{ answer: revisedText }}". This ask has changed since.`
-            : revised.release === "rescheduled"
-              ? gt`You answered "${{ answer: revisedText }}". This ask was snoozed after that.`
-              : gt`You answered "${{ answer: revisedText }}". The bot worked on it and is asking again.`}
-        </p>
+        <ReturnedNote sent={revised.sent} release={revised.release} />
       )}
       {pick === null ? null : (
         <ul
@@ -658,6 +648,60 @@ export function BoardItemAnswer(props: {
         </p>
       )}
     </section>
+  );
+}
+
+/** "you answered 3:42 PM", which opens the chat at that message. */
+function AnsweredLink(props: { readonly sent: BoardSentMessage }) {
+  return (
+    <SentAnswerLink
+      sent={props.sent}
+      className="rounded-sm underline decoration-muted-foreground/40 underline-offset-2 outline-none hover:text-foreground hover:decoration-current focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+    >
+      <T context="when an answer was sent; follows why its ask is back, as in: Changed since">
+        you answered <SentTime at={props.sent.sentAt} />
+      </T>
+    </SentAnswerLink>
+  );
+}
+
+/** Longer than any card is wide, so the rest of a long message stays out of the page. */
+const RETURNED_PREVIEW_CHARS = 200;
+
+/**
+ * Why an answered ask is back, on one line: the reason and a link to the message always show, and
+ * a preview of the message takes what room is left.
+ */
+function ReturnedNote(props: {
+  readonly sent: BoardSentMessage;
+  readonly release: BoardAnswerRelease;
+}) {
+  const { sent, release } = props;
+  const preview = Array.from(readableBoardAnswer(sent.answer).replace(/\s+/g, " "))
+    .slice(0, RETURNED_PREVIEW_CHARS)
+    .join("");
+  return (
+    <p
+      data-board-revised-answer={release}
+      className="flex min-w-0 gap-1 whitespace-nowrap text-muted-foreground text-xs"
+    >
+      <span className="max-w-full shrink-0 truncate">
+        {release === "reworded" ? (
+          <T context="an answered ask reads differently now">
+            Changed since <AnsweredLink sent={sent} />:
+          </T>
+        ) : release === "rescheduled" ? (
+          <T context="an answered ask was snoozed later">
+            Snoozed after <AnsweredLink sent={sent} />:
+          </T>
+        ) : (
+          <T context="a bot worked on an answered ask and is asking again">
+            Bot worked on it after <AnsweredLink sent={sent} />:
+          </T>
+        )}
+      </span>{" "}
+      <span className="min-w-0 truncate">"{preview}"</span>
+    </p>
   );
 }
 

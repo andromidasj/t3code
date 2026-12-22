@@ -107,6 +107,7 @@ import {
 } from "./inbox.logic";
 import { InboxFilterMenu, InboxFilterPills } from "./InboxFilterMenu";
 import { InboxGroup, InboxListRow, InboxRows, InboxRowStatus } from "./InboxListRow";
+import { useInboxOpened } from "./inboxOpened";
 import { InboxZero } from "./InboxZero";
 import { InboxSearchField, InboxSearchQuery, SearchHighlight, useInboxSearch } from "./inboxSearch";
 import { inboxSearchKey, setInboxSearch, useInboxUiStore } from "./inboxUiStore";
@@ -152,7 +153,6 @@ import {
   rememberInboxScroll,
   takeInboxScroll,
   useActiveSpaceViewKey,
-  useInboxOpened,
   useInboxMode,
   useInboxSplit,
   useRouteInboxTab,

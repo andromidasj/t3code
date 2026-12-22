@@ -285,28 +285,57 @@ function inboxTargetIsThread(target: BoardAnswerTarget, threadRef: ScopedThreadR
   );
 }
 
+/** Why a message typed on an ask can't go out now, or null. */
+export type InboxMessageBlock = "sending" | "moved";
+
 /** Why an ask can't take an answer (or a move) now, or null. */
-export type InboxAnswerBlock = "answered" | "working" | "sending" | "moved";
+export type InboxAnswerBlock = InboxMessageBlock | "answered" | "working";
+
+interface InboxBlockContext {
+  readonly environments: Parameters<typeof resolveInboxItemTarget>[1];
+  readonly sent?: BoardSentAnswers;
+  readonly override?: BoardAnswerDestination | null;
+  readonly ownSend?: boolean;
+}
+
+const standingAnswer = (row: BoardItemRow, sent: BoardSentAnswers | undefined) =>
+  findBoardSentAnswer(sent ?? readBoardSentAnswers(), row.key, row.item);
 
 /**
  * The checks every Inbox answer passes, from the open ask's card (`threadRef`) or a list row
- * (null): no answer from here stands, the bot isn't working on one, none but `ownSend` is going
- * out, and its answers go to that thread (from a list, anywhere). Unset `sent`/`override` read now.
+ * (null): no answer from here stands, the bot isn't working on one, and inboxMessageBlock's.
+ * Unset `sent`/`override` read now.
  */
 export function inboxAnswerBlock(
   row: BoardItemRow,
   threadRef: ScopedThreadRef | null,
-  context: {
-    readonly environments: Parameters<typeof resolveInboxItemTarget>[1];
-    readonly sent?: BoardSentAnswers;
-    readonly override?: BoardAnswerDestination | null;
-    readonly ownSend?: boolean;
-  },
+  context: InboxBlockContext,
 ): InboxAnswerBlock | null {
-  const standing = findBoardSentAnswer(context.sent ?? readBoardSentAnswers(), row.key, row.item);
+  const standing = standingAnswer(row, context.sent);
   // Running's own rule, so an ask Running lists never offers answers here.
   if (isInboxAskInProgress(row.item, standing)) return standing !== null ? "answered" : "working";
+  return inboxMessageBlock(row, threadRef, context);
+}
+
+/**
+ * The checks a message typed in the ask's composer passes, a follow-up on an answered or working
+ * ask too: none but `ownSend` is going out, and the ask's answers go to that thread (from a list,
+ * anywhere), or its standing one did, whatever its bot or this Mac has routed it to since.
+ */
+export function inboxMessageBlock(
+  row: BoardItemRow,
+  threadRef: ScopedThreadRef | null,
+  context: InboxBlockContext,
+): InboxMessageBlock | null {
   if (context.ownSend !== true && boardAnswerSending(row.key)) return "sending";
+  const standing = threadRef === null ? null : standingAnswer(row, context.sent);
+  if (
+    standing !== null &&
+    standing.environmentId === threadRef?.environmentId &&
+    standing.threadId === threadRef.threadId
+  ) {
+    return null;
+  }
   const target = resolveInboxItemTarget(row, context.environments, context.override);
   const reachable =
     threadRef === null
@@ -329,6 +358,24 @@ export function useInboxAnswerBlock(
   const block =
     row === null ? null : inboxAnswerBlock(row, threadRef, { environments, sent, override });
   return { block, override };
+}
+
+/**
+ * Whether a rendered ask's composer takes messages on it: null, or `moved`. A send going out isn't
+ * one, as nothing renders the ask again when it ends; the composer's own checks catch it.
+ */
+export function useInboxMessageBlock(
+  row: BoardItemRow | null,
+  threadRef: ScopedThreadRef,
+  sent: BoardSentAnswers,
+): "moved" | null {
+  const { environments } = useEnvironments();
+  const [override] = useBoardAnswerRoute(row?.key ?? "", row?.item.thread ?? null, row !== null);
+  const block =
+    row === null
+      ? null
+      : inboxMessageBlock(row, threadRef, { environments, sent, override, ownSend: true });
+  return block === "moved" ? block : null;
 }
 
 /**

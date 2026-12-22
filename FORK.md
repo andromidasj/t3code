@@ -284,18 +284,21 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      parks it after the answer: a start that differs from the one it had when answered and falls
      after the answer, or `when: later`. A snoozed one waits in Snoozed for that start, then asks
      again, even if the start is cleared. A note in its body, a recheck, new labels, thread or
-     recommendation, a cleared `status: working`, the start it already had passing and
+     recommendation, the start it already had passing and
      time passing all leave it there, so a bot that needs another answer rewords the ask; an answer
      from a build that kept no start holds through a new one. A follow-up question lets go once its
      bot answers it: the bot adds the exchange to the ask's `## Your questions`, and one more entry
      there than the ask had when he wrote brings it back unread, with its choices and no "You
      answered" line. Editing an entry does nothing. Answers from builds that kept no count take the
-     one their ask has as this build first reads it. A Reopen,
+     one their ask has as this build first reads it. A bot that worked on the ask (`status:
+     working` in a read from after the answer) and then cleared it hands the ask back: it returns
+     unread with its choices, even when nothing in it reads differently, and stays let go if the bot
+     works on it again. One never seen working holds. A Reopen,
      its queued message edited away or removed (read when the ask is open), or its desk closing the ask (seen in the desk's
      `done` and kept on this Mac, for when the same id opens again) lets go of it too. An item the
      bot is working on takes no answer. A bot that never acts leaves it under the Inbox's Running,
-     where it turns Stuck. Reworded or snoozed, the ask offers its answers again under one line with the
-     earlier one and which of the two happened. Tab and Enter work the buttons; Enter
+     where it turns Stuck. Reworded, snoozed or handed back, the ask offers its answers again under one line with
+     what was sent and which of the three happened. Tab and Enter work the buttons; Enter
      sends the reply, Escape leaves it for the arrows. **Add to my message** beside an answer or Send
      appends to the current chat draft without sending. From the standalone Board it opens the
      draft in the existing answer thread instead. Holding ⌘ (Ctrl off macOS) turns Send into
@@ -505,7 +508,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      ask** bar with them sits above the composer. The composer is the thread's own, on a draft of
      the ask's own, and sends `Board <id>: <text>` the way the buttons do, queued behind a running
      turn, attachments included; the thread keeps its model (the `↳ thread · model` line names
-     it). A banner on the composer reads "Answering: <ask> · in <thread>"; only its tooltip shows
+     it). A message typed on an ask already answered, or one its bot is working on, always goes out
+     too, with the same prefix: it steers or queues as in a plain thread (it queues into an approval),
+     to the thread the answer went to, and the ask stays open. A banner on the composer reads "Answering: <ask> · in <thread>", or
+     "Following up on: <ask> · …"; only its tooltip shows
      the `Board <id>:` prefix, and the provider's predicted next prompt stays off there. An ask
      without answer buttons says to type the answer. Under the full conversation the card sits
      on its own tinted surface labelled **Your ask**. A `## Your questions` section in the ask's
@@ -514,7 +520,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      that reads any other way stays in the details. Text selected in an open ask's card (question,
      summary, not-ready note, details, open folds; never its status lines or answers) takes the
      same **Cite** button and `chat.citeSelection` key as a reply, and **Ask in side chat** where
-     the thread offers it, while the composer below takes the ask's answer. The quote lands there
+     the thread offers it, while the composer below takes a message on the ask, a follow-up too. The quote lands there
      with its comment field open and goes out in the answer. It is an ordinary citation of the
      answer's thread whose message id names the ask (`board-ask:<machine>/<desk>/<item>`), so the
      server and other clients need nothing for it. Clicking it, in the composer or a sent message,
@@ -530,7 +536,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      opens, as it does when a snooze or wake moves the open ask out of its tab; one whose answers
      now go elsewhere takes no answer there. A Running ask opens over the thread its answer
      went to (or alone in the main panel with none), conversation unfolded so the bot's work
-     shows (fold it with ⌘G as usual), with your pick, when it was sent and to which thread, and
+     shows (fold it with ⌘G as usual), with everything you sent since it last asked, oldest first, each with when and to which thread, and
      "The bot is working on your answer." in place of its answers, in the Latest ask bar too, which
      take nothing while that answer stands (above). Keys: ↑/↓ and Enter
      in the lists (the main list takes focus whenever it opens, on its last focused row, else its

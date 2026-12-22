@@ -23,6 +23,7 @@ import {
   type ForkSettings,
 } from "./forkSettings";
 import { NO_INBOX_FILTER, readInboxTab, type InboxFilter, type InboxTab } from "./inbox.logic";
+import { writeInboxOpened, type InboxOpened } from "./inboxOpened";
 import { INBOX_LIST, OPEN_INBOX_ROW } from "./inboxRow";
 import { isRunKey } from "./inboxRuns.logic";
 import { useInboxUiStore } from "./inboxUiStore";
@@ -472,10 +473,6 @@ export function useInboxFilter(spaceId: string | null) {
   return [filter, setFilter] as const;
 }
 
-const OPENED_KEY = "t3code:fork:inbox-opened";
-const OpenedSchema = Schema.Record(Schema.String, Schema.String);
-const NOTHING_OPENED: Readonly<Record<string, string>> = {};
-
 type ReadItem = Pick<BoardItem, "ask" | "summary" | "options" | "details" | "body">;
 
 /** How an ask reads: its words, and how many of the user's questions its bot has answered. */
@@ -484,25 +481,12 @@ export const inboxReadMark = (item: ReadItem): string => {
   return boardAnswerFingerprint(item) + (questions === 0 ? "" : `#${questions}`);
 };
 
-/** Each ask as it read when last opened on this device (inboxReadMark). */
-export function useInboxOpened(): Readonly<Record<string, string>> {
-  return useLocalStorage(OPENED_KEY, NOTHING_OPENED, OpenedSchema)[0];
-}
-
 /** Whether the ask changed, or was never opened here, since it was last opened. */
-export const isInboxAskUnread = (
-  opened: Readonly<Record<string, string>>,
-  key: string,
-  item: ReadItem,
-) => opened[key] !== inboxReadMark(item);
+export const isInboxAskUnread = (opened: InboxOpened, key: string, item: ReadItem) =>
+  opened[key] !== inboxReadMark(item);
 
 export function rememberInboxOpened(key: string, item: ReadItem): void {
-  writeLocalStorageValue(
-    OPENED_KEY,
-    (current) => ({ ...current, [key]: inboxReadMark(item) }),
-    NOTHING_OPENED,
-    OpenedSchema,
-  );
+  writeInboxOpened((current) => ({ ...current, [key]: inboxReadMark(item) }));
 }
 
 /** The container's Inbox rows that take focus; a row with nothing to open is skipped. */

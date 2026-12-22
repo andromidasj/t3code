@@ -3237,7 +3237,7 @@ it.each([
   },
 );
 
-it("locks an item the bot is working on: no answer buttons, no composer send, no answer key", async () => {
+it("stops a working item's answer buttons and keys, and sends what's typed on it", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
   await tab(/^Running/).click();
@@ -3249,14 +3249,97 @@ it("locks an item the bot is working on: no answer buttons, no composer send, no
   await expect.element(card.getByText("The bot is working on your answer.")).toBeVisible();
   expect(card.getByRole("button", { name: /^Ship/ }).query()).toBeNull();
 
-  // The composer says why instead of sending.
+  await vi.waitFor(() =>
+    expect(answerBanner()?.textContent).toMatch(/^Following up on: Deploy the fix\?/),
+  );
   await userEvent.click(itemEditor());
-  await insertText("again");
+  await insertText("Wait for the tests");
   await userEvent.keyboard("{Enter}");
-  await expect.element(page.getByText("The bot is working on your answer.").nth(1)).toBeVisible();
+  await vi.waitFor(() =>
+    expect(messageDispatches()).toMatchObject([{ text: "Board deploy: Wait for the tests" }]),
+  );
+  await expect.element(card).toMatchTextContent(/Wait for the tests\s*Sent .+ to/);
+  expect(router.state.location.search).toMatchObject({ inboxItem: "studio/deploy" });
   (document.activeElement as HTMLElement | null)?.blur();
   await userEvent.keyboard("1");
-  expect(messageDispatches()).toEqual([]);
+  expect(card.getByRole("button", { name: /^Snooze/ }).query()).toBeNull();
+  expect(messageDispatches()).toHaveLength(1);
+});
+
+// Dec 22: a change request answered the ask, and the question typed after it wouldn't go out.
+it("sends a follow-up on an answered ask, keeps the ask open with both shown, and brings it back once its bot hands it back", async () => {
+  const board = structuredClone(BOARD);
+  const ask: { status?: string } = board.desks[0]!.items[0]!;
+  await using env = await mountInbox({ view: "inbox", board, deskRunning: true });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  const submit = page.getByRole("button", { name: /^(Queue|Steer|Submit) message$/ });
+  const type = async (text: string) => {
+    await userEvent.click(itemEditor());
+    await insertText(text);
+  };
+  const shown = () =>
+    [...card.element().querySelectorAll("[data-board-sent-answer]")].map((entry) =>
+      entry.textContent?.replace(/Sent .*/, "").trim(),
+    );
+  await mainRow(/How much budget/).click();
+  await type("Use dashes in the drafts");
+  await expect.element(submit).toHaveAccessibleName("Queue message");
+  await submit.click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+
+  await tab(/^Running/).click();
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(answerBanner()?.textContent).toMatch(/^Following up on: How much budget/),
+  );
+  expect(shown()).toEqual(["Use dashes in the drafts"]);
+  await type("Which drafts did you change?");
+  // It steers the running turn as a plain message does, where the answer waited for it.
+  await expect.element(submit).toHaveAccessibleName("Steer message");
+  await submit.click();
+  await vi.waitFor(() =>
+    expect(shown()).toEqual(["Use dashes in the drafts", "Which drafts did you change?"]),
+  );
+  await expect.element(itemEditor()).toHaveTextContent("");
+  expect(answerBanner()?.textContent).toMatch(/^Following up on: How much budget/);
+  expect(
+    dispatchedCommands().flatMap((command) =>
+      command.type === "message.dispatch" ? [[command.text, command.dispatchMode?.type]] : [],
+    ),
+  ).toEqual([
+    ["Board budget: Use dashes in the drafts", "queue_after_active"],
+    ["Board budget: Which drafts did you change?", "start_immediately"],
+  ]);
+  expect(router.state.location.search).toEqual({
+    inboxItem: "studio/budget",
+    inboxTab: "running",
+  });
+  expect(card.getByRole("group", { name: "Answers" }).query()).toBeNull();
+  expect(card.getByRole("button", { name: /^Snooze/ }).query()).toBeNull();
+
+  // Its bot redoes the draft and leaves the ask's words as they were.
+  await tab(/^Needs you/).click();
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
+  ask.status = "working";
+  await refreshBoard();
+  await vi.waitFor(() => expect(readBoardSentAnswers()["studio/budget"]?.seenWorking).toBe(true));
+  delete ask.status;
+  await refreshBoard();
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
+  await vi.waitFor(() => expect(unreadRows()).toContain("studio/budget"));
+  await mainRow(/How much budget/).click();
+  await expect.element(card.getByRole("group", { name: "Answers" })).toBeInTheDocument();
+  await expect
+    .element(card)
+    .toMatchTextContent(
+      /You answered "Use dashes in the drafts" · "Which drafts did you change\?"\. The bot worked on it/,
+    );
+  await tab(/^Needs you/).click();
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toContain("studio/budget"));
+  expect(unreadRows()).not.toContain("studio/budget");
 });
 
 it("opens an Running ask over its thread unfolded, with its answer and the bot's status in place of answers, stepping in the list's order", async () => {
@@ -3533,6 +3616,15 @@ it("opens a new-thread ask's own answer by key once answered, not a later answer
     .element(page.getByRole("article", { name: "Ask" }))
     .toMatchTextContent(/Yes\s*Sent .+ to/);
   expect(document.querySelector("[data-fork-inbox-sent]")).toBeNull();
+  // Its follow-ups go there too.
+  await userEvent.click(itemEditor());
+  await insertText("How long will it take?");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(messageDispatches()).toMatchObject([
+      { threadId: OTHER_THREAD.id, text: "Board copy: How long will it take?" },
+    ]),
+  );
   (document.activeElement as HTMLElement | null)?.blur();
   await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
   await vi.waitFor(() => expect(onThreads(router)).toBe(true));
@@ -3875,7 +3967,7 @@ it("puts a failed chat message back in its thread's draft, never in an ask opene
   );
 });
 
-it("sends nothing when the ask goes to the bot while its answer's image uploads", async () => {
+it("still sends when the ask's bot starts working while the answer's image uploads", async () => {
   const board = structuredClone(BOARD);
   await using env = await mountInbox({ view: "inbox", board });
   const { router } = env;
@@ -3903,11 +3995,9 @@ it("sends nothing when the ask goes to the bot while its answer's image uploads"
   const card = page.getByRole("article", { name: "Ask" });
   await expect.element(card.getByText("The bot is working on your answer.")).toBeVisible();
   upload!.dispatchEvent(new ProgressEvent("load"));
-  // Settled either way: sent, or stopped with the reason beside the card's own.
-  const saidWhy = () => page.getByText("The bot is working on your answer.").elements().length > 1;
-  await vi.waitFor(() => expect(messageDispatches().length > 0 || saidWhy()).toBe(true));
-  expect(messageDispatches()).toEqual([]);
-  await expect.element(itemEditor()).toHaveTextContent("Launch approved");
+  await vi.waitFor(() =>
+    expect(messageDispatches()).toMatchObject([{ text: "Board copy: Launch approved" }]),
+  );
 });
 
 it("sends nothing when the ask is rewritten while its spoken answer transcribes", async () => {
@@ -4173,8 +4263,17 @@ it("cites across an ask's summary and details with the shortcut, and the quote g
   await mainRow(/How much budget/).click();
   await expect.element(card).toMatchTextContent(pick);
   expect(card.element().textContent).not.toContain("t3-citation");
-  // Its bot has it now, so nothing here takes a quote.
-  expect(document.querySelector('[data-assistant-citation-source^="board-ask:"]')).toBeNull();
+  // Its bot has it now, and a follow-up can still quote it.
+  dragSelect(card.element(), "How much budget", "largest expected");
+  await citeButton().click();
+  await userEvent.keyboard("{Enter}");
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{End}");
+  await insertText("Why this much?");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(2));
+  const [, followUp] = messageDispatches() as ReadonlyArray<{ readonly text: string }>;
+  expect(followUp!.text).toMatch(/^Board budget: \[Assistant quote\].*Why this much\?$/s);
 });
 
 it.each(["full", "split"] as const)(

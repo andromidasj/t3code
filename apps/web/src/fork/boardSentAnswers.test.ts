@@ -4,15 +4,20 @@ import type { BoardData, BoardItem } from "./boardData";
 import {
   boardAnswerFingerprint,
   boardAnswersClosed,
+  boardAnswersHandedBack,
   boardAnswersQuestioned,
   boardAnswersRescheduled,
+  boardAnswersSeenWorking,
   boardSentAsk,
+  boardSentMessages,
   countBoardAnswerQuestions,
   findBoardSentAnswer,
   findRevisedBoardAnswer,
   markBoardAnswers,
   readBoardSentAnswers,
   recordBoardSentAnswer,
+  releaseHandedBackAnswers,
+  rememberBoardMessage,
   rememberBoardSentAnswer,
   reviseBoardSentAnswer,
   withAnswersFromHere,
@@ -121,7 +126,7 @@ describe("answers sent from this Mac", () => {
     ]) {
       expect(findBoardSentAnswer(receipt, "chief/a", rewritten)).toBeNull();
       expect(statusOf(withAnswersFromHere(board(rewritten), receipt))).toBeNull();
-      expect(findRevisedBoardAnswer(receipt, "chief/a", rewritten)?.answer).toBe("Done");
+      expect(findRevisedBoardAnswer(receipt, "chief/a", rewritten)?.answers).toEqual(["Done"]);
     }
   });
 
@@ -133,7 +138,10 @@ describe("answers sent from this Mac", () => {
       revised: findRevisedBoardAnswer(receipt, "chief/a", later),
     };
   };
-  const RELEASED = { held: false, revised: { answer: "snooze until Monday", reworded: false } };
+  const RELEASED = {
+    held: false,
+    revised: { answers: ["snooze until Monday"], release: "rescheduled" },
+  };
   const HELD = { held: true, revised: null };
 
   it("lets go once the desk gives the ask another start after the answer, or parks it", () => {
@@ -144,8 +152,8 @@ describe("answers sent from this Mac", () => {
     expect(answerTo(asked, { ...asked, when: "later" })).toEqual(RELEASED);
     expect(answerTo(dated, { ...dated, startsAt: null, when: "later" })).toEqual(RELEASED);
     expect(
-      answerTo(asked, { ...asked, startsAt: MONDAY, summary: "New facts." }).revised?.reworded,
-    ).toBe(true);
+      answerTo(asked, { ...asked, startsAt: MONDAY, summary: "New facts." }).revised?.release,
+    ).toBe("reworded");
   });
 
   it("holds through the start the ask already had, one before the answer, and one cleared", () => {
@@ -252,6 +260,67 @@ describe("answers sent from this Mac", () => {
     const again = "2026-12-11T17:00:00.000Z";
     rememberBoardSentAnswer("chief/a", sent(asked, { sentAt: again })["chief/a"]!);
     expect(see(read(true, "2026-12-11T16:00:00.000Z"))).toBe("Done");
+  });
+
+  /** Reads the Board at `at` as useAnsweredBoardData does; what was sent that still stands. */
+  const readAt = (entry: BoardItem, at: string, failed: ReadonlyArray<string> = []) => {
+    const data = board(entry);
+    const read = { data, lastFetchedAt: at, failed };
+    markBoardAnswers(boardAnswersSeenWorking(read, readBoardSentAnswers()), "seenWorking");
+    releaseHandedBackAnswers(boardAnswersHandedBack(data, readBoardSentAnswers()));
+    const standing = findBoardSentAnswer(readBoardSentAnswers(), "chief/a", entry);
+    return standing === null ? null : boardSentMessages(standing).map(({ answer }) => answer);
+  };
+  const later = (minutes: number) => new Date(Date.parse(SENT_AT) + minutes * 60_000).toISOString();
+
+  // Dec 22: a draft redone after a change request kept its question, and stayed answered for good.
+  it("lets go for good once its bot worked on the ask and handed it back, never without seeing that", () => {
+    const asked = item();
+    const working = item({ status: "working" });
+    rememberBoardSentAnswer("chief/a", sent(asked)["chief/a"]!);
+    expect(readAt(asked, later(1))).toEqual(["Done"]);
+    // Neither a read from before the answer nor one that failed says what its bot did since.
+    expect(readAt(working, later(-1))).toEqual(["Done"]);
+    expect(readAt(asked, later(2))).toEqual(["Done"]);
+    expect(readAt(working, later(3))).toEqual(["Done"]);
+    expect(readAt(asked, later(4))).toBeNull();
+    expect(findRevisedBoardAnswer(readBoardSentAnswers(), "chief/a", asked)).toEqual({
+      answers: ["Done"],
+      release: "handedBack",
+    });
+    expect(statusOf(withAnswersFromHere(board(asked), readBoardSentAnswers()))).toBeNull();
+    // Its bot at work again doesn't bring the old answer back.
+    expect(readAt(working, later(5))).toBeNull();
+    expect(readAt(asked, later(6))).toBeNull();
+  });
+
+  it("keeps everything sent since the ask last asked, the newest one deciding when it asks again", () => {
+    const asked = item({ options: [{ label: "Done", recommended: true }] });
+    const working = { ...asked, status: "working" };
+    const message = (answer: string, minutes: number) => ({
+      answer,
+      ...boardSentAsk(asked),
+      sentAt: later(minutes),
+      environmentId: "env",
+      threadId: "t",
+      messageId: `m${minutes}`,
+    });
+    // From a build that kept one message.
+    rememberBoardSentAnswer("chief/a", sent(asked)["chief/a"]!);
+    readAt(working, later(1));
+    rememberBoardMessage("chief/a", working, message("Why this one?", 2));
+    expect(readAt(asked, later(3))).toEqual(["Done", "Why this one?"]);
+    rememberBoardMessage("chief/a", asked, message("Use a dash", 4));
+    expect(readAt(working, later(5))).toEqual(["Done", "Why this one?", "Use a dash"]);
+    // One removed from the thread's queue leaves the others, and the newest left holds.
+    reviseBoardSentAnswer("chief/a", later(4), null);
+    reviseBoardSentAnswer("chief/a", SENT_AT, "Done, with a dash");
+    expect(readAt(working, later(6))).toEqual(["Done, with a dash", "Why this one?"]);
+    expect(readBoardSentAnswers()["chief/a"]?.messageId).toBe("m2");
+    expect(readAt(asked, later(7))).toBeNull();
+    // It asked again, so what goes out now starts a new list.
+    rememberBoardMessage("chief/a", asked, message("Yes", 8));
+    expect(readAt(asked, later(9))).toEqual(["Yes"]);
   });
 
   // r2 #4: the thread's message, edited while queued, is what was sent.

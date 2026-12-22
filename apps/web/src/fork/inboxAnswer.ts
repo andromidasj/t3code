@@ -10,6 +10,11 @@ export interface ForkBoardAnswer {
   readonly itemKey: string;
   readonly itemId: string;
   /**
+   * The ask was answered, or its bot at work on it, when shown: this goes out as a plain message
+   * does, steering or queued, where an answer always queues.
+   */
+  readonly followUp: boolean;
+  /**
    * Why the composer can't answer the item now, or null. `ownSend` checks again just before the
    * answer goes out, past the send's own reservation.
    */
@@ -38,8 +43,8 @@ export function readyForkBoardAnswer(answer: ForkBoardAnswer | null): ForkBoardA
 }
 
 /**
- * Why the answer must not go out after all, after saying so: the ask changed, turned working,
- * was answered or moved while the send prepared. Null to send.
+ * Why the answer must not go out after all, after saying so: the ask changed, closed or moved
+ * while the send prepared. Null to send.
  */
 export function forkBoardAnswerBlockedAtDispatch(answer: ForkBoardAnswer): string | null {
   const reason = answer.blockedReason({ ownSend: true });

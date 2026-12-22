@@ -87,14 +87,16 @@ import {
   inboxShortcutLabel,
   matchesInboxShortcut,
 } from "./inboxShortcuts.logic";
+import type { BoardItem } from "./boardData";
 import type { ForkBoardAnswer } from "./inboxAnswer";
 import {
   boardSentAsk,
+  boardSentMessages,
   findBoardSentAnswer,
   type BoardSentAnswer,
   type BoardSentAnswers,
   readAnsweredBoardData,
-  rememberBoardSentAnswer,
+  rememberBoardMessage,
   reviseBoardSentAnswer,
   useAnsweredBoardData,
 } from "./boardSentAnswers";
@@ -102,23 +104,26 @@ import {
   inboxScrollPlace,
   rememberInboxFocus,
   inboxReadMark,
+  isInboxAskUnread,
   rememberInboxOpened,
   rememberInboxScroll,
   takeInboxScroll,
   toggleInboxConversation,
   useRouteInboxTab,
 } from "./inboxView";
+import { useInboxOpened } from "./inboxOpened";
 import { useInboxUiStore } from "./inboxUiStore";
 import { askFileFolder, openInboxFile } from "./InboxFileTab";
 import { useInboxPanelLink } from "./InboxRightPanel";
 import {
-  inboxAnswerBlock,
+  inboxMessageBlock,
   inboxAskThreadWaits,
   resolveInboxItemTarget,
   heldThreadShell,
   useBackToInboxList,
   useInboxAdvanceWithNotice,
   useInboxAnswerBlock,
+  useInboxMessageBlock,
   useInboxModel,
   useInboxStepKeys,
   useSearchedInboxModel,
@@ -188,7 +193,7 @@ function useInboxItem(itemKey: string | null) {
   return { row, sent, sentAnswers: board.sent, loaded: board.data !== null };
 }
 
-/** The open ask's key while its reply field is shown, so a file's quote has somewhere to go. */
+/** A card-alone ask's key while its reply field is shown, so a file's quote has somewhere to go. */
 export function useAnswerableAskKey(itemKey: string | null): string | null {
   const { row, sent } = useInboxItem(itemKey);
   return row === null || isInboxAskInProgress(row.item, sent) ? null : row.key;
@@ -196,14 +201,16 @@ export function useAnswerableAskKey(itemKey: string | null): string | null {
 
 /** Marks the ask a card shows as read on this device, as it reads now. */
 function useMarkInboxAskRead(row: BoardItemRow | null) {
-  const readMark = row === null ? null : inboxReadMark(row.item);
+  const opened = useInboxOpened();
+  const unread = row !== null && isInboxAskUnread(opened, row.key, row.item);
+  const readMark = row === null ? null : `${row.key} ${inboxReadMark(row.item)}`;
   const markRead = useStableCallback(() => {
     if (row !== null) rememberInboxOpened(row.key, row.item);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an ask counts as read once its card is on screen, not when a way in asked for it
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an ask counts as read once its card is on screen, not when a way in asked for it, and stays read while its bot hands it back
   useEffect(() => {
-    if (readMark !== null) markRead();
-  }, [markRead, readMark]);
+    if (readMark !== null && unread) markRead();
+  }, [markRead, readMark, unread]);
 }
 
 /**
@@ -307,7 +314,7 @@ export function InboxItemCard(props: {
   const { itemKey } = props.inbox;
   const { row, sentAnswers, loaded } = useInboxItem(itemKey);
   useMarkInboxAskRead(row);
-  const { block } = useInboxAnswerBlock(row, props.threadRef, sentAnswers);
+  const messageBlock = useInboxMessageBlock(row, props.threadRef, sentAnswers);
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
   const { inboxShortcuts } = useForkSettings();
   // Whether the answer buttons are on screen, for the Latest ask bar above the composer.
@@ -385,9 +392,9 @@ export function InboxItemCard(props: {
     </>
   );
   const messageId = askCitationMessageId(row);
-  // Its text is citable, as a reply's is, while the composer below takes its answer.
+  // Its text is citable, as a reply's is, while the composer below takes a message on it.
   const citationSource =
-    block === null && !props.pendingQuestion
+    messageBlock === null && !props.pendingQuestion
       ? {
           "data-assistant-citation-source": messageId,
           "data-assistant-citation-environment": props.threadRef.environmentId,
@@ -948,6 +955,7 @@ function InboxAskProgress(props: {
           markdownEnvironmentId={props.panelThreadRef?.environmentId ?? null}
           panelThreadRef={props.panelThreadRef}
           collapseWhenSent
+          compactSent={props.pickOnly === true}
         />
       )}
       {props.pickOnly && sent !== null ? null : (
@@ -962,19 +970,30 @@ function InboxAskProgress(props: {
   );
 }
 
-/** Keeps an open ask's answer as its thread has it: edited while queued, or let go once removed. */
+/**
+ * Keeps what was sent on an open ask as its thread has it: each message edited while queued, or
+ * dropped once removed, which lets go of the ask when it was the only one.
+ */
 function useQueuedAnswerRevision(row: BoardItemRow, sent: BoardSentAnswer | null) {
   const thread = useQuietThreadProjection(
     sent === null
       ? null
       : scopeThreadRef(EnvironmentId.make(sent.environmentId), ThreadId.make(sent.threadId)),
   );
-  const revision =
+  // One at a time: each write renders the ask again, which finds the next.
+  const revised =
     sent === null || thread === null
       ? undefined
-      : queuedAnswerRevision(thread.projection, row.item.id, sent);
-  const sentAt = sent?.sentAt ?? null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the thread records what was sent: this Mac's receipt follows its queued message being edited or removed there
+      : boardSentMessages(sent)
+          .filter((message) => message.threadId === sent.threadId)
+          .map((message) => ({
+            sentAt: message.sentAt,
+            answer: queuedAnswerRevision(thread.projection, row.item.id, message),
+          }))
+          .find((message) => message.answer !== undefined);
+  const sentAt = revised?.sentAt ?? null;
+  const revision = revised?.answer;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the thread records what was sent: this Mac's receipt follows its queued messages being edited or removed there
   useEffect(() => {
     if (sentAt !== null && revision !== undefined) {
       reviseBoardSentAnswer(row.key, sentAt, revision);
@@ -1138,6 +1157,9 @@ export function InboxItemPane(props: {
   );
 }
 
+/** The ask as a message typed on it reads it: its bot starting or stopping work changes nothing. */
+const askTextRevision = (item: BoardItem) => boardAskRevision({ ...item, status: null });
+
 /**
  * Above the composer: the Latest ask bar while the card's answers are scrolled away. Owns the
  * item view's keys (answers, conversation, steps and jumps, back to the list) and hands the
@@ -1171,34 +1193,33 @@ export function InboxItemComposerBar(props: {
     (options) => {
       const latest = findBoardItem(readAnsweredBoardData(), answeredKey);
       if (latest === null) return gt`This ask is no longer on the board.`;
-      const block = inboxAnswerBlock(latest, props.threadRef, {
+      // Answered or at work, the ask's buttons stop; a typed message still goes to its bot.
+      const block = inboxMessageBlock(latest, props.threadRef, {
         environments,
         ownSend: options?.ownSend === true,
       });
       switch (block) {
-        case "answered":
-          return gt`This ask is already answered.`;
-        case "working":
-          return gt`The bot is working on your answer.`;
         case "sending":
           return gt`This answer is still sending.`;
         case "moved":
           return gt`This ask's answers go to another thread now. Open it again from the Inbox.`;
         case null:
-          return boardAskRevision(latest.item) === revision
+          return askTextRevision(latest.item) === revision
             ? null
             : gt`This ask changed. Read it again before you answer.`;
       }
     };
+  const followUp = row !== null && isInboxAskInProgress(row.item, sent);
   const publish = useStableCallback((): ForkBoardAnswer | null =>
     row === null
       ? null
       : {
           itemKey: row.key,
           itemId: row.item.id,
-          blockedReason: blockedReason(row.key, boardAskRevision(row.item)),
+          followUp,
+          blockedReason: blockedReason(row.key, askTextRevision(row.item)),
           onSent: (answer) => {
-            rememberBoardSentAnswer(row.key, {
+            rememberBoardMessage(row.key, row.item, {
               answer: answer.answer.trim() === "" ? gt`(see attached)` : answer.answer.trim(),
               ...boardSentAsk(row.item),
               sentAt: answer.sentAt,
@@ -1207,7 +1228,8 @@ export function InboxItemComposerBar(props: {
               messageId: answer.messageId,
             });
             // Through the mounted item view, so a send that lands after it closed opens nothing.
-            props.inbox.advanceRef.current?.(row.key);
+            // A follow-up's ask stays, showing what went out.
+            if (!followUp) props.inbox.advanceRef.current?.(row.key);
           },
         },
   );
@@ -1349,32 +1371,39 @@ export function InboxItemComposerBar(props: {
 }
 
 /**
- * The composer's banner while it answers the ask: what a send does, and where it goes. The ask's
- * `Board <id>:` prefix shows only in its tooltip. Null while the ask takes no answer here.
+ * The composer over an ask: its banner, which says what a send does and where it goes (the ask's
+ * `Board <id>:` prefix only in its tooltip; null while the ask takes no message here), and whether
+ * that send is a follow-up on an ask already answered or worked on.
  */
-export function useForkInboxAnswerBanner(
+export function useForkInboxComposer(
   inbox: ForkInboxRoute | null,
   threadRef: ScopedThreadRef,
-): ComposerBannerStackItem | null {
-  const { row, sentAnswers } = useInboxItem(inbox?.itemKey ?? null);
-  const { block } = useInboxAnswerBlock(row, threadRef, sentAnswers);
+): { readonly banner: ComposerBannerStackItem | null; readonly followUp: boolean } {
+  const { row, sent, sentAnswers } = useInboxItem(inbox?.itemKey ?? null);
+  const block = useInboxMessageBlock(row, threadRef, sentAnswers);
   const thread = useThreadShell(inbox === null ? null : threadRef);
-  if (row === null || block !== null) return null;
+  const followUp = row !== null && isInboxAskInProgress(row.item, sent);
+  if (row === null || block !== null) return { banner: null, followUp };
   return {
-    id: "fork-inbox-answer",
-    variant: "info",
-    icon: <ReplyIcon />,
-    title: (
-      <InboxAnswerBannerTitle
-        ask={plainBoardText(row.item.ask)}
-        prefix={boardAnswerMessage(row.item.id, "").trimEnd()}
-        threadTitle={thread?.title ?? null}
-      />
-    ),
+    followUp,
+    banner: {
+      id: "fork-inbox-answer",
+      variant: "info",
+      icon: <ReplyIcon />,
+      title: (
+        <InboxAnswerBannerTitle
+          followUp={followUp}
+          ask={plainBoardText(row.item.ask)}
+          prefix={boardAnswerMessage(row.item.id, "").trimEnd()}
+          threadTitle={thread?.title ?? null}
+        />
+      ),
+    },
   };
 }
 
 function InboxAnswerBannerTitle(props: {
+  readonly followUp: boolean;
   readonly ask: string;
   readonly prefix: string;
   readonly threadTitle: string | null;
@@ -1386,7 +1415,11 @@ function InboxAnswerBannerTitle(props: {
         render={<span data-fork-inbox-answer-banner className="flex min-w-0 items-baseline" />}
       >
         <span className="shrink-0 whitespace-pre text-muted-foreground">
-          <T context="composer banner, followed by the ask the send answers">Answering:</T>{" "}
+          {props.followUp ? (
+            <T context="composer banner, followed by an ask already answered">Following up on:</T>
+          ) : (
+            <T context="composer banner, followed by the ask the send answers">Answering:</T>
+          )}{" "}
         </span>
         {/* The ask gives way first, down to a word or two, then where the answer goes. */}
         <span className="min-w-16 truncate">{props.ask}</span>

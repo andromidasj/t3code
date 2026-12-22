@@ -71,6 +71,7 @@ import { useSendBoardAnswer } from "./boardAnswerSend";
 import type { BoardDesk, BoardItem, BoardItemOption } from "./boardData";
 import {
   boardSentAsk,
+  boardSentMessages,
   findBoardSentAnswer,
   findRevisedBoardAnswer,
   recordBoardSentAnswer,
@@ -129,6 +130,8 @@ export function BoardItemAnswer(props: {
   onOpenDraft?: ((ref: ScopedThreadRef) => void) | undefined;
   /** Once an answer is on its way, its pick and when it went stand in for the choices and reply. */
   collapseWhenSent?: boolean;
+  /** Scrolls a long list of what was sent, for the bar above the composer. */
+  compactSent?: boolean;
   optionsOnly?: boolean;
   /** Just the answer buttons, or the pick once sent, for the Inbox's Latest ask bar. */
   buttonsOnly?: boolean;
@@ -167,6 +170,7 @@ export function BoardItemAnswer(props: {
   const answers = boardItemAnswers(item);
   const sent = findBoardSentAnswer(sentAnswers, itemKey, item);
   const revised = findRevisedBoardAnswer(sentAnswers, itemKey, item);
+  const revisedText = revised?.answers.map(readableBoardAnswer).join('" · "') ?? "";
   const routing = boardItemRouting({ item, desk: props.desk }, override, {
     environments,
     projects,
@@ -491,6 +495,8 @@ export function BoardItemAnswer(props: {
   const collapsed = props.collapseWhenSent === true && (sent !== null || pending !== null);
   // Where the choices were, so an answered ask never looks unanswered.
   const pick = sent !== null && (collapsed || props.buttonsOnly) ? sent : null;
+  const isPicked = (label: string) =>
+    sent !== null && boardSentMessages(sent).some((message) => message.answer === label);
   const bareDigitAnswers =
     props.numbered === true && !locked && inboxTakesBareDigits(inboxShortcuts);
   // The Inbox key gate yields these chords to the question, so the buttons don't advertise them.
@@ -516,35 +522,51 @@ export function BoardItemAnswer(props: {
       ) : null}
       {revised === null || working ? null : (
         <p
-          data-board-revised-answer
+          data-board-revised-answer={revised.release}
           className={cn(
             "min-w-0 text-muted-foreground text-xs",
             props.buttonsOnly ? "truncate" : "wrap-anywhere",
           )}
         >
-          {revised.reworded
-            ? gt`You answered "${{ answer: readableBoardAnswer(revised.answer) }}". This ask has changed since.`
-            : gt`You answered "${{ answer: readableBoardAnswer(revised.answer) }}". This ask was snoozed after that.`}
+          {revised.release === "reworded"
+            ? gt`You answered "${{ answer: revisedText }}". This ask has changed since.`
+            : revised.release === "rescheduled"
+              ? gt`You answered "${{ answer: revisedText }}". This ask was snoozed after that.`
+              : gt`You answered "${{ answer: revisedText }}". The bot worked on it and is asking again.`}
         </p>
       )}
       {pick === null ? null : (
-        <p
-          data-board-sent-answer
-          className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs"
+        <ul
+          aria-label={gt`What you sent`}
+          className={cn(
+            "flex min-w-0 flex-col gap-1.5",
+            // Beside the composer it stays short, whatever was sent.
+            props.compactSent && "max-h-28 overflow-y-auto",
+          )}
         >
-          <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-success/24 bg-success/8 px-2.5 py-1 font-medium text-foreground text-sm dark:bg-success/16">
-            <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
-            <span className="line-clamp-3 wrap-anywhere">{readableBoardAnswer(pick.answer)}</span>
-          </span>
-          <span className="inline-flex min-w-0 items-center gap-1">
-            <span className="shrink-0">
-              <T context="when an answer was sent, followed by the thread it went to">
-                Sent <SentTime at={pick.sentAt} /> to
-              </T>
-            </span>
-            {threadLink(pick.environmentId, pick.threadId)}
-          </span>
-        </p>
+          {boardSentMessages(pick).map((message) => (
+            <li
+              key={message.sentAt}
+              data-board-sent-answer
+              className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs"
+            >
+              <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-success/24 bg-success/8 px-2.5 py-1 font-medium text-foreground text-sm dark:bg-success/16">
+                <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
+                <span className="line-clamp-3 wrap-anywhere">
+                  {readableBoardAnswer(message.answer)}
+                </span>
+              </span>
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <span className="shrink-0">
+                  <T context="when an answer was sent, followed by the thread it went to">
+                    Sent <SentTime at={message.sentAt} /> to
+                  </T>
+                </span>
+                {threadLink(message.environmentId, message.threadId)}
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
       {answers.length === 0 || collapsed || pick !== null ? null : (
         <div
@@ -578,7 +600,7 @@ export function BoardItemAnswer(props: {
                 }
                 // Not `disabled`: focus stays on the button that sent, so the Board's keys still work.
                 aria-disabled={locked || undefined}
-                aria-pressed={sent === null ? undefined : sent.answer === option.label}
+                aria-pressed={sent === null ? undefined : isPicked(option.label)}
                 onClick={(event) => {
                   if (canDraft && (isMac ? event.metaKey : event.ctrlKey)) {
                     if (!locked) addToMessage(option.label);
@@ -587,7 +609,7 @@ export function BoardItemAnswer(props: {
                   void send(option.label);
                 }}
               >
-                {sent?.answer === option.label ? <CheckIcon /> : null}
+                {isPicked(option.label) ? <CheckIcon /> : null}
                 {option.label}
                 {option.recommended ? <span className="sr-only">{gt`(recommended)`}</span> : null}
                 {keyLabel === null ? null : (

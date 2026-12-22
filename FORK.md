@@ -526,12 +526,15 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      server and other clients need nothing for it. Clicking it, in the composer or a sent message,
      shows the text on the open card, else opens the ask in its Space and tab, or its closed view,
      else says it's gone. Wherever your answer shows, a quote in it reads as “its words” (your
-     comment). An ask with no composer (a card alone, the Board) offers no Cite. Right after an answer, a "Sent to <thread> ·
-     Open" bar floats just above the composer of the ask the Inbox advanced to (for a card-alone
-     ask, at the main panel's foot in the same spot), out of the page's flow so neither the ask,
-     the thread nor the composer moves as it comes and goes (it fades in, never slides), for 8 seconds (held while hovered or
-     focused) or until anything else opens, another Space included, or another answer or move goes out, and never again; Open, or ⌘⌥O on the Inbox list or an open ask, opens that thread in
-     Threads, where a wrong answer can be stopped. The key opens the bar's answer, else the open
+     comment). An ask with no composer (a card alone, the Board) offers no Cite. Right after an answer, a "Sent to
+     <thread>" bar, the thread's name its link, floats just above the composer of the ask the Inbox
+     advanced to (for a card-alone ask, at the main panel's foot in the same spot), out of the
+     page's flow so neither the ask, the thread nor the composer moves as it comes and goes (it
+     fades in, never slides), for 8 seconds (held while hovered or focused) or until anything else
+     opens, another Space included, or another answer or move goes out, and never again. The link,
+     or ⌘⌥O on the Inbox list or an open ask, opens that thread in Threads, where a wrong answer can
+     be stopped, at the message sent, marked once the thread has caught
+     up, wherever it was last read; one still queued leaves it at its end. The key opens the bar's answer, else the open
      ask's own, else the last answer's thread. An answered ask moves to Running and the next one in its tab
      opens, as it does when a snooze or wake moves the open ask out of its tab; one whose answers
      now go elsewhere takes no answer there. A Running ask opens over the thread its answer

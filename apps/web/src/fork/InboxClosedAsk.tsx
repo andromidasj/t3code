@@ -1,6 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
-import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
@@ -17,7 +16,6 @@ import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 import { toastManager } from "~/components/ui/toast";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { openAssistantCitation } from "~/lib/assistantCitationNavigation";
 import {
   useThreadHistory,
   useThreadShell,
@@ -53,7 +51,7 @@ import {
   useInboxSplit,
 } from "./inboxView";
 import { countSplitOpen } from "./inboxUiStore";
-import { useOpenThread } from "./useInbox";
+import { showMessageInThread, useOpenThread } from "./useInbox";
 
 /** Opens a closed ask in the main panel, or Recently closed's list with none. */
 export function useOpenClosedAsk() {
@@ -306,25 +304,11 @@ export function InboxClosedAskPanel(props: {
       });
       return;
     }
-    // The citation path pages the thread's history to the message, and says so if it's gone.
-    const sentText = boardAnswerMessage(itemId, answered.text);
-    // A quote in the answer shows there as its card, so only the text before it can be found.
-    const text = sentText.slice(0, collectAssistantCitations(sentText)[0]?.start);
-    const quote = (text.split(/\r?\n/, 1)[0] ?? "").trim().slice(0, 500);
-    openAssistantCitation(
+    showMessageInThread(
       navigate,
-      {
-        version: 1,
-        environmentId: EnvironmentId.make(target.environmentId),
-        threadId: ThreadId.make(target.threadId),
-        messageId: MessageId.make(messageId),
-        text: quote,
-        start: 0,
-        end: quote.length,
-        prefix: "",
-        suffix: "",
-      },
-      null,
+      scopeThreadRef(EnvironmentId.make(target.environmentId), ThreadId.make(target.threadId)),
+      messageId,
+      boardAnswerMessage(itemId, answered.text),
     );
   };
   const reopen = async () => {

@@ -1,12 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { useLocation, useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
+import {
+  readTimelinePosition,
+  rememberTimelinePosition,
+} from "~/components/chat/timelineScrollAnchoring";
 import { threadShortcutContext } from "~/components/Sidebar.logic";
 import { toastManager } from "~/components/ui/toast";
 
@@ -15,11 +20,12 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { resolveShortcutCommand, threadTraversalDirectionFromCommand } from "~/keybindings";
 import { useLocalStorage, writeLocalStorageValue } from "~/hooks/useLocalStorage";
+import { openAssistantCitation } from "~/lib/assistantCitationNavigation";
 import { isWorkspaceElementVisible } from "~/lib/workspaceFocus";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readProjects, useProjects, useQuietThreadShells } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
-import { environmentThreadShells } from "~/state/threads";
+import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useUiStateStore } from "~/uiStateStore";
 
@@ -40,6 +46,7 @@ import {
   findBoardSentAnswer,
   latestBoardSentAnswer,
   type BoardSentAnswer,
+  type BoardSentMessage,
   readAnsweredBoardData,
   readBoardAnswerRoute,
   readBoardSentAnswers,
@@ -536,6 +543,110 @@ export function useOpenThread() {
 }
 
 /**
+ * Shows a sent message in its thread. The citation path pages the thread's history to the message,
+ * marks it, and says so if it's gone.
+ */
+export function showMessageInThread(
+  navigate: ReturnType<typeof useNavigate>,
+  ref: ScopedThreadRef,
+  messageId: string,
+  text: string,
+): void {
+  // A quote in the message shows there as its card, so only the text before it can be found.
+  const own = text.slice(0, collectAssistantCitations(text)[0]?.start);
+  const quote = (own.split(/\r?\n/, 1)[0] ?? "").trim().slice(0, 500);
+  openAssistantCitation(
+    navigate,
+    {
+      version: 1,
+      environmentId: ref.environmentId,
+      threadId: ref.threadId,
+      messageId: MessageId.make(messageId),
+      text: quote,
+      start: 0,
+      end: quote.length,
+      prefix: "",
+      suffix: "",
+    },
+    null,
+  );
+}
+
+/** The message's text as the thread's timeline shows it; null while queued or not loaded. */
+function shownMessageText(ref: ScopedThreadRef, messageId: string): string | null {
+  const projection = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(ref))?.projection;
+  for (const { item } of projection?.visibleTurnItems ?? []) {
+    if (item.type !== "user_message" || item.messageId !== messageId) continue;
+    const run = projection?.runs.find((candidate) => candidate.id === item.runId);
+    return run?.status === "queued" ? null : item.text;
+  }
+  return null;
+}
+
+/** How long the message has to load in a chat opened from an answer before it stays at its end. */
+const SENT_ANSWER_LOAD_MS = 10_000;
+
+/** The message's text once the open thread shows it; null once the user goes elsewhere, or in time. */
+function messageOnceShown(
+  router: AnyRouter,
+  ref: ScopedThreadRef,
+  messageId: string,
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    const stops: Array<() => void> = [];
+    const end = (text: string | null) => {
+      for (const stop of stops.splice(0)) stop();
+      resolve(text);
+    };
+    const check = () => {
+      const text = shownMessageText(ref, messageId);
+      if (text !== null) end(text);
+    };
+    const timer = setTimeout(() => end(null), SENT_ANSWER_LOAD_MS);
+    stops.push(
+      () => clearTimeout(timer),
+      router.history.subscribe(() => end(null)),
+      appAtomRegistry.subscribe(environmentThreadDetails.quietThreadAtom(ref), check),
+    );
+    check();
+  });
+}
+
+/**
+ * Opens the chat an answer went to at the message sent. Where that isn't loaded, it opens at the end
+ * and then shows the message, which a long reply can have pushed out of view. A chat left even just now isn't kept up to date, so it can lack the
+ * message until it has caught up. One still queued stays in the queue, at the end.
+ */
+export function useOpenSentAnswer() {
+  const navigate = useNavigate();
+  const router = useRouter();
+  const openThread = useOpenThread();
+  return async (sent: BoardSentMessage) => {
+    const ref = scopeThreadRef(
+      EnvironmentId.make(sent.environmentId),
+      ThreadId.make(sent.threadId),
+    );
+    const { messageId } = sent;
+    const loaded = messageId === undefined ? null : shownMessageText(ref, messageId);
+    if (messageId !== undefined && loaded !== null) {
+      showMessageInThread(navigate, ref, messageId, loaded);
+      return;
+    }
+    const key = scopedThreadKey(ref);
+    const left = readTimelinePosition(key);
+    if (left?.atEnd === false) rememberTimelinePosition(key, left, true);
+    await openThread(sent);
+    if (messageId === undefined) return;
+    const text = await messageOnceShown(router, ref, messageId);
+    // Reading further up already: leave the user there.
+    if (text === null || readTimelinePosition(key)?.atEnd === false) return;
+    // In place of the entry just opened, so Back still returns to the Inbox.
+    const replace: typeof navigate = (options) => navigate({ ...options, replace: true });
+    showMessageInThread(replace, ref, messageId, text);
+  };
+}
+
+/**
  * The last-answer key while the Inbox's list or an open ask (`surface`) shows: opens the thread
  * of the "Sent to" strip that carries the key (`shown`), else of this Mac's last answer, in
  * Threads, where a wrong answer can be stopped. Says so when there is none.
@@ -547,7 +658,7 @@ export function useOpenLastAnswerKey(
   const gt = useGT();
   const router = useRouter();
   const { inboxShortcuts } = useForkSettings();
-  const openThread = useOpenThread();
+  const openSentAnswer = useOpenSentAnswer();
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
     if (!matchesInboxShortcut(event, inboxShortcuts, "openLastAnswer", navigator.platform)) return;
@@ -560,7 +671,7 @@ export function useOpenLastAnswerKey(
       toastManager.add({ type: "info", title: gt`No answer sent from this Mac yet.` });
       return;
     }
-    void openThread(entry);
+    void openSentAnswer(entry);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the window's last-answer key while the Inbox's list or an ask shows
   useEffect(() => {

@@ -1,4 +1,5 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import {
@@ -30,6 +31,8 @@ import ChatMarkdown from "~/components/ChatMarkdown";
 import { AssistantSelectionToolbar } from "~/components/chat/AssistantSelectionToolbar";
 import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
 import type { TimelineViewport } from "~/components/chat/timelineViewport";
+import { ContextChip, ContextChipLabel } from "~/components/ContextChip";
+import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
@@ -37,17 +40,21 @@ import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { queuedRunEditDraftId, type DraftId } from "~/composerDraftStore";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
+import { useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
+  useProject,
   useProjects,
   useQuietThreadProjection,
   useQuietThreadShells,
   useThreadShell,
 } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
-import { useRouter } from "@tanstack/react-router";
+import { useProjectIconFallbacks } from "~/state/projects";
+import { textDirection } from "~/textDirection";
+import { Link, useRouter } from "@tanstack/react-router";
 
 import { askCitationMessageId } from "./askCitation";
 import { AskQuestions } from "./AskQuestions";
@@ -130,6 +137,7 @@ import {
   useMoveInboxAsk,
   useOpenInboxEntry,
   useOpenInboxItem,
+  useOpenSentAnswer,
   useOpenThread,
   useOpenLastAnswerKey,
 } from "./useInbox";
@@ -677,8 +685,74 @@ const SENT_BAR_MS = 8_000;
 
 const endSentBar = () => useInboxUiStore.setState({ sentNotice: null });
 
+/** The thread the answer went to, by name, as the card's Sent row links it; opens at the answer. */
+function SentThreadLink(props: { readonly entry: BoardSentAnswer }) {
+  const gt = useGT();
+  const { entry } = props;
+  const environmentId = EnvironmentId.make(entry.environmentId);
+  const threadId = ThreadId.make(entry.threadId);
+  const thread = useThreadShell(scopeThreadRef(environmentId, threadId));
+  const project = useProject(
+    thread === null ? null : scopeProjectRef(environmentId, thread.projectId),
+  );
+  const iconFallbacks = useProjectIconFallbacks(
+    project,
+    useClientSettings(selectProjectGroupingSettings),
+  );
+  const openSentAnswer = useOpenSentAnswer();
+  const { inboxShortcuts } = useForkSettings();
+  const keyLabel = inboxShortcutLabel(inboxShortcuts, "openLastAnswer", navigator.platform);
+  const title = thread === null ? gt`its thread` : inboxThreadTitle(thread.title, gt);
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <ContextChip
+            kind="thread"
+            render={
+              <Link
+                to="/$environmentId/$threadId"
+                params={{ environmentId, threadId }}
+                onClick={(event) => {
+                  // A modified click stays the link's own, as on any link.
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  void openSentAnswer(entry);
+                }}
+                draggable={false}
+              />
+            }
+            aria-label={title}
+            aria-keyshortcuts={inboxAriaKeyShortcut(
+              inboxShortcuts,
+              "openLastAnswer",
+              navigator.platform,
+            )}
+            className="min-w-0 leading-4 no-underline"
+          >
+            {project ? (
+              <ProjectFavicon
+                project={project}
+                fallbackProjects={iconFallbacks}
+                className="size-[1em] self-center"
+              />
+            ) : (
+              <MessagesSquareIcon />
+            )}
+            <ContextChipLabel dir={textDirection(title)} className="self-center">
+              {title}
+            </ContextChipLabel>
+            {keyLabel === null ? null : <Kbd className="ms-1 shrink-0">{keyLabel}</Kbd>}
+          </ContextChip>
+        }
+      />
+      <TooltipPopup side="top">{gt`Open ${{ thread: title }}`}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
 /**
- * "Sent to <thread> · Open" for the open ask (useSentBarAnswer), floating just above its composer,
+ * "Sent to <thread>" for the open ask (useSentBarAnswer), floating just above its composer,
  * or the foot of a card-alone ask's panel, out of the content's flow so nothing moves as it comes
  * and goes. For the answer that just went out from this Mac, for SENT_BAR_MS or until dismissed.
  */
@@ -699,15 +773,6 @@ function InboxSentBar(props: { readonly entry: BoardSentAnswer }) {
       remaining.current -= performance.now() - started;
     };
   }, [paused]);
-  const ref = scopeThreadRef(
-    EnvironmentId.make(entry.environmentId),
-    ThreadId.make(entry.threadId),
-  );
-  const thread = useThreadShell(ref);
-  const openThread = useOpenThread();
-  const { inboxShortcuts } = useForkSettings();
-  const keyLabel = inboxShortcutLabel(inboxShortcuts, "openLastAnswer", navigator.platform);
-  const title = thread === null ? gt`its thread` : inboxThreadTitle(thread.title, gt);
   // It floats over content, so its tint sits on an opaque surface; it fades in, never slides.
   return (
     <div className="rounded-xl bg-popover shadow-sm transition-opacity duration-200 ease-out starting:opacity-0">
@@ -720,30 +785,17 @@ function InboxSentBar(props: { readonly entry: BoardSentAnswer }) {
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
         }}
-        // Its buttons and keycap keep corners concentric with it: its radius less the 1px border
-        // and 4px padding between them, and the keycap's less its 2px inset in the button.
-        className="flex min-w-0 items-center gap-1.5 rounded-xl border border-success/24 bg-success/8 py-1 ps-2.5 pe-1 text-xs [--control-radius:calc(var(--radius-xl)-5px)] [--keycap-radius:calc(var(--control-radius)-2px)] dark:bg-success/16 [&_[data-slot=kbd]]:rounded-(--keycap-radius)"
+        // Dismiss keeps corners concentric with it: its radius less the 1px border and 4px padding.
+        className="flex min-w-0 items-center gap-1.5 rounded-xl border border-success/24 bg-success/8 py-1 ps-2.5 pe-1 text-xs [--control-radius:calc(var(--radius-xl)-5px)] dark:bg-success/16"
       >
         <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
-        <span className="min-w-0 truncate">{gt`Sent to ${{ thread: title }}`}</span>
-        <span aria-hidden className="text-muted-foreground">
-          ·
-        </span>
-        <Button
-          size="xs"
-          variant="ghost"
-          aria-keyshortcuts={inboxAriaKeyShortcut(
-            inboxShortcuts,
-            "openLastAnswer",
-            navigator.platform,
-          )}
-          onClick={() => void openThread(ref)}
-        >
-          {gt({ context: "opens the thread an answer went to" })`Open`}
-          {keyLabel === null ? null : <Kbd>{keyLabel}</Kbd>}
-        </Button>
+        <span className="shrink-0">
+          {gt({ context: "followed by the name of the thread an answer went to" })`Sent to`}
+        </span>{" "}
+        <SentThreadLink entry={entry} />
         {entry.ask === undefined ? null : (
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+          // Its share of the bar holds, so a long thread name gives way first.
+          <span className="ms-1 min-w-1/4 flex-1 truncate text-muted-foreground">
             {plainBoardText(entry.ask)}
           </span>
         )}

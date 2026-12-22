@@ -509,6 +509,8 @@ async function mountInbox(
     }),
   );
   await router.load();
+  // Leaving the page ends what waits on it, such as a sent message a chat has yet to show.
+  stack.defer(() => router.history.push("/"));
   stack.use(await render(<AppRoot router={router} />, { router: false }));
   // A Board read the environment leaves unanswered holds the app's shared query, so the next
   // mount's Board never loads: let the read land before the environment goes.
@@ -2309,6 +2311,27 @@ it("says what the composer's send does in a banner, with the ask's prefix only i
   expect(destination.getBoundingClientRect().width).toBeGreaterThan(20);
 });
 
+/** BOARD with the budget ask's answers going to this thread. */
+const budgetIn = (threadId: ThreadId) => {
+  const board = structuredClone(BOARD);
+  const budget = board.desks[0]!.items.find((item) => item.id === "budget")!;
+  Object.assign(budget, { thread: `t3-thread://v2/${ENVIRONMENT_ID}/${threadId}` });
+  return board;
+};
+
+/** Answers Budget from the list, which opens the next ask under its bar; the bar's thread link. */
+async function answerBudgetForBar(router: Awaited<ReturnType<typeof mountInbox>>["router"]) {
+  await mainRow(/How much budget/).click();
+  await page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: /^Use the maximum/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  return page.getByRole("status").filter({ hasText: "Sent to" }).getByRole("link");
+}
+
 const answerBanner = () => document.querySelector<HTMLElement>("[data-fork-inbox-answer-banner]");
 
 it("says where a button's answer went above the next ask, and opens that thread from it", async () => {
@@ -2321,24 +2344,26 @@ it("says where a button's answer went above the next ask, and opens that thread 
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
   const notice = page.getByRole("status").filter({ hasText: "Sent to" });
-  await expect.element(notice).toMatchTextContent(`Sent to Thread ${DESK_THREAD.id}`);
+  await expect.element(notice).toMatchTextContent("Sent to");
   await expect.element(notice).toMatchTextContent("How much budget should each request hold?");
-  // Its buttons' corners and Open's keycap are concentric with it, evenly inset top and bottom.
+  // Dismiss's corners are concentric with it, evenly inset top and bottom.
   const radius = (element: Element) => Number.parseFloat(getComputedStyle(element).borderRadius);
   const bar = notice.element();
-  const open = notice.getByRole("button", { name: /^Open/ }).element();
-  const inset = 1 + Number.parseFloat(getComputedStyle(bar).paddingTop);
-  expect(radius(open)).toBe(radius(bar) - inset);
-  expect(radius(notice.getByRole("button", { name: "Dismiss" }).element())).toBe(radius(open));
-  const keycap = open.querySelector("[data-slot=kbd]")!;
-  expect(radius(keycap)).toBe(
-    radius(open) -
-      (open.getBoundingClientRect().height - keycap.getBoundingClientRect().height) / 2,
+  const dismiss = notice.getByRole("button", { name: "Dismiss" }).element();
+  expect(radius(dismiss)).toBe(
+    radius(bar) - 1 - Number.parseFloat(getComputedStyle(bar).paddingTop),
   );
-  const [barBox, openBox] = [bar.getBoundingClientRect(), open.getBoundingClientRect()];
-  expect(openBox.top - barBox.top).toBeCloseTo(barBox.bottom - openBox.bottom, 1);
+  const [barBox, dismissBox] = [bar.getBoundingClientRect(), dismiss.getBoundingClientRect()];
+  expect(dismissBox.top - barBox.top).toBeCloseTo(barBox.bottom - dismissBox.bottom, 1);
 
-  await notice.getByRole("button", { name: /^Open/ }).click();
+  // The thread's name, with the key after it, is the one way there; the ask's text isn't a link.
+  const link = notice.getByRole("link");
+  await expect.element(link).toHaveAccessibleName(`Thread ${DESK_THREAD.id}`);
+  expect(link.element().querySelector("[data-slot=kbd]")).not.toBeNull();
+  expect(notice.getByRole("button").elements()).toEqual([dismiss]);
+  await link.hover();
+  await expect.element(page.getByText(`Open Thread ${DESK_THREAD.id}`)).toBeVisible();
+  await link.click();
   await vi.waitFor(() => {
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
     expect(router.state.location.search).not.toHaveProperty("inboxItem");
@@ -2346,6 +2371,151 @@ it("says where a button's answer went above the next ask, and opens that thread 
   // In Threads, where the thread can be stopped.
   await vi.waitFor(() => expect(onThreads(router)).toBe(true));
 });
+
+it("cuts a long thread name in the Sent to bar before the ask's text, and links a thread it can't name", async () => {
+  const title =
+    "A thread whose name runs on well past anything the bar could ever show whole ".repeat(4);
+  const long: FakeThread = { ...threadWithHistory("long-name", 1), title };
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [long],
+    board: budgetIn(long.id),
+  });
+  const link = await answerBudgetForBar(env.router);
+  await expect.element(link).toHaveAccessibleName(title.trim());
+  const label = link.element().querySelector("[data-slot=context-chip-label]")!;
+  expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
+  const ask = page
+    .getByRole("status")
+    .filter({ hasText: "Sent to" })
+    .getByText("How much budget should each request hold?");
+  expect(ask.element().getBoundingClientRect().width).toBeGreaterThan(80);
+
+  updateFakeThread({ ...long, title: "" });
+  await expect.element(link).not.toHaveAccessibleName(title.trim());
+  await expect.element(link).toBeVisible();
+});
+
+it.each([
+  { how: "the link", queued: false },
+  { how: "the key", queued: false },
+  { how: "the link", queued: true },
+])(
+  "opens the chat at the message just sent by $how, not where it was last read (queued: $queued)",
+  async ({ how, queued }) => {
+    // A name of its own: read positions outlive a mount.
+    const name = `long-${how.replace(" ", "-")}-${queued}`;
+    const thread: FakeThread = { ...threadWithHistory(name, 14), projectId: OTHER_PROJECT };
+    // Another Space's thread, left scrolled up.
+    await using env = await mountInbox({
+      view: "threads",
+      threads: [thread],
+      board: budgetIn(thread.id),
+    });
+    const { router } = env;
+    const scroller = () => document.querySelector<HTMLElement>(".messages-timeline-scroll");
+    const atEnd = () => {
+      const node = scroller()!;
+      return node.scrollHeight - node.clientHeight - node.scrollTop <= 1;
+    };
+    const openLong = () =>
+      act(() =>
+        router.navigate({
+          to: "/$environmentId/$threadId",
+          params: { environmentId: ENVIRONMENT_ID, threadId: thread.id },
+        }),
+      );
+    await openLong();
+    await expect.element(page.getByText(`${name}: question 13`)).toBeVisible();
+    await userEvent.wheel(page.elementLocator(scroller()!), { delta: { y: -8_000 } });
+    await expect.element(page.getByText(`${name}: question 0`, { exact: true })).toBeVisible();
+    await act(() => router.navigate({ to: "/inbox" }));
+    await openLong();
+    await expect.element(page.getByText(`${name}: question 0`, { exact: true })).toBeVisible();
+    expect(atEnd()).toBe(false);
+    await spaceDot(/^Studio/).click();
+    await act(() => router.navigate({ to: "/inbox" }));
+
+    const link = await answerBudgetForBar(router);
+    if (!queued) {
+      // The bot took it, and replied at length since.
+      const [sent] = messageDispatches();
+      const [user, reply] = threadWithHistory("long-new", 1).items;
+      updateFakeThread(
+        {
+          ...thread,
+          items: [
+            ...thread.items,
+            {
+              ...user!,
+              threadId: thread.id,
+              ordinal: 100,
+              runId: thread.runs.at(-1)!.id,
+              messageId: sent!.messageId,
+              text: sent!.text,
+            } as (typeof thread.items)[number],
+            {
+              ...reply!,
+              threadId: thread.id,
+              ordinal: 101,
+              runId: thread.runs.at(-1)!.id,
+              text: "On it.\n\n".repeat(80),
+            } as (typeof thread.items)[number],
+          ],
+        },
+        { detail: true },
+      );
+    }
+    if (how === "the link") await link.click();
+    else await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
+    await vi.waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${thread.id}`),
+    );
+    if (queued) {
+      await vi.waitFor(() => expect(atEnd()).toBe(true));
+      expect(page.getByText("The cited response is unavailable").query()).toBeNull();
+      return;
+    }
+    // The reveal scrolls smoothly, for a second or two over a long chat.
+    const landed = async () => {
+      await expect.element(page.getByText("Board budget: Use the maximum")).toBeInViewport();
+      await vi.waitFor(
+        () => {
+          const message = document.querySelector("[data-citation-highlighted]");
+          expect(message).not.toBeNull();
+          expect(message!.textContent).toContain("Board budget: Use the maximum");
+          const [box, view] = [
+            message!.getBoundingClientRect(),
+            scroller()!.getBoundingClientRect(),
+          ];
+          expect(box.top).toBeGreaterThanOrEqual(view.top);
+          expect(box.bottom).toBeLessThanOrEqual(view.bottom);
+        },
+        { timeout: 5_000 },
+      );
+    };
+    await landed();
+    // Back returns to the ask the bar was on.
+    await act(() => router.history.back());
+    await vi.waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+    );
+
+    // The answered ask, open over that same chat and scrolled up: the key goes to the message there.
+    await act(() => router.navigate({ to: "/inbox", search: { inboxTab: "running" } }));
+    await mainRow(/How much budget/).click();
+    await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
+    await vi.waitFor(() => expect(scroller()).not.toBeNull());
+    // The chat may still be settling at its remembered place, which a scroll doesn't move.
+    await vi.waitFor(async () => {
+      await userEvent.wheel(page.elementLocator(scroller()!), { delta: { y: -8_000 } });
+      expect(scroller()!.scrollTop).toBeLessThan(100);
+    });
+    await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
+    await vi.waitFor(() => expect(router.state.location.search).not.toHaveProperty("inboxItem"));
+    await landed();
+  },
+);
 
 it("shows the Sent to bar only right after its send: never on another ask, nor again on any", async () => {
   await using env = await mountInbox({ view: "inbox" });

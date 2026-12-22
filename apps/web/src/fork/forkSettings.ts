@@ -95,7 +95,7 @@ export const DEFAULT_FORK_SETTINGS: ForkSettings = {
   openInSidePanelOnClick: true,
   panelSizeShortcuts: DEFAULT_PANEL_SIZE_SHORTCUTS,
   inboxShortcuts: DEFAULT_INBOX_SHORTCUTS,
-  inboxLayout: "full",
+  inboxLayout: "split",
 };
 
 type ForkSettingsStorage = Pick<Storage, "getItem" | "setItem">;
@@ -222,7 +222,10 @@ function parseForkSettings(raw: string | null): ForkSettings {
         : DEFAULT_FORK_SETTINGS.openInSidePanelOnClick,
     panelSizeShortcuts: normalizePanelSizeShortcuts(record.panelSizeShortcuts),
     inboxShortcuts: normalizeInboxShortcuts(record.inboxShortcuts),
-    inboxLayout: record.inboxLayout === "split" ? "split" : DEFAULT_FORK_SETTINGS.inboxLayout,
+    inboxLayout:
+      record.inboxLayout === "full" || record.inboxLayout === "split"
+        ? record.inboxLayout
+        : DEFAULT_FORK_SETTINGS.inboxLayout,
   };
 }
 

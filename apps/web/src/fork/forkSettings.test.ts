@@ -85,9 +85,10 @@ describe("inboxShortcuts", () => {
 });
 
 describe("inboxLayout", () => {
-  it("opens asks full until Split is chosen, and reads anything else as Full", () => {
-    expect(readForkSettings(storage({ spacesEnabled: true })).inboxLayout).toBe("full");
-    expect(readForkSettings(storage({ inboxLayout: "wide" })).inboxLayout).toBe("full");
+  it("opens asks in Split until Full is chosen, and reads anything else as Split", () => {
+    expect(readForkSettings(storage({ spacesEnabled: true })).inboxLayout).toBe("split");
+    expect(readForkSettings(storage({ inboxLayout: "wide" })).inboxLayout).toBe("split");
+    expect(readForkSettings(storage({ inboxLayout: "full" })).inboxLayout).toBe("full");
     expect(readForkSettings(storage({ inboxLayout: "split" })).inboxLayout).toBe("split");
   });
 });

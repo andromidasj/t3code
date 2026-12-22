@@ -200,7 +200,7 @@ const tiles = () =>
   );
 const tileLabel = (entry: { readonly id: ThreadId }) =>
   document
-    .querySelector(`[data-testid="space-grid-tile-${threadKey(entry)}"] .truncate`)
+    .querySelector(`[data-testid="space-grid-tile-${threadKey(entry)}"] .line-clamp-2`)
     ?.textContent?.trim() ?? null;
 const contextMenu = (element: Element) =>
   element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 }));

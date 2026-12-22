@@ -24,13 +24,8 @@ import {
   type InboxShortcutId,
   type InboxShortcuts,
 } from "./inboxShortcuts.logic";
-import {
-  focusInboxEdge,
-  inAnotherInboxRow,
-  INBOX_SEARCH_INPUT,
-  INBOX_SPLIT_PANE,
-  moveInboxFocus,
-} from "./inboxView";
+import { inAnotherInboxRow } from "./inboxRow";
+import { focusInboxEdge, INBOX_SEARCH_INPUT, INBOX_SPLIT_PANE, moveInboxFocus } from "./inboxView";
 
 /** Where an Inbox key handler lives, for the gate (see inboxKeyAllowed). */
 export interface InboxKeyScope {

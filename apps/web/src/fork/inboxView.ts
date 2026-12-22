@@ -22,6 +22,7 @@ import {
   type ForkSettings,
 } from "./forkSettings";
 import { NO_INBOX_FILTER, readInboxTab, type InboxFilter, type InboxTab } from "./inbox.logic";
+import { INBOX_LIST, OPEN_INBOX_ROW } from "./inboxRow";
 import { isRunKey } from "./inboxRuns.logic";
 import { useInboxUiStore } from "./inboxUiStore";
 import { resolveSpaces } from "./spaces.logic";
@@ -532,21 +533,8 @@ export function focusInboxEdge(container: HTMLElement, edge: "top" | "bottom"): 
 /** A list's search field (InboxSearchBar). */
 export const INBOX_SEARCH_INPUT = "[data-inbox-search-input]";
 
-const LIST_SELECTOR = "[data-inbox-list]";
 /** The Split layout's panel content, whichever of its tabs shows. */
 export const INBOX_SPLIT_PANE = "[data-inbox-split]";
-/** The row of what the Split layout has open. */
-const OPEN_ROW = '[data-inbox-row][aria-current="true"]';
-/**
- * Whether `target` is in a list row, its buttons included, other than the open one's: beside its
- * list, what is open leaves the answer digits alone there.
- */
-export function inAnotherInboxRow(target: EventTarget | null): boolean {
-  const row =
-    target instanceof Element ? target.closest(`${LIST_SELECTOR} [role="listitem"]`) : null;
-  return row !== null && row.querySelector(OPEN_ROW) === null;
-}
-
 const HOLDS_KEYBOARD = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 /** Remembers the list row taking focus as its tab's selection (rememberInboxFocus). */
@@ -564,7 +552,7 @@ export function rememberInboxRowFocus(list: HTMLElement, row: HTMLElement): void
  * list where a Space switch scrolled it.
  */
 export function focusInboxList(list?: HTMLElement | null, keepScroll = false): void {
-  const node = list ?? document.querySelector<HTMLElement>(LIST_SELECTOR);
+  const node = list ?? document.querySelector<HTMLElement>(INBOX_LIST);
   const active = document.activeElement;
   if (!node || node.contains(active) || isEditableFocused(active)) return;
   if (active?.closest(HOLDS_KEYBOARD) || isContextMenuOpen()) return;
@@ -587,7 +575,7 @@ function selectedRowIn(list: HTMLElement): HTMLElement | undefined {
 
 /** The shown list's row that focusInboxList would take, or null. */
 export function selectedInboxRow(): HTMLElement | null {
-  const list = document.querySelector<HTMLElement>(LIST_SELECTOR);
+  const list = document.querySelector<HTMLElement>(INBOX_LIST);
   return list === null ? null : (selectedRowIn(list) ?? null);
 }
 
@@ -596,7 +584,7 @@ export function selectedInboxRow(): HTMLElement | null {
  * listed, leaving the ask open. False when focus is on the list already, or can't go there.
  */
 export function focusOpenInboxRow(): boolean {
-  const list = document.querySelector<HTMLElement>(LIST_SELECTOR);
+  const list = document.querySelector<HTMLElement>(INBOX_LIST);
   if (list === null || list.contains(document.activeElement)) return false;
   if (document.querySelector(INBOX_SPLIT_PANE)?.closest(HOLDS_KEYBOARD)) return false;
   if (useInboxUiStore.getState().splitMaximized) {
@@ -604,7 +592,7 @@ export function focusOpenInboxRow(): boolean {
     flushSync(() => useInboxUiStore.setState({ splitMaximized: false }));
   }
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  const open = list.querySelector<HTMLElement>(OPEN_ROW);
+  const open = list.querySelector<HTMLElement>(OPEN_INBOX_ROW);
   if (open === null) focusInboxList(list);
   else {
     open.focus({ preventScroll: true, focusVisible: true });

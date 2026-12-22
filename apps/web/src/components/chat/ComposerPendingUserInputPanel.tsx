@@ -23,6 +23,7 @@ import { Kbd } from "../ui/kbd";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { inAnotherInboxRow } from "~/fork/inboxView";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
@@ -431,7 +432,8 @@ function subscribeToDocumentFocus(doc: Document, onChange: () => void) {
 /** The option (1–9) a key press picks in a pending question, or null. */
 export function pendingQuestionShortcutDigit(event: globalThis.KeyboardEvent): number | null {
   const target = event.target;
-  if (isInSideChatPane(target)) return null;
+  // Fork: beside the Inbox list, another row's digits aren't for this question.
+  if (isInSideChatPane(target) || inAnotherInboxRow(target)) return null;
   // Focus starts in the answer box, where a bare digit types, so a modifier selects there.
   let digit: number;
   if (isComposerEditorElement(target)) {

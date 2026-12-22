@@ -29,7 +29,7 @@ import {
 import { InboxFileTab } from "./InboxFileTab";
 import type { ReadOnlySourceQuoteSelection } from "~/components/files/ReadOnlySourcePreview";
 import { useInboxUiStore } from "./inboxUiStore";
-import { useActiveSpaceViewKey } from "./inboxView";
+import { useActiveSpaceViewKey, useInboxSplit } from "./inboxView";
 
 // Lazy as beside a thread (RightPanelSurfaceContent), so asks' links don't load the Board tab.
 const BoardRightPanelTab = lazy(() =>
@@ -77,17 +77,22 @@ const activeSurface = (hostRef: ScopedThreadRef) => {
 };
 
 /**
- * Beside an ask shown in `hostRef`'s right panel (its thread's, else the Inbox page's): a link it
- * opens there is remembered, and one an ask before it in the Space left open comes along, over
- * another thread or alone, until it is closed. Only that link moves, not the thread's own tabs:
- * the returned handlers go on the ask's text, so only a tab its link click opens is remembered.
+ * In the Full layout, a link an ask opens in `hostRef`'s right panel (its thread's, else the Inbox
+ * page's) comes along to the next ask in the Space until it is closed; in Split it stays put. Only
+ * that link moves, not the thread's own tabs: the returned handlers go on the ask's text, so only a
+ * tab its link click opens is remembered.
  */
 export function useInboxPanelLink(hostRef: ScopedThreadRef | null) {
   const hostKey = hostRef === null ? null : scopedThreadKey(hostRef);
   const spaceId = useActiveSpaceViewKey();
+  const split = useInboxSplit();
   const linkClicked = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the right panel store, where an ask's links open (a pull request's after a lookup), and brings the open one to this ask's panel
   useEffect(() => {
+    if (split) {
+      useInboxUiStore.setState({ panelLink: null });
+      return;
+    }
     const host = hostKey === null ? null : parseScopedThreadKey(hostKey);
     if (host === null) return;
     const link = useInboxUiStore.getState().panelLink;
@@ -132,7 +137,7 @@ export function useInboxPanelLink(hostRef: ScopedThreadRef | null) {
         useInboxUiStore.setState({ panelLink: { spaceId, hostRef: host, surfaceId: active.id } });
       }
     });
-  }, [hostKey, spaceId]);
+  }, [hostKey, spaceId, split]);
   return {
     onClickCapture: (event: MouseEvent) => {
       if (event.target instanceof Element && event.target.closest("a") !== null) {

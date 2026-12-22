@@ -537,6 +537,16 @@ const LIST_SELECTOR = "[data-inbox-list]";
 export const INBOX_SPLIT_PANE = "[data-inbox-split]";
 /** The row of what the Split layout has open. */
 const OPEN_ROW = '[data-inbox-row][aria-current="true"]';
+/**
+ * Whether `target` is in a list row, its buttons included, other than the open one's: beside its
+ * list, what is open leaves the answer digits alone there.
+ */
+export function inAnotherInboxRow(target: EventTarget | null): boolean {
+  const row =
+    target instanceof Element ? target.closest(`${LIST_SELECTOR} [role="listitem"]`) : null;
+  return row !== null && row.querySelector(OPEN_ROW) === null;
+}
+
 const HOLDS_KEYBOARD = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 /** Remembers the list row taking focus as its tab's selection (rememberInboxFocus). */

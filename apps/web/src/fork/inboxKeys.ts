@@ -24,7 +24,13 @@ import {
   type InboxShortcutId,
   type InboxShortcuts,
 } from "./inboxShortcuts.logic";
-import { focusInboxEdge, INBOX_SEARCH_INPUT, INBOX_SPLIT_PANE, moveInboxFocus } from "./inboxView";
+import {
+  focusInboxEdge,
+  inAnotherInboxRow,
+  INBOX_SEARCH_INPUT,
+  INBOX_SPLIT_PANE,
+  moveInboxFocus,
+} from "./inboxView";
 
 /** Where an Inbox key handler lives, for the gate (see inboxKeyAllowed). */
 export interface InboxKeyScope {
@@ -96,14 +102,7 @@ export function inboxKeyActs(
   shortcut = inboxShortcut(shortcuts, id),
 ): boolean {
   if (shortcut === null) return false;
-  // Beside its list, an open ask leaves the answer digits alone while another row is highlighted.
-  if (
-    id === "answer" &&
-    event.target instanceof Element &&
-    event.target.closest('[data-inbox-list] [data-inbox-row]:not([aria-current="true"])') !== null
-  ) {
-    return false;
-  }
+  if (id === "answer" && inAnotherInboxRow(event.target)) return false;
   // Thread Find closes on Escape from wherever focus is, after this capture handler.
   if (shortcut.key === "escape" && document.querySelector("[data-thread-find-bar]") !== null) {
     return false;

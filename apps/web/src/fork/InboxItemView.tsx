@@ -1294,10 +1294,10 @@ function InboxAnswerBannerTitle(props: {
         <span className="shrink-0 whitespace-pre text-muted-foreground">
           <T context="composer banner, followed by the ask the send answers">Answering:</T>{" "}
         </span>
-        {/* The ask gives way first, so where the answer goes always shows. */}
-        <span className="min-w-0 truncate">{props.ask}</span>
+        {/* The ask gives way first, down to a word or two, then where the answer goes. */}
+        <span className="min-w-16 truncate">{props.ask}</span>
         {props.threadTitle === null ? null : (
-          <span className="max-w-[45%] shrink-0 truncate whitespace-pre font-normal text-muted-foreground">
+          <span className="max-w-[min(45%,100%-9rem)] shrink-0 truncate whitespace-pre font-normal text-muted-foreground">
             {" · "}
             {gt({ context: "where a composer answer goes, before a thread title" })`in ${{
               thread: props.threadTitle,

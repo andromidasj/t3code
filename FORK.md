@@ -539,21 +539,21 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      a done one): a done item opens read-only, an open one with **Open as ask**, and a relative
      `.md` link to no item stays plain text.
      **Labs → Inbox layout** picks how an ask, a thread request, a closed ask or a job opens:
-     **Full** (the default, all of the above) in the list's place, or **Split** in the right
-     panel beside its list, as pull requests and issues do; it switches at once, with the same
-     ask open. In Split the list stays, the open row tinted, and the route stays `/inbox`; the
-     panel has the ask's thread (its card, conversation, composer, requests) under a line with
-     the thread's title, which opens it, and the ask's ID. What is open has one tab of its own,
-     first and always in front when it opens; the links it opens (pull requests, files, Board
-     items, threads) are tabs beside it, kept for when it is open again this session and never
-     shown with another ask. None of it touches its thread's own right panel or details, which
-     come back as they were in Threads. The panel has no thread details, terminal, diff or new
-     tabs, so a command in the conversation has no Run button there. Opening focuses the panel, never an answer; ↑/↓ in the list only move
-     the highlight, and answer keys do nothing while another row has it. Escape goes from the ask
-     to its row, then closes it. Closing its own tab, or ⌥⌘B, closes it too, and ⌥⌘B opens the
-     last one again; maximize hides the list and holds from ask to ask. In a closed ask or a job
-     only the step keys move, not ↑/↓. In a narrow window the panel lies over the list and one
-     Escape closes it. Projects itself is the same in both.
+     **Full** (the default, all of the above) in the list's place, or **Split** in the right panel
+     beside its list, as pull requests and issues do; it switches at once, with the same ask open.
+     In Split the list stays, the open row tinted, and the route stays `/inbox`; the panel has the
+     ask's thread (its card, conversation, composer, requests) under a line with the thread's title,
+     which opens it, and the ask's ID. What is open has one tab of its own, first and always in
+     front when it opens; the links it opens (pull requests, files, Board items, threads) are tabs
+     beside it, kept for when it is open again this session and never shown with another ask. None
+     of it touches its thread's own right panel or details, which come back as they were in Threads.
+     The panel has no thread details, terminal, diff or new tabs, so a command in the conversation
+     has no Run button there. Opening focuses the panel, never an answer; ↑/↓ in the list only move
+     the highlight, and answer keys, an ask's or a question's, do nothing while another row or its
+     buttons have focus. Escape goes from the ask to its row, then closes it. Closing its own tab,
+     or ⌥⌘B, closes it too, and ⌥⌘B opens the last one again; maximize hides the list and holds from
+     ask to ask. In a closed ask or a job only the step keys move, not ↑/↓. In a narrow window the
+     panel lies over the list and one Escape closes it. Projects itself is the same in both.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a
      trailing `[t3-delivery: <mode>]` line on its prompt, which the agent reads and the app hides.
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;

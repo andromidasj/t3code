@@ -8437,6 +8437,72 @@ it("Split: browsing asks always shows the ask itself, with the links it opened k
   expect(deskPanel()).toEqual(before);
 });
 
+/** The Board with its "copy" ask over a second thread instead of the desk's. */
+const boardOverTwoThreads = (second: FakeThread) => ({
+  ...BOARD,
+  desks: BOARD.desks.slice(0, 1).map((desk) => ({
+    ...desk,
+    items: desk.items.map((item) =>
+      item.id === "copy"
+        ? { ...item, thread: `t3-thread://v2/${ENVIRONMENT_ID}/${second.id}` }
+        : item,
+    ),
+  })),
+});
+
+it("Split: a link stays with the ask that opened it, from its card alone, over another thread, and from Full (8e 3, 4)", async () => {
+  closeBoardTabsAfter();
+  const second = threadWithHistory("second-desk", 1);
+  await using env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    otherOnGitHub: true,
+    threads: [second],
+    board: boardOverTwoThreads(second),
+  });
+  const { router } = env;
+  const secondPanel = () =>
+    useRightPanelStore.getState().byThreadKey[
+      scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, second.id))
+    ];
+  const openLink = async () => {
+    await askCard().getByRole("link", { name: "the fix" }).click();
+    await vi.waitFor(() => expect(splitTabs()).toContain("#12*"));
+  };
+  const stepsToCopy = async () => {
+    await userEvent.keyboard(stepNextKey);
+    await expect.element(askCard().getByRole("heading", { name: /Send the launch/ })).toBeVisible();
+    expect(splitTabs()).toEqual(["Send the launch note?*"]);
+    expect(secondPanel()).toBeUndefined();
+  };
+  await mainRow(/How much budget/).click();
+  await openLink();
+  await stepsToCopy();
+  expect(deskPanel().panel).toBeUndefined();
+
+  // Its answers go to a new thread now, so it opens as its card alone, with a panel of its own.
+  await act(() => router.navigate({ to: "/inbox", search: {} }));
+  routeToNewThread("studio/budget");
+  await mainRow(/How much budget/).click();
+  await expect.element(askCard()).toBeVisible();
+  await openLink();
+  await stepsToCopy();
+
+  // A link Full left open beside its thread isn't carried on in Split either.
+  await act(() => router.navigate({ to: "/inbox", search: {} }));
+  localStorage.removeItem("t3code:fork:board-answer-routes");
+  await act(() => updateForkSettings({ inboxLayout: "full" }));
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
+  );
+  await openLink();
+  await act(() => updateForkSettings({ inboxLayout: "split" }));
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  await expect.element(askCard()).toBeVisible();
+  await stepsToCopy();
+});
+
 it("Split: an answer opens the next ask without the last one's links, and the last answer closes the panel on inbox zero (8e 3, 5)", async () => {
   closeBoardTabsAfter();
   await using env = await mountInbox({
@@ -8491,6 +8557,14 @@ it("Split: arrows only move the highlight, Enter opens and marks read, and Escap
   await userEvent.keyboard("{ArrowDown}");
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/a3"));
   await userEvent.keyboard("1");
+  // Its row's buttons are its own too: closing its menu leaves focus on one.
+  const more = page.getByRole("button", { name: "More for Ask number 3?" });
+  await more.click();
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(more).toHaveFocus();
+  await userEvent.keyboard("1");
+  document.querySelector<HTMLElement>('[data-inbox-key="studio/a3"]')!.focus();
   expect(router.state.location.search).toEqual({ inboxItem: "studio/a2" });
   expect(unreadRows()).toEqual(["studio/a1", "studio/a3"]);
   expect(openRows()).toEqual(["studio/a2"]);
@@ -8545,6 +8619,37 @@ it("Split: a question is answered from the panel's composer, then the same threa
   await vi.waitFor(() => expect(router.state.location.search).toEqual({}));
   await expectInboxZero(router);
   await vi.waitFor(() => expect(splitPane()).toBeNull());
+});
+
+it("Split: a digit on another row never answers the open question (8e 5)", async () => {
+  const asking = threadAskingQuestion();
+  await using _env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    threads: [asking],
+    board: { ...BOARD, desks: [] },
+  });
+  await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
+  requestRow(asking)!.click();
+  await vi.waitFor(() => expect(composerQuestion()).toBe("asking-question"));
+  await userEvent.keyboard("{Escape}");
+  const askingKey = `${threadKey(asking)}:asking-question`;
+  await vi.waitFor(() => expect(focusedKey()).toBe(askingKey));
+  await userEvent.keyboard("{ArrowDown}");
+  await vi.waitFor(() => expect(focusedKey()).toBe(threadKey(REPLY_THREAD)));
+  await userEvent.keyboard("1");
+  // A pick shows at once, before its answer goes out.
+  await expect
+    .element(page.getByRole("button", { name: /East/ }).first())
+    .toHaveAttribute("aria-pressed", "false");
+  expect(runtimeResponses()).toEqual([]);
+  // On its own row it is.
+  await userEvent.keyboard("{ArrowUp}");
+  await vi.waitFor(() => expect(focusedKey()).toBe(askingKey));
+  await userEvent.keyboard("1");
+  await vi.waitFor(() =>
+    expect(runtimeResponses().map((command) => command.requestId)).toEqual(["asking-question"]),
+  );
 });
 
 it("Split: an approval opens to its card, never to a decision, and is answered there (8e 2, 5)", async () => {

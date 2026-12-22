@@ -42,6 +42,7 @@ import {
 import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 
+import { useKeptField } from "../../fork/keptFields";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -163,12 +164,16 @@ function PendingSecretRequestForm(props: {
   // A reference answers one value, so a card with fields is always typed.
   const configuredSources = useSecretRequestSources(props.environmentId);
   const sources = multiple ? NO_SOURCES : configuredSources;
-  const [sourceId, setSourceId] = useState<SecretProviderId | null>(null);
+  // Fork: what is typed is kept while the Inbox's Split layout has another tab in front.
+  const [sourceId, setSourceId] = useKeptField<SecretProviderId | null>(`${item.id}:source`, null);
   const source = sources.find((candidate) => candidate.id === sourceId) ?? null;
-  const [values, setValues] = useState<Readonly<Record<string, string>>>({});
-  const [reference, setReference] = useState("");
+  const [values, setValues] = useKeptField<Readonly<Record<string, string>>>(
+    `${item.id}:values`,
+    {},
+  );
+  const [reference, setReference] = useKeptField(`${item.id}:reference`, "");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useKeptField<string | null>(`${item.id}:error`, null);
   // Enter and click can both submit before a render.
   const inFlight = useRef(false);
   const inputs = secretRequestInputs(item, messages);

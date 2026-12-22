@@ -66,6 +66,7 @@ import { inboxKeyActs } from "./inboxKeys";
 import { inboxFileQuote } from "./InboxRightPanel";
 import { matchesInboxShortcut } from "./inboxShortcuts.logic";
 import { useInboxUiStore } from "./inboxUiStore";
+import { KeptFieldsContext } from "./keptFields";
 import { focusInboxList, INBOX_SPLIT_PANE, selectedInboxRow } from "./inboxView";
 import { useBackToInboxList } from "./useInbox";
 
@@ -222,6 +223,8 @@ export function InboxSplitPanel(props: {
   const { hostRef, threadRef } = open;
   const hostKey = scopedThreadKey(hostRef);
   const guestKey = threadRef === null ? null : scopedThreadKey(threadRef);
+  const [typed, setTyped] = useState(() => ({ hostKey, fields: new Map<string, unknown>() }));
+  if (typed.hostKey !== hostKey) setTyped({ hostKey, fields: new Map() });
   const opens = useInboxUiStore((state) => state.splitOpens);
   const maximizedPick = useInboxUiStore((state) => state.splitMaximized);
   const sheetLayout = useRightPanelSheetLayout();
@@ -419,7 +422,7 @@ export function InboxSplitPanel(props: {
           className="flex min-h-0 min-w-0 flex-1 flex-col outline-none"
         >
           {active.kind === "inbox" ? (
-            props.children
+            <KeptFieldsContext value={typed.fields}>{props.children}</KeptFieldsContext>
           ) : (
             <InboxSplitLink
               key={hostKey}

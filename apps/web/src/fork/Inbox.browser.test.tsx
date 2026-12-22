@@ -48,7 +48,11 @@ import {
 } from "~/composerDraftStore";
 import { openCommandPalette } from "~/commandPaletteBus";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
-import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
+import {
+  inboxAskPanelRef,
+  selectThreadRightPanelState,
+  useRightPanelStore,
+} from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
@@ -8650,6 +8654,47 @@ it("Split: a digit on another row never answers the open question (8e 5)", async
   await vi.waitFor(() =>
     expect(runtimeResponses().map((command) => command.requestId)).toEqual(["asking-question"]),
   );
+});
+
+it("Split: a half-typed secret is still there after its thread's link was in front, or the window narrowed (r2 #1)", async () => {
+  closeBoardTabsAfter();
+  const secret = threadAskingForSecret("vault-path", "Deploy token", { title: "Ship the fix" });
+  await using _env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    otherOnGitHub: true,
+    threads: [secret],
+  });
+  await vi.waitFor(() => expect(requestRow(secret)).not.toBeNull());
+  const key = requestRow(secret)!.dataset.inboxKey!;
+  requestRow(secret)!.click();
+  const field = () =>
+    document.querySelector<HTMLInputElement>('form[data-v2-item-type="secret_request"] input');
+  await vi.waitFor(() => expect(document.activeElement).toBe(field()));
+  await userEvent.keyboard("half-typed");
+  await act(() =>
+    useRightPanelStore
+      .getState()
+      .openPullRequest(inboxAskPanelRef(ENVIRONMENT_ID, "request", key), {
+        projectId: OTHER_PROJECT,
+        repository: "acme/render",
+        number: 12,
+      }),
+  );
+  await vi.waitFor(() => expect(splitTabs()).toEqual(["Asking for a secret", "#12*"]));
+  expect(field()).toBeNull();
+  await panelTab("Asking for a secret").click();
+  await vi.waitFor(() => expect(field()?.value).toBe("half-typed"));
+  // The narrow window's panel over the list is another one.
+  onTestFinished(() => page.viewport(1400, 900));
+  await page.viewport(820, 800);
+  await vi.waitFor(() => expect(splitPane()?.closest('[role="dialog"]')).not.toBeNull());
+  await vi.waitFor(() => expect(field()?.value).toBe("half-typed"));
+  // Closing the request forgets it.
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(splitPane()).toBeNull());
+  requestRow(secret)!.click();
+  await vi.waitFor(() => expect(field()?.value).toBe(""));
 });
 
 it("Split: an approval opens to its card, never to a decision, and is answered there (8e 2, 5)", async () => {

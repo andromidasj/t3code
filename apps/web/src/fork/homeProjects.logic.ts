@@ -479,6 +479,59 @@ export function projectHealth(
   return { health: "onTrack", amber: false };
 }
 
+/** A project's steps: its chunks, else its checkpoints, titled by id; none with neither. */
+export const projectMilestones = (
+  plan: Pick<BoardProjectPlan, "chunks" | "verified">,
+): ReadonlyArray<BoardProjectChunk> =>
+  plan.chunks ??
+  (plan.verified === null
+    ? []
+    : checkpoints.map((step) => ({
+        title: step,
+        state: plan.verified?.includes(step) ? "done" : "todo",
+        note: "",
+      })));
+
+export type ProjectGroup = "inProgress" | "waiting" | "upNext";
+
+const projectGroup = (plan: Pick<BoardProjectPlan, "chunks" | "waiting">): ProjectGroup =>
+  plan.waiting !== null
+    ? "waiting"
+    : plan.chunks?.some((chunk) => chunk.state === "active")
+      ? "inProgress"
+      : "upNext";
+
+/** Projects' groups in the order the list shows them, each in the order given. */
+export const groupProjects = <T extends { readonly project: Pick<BoardProjectEntry, "plan"> }>(
+  projects: ReadonlyArray<T>,
+): ReadonlyArray<{ readonly id: ProjectGroup; readonly entries: ReadonlyArray<T> }> =>
+  (["inProgress", "waiting", "upNext"] as const).map((id) => ({
+    id,
+    entries: projects.filter((entry) => projectGroup(entry.project.plan) === id),
+  }));
+
+/** What a project's pill says: its health, "On track" only once work is under way, else null. */
+export function projectPill(...args: Parameters<typeof projectHealth>) {
+  const read = projectHealth(...args);
+  return read.health === "onTrack" && projectGroup(args[0]) !== "inProgress" ? null : read;
+}
+
+/**
+ * Where a Projects search finds a project whose name doesn't say so: its next step, else a
+ * milestone, which its card doesn't list.
+ */
+export function projectSearchHit(
+  project: Pick<BoardProjectEntry, "name" | "plan">,
+  query: string,
+): { readonly kind: "next" } | { readonly kind: "milestone"; readonly title: string } | null {
+  const needle = query.trim().toLowerCase();
+  const hit = (text: string) => text.toLowerCase().includes(needle);
+  if (needle === "" || hit(project.name)) return null;
+  if (hit(project.plan.next)) return { kind: "next" };
+  const title = project.plan.chunks?.find((chunk) => hit(chunk.title))?.title;
+  return title === undefined ? null : { kind: "milestone", title };
+}
+
 /** An open pull request of a project's threads, as its card lists it. */
 export interface ProjectPullRequest {
   readonly key: string;
@@ -597,6 +650,10 @@ export function boardProjectEntries(
     .toSorted((a, b) => compareProjectPlans(a.plan, a.name, b.plan, b.name));
 }
 
+/** How long a project has waited, in its largest unit: "2d", not "2d 3h". */
+export const waitedFor = (waiting: BoardProjectWaiting, now: number): string =>
+  formatElapsed(now - Date.parse(waiting.since)).split(" ")[0]!;
+
 /** How many project widgets the sidebar shows for a Space. */
 const PROJECT_WIDGETS = 4;
 
@@ -620,9 +677,7 @@ export function projectWidgetLine(
   const note = plan.chunks?.find((chunk) => chunk.state === "active" && chunk.note !== "")?.note;
   if (note !== undefined) return { kind: "note", text: note };
   if (plan.waiting !== null) {
-    // The largest unit only: a widget has room for "2d", not "2d 3h".
-    const elapsed = formatElapsed(now - Date.parse(plan.waiting.since)).split(" ")[0]!;
-    return { kind: "waiting", on: plan.waiting.on, elapsed };
+    return { kind: "waiting", on: plan.waiting.on, elapsed: waitedFor(plan.waiting, now) };
   }
   return plan.next === "" ? null : { kind: "next", text: plan.next };
 }

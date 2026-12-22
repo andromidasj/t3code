@@ -444,7 +444,7 @@ export function useOpenInboxRequest() {
   };
 }
 
-/** Opens one of the Inbox's rows: an ask in `tab`, a thread request, or a reply's thread. */
+/** Opens one of the Inbox's rows: an ask in `tab`, a thread request, a job, a project, or a reply's thread. */
 export function useOpenInboxEntry() {
   const openItem = useOpenInboxItem();
   const openRequest = useOpenInboxRequest();
@@ -461,7 +461,13 @@ export function useOpenInboxEntry() {
               search: { ...inboxTabSearch("running"), inboxRun: entry.key },
               replace: options.replace ?? false,
             })
-          : openThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id });
+          : entry.kind === "project"
+            ? navigate({
+                to: INBOX_PATH,
+                search: { ...inboxTabSearch("projects"), inboxProject: entry.key },
+                replace: options.replace ?? false,
+              })
+            : openThread({ environmentId: entry.thread.environmentId, threadId: entry.thread.id });
 }
 
 /** Whether this client holds the thread now, so a Board link's id as written names it. */
@@ -722,11 +728,13 @@ export function useInboxStepKeys(model: InboxModel) {
   const routeItem = useRouteInboxItem();
   const routeRequest = useRouteInboxRequest();
   const split = useInboxSplit();
-  // The Split layout's panels step beside their list: a job as one of Running's rows, Recently
-  // closed's by its own keys (useInboxSequenceKeys), whose rows this tab's sequence lacks.
+  // The Split layout's panels step beside their list: a job or a project as one of its tab's rows,
+  // Recently closed's by its own keys (useInboxSequenceKeys), whose rows this tab's sequence lacks.
   const routeRun = useLocation({ select: (location) => location.search.inboxRun ?? null });
+  const routeProject = useLocation({ select: (location) => location.search.inboxProject ?? null });
   const closedOpen = useLocation({ select: (location) => location.search.inboxClosed != null });
-  const currentKey = routeItem ?? routeRequest ?? (split && tab === "running" ? routeRun : null);
+  const besideKey = tab === "running" ? routeRun : tab === "projects" ? routeProject : null;
+  const currentKey = routeItem ?? routeRequest ?? (split ? besideKey : null);
   const routeThread = useThreadRouteRef();
   const openEntry = useOpenInboxEntry();
   const router = useRouter();

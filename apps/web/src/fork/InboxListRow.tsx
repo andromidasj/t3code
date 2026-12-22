@@ -181,16 +181,29 @@ export function InboxGroup(props: {
   readonly label: string;
   readonly icon: LucideIcon;
   readonly rows: ReadonlyArray<ReactElement>;
+  /** The rows are cards, set apart by space rather than a line. */
+  readonly cards?: boolean;
 }) {
   return (
     <section aria-label={props.label}>
-      <div className="flex items-center gap-2 px-3 pb-1 font-medium text-muted-foreground/70 text-xs">
+      <div
+        className={cn(
+          "flex items-center gap-2 font-medium text-muted-foreground/70 text-xs",
+          props.cards ? "px-0.5 pb-2" : "px-3 pb-1",
+        )}
+      >
         <props.icon aria-hidden className="size-3.5 shrink-0" />
         <h2 className="shrink-0">{props.label}</h2>
         <span className="shrink-0 text-muted-foreground/50 tabular-nums">{props.rows.length}</span>
         <Separator aria-hidden className="min-w-2 flex-1" />
       </div>
-      <InboxRows label={props.label} rows={props.rows} />
+      {props.cards ? (
+        <div role="list" aria-label={props.label} className="flex flex-col gap-2">
+          {props.rows}
+        </div>
+      ) : (
+        <InboxRows label={props.label} rows={props.rows} />
+      )}
     </section>
   );
 }

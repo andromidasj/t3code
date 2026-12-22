@@ -47,7 +47,7 @@ export const STATE_DOT: Readonly<Record<BoardRunState, string>> = {
   offline: "bg-muted-foreground/50",
 };
 
-function useRunStateLabels(): Readonly<Record<BoardRunState, string>> {
+export function useRunStateLabels(): Readonly<Record<BoardRunState, string>> {
   const gt = useGT();
   return {
     running: gt({ context: "a long AI job that is running" })`Running`,
@@ -228,8 +228,8 @@ function OwnerThreadButton(props: {
   );
 }
 
-/** A panel's one line and its way back, while it has no job to show. */
-function RunPanelNotice({
+/** A panel's one line and its way back, while it has no job or project to show. */
+export function InboxPanelNotice({
   ref,
   text,
   children,
@@ -289,22 +289,22 @@ export function InboxRunPanel(props: {
   if (entry === null) {
     if (props.state === "gone") {
       return props.ended === null ? (
-        <RunPanelNotice ref={ref} text={gt`This job is no longer running.`}>
+        <InboxPanelNotice ref={ref} text={gt`This job is no longer running.`}>
           {backButton}
-        </RunPanelNotice>
+        </InboxPanelNotice>
       ) : (
         <EndedRunArticle ref={ref} entry={props.ended} controls={backButton} />
       );
     }
-    if (props.pending) return <RunPanelNotice ref={ref} text={gt`Loading the board…`} />;
+    if (props.pending) return <InboxPanelNotice ref={ref} text={gt`Loading the board…`} />;
     return (
-      <RunPanelNotice ref={ref} text={gt`Couldn't read this job's board.`}>
+      <InboxPanelNotice ref={ref} text={gt`Couldn't read this job's board.`}>
         <Button size="xs" variant="outline" onClick={props.onRetry}>
           <RefreshCwIcon />
           {gt`Try again`}
         </Button>
         {backButton}
-      </RunPanelNotice>
+      </InboxPanelNotice>
     );
   }
   const { run } = entry;

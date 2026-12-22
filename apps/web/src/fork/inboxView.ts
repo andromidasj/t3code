@@ -78,6 +78,8 @@ export interface InboxPageSearch extends InboxSearch {
   readonly inboxClosed?: string | undefined;
   /** The run Running's job view shows, by its Board, desk and run id (inboxRunKey). */
   readonly inboxRun?: string | undefined;
+  /** The project Projects shows, by its desk and name (BoardProjectEntry's key). */
+  readonly inboxProject?: string | undefined;
 }
 
 export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPageSearch {
@@ -89,6 +91,7 @@ export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPa
   const askedRun = askKeyFromUrl(search.inboxRun);
   // One an older build kept names no Board, so it could be any desk's of that name.
   const run = askedRun !== null && isRunKey(askedRun) ? askedRun : null;
+  const project = askKeyFromUrl(search.inboxProject);
   return {
     ...inboxTabSearchFromUrl(search),
     ...(item === null ? {} : { inboxItem: item }),
@@ -97,6 +100,7 @@ export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPa
     ...(findIn === null ? {} : { inboxFindIn: findIn }),
     ...(closed === null ? {} : { inboxClosed: closed }),
     ...(run === null ? {} : { inboxRun: run }),
+    ...(project === null ? {} : { inboxProject: project }),
   };
 }
 
@@ -145,13 +149,14 @@ const VIEW_ROUTES_KEY = "t3code:fork:sidebar-view-routes";
 const ViewRouteSchema = Schema.Struct({
   /** The thread Threads showed, as a scoped thread key; null when it showed none. */
   thread: Schema.optional(Schema.NullOr(Schema.String)),
-  /** The Inbox's tab and the ask it had open, on Recently closed what it had open, on Running the job. */
+  /** The Inbox's tab and what it had open there: an ask, a closed ask, a job or a project. */
   inbox: Schema.optional(
     Schema.Struct({
       tab: Schema.String,
       item: Schema.NullOr(Schema.String),
       closed: Schema.optional(Schema.String),
       run: Schema.optional(Schema.String),
+      project: Schema.optional(Schema.String),
     }),
   ),
   /** By tab, the row last selected in its list (or the ask open from it) and where it sat. */
@@ -191,6 +196,10 @@ function routePlace(router: Pick<AnyRouter, "state">): {
       tab === "running" && item === null && typeof search.inboxRun === "string"
         ? search.inboxRun
         : null;
+    const project =
+      tab === "projects" && item === null && typeof search.inboxProject === "string"
+        ? search.inboxProject
+        : null;
     return {
       view: "inbox",
       route: {
@@ -199,6 +208,7 @@ function routePlace(router: Pick<AnyRouter, "state">): {
           item,
           ...(closed === null ? {} : { closed }),
           ...(run === null ? {} : { run }),
+          ...(project === null ? {} : { project }),
         },
       },
     };

@@ -14,10 +14,14 @@ import {
   boardProjectEntries,
   chunkProgress,
   formatElapsed,
+  groupProjects,
   homeProjectLinks,
   homeProjects,
   pickProjectWidgets,
   projectHealth,
+  projectMilestones,
+  projectPill,
+  projectSearchHit,
   projectWidgetLine,
   verifiedStage,
 } from "./homeProjects.logic";
@@ -402,6 +406,22 @@ describe("project health", () => {
     expect(amber({ due: "2026-12-29", chunks: done, waiting: since(1) })).toBe(false);
   });
 
+  it("says in its pill what to flag first, and On track only for a project under way", () => {
+    const waiting = { on: "Legal", since: "2026-12-15T18:00:00.000Z" };
+    const updatedAt = "2026-12-01T12:00:00-06:00";
+    const pill = (extra: object) => projectPill(plan(extra), now, CENTRAL)?.health ?? null;
+    expect(pill({ due: "2026-12-20", waiting, updatedAt })).toBe("overdue");
+    expect(pill({ due: "2026-12-22", waiting, updatedAt })).toBe("dueSoon");
+    expect(pill({ waiting, updatedAt })).toBe("waiting");
+    expect(pill({ updatedAt })).toBe("stale");
+    expect(pill({})).toBe("onTrack");
+    // Nothing active yet: nothing to flag.
+    const todo = [{ title: "Outline", state: "todo", note: "" }];
+    expect(pill({ chunks: todo })).toBeNull();
+    expect(pill({ chunks: null, verified: ["scope"] })).toBeNull();
+    expect(pill({ chunks: todo, updatedAt })).toBe("stale");
+  });
+
   it("turns over at midnight on the Mac's calendar, not Central's", () => {
     // 11:59 PM and 12:00 AM in Chicago, while Tokyo is already into the next day.
     const before = Date.parse("2026-12-22T05:59:00.000Z");
@@ -514,6 +534,56 @@ describe("Projects entries", () => {
     ]);
     expect(entry).toMatchObject({ name: "Solo", thread: null, prs: [] });
     expect(entry!.lineage.size).toBe(0);
+  });
+});
+
+describe("Projects list", () => {
+  const entry = (name: string, extra: object = {}) => ({
+    project: {
+      name,
+      plan: parseBoardPayload({
+        desks: [{ slug: "studio", name: "Studio", projects: [{ name, ...extra }] }],
+      })!.desks[0]!.projects![0]!,
+    },
+  });
+  const active = [{ title: "Draft", state: "active", note: "" }];
+
+  it("puts projects in progress first, then the ones waiting on others, then the rest, in the order given", () => {
+    const waiting = { on: "Legal", since: "2026-12-15T18:00:00.000Z" };
+    const groups = groupProjects([
+      entry("Rest 1"),
+      entry("Waiting, with work under way", { chunks: active, waiting }),
+      entry("Under way 1", { chunks: active }),
+      entry("Rest 2", { chunks: [{ title: "Held", state: "waiting", note: "" }] }),
+      entry("Under way 2", { chunks: active }),
+    ]);
+    expect(groups.map(({ id, entries }) => [id, entries.map((e) => e.project.name)])).toEqual([
+      ["inProgress", ["Under way 1", "Under way 2"]],
+      ["waiting", ["Waiting, with work under way"]],
+      ["upNext", ["Rest 1", "Rest 2"]],
+    ]);
+  });
+
+  it("counts a project's chunks, else its checkpoints, else nothing", () => {
+    const states = (extra: object) =>
+      projectMilestones(entry("Atlas", extra).project.plan).map((step) => step.state);
+    expect(states({ chunks: active, verified: ["scope"] })).toEqual(["active"]);
+    expect(states({ verified: ["scope", "qa"] })).toEqual(["done", "todo", "done", "todo", "todo"]);
+    expect(states({})).toEqual([]);
+  });
+
+  it("names what a search found when the project's name doesn't say it", () => {
+    const { project } = entry("Atlas launch", {
+      next: "Book the venue",
+      chunks: [{ title: "Contract", state: "done", note: "" }],
+    });
+    expect(projectSearchHit(project, "")).toBeNull();
+    expect(projectSearchHit(project, "ATLAS")).toBeNull();
+    expect(projectSearchHit(project, "venue")).toEqual({ kind: "next" });
+    expect(projectSearchHit(project, " contract ")).toEqual({
+      kind: "milestone",
+      title: "Contract",
+    });
   });
 });
 

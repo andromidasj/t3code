@@ -139,7 +139,7 @@ function useSidebarSection(
       });
       return { tab, key };
     }
-    // A closed ask or job stays the place while it lists, or while its Board may still list it.
+    // A closed ask, job or project stays the place while it lists, or while its Board may list it.
     const closed = tab === "closed" ? (left.inbox?.closed ?? null) : null;
     const keepClosed =
       closed !== null &&
@@ -147,12 +147,18 @@ function useSidebarSection(
         boardAskState(board, closed) === "unknown");
     const run = tab === "running" ? (left.inbox?.run ?? null) : null;
     const keepRun = run !== null && boardRunState(board, run) !== "gone";
+    const project = tab === "projects" ? (left.inbox?.project ?? null) : null;
+    const keepProject =
+      project !== null &&
+      (model.projects.some((entry) => entry.key === project) ||
+        boardAskState(board, project) === "unknown");
     void navigate({
       to: INBOX_PATH,
       search: {
         ...inboxTabSearch(tab),
         ...(keepClosed ? { inboxClosed: closed } : {}),
         ...(keepRun ? { inboxRun: run } : {}),
+        ...(keepProject ? { inboxProject: project } : {}),
       },
       replace,
     });

@@ -9,12 +9,14 @@ import {
   BotIcon,
   CircleCheckIcon,
   CircleDashedIcon,
+  CirclePlayIcon,
   CircleSlashIcon,
   CircleXIcon,
   ClockIcon,
   EllipsisIcon,
   FilterIcon,
   HandIcon,
+  HourglassIcon,
   InboxIcon,
   KeyRoundIcon,
   LinkIcon,
@@ -47,11 +49,22 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
+import {
+  inboxAskPanelRef,
+  selectThreadRightPanelState,
+  useRightPanelStore,
+} from "~/rightPanelStore";
 import { useQuietThreadShells } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 
 import { toastCitedAskGone } from "./askCitation";
-import { boardItemDomain, findBoardItem, plainBoardText, type BoardItemRow } from "./board.logic";
+import {
+  boardAskState,
+  boardItemDomain,
+  findBoardItem,
+  plainBoardText,
+  type BoardItemRow,
+} from "./board.logic";
 import { boardThreadLinkRef, readableBoardAnswer } from "./boardAnswer.logic";
 import { useHasBoardReplyDraft } from "./BoardItemAnswer";
 import type { BoardDataSnapshot } from "./boardData";
@@ -65,6 +78,7 @@ import {
   type BoardSentAnswers,
 } from "./boardSentAnswers";
 import { updateForkSettings, useForkSettings } from "./forkSettings";
+import { groupProjects, type ProjectGroup } from "./homeProjects.logic";
 import { useSpaceOfAsk } from "./useSpaceScope";
 import {
   findInboxAsk,
@@ -72,6 +86,7 @@ import {
   inboxMovePlace,
   inboxRunningEntries,
   inboxPriority,
+  inboxSequence,
   inboxTabCount,
   isAsleep,
   isInboxFilterActive,
@@ -107,7 +122,8 @@ import { retryInboxRequestCards, useInboxRequestThreadRef } from "./inboxRequest
 import { InboxSplit, type InboxSplitSelection } from "./InboxSplit";
 import { InboxSplitTitlebarControls, useInboxSplitToggleKeys } from "./InboxSplitPanel";
 import { InboxRightPanel, useInboxPanelRef } from "./InboxRightPanel";
-import { InboxProjectCard } from "./InboxProjects";
+import { InboxProjectPanel } from "./InboxProjectPanel";
+import { InboxProjectCard, useOpenInboxProject, useProjectName } from "./InboxProjects";
 import {
   EndedRunLabel,
   InboxEndedRunPanel,
@@ -179,9 +195,8 @@ export function InboxPage() {
   const inboxMode = useInboxMode();
   const split = useInboxSplit();
   const tab = useRouteInboxTab();
-  const { inboxItem, inboxRequest, inboxFind, inboxFindIn, inboxClosed, inboxRun } = useSearch({
-    from: "/_chat/inbox",
-  });
+  const { inboxItem, inboxRequest, inboxFind, inboxFindIn, inboxClosed, inboxRun, inboxProject } =
+    useSearch({ from: "/_chat/inbox" });
   const { all, model: picked, filter, setFilter, data } = useInbox(inboxMode);
   const model = useSearchedInboxModel(picked);
   useInboxStepKeys(model);
@@ -205,6 +220,16 @@ export function InboxPage() {
     void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab) });
   };
   const reopenSplit = useReopenSplit(all, tab, place);
+  const pagePanelOpen = useRightPanelStore((state) => {
+    if (panelRef === null) return false;
+    const panel = selectThreadRightPanelState(state.byThreadKey, panelRef);
+    return panel.isOpen && panel.surfaces.length > 0;
+  });
+  const project =
+    inboxProject === undefined
+      ? null
+      : (all.projects.find((entry) => entry.key === inboxProject) ?? null);
+  const projectName = useProjectName(project);
   if (!inboxMode) return <Navigate to="/" replace />;
 
   // Every desk of the Space's Board, so one with only Today or jobs can be picked too.
@@ -220,7 +245,13 @@ export function InboxPage() {
       : (all.closed.find(
           (entry): entry is InboxClosedAsk => isClosedAsk(entry) && entry.key === inboxClosed,
         ) ?? null);
-  // What Running and Recently closed open, in the list's place or beside it.
+  // Beside its list an open project has a panel of its own (InboxSplit), where its links open.
+  const projectEnvironmentId = project?.project.desk.environmentId ?? panelRef?.environmentId;
+  const projectPanelRef =
+    split && project !== null && projectEnvironmentId !== undefined
+      ? inboxAskPanelRef(EnvironmentId.make(projectEnvironmentId), "project", project.key)
+      : panelRef;
+  // What Running, Projects and Recently closed open, in the list's place or beside it.
   let detail: Extract<InboxSplitSelection, { readonly content: ReactNode }> | null = null;
   if (tab === "running" && inboxRun !== undefined) {
     const entry = all.runs.find((candidate) => candidate.key === inboxRun) ?? null;
@@ -237,6 +268,24 @@ export function InboxPage() {
           ended={ended}
           sequence={inboxRunningEntries(model)}
           state={boardRunState(board, inboxRun)}
+          pending={pending}
+          onRetry={board.refresh}
+        />
+      ),
+    };
+  } else if (tab === "projects" && inboxProject !== undefined) {
+    detail = {
+      kind: "project",
+      key: inboxProject,
+      title: project === null ? gt`Project` : projectName,
+      environmentId: project?.project.desk.environmentId ?? null,
+      content: (
+        <InboxProjectPanel
+          key={inboxProject}
+          entry={project}
+          sequence={inboxSequence(model, "projects")}
+          panelRef={projectPanelRef}
+          unknown={boardAskState(board, inboxProject) === "unknown"}
           pending={pending}
           onRetry={board.refresh}
         />
@@ -276,8 +325,10 @@ export function InboxPage() {
           : detail;
   const splitOpen = selection !== null;
   const maximizedAway = splitOpen && maximized;
-  // Projects' own links open in the page's panel, which has the toggle and its keys there.
-  const pagePanel = !split || (tab === "projects" && !splitOpen);
+  // A card's pull requests open in the page's panel, which has the toggle and its keys while it
+  // shows them, or while no project was open to bring back.
+  const pagePanel =
+    !split || (tab === "projects" && !splitOpen && (pagePanelOpen || reopenSplit === null));
   const listShown = inboxFind === undefined && (split || (askKey === null && detail === null));
   const unreadAsks = board.failed.length > 0 || desks.some((desk) => desk.errors.length > 0);
   // Needs you with nothing waiting, filters off, no search and every Board and desk read.
@@ -350,6 +401,7 @@ export function InboxPage() {
             <InboxMainList
               key={place}
               openKey={selection?.key ?? null}
+              projectPanelRef={projectPanelRef}
               model={model}
               tab={tab}
               label={labels[tab]}
@@ -415,6 +467,7 @@ function useReopenSplit(all: InboxModel, tab: InboxTab, place: string): (() => v
   const openRequest = useOpenInboxRequest();
   const openRun = useOpenInboxRun();
   const openClosed = useOpenClosedAsk();
+  const openProject = useOpenInboxProject();
   if (last === null || last.place !== place) return null;
   const { key } = last;
   const ask = findInboxAsk(all, key);
@@ -422,6 +475,9 @@ function useReopenSplit(all: InboxModel, tab: InboxTab, place: string): (() => v
   const request = tab === "needs" ? findInboxRequest(all, key) : null;
   if (request !== null) return () => void openRequest(request);
   if (tab === "running" && all.runs.some((entry) => entry.key === key)) return () => openRun(key);
+  if (tab === "projects" && all.projects.some((entry) => entry.key === key)) {
+    return () => void openProject(key);
+  }
   const closed = tab === "closed" && all.closed.some((entry) => entry.key === key);
   return closed ? () => openClosed(key) : null;
 }
@@ -514,6 +570,8 @@ function InboxFindAsk(props: {
 function InboxMainList(props: {
   /** What the Split layout shows beside the list, whose row is marked; else null. */
   openKey: string | null;
+  /** The right panel a project's pull requests open in. */
+  projectPanelRef: ScopedThreadRef | null;
   model: InboxModel;
   tab: InboxTab;
   label: string;
@@ -571,6 +629,22 @@ function InboxMainList(props: {
     yesterday: gt({ context: "Recently closed group" })`Yesterday`,
     week: gt({ context: "Recently closed group" })`This week`,
   };
+  const projectGroups: Readonly<
+    Record<ProjectGroup, { readonly label: string; readonly icon: LucideIcon }>
+  > = {
+    inProgress: {
+      label: gt({ context: "Projects group of the ones being worked on" })`In progress`,
+      icon: CirclePlayIcon,
+    },
+    waiting: {
+      label: gt({ context: "Projects group of the ones held up by someone" })`Waiting on others`,
+      icon: HourglassIcon,
+    },
+    upNext: {
+      label: gt({ context: "Projects group of the ones not started" })`Up next`,
+      icon: CircleDashedIcon,
+    },
+  };
   const needsRows = tab === "needs" ? inboxNeedsRows(model, now) : [];
   const groups: ReadonlyArray<{
     readonly id: string;
@@ -589,7 +663,11 @@ function InboxMainList(props: {
       : tab === "running"
         ? [{ id: "running", label: null, icon: InboxIcon, entries: inboxRunningEntries(model) }]
         : tab === "projects"
-          ? [{ id: "projects", label: null, icon: InboxIcon, entries: model.projects }]
+          ? groupProjects(model.projects).map(({ id, entries }) => ({
+              id,
+              ...projectGroups[id],
+              entries,
+            }))
           : tab === "snoozed"
             ? [{ id: "snoozed", label: null, icon: InboxIcon, entries: model.snoozed }]
             : [
@@ -674,7 +752,14 @@ function InboxMainList(props: {
           />
         );
       case "project":
-        return <InboxProjectCard key={entry.key} entry={entry} source={sourceOf(entry)} />;
+        return (
+          <InboxProjectCard
+            key={entry.key}
+            entry={entry}
+            shown={entry.key === openKey}
+            panelRef={props.projectPanelRef}
+          />
+        );
       case "ended":
         return (
           <InboxListRow
@@ -837,14 +922,10 @@ function InboxMainList(props: {
         label={group.label}
         icon={group.icon}
         rows={group.entries.map(row)}
+        cards={tab === "projects"}
       />
-    ) : tab === "running" || tab === "projects" ? (
-      <div
-        key={group.id}
-        role="list"
-        aria-label={tab === "projects" ? gt`Projects` : gt`Asks`}
-        className="flex flex-col gap-1.5"
-      >
+    ) : tab === "running" ? (
+      <div key={group.id} role="list" aria-label={gt`Asks`} className="flex flex-col gap-1.5">
         {group.entries.map(row)}
       </div>
     ) : (
@@ -884,7 +965,7 @@ function InboxMainList(props: {
           />
         ) : (
           <InboxSearchQuery query={searching ? (props.search ?? "") : ""}>
-            <div className="flex flex-col gap-3">
+            <div className={cn("flex flex-col", tab === "projects" ? "gap-5" : "gap-3")}>
               {tab === "needs" && lists.length > 0 ? (
                 <div role="group" aria-label={gt`Asks`} className="flex flex-col gap-3">
                   {lists}

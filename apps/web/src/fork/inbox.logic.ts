@@ -31,7 +31,7 @@ import {
   type BoardSentAnswers,
 } from "./boardSentAnswers";
 import type { ThreadPlacementOverrides } from "./forkSettings";
-import type { BoardProjectEntry } from "./homeProjects.logic";
+import { groupProjects, type BoardProjectEntry } from "./homeProjects.logic";
 import {
   inboxRuns,
   runOwnerRef,
@@ -112,7 +112,12 @@ export interface InboxRequestEntry {
   readonly more: number;
 }
 
-export type InboxEntry = InboxItemEntry | InboxReplyEntry | InboxRequestEntry | InboxRunEntry;
+export type InboxEntry =
+  | InboxItemEntry
+  | InboxReplyEntry
+  | InboxRequestEntry
+  | InboxRunEntry
+  | InboxProjectEntry;
 
 /** An ask that left the Board lately: closed by its desk, or answered here and gone since. */
 export interface InboxClosedAsk {
@@ -1018,7 +1023,7 @@ export function inboxTabCount(model: InboxModel, tab: InboxTab): number {
 
 /**
  * The rows a tab lists, top to bottom, which its steps follow: Needs you lists its thread requests
- * among its asks and its replies after them, Running its runs before its asks.
+ * among its asks and its replies after them, Running its runs before its asks, Projects its groups.
  */
 export function inboxSequence(
   model: InboxModel,
@@ -1026,6 +1031,7 @@ export function inboxSequence(
   now: number = Date.now(),
 ): ReadonlyArray<InboxEntry> {
   if (tab === "running") return inboxRunningEntries(model);
+  if (tab === "projects") return groupProjects(model.projects).flatMap((group) => group.entries);
   const asks = inboxTabAsks(model, tab, now);
   return tab === "needs" ? [...asks, ...model.replies] : asks;
 }

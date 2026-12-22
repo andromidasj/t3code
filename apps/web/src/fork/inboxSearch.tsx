@@ -45,7 +45,8 @@ export function openInboxSearch(router: Pick<AnyRouter, "state" | "navigate">): 
     (split ||
       (location.search.inboxItem === undefined &&
         location.search.inboxClosed === undefined &&
-        location.search.inboxRun === undefined));
+        location.search.inboxRun === undefined &&
+        location.search.inboxProject === undefined));
   if (onList && input !== null) {
     input.focus();
     input.select();
@@ -68,6 +69,9 @@ const SearchQueryContext = createContext("");
 export function InboxSearchQuery(props: { query: string; children: ReactNode }) {
   return <SearchQueryContext value={props.query.trim()}>{props.children}</SearchQueryContext>;
 }
+
+/** The query the list's rows are searched by; empty while none. */
+export const useInboxRowsQuery = (): string => use(SearchQueryContext);
 
 /** Text with the list's search query marked wherever it appears, any case. */
 export function SearchHighlight(props: { text: string }): ReactNode {
@@ -122,7 +126,11 @@ export function InboxSearchField(props: {
         value={props.query}
         aria-label={gt`Search the list`}
         aria-keyshortcuts={inboxAriaKeyShortcut(inboxShortcuts, "searchList", navigator.platform)}
-        placeholder={gt`Search asks, summaries, desks and threads`}
+        placeholder={
+          props.tab === "projects"
+            ? gt`Search projects`
+            : gt`Search asks, summaries, desks and threads`
+        }
         onChange={(event) => setQuery(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;

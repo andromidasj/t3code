@@ -499,6 +499,7 @@ async function mountInbox(
   });
   stack.defer(() => {
     updateForkSettings({ ...DEFAULT_FORK_SETTINGS, spacesEnabled: false });
+    useRightPanelStore.setState({ byThreadKey: {} });
   });
   await page.viewport(1400, 900);
   // On its Inbox, the Space's home is the Inbox's main list.
@@ -519,7 +520,7 @@ async function mountInbox(
 
 /** The main panel's list of the place the sidebar's Inbox opened. */
 const mainList = () =>
-  page.getByRole("region", { name: /^(Needs you|Running|Snoozed|Recently closed)$/ });
+  page.getByRole("region", { name: /^(Needs you|Running|Projects|Snoozed|Recently closed)$/ });
 /** The shown tab's asks, without the Replies that Needs you lists under them. */
 const mainAsks = () => mainList().getByLabelText("Asks", { exact: true });
 /** Running's cards: asks a bot acts on after an answer. */
@@ -8442,7 +8443,12 @@ const BEACON_THREAD: FakeThread = {
 const BEACON_LINK = `t3-thread://v2/${ENVIRONMENT_ID}/${BEACON_THREAD.id}`;
 /** Five projects, three pinned; one has no thread and waits on a person, due in five weeks. */
 const PROJECTS = (pinned = true) => [
-  fakeBoardProject("Ember", { priority: "3", next: "Pick a printer" }),
+  fakeBoardProject("Ember", {
+    priority: "3",
+    next: "Pick a printer",
+    chunks: [{ title: "Print run", state: "todo", note: "" }],
+    updatedAt: new Date(PROJECTS_NOW).toISOString(),
+  }),
   fakeBoardProject("Atlas launch", {
     priority: "1",
     due: dueIn(35),
@@ -8498,6 +8504,16 @@ const boardWithProjects = (pinned = true) => ({
   ],
 });
 const projectsList = () => page.getByRole("region", { name: "Projects" });
+/** The cards' order: in progress, then waiting on others, then up next. */
+const PROJECT_ORDER = [
+  "studio/Beacon",
+  "studio/Cobalt",
+  "studio/Dune",
+  "studio/Atlas launch",
+  "studio/Ember",
+];
+const projectView = () => page.getByRole("article", { name: "Project" });
+const projectTitle = (name: string) => projectView().getByRole("heading", { level: 2, name });
 const projectCard = (name: string) =>
   projectsList()
     .getByRole("listitem")
@@ -8512,7 +8528,7 @@ const widgetKeys = () =>
     (widget) => widget.dataset.projectWidget,
   );
 
-it("lists the Space's projects in Projects by priority, due date and name, each card with its health, chunks, asks, runs and PRs (8d 3, 5)", async () => {
+it("lists the Space's projects in groups, by priority, due date and name, each card with its ring, pill, next step and links (8d 3, 5)", async () => {
   using _clock = pinProjectsClock();
   await using env = await mountInbox({
     view: "inbox",
@@ -8528,30 +8544,31 @@ it("lists the Space's projects in Projects by priority, due date and name, each 
   await expect.element(tab(/^Projects/)).toMatchTextContent(chipCount(5));
   await tab(/^Projects/).click();
   await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "projects" }));
-  await vi.waitFor(() =>
-    expect(rowKeys(projectsList())).toEqual([
-      "studio/Beacon",
-      "studio/Atlas launch",
-      "studio/Cobalt",
-      "studio/Dune",
-      "studio/Ember",
-    ]),
-  );
+  await vi.waitFor(() => expect(rowKeys(projectsList())).toEqual(PROJECT_ORDER));
+  const group = (name: string) => rowKeys(projectsList().getByRole("list", { name }));
+  expect(group("In progress")).toEqual(PROJECT_ORDER.slice(0, 3));
+  expect(group("Waiting on others")).toEqual(["studio/Atlas launch"]);
+  expect(group("Up next")).toEqual(["studio/Ember"]);
+  await expect.element(searchField()).toHaveAttribute("placeholder", "Search projects");
+
   const health = (name: string) =>
     projectCard(name).query()?.querySelector<HTMLElement>("[data-project-health]")?.dataset;
   expect(health("Beacon")?.projectHealth).toBe("overdue");
   expect(health("Atlas launch")).toMatchObject({ projectHealth: "waiting", projectAmber: "true" });
   expect(health("Cobalt")?.projectHealth).toBe("onTrack");
   expect(health("Dune")?.projectHealth).toBe("stale");
+  // Up next with nothing to flag.
+  expect(health("Ember")).toBeUndefined();
   await expect.element(projectCard("Beacon")).toMatchTextContent(/Overdue/);
   await expect.element(projectCard("Atlas launch")).toMatchTextContent(/Waiting on Morgan · 2d/);
-  await expect
-    .element(projectCard("Atlas launch"))
-    .toMatchTextContent(/Contract · With MorganWaiting/);
-  await expect
-    .element(projectCard("Atlas launch").getByRole("link", { name: "Linear project" }))
-    .toHaveAttribute("href", "https://linear.app/acme/project/atlas-launch");
   await expect.element(projectCard("Cobalt")).toMatchTextContent(/Next: Book the venue/);
+  const atlas = projectCard("Atlas launch");
+  await expect.element(atlas.getByRole("img", { name: "1 of 3 done" })).toBeVisible();
+  expect(
+    [...(atlas.query()?.querySelectorAll<SVGElement>("[data-milestone-state]") ?? [])].map(
+      (segment) => segment.dataset.milestoneState,
+    ),
+  ).toEqual(["done", "waiting", "todo"]);
 
   // Beacon's thread reaches its ask, its run and its PR; Atlas, with no thread, reaches none.
   const beacon = projectCard("Beacon");
@@ -8560,13 +8577,8 @@ it("lists the Space's projects in Projects by priority, due date and name, each 
       (run) => run.dataset.projectRun,
     ),
   ).toEqual([runKey("render/logo")]);
-  await expect.element(beacon.getByRole("button", { name: /Logo refresh/ })).toBeVisible();
   for (const name of ["Atlas launch", "Cobalt"]) {
-    expect(
-      projectCard(name)
-        .query()
-        ?.querySelector("[data-project-ask], [data-project-run], [data-project-pr]"),
-    ).toBeNull();
+    expect(projectCard(name).query()?.querySelector("[data-project-chips]")).toBeNull();
   }
   await beacon.getByRole("button", { name: /Logo refresh/ }).click();
   await vi.waitFor(() =>
@@ -8576,6 +8588,10 @@ it("lists the Space's projects in Projects by priority, due date and name, each 
       ),
     ).toBe(true),
   );
+  expect(router.state.location.search).toEqual({ inboxTab: "projects" });
+  // The panel beside it leaves the list the narrow cards, whose links are in the open project.
+  await expect.element(beacon.getByRole("button", { name: /Logo export/ })).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Close panel" }).click();
   await beacon.getByRole("button", { name: /Logo export/ }).click();
   await vi.waitFor(() =>
     expect(router.state.location.search).toEqual({
@@ -8592,7 +8608,7 @@ it("lists the Space's projects in Projects by priority, due date and name, each 
   );
 });
 
-it("steps through Projects with ↑↓, opens a project's thread with Enter, and searches names, next steps and chunks (8d 3)", async () => {
+it("steps through Projects with ↑↓ in the order shown, and searches names, next steps and milestones, saying which one matched (8d 3)", async () => {
   using _clock = pinProjectsClock();
   await using env = await mountInbox({
     view: "inbox",
@@ -8603,7 +8619,7 @@ it("steps through Projects with ↑↓, opens a project's thread with Enter, and
   await tab(/^Projects/).click();
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/Beacon"));
   await userEvent.keyboard("{ArrowDown}");
-  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Atlas launch"));
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Cobalt"));
   await userEvent.keyboard("{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}");
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/Ember"));
   await userEvent.keyboard("{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}");
@@ -8615,21 +8631,79 @@ it("steps through Projects with ↑↓, opens a project's thread with Enter, and
   await userEvent.clear(page.getByRole("searchbox"));
   await userEvent.keyboard("contract");
   await vi.waitFor(() => expect(rowKeys(projectsList())).toEqual(["studio/Atlas launch"]));
+  await expect
+    .element(projectCard("Atlas launch").getByText("Contract", { exact: true }))
+    .toBeVisible();
+  await expect.element(projectCard("Atlas launch")).toMatchTextContent(/Milestone: Contract/);
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(rowKeys(projectsList())).toHaveLength(5));
 
   // Open Needs you treats Projects as away from Needs you.
   await userEvent.keyboard(openInboxKey);
   await vi.waitFor(() => expect(router.state.location.search).toEqual({}));
+});
+
+it("opens a project from its card and Enter in the list's place, with its milestones, wait, thread and links, and steps and goes back as an ask does", async () => {
+  using _clock = pinProjectsClock();
+  await using env = await mountInbox({
+    view: "inbox",
+    board: boardWithProjects(),
+    threads: [BEACON_THREAD],
+  });
+  const { router } = env;
   await tab(/^Projects/).click();
-  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Beacon"));
+  await projectCard("Atlas launch").getByRole("button").click();
+  await expect.element(projectTitle("Atlas launch")).toBeVisible();
+  expect(router.state.location.search).toEqual({
+    inboxTab: "projects",
+    inboxProject: "studio/Atlas launch",
+  });
+  expect(projectsList().query()).toBeNull();
+  const view = projectView();
+  await expect.element(view.getByText("Studio", { exact: true })).toBeVisible();
+  await expect.element(view.getByRole("img", { name: "1 of 3 done" })).toBeVisible();
+  await expect
+    .element(view.getByRole("region", { name: "Next" }))
+    .toMatchTextContent(/Draft the next step/);
+  // Open milestones with their notes; the finished one is folded.
+  const milestones = view.getByRole("region", { name: "Milestones" });
+  await expect.element(milestones).toMatchTextContent(/Contract · WaitingWith Morgan/);
+  await expect.element(milestones.getByText("Launch")).toBeVisible();
+  await expect.element(milestones.getByText("Outline")).not.toBeVisible();
+  await milestones.getByText("1 done").click();
+  await expect.element(milestones.getByText("Outline")).toBeVisible();
+  await expect
+    .element(view.getByRole("region", { name: "Waiting on" }))
+    .toMatchTextContent(/Morgansince Dec 19 · 2d/);
+  await expect
+    .element(view.getByRole("link", { name: "Linear project" }))
+    .toHaveAttribute("href", "https://linear.app/acme/project/atlas-launch");
+  // It has no thread, so nothing to open.
+  expect(view.getByRole("button", { name: "Open thread" }).query()).toBeNull();
+  await expect.element(view.getByText("4 of 5")).toBeVisible();
+
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(projectTitle("Ember")).toBeVisible();
+  await expect.element(view.getByRole("button", { name: "Next project" })).toBeDisabled();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "projects" }));
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Ember"));
+
+  await userEvent.keyboard("{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}");
   await userEvent.keyboard("{Enter}");
+  await expect.element(projectTitle("Beacon")).toBeVisible();
+  const linked = view.getByRole("region", { name: "Linked" });
+  await expect.element(linked.getByRole("button", { name: /Logo export/ })).toBeVisible();
+  await expect.element(linked.getByRole("button", { name: /Approve the logo/ })).toBeVisible();
+  await linked.getByRole("button", { name: /Logo refresh.*#7/ }).click();
+  await expect.element(page.getByRole("button", { name: "Close panel" })).toBeVisible();
+  await view.getByRole("button", { name: "Open thread" }).click();
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${BEACON_THREAD.id}`),
   );
 });
 
-it("shows the pinned projects as sidebar widgets, else the first four, and a widget opens its card (8d 4)", async () => {
+it("shows the pinned projects as sidebar widgets, else the first four, and a widget opens its project (8d 4)", async () => {
   using _clock = pinProjectsClock();
   {
     await using _env = await mountInbox({
@@ -8668,16 +8742,21 @@ it("shows the pinned projects as sidebar widgets, else the first four, and a wid
     ]),
   );
   await widgetButton("Cobalt").click();
-  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "projects" }));
-  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Cobalt"));
-  // From Projects itself, another widget moves the selection.
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      inboxTab: "projects",
+      inboxProject: "studio/Cobalt",
+    }),
+  );
+  await expect.element(projectTitle("Cobalt")).toBeVisible();
+  // From an open project, another widget opens its own.
   await widgetButton("Dune").click();
-  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Dune"));
+  await expect.element(projectTitle("Dune")).toBeVisible();
 });
 
-it("opens a widget's own card through a Projects search that hides it, clearing the search (r1 #10)", async () => {
+it("opens a widget's own project through a Projects search that hides it, clearing the search (r1 #10)", async () => {
   using _clock = pinProjectsClock();
-  await using env = await mountInbox({
+  await using _env = await mountInbox({
     view: "inbox",
     board: boardWithProjects(),
     threads: [BEACON_THREAD],
@@ -8689,9 +8768,8 @@ it("opens a widget's own card through a Projects search that hides it, clearing 
   await vi.waitFor(() => expect(rowKeys(projectsList())).toEqual(["studio/Cobalt"]));
   await tab(/^Needs you/).click();
   await widgetButton("Beacon").click();
-  await vi.waitFor(() =>
-    expect(env.router.state.location.search).toEqual({ inboxTab: "projects" }),
-  );
+  await expect.element(projectTitle("Beacon")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/Beacon"));
   expect(rowKeys(projectsList())).toHaveLength(5);
   await expect.element(searchField()).toHaveValue("");
@@ -8700,29 +8778,51 @@ it("opens a widget's own card through a Projects search that hides it, clearing 
   await insertText("logo");
   await vi.waitFor(() => expect(rowKeys(projectsList())).toEqual(["studio/Beacon"]));
   await widgetButton("Beacon").click();
-  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Beacon"));
+  await expect.element(projectTitle("Beacon")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("searchbox")).toHaveValue("logo");
 });
 
-it("shows a project with no thread as a card and a widget that opens it, matching no asks or runs (8d data note)", async () => {
+it("says so, with a way back, when an open project leaves the Board, and a Space comes back on the one it had open", async () => {
   using _clock = pinProjectsClock();
-  await using env = await mountInbox({ view: "inbox", board: boardWithProjects() });
+  const board = structuredClone(boardWithProjects());
+  await using env = await mountInbox({ view: "inbox", board, threads: [BEACON_THREAD] });
   const { router } = env;
-  const atlas = widgetButton("Atlas launch");
-  await expect.element(atlas).toBeVisible();
-  await atlas.click();
+  await widgetButton("Cobalt").click();
+  await expect.element(projectTitle("Cobalt")).toBeVisible();
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await expect.element(projectView()).not.toBeInTheDocument();
+  await spaceDot(/^Studio/).click();
+  await expect.element(projectTitle("Cobalt")).toBeVisible();
+
+  const desk = board.desks[0]!;
+  desk.projects = desk.projects.filter((project) => project.name !== "Cobalt");
+  await refreshBoard();
+  await expect.element(page.getByText("This project is no longer listed here.")).toBeVisible();
+  await page.getByRole("button", { name: "Back to Projects" }).click();
   await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "projects" }));
-  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Atlas launch"));
-  const card = projectCard("Atlas launch");
-  await expect.element(card).toMatchTextContent(/Outline/);
-  await expect.element(card).toMatchTextContent(/Next: Draft the next step/);
-  await expect.element(card).toMatchTextContent(/Waiting on Morgan/);
-  expect(
-    card.query()?.querySelector("[data-project-ask], [data-project-run], [data-project-pr]"),
-  ).toBeNull();
-  // Enter on it opens nothing: it has no thread.
-  await userEvent.keyboard("{Enter}");
-  expect(router.state.location.pathname).toBe("/inbox");
+  await vi.waitFor(() => expect(rowKeys(projectsList())).toHaveLength(4));
+});
+
+it("caps a card's links at three and opens the project for the rest", async () => {
+  using _clock = pinProjectsClock();
+  const board = boardWithProjects();
+  const desk = board.desks[0]!;
+  desk.runs.push(fakeBoardRun("render/print", BEACON_THREAD.id, { title: "Print proof" }));
+  await using _env = await mountInbox({ view: "inbox", board, threads: [BEACON_THREAD] });
+  await tab(/^Projects/).click();
+  const chips = projectCard("Beacon").getByRole("button");
+  // Its own button, three links and "+1".
+  await vi.waitFor(() => expect(chips.elements()).toHaveLength(5));
+  await projectCard("Beacon").getByRole("button", { name: "Show 1 more" }).click();
+  await expect
+    .element(
+      projectView()
+        .getByRole("region", { name: "Linked" })
+        .getByRole("button", { name: /Logo refresh/ }),
+    )
+    .toBeVisible();
 });
 
 it("lists another Space's projects only in that Space (8d 3)", async () => {
@@ -9424,6 +9524,61 @@ it("Split: answers from the ask's own composer draft, folds its conversation, an
     expect(router.state.location.search).toEqual({ inboxItem: "studio/budget" }),
   );
   expect(readComposerDraftPrompt(DESK_REF)).toBe("my own note");
+});
+
+it("Split: a project opens beside its card, steps, keeps its pull request in its own panel, and closes and comes back as an ask does", async () => {
+  using _clock = pinProjectsClock();
+  await using env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    threads: [BEACON_THREAD],
+    board: boardWithProjects(),
+  });
+  const { router } = env;
+  const toggleKey = "{ControlOrMeta>}{Alt>}b{/Alt}{/ControlOrMeta}";
+  await tab(/^Projects/).click();
+  await projectCard("Beacon")
+    .getByRole("button", { name: /^Beacon/ })
+    .click();
+  await expect.element(projectTitle("Beacon")).toBeVisible();
+  expect(openRows()).toEqual(["studio/Beacon"]);
+  await expect.element(projectCard("Beacon")).toBeVisible();
+  // Beside it the cards keep the ring, name and pill.
+  await expect
+    .element(projectCard("Beacon").getByRole("button", { name: /Logo export/ }))
+    .not.toBeInTheDocument();
+  await expect.element(projectCard("Beacon").getByText("Overdue")).toBeVisible();
+
+  await projectView()
+    .getByRole("button", { name: /Logo refresh/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(
+      useRightPanelStore
+        .getState()
+        .byThreadKey[
+          scopedThreadKey(inboxAskPanelRef(ENVIRONMENT_ID, "project", "studio/Beacon"))
+        ]?.surfaces.map((surface) => surface.kind),
+    ).toEqual(["inbox", "pull-request"]),
+  );
+
+  await userEvent.keyboard(stepNextKey);
+  await expect.element(projectTitle("Cobalt")).toBeVisible();
+  expect(openRows()).toEqual(["studio/Cobalt"]);
+  // Escape goes to its card, then closes it.
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Cobalt"));
+  await expect.element(projectTitle("Cobalt")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(projectView()).not.toBeInTheDocument();
+  expect(router.state.location.search).toEqual({ inboxTab: "projects" });
+  await userEvent.keyboard(toggleKey);
+  await expect.element(projectTitle("Cobalt")).toBeVisible();
+  await userEvent.keyboard(toggleKey);
+  await expect.element(projectView()).not.toBeInTheDocument();
+  await widgetButton("Atlas launch").click();
+  await expect.element(projectTitle("Atlas launch")).toBeVisible();
+  expect(openRows()).toEqual(["studio/Atlas launch"]);
 });
 
 it("Split: Back, Forward and a Space's return bring back the open ask, and a project's ask opens beside the list it is in (8e 2)", async () => {

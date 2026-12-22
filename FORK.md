@@ -395,21 +395,28 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      "wakes Mon 9:00 AM", then the asks with "No wake time" (this Mac's parks, `when: later`, and
      asks not ready yet, whose banner says why), oldest first. A link or a switch back to the
      Parked tab of earlier builds opens Snoozed. **Projects** lists the desks' `projects` (the
-     bots keep them, BOARD.md `open/projects.json`) by priority, then due date, then name, as
-     cards: name, health, due date, the chunks as a bar and a list, next, what it waits on and for
-     how long, the Linear link, and, through its project thread's lineage (as Home's), its open
-     asks, live runs (each opens its job view) and open pull requests, by the newest copy any of its
-     threads has (in the right panel); a project
-     without a thread has no lineage and matches nothing. ↑/↓, ⌘↑/⌘↓, Enter (its thread), ⌘F
-     (names, next steps, chunk titles) and Escape work as in the other lists. Health comes from
+     bots keep them, BOARD.md `open/projects.json`) as cards in three groups, each by priority, then
+     due date, then name: **In progress** (a chunk is active), **Waiting on others** (`waiting` is
+     set, whatever its chunks say) and **Up next** (the rest). A card has a ring with a segment per
+     chunk, else per checkpoint, its name and one pill, the next step on a line, the due date, and up
+     to three chips, then "+N", for what its project thread's lineage (as Home's) has open: live runs
+     (each opens its job view), open asks, and open pull requests, by the newest copy any of its
+     threads has (in the right panel); a project without a thread has no lineage and matches nothing.
+     Under 42rem, as beside an open project, a card keeps the ring, name, pill and due date. ↑/↓,
+     ⌘↑/⌘↓, ⌘F (names, next steps, chunk titles; a card whose match it doesn't show says which
+     milestone matched) and Escape work as in the other lists. A card, Enter or its widget opens the
+     project (`inboxProject` in the route) as a job opens: next step, milestones with their notes, the
+     finished ones folded, what it waits on and since when, its links and Linear project, and **Open
+     thread**. Health comes from
      the entry's facts only, by this Mac's calendar: Overdue (past due), Due soon (due within 3
      days with chunks open), Waiting (amber after a day, or an hour on its due date), Stale
      (unchanged 7 days by board.py's `updatedAt`; never without it), else On track, in that
-     order, as a dot and word. The sidebar's widget slot renders widgets by kind, only `project`
+     order. The pill says it in a word, a wait as "Morgan · 2d", and On track only for a project in
+     progress; one with nothing to flag has none. The sidebar's widget slot renders widgets by kind, only `project`
      so far (later kinds, from a bot-written file, render nothing here): the Space's pinned
      projects, else its first 4, each with its health dot, chunk bar, one line (the active
-     chunk's note, else "Waiting on X · 2d", else next) and due date; one opens its card in
-     Projects, selected, clearing a Projects search or bot pick that would hide it. Needs you lists `urgent` first, then now before
+     chunk's note, else "Waiting on X · 2d", else next) and due date; one opens its project,
+     clearing a Projects search or bot pick that would hide its card. Needs you lists `urgent` first, then now before
      anytime, then what unblocks the most, then the oldest; that order also drives stepping and
      auto-advance, and its rows sit under two headings: **Now** (urgent, started and now asks, and
      threads waiting on you) and **When you can** (the rest), an empty one hidden. It also lists **Replies** (threads you started or wrote in whose finished
@@ -571,7 +578,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      relative links board.py writes (`<id>-<slug>.md` for an open item, `done/<id>-<slug>.md` for
      a done one): a done item opens read-only, an open one with **Open as ask**, and a relative
      `.md` link to no item stays plain text.
-     **Labs → Inbox layout** picks how an ask, a thread request, a closed ask or a job opens:
+     **Labs → Inbox layout** picks how an ask, a thread request, a closed ask, a job or a project opens:
      **Split** (the default) in the right panel beside its list, as pull requests and issues do, or
      **Full** (all of the above) in the list's place; it switches at once, with the same ask open.
      In Split the list stays, the open row tinted, and the route stays `/inbox`; the panel has the
@@ -586,8 +593,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the highlight, and answer keys, an ask's or a question's, do nothing while another row or its
      buttons have focus. Escape goes from the ask to its row, then closes it. Closing its own tab,
      or ⌥⌘B, closes it too, and ⌥⌘B opens the last one again; maximize hides the list and holds from
-     ask to ask. In a closed ask or a job only the step keys move, not ↑/↓. In a narrow window the
-     panel lies over the list and one Escape closes it. Projects itself is the same in both.
+     ask to ask. In a closed ask, a job or a project only the step keys move, not ↑/↓. In a narrow window the
+     panel lies over the list and one Escape closes it. With no project open, a Projects card's pull request opens in the page's
+     own right panel in both; from an open project in Split it is one of that project's tabs.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a
      trailing `[t3-delivery: <mode>]` line on its prompt, which the agent reads and the app hides.
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;

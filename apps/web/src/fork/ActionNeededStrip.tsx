@@ -112,7 +112,7 @@ function ActionNeededRowView(props: {
           <span className="flex min-w-0 items-center gap-1.5">
             <span
               className={cn(
-                "inline-flex h-4.5 shrink-0 items-center gap-0.5 rounded-sm px-1 text-2xs font-medium",
+                "inline-flex h-4.5 shrink-0 items-center gap-1 rounded-sm px-1 text-2xs font-medium",
                 KIND_BADGE_CLASS[row.kind],
               )}
             >

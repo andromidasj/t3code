@@ -6,7 +6,7 @@ import {
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useRef, useState, type CSSProperties, type RefObject } from "react";
+import { memo, useRef, useState, type CSSProperties, type RefObject } from "react";
 
 import { ProjectEnvironmentBadge } from "~/components/ProjectEnvironmentBadge";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
@@ -36,54 +36,63 @@ import {
 } from "./spaces.logic";
 import type { ForkSidebarSpaces, SpacesGroup } from "./useSidebarSpaces";
 
-/** The Space header's ••• button and the editor it opens: name, look, projects and order. */
-export function SpaceEditorPopover(props: {
+interface SpaceEditorPopoverProps {
   readonly spaces: ForkSidebarSpaces;
   readonly space: SidebarSpace;
   /** Projects span several environments, so rows name theirs. */
   readonly showEnvironments: boolean;
-}) {
-  const gt = useGT();
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const nameRef = useRef<HTMLInputElement>(null);
-  const { spaces, space } = props;
-  return (
-    <Popover open={spaces.editorOpen} onOpenChange={spaces.setEditorOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            ref={triggerRef}
-            size="icon-xs"
-            variant="ghost-muted"
-            aria-label={gt`Edit ${{ space: space.name }} Space`}
-            data-testid="space-editor-trigger"
-          />
-        }
-      >
-        <EllipsisIcon />
-      </PopoverTrigger>
-      <PopoverPopup
-        anchor={triggerRef}
-        side="bottom"
-        align="end"
-        width="sm"
-        padding="compact"
-        initialFocus={nameRef}
-        collisionAvoidance={{ side: "flip", align: "shift" }}
-        aria-label={gt`${{ space: space.name }} Space settings`}
-      >
-        {/* Keyed by Space, so the name field starts from the Space it edits. */}
-        <SpaceEditor
-          key={space.id}
-          spaces={spaces}
-          space={space}
-          nameRef={nameRef}
-          showEnvironments={props.showEnvironments}
-        />
-      </PopoverPopup>
-    </Popover>
-  );
 }
+
+/**
+ * The Space header's ••• button and the editor it opens: name, look, projects and order.
+ * Closed, it shows only the name, while `spaces` is new on every thread change.
+ */
+export const SpaceEditorPopover = memo(
+  function SpaceEditorPopover(props: SpaceEditorPopoverProps) {
+    const gt = useGT();
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const nameRef = useRef<HTMLInputElement>(null);
+    const { spaces, space } = props;
+    return (
+      <Popover open={spaces.editorOpen} onOpenChange={spaces.setEditorOpen}>
+        <PopoverTrigger
+          render={
+            <Button
+              ref={triggerRef}
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={gt`Edit ${{ space: space.name }} Space`}
+              data-testid="space-editor-trigger"
+            />
+          }
+        >
+          <EllipsisIcon />
+        </PopoverTrigger>
+        <PopoverPopup
+          anchor={triggerRef}
+          side="bottom"
+          align="end"
+          width="sm"
+          padding="compact"
+          initialFocus={nameRef}
+          collisionAvoidance={{ side: "flip", align: "shift" }}
+          aria-label={gt`${{ space: space.name }} Space settings`}
+        >
+          {/* Keyed by Space, so the name field starts from the Space it edits. */}
+          <SpaceEditor
+            key={space.id}
+            spaces={spaces}
+            space={space}
+            nameRef={nameRef}
+            showEnvironments={props.showEnvironments}
+          />
+        </PopoverPopup>
+      </Popover>
+    );
+  },
+  (prev, next) =>
+    !prev.spaces.editorOpen && !next.spaces.editorOpen && prev.space.name === next.space.name,
+);
 
 function SpaceEditor({
   spaces,
@@ -178,7 +187,7 @@ function SpaceEditor({
       </div>
       <div className="flex h-7.5 items-center gap-1.5">
         <span className="w-7 shrink-0 text-muted-foreground text-xs">{gt`Icon`}</span>
-        <div className="flex gap-0.5" role="group" aria-label={gt`Space icon`}>
+        <div className="flex" role="group" aria-label={gt`Space icon`}>
           {SPACE_ICON_IDS.map((icon) => (
             <button
               key={icon}

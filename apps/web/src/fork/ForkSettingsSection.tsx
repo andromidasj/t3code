@@ -349,7 +349,7 @@ function SidebarFilterPresetsControl(props: { presets: ReadonlyArray<SidebarFilt
   return (
     <ul className="mt-1 mb-2 flex flex-col gap-0.5" aria-label={gt`Saved sidebar views`}>
       {presets.map((preset) => (
-        <li key={preset.id} className="flex items-center gap-2 rounded-md px-1 py-1">
+        <li key={preset.id} className="flex items-center gap-2 py-1">
           <Input
             size="sm"
             className="min-w-0 flex-1"
@@ -398,7 +398,7 @@ function PanelSizeShortcutsControl(props: { shortcuts: PanelSizeShortcuts }) {
   return (
     <ul className="mt-1 mb-2 flex flex-col gap-0.5" aria-label={gt`Right panel size keys`}>
       {PANEL_SIZES.map(({ id }) => (
-        <li key={id} className="flex items-center gap-2 rounded-md px-1 py-1">
+        <li key={id} className="flex items-center gap-2 py-1">
           <span className="min-w-0 flex-1 text-sm">{labels[id]}</span>
           <ShortcutRecorder
             label={labels[id]}

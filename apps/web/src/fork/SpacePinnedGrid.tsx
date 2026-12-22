@@ -1,8 +1,9 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { MessageSquareIcon } from "lucide-react";
-import { useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
+import { memo, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
+import { shallow } from "zustand/shallow";
 
 import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
@@ -10,6 +11,7 @@ import { JumpHintBadge, type SidebarProviderEntry } from "~/components/sidebar/S
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 
@@ -49,21 +51,26 @@ export function SpacePinnedGrid(props: SpacePinnedGridProps) {
   const [renamingKey, setRenamingKey] = useState<string | null>(null);
   const { spaces } = props;
   const view = spaces.view;
-  if (view === null || view.tiles.length === 0) return null;
-  const space = view.shownSpace;
-  const commitLabel = (tile: GridTile, value: string) => {
+  const nesting = props.nesting ?? null;
+  const openThread = useStableCallback((tile: GridTile) =>
+    props.onOpenThread(scopeThreadRef(tile.thread.environmentId, tile.thread.id)),
+  );
+  const toggleChildren = useStableCallback((tile: GridTile) => nesting?.toggleTile(tile.key));
+  const commitLabel = useStableCallback((tile: GridTile, value: string) => {
     setRenamingKey(null);
+    if (view === null) return;
+    const space = view.shownSpace;
     const label = value.trim() === tile.defaultLabel ? "" : value;
     if ((space.gridLabels[tile.key] ?? "") === label.trim()) return;
     spaces.save(setGridLabel(spaces.state, space.id, tile.key, label));
-  };
-  const showMenu = (
-    tile: GridTile,
-    position: { readonly x: number; readonly y: number },
-    source: ContextMenuSource,
-  ) => {
+  });
+  const showMenu = useStableCallback((tile: GridTile, event: ReactMouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    const position = { x: event.clientX, y: event.clientY };
+    const source = contextMenuSourceOf(event);
     const api = readLocalApi();
-    if (!api) return;
+    if (!api || view === null) return;
+    const space = view.shownSpace;
     const { group } = tile;
     void (async () => {
       let clicked: string | null;
@@ -100,8 +107,9 @@ export function SpacePinnedGrid(props: SpacePinnedGridProps) {
           return;
       }
     })();
-  };
-  const nesting = props.nesting ?? null;
+  });
+  if (view === null || view.tiles.length === 0) return null;
+  const space = view.shownSpace;
   const openTile =
     nesting?.openTileKey == null
       ? null
@@ -125,7 +133,7 @@ export function SpacePinnedGrid(props: SpacePinnedGridProps) {
             tile={tile}
             childNested={tileNested(tile.key)}
             childrenOpen={nesting?.openTileKey === tile.key}
-            onToggleChildren={() => nesting?.toggleTile(tile.key)}
+            onToggleChildren={toggleChildren}
             jumpLabel={props.jumpLabelByKey?.get(tile.key) ?? null}
             renaming={renamingKey === tile.key}
             providerEntry={
@@ -138,16 +146,10 @@ export function SpacePinnedGrid(props: SpacePinnedGridProps) {
                 ? (props.environmentLabelById.get(tile.thread.environmentId) ?? null)
                 : null
             }
-            onOpen={() =>
-              props.onOpenThread(scopeThreadRef(tile.thread.environmentId, tile.thread.id))
-            }
-            onRename={() => setRenamingKey(tile.key)}
-            onCommitLabel={(value) => commitLabel(tile, value)}
-            onCancelRename={() => setRenamingKey(null)}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              showMenu(tile, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
-            }}
+            onOpen={openThread}
+            onRenamingChange={setRenamingKey}
+            onCommitLabel={commitLabel}
+            onContextMenu={showMenu}
           />
         ))}
       </div>
@@ -193,22 +195,38 @@ const WORKING_SWEEP: CSSProperties = {
     "conic-gradient(from 0deg, transparent 0 38%, currentColor 93%, transparent 93.5%), color-mix(in oklab, currentColor 16%, transparent)",
 };
 
-function SpaceGridTileView(props: {
+interface SpaceGridTileViewProps {
   readonly tile: GridTile;
   /** The tile's active background children, which its corner badge counts. */
   readonly childNested: NestedChildThreads<unknown> | null;
   readonly childrenOpen: boolean;
-  readonly onToggleChildren: () => void;
+  readonly onToggleChildren: (tile: GridTile) => void;
   readonly jumpLabel: string | null;
   readonly renaming: boolean;
   readonly providerEntry: SidebarProviderEntry | null;
   readonly environmentLabel: string | null;
-  readonly onOpen: () => void;
-  readonly onRename: () => void;
-  readonly onCommitLabel: (value: string) => void;
-  readonly onCancelRename: () => void;
-  readonly onContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
-}) {
+  readonly onOpen: (tile: GridTile) => void;
+  /** The key of the tile to rename; null ends the rename. */
+  readonly onRenamingChange: (key: string | null) => void;
+  readonly onCommitLabel: (tile: GridTile, value: string) => void;
+  readonly onContextMenu: (tile: GridTile, event: ReactMouseEvent<HTMLElement>) => void;
+}
+
+/** The sidebar rebuilds every tile on each thread change; this compares what one shows. */
+function sameTile(before: SpaceGridTileViewProps, after: SpaceGridTileViewProps): boolean {
+  const { tile, childNested, ...rest } = before;
+  const { tile: nextTile, childNested: nextNested, ...nextRest } = after;
+  return (
+    shallow(rest, nextRest) &&
+    shallow(tile, nextTile) &&
+    childNested?.parentKey === nextNested?.parentKey &&
+    childNested?.status === nextNested?.status &&
+    childNested?.threads.length === nextNested?.threads.length &&
+    childNested?.finished.length === nextNested?.finished.length
+  );
+}
+
+const SpaceGridTileView = memo(function SpaceGridTileView(props: SpaceGridTileViewProps) {
   const gt = useGT();
   const { tile, providerEntry } = props;
   const statusLabel =
@@ -307,15 +325,15 @@ function SpaceGridTileView(props: {
               data-testid="space-grid-rename"
               className="h-4 w-full rounded-sm border border-ring bg-background px-1 text-center text-2xs leading-3.5 text-foreground outline-none ring-3 ring-ring/20"
               onFocus={(event) => event.currentTarget.select()}
-              onBlur={(event) => props.onCommitLabel(event.currentTarget.value)}
+              onBlur={(event) => props.onCommitLabel(tile, event.currentTarget.value)}
               onKeyDown={(event) => {
                 event.stopPropagation();
                 if (event.key === "Enter") {
                   event.preventDefault();
-                  props.onCommitLabel(event.currentTarget.value);
+                  props.onCommitLabel(tile, event.currentTarget.value);
                 } else if (event.key === "Escape") {
                   event.preventDefault();
-                  props.onCancelRename();
+                  props.onRenamingChange(null);
                 }
               }}
             />
@@ -333,12 +351,12 @@ function SpaceGridTileView(props: {
                   tileClass,
                   "cursor-pointer outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 )}
-                onClick={props.onOpen}
-                onContextMenu={props.onContextMenu}
+                onClick={() => props.onOpen(tile)}
+                onContextMenu={(event) => props.onContextMenu(tile, event)}
                 onKeyDown={(event) => {
                   if (event.key === "F2") {
                     event.preventDefault();
-                    props.onRename();
+                    props.onRenamingChange(tile.key);
                     return;
                   }
                   openContextMenuFromKeyboard(event);
@@ -355,23 +373,22 @@ function SpaceGridTileView(props: {
             <span
               className={cn(
                 // Room for two lines whatever the name, so every row of the grid is as tall.
-                "flex h-7 max-w-full justify-center px-1.5 text-2xs leading-3.5",
+                "h-7 w-full px-0.5 text-center text-2xs leading-3.5",
                 tile.selected || tile.unread
                   ? "text-sidebar-foreground"
                   : "text-sidebar-foreground/80",
                 tile.unread ? "font-semibold" : tile.selected ? "font-medium" : "font-normal",
               )}
             >
-              {/* The dot hangs outside the label, so the label stays centered. */}
-              <span className="relative min-w-0">
+              <span className="line-clamp-2 wrap-break-word">
                 {tile.unread ? (
                   <span
                     aria-hidden
                     data-testid="space-grid-unread"
-                    className="absolute top-1 -left-2.5 size-1.5 rounded-full bg-info"
+                    className="me-1 inline-block size-1.5 rounded-full bg-info align-middle"
                   />
                 ) : null}
-                <span className="line-clamp-2 text-center wrap-break-word">{tile.label}</span>
+                {tile.label}
               </span>
             </span>
           </TooltipTrigger>
@@ -392,9 +409,9 @@ function SpaceGridTileView(props: {
           nested={props.childNested}
           open={props.childrenOpen}
           tileLabel={tile.label}
-          onToggle={props.onToggleChildren}
+          onToggle={() => props.onToggleChildren(tile)}
         />
       )}
     </div>
   );
-}
+}, sameTile);

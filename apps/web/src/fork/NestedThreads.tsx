@@ -7,7 +7,13 @@ import {
   sideThreadOpenIntentOf,
   type SideThreadOpenIntent,
 } from "@t3tools/client-runtime/side-thread";
-import type { KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent, ReactNode } from "react";
+import {
+  memo,
+  type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 
 import { ProjectFavicon, type ProjectFaviconProject } from "~/components/ProjectFavicon";
 import { TopStatusIcon } from "~/components/sidebar/SidebarThreadRow";
@@ -15,6 +21,7 @@ import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 import { contextMenuSourceOf } from "~/contextMenuSource";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { useThreadShell } from "~/state/entities";
 
@@ -209,8 +216,41 @@ function Connector(props: { readonly last: boolean }) {
 function NestedChildList(props: NestedChildListProps & { readonly label: string }) {
   const gt = useGT();
   const { nested } = props;
+  const { sidePanel } = props;
   const finished = props.finishedExpanded ? nested.finished : [];
   const hasToggle = nested.finished.length > 0;
+  const openThread = useStableCallback((ref: ScopedThreadRef) => props.onOpen(ref));
+  const openInSidePanel = useStableCallback((ref: ScopedThreadRef) =>
+    sidePanel?.open(ref, nested.parentRef),
+  );
+  const row = (thread: Thread, last: boolean) => {
+    const key = sidebarThreadKey(thread);
+    const selected = props.routeThreadKey === key;
+    return (
+      <NestedChildRow
+        key={key}
+        thread={thread}
+        last={last}
+        selected={selected}
+        navigationParent={props.navigationParent}
+        environmentLabel={
+          props.showEnvironments
+            ? (props.environmentLabelById.get(thread.environmentId) ?? null)
+            : null
+        }
+        revealRef={selected ? props.revealRef : undefined}
+        canOpenInSidePanel={
+          sidePanel?.canOpen(scopeThreadRef(thread.environmentId, thread.id), nested.parentRef) ===
+          true
+        }
+        inSidePanel={sidePanel?.openThreadKeys.has(key) === true}
+        openInSidePanelOnClick={sidePanel?.openOnClick === true}
+        onOpen={openThread}
+        onOpenInSidePanel={openInSidePanel}
+        onContextMenu={props.onContextMenu}
+      />
+    );
+  };
   return (
     <ul
       role="group"
@@ -218,14 +258,9 @@ function NestedChildList(props: NestedChildListProps & { readonly label: string 
       data-testid={`fork-nested-children-${nested.parentKey}`}
       className="relative ms-4.5 me-0.5 flex flex-col"
     >
-      {nested.threads.map((thread, index) => (
-        <NestedChildRow
-          key={sidebarThreadKey(thread)}
-          {...props}
-          thread={thread}
-          last={!hasToggle && index === nested.threads.length - 1}
-        />
-      ))}
+      {nested.threads.map((thread, index) =>
+        row(thread, !hasToggle && index === nested.threads.length - 1),
+      )}
       {hasToggle ? (
         <li className="relative list-none ps-3">
           <Connector last={finished.length === 0} />
@@ -253,14 +288,7 @@ function NestedChildList(props: NestedChildListProps & { readonly label: string 
           </button>
         </li>
       ) : null}
-      {finished.map((thread, index) => (
-        <NestedChildRow
-          key={sidebarThreadKey(thread)}
-          {...props}
-          thread={thread}
-          last={index === finished.length - 1}
-        />
-      ))}
+      {finished.map((thread, index) => row(thread, index === finished.length - 1))}
     </ul>
   );
 }
@@ -278,7 +306,23 @@ export function NestedChildrenItem(props: NestedChildListProps & { readonly pare
   );
 }
 
-function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread; last: boolean }) {
+/** Memoized: the sidebar rebuilds every list on each thread change, and a row shows one thread. */
+const NestedChildRow = memo(function NestedChildRow(props: {
+  readonly thread: Thread;
+  readonly last: boolean;
+  /** It is the open thread. */
+  readonly selected: boolean;
+  readonly navigationParent: string;
+  readonly environmentLabel: string | null;
+  readonly revealRef: NestedChildListProps["revealRef"];
+  readonly canOpenInSidePanel: boolean;
+  /** It is a tab in the open thread's panel. */
+  readonly inSidePanel: boolean;
+  readonly openInSidePanelOnClick: boolean;
+  readonly onOpen: (ref: ScopedThreadRef) => void;
+  readonly onOpenInSidePanel: (ref: ScopedThreadRef) => void;
+  readonly onContextMenu: NestedChildListProps["onContextMenu"];
+}) {
   const gt = useGT();
   const statusLabel = useStatusLabel();
   const ref = scopeThreadRef(props.thread.environmentId, props.thread.id);
@@ -286,24 +330,16 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
   const thread = useThreadShell(ref) ?? props.thread;
   const key = sidebarThreadKey(thread);
   const status = activeChildStatus(thread) ?? "finished";
-  const selected = props.routeThreadKey === key;
   const title = thread.title.trim() === "" ? gt`Untitled thread` : thread.title;
-  const environmentLabel = props.showEnvironments
-    ? (props.environmentLabelById.get(thread.environmentId) ?? null)
-    : null;
-  const { revealRef, sidePanel } = props;
-  const { parentRef } = props.nested;
-  const canOpenInSidePanel = sidePanel?.canOpen(ref, parentRef) === true;
-  const inSidePanel = sidePanel?.openThreadKeys.has(key) === true;
-  const openInSidePanel = () => sidePanel?.open(ref, parentRef);
+  const { selected, environmentLabel, revealRef, canOpenInSidePanel, inSidePanel } = props;
   // A plain click and Enter go where the setting says; ⌘/Ctrl and a middle click the other way.
   const openFor = (intent: SideThreadOpenIntent) => {
     const target = forkSidePanelOpenTarget({
-      openInSidePanelOnClick: sidePanel?.openOnClick === true,
+      openInSidePanelOnClick: props.openInSidePanelOnClick,
       intent,
       panelAvailable: canOpenInSidePanel,
     });
-    if (target === "panel") openInSidePanel();
+    if (target === "panel") props.onOpenInSidePanel(ref);
     else props.onOpen(ref);
   };
   return (
@@ -390,7 +426,7 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
                     : gt`Open ${{ title }} in side panel`
                 }
                 aria-pressed={inSidePanel}
-                onClick={openInSidePanel}
+                onClick={() => props.onOpenInSidePanel(ref)}
               />
             }
           >
@@ -403,7 +439,7 @@ function NestedChildRow(props: NestedChildListProps & { readonly thread: Thread;
       ) : null}
     </li>
   );
-}
+});
 
 const BADGE_TONE: Record<ShownStatus, string> = {
   approval: "bg-warning-surface text-warning-foreground ring-warning/40",

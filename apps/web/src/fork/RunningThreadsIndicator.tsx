@@ -2,7 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 
 import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
@@ -40,19 +40,14 @@ export function RunningThreadsIndicator() {
   return sidebarHierarchyEnabled ? <RunningThreadsPill /> : null;
 }
 
-function RunningThreadsPill() {
+function useRunningThreads() {
   const gt = useGT();
-  const navigate = useNavigate();
-  const { isMobile, setOpenMobile } = useSidebar();
   const { threadPlacementOverrides } = useForkSettings();
   const threads = useQuietThreadShells();
-  const projects = useProjects();
   const environments = useEnvironmentIdentities();
   const machines = useEnvironmentMachines();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const [open, setOpen] = useState(false);
-
-  const model = buildRunningThreads({
+  return buildRunningThreads({
     threads,
     labelByEnvironmentId: new Map(
       environments.map((environment) => [environment.environmentId, environment.label] as const),
@@ -62,35 +57,42 @@ function RunningThreadsPill() {
     fallbackLabel: gt({ context: "machine location" })`Remote`,
     placementOverrides: threadPlacementOverrides,
   });
+}
+
+function RunningThreadsPill() {
+  const gt = useGT();
+  const model = useRunningThreads();
   if (model.totalCount === 0) return null;
-
-  const projectByKey = new Map(
-    projects.map((project) => [`${project.environmentId}:${project.id}`, project] as const),
-  );
-  const openThread = (row: RunningThreadRow) => {
-    setOpen(false);
-    if (isMobile) setOpenMobile(false);
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(row.thread.environmentId, row.thread.id)),
-    });
-  };
   const machineCount = model.groups.length;
-  const tooltip =
-    machineCount > 1
-      ? gt`${{ count: model.totalCount }} running across ${{ machines: machineCount }} machines (${{ breakdown: runningThreadsBreakdown(model) }})`
-      : gt`${{ count: model.totalCount }} running`;
+  return (
+    <RunningThreadsPopover
+      totalCount={model.totalCount}
+      tooltip={
+        machineCount > 1
+          ? gt`${{ count: model.totalCount }} running across ${{ machines: machineCount }} machines (${{ breakdown: runningThreadsBreakdown(model) }})`
+          : gt`${{ count: model.totalCount }} running`
+      }
+    />
+  );
+}
 
+/** Memoized: threads change far more often than how many run. */
+const RunningThreadsPopover = memo(function RunningThreadsPopover(props: {
+  readonly totalCount: number;
+  readonly tooltip: string;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
   return (
     <SidebarMenuItem className="ml-auto shrink-0">
-      <SharedTooltipTrigger render={<span className="flex shrink-0" />} label={tooltip}>
+      <SharedTooltipTrigger render={<span className="flex shrink-0" />} label={props.tooltip}>
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger
             render={
               <button
                 type="button"
                 data-testid="running-threads-pill"
-                aria-label={gt`${{ count: model.totalCount }} running threads`}
+                aria-label={gt`${{ count: props.totalCount }} running threads`}
                 className={cn(
                   "flex h-6 cursor-pointer items-center gap-1.5 rounded-full border border-sidebar-border px-2 text-xs tabular-nums text-sidebar-muted-foreground outline-none transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                   open && "bg-sidebar-row-hover text-sidebar-foreground",
@@ -101,7 +103,7 @@ function RunningThreadsPill() {
             <span className={cn("inline-flex", RUNNING_TEXT_CLASS)}>
               <Spinner aria-hidden role="presentation" size="xs" />
             </span>
-            <span>{model.totalCount}</span>
+            <span>{props.totalCount}</span>
           </PopoverTrigger>
           <PopoverPopup
             side="top"
@@ -111,28 +113,51 @@ function RunningThreadsPill() {
             collisionAvoidance={{ side: "flip", align: "shift" }}
             aria-label={gt`Running now`}
           >
-            <div data-testid="running-threads-popover" className="flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2 px-1">
-                <span className="font-medium text-sm">
-                  {gt({ context: "popover title, threads working right now" })`Running now`}
-                </span>
-                <Badge size="sm" variant="secondary">
-                  {model.totalCount}
-                </Badge>
-              </div>
-              {model.groups.map((group) => (
-                <MachineGroup
-                  key={group.environmentId}
-                  group={group}
-                  projectByKey={projectByKey}
-                  onOpen={openThread}
-                />
-              ))}
-            </div>
+            <RunningThreadsList onClose={() => setOpen(false)} />
           </PopoverPopup>
         </Popover>
       </SharedTooltipTrigger>
     </SidebarMenuItem>
+  );
+});
+
+/** Mounted only while the popover is open. */
+function RunningThreadsList(props: { readonly onClose: () => void }) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const { isMobile, setOpenMobile } = useSidebar();
+  const model = useRunningThreads();
+  const projects = useProjects();
+  const projectByKey = new Map(
+    projects.map((project) => [`${project.environmentId}:${project.id}`, project] as const),
+  );
+  const openThread = (row: RunningThreadRow) => {
+    props.onClose();
+    if (isMobile) setOpenMobile(false);
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(scopeThreadRef(row.thread.environmentId, row.thread.id)),
+    });
+  };
+  return (
+    <div data-testid="running-threads-popover" className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2 px-1">
+        <span className="font-medium text-sm">
+          {gt({ context: "popover title, threads working right now" })`Running now`}
+        </span>
+        <Badge size="sm" variant="secondary">
+          {model.totalCount}
+        </Badge>
+      </div>
+      {model.groups.map((group) => (
+        <MachineGroup
+          key={group.environmentId}
+          group={group}
+          projectByKey={projectByKey}
+          onOpen={openThread}
+        />
+      ))}
+    </div>
   );
 }
 

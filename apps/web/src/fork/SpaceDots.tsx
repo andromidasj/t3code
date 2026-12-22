@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -92,6 +92,7 @@ export function SpaceDots(props: { readonly spaces: ForkSidebarSpaces }) {
     animation.onfinish = () => setFlashId(null);
     return () => animation.cancel();
   });
+  const switchTo = useStableCallback((id: string) => spaces.switchTo(id));
   if (view === null || view.resolved.spaces.length <= 1) return null;
   const { resolved, shownSpace } = view;
   const showShortcuts = isMacPlatform(navigator.platform);
@@ -113,50 +114,73 @@ export function SpaceDots(props: { readonly spaces: ForkSidebarSpaces }) {
       ) : null}
       <nav aria-label={gt`Spaces`} className="flex min-w-0 flex-wrap items-center justify-center">
         {resolved.spaces.map((space, index) => {
-          const on = space.id === shownSpace.id;
-          const asks = waiting.has(space.id);
-          const label = asks ? gt`${{ space: space.name }}, asks waiting` : space.name;
           return (
-            <Tooltip key={space.id}>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={label}
-                    aria-current={on ? "true" : undefined}
-                    data-testid={`space-dot-${space.id}`}
-                    data-dot={asks ? "needs" : undefined}
-                    onClick={() => spaces.switchTo(space.id)}
-                    className="group/dot relative flex size-6 cursor-pointer items-center justify-center rounded-md outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  />
-                }
-              >
-                <span
-                  aria-hidden
-                  className={cn(
-                    "size-1.5 rounded-full transition-colors duration-200 motion-reduce:transition-none",
-                    on
-                      ? "bg-sidebar-foreground"
-                      : "bg-sidebar-muted-foreground/35 group-hover/dot:bg-sidebar-muted-foreground",
-                  )}
-                />
-                {asks ? (
-                  <span
-                    aria-hidden
-                    data-testid="space-dot-asks"
-                    className="absolute top-1 right-1 size-1.5 rounded-full bg-warning ring-2 ring-sidebar"
-                  />
-                ) : null}
-              </TooltipTrigger>
-              <TooltipPopup side="top">
-                {showShortcuts && index < 9
-                  ? gt`${{ space: label }} (⌃${{ number: index + 1 }})`
-                  : label}
-              </TooltipPopup>
-            </Tooltip>
+            <SpaceDot
+              key={space.id}
+              id={space.id}
+              name={space.name}
+              on={space.id === shownSpace.id}
+              asks={waiting.has(space.id)}
+              shortcutDigit={showShortcuts && index < 9 ? index + 1 : null}
+              onSwitch={switchTo}
+            />
           );
         })}
       </nav>
     </div>
   );
 }
+
+/** Memoized, since the sidebar passes new Spaces on every thread change and a dot shows little of them. */
+const SpaceDot = memo(function SpaceDot(props: {
+  readonly id: string;
+  readonly name: string;
+  readonly on: boolean;
+  readonly asks: boolean;
+  /** The Ctrl+digit that shows this Space, where there is one. */
+  readonly shortcutDigit: number | null;
+  readonly onSwitch: (id: string) => void;
+}) {
+  const gt = useGT();
+  const { asks } = props;
+  const label = asks ? gt`${{ space: props.name }}, asks waiting` : props.name;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={label}
+            aria-current={props.on ? "true" : undefined}
+            data-testid={`space-dot-${props.id}`}
+            data-dot={asks ? "needs" : undefined}
+            onClick={() => props.onSwitch(props.id)}
+            className="group/dot relative flex size-6 cursor-pointer items-center justify-center rounded-md outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          />
+        }
+      >
+        <span
+          aria-hidden
+          className={cn(
+            "size-1.5 rounded-full transition-colors duration-200 motion-reduce:transition-none",
+            props.on
+              ? "bg-sidebar-foreground"
+              : "bg-sidebar-muted-foreground/35 group-hover/dot:bg-sidebar-muted-foreground",
+          )}
+        />
+        {asks ? (
+          <span
+            aria-hidden
+            data-testid="space-dot-asks"
+            className="absolute top-1 right-1 size-1.5 rounded-full bg-warning ring-2 ring-sidebar"
+          />
+        ) : null}
+      </TooltipTrigger>
+      <TooltipPopup side="top">
+        {props.shortcutDigit === null
+          ? label
+          : gt`${{ space: label }} (⌃${{ number: props.shortcutDigit }})`}
+      </TooltipPopup>
+    </Tooltip>
+  );
+});

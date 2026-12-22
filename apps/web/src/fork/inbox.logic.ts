@@ -49,7 +49,7 @@ import {
 import { isForkListedLineage, type LauncherEdges } from "./sidebarLineage";
 
 /** The Inbox's tabs, in header order. */
-export const INBOX_TABS = ["needs", "running", "projects", "snoozed", "closed"] as const;
+export const INBOX_TABS = ["needs", "running", "snoozed", "projects", "closed"] as const;
 export type InboxTab = (typeof INBOX_TABS)[number];
 
 const isInboxTab = (value: unknown): value is InboxTab =>

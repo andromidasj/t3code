@@ -34,6 +34,8 @@ function segmentPath(index: number, count: number) {
 export function ProjectRing(props: {
   readonly states: ReadonlyArray<BoardChunkState>;
   readonly className?: string;
+  /** Too small for the count: thicker segments, and no number. */
+  readonly small?: boolean;
 }) {
   const gt = useGT();
   const { states } = props;
@@ -47,7 +49,12 @@ export function ProjectRing(props: {
       data-project-ring
       className={cn("relative grid shrink-0 place-items-center", props.className)}
     >
-      <svg viewBox="0 0 40 40" fill="none" strokeWidth={3} className="absolute inset-0 size-full">
+      <svg
+        viewBox="0 0 40 40"
+        fill="none"
+        strokeWidth={props.small ? 5 : 3}
+        className="absolute inset-0 size-full"
+      >
         {count < 2 ? (
           <circle cx={CENTER} cy={CENTER} r={RADIUS} className={SEGMENT[states[0] ?? "todo"]} />
         ) : (
@@ -62,7 +69,7 @@ export function ProjectRing(props: {
           ))
         )}
       </svg>
-      {count === 0 ? null : (
+      {count === 0 || props.small ? null : (
         <span className="font-semibold text-foreground text-xs tabular-nums">{done}</span>
       )}
     </span>

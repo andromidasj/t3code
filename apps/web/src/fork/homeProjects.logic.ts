@@ -448,17 +448,17 @@ const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(f
 
 /**
  * A project's health from its entry's facts at `now`, by the calendar of `timeZone` (this Mac's):
- * past due, due within 3 days with work open, waiting (amber after a day, or after an hour on its
- * due date), stale (unchanged for 7 days; never without `updatedAt`), else on track.
+ * past due, due within 3 days with work open, waiting, stale (unchanged for 7 days; never without
+ * `updatedAt`), else on track.
  */
 export function projectHealth(
   plan: Pick<BoardProjectPlan, "due" | "chunks" | "verified" | "waiting" | "updatedAt">,
   now: number,
   timeZone: string,
-): { readonly health: ProjectHealth; readonly amber: boolean } {
+): ProjectHealth {
   const today = zonedDate(now, timeZone);
   const due = plan.due || null;
-  if (due !== null && due < today) return { health: "overdue", amber: false };
+  if (due !== null && due < today) return "overdue";
   // Without chunks, its verified checkpoints say whether work is still open.
   const verified = plan.verified;
   const open =
@@ -467,16 +467,11 @@ export function projectHealth(
         verifiedStage(checkpoints.filter((step) => verified.includes(step))) !== "complete"
       : plan.chunks.some((chunk) => chunk.state !== "done");
   if (due !== null && open && daysBetween(today, due) <= DUE_SOON_DAYS) {
-    return { health: "dueSoon", amber: false };
+    return "dueSoon";
   }
-  if (plan.waiting !== null) {
-    const waited = now - Date.parse(plan.waiting.since);
-    return { health: "waiting", amber: waited >= DAY || (due === today && waited >= HOUR) };
-  }
-  if (plan.updatedAt !== null && now - Date.parse(plan.updatedAt) > STALE_MS) {
-    return { health: "stale", amber: false };
-  }
-  return { health: "onTrack", amber: false };
+  if (plan.waiting !== null) return "waiting";
+  if (plan.updatedAt !== null && now - Date.parse(plan.updatedAt) > STALE_MS) return "stale";
+  return "onTrack";
 }
 
 /** A project's steps: its chunks, else its checkpoints, titled by id; none with neither. */
@@ -512,8 +507,8 @@ export const groupProjects = <T extends { readonly project: Pick<BoardProjectEnt
 
 /** What a project's pill says: its health, "On track" only once work is under way, else null. */
 export function projectPill(...args: Parameters<typeof projectHealth>) {
-  const read = projectHealth(...args);
-  return read.health === "onTrack" && projectGroup(args[0]) !== "inProgress" ? null : read;
+  const health = projectHealth(...args);
+  return health === "onTrack" && projectGroup(args[0]) !== "inProgress" ? null : health;
 }
 
 /**
@@ -665,19 +660,23 @@ export function pickProjectWidgets<
   return (pinned.length > 0 ? pinned : projects).slice(0, PROJECT_WIDGETS);
 }
 
-/** A project widget's one line: its active chunk's note, else what it waits on, else its next step. */
+/**
+ * A project widget's one line: who it waits on, else its live run, else its active chunk's note,
+ * else its next step.
+ */
 export function projectWidgetLine(
   plan: Pick<BoardProjectPlan, "chunks" | "waiting" | "next">,
+  run: string | null,
   now: number,
 ):
-  | { readonly kind: "note"; readonly text: string }
   | { readonly kind: "waiting"; readonly on: string; readonly elapsed: string }
-  | { readonly kind: "next"; readonly text: string }
+  | { readonly kind: "run" | "note" | "next"; readonly text: string }
   | null {
-  const note = plan.chunks?.find((chunk) => chunk.state === "active" && chunk.note !== "")?.note;
-  if (note !== undefined) return { kind: "note", text: note };
   if (plan.waiting !== null) {
     return { kind: "waiting", on: plan.waiting.on, elapsed: waitedFor(plan.waiting, now) };
   }
+  if (run !== null) return { kind: "run", text: run };
+  const note = plan.chunks?.find((chunk) => chunk.state === "active" && chunk.note !== "")?.note;
+  if (note !== undefined) return { kind: "note", text: note };
   return plan.next === "" ? null : { kind: "next", text: plan.next };
 }

@@ -352,8 +352,7 @@ describe("project health", () => {
   const CENTRAL = "America/Chicago";
   // Monday 2026-12-21, 1:00 PM in Chicago.
   const now = Date.parse("2026-12-21T19:00:00.000Z");
-  const health = (extra: object, at = now, zone = CENTRAL) =>
-    projectHealth(plan(extra), at, zone).health;
+  const health = (extra: object, at = now, zone = CENTRAL) => projectHealth(plan(extra), at, zone);
 
   it("reads overdue, due soon, waiting, stale and on track from the entry's facts", () => {
     expect(health({ due: "2026-12-20" })).toBe("overdue");
@@ -387,29 +386,10 @@ describe("project health", () => {
     expect(health({ waiting, updatedAt: old })).toBe("waiting");
   });
 
-  it("turns a wait amber after a day, or after an hour on the due date", () => {
-    const since = (hours: number) => ({
-      on: "Legal",
-      since: new Date(now - hours * 3_600_000).toISOString(),
-    });
-    const amber = (extra: object) => projectHealth(plan(extra), now, CENTRAL).amber;
-    expect(amber({ waiting: since(23) })).toBe(false);
-    expect(amber({ waiting: since(24) })).toBe(true);
-    // Due today counts as due soon, which outranks the wait; past the due date it is overdue.
-    expect(projectHealth(plan({ due: "2026-12-21", waiting: since(1) }), now, CENTRAL)).toEqual({
-      health: "dueSoon",
-      amber: false,
-    });
-    const done = [{ title: "Outline", state: "done", note: "" }];
-    expect(amber({ due: "2026-12-21", chunks: done, waiting: since(0.5) })).toBe(false);
-    expect(amber({ due: "2026-12-21", chunks: done, waiting: since(1) })).toBe(true);
-    expect(amber({ due: "2026-12-29", chunks: done, waiting: since(1) })).toBe(false);
-  });
-
   it("says in its pill what to flag first, and On track only for a project under way", () => {
     const waiting = { on: "Legal", since: "2026-12-15T18:00:00.000Z" };
     const updatedAt = "2026-12-01T12:00:00-06:00";
-    const pill = (extra: object) => projectPill(plan(extra), now, CENTRAL)?.health ?? null;
+    const pill = (extra: object) => projectPill(plan(extra), now, CENTRAL);
     expect(pill({ due: "2026-12-20", waiting, updatedAt })).toBe("overdue");
     expect(pill({ due: "2026-12-22", waiting, updatedAt })).toBe("dueSoon");
     expect(pill({ waiting, updatedAt })).toBe("waiting");
@@ -600,27 +580,26 @@ describe("project widgets", () => {
     expect(pickProjectWidgets(pinned).map((widget) => widget.name)).toEqual(["B", "D"]);
   });
 
-  it("reads its line from the active chunk's note, else the wait, else what's next", () => {
+  it("says who it waits on, else its live run, else the active chunk's note, else what's next", () => {
     const now = Date.parse("2026-12-21T19:00:00.000Z");
     const waiting = { on: "Legal", since: "2026-12-19T15:00:00.000Z" };
     const chunks = [
       { title: "Draft", state: "active", note: "Second pass" },
       { title: "Review", state: "waiting", note: "With legal" },
     ] as const;
-    expect(projectWidgetLine({ chunks, waiting, next: "Ship" }, now)).toEqual({
-      kind: "note",
-      text: "Second pass",
-    });
-    const quiet = [{ title: "Draft", state: "active", note: "" }] as const;
-    expect(projectWidgetLine({ chunks: quiet, waiting, next: "Ship" }, now)).toEqual({
+    const line = (extra: object, run: string | null = null) =>
+      projectWidgetLine({ chunks: null, waiting: null, next: "Ship", ...extra }, run, now);
+    expect(line({ chunks, waiting }, "Export")).toEqual({
       kind: "waiting",
       on: "Legal",
       elapsed: "2d",
     });
-    expect(projectWidgetLine({ chunks: null, waiting: null, next: "Ship" }, now)).toEqual({
+    expect(line({ chunks }, "Export")).toEqual({ kind: "run", text: "Export" });
+    expect(line({ chunks })).toEqual({ kind: "note", text: "Second pass" });
+    expect(line({ chunks: [{ title: "Draft", state: "active", note: "" }] })).toEqual({
       kind: "next",
       text: "Ship",
     });
-    expect(projectWidgetLine({ chunks: null, waiting: null, next: "" }, now)).toBeNull();
+    expect(line({ next: "" })).toBeNull();
   });
 });

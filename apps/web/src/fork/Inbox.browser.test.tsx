@@ -8536,11 +8536,21 @@ it("lists the Space's projects in groups, by priority, due date and name, each c
     threads: [BEACON_THREAD],
   });
   const { router } = env;
-  // Its place sits between Running and Snoozed.
-  const places = [...(sections().query()?.querySelectorAll("button") ?? [])].map((button) =>
-    button.textContent?.replace(/\d+$/, ""),
+  // Its place is the last, over the Space's pinned projects.
+  const names = (selector: string) =>
+    [...(sections().query()?.querySelectorAll(selector) ?? [])].map((button) =>
+      button.textContent?.replace(/\d+$/, ""),
+    );
+  expect(names(":scope > ul > li > button")).toEqual([
+    "Needs you",
+    "Running",
+    "Snoozed",
+    "Projects",
+  ]);
+  await vi.waitFor(() => expect(names("ul ul button")).toHaveLength(3));
+  expect(sections().element().querySelector(":scope > ul > li:last-child ul")).toBe(
+    widgets().element(),
   );
-  expect(places).toEqual(["Needs you", "Running", "Projects", "Snoozed"]);
   await expect.element(tab(/^Projects/)).toMatchTextContent(chipCount(5));
   await tab(/^Projects/).click();
   await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "projects" }));
@@ -8554,7 +8564,7 @@ it("lists the Space's projects in groups, by priority, due date and name, each c
   const health = (name: string) =>
     projectCard(name).query()?.querySelector<HTMLElement>("[data-project-health]")?.dataset;
   expect(health("Beacon")?.projectHealth).toBe("overdue");
-  expect(health("Atlas launch")).toMatchObject({ projectHealth: "waiting", projectAmber: "true" });
+  expect(health("Atlas launch")?.projectHealth).toBe("waiting");
   expect(health("Cobalt")?.projectHealth).toBe("onTrack");
   expect(health("Dune")?.projectHealth).toBe("stale");
   // Up next with nothing to flag.
@@ -8715,17 +8725,30 @@ it("shows the pinned projects as sidebar widgets, else the first four, and a wid
       expect(widgetKeys()).toEqual(["studio/Beacon", "studio/Atlas launch", "studio/Cobalt"]),
     );
     const widget = (key: string) => widgetButton(key.replace("studio/", ""));
-    // The active chunk's note, else the wait, else what's next; and the due date when set.
-    await expect.element(widget("studio/Beacon")).toMatchTextContent(/Final logo pass/);
+    // Who it waits on, else its live run, else what's next; its health and ring for a screen reader.
+    await expect
+      .element(widget("studio/Beacon"))
+      .toMatchTextContent(/^BeaconOverdueDue Dec 20Dec 20Logo export$/);
     await expect
       .element(widget("studio/Atlas launch"))
-      .toMatchTextContent(/Waiting on Morgan · 2d/);
-    await expect.element(widget("studio/Atlas launch")).toMatchTextContent(/Due /);
-    await expect.element(widget("studio/Cobalt")).toMatchTextContent(/Book the venue/);
-    expect(
-      widget("studio/Beacon").query()?.querySelector<HTMLElement>("[data-project-health]")?.dataset
-        .projectHealth,
-    ).toBe("overdue");
+      .toMatchTextContent(/^Atlas launchWaitingDue Jan 25Jan 25Waiting on Morgan · 2d$/);
+    await expect.element(widget("studio/Cobalt")).toMatchTextContent(/Book the venue$/);
+    await expect
+      .element(widget("studio/Atlas launch").getByRole("img", { name: "1 of 3 done" }))
+      .toBeVisible();
+    // Its name lines up with the places' labels, its ring with their icons.
+    const middle = (element: Element) => {
+      const { left, width } = element.getBoundingClientRect();
+      return Math.round(left + width / 2);
+    };
+    const place = tab(/^Projects/).element();
+    const beacon = widget("studio/Beacon").element();
+    expect(middle(beacon.querySelector("[data-project-ring]")!)).toBe(
+      middle(place.querySelector("svg")!),
+    );
+    expect(Math.round(beacon.querySelector(".truncate")!.getBoundingClientRect().left)).toBe(
+      Math.round(place.querySelector(".truncate")!.getBoundingClientRect().left),
+    );
   }
   await using env = await mountInbox({
     view: "inbox",
@@ -8749,9 +8772,23 @@ it("shows the pinned projects as sidebar widgets, else the first four, and a wid
     }),
   );
   await expect.element(projectTitle("Cobalt")).toBeVisible();
+  // Its row is the selected one, not Projects.
+  const selected = () =>
+    [...sections().element().querySelectorAll<HTMLElement>('[aria-current="page"]')].map(
+      (row) => row.dataset.projectWidget ?? row.textContent,
+    );
+  expect(selected()).toEqual(["studio/Cobalt"]);
   // From an open project, another widget opens its own.
   await widgetButton("Dune").click();
   await expect.element(projectTitle("Dune")).toBeVisible();
+  expect(selected()).toEqual(["studio/Dune"]);
+  // One with no row leaves Projects selected, as its list does.
+  await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+  await expect.element(projectTitle("Ember")).toBeVisible();
+  expect(selected()).toEqual(["Projects5"]);
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Ember"));
+  expect(selected()).toEqual(["Projects5"]);
 });
 
 it("opens a widget's own project through a Projects search that hides it, clearing the search (r1 #10)", async () => {
@@ -8853,7 +8890,7 @@ it("lists another Space's projects only in that Space (8d 3)", async () => {
 
 it("draws only the widget kinds it knows (8d 4)", async () => {
   await using screen = await render(
-    <InboxWidgetSlot widgets={[{ kind: "stat", key: "stat:open-prs" }]} />,
+    <InboxWidgetSlot widgets={[{ kind: "stat", key: "stat:open-prs" }]} openKey={null} />,
   );
   expect(screen.container.querySelector("ul")).toBeNull();
 });

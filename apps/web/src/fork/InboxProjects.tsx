@@ -10,13 +10,14 @@ import {
 import type { ReactNode } from "react";
 
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
+import { useSidebar } from "~/components/ui/sidebar";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 
 import { plainBoardText } from "./board.logic";
-import type { BoardChunkState, BoardProjectPlan } from "./boardData";
+import type { BoardProjectPlan, BoardRunState } from "./boardData";
 import {
   pickProjectWidgets,
   projectHealth,
@@ -71,14 +72,6 @@ function useProjectHealth(plan: BoardProjectPlan) {
   return projectHealth(plan, nowMs(useNowMinute()), systemTimeZone());
 }
 
-const HEALTH_DOT: Readonly<Record<ProjectHealth, string>> = {
-  overdue: "bg-destructive",
-  dueSoon: "bg-warning",
-  waiting: "bg-info",
-  stale: "bg-muted-foreground/50",
-  onTrack: "bg-success",
-};
-
 function useHealthLabels(): Readonly<Record<ProjectHealth, string>> {
   const gt = useGT();
   return {
@@ -90,28 +83,10 @@ function useHealthLabels(): Readonly<Record<ProjectHealth, string>> {
   };
 }
 
-/** A project's health as a dot, amber for a long wait, on its sidebar widget. */
-function ProjectHealthDot(props: { plan: BoardProjectPlan }) {
-  const labels = useHealthLabels();
-  const { health, amber } = useProjectHealth(props.plan);
-  return (
-    <span
-      role="img"
-      aria-label={labels[health]}
-      data-project-health={health}
-      data-project-amber={amber || undefined}
-      className={cn(
-        "size-1.5 shrink-0 rounded-full",
-        health === "waiting" && amber ? "bg-warning" : HEALTH_DOT[health],
-      )}
-    />
-  );
-}
-
 const PILL: Readonly<Record<ProjectHealth, string>> = {
   overdue: "bg-destructive/12 text-destructive-foreground",
   dueSoon: "bg-warning/12 text-warning-foreground",
-  waiting: "bg-info/12 text-info-foreground",
+  waiting: "bg-warning/12 text-warning-foreground",
   stale: "bg-foreground/6 text-muted-foreground",
   onTrack: "bg-success/12 text-success-foreground",
 };
@@ -125,16 +100,14 @@ export function ProjectPill(props: { plan: BoardProjectPlan; card?: boolean }) {
   const labels = useHealthLabels();
   const { plan } = props;
   const now = nowMs(useNowMinute());
-  const pill = projectPill(plan, now, systemTimeZone());
-  if (pill === null) return null;
-  const { health, amber } = pill;
+  const health = projectPill(plan, now, systemTimeZone());
+  if (health === null) return null;
   return (
     <span
       data-project-health={health}
-      data-project-amber={amber || undefined}
       className={cn(
         "inline-flex h-5 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2 font-medium text-2xs",
-        health === "waiting" && amber ? PILL.dueSoon : PILL[health],
+        PILL[health],
         props.card && "@max-2xl/inbox:h-4 @max-2xl/inbox:bg-transparent @max-2xl/inbox:px-0",
       )}
     >
@@ -155,37 +128,6 @@ export function ProjectPill(props: { plan: BoardProjectPlan; card?: boolean }) {
   );
 }
 
-const CHUNK_SEGMENT: Readonly<Record<BoardChunkState, string>> = {
-  done: "bg-success/70",
-  active: "bg-primary",
-  waiting: "bg-warning",
-  todo: "bg-muted-foreground/20",
-};
-
-/** One segment per chunk, else per verified checkpoint for a plan without chunks. */
-function ChunkBar(props: { plan: BoardProjectPlan }) {
-  const gt = useGT();
-  const states = projectMilestones(props.plan).map((step) => step.state);
-  if (states.length === 0) return null;
-  const done = states.filter((state) => state === "done").length;
-  return (
-    <span
-      role="img"
-      aria-label={gt`${{ done }} of ${{ count: states.length }} done`}
-      className="flex h-1 w-full gap-0.5"
-    >
-      {states.map((state, index) => (
-        <span
-          // oxlint-disable-next-line react/no-array-index-key -- a plan's chunks are its own fixed list
-          key={index}
-          data-chunk-state={state}
-          className={cn("h-full flex-1 rounded-full", CHUNK_SEGMENT[state])}
-        />
-      ))}
-    </span>
-  );
-}
-
 /** "Jan 27" for a set due date, by this device's locale; the date itself, never shifted. */
 function useDueDate(due: string): string | null {
   const locale = useFormattingLocale();
@@ -195,18 +137,6 @@ function useDueDate(due: string): string | null {
     day: "numeric",
     timeZone: "UTC",
   }).format(Date.parse(`${due}T12:00:00Z`));
-}
-
-/** "Due Jan 27" on a widget. */
-function DueDate(props: { due: string }) {
-  const gt = useGT();
-  const date = useDueDate(props.due);
-  if (date === null) return null;
-  return (
-    <span className="shrink-0 whitespace-nowrap text-muted-foreground text-xs tabular-nums">
-      {gt({ context: "a project's due date" })`Due ${{ date }}`}
-    </span>
-  );
 }
 
 /** A project's due date beside a calendar, which a narrow card drops. */
@@ -233,6 +163,21 @@ interface ProjectLink {
   readonly note: string;
   readonly mark: ReactNode;
   readonly open: () => void;
+}
+
+/** A live run's dot, by its state; it pulses while the run does. */
+function RunDot(props: { state: BoardRunState }) {
+  return (
+    <span aria-hidden className="grid size-3.5 shrink-0 place-items-center">
+      <span
+        className={cn(
+          "size-1.75 rounded-full",
+          STATE_DOT[props.state],
+          props.state === "running" && "ring-3 ring-success/20 motion-safe:animate-status-pulse",
+        )}
+      />
+    </span>
+  );
 }
 
 const LINK_ICON = "size-3.5 shrink-0 text-muted-foreground";
@@ -267,17 +212,7 @@ export function useProjectLinks(
       id: key,
       title: run.title,
       note: runLabels[run.state],
-      mark: (
-        <span aria-hidden className="grid size-3.5 shrink-0 place-items-center">
-          <span
-            className={cn(
-              "size-1.75 rounded-full",
-              STATE_DOT[run.state],
-              run.state === "running" && "ring-3 ring-success/20 motion-safe:animate-status-pulse",
-            )}
-          />
-        </span>
-      ),
+      mark: <RunDot state={run.state} />,
       open: () => openRun(key),
     })),
     ...entry.asks.map((ask): ProjectLink => ({
@@ -465,30 +400,43 @@ export function inboxWidgets(projects: ReadonlyArray<InboxProjectEntry>): InboxW
   }));
 }
 
-/** The slot under the Inbox's places in the sidebar, one widget per row. */
-export function InboxWidgetSlot(props: { widgets: ReadonlyArray<InboxWidget> }) {
+/** The slot under Projects in the sidebar, one widget per row. */
+export function InboxWidgetSlot(props: {
+  widgets: ReadonlyArray<InboxWidget>;
+  /** The project the main panel shows, whose row is the selected one. */
+  openKey: string | null;
+}) {
   const gt = useGT();
   // A kind this build doesn't draw yet shows nothing, rather than an empty frame.
   const shown = props.widgets.filter(isProjectWidget);
   if (shown.length === 0) return null;
   return (
-    <ul aria-label={gt`Widgets`} className="flex flex-col gap-px pt-1">
+    <ul aria-label={gt`Widgets`} className="flex flex-col gap-px pt-px pb-1">
       {shown.map((widget) => (
         <li key={widget.key}>
-          <ProjectWidgetRow widget={widget} />
+          <ProjectWidgetRow entry={widget.entry} open={widget.entry.key === props.openKey} />
         </li>
       ))}
     </ul>
   );
 }
 
-function ProjectWidgetRow(props: { widget: ProjectWidget }) {
+/**
+ * A project under Projects, in its rows' columns: its ring where they have an icon, then its name
+ * with its due date, and one status line (projectWidgetLine).
+ */
+function ProjectWidgetRow(props: { entry: InboxProjectEntry; open: boolean }) {
   const gt = useGT();
   const openProject = useOpenInboxProject();
-  const { entry } = props.widget;
+  const { isMobile, setOpenMobile } = useSidebar();
+  const { entry } = props;
   const { plan } = entry.project;
-  const line = projectWidgetLine(plan, nowMs(useNowMinute()));
+  const run = entry.runs[0]?.run ?? null;
+  const line = projectWidgetLine(plan, run?.title ?? null, nowMs(useNowMinute()));
   const name = useProjectName(entry);
+  const health = useProjectHealth(plan);
+  const healthLabels = useHealthLabels();
+  const due = useDueDate(plan.due);
   const [filter, setFilter] = useInboxFilter(useActiveSpaceViewKey());
   const open = () => {
     // The list beside it shows its card, through a search or desk pick that would hide it.
@@ -500,28 +448,76 @@ function ProjectWidgetRow(props: { widget: ProjectWidget }) {
     if (filter.desk !== null && filter.desk !== entry.project.desk.slug) {
       setFilter({ ...filter, desk: null });
     }
+    if (isMobile) setOpenMobile(false);
     void openProject(entry.key);
   };
   return (
     <button
       type="button"
       data-project-widget={entry.key}
+      data-project-health={health}
+      aria-current={props.open ? "page" : undefined}
       onClick={open}
-      className="flex w-full min-w-0 cursor-pointer flex-col gap-1 rounded-md px-2 py-1.5 text-left outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:bg-sidebar-row-hover"
-    >
-      <span className="flex w-full min-w-0 items-center gap-1.5 text-xs">
-        <ProjectHealthDot plan={plan} />
-        <span className="min-w-0 flex-1 truncate font-medium text-sidebar-foreground">{name}</span>
-        <DueDate due={plan.due} />
-      </span>
-      <ChunkBar plan={plan} />
-      {line === null ? null : (
-        <span className="truncate text-2xs text-sidebar-muted-foreground">
-          {line.kind === "waiting"
-            ? gt`Waiting on ${{ on: line.on }} · ${{ elapsed: line.elapsed }}`
-            : plainBoardText(line.text)}
-        </span>
+      className={cn(
+        "flex w-full min-w-0 cursor-pointer gap-1.5 rounded-md py-1.5 ps-1.5 pe-2 text-left outline-none transition-colors",
+        props.open
+          ? "bg-sidebar-row-selected focus-visible:bg-sidebar-row-active"
+          : "hover:bg-sidebar-row-hover focus-visible:bg-sidebar-row-hover",
       )}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-center gap-2 leading-4.5">
+          <span className="min-w-0 flex-1 truncate font-medium text-sidebar-foreground text-xs">
+            {name}
+          </span>
+          <span className="sr-only">{healthLabels[health]}</span>
+          {due === null ? null : (
+            <span
+              data-project-due
+              className={cn(
+                "shrink-0 whitespace-nowrap text-2xs tabular-nums",
+                health === "overdue"
+                  ? "text-destructive-foreground"
+                  : health === "dueSoon"
+                    ? "text-warning-foreground"
+                    : "text-sidebar-muted-foreground",
+              )}
+            >
+              <span className="sr-only">
+                {gt({ context: "a project's due date" })`Due ${{ date: due }}`}
+              </span>
+              <span aria-hidden>{due}</span>
+            </span>
+          )}
+          {line?.kind === "run" && run !== null ? <RunDot state={run.state} /> : null}
+        </span>
+        {line === null ? null : (
+          <span
+            data-project-line={line.kind}
+            className={cn(
+              "block truncate text-2xs",
+              line.kind === "waiting" ? "text-warning-foreground" : "text-sidebar-muted-foreground",
+            )}
+          >
+            {line.kind === "waiting" ? (
+              <>
+                <span className="sr-only">
+                  {gt({ context: "before the name of who a project waits on" })`Waiting on`}{" "}
+                </span>
+                {`${line.on} · ${line.elapsed}`}
+              </>
+            ) : (
+              plainBoardText(line.text)
+            )}
+          </span>
+        )}
+      </span>
+      {/* First to the eye, after the name for a screen reader. */}
+      <ProjectRing
+        small
+        states={projectMilestones(plan).map((step) => step.state)}
+        className="order-first mt-px size-5"
+      />
     </button>
   );
 }

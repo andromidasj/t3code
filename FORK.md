@@ -312,13 +312,13 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      is no Inbox, and Home and the Board return (this Mac keeps Spaces on). Under the Space's
      header the sidebar is one flat list that never changes shape: the Inbox's places **Needs
      you** (its count amber while it holds any), **Running** (a still green dot while it holds
-     any), **Projects** and **Snoozed**, each with its whole count (the Inbox page's picks don't
-     narrow it), then up to 4 project widgets for the Space (below), a divider, then a plain THREADS label (a heading, not a control) and the Space's thread
+     any), **Snoozed** and **Projects**, each with its whole count (the Inbox page's picks don't
+     narrow it), up to 4 of the Space's projects right under Projects (below), a divider, then a plain THREADS label (a heading, not a control) and the Space's thread
      list, its native rows as ever, filling the rest and scrolling; search lists threads in place
      of the places. Running was In progress; links and places kept from earlier builds open it. A place opens its list in the main panel, a thread its chat. ⌥⇧⌘I (**Inbox: Open Needs
      you**, `Ctrl+Alt+Shift+I` off macOS; the Needs you row's tooltip shows it) opens, from a
      thread, the Space's last Inbox place (its list, or its open ask while still listed; else
-     Needs you); from Running, Projects, Snoozed or Recently closed (their lists, or an ask opened from
+     Needs you); from Running, Snoozed, Projects or Recently closed (their lists, or an ask opened from
      them), the Needs you list on its own selected row and scroll (else its first row); and from
      Needs you (its list, an ask or a thread request opened from it), the Space's last thread, as
      the route last showed them on this Mac; "/" opens on whichever it showed last. Threads has no Pinned
@@ -409,14 +409,17 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      finished ones folded, what it waits on and since when, its links and Linear project, and **Open
      thread**. Health comes from
      the entry's facts only, by this Mac's calendar: Overdue (past due), Due soon (due within 3
-     days with chunks open), Waiting (amber after a day, or an hour on its due date), Stale
+     days with chunks open), Waiting, Stale
      (unchanged 7 days by board.py's `updatedAt`; never without it), else On track, in that
      order. The pill says it in a word, a wait as "Morgan · 2d", and On track only for a project in
      progress; one with nothing to flag has none. The sidebar's widget slot renders widgets by kind, only `project`
      so far (later kinds, from a bot-written file, render nothing here): the Space's pinned
-     projects, else its first 4, each with its health dot, chunk bar, one line (the active
-     chunk's note, else "Waiting on X · 2d", else next) and due date; one opens its project,
-     clearing a Projects search or bot pick that would hide its card. Needs you lists `urgent` first, then now before
+     projects, else its first 4, in the places' columns: a small ring where they have an icon, the
+     name with its due date (amber when due soon, red when overdue), and one line, who it waits on
+     ("Morgan · 2d", amber), else its live run with its dot, else the active chunk's note, else next.
+     Health and "10 of 13 done" are there for a screen reader. One opens its project, clearing a
+     Projects search or bot pick that would hide its card, and is the selected row while it is open,
+     in place of Projects. Needs you lists `urgent` first, then now before
      anytime, then what unblocks the most, then the oldest; that order also drives stepping and
      auto-advance, and its rows sit under two headings: **Now** (urgent, started and now asks, and
      threads waiting on you) and **When you can** (the rest), an empty one hidden. It also lists **Replies** (threads you started or wrote in whose finished

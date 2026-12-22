@@ -8462,6 +8462,7 @@ it("Split: an answer opens the next ask without the last one's links, and the la
   // The digits answer the ask that just opened, as focus came to it.
   await userEvent.keyboard("1");
   await vi.waitFor(() => expect(sentBoardAnswers()).toHaveLength(2));
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({}));
   await expectInboxZero(router);
   await vi.waitFor(() => expect(splitPane()).toBeNull());
 });
@@ -8502,25 +8503,48 @@ it("Split: arrows only move the highlight, Enter opens and marks read, and Escap
   expect(sentBoardAnswers()).toEqual([]);
 });
 
-it("Split: answers a provider question from the ask's composer, on the thread that asked (8e 2)", async () => {
-  const asking = threadAskingQuestion({ title: "Pick regions" });
-  await using env = await mountInbox({ view: "inbox", layout: "split", threads: [asking] });
+it("Split: a question is answered from the panel's composer, then the same thread's next one opens, and the panel closes with the last (8e 2, 5)", async () => {
+  const asking = threadAskingTwice();
+  await using env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    threads: [asking],
+    replySeen: true,
+    board: { ...BOARD, desks: [] },
+  });
   const { router } = env;
   await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
   requestRow(asking)!.click();
-  await vi.waitFor(() =>
-    expect(router.state.location.search).toEqual({ inboxRequest: requestKey(asking) }),
-  );
+  const request = (id: string) => ({ inboxRequest: `${threadKey(asking)}:${id}` });
+  await vi.waitFor(() => expect(router.state.location.search).toEqual(request("asking-question")));
   expect(router.state.location.pathname).toBe("/inbox");
   await expect.element(waitingBar()).toMatchTextContent(/Has a question/);
   await vi.waitFor(() => expect(composerQuestion()).toBe("asking-question"));
-  expect(openRows()).toEqual([requestKey(asking)]);
+  expect(openRows()).toEqual([request("asking-question").inboxRequest]);
   await page.getByRole("button", { name: /East/ }).first().click();
   await vi.waitFor(() =>
     expect(runtimeResponses().map((command) => [command.threadId, command.requestId])).toEqual([
       [asking.id, "asking-question"],
     ]),
   );
+  updateFakeThread(answeredFirst(asking), { detail: true });
+  await vi.waitFor(() => expect(router.state.location.search).toEqual(request("asking-later")));
+  await vi.waitFor(() => expect(composerQuestion()).toBe("asking-later"));
+  updateFakeThread(
+    {
+      ...asking,
+      pendingRuntimeRequest: null,
+      runtimeRequests: asking.runtimeRequests!.map((entry) => ({
+        ...entry,
+        status: "resolved" as const,
+        resolvedAt: LATER_AT,
+      })),
+    },
+    { detail: true },
+  );
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({}));
+  await expectInboxZero(router);
+  await vi.waitFor(() => expect(splitPane()).toBeNull());
 });
 
 it("Split: an approval opens to its card, never to a decision, and is answered there (8e 2, 5)", async () => {

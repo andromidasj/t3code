@@ -8650,6 +8650,7 @@ it("lists the Space's projects in groups, by priority, due date and name, each c
   expect(sections().element().querySelector(":scope > ul > li:last-child ul")).toBe(
     widgets().element(),
   );
+  expect(sections().element().parentElement!.querySelector('[role="separator"]')).toBeNull();
   await expect.element(tab(/^Projects/)).toMatchTextContent(chipCount(5));
   await tab(/^Projects/).click();
   await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "projects" }));

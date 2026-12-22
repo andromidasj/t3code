@@ -316,7 +316,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      header the sidebar is one flat list that never changes shape: the Inbox's places **Needs
      you** (its count amber while it holds any), **Running** (a still green dot while it holds
      any), **Snoozed** and **Projects**, each with its whole count (the Inbox page's picks don't
-     narrow it), up to 4 of the Space's projects right under Projects (below), a divider, then a plain THREADS label (a heading, not a control) and the Space's thread
+     narrow it), up to 4 of the Space's projects right under Projects (below) or, with none, a divider, then a plain THREADS label (a heading, not a control) and the Space's thread
      list, its native rows as ever, filling the rest and scrolling; search lists threads in place
      of the places. Running was In progress; links and places kept from earlier builds open it. A place opens its list in the main panel, a thread its chat. ⌥⇧⌘I (**Inbox: Open Needs
      you**, `Ctrl+Alt+Shift+I` off macOS; the Needs you row's tooltip shows it) opens, from a

@@ -260,8 +260,8 @@ function useSidebarSection(
 
 /**
  * Inbox mode's sidebar under the Space's header, one flat list always shown: the Inbox's places
- * with their counts (the main panel's lists), a divider, then the Threads label over the list
- * below. Owns Open Needs you's key: from a thread the Space's last Inbox place, from another tab
+ * with their counts (the main panel's lists), a divider unless projects end them, then the Threads
+ * label over the list below. Owns Open Needs you's key: from a thread the Space's last Inbox place, from another tab
  * of the Inbox Needs you, and from Needs you back to the last thread.
  */
 export function InboxSections(props: {
@@ -302,7 +302,10 @@ export function InboxSections(props: {
   return (
     <div data-fork-space-slide className="flex flex-col gap-px px-1 pt-1 not-pointer-fine:pt-4">
       <InboxSectionRows all={all} />
-      <div role="separator" className="mx-2 my-1 border-sidebar-border border-t" />
+      {/* The projects end the places by themselves. */}
+      {inboxWidgets(all.projects).length > 0 ? null : (
+        <div role="separator" className="mx-2 my-1 border-sidebar-border border-t" />
+      )}
       <h2 className="px-2 pt-1.5 pb-1 font-medium text-2xs text-sidebar-muted-foreground uppercase tracking-wide">
         <T context="sidebar section that lists threads">Threads</T>
       </h2>

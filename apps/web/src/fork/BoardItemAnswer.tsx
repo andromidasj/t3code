@@ -521,7 +521,9 @@ export function BoardItemAnswer(props: {
             props.buttonsOnly ? "truncate" : "wrap-anywhere",
           )}
         >
-          {gt`You answered "${{ answer: revised.answer }}". This ask has changed since.`}
+          {revised.reworded
+            ? gt`You answered "${{ answer: revised.answer }}". This ask has changed since.`
+            : gt`You answered "${{ answer: revised.answer }}". This ask was snoozed after that.`}
         </p>
       )}
       {pick === null ? null : (

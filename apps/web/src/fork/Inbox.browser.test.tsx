@@ -4019,6 +4019,38 @@ it("keeps his pick, marked sent, where an answered ask's choices were when its b
     .toBeInTheDocument();
 });
 
+it("moves an answered ask to Snoozed when its desk gives it a start, and asks again even once that start is cleared", async () => {
+  const board = structuredClone(BOARD);
+  const ask: { startsAt?: string | null } = board.desks[0]!.items[0]!;
+  await using env = await mountInbox({ view: "inbox", board });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  const choices = () => card.getByRole("group", { name: "Answers" });
+  const line = () =>
+    card.getByText('You answered "Use the maximum". This ask was snoozed after that.');
+  await mainRow(/How much budget/).click();
+  await card.getByRole("button", { name: /^Use the maximum/ }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
+
+  ask.startsAt = "2098-12-31T15:00:00.000Z";
+  await refreshBoard();
+  await tab(/^Snoozed/).click();
+  await mainRow(/How much budget/).click();
+  await expect.element(line()).toBeInTheDocument();
+  await expect.element(choices()).toBeInTheDocument();
+
+  ask.startsAt = null;
+  await refreshBoard();
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
+  await tab(/^Needs you/).click();
+  await mainRow(/How much budget/).click();
+  await expect.element(line()).toBeInTheDocument();
+  await expect.element(choices()).toBeInTheDocument();
+});
+
 it("offers an answered ask's choices again once its queued answer is removed from the thread", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

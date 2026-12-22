@@ -764,38 +764,46 @@ describe("buildInbox", () => {
     expect(tabAt("2026-12-18T18:05:00.000Z", {}, answered)).toEqual({ tab: "running", stuck: 1 });
   });
 
-  it("keeps an answered ask in Running when its desk sets a start, until its words change", () => {
-    const errand = { ...copy, type: "do", when: "anytime", options: [] };
-    const applied = {
-      ...errand,
-      startsAt: "2026-12-19T09:00:00-06:00",
-      checked: "2026-12-18T09:02:00-06:00",
-    };
-    const tabOn = (item: BoardItem, sent: BoardSentAnswers) => {
-      const now = "2026-12-18T15:05:00.000Z";
-      const board = { ...data, desks: [{ ...data.desks[0]!, items: [item] }] };
-      return inboxAskTab(
-        buildInbox({
-          data: withAnswersFromHere(board, sent),
-          reads: READ,
-          sent,
-          moves: {},
-          threads: [],
-          rules: { now, localLastVisitedAt: {} },
-        }),
-        "studio/copy",
-      );
-    };
-    const snooze = {
-      ...answered["studio/copy"],
-      answer: "Snooze",
+  describe("an answered ask's start", () => {
+    const errand: BoardItem = { ...copy, type: "do", when: "anytime", options: [] };
+    const MONDAY = "2026-12-21T09:00:00-06:00";
+    const BEFORE = "2026-12-20T15:00:00.000Z";
+    const AFTER = "2026-12-21T15:05:00.000Z";
+    const answerTo = (item: BoardItem) => ({
+      ...boardSentAsk(item),
+      answer: "snooze until Monday",
       sentAt: "2026-12-18T15:02:12.000Z",
-      fingerprint: boardAnswerFingerprint(errand),
+      environmentId: "env",
+      threadId: "desk",
+    });
+    const place = (item: BoardItem, entry: BoardSentAnswers[string], now: string) => {
+      const sent = { "studio/copy": entry };
+      const board = { ...data, desks: [{ ...data.desks[0]!, items: [item] }] };
+      const model = buildInbox({
+        data: withAnswersFromHere(board, sent),
+        reads: READ,
+        sent,
+        moves: {},
+        threads: [],
+        rules: { now, localLastVisitedAt: {} },
+      });
+      return [inboxAskTab(model, "studio/copy"), model.snoozed[0]?.wakeAt ?? null];
     };
-    const receipt = { "studio/copy": snooze };
-    expect(tabOn(errand, receipt)).toBe("running");
-    expect(tabOn(applied, receipt)).toBe("running");
-    expect(tabOn({ ...applied, summary: "Moved to tomorrow." }, receipt)).toBe("snoozed");
+
+    it("snoozes the ask until the start its desk set for the answer, then needs him again", () => {
+      const answer = answerTo(errand);
+      const snoozed = { ...errand, startsAt: MONDAY, checked: "2026-12-18T09:03:00-06:00" };
+      expect(place(errand, answer, BEFORE)).toEqual(["running", null]);
+      expect(place(snoozed, answer, BEFORE)).toEqual(["snoozed", MONDAY]);
+      expect(place({ ...snoozed, when: "now" }, answer, AFTER)).toEqual(["needs", null]);
+      expect(place({ ...errand, when: "later" }, answer, BEFORE)).toEqual(["snoozed", null]);
+    });
+
+    it("keeps an ask answered before its existing start in Running once that start passes", () => {
+      const dated = { ...errand, startsAt: MONDAY };
+      expect(place(dated, answerTo(dated), BEFORE)).toEqual(["running", null]);
+      expect(place({ ...dated, when: "now" }, answerTo(dated), AFTER)).toEqual(["running", null]);
+    });
   });
 
   it("lets a Reopen free the ask its answer closed, even with a check in the answer's minute (r1 #11)", () => {

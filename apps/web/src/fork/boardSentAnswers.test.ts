@@ -4,10 +4,11 @@ import type { BoardData, BoardItem } from "./boardData";
 import {
   boardAnswerFingerprint,
   boardAnswersClosed,
+  boardAnswersRescheduled,
   boardSentAsk,
   findBoardSentAnswer,
   findRevisedBoardAnswer,
-  markBoardAnswersClosed,
+  markBoardAnswers,
   readBoardSentAnswers,
   recordBoardSentAnswer,
   rememberBoardSentAnswer,
@@ -75,7 +76,7 @@ const statusOf = (data: BoardData | null) => data?.desks[0]?.items[0]?.status;
 
 describe("answers sent from this Mac", () => {
   // eagle-eye, Dec 21: a note its bot appended to the ask brought the answered choices back.
-  it("holds the ask through a note, a recheck and anything else but its words, however long it takes", () => {
+  it("holds the ask through a note, a recheck and anything else but its words and start, however long it takes", () => {
     const asked = item({
       body: "Promote the dev deploy?",
       details: "Promote the dev deploy?",
@@ -93,11 +94,9 @@ describe("answers sent from this Mac", () => {
       {
         ...asked,
         labels: ["urgent"],
-        when: "later",
         unblocks: ["b"],
         thread: "t3-thread://v2/e/t",
       },
-      { ...asked, startsAt: "2026-12-20T09:00:00-06:00" },
       { ...asked, options: asked.options.map((option) => ({ ...option, recommended: false })) },
       { ...asked, folds: [{ title: "History", text: "Asked twice." }] },
       // board.py links an item id only while that item is open.
@@ -124,6 +123,68 @@ describe("answers sent from this Mac", () => {
     }
   });
 
+  const MONDAY = "2026-12-14T09:00:00-06:00";
+  const answerTo = (asked: BoardItem, later: BoardItem) => {
+    const receipt = sent(asked, { ...boardSentAsk(asked), answer: "snooze until Monday" });
+    return {
+      held: findBoardSentAnswer(receipt, "chief/a", later) !== null,
+      revised: findRevisedBoardAnswer(receipt, "chief/a", later),
+    };
+  };
+  const RELEASED = { held: false, revised: { answer: "snooze until Monday", reworded: false } };
+  const HELD = { held: true, revised: null };
+
+  it("lets go once the desk gives the ask another start after the answer, or parks it", () => {
+    const asked = item();
+    const dated = item({ startsAt: "2026-12-12T09:00:00-06:00", when: "anytime" });
+    expect(answerTo(asked, { ...asked, startsAt: MONDAY, when: "anytime" })).toEqual(RELEASED);
+    expect(answerTo(dated, { ...dated, startsAt: MONDAY })).toEqual(RELEASED);
+    expect(answerTo(asked, { ...asked, when: "later" })).toEqual(RELEASED);
+    expect(answerTo(dated, { ...dated, startsAt: null, when: "later" })).toEqual(RELEASED);
+    expect(
+      answerTo(asked, { ...asked, startsAt: MONDAY, summary: "New facts." }).revised?.reworded,
+    ).toBe(true);
+  });
+
+  it("holds through the start the ask already had, one before the answer, and one cleared", () => {
+    const dated = item({ startsAt: MONDAY, when: "anytime" });
+    expect(answerTo(dated, dated)).toEqual(HELD);
+    // The start has passed, written in another zone.
+    expect(answerTo(dated, { ...dated, startsAt: "2026-12-14T15:00:00Z", when: "now" })).toEqual(
+      HELD,
+    );
+    expect(answerTo(dated, { ...dated, startsAt: null, when: "now" })).toEqual(HELD);
+    expect(answerTo(item(), item({ startsAt: "2026-12-11T08:00:00-06:00" }))).toEqual(HELD);
+    const parked = item({ when: "later" });
+    expect(answerTo(parked, parked)).toEqual(HELD);
+  });
+
+  it("holds an older build's answer, which kept no start, through a new one", () => {
+    const receipt = sent(item());
+    for (const later of [item({ startsAt: MONDAY }), item({ when: "later" })]) {
+      expect(findBoardSentAnswer(receipt, "chief/a", later)?.answer).toBe("Done");
+      expect(boardAnswersRescheduled(board(later), receipt)).toEqual([]);
+    }
+  });
+
+  it("stays let go once the desk clears the start it set, until another answer", () => {
+    const asked = item();
+    const answer = (sentAt: string) => sent(asked, { ...boardSentAsk(asked), sentAt })["chief/a"]!;
+    const see = (later: BoardItem) => {
+      markBoardAnswers(
+        boardAnswersRescheduled(board(later), readBoardSentAnswers()),
+        "rescheduled",
+      );
+      return findBoardSentAnswer(readBoardSentAnswers(), "chief/a", later) !== null;
+    };
+    rememberBoardSentAnswer("chief/a", answer(SENT_AT));
+    expect(see(asked)).toBe(true);
+    expect(see({ ...asked, startsAt: MONDAY })).toBe(false);
+    expect(see(asked)).toBe(false);
+    rememberBoardSentAnswer("chief/a", answer("2026-12-14T16:00:00.000Z"));
+    expect(see(asked)).toBe(true);
+  });
+
   it("lets go of an ask its desk closed after the answer, once the same id is open again", () => {
     const asked = item();
     rememberBoardSentAnswer("chief/a", sent(asked)["chief/a"]!);
@@ -147,7 +208,7 @@ describe("answers sent from this Mac", () => {
       return { ...data, desks: [{ ...data.desks[0]!, items: open ? [asked] : [], done }] };
     };
     const see = (data: BoardData) => {
-      markBoardAnswersClosed(boardAnswersClosed(data, readBoardSentAnswers()));
+      markBoardAnswers(boardAnswersClosed(data, readBoardSentAnswers()), "closed");
       return findBoardSentAnswer(readBoardSentAnswers(), "chief/a", asked)?.answer ?? null;
     };
     // Still open, over an earlier ask of the same id that closed before the answer.

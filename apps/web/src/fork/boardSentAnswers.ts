@@ -7,6 +7,7 @@ import {
   writeLocalStorageValue,
 } from "~/hooks/useLocalStorage";
 
+import { askQuestionCount } from "./askQuestions.logic";
 import { boardItemKey, parseBoardItemKey, plainBoardText } from "./board.logic";
 import type { BoardAnswerDestination } from "./boardAnswer.logic";
 import { readLatestBoardSnapshot, useBoardData, type BoardData, type BoardItem } from "./boardData";
@@ -35,6 +36,10 @@ export interface BoardSentAnswer {
   readonly closed?: boolean | undefined;
   /** Its desk snoozed or parked the ask since, so the answer lets go of it for good. */
   readonly rescheduled?: boolean | undefined;
+  /** How many of the user's questions the ask had answered then; older builds didn't keep it. */
+  readonly questions?: number | undefined;
+  /** Its bot answered one more since: what went out was a question, so it lets go for good. */
+  readonly questioned?: boolean | undefined;
 }
 
 export type BoardSentAnswers = Readonly<Record<string, BoardSentAnswer>>;
@@ -57,6 +62,8 @@ const SentAnswersSchema = Schema.Record(
     reopenedAt: Schema.optional(Schema.String),
     closed: Schema.optional(Schema.Boolean),
     rescheduled: Schema.optional(Schema.Boolean),
+    questions: Schema.optional(Schema.Number),
+    questioned: Schema.optional(Schema.Boolean),
   }),
 );
 const NO_SENT_ANSWERS: BoardSentAnswers = {};
@@ -122,15 +129,21 @@ export function readBoardSentAnswers(): BoardSentAnswers {
 
 type AskWords = Pick<BoardItem, "ask" | "summary" | "options">;
 type AskStart = Pick<BoardItem, "startsAt" | "when">;
+type AskNotes = Pick<BoardItem, "details" | "body">;
+type AnsweredAsk = AskWords & AskStart & AskNotes;
 
-/** What a sent answer keeps of its ask: how it read, its start, and enough for Closed to list it. */
-export const boardSentAsk = (item: AskWords & AskStart & Pick<BoardItem, "domain" | "labels">) => ({
+/**
+ * What a sent answer keeps of its ask: how it read, its start, the questions its bot had answered,
+ * and enough for Closed to list it.
+ */
+export const boardSentAsk = (item: AnsweredAsk & Pick<BoardItem, "domain" | "labels">) => ({
   ask: item.ask,
   domain: item.domain,
   labels: item.labels,
   fingerprint: boardAnswerFingerprint(item),
   startsAt: item.startsAt,
   later: item.when === "later",
+  questions: askQuestionCount(item),
 });
 
 /** The ask's words and choices, as an answer and the read marks record them. */
@@ -200,6 +213,11 @@ const rescheduledSince = (entry: BoardSentAnswer, item: AskStart): boolean => {
   );
 };
 
+/** The ask's bot answered another of the user's questions since; an edited entry doesn't count. */
+const questionedSince = (entry: BoardSentAnswer, item: AskNotes): boolean =>
+  entry.questioned === true ||
+  (entry.questions !== undefined && askQuestionCount(item) > entry.questions);
+
 /** The item's answer from this Mac, unless a Reopen or its desk closing the ask let go of it. */
 const heldAnswer = (sent: BoardSentAnswers, key: string): BoardSentAnswer | null => {
   const entry = sent[key];
@@ -210,27 +228,34 @@ const heldAnswer = (sent: BoardSentAnswers, key: string): BoardSentAnswer | null
 
 /**
  * The answer sent for this item while it stands, and the item takes no other: until the ask's own
- * words change or its desk snoozes or parks it, whatever else its bot does and however long it takes.
+ * words change, its desk snoozes or parks it, or its bot answers it as a question, whatever else
+ * the bot does and however long it takes.
  */
 export function findBoardSentAnswer(
   sent: BoardSentAnswers,
   key: string,
-  item: AskWords & AskStart,
+  item: AnsweredAsk,
 ): BoardSentAnswer | null {
   const entry = heldAnswer(sent, key);
-  return entry !== null && readsAsAnswered(entry, item) && !rescheduledSince(entry, item)
+  return entry !== null &&
+    readsAsAnswered(entry, item) &&
+    !rescheduledSince(entry, item) &&
+    !questionedSince(entry, item)
     ? entry
     : null;
 }
 
-/** The answer sent for this item before it asked again: `reworded`, or else only snoozed or parked. */
+/**
+ * The answer sent for this item before it asked again: `reworded`, or else only snoozed or parked.
+ * Null for a question, which its bot answered on the ask.
+ */
 export function findRevisedBoardAnswer(
   sent: BoardSentAnswers,
   key: string,
-  item: AskWords & AskStart,
+  item: AnsweredAsk,
 ): { readonly answer: string; readonly reworded: boolean } | null {
   const entry = heldAnswer(sent, key);
-  if (entry === null) return null;
+  if (entry === null || questionedSince(entry, item)) return null;
   const reworded = !readsAsAnswered(entry, item);
   return reworded || rescheduledSince(entry, item) ? { answer: entry.answer, reworded } : null;
 }
@@ -250,26 +275,75 @@ export function boardAnswersClosed(data: BoardData | null, sent: BoardSentAnswer
   });
 }
 
-/** The keys of answers whose ask its desk has snoozed or parked since, not marked `rescheduled` yet. */
-export function boardAnswersRescheduled(data: BoardData | null, sent: BoardSentAnswers): string[] {
+function heldAnswerKeys(
+  data: BoardData | null,
+  sent: BoardSentAnswers,
+  pick: (entry: BoardSentAnswer, item: BoardItem) => boolean,
+): string[] {
   return (data?.desks ?? []).flatMap((desk) =>
     desk.items.flatMap((item) => {
       const key = boardItemKey(desk.slug, item.id);
       const entry = heldAnswer(sent, key);
-      return entry !== null && entry.rescheduled !== true && rescheduledSince(entry, item)
-        ? [key]
-        : [];
+      return entry !== null && pick(entry, item) ? [key] : [];
     }),
   );
 }
 
+/** The keys of answers whose ask its desk has snoozed or parked since, not marked `rescheduled` yet. */
+export const boardAnswersRescheduled = (data: BoardData | null, sent: BoardSentAnswers) =>
+  heldAnswerKeys(
+    data,
+    sent,
+    (entry, item) => entry.rescheduled !== true && rescheduledSince(entry, item),
+  );
+
+/** The keys of answers whose bot has answered them as a question since, not marked `questioned` yet. */
+export const boardAnswersQuestioned = (data: BoardData | null, sent: BoardSentAnswers) =>
+  heldAnswerKeys(
+    data,
+    sent,
+    (entry, item) => entry.questioned !== true && questionedSince(entry, item),
+  );
+
 /**
- * Lets go of those answers for good: a reopened ask leaves its desk's `done`, and a snoozed one can
- * lose its start again.
+ * Gives an older build's answers, which kept no count of the questions answered on their ask, the
+ * count it has as this build first reads it, so only a later one lets go.
+ */
+export function countBoardAnswerQuestions(data: BoardData | null, sent: BoardSentAnswers): void {
+  const counts = new Map(
+    (data?.desks ?? []).flatMap((desk) =>
+      desk.items.flatMap((item) => {
+        const key = boardItemKey(desk.slug, item.id);
+        return sent[key] !== undefined && sent[key].questions === undefined
+          ? [[key, askQuestionCount(item)] as const]
+          : [];
+      }),
+    ),
+  );
+  if (counts.size === 0) return;
+  writeLocalStorageValue(
+    SENT_ANSWERS_KEY,
+    (current: BoardSentAnswers) => {
+      const next = { ...current };
+      for (const [key, questions] of counts) {
+        const entry = next[key];
+        if (entry !== undefined && entry.questions === undefined)
+          next[key] = { ...entry, questions };
+      }
+      return next;
+    },
+    NO_SENT_ANSWERS,
+    SentAnswersSchema,
+  );
+}
+
+/**
+ * Lets go of those answers for good: a reopened ask leaves its desk's `done`, a snoozed one can
+ * lose its start again, and a bot can tidy its answered questions away.
  */
 export function markBoardAnswers(
   keys: ReadonlyArray<string>,
-  mark: "closed" | "rescheduled",
+  mark: "closed" | "rescheduled" | "questioned",
 ): void {
   if (keys.length === 0) return;
   writeLocalStorageValue(
@@ -374,11 +448,15 @@ export function useAnsweredBoardData(active = true) {
   const [sent] = useBoardSentAnswers(active);
   const closed = boardAnswersClosed(board.data, sent).join("\n");
   const rescheduled = boardAnswersRescheduled(board.data, sent).join("\n");
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records on this device that a desk closed, snoozed or parked an answered ask, which the Board stops saying once the ask is open again or its start is cleared
+  const questioned = boardAnswersQuestioned(board.data, sent).join("\n");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records on this device that a desk closed, snoozed, parked or answered a question on an answered ask, which the Board can stop saying
   useEffect(() => {
     if (closed !== "") markBoardAnswers(closed.split("\n"), "closed");
     if (rescheduled !== "") markBoardAnswers(rescheduled.split("\n"), "rescheduled");
-  }, [closed, rescheduled]);
+    if (questioned !== "") markBoardAnswers(questioned.split("\n"), "questioned");
+  }, [closed, questioned, rescheduled]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fills in on this device what an older build's stored answers lack, from the Board as first read
+  useEffect(() => countBoardAnswerQuestions(board.data, sent), [board.data, sent]);
   return { ...board, data: withAnswersFromHere(board.data, sent), sent };
 }
 

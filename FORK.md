@@ -286,7 +286,11 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      again, even if the start is cleared. A note in its body, a recheck, new labels, thread or
      recommendation, a cleared `status: working`, the start it already had passing and
      time passing all leave it there, so a bot that needs another answer rewords the ask; an answer
-     from a build that kept no start holds through a new one. A Reopen,
+     from a build that kept no start holds through a new one. A follow-up question lets go once its
+     bot answers it: the bot adds the exchange to the ask's `## Your questions`, and one more entry
+     there than the ask had when he wrote brings it back unread, with its choices and no "You
+     answered" line. Editing an entry does nothing. Answers from builds that kept no count take the
+     one their ask has as this build first reads it. A Reopen,
      its queued message edited away or removed (read when the ask is open), or its desk closing the ask (seen in the desk's
      `done` and kept on this Mac, for when the same id opens again) lets go of it too. An item the
      bot is working on takes no answer. A bot that never acts leaves it under the Inbox's Running,
@@ -494,7 +498,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      it). A banner on the composer reads "Answering: <ask> · in <thread>"; only its tooltip shows
      the `Board <id>:` prefix, and the provider's predicted next prompt stays off there. An ask
      without answer buttons says to type the answer. Under the full conversation the card sits
-     on its own tinted surface labelled **Your ask**. Text selected in an open ask's card (question,
+     on its own tinted surface labelled **Your ask**. A `## Your questions` section in the ask's
+     details (one `### <question> · <time>` per follow-up its bot answered, the answer under it)
+     shows as a section of its own just above the answers, long answers clamped with Show all; one
+     that reads any other way stays in the details. Text selected in an open ask's card (question,
      summary, not-ready note, details, open folds; never its status lines or answers) takes the
      same **Cite** button and `chat.citeSelection` key as a reply, and **Ask in side chat** where
      the thread offers it, while the composer below takes the ask's answer. The quote lands there

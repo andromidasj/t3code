@@ -50,6 +50,8 @@ import { useEnvironments } from "~/state/environments";
 import { useRouter } from "@tanstack/react-router";
 
 import { askCitationMessageId } from "./askCitation";
+import { AskQuestions } from "./AskQuestions";
+import { askDetails, splitAskQuestions } from "./askQuestions.logic";
 import {
   boardAskRevision,
   boardItemDomain,
@@ -87,7 +89,6 @@ import {
 } from "./inboxShortcuts.logic";
 import type { ForkBoardAnswer } from "./inboxAnswer";
 import {
-  boardAnswerFingerprint,
   boardSentAsk,
   findBoardSentAnswer,
   type BoardSentAnswer,
@@ -100,6 +101,7 @@ import {
 import {
   inboxScrollPlace,
   rememberInboxFocus,
+  inboxReadMark,
   rememberInboxOpened,
   rememberInboxScroll,
   takeInboxScroll,
@@ -194,14 +196,14 @@ export function useAnswerableAskKey(itemKey: string | null): string | null {
 
 /** Marks the ask a card shows as read on this device, as it reads now. */
 function useMarkInboxAskRead(row: BoardItemRow | null) {
-  const fingerprint = row === null ? null : boardAnswerFingerprint(row.item);
+  const readMark = row === null ? null : inboxReadMark(row.item);
   const markRead = useStableCallback(() => {
     if (row !== null) rememberInboxOpened(row.key, row.item);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an ask counts as read once its card is on screen, not when a way in asked for it
   useEffect(() => {
-    if (fingerprint !== null) markRead();
-  }, [fingerprint, markRead]);
+    if (readMark !== null) markRead();
+  }, [markRead, readMark]);
 }
 
 /**
@@ -429,8 +431,8 @@ const CARD_CLASS =
   "flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5";
 
 /**
- * The ask's not-ready warning, summary, details and folded History/Background/For sections, on
- * its card. Its links open beside it: files from its desk's folder, pull requests, and its desk's
+ * The ask's not-ready warning, summary, details, folded History/Background/For sections and the
+ * follow-up questions its bot answered, on its card. Its links open beside it: files from its desk's folder, pull requests, and its desk's
  * items (relative `.md` links to them included), in its thread's right panel, else the Inbox
  * page's.
  */
@@ -497,7 +499,7 @@ function InboxAskBody(props: {
       boardItemCards={false}
     />
   );
-  const details = item.details ?? item.body;
+  const { details, questions } = splitAskQuestions(askDetails(item));
   const folds = item.details === null ? [] : item.folds;
   return (
     <AskBoardLinks value={askLinks}>
@@ -525,6 +527,7 @@ function InboxAskBody(props: {
             <div className="border-border border-t px-3 py-3">{markdown(fold.text)}</div>
           </details>
         ))}
+        <AskQuestions questions={questions} renderMarkdown={markdown} />
       </div>
     </AskBoardLinks>
   );

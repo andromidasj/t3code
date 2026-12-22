@@ -13,6 +13,7 @@ import { isContextMenuOpen } from "~/contextMenuFallback";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { resolveThreadRouteRef } from "~/threadRoutes";
 
+import { askQuestionCount } from "./askQuestions.logic";
 import { boardAnswerFingerprint } from "./boardSentAnswers";
 import type { BoardItem } from "./boardData";
 import {
@@ -465,7 +466,15 @@ const OPENED_KEY = "t3code:fork:inbox-opened";
 const OpenedSchema = Schema.Record(Schema.String, Schema.String);
 const NOTHING_OPENED: Readonly<Record<string, string>> = {};
 
-/** Each ask as it read when last opened on this device, by its fingerprint. */
+type ReadItem = Pick<BoardItem, "ask" | "summary" | "options" | "details" | "body">;
+
+/** How an ask reads: its words, and how many of the user's questions its bot has answered. */
+export const inboxReadMark = (item: ReadItem): string => {
+  const questions = askQuestionCount(item);
+  return boardAnswerFingerprint(item) + (questions === 0 ? "" : `#${questions}`);
+};
+
+/** Each ask as it read when last opened on this device (inboxReadMark). */
 export function useInboxOpened(): Readonly<Record<string, string>> {
   return useLocalStorage(OPENED_KEY, NOTHING_OPENED, OpenedSchema)[0];
 }
@@ -474,16 +483,13 @@ export function useInboxOpened(): Readonly<Record<string, string>> {
 export const isInboxAskUnread = (
   opened: Readonly<Record<string, string>>,
   key: string,
-  item: Pick<BoardItem, "ask" | "summary" | "options">,
-) => opened[key] !== boardAnswerFingerprint(item);
+  item: ReadItem,
+) => opened[key] !== inboxReadMark(item);
 
-export function rememberInboxOpened(
-  key: string,
-  item: Pick<BoardItem, "ask" | "summary" | "options">,
-): void {
+export function rememberInboxOpened(key: string, item: ReadItem): void {
   writeLocalStorageValue(
     OPENED_KEY,
-    (current) => ({ ...current, [key]: boardAnswerFingerprint(item) }),
+    (current) => ({ ...current, [key]: inboxReadMark(item) }),
     NOTHING_OPENED,
     OpenedSchema,
   );

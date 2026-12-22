@@ -35,6 +35,8 @@ import {
   NotReadyBadge,
   WhenBadge,
 } from "./boardBadges";
+import { AskQuestions } from "./AskQuestions";
+import { askDetails, splitAskQuestions } from "./askQuestions.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import type { BoardData, BoardDesk, BoardDoneItem } from "./boardData";
 import type { BoardItemStep } from "./boardKeys.logic";
@@ -277,8 +279,7 @@ function BoardItemDetails(props: {
   const mediaThreadRef = props.mediaThreadRef ?? undefined;
   const pullRequestPanelRef = props.panelRef ?? undefined;
   const onOpenFileInPanel = props.onOpenFile ?? undefined;
-  // A board.py from before the details/folds split sends only the whole body.
-  const details = item.details ?? item.body;
+  const { details, questions } = splitAskQuestions(askDetails(item));
   const folds = item.details === null ? [] : item.folds;
   return (
     <div className="h-full overflow-y-auto px-4">
@@ -428,6 +429,23 @@ function BoardItemDetails(props: {
             </div>
           </details>
         ))}
+
+        <AskQuestions
+          questions={questions}
+          renderMarkdown={(text, inline = false) => (
+            <ChatMarkdown
+              inline={inline}
+              text={rewriteBoardThreadLinks(text)}
+              cwd={undefined}
+              environmentId={environmentId}
+              filesEnvironmentId={filesEnvironmentId}
+              mediaThreadRef={mediaThreadRef}
+              pullRequestPanelRef={pullRequestPanelRef}
+              onOpenFileInPanel={onOpenFileInPanel}
+              boardItemCards={!props.readOnly}
+            />
+          )}
+        />
 
         {item.path === "" ? null : (
           <p className="break-all font-mono text-2xs text-muted-foreground">{item.path}</p>

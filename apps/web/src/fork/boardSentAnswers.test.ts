@@ -4,8 +4,10 @@ import type { BoardData, BoardItem } from "./boardData";
 import {
   boardAnswerFingerprint,
   boardAnswersClosed,
+  boardAnswersQuestioned,
   boardAnswersRescheduled,
   boardSentAsk,
+  countBoardAnswerQuestions,
   findBoardSentAnswer,
   findRevisedBoardAnswer,
   markBoardAnswers,
@@ -183,6 +185,36 @@ describe("answers sent from this Mac", () => {
     expect(see(asked)).toBe(false);
     rememberBoardSentAnswer("chief/a", answer("2026-12-14T16:00:00.000Z"));
     expect(see(asked)).toBe(true);
+  });
+
+  const answered = (...questions: ReadonlyArray<string>) =>
+    `Notes.\n\n## Your questions\n${questions.map((text) => `### ${text}\nAn answer.\n`).join("")}`;
+
+  it("lets go, naming no answer, once its bot answers another question on it, not on an edit", () => {
+    const asked = item({ details: answered("What is it?") });
+    const receipt = sent(asked, { ...boardSentAsk(asked), answer: "who signs?" });
+    const held = (later: BoardItem) => findBoardSentAnswer(receipt, "chief/a", later) !== null;
+    expect(held(asked)).toBe(true);
+    expect(held({ ...asked, details: answered("What is it, in short?") })).toBe(true);
+    const more = { ...asked, details: answered("What is it?", "Who signs?") };
+    expect(held(more)).toBe(false);
+    expect(findRevisedBoardAnswer(receipt, "chief/a", more)).toBeNull();
+    expect(statusOf(withAnswersFromHere(board(more), receipt))).toBeNull();
+    // It stays let go once the bot tidies the entries away.
+    rememberBoardSentAnswer("chief/a", receipt["chief/a"]!);
+    markBoardAnswers(boardAnswersQuestioned(board(more), readBoardSentAnswers()), "questioned");
+    expect(findBoardSentAnswer(readBoardSentAnswers(), "chief/a", asked)).toBeNull();
+  });
+
+  it("counts an older build's answer from the questions its ask has at first sight", () => {
+    const asked = item({ details: answered("What is it?") });
+    const more = { ...asked, details: answered("What is it?", "Who signs?") };
+    rememberBoardSentAnswer("chief/a", sent(asked)["chief/a"]!);
+    countBoardAnswerQuestions(board(asked), readBoardSentAnswers());
+    expect(findBoardSentAnswer(readBoardSentAnswers(), "chief/a", asked)).not.toBeNull();
+    // Counted once, so a later read doesn't take the new entry for its own.
+    countBoardAnswerQuestions(board(more), readBoardSentAnswers());
+    expect(findBoardSentAnswer(readBoardSentAnswers(), "chief/a", more)).toBeNull();
   });
 
   it("lets go of an ask its desk closed after the answer, once the same id is open again", () => {

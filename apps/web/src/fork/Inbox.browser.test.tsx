@@ -4056,6 +4056,55 @@ it("moves an answered ask to Snoozed when its desk gives it a start, and asks ag
   await expect.element(choices()).toBeInTheDocument();
 });
 
+it("shows the questions a bot answered in their own section, and a new one brings the ask back unread with its choices, naming no answer", async () => {
+  const board = structuredClone(BOARD);
+  const ask = board.desks[0]!.items[0]!;
+  const details = ask.details;
+  await using env = await mountInbox({ view: "inbox", board });
+  const card = page.getByRole("article", { name: "Ask" });
+  const choices = () => card.getByRole("group", { name: "Answers" });
+  const section = card.getByRole("region", { name: "Your questions" });
+  const ownWords = () => card.getByText(/^You answered/);
+  await mainRow(/How much budget/).click();
+  await expect.element(choices()).toBeInTheDocument();
+  expect(section.query()).toBeNull();
+  await userEvent.click(itemEditor());
+  await insertText("What counts as a request?");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(messageDispatches()).toMatchObject([
+      { text: "Board budget: What counts as a request?" },
+    ]),
+  );
+  await vi.waitFor(() =>
+    expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
+
+  const long = Array.from({ length: 30 }, (_, line) => `Step ${line}.`).join("\n\n");
+  ask.details = `${details}\n\n## Your questions\n### What counts as a request? · 10:24 PM\nEach render call. See [the guide](https://example.com/guide).\n\n${long}\n\n## Limits\nTen a minute.`;
+  await refreshBoard();
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
+  await tab(/^Needs you/).click();
+  await vi.waitFor(() => expect(unreadRows()).toContain("studio/budget"));
+  await mainRow(/How much budget/).click();
+  await expect
+    .element(section)
+    .toMatchTextContent(/^Your questions1What counts as a request\?10:24 PMEach render call/);
+  await expect.element(section.getByRole("link", { name: "the guide" })).toBeVisible();
+  await expect.element(card.getByRole("heading", { name: "Limits" })).toBeVisible();
+  expect(card.element().textContent).not.toMatch(/Your questions.*Limits/);
+  await expect.element(choices()).toBeInTheDocument();
+  expect(ownWords().query()).toBeNull();
+
+  // Long answers open in place, and close again.
+  const last = section.getByText("Step 29.");
+  await expect.element(last).not.toBeInViewport();
+  await section.getByRole("button", { name: "Show all" }).click();
+  await section.getByRole("button", { name: "Show less" }).click();
+  await expect.element(section.getByRole("button", { name: "Show all" })).toBeVisible();
+});
+
 /** The text node holding `text` inside `root`, and where it starts there. */
 function textAt(root: Element, text: string): [Text, number] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);

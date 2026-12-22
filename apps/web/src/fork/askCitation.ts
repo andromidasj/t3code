@@ -75,7 +75,12 @@ function revealOnShownAsk(citation: AssistantCitation): boolean {
     card.scrollIntoView({ block: "start" });
     return true;
   }
-  range.startContainer.parentElement?.scrollIntoView({ block: "center" });
+  const quoted = range.startContainer.parentElement;
+  quoted
+    ?.closest("[data-ask-clamp]")
+    ?.querySelector<HTMLElement>(':scope > button[aria-expanded="false"]')
+    ?.click();
+  quoted?.scrollIntoView({ block: "center" });
   const stop = observeAssistantCitationCommentSource({
     anchor: { source: card, range, viewport: card },
     citation,

@@ -1,7 +1,12 @@
 import type { EnvironmentThreadShell, ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
-import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  RuntimeRequestId,
+  ThreadId,
+  type OrchestrationV2Run,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
@@ -561,6 +566,38 @@ interface ClosedAskAnswer {
   readonly text: string;
   readonly at: string;
   readonly messageId: string | null;
+}
+
+/**
+ * What became of a sent answer while its thread queued it: the text it was edited to, null once
+ * removed or edited into something that no longer answers the ask, undefined while it stands.
+ */
+export function queuedAnswerRevision(
+  thread: {
+    readonly runs: ReadonlyArray<
+      Pick<OrchestrationV2Run, "userMessageId" | "status"> & { readonly startedAt: unknown }
+    >;
+    readonly messages: ReadonlyArray<{
+      readonly id: string;
+      readonly text: string;
+      readonly attachments: ReadonlyArray<unknown>;
+    }>;
+  },
+  itemId: string,
+  sent: Pick<BoardSentAnswer, "answer" | "messageId">,
+): string | null | undefined {
+  if (sent.messageId === undefined) return undefined;
+  const run = thread.runs.find((candidate) => candidate.userMessageId === sent.messageId);
+  // Stopping a run that started interrupts it; only a queued one is cancelled unstarted.
+  if (run?.status === "cancelled" && run.startedAt === null) return null;
+  const message = thread.messages.find((candidate) => candidate.id === sent.messageId);
+  if (message === undefined) return undefined;
+  const prefix = `Board ${itemId}:`;
+  if (!message.text.startsWith(prefix)) return null;
+  const text = message.text.slice(prefix.length).trim();
+  if (text === "") return message.attachments.length > 0 ? undefined : null;
+  if (isBoardCommand(text)) return null;
+  return text === sent.answer.trim() ? undefined : text;
 }
 
 /** What a closed ask's thread confirms of this Mac's answer to it. */

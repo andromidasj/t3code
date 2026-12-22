@@ -3,8 +3,11 @@ import { describe, expect, it } from "vite-plus/test";
 import type { BoardData, BoardItem } from "./boardData";
 import {
   boardAnswerFingerprint,
+  boardAnswersClosed,
   boardSentAsk,
   findBoardSentAnswer,
+  findRevisedBoardAnswer,
+  markBoardAnswersClosed,
   readBoardSentAnswers,
   recordBoardSentAnswer,
   rememberBoardSentAnswer,
@@ -15,7 +18,6 @@ import {
 import { useInboxUiStore } from "./inboxUiStore";
 
 const SENT_AT = "2026-12-11T15:00:00.000Z";
-const NOW = Date.parse(SENT_AT) + 60_000;
 
 const item = (overrides: Partial<BoardItem> = {}): BoardItem => ({
   id: "a",
@@ -72,73 +74,91 @@ const sent = (entry: BoardItem, overrides: Partial<BoardSentAnswer> = {}) =>
 const statusOf = (data: BoardData | null) => data?.desks[0]?.items[0]?.status;
 
 describe("answers sent from this Mac", () => {
-  it("show the item in progress until the bot checks it again, then the data decides", () => {
-    const answered = item();
-    expect(statusOf(withAnswersFromHere(board(answered), sent(answered), NOW))).toBe("working");
-    // The bot took it up: its own status stands, and the answer still locks the buttons.
-    const working = item({ status: "working", checked: "2026-12-11T09:05:00-06:00" });
-    expect(findBoardSentAnswer(sent(answered), "chief/a", working)?.answer).toBe("Done");
-    // The bot finished and still needs Josh: the item is ready and can be answered again.
-    const asksAgain = item({ checked: "2026-12-11T09:30:00-06:00" });
-    expect(statusOf(withAnswersFromHere(board(asksAgain), sent(answered), NOW))).toBeNull();
-    expect(findBoardSentAnswer(sent(answered), "chief/a", asksAgain)).toBeNull();
-  });
-
-  it("keeps an answer standing when the ask's start passes before the bot picks it up", () => {
-    const before = item({ when: "anytime", startsAt: "2026-12-11T10:00:00-06:00" });
-    const receipt = sent(before, boardSentAsk(before));
-    expect(findBoardSentAnswer(receipt, "chief/a", { ...before, when: "now" })?.answer).toBe(
-      "Done",
-    );
-  });
-
-  it("keeps an answer recorded before folds counted standing on its unchanged, folded ask", () => {
-    const folded = item({
-      details: "Draft attached.",
-      folds: [{ title: "History", text: "Asked twice." }],
+  // eagle-eye, Dec 21: a note its bot appended to the ask brought the answered choices back.
+  it("holds the ask through a note, a recheck and anything else but its words, however long it takes", () => {
+    const asked = item({
+      body: "Promote the dev deploy?",
+      details: "Promote the dev deploy?",
+      options: [
+        { label: "Promote", recommended: true },
+        { label: "Hold", recommended: false },
+      ],
     });
-    // The revision as builds before folds counted wrote it.
-    const revision = JSON.stringify([
-      "Pick a spot",
-      "It reads warm.",
-      "Draft attached.",
-      "",
-      "decide",
-      [],
-      null,
-      [],
-      "now",
-      null,
-      [],
-      0,
-      null,
-      null,
-      null,
-    ]);
-    const receipt = sent(folded, { revision });
-    expect(findBoardSentAnswer(receipt, "chief/a", folded)?.answer).toBe("Done");
-    expect(statusOf(withAnswersFromHere(board(folded), receipt, NOW))).toBe("working");
-    expect(
-      findBoardSentAnswer(receipt, "chief/a", { ...folded, summary: "New facts." }),
-    ).toBeNull();
-    // Recorded now, a rewritten History asks again.
-    const current = sent(folded, boardSentAsk(folded));
-    expect(
-      findBoardSentAnswer(current, "chief/a", {
-        ...folded,
-        folds: [{ title: "History", text: "New terms." }],
-      }),
-    ).toBeNull();
+    const receipt = sent(asked, { ...boardSentAsk(asked), answer: "Promote" });
+    const noted = "Promote the dev deploy?\n\n9:02 PM: checks are green.";
+    for (const later of [
+      { ...asked, body: noted, details: noted },
+      { ...asked, checked: "2026-12-11T09:30:00-06:00" },
+      { ...asked, status: "working", checked: "2026-12-11T09:05:00-06:00" },
+      {
+        ...asked,
+        labels: ["urgent"],
+        when: "later",
+        unblocks: ["b"],
+        thread: "t3-thread://v2/e/t",
+      },
+      { ...asked, startsAt: "2026-12-20T09:00:00-06:00" },
+      { ...asked, options: asked.options.map((option) => ({ ...option, recommended: false })) },
+      { ...asked, folds: [{ title: "History", text: "Asked twice." }] },
+      // board.py links an item id only while that item is open.
+      { ...asked, summary: "It [reads](t3-board://chief/reads.md) warm." },
+    ]) {
+      expect(findBoardSentAnswer(receipt, "chief/a", later)?.answer).toBe("Promote");
+      expect(statusOf(withAnswersFromHere(board(later), receipt))).toBe("working");
+      expect(findRevisedBoardAnswer(receipt, "chief/a", later)).toBeNull();
+    }
   });
 
-  it("lets go of an answer the bot rewrote the item over, or never picked up", () => {
-    const answered = item();
-    const rewritten = item({ summary: "New facts." });
-    expect(statusOf(withAnswersFromHere(board(rewritten), sent(answered), NOW))).toBeNull();
-    const threeHoursLater = NOW + 3 * 60 * 60 * 1000;
-    expect(
-      statusOf(withAnswersFromHere(board(answered), sent(answered), threeHoursLater)),
-    ).toBeNull();
+  it("lets go once the question, the summary or a choice reads differently, and says what was answered", () => {
+    const asked = item({ options: [{ label: "Promote", recommended: true }] });
+    const receipt = sent(asked);
+    for (const rewritten of [
+      { ...asked, ask: "Pick another spot" },
+      { ...asked, summary: "New facts." },
+      { ...asked, options: [{ label: "Promote to dev", recommended: true }] },
+      { ...asked, options: [...asked.options, { label: "Hold", recommended: false }] },
+    ]) {
+      expect(findBoardSentAnswer(receipt, "chief/a", rewritten)).toBeNull();
+      expect(statusOf(withAnswersFromHere(board(rewritten), receipt))).toBeNull();
+      expect(findRevisedBoardAnswer(receipt, "chief/a", rewritten)?.answer).toBe("Done");
+    }
+  });
+
+  it("lets go of an ask its desk closed after the answer, once the same id is open again", () => {
+    const asked = item();
+    rememberBoardSentAnswer("chief/a", sent(asked)["chief/a"]!);
+    const read = (open: boolean, closedAt: string | null): BoardData => {
+      const data = board(asked);
+      const done =
+        closedAt === null
+          ? []
+          : [
+              {
+                id: "a",
+                ask: asked.ask,
+                type: asked.type,
+                summary: asked.summary,
+                domain: null,
+                labels: [],
+                thread: null,
+                closedAt,
+              },
+            ];
+      return { ...data, desks: [{ ...data.desks[0]!, items: open ? [asked] : [], done }] };
+    };
+    const see = (data: BoardData) => {
+      markBoardAnswersClosed(boardAnswersClosed(data, readBoardSentAnswers()));
+      return findBoardSentAnswer(readBoardSentAnswers(), "chief/a", asked)?.answer ?? null;
+    };
+    // Still open, over an earlier ask of the same id that closed before the answer.
+    expect(see(read(true, "2026-12-11T14:00:00.000Z"))).toBe("Done");
+    see(read(false, "2026-12-11T16:00:00.000Z"));
+    // Reopened: board.py moves its file back, out of `done`.
+    expect(see(read(true, null))).toBeNull();
+    // A new answer to it stands.
+    const again = "2026-12-11T17:00:00.000Z";
+    rememberBoardSentAnswer("chief/a", sent(asked, { sentAt: again })["chief/a"]!);
+    expect(see(read(true, "2026-12-11T16:00:00.000Z"))).toBe("Done");
   });
 
   // r2 #4: the thread's message, edited while queued, is what was sent.

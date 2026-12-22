@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import {
   readLocalStorageValue,
@@ -7,13 +7,7 @@ import {
   writeLocalStorageValue,
 } from "~/hooks/useLocalStorage";
 
-import {
-  boardAskRevision,
-  boardItemKey,
-  isBoardAskRevision,
-  plainBoardText,
-  type RevisedBoardItem,
-} from "./board.logic";
+import { boardItemKey, parseBoardItemKey, plainBoardText } from "./board.logic";
 import type { BoardAnswerDestination } from "./boardAnswer.logic";
 import { readLatestBoardSnapshot, useBoardData, type BoardData, type BoardItem } from "./boardData";
 import { retireSentNotice } from "./inboxUiStore";
@@ -24,10 +18,8 @@ export interface BoardSentAnswer {
   readonly ask?: string | undefined;
   readonly domain?: string | null | undefined;
   readonly labels?: ReadonlyArray<string> | undefined;
-  /** The ask as it read when answered, in an older build's narrower form (boardAnswerFingerprint). */
+  /** The ask's words when answered (boardAnswerFingerprint); the answer holds it until they change. */
   readonly fingerprint: string;
-  /** The ask's revision when answered (boardAskRevision); a bot that revises it asks again. */
-  readonly revision?: string | undefined;
   readonly sentAt: string;
   readonly environmentId: string;
   readonly threadId: string;
@@ -35,6 +27,8 @@ export interface BoardSentAnswer {
   readonly messageId?: string | undefined;
   /** A Reopen sent since: the answer no longer holds its ask, but Closed still shows it. */
   readonly reopenedAt?: string | undefined;
+  /** Its desk closed the ask since, so the answer doesn't hold the same id open again. */
+  readonly closed?: boolean | undefined;
 }
 
 export type BoardSentAnswers = Readonly<Record<string, BoardSentAnswer>>;
@@ -48,12 +42,12 @@ const SentAnswersSchema = Schema.Record(
     domain: Schema.optional(Schema.NullOr(Schema.String)),
     labels: Schema.optional(Schema.Array(Schema.String)),
     fingerprint: Schema.String,
-    revision: Schema.optional(Schema.String),
     sentAt: Schema.String,
     environmentId: Schema.String,
     threadId: Schema.String,
     messageId: Schema.optional(Schema.String),
     reopenedAt: Schema.optional(Schema.String),
+    closed: Schema.optional(Schema.Boolean),
   }),
 );
 const NO_SENT_ANSWERS: BoardSentAnswers = {};
@@ -117,26 +111,34 @@ export function readBoardSentAnswers(): BoardSentAnswers {
   return readLocalStorageValue(SENT_ANSWERS_KEY, NO_SENT_ANSWERS, SentAnswersSchema);
 }
 
-type AnsweredItem = RevisedBoardItem & Pick<BoardItem, "checked">;
+type AskWords = Pick<BoardItem, "ask" | "summary" | "options">;
 
 /** What a sent answer keeps of its ask: how it read, and enough for Closed to list it later. */
-export const boardSentAsk = (item: RevisedBoardItem) => ({
+export const boardSentAsk = (item: AskWords & Pick<BoardItem, "domain" | "labels">) => ({
   ask: item.ask,
   domain: item.domain,
   labels: item.labels,
   fingerprint: boardAnswerFingerprint(item),
-  revision: boardAskRevision(item),
 });
 
-/** The ask's words and choices, as older builds recorded an answer's ask and read marks still do. */
-export const boardAnswerFingerprint = (item: Pick<BoardItem, "ask" | "summary" | "options">) =>
+/** The ask's words and choices, as an answer and the read marks record them. */
+export const boardAnswerFingerprint = (item: AskWords) =>
   JSON.stringify([item.ask, item.summary, item.options.map((option) => option.label)]);
 
-/** The question an answer was for, as every build's fingerprint records it: [ask, summary, options]. */
-function answeredQuestion(entry: BoardSentAnswer): { ask: string; summary: string } | null {
+const isText = (value: unknown) => typeof value === "string";
+
+/** The words an answer was for, as every build's fingerprint records them. */
+function answeredWords(
+  entry: BoardSentAnswer,
+): { ask: string; summary: string; choices: ReadonlyArray<string> } | null {
   try {
-    const [ask, summary] = JSON.parse(entry.fingerprint) as ReadonlyArray<unknown>;
-    return typeof ask === "string" && typeof summary === "string" ? { ask, summary } : null;
+    const [ask, summary, choices] = JSON.parse(entry.fingerprint) as ReadonlyArray<unknown>;
+    return typeof ask === "string" &&
+      typeof summary === "string" &&
+      Array.isArray(choices) &&
+      choices.every(isText)
+      ? { ask, summary, choices }
+      : null;
   } catch {
     return null;
   }
@@ -152,7 +154,7 @@ export function isBoardSentAnswerFor(
   entry: BoardSentAnswer,
   question: Pick<BoardItem, "ask" | "summary">,
 ): boolean {
-  const answered = answeredQuestion(entry);
+  const answered = answeredWords(entry);
   return (
     answered !== null &&
     sameBoardText(answered.ask, question.ask) &&
@@ -160,38 +162,79 @@ export function isBoardSentAnswerFor(
   );
 }
 
+/** The ask's question, summary and choices still read as they did when answered. */
+const readsAsAnswered = (entry: BoardSentAnswer, item: AskWords) => {
+  const choices = answeredWords(entry)?.choices;
+  return (
+    choices !== undefined &&
+    isBoardSentAnswerFor(entry, item) &&
+    choices.length === item.options.length &&
+    choices.every((choice, index) => sameBoardText(choice, item.options[index]!.label))
+  );
+};
+
+/** The item's answer from this Mac, unless a Reopen or its desk closing the ask let go of it. */
+const heldAnswer = (sent: BoardSentAnswers, key: string): BoardSentAnswer | null => {
+  const entry = sent[key];
+  return entry === undefined || entry.reopenedAt !== undefined || entry.closed === true
+    ? null
+    : entry;
+};
+
 /**
- * The ask still reads as it did when answered. A bot working on the answer (or this Mac standing
- * in for it, withAnswersFromHere) is what the answer asked for, so `working` isn't a revision.
- */
-const readsAsAnswered = (item: AnsweredItem, entry: BoardSentAnswer) =>
-  entry.revision === undefined
-    ? entry.fingerprint === boardAnswerFingerprint(item)
-    : isBoardAskRevision(
-        entry.revision,
-        item.status === "working" ? { ...item, status: null } : item,
-      );
-
-const time = (value: string | null) => (value === null ? Number.NaN : Date.parse(value));
-
-/** The bot looked at the item again after the answer went out. */
-const checkedSince = (item: AnsweredItem, entry: BoardSentAnswer) =>
-  time(item.checked) > time(entry.sentAt);
-
-/**
- * The answer sent for this item, while it still stands: the item reads as it did, and the bot
- * either hasn't looked again or is still working on it. Null when the item can be answered.
+ * The answer sent for this item while it stands, and the item takes no other: until the ask's own
+ * words change, whatever else its bot does to it and however long that takes.
  */
 export function findBoardSentAnswer(
   sent: BoardSentAnswers,
   key: string,
-  item: AnsweredItem,
+  item: AskWords,
 ): BoardSentAnswer | null {
-  const entry = sent[key];
-  if (entry === undefined || entry.reopenedAt !== undefined || !readsAsAnswered(item, entry)) {
-    return null;
-  }
-  return checkedSince(item, entry) && item.status !== "working" ? null : entry;
+  const entry = heldAnswer(sent, key);
+  return entry !== null && readsAsAnswered(entry, item) ? entry : null;
+}
+
+/** The answer sent for this item before its words changed, which asks again. */
+export function findRevisedBoardAnswer(
+  sent: BoardSentAnswers,
+  key: string,
+  item: AskWords,
+): BoardSentAnswer | null {
+  const entry = heldAnswer(sent, key);
+  return entry !== null && !readsAsAnswered(entry, item) ? entry : null;
+}
+
+/** The keys of answers whose ask its desk has closed since, not marked `closed` yet. */
+export function boardAnswersClosed(data: BoardData | null, sent: BoardSentAnswers): string[] {
+  const desks = new Map((data?.desks ?? []).map((desk) => [desk.slug, desk]));
+  return Object.keys(sent).filter((key) => {
+    const entry = heldAnswer(sent, key);
+    const id = parseBoardItemKey(key);
+    const desk = desks.get(id?.deskSlug ?? "");
+    const done = desk?.done.find((candidate) => candidate.id === id?.itemId);
+    if (entry === null || desk === undefined || done === undefined) return false;
+    // Open as well, the closed one can be an earlier ask of the same id.
+    const open = desk.items.some((item) => item.id === id?.itemId);
+    return !open || Date.parse(done.closedAt) > Date.parse(entry.sentAt);
+  });
+}
+
+/** Lets go of those answers for good: a reopened ask leaves its desk's `done`. */
+export function markBoardAnswersClosed(keys: ReadonlyArray<string>): void {
+  if (keys.length === 0) return;
+  writeLocalStorageValue(
+    SENT_ANSWERS_KEY,
+    (current: BoardSentAnswers) => {
+      const next = { ...current };
+      for (const key of keys) {
+        const entry = next[key];
+        if (entry !== undefined) next[key] = { ...entry, closed: true };
+      }
+      return next;
+    },
+    NO_SENT_ANSWERS,
+    SentAnswersSchema,
+  );
 }
 
 /** Records an answer that went out from this Mac, outside a component (the Inbox's composer). */
@@ -250,17 +293,10 @@ export function recordBoardSentAnswer(
   return Object.fromEntries(entries);
 }
 
-// Long enough for a bot to pick an answer up; after that the item waits on Josh again.
-const ANSWERED_HERE_FOR_MS = 2 * 60 * 60 * 1000;
-
-/**
- * The board with items answered from this Mac shown as being worked on, until the bot's next
- * check of them says otherwise (it sets `status: working` itself, or rewrites the item).
- */
+/** The board with every item an answer from this Mac still holds shown as being worked on. */
 export function withAnswersFromHere(
   data: BoardData | null,
   sent: BoardSentAnswers,
-  now: number,
 ): BoardData | null {
   if (data === null || Object.keys(sent).length === 0) return data;
   let changed = false;
@@ -268,9 +304,7 @@ export function withAnswersFromHere(
     let deskChanged = false;
     const items = desk.items.map((item) => {
       if (item.status === "working") return item;
-      const entry = findBoardSentAnswer(sent, boardItemKey(desk.slug, item.id), item);
-      if (entry === null || checkedSince(item, entry)) return item;
-      if (now - time(entry.sentAt) > ANSWERED_HERE_FOR_MS) return item;
+      if (findBoardSentAnswer(sent, boardItemKey(desk.slug, item.id), item) === null) return item;
       deskChanged = true;
       return { ...item, status: "working" };
     });
@@ -288,16 +322,17 @@ export function withAnswersFromHere(
 export function useAnsweredBoardData(active = true) {
   const board = useBoardData(active);
   const [sent] = useBoardSentAnswers(active);
-  // The last read stands in for the clock: it moves every 30 seconds, plenty for a 2-hour expiry.
-  const now = board.lastFetchedAt === null ? Number.NaN : Date.parse(board.lastFetchedAt);
-  return { ...board, data: withAnswersFromHere(board.data, sent, now), sent };
+  const closed = boardAnswersClosed(board.data, sent).join("\n");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records on this device that a desk closed an answered ask, which the Board stops saying once the ask is open again
+  useEffect(() => {
+    if (closed !== "") markBoardAnswersClosed(closed.split("\n"));
+  }, [closed]);
+  return { ...board, data: withAnswersFromHere(board.data, sent), sent };
 }
 
 /** useAnsweredBoardData as last read, for a check at send time outside React. */
 export function readAnsweredBoardData(): BoardData | null {
-  const board = readLatestBoardSnapshot();
-  const now = board.lastFetchedAt === null ? Number.NaN : Date.parse(board.lastFetchedAt);
-  return withAnswersFromHere(board.data, readBoardSentAnswers(), now);
+  return withAnswersFromHere(readLatestBoardSnapshot().data, readBoardSentAnswers());
 }
 
 const DestinationSchema = Schema.Union([

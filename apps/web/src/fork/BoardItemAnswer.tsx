@@ -2,7 +2,7 @@ import { BoardExplain } from "./BoardExplain";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { CheckIcon, ChevronDownIcon, PlusIcon, SendHorizontalIcon } from "lucide-react";
 import {
   Fragment,
@@ -38,7 +38,9 @@ import {
   useLocalStorage,
   writeLocalStorageValue,
 } from "~/hooks/useLocalStorage";
-import { isMacPlatform } from "~/lib/utils";
+import { useNowMinute } from "~/hooks/useNowMinute";
+import { usePrimarySettings } from "~/hooks/useSettings";
+import { cn, isMacPlatform } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useShortcutModifierState } from "~/shortcutModifierState";
 import {
@@ -49,6 +51,7 @@ import {
   useVisibleThreadShells,
 } from "~/state/entities";
 import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
+import { formatDateTimeTimestamp, formatShortTimestamp } from "~/timestampFormat";
 
 import { matchDeskProjects } from "./board.logic";
 import {
@@ -68,6 +71,7 @@ import type { BoardDesk, BoardItem, BoardItemOption } from "./boardData";
 import {
   boardSentAsk,
   findBoardSentAnswer,
+  findRevisedBoardAnswer,
   recordBoardSentAnswer,
   useBoardAnswerRoute,
   useBoardSentAnswers,
@@ -122,10 +126,10 @@ export function BoardItemAnswer(props: {
   onSent?: () => void;
   /** The standalone Board has no live composer. Open the answer thread after staging its draft. */
   onOpenDraft?: ((ref: ScopedThreadRef) => void) | undefined;
-  /** Hides the buttons and reply field once an answer is on its way, leaving the status line. */
+  /** Once an answer is on its way, its pick and when it went stand in for the choices and reply. */
   collapseWhenSent?: boolean;
   optionsOnly?: boolean;
-  /** Just the answer buttons, for the Inbox's Latest ask bar. */
+  /** Just the answer buttons, or the pick once sent, for the Inbox's Latest ask bar. */
   buttonsOnly?: boolean;
   /** Labels the first nine buttons with their answer key, as the Inbox's item view binds them. */
   numbered?: boolean;
@@ -161,6 +165,7 @@ export function BoardItemAnswer(props: {
 
   const answers = boardItemAnswers(item);
   const sent = findBoardSentAnswer(sentAnswers, itemKey, item);
+  const revised = findRevisedBoardAnswer(sentAnswers, itemKey, item);
   const routing = boardItemRouting({ item, desk: props.desk }, override, {
     environments,
     projects,
@@ -281,6 +286,9 @@ export function BoardItemAnswer(props: {
           <CheckIcon className="size-3.5 shrink-0 text-success" />
           <span>{gt`Sent "${{ answer: sent.answer }}" to`}</span>
           {threadLink(sent.environmentId, sent.threadId)}
+          <span>
+            · <SentTime at={sent.sentAt} />
+          </span>
         </>
       );
     }
@@ -480,6 +488,8 @@ export function BoardItemAnswer(props: {
     );
   };
   const collapsed = props.collapseWhenSent === true && (sent !== null || pending !== null);
+  // Where the choices were, so an answered ask never looks unanswered.
+  const pick = sent !== null && (collapsed || props.buttonsOnly) ? sent : null;
   const bareDigitAnswers =
     props.numbered === true && !locked && inboxTakesBareDigits(inboxShortcuts);
   // The Inbox key gate yields these chords to the question, so the buttons don't advertise them.
@@ -503,7 +513,37 @@ export function BoardItemAnswer(props: {
           />
         </div>
       ) : null}
-      {answers.length === 0 || collapsed ? null : (
+      {revised === null || working ? null : (
+        <p
+          data-board-revised-answer
+          className={cn(
+            "min-w-0 text-muted-foreground text-xs",
+            props.buttonsOnly ? "truncate" : "wrap-anywhere",
+          )}
+        >
+          {gt`You answered "${{ answer: revised.answer }}". This ask has changed since.`}
+        </p>
+      )}
+      {pick === null ? null : (
+        <p
+          data-board-sent-answer
+          className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs"
+        >
+          <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-success/24 bg-success/8 px-2.5 py-1 font-medium text-foreground text-sm dark:bg-success/16">
+            <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
+            <span className="line-clamp-3 wrap-anywhere">{pick.answer}</span>
+          </span>
+          <span className="inline-flex min-w-0 items-center gap-1">
+            <span className="shrink-0">
+              <T context="when an answer was sent, followed by the thread it went to">
+                Sent <SentTime at={pick.sentAt} /> to
+              </T>
+            </span>
+            {threadLink(pick.environmentId, pick.threadId)}
+          </span>
+        </p>
+      )}
+      {answers.length === 0 || collapsed || pick !== null ? null : (
         <div
           role="group"
           aria-label={gt`Answers`}
@@ -587,12 +627,25 @@ export function BoardItemAnswer(props: {
           )}
         </form>
       )}
-      {props.buttonsOnly ? null : (
+      {props.buttonsOnly || pick !== null ? null : (
         <p className="flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground text-xs">
           {status}
         </p>
       )}
     </section>
+  );
+}
+
+/** "3:42 PM", with its date once that isn't today. */
+function SentTime(props: { at: string }) {
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const today = new Date(`${useNowMinute()}:00.000Z`).toDateString();
+  return (
+    <time dateTime={props.at} className="tabular-nums">
+      {new Date(props.at).toDateString() === today
+        ? formatShortTimestamp(props.at, timestampFormat)
+        : formatDateTimeTimestamp(props.at, timestampFormat)}
+    </time>
   );
 }
 

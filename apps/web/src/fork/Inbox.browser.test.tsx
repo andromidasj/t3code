@@ -2,6 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { createMemoryHistory, type AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  MessageId,
   EnvironmentId,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
@@ -15,6 +16,7 @@ import {
   SourceControlProviderKind,
   THREAD_JUMP_KEYBINDING_COMMANDS,
   ThreadId,
+  RunId,
   TurnItemId,
   WS_METHODS,
   type OrchestrationV2Command,
@@ -2374,7 +2376,7 @@ it("shows the Sent to bar only right after its send: never on another ask, nor a
   await act(() => router.navigate({ to: "/inbox", search: { inboxTab: "running" } }));
   await mainRow(/Send the launch note\?/).click();
   await open("studio/copy");
-  await expect.element(card).toMatchTextContent(/Sent "Ship it" to/);
+  await expect.element(card).toMatchTextContent(/Ship it\s*Sent .+ to/);
   expect(bar()).toBeNull();
   // The last-answer key opens that ask's own answer there.
   await userEvent.click(itemEditor());
@@ -2457,7 +2459,7 @@ it("opens an answered ask's own answer by key, not a later answer's", async () =
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
   );
-  await expect.element(card).toMatchTextContent(/Sent "Use the maximum" to/);
+  await expect.element(card).toMatchTextContent(/Use the maximum\s*Sent .+ to/);
   expect(document.querySelector("[data-fork-inbox-sent]")).toBeNull();
   await userEvent.click(itemEditor());
   await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
@@ -3020,7 +3022,7 @@ it("shows an ask without answer buttons cleanly and takes its answer from the co
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   await tab(/^Running/).click();
   await mainRow(/Pick a venue\?/).click();
-  await expect.element(card.getByText(/^Sent "The park" to/)).toBeVisible();
+  await expect.element(card).toMatchTextContent(/The park\s*Sent .+ to/);
   expect(card.getByText("Type your answer below.", { exact: false }).query()).toBeNull();
 });
 
@@ -3279,7 +3281,7 @@ it("opens an Running ask over its thread unfolded, with its answer and the bot's
   const toggle = card.getByRole("button", { name: /(Hide|Show full) conversation/ });
   await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
   // What went out and the bot's status stand in for its answers, which take nothing more.
-  await expect.element(card).toMatchTextContent(/Sent "Use the maximum" to/);
+  await expect.element(card).toMatchTextContent(/Use the maximum\s*Sent .+ to/);
   await expect.element(card.getByText("The bot is working on your answer.")).toBeVisible();
   expect(card.getByRole("group", { name: "Answers" }).query()).toBeNull();
   expect(card.getByRole("button", { name: /^Snooze/ }).query()).toBeNull();
@@ -3523,7 +3525,7 @@ it("opens a new-thread ask's own answer by key once answered, not a later answer
   expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`);
   await expect
     .element(page.getByRole("article", { name: "Ask" }))
-    .toMatchTextContent(/Sent "Yes" to/);
+    .toMatchTextContent(/Yes\s*Sent .+ to/);
   expect(document.querySelector("[data-fork-inbox-sent]")).toBeNull();
   (document.activeElement as HTMLElement | null)?.blur();
   await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
@@ -3973,6 +3975,84 @@ it("keeps an answer standing when its bot checks the ask while the answer's imag
       "Launch approved",
     ),
   );
+});
+
+it("keeps his pick, marked sent, where an answered ask's choices were when its bot adds a note, and asks again only once its words change", async () => {
+  const board = structuredClone(BOARD);
+  const ask = board.desks[0]!.items[0]!;
+  await using env = await mountInbox({ view: "inbox", board });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  const choices = () => card.getByRole("group", { name: "Answers" });
+  await mainRow(/How much budget/).click();
+  await card.getByRole("button", { name: /^Use the maximum/ }).click();
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+
+  // Its bot appends a note while he is on another ask.
+  ask.details = `${ask.details}\n\nNote: ${Array.from({ length: 80 }, (_, line) => `line ${line}`).join("\n\n")}`;
+  ask.checked = "2098-12-31T23:00:00.000Z";
+  await refreshBoard();
+  await vi.waitFor(() =>
+    expect(readLatestBoardSnapshot().data!.desks[0]!.items[0]!.details).toContain("Note:"),
+  );
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
+  await tab(/^Running/).click();
+  await mainRow(/How much budget/).click();
+  await expect.element(card).toMatchTextContent(/Use the maximum\s*Sent .*\d.* to/);
+  expect(choices().query()).toBeNull();
+  // The bar over the composer says the same while the card's end is out of sight.
+  const bar = page.getByRole("region", { name: "Latest ask" });
+  await expect.element(bar).toMatchTextContent(/Use the maximum\s*Sent .*\d.* to/);
+  expect(bar.getByRole("button", { name: /^Add a safety margin/ }).query()).toBeNull();
+
+  ask.summary = "The largest request doubled.";
+  await refreshBoard();
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
+  await tab(/^Needs you/).click();
+  await mainRow(/How much budget/).click();
+  await expect.element(choices()).toBeInTheDocument();
+  await expect
+    .element(card.getByText('You answered "Use the maximum". This ask has changed since.'))
+    .toBeInTheDocument();
+});
+
+it("offers an answered ask's choices again once its queued answer is removed from the thread", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  await mainRow(/How much budget/).click();
+  await card.getByRole("button", { name: /^Use the maximum/ }).click();
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await tab(/^Running/).click();
+  await mainRow(/How much budget/).click();
+  await expect.element(card).toMatchTextContent(/Use the maximum\s*Sent .+ to/);
+  const { messageId } = readBoardSentAnswers()["studio/budget"]!;
+  const run = DESK_THREAD.runs[0]!;
+  updateFakeThread(
+    {
+      ...DESK_THREAD,
+      runs: [
+        run,
+        {
+          ...run,
+          id: RunId.make("run:removed"),
+          ordinal: 2,
+          userMessageId: MessageId.make(messageId!),
+          status: "cancelled",
+          startedAt: null,
+        },
+      ],
+    },
+    { detail: true },
+  );
+  await expect.element(card.getByRole("group", { name: "Answers" })).toBeInTheDocument();
+  expect(readBoardSentAnswers()["studio/budget"]).toBeUndefined();
 });
 
 let clockAhead = 0;

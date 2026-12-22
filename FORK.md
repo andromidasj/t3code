@@ -279,10 +279,15 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      thread, its project's pinned or latest thread, a new thread in its project, any pinned
      thread, one of the 12 latest threads or a pasted thread link) until the bot moves the item. The list is read when the menu opens and
      holds still while it's open. A button's text is the answer, sent word for word. An item
-     takes one answer and then sits under In progress, out of every count, until the bot checks it again or changes it in any way (a new start time, say): a bot that
-     sets `status: working` keeps it there, one that clears it hands it back, and an item the bot
-     is working on takes no answer. Answers kept on this Mac stop counting on the Board after 2
-     hours with no check; the Inbox keeps them under Running, where they turn Stuck. Tab and Enter work the buttons; Enter
+     takes one answer and then sits under In progress, out of every count, until its own words
+     change: its question, summary or option labels (link changes aside). A note in its body, a
+     recheck, new labels, `when`, start, thread or recommendation, a cleared `status: working` and
+     time passing all leave it there, so a bot that needs another answer rewords the ask. A Reopen,
+     its queued message edited away or removed (read when the ask is open), or its desk closing the ask (seen in the desk's
+     `done` and kept on this Mac, for when the same id opens again) lets go of it too. An item the
+     bot is working on takes no answer. A bot that never acts leaves it under the Inbox's Running,
+     where it turns Stuck. Reworded, the ask offers its answers again under one line with the
+     earlier one. Tab and Enter work the buttons; Enter
      sends the reply, Escape leaves it for the arrows. **Add to my message** beside an answer or Send
      appends to the current chat draft without sending. From the standalone Board it opens the
      draft in the existing answer thread instead. Holding ⌘ (Ctrl off macOS) turns Send into
@@ -495,8 +500,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      opens, as it does when a snooze or wake moves the open ask out of its tab; one whose answers
      now go elsewhere takes no answer there. A Running ask opens over the thread its answer
      went to (or alone in the main panel with none), conversation unfolded so the bot's work
-     shows (fold it with ⌘G as usual), with `Sent "<answer>" to <thread>` and "The bot is working
-     on your answer." in place of its answers, which take nothing while that answer stands. Keys: ↑/↓ and Enter
+     shows (fold it with ⌘G as usual), with your pick, when it was sent and to which thread, and
+     "The bot is working on your answer." in place of its answers, in the Latest ask bar too, which
+     take nothing while that answer stands (above: until the ask's words change). Keys: ↑/↓ and Enter
      in the lists (the main list takes focus whenever it opens, on its last focused row, else its
      first, unless a field, dialog or menu has it), ⌘↑ and ⌘↓ (**Inbox: Top of List**, **Bottom of
      List**) select and show a list's first or last row without opening it, over a search's

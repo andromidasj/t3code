@@ -39,7 +39,12 @@ import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { useProjects, useQuietThreadShells, useThreadShell } from "~/state/entities";
+import {
+  useProjects,
+  useQuietThreadProjection,
+  useQuietThreadShells,
+  useThreadShell,
+} from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { useRouter } from "@tanstack/react-router";
 
@@ -65,6 +70,7 @@ import {
   inboxSequence,
   isAsleep,
   isInboxAskInProgress,
+  queuedAnswerRevision,
   stepInbox,
 } from "./inbox.logic";
 import { useInboxShown, useScopedInboxItem } from "./InboxItemScope";
@@ -86,6 +92,7 @@ import {
   type BoardSentAnswers,
   readAnsweredBoardData,
   rememberBoardSentAnswer,
+  reviseBoardSentAnswer,
   useAnsweredBoardData,
 } from "./boardSentAnswers";
 import {
@@ -805,7 +812,8 @@ export function InboxAskSteps(props: { readonly itemKey: string }) {
 
 /**
  * The item's answer buttons, for the card (numbered, with where answers go) and the Latest ask
- * bar. An item Running lists, or whose answers now go elsewhere, takes none here.
+ * bar. An item Running lists shows its answer instead; one whose answers now go elsewhere takes
+ * none here.
  */
 function InboxAnswerButtons(props: {
   readonly variant: "card" | "bar";
@@ -821,9 +829,13 @@ function InboxAnswerButtons(props: {
   const { row } = props;
   const { block } = useInboxAnswerBlock(row, props.threadRef, props.sent);
   if (block === "answered" || block === "working") {
-    return props.variant === "card" ? (
-      <InboxAskProgress row={row} panelThreadRef={props.threadRef} />
-    ) : null;
+    return (
+      <InboxAskProgress
+        row={row}
+        panelThreadRef={props.threadRef}
+        pickOnly={props.variant === "bar"}
+      />
+    );
   }
   if (block === "moved") {
     return (
@@ -876,19 +888,21 @@ function InboxAnswerButtons(props: {
 }
 
 /**
- * An ask Running lists, in place of its answers: the answer this Mac sent, where it went (the
- * Board's own status line, its record), and that the bot is on it, or that its thread waits on
- * the user (Needs you lists that request).
+ * An ask Running lists, in place of its answers: the answer this Mac sent, when and where it went,
+ * and that the bot is on it, or that its thread waits on the user (Needs you lists that request).
+ * `pickOnly` leaves that line to an ask with no answer from here.
  */
 function InboxAskProgress(props: {
   readonly row: BoardItemRow;
   readonly panelThreadRef: ScopedThreadRef | null;
+  readonly pickOnly?: boolean;
 }) {
   const gt = useGT();
   const { row } = props;
   const { sent } = useInboxItem(row.key);
   const { environments } = useEnvironments();
   const waiting = inboxAskThreadWaits(useQuietThreadShells(), row, environments, sent);
+  useQueuedAnswerRevision(row, sent);
   return (
     <div data-inbox-ask-progress className="flex flex-col gap-1.5">
       {sent === null ? null : (
@@ -902,14 +916,36 @@ function InboxAskProgress(props: {
           collapseWhenSent
         />
       )}
-      <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
-        <BotIcon aria-hidden className="size-3.5 shrink-0" />
-        {waiting
-          ? gt`Waiting on you: its thread needs your answer first.`
-          : gt`The bot is working on your answer.`}
-      </p>
+      {props.pickOnly && sent !== null ? null : (
+        <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
+          <BotIcon aria-hidden className="size-3.5 shrink-0" />
+          {waiting
+            ? gt`Waiting on you: its thread needs your answer first.`
+            : gt`The bot is working on your answer.`}
+        </p>
+      )}
     </div>
   );
+}
+
+/** Keeps an open ask's answer as its thread has it: edited while queued, or let go once removed. */
+function useQueuedAnswerRevision(row: BoardItemRow, sent: BoardSentAnswer | null) {
+  const thread = useQuietThreadProjection(
+    sent === null
+      ? null
+      : scopeThreadRef(EnvironmentId.make(sent.environmentId), ThreadId.make(sent.threadId)),
+  );
+  const revision =
+    sent === null || thread === null
+      ? undefined
+      : queuedAnswerRevision(thread.projection, row.item.id, sent);
+  const sentAt = sent?.sentAt ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the thread records what was sent: this Mac's receipt follows its queued message being edited or removed there
+  useEffect(() => {
+    if (sentAt !== null && revision !== undefined) {
+      reviseBoardSentAnswer(row.key, sentAt, revision);
+    }
+  }, [revision, row.key, sentAt]);
 }
 
 function addAnswerToComposer(composerRef: InboxComposerRef, answer: string): boolean {
@@ -1189,7 +1225,9 @@ export function InboxItemComposerBar(props: {
 
   // Without answer buttons the bar would hold only the ask; the composer below takes the answer.
   const showBar =
-    row !== null && sent === null && !cardVisible && boardItemAnswers(row.item).length > 0;
+    row !== null &&
+    !cardVisible &&
+    (isInboxAskInProgress(row.item, sent) || boardItemAnswers(row.item).length > 0);
   // The floating bar sits where the timeline's Scroll to end pill rests; lift the pill above it.
   const liftScrollToEnd = useStableCallback((node: HTMLDivElement | null) => {
     const canvas = node?.closest<HTMLElement>("[data-chat-canvas]");

@@ -263,7 +263,8 @@ const FOLDS_REVISION_MARK = "v2:";
 
 /**
  * The Board's revision of an ask: everything it shows of the ask and everything that ranks,
- * places or routes it. An answer or a move made on one revision no longer stands on another.
+ * places or routes it. A move made on one revision no longer stands on another, and an answer
+ * written on one doesn't go out on another; one sent stands by its words (findBoardSentAnswer).
  */
 export const boardAskRevision = (item: RevisedBoardItem) => {
   // Folds show only beside details.
@@ -274,11 +275,6 @@ export const boardAskRevision = (item: RevisedBoardItem) => {
 /** The revision as builds before folds counted wrote it, to read the records they left. */
 export const legacyBoardAskRevision = (item: RevisedBoardItem) =>
   JSON.stringify(revisionFields(item));
-
-/** A recorded revision is the ask's, read in the encoding it was written in. */
-export const isBoardAskRevision = (recorded: string, item: RevisedBoardItem) =>
-  recorded ===
-  (recorded.startsWith(FOLDS_REVISION_MARK) ? boardAskRevision : legacyBoardAskRevision)(item);
 
 export function parseBoardItemKey(key: string): { deskSlug: string; itemId: string } | null {
   const slash = key.indexOf("/");

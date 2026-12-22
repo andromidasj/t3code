@@ -24,14 +24,12 @@ const NO_VISITS: Readonly<Record<string, string>> = {};
  */
 function useSpacesWaiting(view: ForkSpacesView | null): ReadonlySet<string> {
   const inboxMode = useInboxMode();
-  // A lone Space shows no dots, so it reads no Board for them.
-  const dotsShown = view !== null && view.resolved.spaces.length > 1;
-  const board = useAnsweredBoardData(inboxMode && dotsShown);
+  const board = useAnsweredBoardData(inboxMode && view !== null);
   const projects = useProjects();
   const moves = useInboxMoveRecords();
   const now = `${useNowMinute()}:00.000Z`;
   const waiting = new Set<string>();
-  if (view === null || !dotsShown) return waiting;
+  if (view === null) return waiting;
   const { resolved, stats, projects: spaceProjects } = view;
   for (const space of resolved.spaces) {
     if ((stats.get(space.id)?.needsCount ?? 0) > 0) {
@@ -66,7 +64,9 @@ export function SpaceDots(props: { readonly spaces: ForkSidebarSpaces }) {
   const gt = useGT();
   const { spaces } = props;
   const view = spaces.view;
-  const waiting = useSpacesWaiting(view);
+  // A lone Space shows no dots, so it reads no Board for them.
+  const dotsView = view !== null && view.resolved.spaces.length > 1 ? view : null;
+  const waiting = useSpacesWaiting(dotsView);
   const shownId = view?.shownSpace.id ?? null;
   // The Space last shown, so a change (from anywhere: dots, keys, swipe, a route) flashes its name.
   const [seenId, setSeenId] = useState(shownId);
@@ -93,8 +93,8 @@ export function SpaceDots(props: { readonly spaces: ForkSidebarSpaces }) {
     return () => animation.cancel();
   });
   const switchTo = useStableCallback((id: string) => spaces.switchTo(id));
-  if (view === null || view.resolved.spaces.length <= 1) return null;
-  const { resolved, shownSpace } = view;
+  if (dotsView === null) return null;
+  const { resolved, shownSpace } = dotsView;
   const showShortcuts = isMacPlatform(navigator.platform);
   return (
     <div

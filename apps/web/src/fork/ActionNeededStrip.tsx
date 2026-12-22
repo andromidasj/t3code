@@ -1,6 +1,5 @@
 import { useGT, part, plural } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
-import type { CSSProperties } from "react";
 
 import { ProjectFavicon, type ProjectFaviconProject } from "~/components/ProjectFavicon";
 import { RelativeTime } from "~/components/RelativeTime";
@@ -9,7 +8,7 @@ import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 
 import type { ActionNeededRow, ActionNeededThread } from "./actionNeeded.logic";
-import { SpaceGlyph, spaceTintColor } from "./spaceLook";
+import { SpaceTag } from "./spaceLook";
 import type { SidebarSpace } from "./spaces.logic";
 
 type Row = ActionNeededRow<ActionNeededThread>;
@@ -126,18 +125,7 @@ function ActionNeededRowView(props: {
               <ProjectFavicon project={project} className="size-3 shrink-0" />
             ) : null}
             {parentTitle !== null ? <span className="min-w-0 truncate">{parentTitle}</span> : null}
-            {space !== null ? (
-              <Badge
-                size="sm"
-                variant="label"
-                data-testid="action-needed-space"
-                style={{ "--label": spaceTintColor(space.tint) } as CSSProperties}
-                className="max-w-24"
-              >
-                <SpaceGlyph icon={space.icon} className="size-2.5 shrink-0" />
-                <span className="truncate">{space.name}</span>
-              </Badge>
-            ) : null}
+            {space !== null ? <SpaceTag space={space} data-testid="action-needed-space" /> : null}
             {project !== null || parentTitle !== null || space !== null ? (
               <span aria-hidden className="shrink-0">
                 ·

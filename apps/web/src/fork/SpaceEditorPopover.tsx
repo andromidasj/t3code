@@ -6,11 +6,10 @@ import {
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
-import { memo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { memo, useRef, useState, type RefObject } from "react";
 
 import { ProjectEnvironmentBadge } from "~/components/ProjectEnvironmentBadge";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
@@ -20,7 +19,7 @@ import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { useEnvironmentMachines, usePrimaryEnvironmentId } from "~/state/environments";
 
-import { SpaceBadge, SpaceGlyph, spaceTintColor, tintedStyle } from "./spaceLook";
+import { SpaceBadge, SpaceGlyph, SpaceTag, spaceTintColor, tintedStyle } from "./spaceLook";
 import {
   deleteSpace,
   moveProjectToSpace,
@@ -303,15 +302,7 @@ function SpaceEditor({
                 <ProjectFavicon project={group} className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1 truncate">{group.displayName}</span>
                 {environmentBadge(group)}
-                <Badge
-                  size="sm"
-                  variant="label"
-                  style={{ "--label": spaceTintColor(from.tint) } as CSSProperties}
-                  className="max-w-20"
-                >
-                  <SpaceGlyph icon={from.icon} className="size-2.5" />
-                  <span className="truncate">{from.name}</span>
-                </Badge>
+                <SpaceTag space={from} />
               </button>
             ))}
           </div>

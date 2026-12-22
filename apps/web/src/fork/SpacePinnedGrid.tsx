@@ -219,7 +219,6 @@ function sameTile(before: SpaceGridTileViewProps, after: SpaceGridTileViewProps)
   return (
     shallow(rest, nextRest) &&
     shallow(tile, nextTile) &&
-    childNested?.parentKey === nextNested?.parentKey &&
     childNested?.status === nextNested?.status &&
     childNested?.threads.length === nextNested?.threads.length &&
     childNested?.finished.length === nextNested?.finished.length

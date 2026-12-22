@@ -2,7 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { memo, useState } from "react";
+import { useState } from "react";
 
 import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
@@ -76,11 +76,8 @@ function RunningThreadsPill() {
   );
 }
 
-/** Memoized: threads change far more often than how many run. */
-const RunningThreadsPopover = memo(function RunningThreadsPopover(props: {
-  readonly totalCount: number;
-  readonly tooltip: string;
-}) {
+/** Its own component, so a thread change that leaves the count alone does not render it again. */
+function RunningThreadsPopover(props: { readonly totalCount: number; readonly tooltip: string }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
   return (
@@ -119,7 +116,7 @@ const RunningThreadsPopover = memo(function RunningThreadsPopover(props: {
       </SharedTooltipTrigger>
     </SidebarMenuItem>
   );
-});
+}
 
 /** Mounted only while the popover is open. */
 function RunningThreadsList(props: { readonly onClose: () => void }) {

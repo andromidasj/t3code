@@ -11,10 +11,12 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ReactElement,
+  type RefCallback,
 } from "react";
 
 import { MarkdownThreadLink } from "~/components/chat/MarkdownThreadLink";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { Button } from "~/components/ui/button";
 import { Group, GroupSeparator } from "~/components/ui/group";
 import { Input } from "~/components/ui/input";
@@ -131,11 +133,11 @@ export function BoardItemAnswer(props: {
   onOpenDraft?: ((ref: ScopedThreadRef) => void) | undefined;
   /** Once an answer is on its way, its pick and when it went stand in for the choices and reply. */
   collapseWhenSent?: boolean;
-  /** Scrolls a long list of what was sent, for the bar above the composer. */
-  compactSent?: boolean;
   optionsOnly?: boolean;
-  /** Just the answer buttons, or the pick once sent, for the Inbox's Latest ask bar. */
-  buttonsOnly?: boolean;
+  /** Just the answer buttons, on one line that cuts them to fit, for the Inbox's Latest ask bar. */
+  oneLine?: boolean;
+  /** The answer buttons' own element, which the Inbox watches. */
+  answersRef?: RefCallback<HTMLElement> | undefined;
   /** Labels the first nine buttons with their answer key, as the Inbox's item view binds them. */
   numbered?: boolean;
   /** The thread shows a provider question, which may take the answer key from the buttons. */
@@ -460,7 +462,7 @@ export function BoardItemAnswer(props: {
     if (!canDraft) return button;
     const disabled = option ? locked : replyDisabled;
     return (
-      <Group key={option?.label} className="max-w-full">
+      <Group key={option?.label} className={cn("max-w-full", props.oneLine && "min-w-0")}>
         {button}
         <GroupSeparator />
         <Menu>
@@ -472,7 +474,13 @@ export function BoardItemAnswer(props: {
                 ? gt`More ways to answer "${{ answer: option.label }}"`
                 : gt`More actions for ${{ label: gt`Reply` }}`
             }
-            render={<Button size="icon-sm" variant={option?.recommended ? "default" : "outline"} />}
+            render={
+              <Button
+                size="icon-sm"
+                className={option && !props.oneLine ? "h-auto sm:h-auto" : undefined}
+                variant={option?.recommended ? "default" : "outline"}
+              />
+            }
           >
             <ChevronDownIcon aria-hidden />
           </MenuTrigger>
@@ -494,7 +502,7 @@ export function BoardItemAnswer(props: {
   };
   const collapsed = props.collapseWhenSent === true && (sent !== null || pending !== null);
   // Where the choices were, so an answered ask never looks unanswered.
-  const pick = sent !== null && (collapsed || props.buttonsOnly) ? sent : null;
+  const pick = collapsed ? sent : null;
   const isPicked = (label: string) =>
     sent !== null && boardSentMessages(sent).some((message) => message.answer === label);
   const bareDigitAnswers =
@@ -507,7 +515,7 @@ export function BoardItemAnswer(props: {
   return (
     <section aria-label={gt`Answer`} className="flex flex-col gap-2">
       {!props.optionsOnly &&
-      !props.buttonsOnly &&
+      !props.oneLine &&
       connected &&
       target.kind === "thread" &&
       !collapsed ? (
@@ -520,18 +528,11 @@ export function BoardItemAnswer(props: {
           />
         </div>
       ) : null}
-      {revised === null || working ? null : (
+      {revised === null || working || props.oneLine ? null : (
         <ReturnedNote sent={revised.sent} release={revised.release} />
       )}
       {pick === null ? null : (
-        <ul
-          aria-label={gt`What you sent`}
-          className={cn(
-            "flex min-w-0 flex-col gap-1.5",
-            // Beside the composer it stays short, whatever was sent.
-            props.compactSent && "max-h-28 overflow-y-auto",
-          )}
-        >
+        <ul aria-label={gt`What you sent`} className="flex min-w-0 flex-col gap-1.5">
           {boardSentMessages(pick).map((message) => (
             <li
               key={message.sentAt}
@@ -558,13 +559,21 @@ export function BoardItemAnswer(props: {
       )}
       {answers.length === 0 || collapsed || pick !== null ? null : (
         <div
+          ref={props.answersRef}
+          data-ask-answers={props.oneLine ? undefined : ""}
           role="group"
           aria-label={gt`Answers`}
           // The chat's type-to-focus leaves these digits to the answers, as for a pending question.
           data-pending-user-input-options={
             bareDigitAnswers ? Math.min(answers.length, 9) : undefined
           }
-          className="flex flex-wrap gap-1.5"
+          className={cn(
+            "gap-1.5",
+            // Equal shares of the line, less for an answer that needs less, so a short one stays whole.
+            props.oneLine
+              ? "grid min-w-0 auto-cols-[minmax(0,max-content)] grid-flow-col"
+              : "flex flex-wrap",
+          )}
         >
           {answers.map((option, index) => {
             const variant = option.recommended ? "default" : "outline";
@@ -577,7 +586,7 @@ export function BoardItemAnswer(props: {
             const button = (
               <Button
                 key={option.label}
-                size="sm-multiline"
+                size={props.oneLine ? "sm" : "sm-multiline"}
                 className="min-w-0 shrink wrap-anywhere"
                 variant={variant}
                 data-board-option={shortcut ?? undefined}
@@ -598,18 +607,30 @@ export function BoardItemAnswer(props: {
                 }}
               >
                 {isPicked(option.label) ? <CheckIcon /> : null}
-                {option.label}
+                <span className={props.oneLine ? "min-w-0 truncate" : "min-w-0 text-start"}>
+                  {option.label}
+                </span>
                 {option.recommended ? <span className="sr-only">{gt`(recommended)`}</span> : null}
                 {keyLabel === null ? null : (
                   <AnswerKeyHint filled={variant === "default"}>{keyLabel}</AnswerKeyHint>
                 )}
               </Button>
             );
-            return withDraftMenu(button, option);
+            return withDraftMenu(
+              props.oneLine ? (
+                <Tooltip>
+                  <TooltipTrigger render={button} />
+                  <TooltipPopup>{option.label}</TooltipPopup>
+                </Tooltip>
+              ) : (
+                button
+              ),
+              option,
+            );
           })}
         </div>
       )}
-      {collapsed || props.optionsOnly || props.buttonsOnly ? null : (
+      {collapsed || props.optionsOnly || props.oneLine ? null : (
         <form ref={formRef} className="flex gap-1.5" onSubmit={onSubmit}>
           <Input
             size="sm"
@@ -640,7 +661,7 @@ export function BoardItemAnswer(props: {
           )}
         </form>
       )}
-      {props.buttonsOnly || pick !== null ? null : (
+      {props.oneLine || pick !== null ? null : (
         <p className="flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground text-xs">
           {status}
         </p>

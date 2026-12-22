@@ -30,13 +30,20 @@ import {
   SplitIcon,
   SquarePenIcon,
   ZapIcon,
+  PlugIcon,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { draftPenClassName } from "~/components/sidebar/SidebarThreadRow";
 import { Badge } from "~/components/ui/badge";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "~/components/ui/empty";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+} from "~/components/ui/empty";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { SidebarInset } from "~/components/ui/sidebar";
@@ -57,7 +64,7 @@ import {
 import { useQuietThreadShells } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 
-import { toastCitedAskGone } from "./askCitation";
+import { toastAskGone } from "./askCitation";
 import {
   boardAskState,
   boardItemDomain,
@@ -332,9 +339,11 @@ export function InboxPage() {
     !split || (tab === "projects" && !splitOpen && (pagePanelOpen || reopenSplit === null));
   const listShown = inboxFind === undefined && (split || (askKey === null && detail === null));
   const unreadAsks = board.failed.length > 0 || desks.some((desk) => desk.errors.length > 0);
-  // Needs you with nothing waiting, filters off, no search and every Board and desk read.
+  // Needs you with nothing waiting, filters off, no search, a desk to have asked, and every Board
+  // and desk read.
   const zero =
     tab === "needs" &&
+    (board.data?.desks.length ?? 0) > 0 &&
     model.needs.length + model.requests.length + model.replies.length === 0 &&
     !filtered &&
     (search ?? "").trim() === "" &&
@@ -412,6 +421,7 @@ export function InboxPage() {
               boardRead={board.data !== null || !board.loading}
               unreadAsks={unreadAsks}
               pending={pending}
+              onConnect={board.source === null && !pending ? connectBoard : null}
               toolbar={
                 <>
                   <InboxFilterMenu
@@ -519,8 +529,8 @@ function useOpenSplitItemInFull(input: {
 /**
  * Opens an ask where the Inbox lists it, for a way in that doesn't know its tab (a Board link,
  * the Board page): once the Board that holds it is read, the way a row opens it (it counts as
- * read then), in its tab; else open on Recently closed when it closed lately, else the list, which a
- * clicked quote of it says. An ask another Space lists shows that Space first.
+ * read then), in its tab; else open on Recently closed when it closed lately, else the list, with a
+ * notice that it's gone. An ask another Space lists shows that Space first.
  */
 function InboxFindAsk(props: {
   find: BoardAskRef;
@@ -542,11 +552,9 @@ function InboxFindAsk(props: {
     const closed = props.all.closed.find(
       (candidate) => isClosedAsk(candidate) && candidate.key === resolved,
     );
-    if (
-      closed === undefined &&
-      router.state.location.state.assistantCitationActivation !== undefined
-    ) {
-      void toastCitedAskGone();
+    if (closed === undefined) {
+      const quoted = router.state.location.state.assistantCitationActivation !== undefined;
+      void toastAskGone(quoted);
     }
     void navigate({
       to: INBOX_PATH,
@@ -586,6 +594,8 @@ function InboxMainList(props: {
   unreadAsks: boolean;
   /** A Board hasn't answered yet, so an empty Needs you may still fill. */
   pending: boolean;
+  /** Opens where a Board is connected; null once one is, or while that isn't known. */
+  onConnect: (() => void) | null;
   /** The list's search query (searchInbox already applied), or null. */
   search: string | null;
   /** Inbox zero: its scene alone, with no toolbar. */
@@ -963,6 +973,7 @@ function InboxMainList(props: {
             searching={searching}
             unreadAsks={props.unreadAsks}
             pending={props.pending}
+            onConnect={props.onConnect}
           />
         ) : (
           <InboxSearchQuery query={searching ? (props.search ?? "") : ""}>
@@ -1032,9 +1043,11 @@ function InboxEmpty(props: {
   searching: boolean;
   unreadAsks: boolean;
   pending: boolean;
+  onConnect: (() => void) | null;
 }) {
   const gt = useGT();
   const unknown = props.tab === "needs" && !props.filtered;
+  const connect = unknown && !props.searching && !props.unreadAsks ? props.onConnect : null;
   const text = props.searching
     ? gt`Nothing in this list matches your search.`
     : props.filtered
@@ -1043,13 +1056,15 @@ function InboxEmpty(props: {
         ? gt`Some asks couldn't be read. Refresh the board to try again.`
         : unknown && props.pending
           ? gt`Loading the board…`
-          : {
-              needs: gt`Nothing needs you here.`,
-              running: gt`Nothing running here.`,
-              projects: gt`No projects here.`,
-              closed: gt`Nothing closed in the last 7 days.`,
-              snoozed: gt`No snoozed asks.`,
-            }[props.tab];
+          : connect !== null
+            ? gt`No board is connected.`
+            : {
+                needs: gt`Nothing needs you here.`,
+                running: gt`Nothing running here.`,
+                projects: gt`No projects here.`,
+                closed: gt`Nothing closed in the last 7 days.`,
+                snoozed: gt`No snoozed asks.`,
+              }[props.tab];
   return (
     <Empty size="compact">
       <EmptyHeader>
@@ -1058,6 +1073,14 @@ function InboxEmpty(props: {
         </EmptyMedia>
         <EmptyDescription>{text}</EmptyDescription>
       </EmptyHeader>
+      {connect === null ? null : (
+        <EmptyContent>
+          <Button size="sm" variant="outline" onClick={connect}>
+            <PlugIcon />
+            {gt`Connect Board`}
+          </Button>
+        </EmptyContent>
+      )}
     </Empty>
   );
 }

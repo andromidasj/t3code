@@ -2181,8 +2181,14 @@ it("answers by button into the item's thread, moves it to In flight and opens th
       .element()
       .getAttribute("aria-keyshortcuts"),
   ).toBe("2");
-  // The thread's model stays its own: the route chip names the thread.
-  await expect.element(page.getByText(`↳ Thread ${DESK_THREAD.id}`)).toBeVisible();
+  // Nothing lies over the ask's text: the banner names the thread, its tooltip the model.
+  expect(document.querySelector("[data-fork-inbox-composer-bar]")!.textContent).toBe("");
+  await vi.waitFor(() =>
+    expect(answerBanner()?.textContent).toContain(`in Thread ${DESK_THREAD.id}`),
+  );
+  await userEvent.hover(answerBanner()!);
+  await expect.element(page.getByText("Model: gpt-5.4")).toBeVisible();
+  await userEvent.unhover(answerBanner()!);
 
   await recommended.click();
   await vi.waitFor(() =>
@@ -4281,7 +4287,7 @@ it("keeps his pick, marked sent, where an answered ask's choices were when its b
   expect(choices().query()).toBeNull();
   // The bar over the composer says the same while the card's end is out of sight.
   const bar = page.getByRole("region", { name: "Latest ask" });
-  await expect.element(bar).toMatchTextContent(/Use the maximum\s*Sent .*\d.* to/);
+  await expect.element(bar).toMatchTextContent(/Use the maximum\s*Sent .*\d/);
   expect(bar.getByRole("button", { name: /^Add a safety margin/ }).query()).toBeNull();
 
   ask.summary = "The largest request doubled.";
@@ -10423,4 +10429,154 @@ it("names each ask a sent message answers in the chat, and copies the message as
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
   );
+});
+
+const LONG_LABELS = [
+  "Use the maximum the largest request has ever needed and warn at ninety percent of it",
+  "Add a safety margin on top of the average and look again after a week of real traffic",
+  "Leave it alone",
+];
+
+/** The budget ask with enough text to reach the composer, its answers long ones. */
+const longAskBoard = () => {
+  const board = structuredClone(BOARD);
+  Object.assign(board.desks[0]!.items[0]!, {
+    details: Array.from({ length: 22 }, (_, line) => `Point ${line} of the long ask.`).join("\n\n"),
+    options: LONG_LABELS,
+  });
+  return board;
+};
+const latestAskBar = () => page.getByRole("region", { name: "Latest ask" });
+const askPane = () => document.querySelector<HTMLElement>("[data-fork-inbox-pane]")!;
+const cardAnswers = () =>
+  document.querySelector<HTMLElement>("[data-fork-inbox-card] [data-ask-answers]")!;
+const composerTop = () =>
+  document.querySelector("[data-chat-composer-overlay]")!.getBoundingClientRect().top;
+const cardAnswersShown = () => {
+  const box = cardAnswers().getBoundingClientRect();
+  return box.bottom <= composerTop() + 1 && box.top >= askPane().getBoundingClientRect().top - 1;
+};
+
+it("shows the Latest ask bar while any of the answers sit behind the composer, and none once they clear it", async () => {
+  await page.viewport(1400, 900);
+  await using env = await mountInbox({ view: "inbox", board: longAskBoard() });
+  await mainRow(/How much budget/).click();
+  await expect.element(latestAskBar()).toBeVisible();
+  expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+  /** Scrolls until `edge` of the answers is `by` pixels under the composer's top. */
+  const place = (edge: "top" | "bottom", by: number) => {
+    askPane().scrollTop += cardAnswers().getBoundingClientRect()[edge] - composerTop() - by;
+    expect(cardAnswers().getBoundingClientRect()[edge] - composerTop()).toBeCloseTo(by, -1);
+  };
+  place("bottom", -2);
+  await vi.waitFor(() => expect(latestAskBar().query()).toBeNull());
+  // Behind the composer but on the screen, all of them, then only their last line.
+  place("top", 4);
+  expect(cardAnswers().getBoundingClientRect().bottom).toBeLessThan(window.innerHeight);
+  await expect.element(latestAskBar()).toBeVisible();
+  place("bottom", -2);
+  await vi.waitFor(() => expect(latestAskBar().query()).toBeNull());
+  place("bottom", 12);
+  await expect.element(latestAskBar()).toBeVisible();
+});
+
+it("keeps the Latest ask bar to one line: cut answers where they fit, else a button to the card's", async () => {
+  await page.viewport(1400, 900);
+  await using env = await mountInbox({ view: "inbox", board: longAskBoard() });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  const bar = latestAskBar();
+  await expect.element(bar).toBeVisible();
+  const height = () => bar.element().getBoundingClientRect().height;
+  const answers = bar.getByRole("button", { name: /^Answers$/ });
+  const first = bar.getByRole("button", { name: /^Use the maximum/ });
+  await expect.element(first).toBeVisible();
+  // Hidden by its display, so not there by its role.
+  expect(answers.query()).toBeNull();
+  expect(height()).toBeLessThan(48);
+  const label = first.element().querySelector("span")!;
+  expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
+  // The long ones give way before a short one does.
+  const short = bar.getByRole("button", { name: /^Leave it alone/ }).element();
+  expect(short.querySelector("span")!.scrollWidth).toBe(short.querySelector("span")!.clientWidth);
+  await userEvent.hover(first);
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toBe(LONG_LABELS[0]),
+  );
+  await userEvent.unhover(first);
+
+  await page.viewport(420, 900);
+  await expect.element(answers).toBeVisible();
+  expect(first.query()).toBeNull();
+  expect(height()).toBeLessThan(48);
+  expect(bar.element().scrollWidth).toBeLessThanOrEqual(bar.element().clientWidth);
+  await answers.click();
+  await vi.waitFor(() => expect(cardAnswersShown()).toBe(true));
+  expect(document.activeElement?.getAttribute("data-board-option")).toBe("1");
+  await vi.waitFor(() => expect(latestAskBar().query()).toBeNull());
+  // On the card a long answer starts at its button's left, beside a menu half as tall as it is.
+  const [button, menu] = [...cardAnswers().querySelectorAll("button")].map((node) => node);
+  const [wide, tall] = [button!, menu!].map((node) => node.getBoundingClientRect());
+  expect(wide!.height).toBeGreaterThan(40);
+  expect(tall!.height).toBe(wide!.height);
+  expect(getComputedStyle(button!.querySelector("span")!).textAlign).toBe("start");
+
+  // Under its thread's conversation too, and the answer keys act while the bar stands in.
+  await userEvent.keyboard("{ControlOrMeta>}g{/ControlOrMeta}");
+  await vi.waitFor(() => expect(askPane()).toBeNull());
+  await expect.element(answers).toBeVisible();
+  await answers.click();
+  await vi.waitFor(() =>
+    expect(cardAnswers().getBoundingClientRect().bottom).toBeLessThanOrEqual(composerTop() + 1),
+  );
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("3");
+  await vi.waitFor(() =>
+    expect(messageDispatches()).toMatchObject([{ text: "Board budget: Leave it alone" }]),
+  );
+  expect(router.state.location.search).not.toMatchObject({ inboxItem: "studio/budget" });
+});
+
+it("says no board is connected, not inbox zero, when there is none to have read", async () => {
+  await using env = await mountInbox({ view: "inbox", board: null, replySeen: true });
+  await expect.element(page.getByText("No board is connected.")).toBeVisible();
+  expect(page.getByRole("heading", { name: "Inbox zero" }).query()).toBeNull();
+  await page.getByText("Connect Board").click();
+  await vi.waitFor(() => expect(env.router.state.location.pathname).toBe("/settings/labs"));
+});
+
+it.each([
+  { name: "says so for an ask that's gone", askId: "nope", lands: {}, gone: true },
+  {
+    name: "opens a lately closed one with no notice",
+    askId: "logo",
+    lands: { inboxTab: "closed", inboxClosed: "studio/logo" },
+    gone: false,
+  },
+])("a chat's link to an ask $name", async ({ askId, lands, gone }) => {
+  const history = threadWithHistory("ask-linker", 1);
+  const linker: FakeThread = {
+    ...history,
+    items: history.items.map((item) =>
+      item.type === "assistant_message"
+        ? { ...item, text: `See [that ask](t3-board://studio/${askId}).` }
+        : item,
+    ),
+  };
+  const desk = BOARD.desks[0]!;
+  const done = [
+    { id: "logo", ask: "Pick the logo", type: "decide", closedAt: "2099-01-02T10:00:00-06:00" },
+  ];
+  await using env = await mountInbox({
+    view: "threads",
+    threads: [linker],
+    board: { ...BOARD, desks: [{ ...desk, done }] },
+  });
+  const { router } = env;
+  await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${linker.id}` }));
+  await page.getByText("that ask").click();
+  await vi.waitFor(() => expect(router.state.location.search).toEqual(lands));
+  const notice = page.getByText("This ask is unavailable");
+  if (gone) await expect.element(notice).toBeVisible();
+  else expect(notice.query()).toBeNull();
 });

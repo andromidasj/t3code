@@ -4422,6 +4422,7 @@ export default function ChatView(props: ChatViewProps) {
                           inbox={forkInbox}
                           threadRef={routeThreadRef}
                           composerRef={composerRef}
+                          bottomInset={composerReservedHeight}
                           pendingQuestion={pendingUserInputs.length > 0}
                         />
                       </>

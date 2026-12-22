@@ -117,14 +117,14 @@ export function openCitedAsk(
   return true;
 }
 
-/** Says a clicked quote's ask is neither open nor recently closed, as for a missing message. */
-export async function toastCitedAskGone(): Promise<void> {
+/** Says an ask a quote (`quoted`) or a link names is neither open nor recently closed. */
+export async function toastAskGone(quoted: boolean): Promise<void> {
   const m = await getMessages();
   toastManager.add({
     type: "warning",
-    title: m(msg("The cited ask is unavailable")),
-    description: m(
-      msg("It may have been removed. The selected text is still saved in your citation."),
-    ),
+    title: quoted ? m(msg("The cited ask is unavailable")) : m(msg("This ask is unavailable")),
+    description: quoted
+      ? m(msg("It may have been removed. The selected text is still saved in your citation."))
+      : m(msg("It may have been removed, or closed more than 7 days ago.")),
   });
 }

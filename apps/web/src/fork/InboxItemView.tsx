@@ -15,6 +15,7 @@ import {
   XIcon,
 } from "lucide-react";
 import {
+  type RefCallback,
   Fragment,
   useEffect,
   useLayoutEffect,
@@ -42,6 +43,7 @@ import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
+import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   useProject,
@@ -70,7 +72,12 @@ import {
   rewriteBoardThreadLinks,
   type BoardItemRow,
 } from "./board.logic";
-import { boardAnswerMessage, boardItemAnswers, boardThreadLinkRef } from "./boardAnswer.logic";
+import {
+  boardAnswerMessage,
+  boardAnswerPreview,
+  boardItemAnswers,
+  boardThreadLinkRef,
+} from "./boardAnswer.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import { AskBoardLinks } from "./BoardItemLink";
@@ -121,7 +128,7 @@ import {
   useRouteInboxTab,
 } from "./inboxView";
 import { useInboxOpened } from "./inboxOpened";
-import { SentAnswerLink } from "./SentAnswerLink";
+import { SentAnswerLink, SentTime } from "./SentAnswerLink";
 import { useInboxUiStore } from "./inboxUiStore";
 import { askFileFolder, openInboxFile } from "./InboxFileTab";
 import { useInboxPanelLink } from "./InboxRightPanel";
@@ -242,7 +249,7 @@ function useKeyedAnswer(itemKey: string): BoardStandingAnswer | null {
   return previous !== null && (sent === null || previous.sentAt > sent.sentAt) ? previous : sent;
 }
 
-/** Whether the card's answer buttons are on screen, which hides the Latest ask bar. */
+/** Whether the card's answers show in full above the composer, which hides the Latest ask bar. */
 const useCardVisibility = create<{ readonly visible: boolean }>(() => ({ visible: true }));
 
 function Age(props: { at: string | null }) {
@@ -318,6 +325,8 @@ export function InboxItemCard(props: {
   readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
   readonly composerRef: InboxComposerRef;
+  /** What the composer covers of the card's scroller, from its bottom. */
+  readonly bottomInset: number;
   /** The thread waits on an approval whose controls only its conversation shows. */
   readonly pendingApproval?: boolean;
   /** The thread shows a provider question, which owns the composer and its digit keys. */
@@ -330,19 +339,25 @@ export function InboxItemCard(props: {
   const messageBlock = useInboxMessageBlock(row, props.threadRef, sentAnswers);
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
   const { inboxShortcuts } = useForkSettings();
-  // Whether the answer buttons are on screen, for the Latest ask bar above the composer.
-  const observeAnswers = useStableCallback((node: HTMLDivElement | null) => {
+  const { bottomInset } = props;
+  // The composer floats over the scroller, so only what clears it counts as shown.
+  const observeAnswers = (node: HTMLElement | null) => {
     if (node === null) return;
     const observer = new IntersectionObserver(
-      ([entry]) => useCardVisibility.setState({ visible: entry?.isIntersecting ?? true }),
-      { rootMargin: "0px 0px -120px 0px" },
+      (entries) => useCardVisibility.setState({ visible: entries.at(-1)!.isIntersecting }),
+      {
+        root: node.closest("[data-fork-inbox-pane], .messages-timeline-scroll"),
+        rootMargin: `0px 0px -${bottomInset}px 0px`,
+        // Short of 1, which a fraction of a pixel can keep a fully shown element from reaching.
+        threshold: 0.98,
+      },
     );
     observer.observe(node);
-    return () => {
-      observer.disconnect();
-      useCardVisibility.setState({ visible: true });
-    };
-  });
+    return () => observer.disconnect();
+  };
+  const resetVisibility = useStableCallback((node: HTMLDivElement | null) =>
+    node === null ? undefined : () => useCardVisibility.setState({ visible: true }),
+  );
   if (row === null) {
     return (
       <div data-fork-inbox-card className="chat-content-lane py-4 text-muted-foreground text-sm">
@@ -390,9 +405,9 @@ export function InboxItemCard(props: {
               </Button>
             </p>
           ) : null}
-          <div ref={observeAnswers} data-ask-chrome>
+          <div ref={resetVisibility} data-ask-chrome>
             <InboxAnswerButtons
-              variant="card"
+              answersRef={observeAnswers}
               row={row}
               sent={sentAnswers}
               inbox={props.inbox}
@@ -919,12 +934,14 @@ export function InboxAskSteps(props: { readonly itemKey: string }) {
 }
 
 /**
- * The item's answer buttons, for the card (numbered, with where answers go) and the Latest ask
- * bar. An item Running lists shows its answer instead; one whose answers now go elsewhere takes
- * none here.
+ * The item's answers: the card's buttons (numbered, with where answers go), or for the Latest ask
+ * bar (`bar`) one line of them. An item Running lists shows its answer instead; one whose answers
+ * now go elsewhere takes none here.
  */
 function InboxAnswerButtons(props: {
-  readonly variant: "card" | "bar";
+  readonly bar?: boolean;
+  /** The card's answers, or what stands in for them, for the Latest ask bar to watch. */
+  readonly answersRef?: RefCallback<HTMLElement>;
   readonly row: BoardItemRow;
   readonly sent: BoardSentAnswers;
   readonly inbox: ForkInboxRoute;
@@ -937,25 +954,33 @@ function InboxAnswerButtons(props: {
   const { row } = props;
   const { block } = useInboxAnswerBlock(row, props.threadRef, props.sent);
   if (block === "answered" || block === "working") {
-    return (
-      <InboxAskProgress
-        row={row}
-        panelThreadRef={props.threadRef}
-        pickOnly={props.variant === "bar"}
-      />
+    return props.bar ? (
+      <InboxAskProgressLine row={row} />
+    ) : (
+      <div ref={props.answersRef}>
+        <InboxAskProgress row={row} panelThreadRef={props.threadRef} />
+      </div>
     );
   }
   if (block === "moved") {
-    return (
-      <p className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+    const open = (
+      <Button size="xs" variant="outline" onClick={() => void openItem(row, { replace: true })}>
+        {gt`Open it there`}
+      </Button>
+    );
+    return props.bar ? (
+      open
+    ) : (
+      <p
+        ref={props.answersRef}
+        className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs"
+      >
         {gt`This ask's answers go elsewhere now.`}
-        <Button size="xs" variant="outline" onClick={() => void openItem(row, { replace: true })}>
-          {gt`Open it there`}
-        </Button>
+        {open}
       </p>
     );
   }
-  const card = props.variant === "card";
+  const card = !props.bar;
   const buttonless = boardItemAnswers(row.item).length === 0;
   return (
     <>
@@ -976,7 +1001,8 @@ function InboxAnswerButtons(props: {
         optionsOnly={card}
         numbered={card}
         pendingQuestion={props.pendingQuestion}
-        buttonsOnly={!card}
+        oneLine={!card}
+        answersRef={props.answersRef}
         onAddToDraft={(answer) => {
           // The thread's own question owns the editor, so the line would become its answer.
           if (props.composerRef.current?.getSendContext().answeringPendingUserInput) {
@@ -998,12 +1024,10 @@ function InboxAnswerButtons(props: {
 /**
  * An ask Running lists, in place of its answers: the answer this Mac sent, when and where it went,
  * and that the bot is on it, or that its thread waits on the user (Needs you lists that request).
- * `pickOnly` leaves that line to an ask with no answer from here.
  */
 function InboxAskProgress(props: {
   readonly row: BoardItemRow;
   readonly panelThreadRef: ScopedThreadRef | null;
-  readonly pickOnly?: boolean;
 }) {
   const gt = useGT();
   const { row } = props;
@@ -1011,14 +1035,7 @@ function InboxAskProgress(props: {
   const { environments } = useEnvironments();
   const waiting = inboxAskThreadWaits(useQuietThreadShells(), row, environments, sent);
   useQueuedAnswerRevision(row, sent);
-  if (row.item.turn === "bot") {
-    return (
-      <>
-        {props.pickOnly ? <AskTurnLine item={row.item} desk={row.desk} /> : null}
-        <AskBotTurn item={row.item} waiting={waiting} />
-      </>
-    );
-  }
+  if (row.item.turn === "bot") return <AskBotTurn item={row.item} waiting={waiting} />;
   return (
     <div data-inbox-ask-progress className="flex flex-col gap-1.5">
       {sent === null ? null : (
@@ -1030,18 +1047,42 @@ function InboxAskProgress(props: {
           markdownEnvironmentId={props.panelThreadRef?.environmentId ?? null}
           panelThreadRef={props.panelThreadRef}
           collapseWhenSent
-          compactSent={props.pickOnly === true}
         />
       )}
-      {props.pickOnly && sent !== null ? null : (
-        <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
-          <BotIcon aria-hidden className="size-3.5 shrink-0" />
-          {waiting
-            ? gt`Waiting on you: its thread needs your answer first.`
-            : gt`The bot is working on your answer.`}
-        </p>
-      )}
+      <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
+        <BotIcon aria-hidden className="size-3.5 shrink-0" />
+        {waiting
+          ? gt`Waiting on you: its thread needs your answer first.`
+          : gt`The bot is working on your answer.`}
+      </p>
     </div>
+  );
+}
+
+/** InboxAskProgress in the Latest ask bar: the newest message sent, else that its bot is on it. */
+function InboxAskProgressLine(props: { readonly row: BoardItemRow }) {
+  const gt = useGT();
+  const { sent } = useInboxItem(props.row.key);
+  if (sent === null) {
+    return (
+      <span className="min-w-0 truncate text-muted-foreground text-xs">
+        {gt`The bot is working on your answer.`}
+      </span>
+    );
+  }
+  return (
+    <span className="flex min-w-0 max-w-[70%] items-center gap-1.5 text-muted-foreground text-xs">
+      <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
+      <span className="min-w-0 truncate text-foreground">{boardAnswerPreview(sent.answer)}</span>
+      <SentAnswerLink
+        sent={sent}
+        className="shrink-0 rounded-sm underline decoration-muted-foreground/40 underline-offset-2 outline-none hover:text-foreground hover:decoration-current focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <T context="when an answer was sent, linking to it">
+          Sent <SentTime at={sent.sentAt} />
+        </T>
+      </SentAnswerLink>
+    </span>
   );
 }
 
@@ -1218,12 +1259,17 @@ export function InboxItemPane(props: {
         itemKey={props.inbox.itemKey}
         data-fork-inbox-pane
         className="chat-composer-lane absolute inset-0 overflow-y-auto bg-background pt-2"
-        style={{ paddingBottom: props.bottomInset + 16 }}
+        // The scroll padding keeps what focus or the Latest ask bar brings into view off the composer.
+        style={{
+          paddingBottom: props.bottomInset + 16,
+          scrollPaddingBottom: props.bottomInset + 16,
+        }}
       >
         <InboxItemCard
           inbox={props.inbox}
           threadRef={props.threadRef}
           composerRef={props.composerRef}
+          bottomInset={props.bottomInset}
           pendingApproval={props.pendingApproval}
           pendingQuestion={props.pendingQuestion}
         />
@@ -1255,7 +1301,6 @@ export function InboxItemComposerBar(props: {
   const model = useInboxModel(true);
   const advanceWithNotice = useInboxAdvanceWithNotice(model);
   useInboxStepKeys(useSearchedInboxModel(model));
-  const thread = useThreadShell(props.threadRef);
   const { environments } = useEnvironments();
   const { inboxShortcuts } = useForkSettings();
   const backToList = useBackToInboxList();
@@ -1320,10 +1365,12 @@ export function InboxItemComposerBar(props: {
   });
 
   const barRef = useRef<HTMLDivElement>(null);
-  useOpenLastAnswerKey(useKeyedAnswer(itemKey), () => barRef.current);
+  // The bar has no height of its own, so the composer it is on says whether the ask is on screen.
+  const surface = () => barRef.current?.closest<HTMLElement>("[data-chat-composer-stack]") ?? null;
+  useOpenLastAnswerKey(useKeyedAnswer(itemKey), surface);
   const keyScope = () => ({
     router,
-    surface: barRef.current,
+    surface: surface(),
     pendingQuestion: props.pendingQuestion,
   });
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
@@ -1399,7 +1446,7 @@ export function InboxItemComposerBar(props: {
       data-fork-inbox-composer-bar
       // Open Ask 1–9 reads it to leave a question's keys to the question.
       data-pending-question={props.pendingQuestion || undefined}
-      className="relative flex flex-col pb-1.5"
+      className="relative"
     >
       {/* Floats above the composer: growing it would re-follow the timeline to its end and
           bring the card, and so the Latest ask bar's reason to show, straight back; the Sent to
@@ -1411,19 +1458,9 @@ export function InboxItemComposerBar(props: {
         >
           {sentBar === null ? null : <InboxSentBar entry={sentBar} />}
           {showBar ? (
-            <div
-              role="region"
-              aria-label={gt`Latest ask`}
-              className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-popover/95 px-3 py-2 shadow-sm backdrop-blur-sm"
-            >
-              <span className="truncate text-muted-foreground text-xs">
-                <T context="inbox bar above the composer, followed by the item's question">
-                  Latest ask:
-                </T>{" "}
-                <span className="text-foreground">{plainBoardText(row.item.ask)}</span>
-              </span>
+            <LatestAskBar row={row} inProgress={isInboxAskInProgress(row.item, sent)}>
               <InboxAnswerButtons
-                variant="bar"
+                bar
                 row={row}
                 sent={sentAnswers}
                 inbox={props.inbox}
@@ -1431,18 +1468,65 @@ export function InboxItemComposerBar(props: {
                 composerRef={props.composerRef}
                 pendingQuestion={props.pendingQuestion}
               />
-            </div>
+            </LatestAskBar>
           ) : null}
         </div>
       ) : null}
-      {thread === null ? null : (
-        <span className={ROUTE_CHIP_CLASS}>
-          <span className="truncate">↳ {thread.title}</span>
-          <span className="shrink-0">· {thread.modelSelection.model}</span>
-        </span>
-      )}
     </div>
   );
+}
+
+/** More answers than this never fit one line of the bar beside the ask, whose lane is 46rem. */
+const BAR_ANSWERS = 4;
+
+/**
+ * One line: the ask's name, then its answers (`children`), or where they don't fit a button that
+ * goes to the card's.
+ */
+function LatestAskBar(props: {
+  readonly row: BoardItemRow;
+  readonly inProgress: boolean;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const { item } = props.row;
+  const roomy = boardItemAnswers(item).length <= BAR_ANSWERS;
+  return (
+    <div
+      role="region"
+      aria-label={gt`Latest ask`}
+      className="@container/ask-bar min-w-0 rounded-xl border border-border bg-popover/95 px-3 py-1.5 shadow-sm backdrop-blur-sm"
+    >
+      <div className="flex h-8 min-w-0 items-center gap-2 sm:h-7">
+        <span className="min-w-[25%] flex-1 basis-0 truncate text-muted-foreground text-xs">
+          <T context="inbox bar above the composer, followed by the item's question">Latest ask:</T>{" "}
+          <span className="text-foreground">{plainBoardText(item.ask)}</span>
+        </span>
+        {props.inProgress ? (
+          props.children
+        ) : (
+          <>
+            {roomy ? (
+              <div className="hidden min-w-0 @xl/ask-bar:block">{props.children}</div>
+            ) : null}
+            <div className={cn("shrink-0", roomy && "@xl/ask-bar:hidden")}>
+              <Button size="sm" variant="outline" onClick={showCardAnswers}>
+                {gt({ context: "button that goes to an ask's answer buttons" })`Answers`}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Brings the card's answers into view, on its first. */
+function showCardAnswers() {
+  const answers = document.querySelector<HTMLElement>("[data-fork-inbox-card] [data-ask-answers]");
+  // Focus first: an ask under its thread's conversation holds its place until focus is in it.
+  answers?.querySelector("button")?.focus({ preventScroll: true });
+  answers?.scrollIntoView({ block: "center" });
 }
 
 /**
@@ -1471,6 +1555,7 @@ export function useForkInboxComposer(
           ask={plainBoardText(row.item.ask)}
           prefix={boardAnswerMessage(row.item.id, "").trimEnd()}
           threadTitle={thread?.title ?? null}
+          model={thread?.modelSelection.model ?? null}
         />
       ),
     },
@@ -1482,6 +1567,8 @@ function InboxAnswerBannerTitle(props: {
   readonly ask: string;
   readonly prefix: string;
   readonly threadTitle: string | null;
+  /** The thread's own, which an answer never changes. */
+  readonly model: string | null;
 }) {
   const gt = useGT();
   return (
@@ -1507,15 +1594,10 @@ function InboxAnswerBannerTitle(props: {
           </span>
         )}
       </TooltipTrigger>
-      {/* Beside the title: above it would cover the composer's thread and model line. */}
-      <TooltipPopup side="right">
-        {gt`Sends as “${{ prefix: props.prefix }}” and your text`}
+      <TooltipPopup>
+        <p>{gt`Sends as “${{ prefix: props.prefix }}” and your text`}</p>
+        {props.model === null ? null : <p>{gt`Model: ${{ model: props.model }}`}</p>}
       </TooltipPopup>
     </Tooltip>
   );
 }
-
-// Where the composer's answer goes: the thread keeps its own model, so this only names it. Its
-// own background, as the timeline scrolls under the composer overlay around the input surface.
-const ROUTE_CHIP_CLASS =
-  "mb-1 flex min-w-0 max-w-full items-center gap-1 self-start rounded-md bg-background px-1.5 py-0.5 text-muted-foreground text-xs";

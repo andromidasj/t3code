@@ -342,7 +342,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Grid. Inbox mode has no Home and no
      Board, in either section: no rows, Board list tab (nor one in the right panel's + menu), ⌥⇧⌘H or
      ⌥⇧⌘B, launch page or palette entry; only a Board item an ask's link opens shows beside it. A Board link (or a link card's **Open in the Inbox**)
-     opens its ask where the Inbox lists it, else the closed ask in Recently closed, else the list; any way onto the Board
+     opens its ask where the Inbox lists it, else the closed ask in Recently closed, else the list with a notice that it's unavailable; any way onto the Board
      page, Home included, lands on the matching Inbox place (an item open in its panel as its
      ask, Running, Today and Jobs on Running, the rest on Needs you).
      Switching back returns each where it was left: Threads on its thread (while it exists and the
@@ -518,15 +518,16 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      as the step keys go, with their keys, off where they open nothing), then its card with its summary, details,
      folded History/Background/For sections and its answers, the recommended one filled, each
      with its key 1–9. **Show full conversation** or ⌘G unfolds the thread's real history above the
-     card, in place; ⌘G folds it again. While the card's answers are scrolled away, a **Latest
-     ask** bar with them sits above the composer. The composer is the thread's own, on a draft of
+     card, in place; ⌘G folds it again. While any of the card's answers are out of sight or behind the
+     composer, a one-line **Latest ask** bar sits above it: the ask's name and up to four answers, each
+     cut to fit with its full text in a tooltip, or, where the bar is narrow or there are more, an **Answers**
+     button that goes to the card's. The composer is the thread's own, on a draft of
      the ask's own, and sends `Board <id>: <text>` the way the buttons do, queued behind a running
-     turn, attachments included; the thread keeps its model (the `↳ thread · model` line names
-     it). A message typed on an ask already answered, or one its bot is working on, always goes out
+     turn, attachments included; the thread keeps its model. A message typed on an ask already answered, or one its bot is working on, always goes out
      too, with the same prefix: it steers or queues as in a plain thread (it queues into an approval),
      to the thread the answer went to, and the ask stays open. A banner on the composer reads "Answering: <ask> · in <thread>", or
      "Following up on: <ask> · …"; only its tooltip shows
-     the `Board <id>:` prefix, and the provider's predicted next prompt stays off there. An ask
+     the `Board <id>:` prefix and the thread's model, and the provider's predicted next prompt stays off there. An ask
      without answer buttons says to type the answer. Under the full conversation the card sits
      on its own tinted surface labelled **Your ask**. A `## Your questions` section in the ask's
      details (one `### <question> · <time>` per follow-up its bot answered, the answer under it)
@@ -594,7 +595,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      (still with reduced motion) and the app's theme picking its palette; "Inbox zero", how many
      closed today, "N snoozed" with **View** (Snoozed) while any are, and Recently closed. A desk
      that reports files it couldn't read, or a Board whose read failed or hasn't answered yet,
-     keeps Needs you from inbox zero. No Sent bar shows
+     keeps Needs you from inbox zero; with no Board connected it says so, with **Connect Board**. No Sent bar shows
      there; ⌘⌥O still opens that answer's thread. An ask's links open beside it in the right
      panel, over a thread in the thread's own and alone in the Inbox page's (the Board's links
      entry), which ⌥⌘B and the size keys work and which stays open from ask to ask: files from

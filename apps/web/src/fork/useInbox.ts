@@ -394,7 +394,7 @@ function inboxItemLocation(
 }
 
 /** The thread an ask opens over: the one its standing answer went to, else its answers' own. */
-export function inboxItemThread(
+function inboxItemThread(
   row: BoardItemRow,
   environments: Parameters<typeof resolveInboxItemTarget>[1],
   sent: BoardSentAnswer | null,

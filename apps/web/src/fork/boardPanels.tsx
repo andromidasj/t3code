@@ -22,9 +22,11 @@ import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { isElectron } from "~/env";
 import { isTerminalFocused } from "~/lib/terminalFocus";
+import { useDiffPanelStore, type ToolCallDiffTarget } from "~/diffPanelStore";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
 import { cn } from "~/lib/utils";
 import {
+  hostRightPanel,
   selectThreadRightPanelState,
   useRightPanelStore,
   type RightPanelSurface,
@@ -363,6 +365,14 @@ export function BoardPullRequestTab(props: {
   );
 }
 
+/** Puts a tool's diff in front in its thread's own panel, past a panel standing in for it. */
+export function showToolDiffInThread(threadRef: ScopedThreadRef, target: ToolCallDiffTarget) {
+  const release = hostRightPanel(threadRef, threadRef);
+  useDiffPanelStore.getState().selectToolCall(threadRef, target);
+  useRightPanelStore.getState().open(threadRef, "diff");
+  release();
+}
+
 /** A thread drawn by the same pane side chats use, hosted by the Board's panel. */
 export function BoardSideThread(props: {
   hostRef: ScopedThreadRef;
@@ -370,12 +380,13 @@ export function BoardSideThread(props: {
   surface?: Extract<RightPanelSurface, { kind: "thread" }>;
   onClose: () => void;
   onOpenFull: () => void;
+  onOpenToolDiff?: (target: ToolCallDiffTarget) => void;
 }) {
   const { hostRef } = props;
   // The Board has no diff panel or terminal, so those open the thread full screen.
   const parentPanel: SideChatParentPanel = {
     hostRef,
-    openToolDiff: props.onOpenFull,
+    openToolDiff: props.onOpenToolDiff ?? props.onOpenFull,
     runShellCommand: props.onOpenFull,
   };
   const threadId = ThreadId.make(props.threadId);

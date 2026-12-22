@@ -8560,17 +8560,17 @@ it("Split: a link stays with the ask that opened it, from its card alone, over a
   await stepsToCopy();
 });
 
-it("Split: a tool's diff opens in the thread itself, and no key opens one beside the ask (8e closing xc#2)", async () => {
-  closeBoardTabsAfter();
-  const history = threadWithHistory("editing", 1);
-  const editing: FakeThread = {
+/** A thread whose one turn changed a file. Its folds stay open for a later test of the same name. */
+function threadWithEdit(name: string): FakeThread {
+  const history = threadWithHistory(name, 1);
+  return {
     ...history,
     items: history.items.flatMap((item) =>
       item.type === "assistant_message"
         ? [
             {
               ...item,
-              id: TurnItemId.make("edit-1"),
+              id: TurnItemId.make(`${name}-edit`),
               type: "file_change" as const,
               fileName: "src/limit.ts",
               additions: 1,
@@ -8581,6 +8581,17 @@ it("Split: a tool's diff opens in the thread itself, and no key opens one beside
         : [item],
     ),
   };
+}
+
+async function openToolDiff() {
+  await page.getByRole("button", { name: /^Worked for/ }).click();
+  await page.getByRole("button", { name: "Changed 1 file" }).click();
+  await page.getByRole("button", { name: "Open diff" }).click();
+}
+
+it("Split: a tool's diff opens in the thread itself, and no key opens one beside the ask (8e closing xc#2)", async () => {
+  closeBoardTabsAfter();
+  const editing = threadWithEdit("editing");
   const ref = scopeThreadRef(ENVIRONMENT_ID, editing.id);
   const saved = () => useDiffPanelStore.getState().byThreadKey[scopedThreadKey(ref)];
   await using env = await mountInbox({
@@ -8600,19 +8611,53 @@ it("Split: a tool's diff opens in the thread itself, and no key opens one beside
   expect(splitTabs()).toEqual(["Send the launch note?*"]);
   expect(saved()).toEqual({ kind: "unstaged" });
 
-  await page.getByRole("button", { name: /^Worked for/ }).click();
-  await page.getByRole("button", { name: "Changed 1 file" }).click();
-  await page.getByRole("button", { name: "Open diff" }).click();
+  await openToolDiff();
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${editing.id}`),
   );
   await vi.waitFor(() => expect(splitTabs()).toHaveLength(1));
-  expect(saved()).toMatchObject({ kind: "tool-call", itemId: "edit-1" });
+  expect(saved()).toMatchObject({ kind: "tool-call", itemId: "editing-edit" });
   const { byThreadKey } = useRightPanelStore.getState();
   const kindsIn = (panel: typeof ref) =>
     selectThreadRightPanelState(byThreadKey, panel).surfaces.map((surface) => surface.kind);
   expect(kindsIn(ref)).toEqual(["diff"]);
   expect(kindsIn(inboxAskPanelRef(ENVIRONMENT_ID, "ask", "studio/copy"))).toEqual(["inbox"]);
+});
+
+it("Split: a side chat's tool diff opens in that side chat", async () => {
+  closeBoardTabsAfter();
+  const editing: FakeThread = {
+    ...threadWithEdit("side-editing"),
+    sideChatOf: DESK_THREAD.id,
+  };
+  const ref = scopeThreadRef(ENVIRONMENT_ID, editing.id);
+  onTestFinished(() => useDiffPanelStore.getState().removeThread(ref));
+  await using env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    threads: [editing],
+  });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await expect.element(askCard()).toBeVisible();
+  await act(() =>
+    useRightPanelStore
+      .getState()
+      .openThread(scopeThreadRef(ENVIRONMENT_ID, DESK_THREAD.id), editing.id),
+  );
+  await expect.element(page.getByTestId("side-thread-pane")).toBeVisible();
+  await openToolDiff();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${editing.id}`),
+  );
+  expect(useDiffPanelStore.getState().byThreadKey[scopedThreadKey(ref)]).toMatchObject({
+    kind: "tool-call",
+    itemId: "side-editing-edit",
+  });
+  const { byThreadKey } = useRightPanelStore.getState();
+  expect(
+    selectThreadRightPanelState(byThreadKey, ref).surfaces.map((surface) => surface.kind),
+  ).toEqual(["diff"]);
 });
 
 it("Split: with the ask's thread popped out, a link in one of its tabs still opens beside the ask (8e closing xc#3)", async () => {

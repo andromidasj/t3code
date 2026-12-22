@@ -46,6 +46,7 @@ import {
   hostRightPanel,
   rightPanelHostRef,
   selectThreadRightPanelState,
+  threadSurfaceRef,
   useRightPanelStore,
   type InboxSurface,
   type RightPanelSurface,
@@ -58,7 +59,12 @@ import { useThreadPopout } from "~/threadPopoutStore";
 
 import { appendBoardReplyDraft } from "./BoardItemAnswer";
 import { boardPanelShortcutAction } from "./boardPanel.logic";
-import { boardShortcutContext, BoardPullRequestTab, BoardSideThread } from "./boardPanels";
+import {
+  boardShortcutContext,
+  BoardPullRequestTab,
+  BoardSideThread,
+  showToolDiffInThread,
+} from "./boardPanels";
 import { useForkSettings } from "./forkSettings";
 import { InboxFileTab } from "./InboxFileTab";
 import { inboxKeyActs } from "./inboxKeys";
@@ -489,6 +495,10 @@ function InboxSplitLink(props: {
         surface={surface}
         onClose={() => props.onClose(surface)}
         onOpenFull={openMain}
+        onOpenToolDiff={(target) => {
+          showToolDiffInThread(threadSurfaceRef(hostRef, surface), target);
+          openMain();
+        }}
       />
     );
   }
@@ -511,6 +521,7 @@ function InboxSplitLink(props: {
       />
     );
   }
+  // For a side thread, which has returned above.
   const parentPanel: SideChatParentPanel = {
     hostRef,
     openToolDiff: noop,

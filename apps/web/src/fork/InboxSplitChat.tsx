@@ -7,15 +7,14 @@ import type { ReactNode } from "react";
 import ChatView from "~/components/ChatView";
 import { PoppedOutThreadState } from "~/components/ThreadPopoutHost";
 import { useOpenThreadFamily, useThreadLoadFailure } from "~/components/ThreadRouteView";
-import { useDiffPanelStore } from "~/diffPanelStore";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
-import { hostRightPanel, useRightPanelStore } from "~/rightPanelStore";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentShellStatus } from "~/state/shell";
 import { environmentThreadShells, useEnvironmentThread } from "~/state/threads";
 import { useThreadPopout } from "~/threadPopoutStore";
 import { isThreadRouteSnapshotAuthoritative, resolveThreadRouteRenderState } from "~/threadRoutes";
 
+import { showToolDiffInThread } from "./boardPanels";
 import { useOpenThread } from "./useInbox";
 
 /**
@@ -62,11 +61,7 @@ export function InboxSplitChat(props: {
   const parentPanel: SideChatParentPanel = {
     hostRef,
     openToolDiff: (target) => {
-      // Its own panel, which this one stands in for until it goes.
-      const release = hostRightPanel(threadRef, threadRef);
-      useDiffPanelStore.getState().selectToolCall(threadRef, target);
-      useRightPanelStore.getState().open(threadRef, "diff");
-      release();
+      showToolDiffInThread(threadRef, target);
       void openThread(threadRef);
     },
     runShellCommand: () => {},

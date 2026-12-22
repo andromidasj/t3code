@@ -540,8 +540,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      a done one): a done item opens read-only, an open one with **Open as ask**, and a relative
      `.md` link to no item stays plain text.
      **Labs → Inbox layout** picks how an ask, a thread request, a closed ask or a job opens:
-     **Full** (the default, all of the above) in the list's place, or **Split** in the right panel
-     beside its list, as pull requests and issues do; it switches at once, with the same ask open.
+     **Split** (the default) in the right panel beside its list, as pull requests and issues do, or
+     **Full** (all of the above) in the list's place; it switches at once, with the same ask open.
      In Split the list stays, the open row tinted, and the route stays `/inbox`; the panel has the
      ask's thread (its card, conversation, composer, requests) under a line with the thread's title,
      which opens it, and the ask's ID. What is open has one tab of its own, first and always in
@@ -549,7 +549,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      beside it, kept for when it is open again this session and never shown with another ask. None
      of it touches its thread's own right panel or details, which come back as they were in Threads.
      The panel has no thread details, terminal, diff or new tabs, so a command in the conversation
-     has no Run button there, and a tool's diff opens in the thread itself. Opening focuses the panel, never an answer; ↑/↓ in the list only move
+     has no Run button there, and a tool's diff, from a side chat's tab too, opens in the thread
+     itself. Opening focuses the panel, never an answer; ↑/↓ in the list only move
      the highlight, and answer keys, an ask's or a question's, do nothing while another row or its
      buttons have focus. Escape goes from the ask to its row, then closes it. Closing its own tab,
      or ⌥⌘B, closes it too, and ⌥⌘B opens the last one again; maximize hides the list and holds from
@@ -640,7 +641,7 @@ before showing its settings, the fork's included.
 | Keys that size the right panel to 2/3, 1/2 or 1/3           | none (fork-only)           | upstream ships panel size shortcuts     |
 | Board answer routing menu and In progress fold              | none (fork-only)           | the Board patch is dropped              |
 | Inbox per Space: main-panel list, ask view over its thread  | none (fork-only)           | the Board patch is dropped              |
-| Inbox layout setting: Full, or Split beside the list        | none (fork-only)           | the Board patch is dropped              |
+| Inbox layout setting: Split beside the list, or Full        | none (fork-only)           | the Board patch is dropped              |
 | Inbox stands in for the Board in Inbox view                 | none (fork-only)           | the Board patch is dropped              |
 | Inbox mode: flat places over Threads, no Home or Board      | none (fork-only)           | the Board patch is dropped              |
 | Needs you lists threads waiting on you, from thread state   | none (fork-only)           | the Board patch is dropped              |

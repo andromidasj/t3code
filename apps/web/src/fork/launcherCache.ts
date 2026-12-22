@@ -12,6 +12,11 @@ export type LauncherReader = (ref: LaunchedLaneRef) => Promise<ThreadId | null |
 export interface LauncherCache {
   /** Every answer so far, by lane key. A new map only when an answer arrives. */
   readonly snapshot: () => LauncherSenders;
+  /**
+   * The lanes whose last finished read gave no answer: it failed, or their first message wasn't
+   * there yet. A new set only when it changes; reading one of them again leaves it here.
+   */
+  readonly unanswered: () => ReadonlySet<string>;
   readonly subscribe: (listener: () => void) => () => void;
   /**
    * Queues the lanes not answered, queued or in flight yet, at most `concurrency` reads at a
@@ -36,6 +41,7 @@ export function createLauncherCache(options: {
 }): LauncherCache {
   const now = options.now ?? Date.now;
   let senders: ReadonlyMap<string, ThreadId | null> = new Map(options.initialSenders);
+  let unanswered: ReadonlySet<string> = new Set();
   const queued: Array<{ key: string; ref: LaunchedLaneRef; read: LauncherReader }> = [];
   const pending = new Set<string>();
   const failedAt = new Map<string, number>();
@@ -43,10 +49,19 @@ export function createLauncherCache(options: {
   const listeners = new Set<() => void>();
   let inFlight = 0;
 
+  const notify = () => {
+    for (const listener of listeners) listener();
+  };
   const settle = (key: string, sender: ThreadId | null) => {
     senders = new Map(senders).set(key, sender);
+    if (unanswered.has(key)) unanswered = new Set([...unanswered].filter((lane) => lane !== key));
     options.onAnswer?.(key, sender);
-    for (const listener of listeners) listener();
+    notify();
+  };
+  const settleUnanswered = (key: string) => {
+    if (unanswered.has(key)) return;
+    unanswered = new Set(unanswered).add(key);
+    notify();
   };
   const pump = () => {
     while (inFlight < options.concurrency && queued.length > 0) {
@@ -57,14 +72,17 @@ export function createLauncherCache(options: {
           inFlight -= 1;
           pending.delete(key);
           failedAt.delete(key);
-          if (sender === undefined) missingAt.set(key, ref.state ?? "");
-          else settle(key, sender);
+          if (sender === undefined) {
+            missingAt.set(key, ref.state ?? "");
+            settleUnanswered(key);
+          } else settle(key, sender);
           pump();
         },
         () => {
           inFlight -= 1;
           pending.delete(key);
           failedAt.set(key, now());
+          settleUnanswered(key);
           pump();
         },
       );
@@ -73,6 +91,7 @@ export function createLauncherCache(options: {
 
   return {
     snapshot: () => senders,
+    unanswered: () => unanswered,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

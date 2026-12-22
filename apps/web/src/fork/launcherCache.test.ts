@@ -93,8 +93,13 @@ describe("createLauncherCache", () => {
     let now = 0;
     const cache = createLauncherCache({ concurrency: 1, retryAfterMs: 1_000, now: () => now });
     const reader = controlledReader();
+    let notified = 0;
+    cache.subscribe(() => (notified += 1));
     cache.request([ref("flaky"), ref("next")], reader.read);
+    expect(cache.unanswered().size).toBe(0);
     await reader.settle("flaky", new Error("offline"));
+    expect(notified).toBe(1);
+    expect([...cache.unanswered()]).toEqual([keyOf("flaky")]);
     expect(cache.snapshot().has(keyOf("flaky"))).toBe(false);
     expect(reader.calls).toEqual(["flaky", "next"]);
 
@@ -106,7 +111,9 @@ describe("createLauncherCache", () => {
     now = 1_000;
     cache.request([ref("flaky")], reader.read);
     expect(reader.calls).toEqual(["flaky", "next", "flaky"]);
+    expect([...cache.unanswered()]).toEqual([keyOf("flaky")]);
     await reader.settle("flaky", "bot");
+    expect(cache.unanswered().size).toBe(0);
     expect(cache.snapshot().get(keyOf("flaky"))).toBe("bot");
   });
 

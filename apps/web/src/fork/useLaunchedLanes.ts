@@ -173,17 +173,26 @@ export function useForkLauncherSenders(): LauncherSenders {
 }
 
 /**
- * The launched lanes whose launcher hasn't answered yet: their root, and so the Space the
- * requests under them belong to, isn't known.
+ * The launched lanes whose launcher is being looked up: their root, and so the Space the requests
+ * under them belong to, isn't known yet. One whose read failed or found no message, or whose machine
+ * is offline, isn't here, so its requests list where it is until a later read names its launcher.
  */
-export function unresolvedLaneKeys(
+export function useUnresolvedLaneKeys(
   threads: readonly EnvironmentThreadShell[],
-  senders: LauncherSenders,
   now: string,
 ): ReadonlySet<string> {
+  const current = cache;
+  const senders = useForkLauncherSenders();
+  const unanswered = useSyncExternalStore(
+    current.subscribe,
+    current.unanswered,
+    current.unanswered,
+  );
+  const connected = useConnectedEnvironmentIds();
   return new Set(
-    unansweredLaunchers(threads, senders, now).map((ref) =>
-      sidebarThreadKey({ environmentId: ref.environmentId, id: ref.threadId }),
-    ),
+    unansweredLaunchers(threads, senders, now)
+      .filter((ref) => connected.includes(ref.environmentId))
+      .map((ref) => sidebarThreadKey({ environmentId: ref.environmentId, id: ref.threadId }))
+      .filter((key) => !unanswered.has(key)),
   );
 }

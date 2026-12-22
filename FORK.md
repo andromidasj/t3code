@@ -415,9 +415,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      with it) opens on the oldest too. A newer one never takes the row, the bar, the composer's
      question or focus from it, and one resolved anywhere leaves at once; the row says "+N more",
      and answering it opens the thread's next request in place before the Inbox moves on. A
-     lane launched over MCP lists its requests, and those of the lanes under it, only once every
-     launcher up to their root is known (none, once a first run started without a launch message, as a
-     schedule's does), so they never show in the wrong Space first; where the
+     lane launched over MCP lists its requests, and those of the lanes under it, in no Space while
+     a launcher up to their root is being looked up, so they don't show in the wrong one first. When
+     that lookup fails or finds no launch message, or the machine is offline, they list in the
+     lane's own Space, and move once a later lookup names the root; where the
      sidebar shows it, moved or not, doesn't matter. One opens its
      thread inside the Inbox (`?inboxRequest=`) with that request's own card scrolled into view
      and focused, never another's, a bar naming the request with "N of M", ↑ and ↓

@@ -56,7 +56,7 @@ import {
 import type { LauncherEdges } from "./sidebarLineage";
 import { buildSpacesView, type SpacesView } from "./spacesView.logic";
 import { resolveLauncherEdges } from "./launchedLanes";
-import { unresolvedLaneKeys, useForkLauncherSenders } from "./useLaunchedLanes";
+import { useForkLauncherSenders, useUnresolvedLaneKeys } from "./useLaunchedLanes";
 import {
   withThreadPlacementItem,
   type ThreadPlacementMenuInput,
@@ -189,6 +189,10 @@ export function useSidebarSpaces(input: {
   );
   const { routeReveal } = input;
   const enabled = settings.spacesEnabled;
+  const unresolvedLanes = useUnresolvedLaneKeys(
+    enabled ? threads : NO_THREADS,
+    `${nowMinute}:00.000Z`,
+  );
   const state: SidebarSpacesState = {
     spaces: settings.spaces,
     defaultSpaceId: settings.defaultSpaceId,
@@ -216,7 +220,7 @@ export function useSidebarSpaces(input: {
         routeDraftProject: input.routeDraftProject,
         ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
         requestLaunchers: resolveLauncherEdges(threads, launcherSenders),
-        unresolvedLanes: unresolvedLaneKeys(threads, launcherSenders, `${nowMinute}:00.000Z`),
+        unresolvedLanes,
         now: `${nowMinute}:00.000Z`,
         localLastVisitedAt,
         placementOverrides: settings.threadPlacementOverrides,
@@ -468,6 +472,7 @@ export function useSidebarSpaces(input: {
 }
 
 const NO_KEYS: ReadonlySet<string> = new Set();
+const NO_THREADS: ReadonlyArray<SpacesThread> = [];
 
 const withoutGrids = (state: SidebarSpacesState): SidebarSpacesState => ({
   ...state,

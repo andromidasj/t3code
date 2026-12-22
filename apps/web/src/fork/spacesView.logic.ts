@@ -97,8 +97,8 @@ function threadSpaceIds<T extends SpacesThread>(
 
 /**
  * The Space a thread's pending request belongs to: its root thread's project's, which a lane's
- * own project doesn't change. None while its root is a launched lane whose launcher isn't known
- * yet (`unresolved`), which would put it in the lane's own project's Space meanwhile.
+ * own project doesn't change. None while its root is a launched lane whose launcher is being looked
+ * up (`unresolved`), which would put it in the lane's own project's Space meanwhile.
  */
 function requestSpaceId<T extends SpacesThread>(
   thread: T,
@@ -177,7 +177,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   readonly launcherEdges?: LauncherEdges;
   /** The launchers a request's root follows, nested or not; else `launcherEdges`. */
   readonly requestLaunchers?: LauncherEdges;
-  /** Launched lanes whose launcher isn't known yet, whose requests no Space lists meanwhile. */
+  /** Launched lanes whose launcher is being looked up, whose requests no Space lists meanwhile. */
   readonly unresolvedLanes?: ReadonlySet<string>;
 }): SpacesView<T, G> {
   const resolved = resolveSpaces(input.state);
@@ -341,7 +341,7 @@ export function resolveSpaceScope<T extends SpacesThread, G extends SpacesGroup>
   readonly launcherEdges?: LauncherEdges;
   /** The launchers a request's root follows, nested or not; else `launcherEdges`. */
   readonly requestLaunchers?: LauncherEdges;
-  /** Launched lanes whose launcher isn't known yet, whose requests no Space lists meanwhile. */
+  /** Launched lanes whose launcher is being looked up, whose requests no Space lists meanwhile. */
   readonly unresolvedLanes?: ReadonlySet<string>;
 }): SpaceScope | null {
   const resolved = resolveSpaces(input.state);

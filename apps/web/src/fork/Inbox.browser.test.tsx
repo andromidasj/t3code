@@ -1,6 +1,8 @@
+import { RegistryContext } from "@effect/atom-react";
 import { createMemoryHistory, type AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  EnvironmentId,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2GetThreadProjectionError,
@@ -54,6 +56,8 @@ import {
   useRightPanelStore,
 } from "~/rightPanelStore";
 import { getRouter } from "~/router";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentThreadShells } from "~/state/threads";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
@@ -92,7 +96,7 @@ import { inboxMoveAnswer, inboxSnoozeTimes } from "./inboxMoves.logic";
 import { InboxWidgetSlot } from "./InboxProjects";
 import { useInboxUiStore } from "./inboxUiStore";
 import { readActiveSpaceViewKey, startSentNoticeTracking } from "./inboxView";
-import { resetLauncherCache } from "./useLaunchedLanes";
+import { resetLauncherCache, useUnresolvedLaneKeys } from "./useLaunchedLanes";
 import { inboxZeroVariant, systemTimeZone } from "./inboxZero.logic";
 
 // The socket is the only fake layer; see test/appScenarios.renders.tsx.
@@ -7467,12 +7471,59 @@ it("looks up an MCP-launched lane's first item again once its thread changes, af
   await expect.element(mainRow(/How much budget/)).toBeVisible();
   await vi.waitFor(() => expect(asked).toBeGreaterThan(0));
   expect(requestRow(lane)).toBeNull();
+  // Meanwhile its own project's Space has it (8d closing xc#4).
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(requestRow(lane)).not.toBeNull());
+  await spaceDot(/^Studio/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("studio"));
   // The launch message lands with the first run: the thread's next change reads it again.
   ready = true;
   updateFakeThread({ ...lane, items: [...lane.items, { ...lane.items.at(-1)!, ordinal: 9 }] });
   await vi.waitFor(() => expect(requestRow(lane)).not.toBeNull());
   await spaceDot(/^Elsewhere/).click();
   await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  expect(requestRow(lane)).toBeNull();
+});
+
+it("lists a launched lane's approval in its own Space once its launcher's read fails, and never holds an offline machine's (8d closing xc#4)", async () => {
+  const lane: FakeThread = {
+    ...threadAskingApproval("launch-unread", { projectId: OTHER_PROJECT, working: "waiting" }),
+    title: "Unread lane",
+    items: launchedLaneWithHistory("launch-unread", DESK_THREAD.id).items,
+    launchedBy: DESK_THREAD.id,
+  };
+  const read = Promise.withResolvers<void>();
+  using _reads = answerRpc(ORCHESTRATION_V2_WS_METHODS.getTurnItem, () =>
+    Effect.promise(() => read.promise).pipe(Effect.andThen(Effect.die("no answer"))),
+  );
+  resetLauncherCache();
+  onTestFinished(resetLauncherCache);
+  await using _env = await mountInbox({ view: "inbox", threads: [lane] });
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await expect.element(tab(/^Needs you/)).toBeVisible();
+  expect(requestRow(lane)).toBeNull();
+
+  const shell = appAtomRegistry.get(
+    environmentThreadShells.threadShellAtom(scopeThreadRef(ENVIRONMENT_ID, lane.id)),
+  )!;
+  const offline = { ...shell, environmentId: EnvironmentId.make("offline-machine") };
+  function Held() {
+    return [...useUnresolvedLaneKeys([shell, offline], "2026-03-17T20:00:00.000Z")].join();
+  }
+  await using probe = await render(
+    <RegistryContext value={appAtomRegistry}>
+      <Held />
+    </RegistryContext>,
+  );
+  expect(probe.container.textContent).toBe(threadKey(lane));
+
+  read.resolve();
+  await vi.waitFor(() => expect(requestRow(lane)).not.toBeNull());
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
+  await spaceDot(/^Studio/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("studio"));
+  await expect.element(mainRow(/How much budget/)).toBeVisible();
   expect(requestRow(lane)).toBeNull();
 });
 

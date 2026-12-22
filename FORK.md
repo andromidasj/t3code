@@ -317,6 +317,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the reply's first line. One handed back with no reply keeps the one-line note. On the bot's
      turn it shows the bot's latest `working` line and what he sent since it last asked. A closed ask
      lists its rounds. An ask with no `turn` behaves as it did before.
+     In a chat (and its queue), a sent message's `Board <id>:` shows as a link with the ask's title; copy, edit and send
+     keep the text as sent, and an id the Board doesn't list stays as written.
      An open item shows "3 of 12" with previous/next buttons, in the list's order and filter,
      in views that list items (Needs me, All); they stop at either end. Keys, on the Board
      page and in the tab while focus is on the Board (never in a field): ↓/↑ move down

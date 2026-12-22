@@ -36,6 +36,7 @@ import {
   collectAssistantCitations,
   serializeAssistantCitation,
 } from "@t3tools/shared/assistantCitations";
+import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -2485,12 +2486,12 @@ it.each([
     }
     // The reveal scrolls smoothly, for a second or two over a long chat.
     const landed = async () => {
-      await expect.element(page.getByText("Board budget: Use the maximum")).toBeInViewport();
+      await expect.element(page.getByText("Use the maximum")).toBeInViewport();
       await vi.waitFor(
         () => {
           const message = document.querySelector("[data-citation-highlighted]");
           expect(message).not.toBeNull();
-          expect(message!.textContent).toContain("Board budget: Use the maximum");
+          expect(message!.textContent).toContain("Use the maximum");
           const [box, view] = [
             message!.getBoundingClientRect(),
             scroller()!.getBoundingClientRect(),
@@ -10372,4 +10373,54 @@ it("shows a closed ask's rounds from its history, whichever device answered it",
   expect(closedCard().getByRole("region", { name: "Your answer" }).query()).toBeNull();
   await userEvent.keyboard("{Escape}");
   await expect.element(mainRow(/Pick the logo/)).toMatchTextContent("You answered: Blue");
+});
+
+it("names each ask a sent message answers in the chat, and copies the message as sent", async () => {
+  const text = "Board budget: Use the maximum\nfor a week\n\nBoard copy: Hold\n\nBoard gone: No";
+  const history = threadWithHistory("named", 2);
+  const thread: FakeThread = {
+    ...history,
+    items: history.items.map((item) =>
+      item.type === "user_message"
+        ? { ...item, text: item.messageId === "named-user-0" ? text : "Board gone: Yes" }
+        : item.type === "assistant_message" && item.messageId === "named-assistant-1"
+          ? { ...item, text: "[Budget](t3-board://studio/budget)" }
+          : item,
+    ),
+  };
+  const board = structuredClone(BOARD);
+  setTurns(board, "budget", "josh", [
+    turnEntry("josh", "message", "Use the maximum", 0, {
+      messageId: "named-user-0",
+      threadId: thread.id,
+    }),
+    turnEntry("bot", "reply", "Set for a week.\n- [x] The limit", 5),
+  ]);
+  await using env = await mountInbox({ view: "threads", board, threads: [thread] });
+  const { router } = env;
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: thread.id },
+    }),
+  );
+  const link = page.getByRole("link", { name: /^Open the ask How much budget/ });
+  await expect.element(link).toBeVisible();
+  const bubble = link.element().closest<HTMLElement>("[data-user-message-body]")!;
+  expect(bubble.innerText.replace(/\s+/g, " ")).toBe(
+    "How much budget should each request hold? Use the maximum for a week Send the launch note? Hold Board gone: No",
+  );
+  // An ask the Board doesn't list keeps the text as sent.
+  await expect.element(page.getByText("Board gone: Yes")).toBeVisible();
+  document.getSelection()!.selectAllChildren(bubble);
+  expect(
+    chatMarkdownClipboardPayload(document.getSelection()!)?.text.replace(/\n+/g, "\n"),
+  ).toMatch(/^Board budget:\s*Use the maximum\nfor a week\nBoard copy:\s*Hold\nBoard gone: No$/);
+  // The live card says what its bot answered, folded or not.
+  const card = page.elementLocator(document.querySelector("[data-fork-board-card]")!);
+  await expect.element(card).toMatchTextContent("Set for a week.");
+  await link.click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
 });

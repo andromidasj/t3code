@@ -18,6 +18,7 @@ import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 
+import { askReply, askReplyLine } from "./askTurns.logic";
 import { boardDeskColors, boardItemKey, findBoardItem, plainBoardText } from "./board.logic";
 import { DeskBadge, ItemTypeBadge, NotReadyBadge, WhenBadge } from "./boardBadges";
 import { BoardItemAnswer, hasBoardReplyDraft } from "./BoardItemAnswer";
@@ -61,7 +62,7 @@ function linkItemKey(
  * Inbox mode, where the Inbox lists it instead (its ask, else its tab), by the
  * link as written and its machine, which the Inbox resolves once that machine's Board is read.
  */
-function useOpenBoardItem(
+export function useOpenBoardItem(
   threadRef: ScopedThreadRef | undefined,
   target: BoardLinkTarget,
   environmentId: string | null | undefined,
@@ -240,6 +241,8 @@ export function BoardItemCard(props: {
   }
 
   const { item, desk } = row;
+  const reply = askReply(item);
+  const line = reply === null ? "" : askReplyLine(reply.entry.text);
   const toggle = () => setExpanded((value) => !value);
   return (
     <div
@@ -281,10 +284,16 @@ export function BoardItemCard(props: {
         >
           {plainBoardText(item.ask)}
         </button>
+        {/* Folded too: the bot posts only this card, not its reply. */}
+        {line === "" ? null : (
+          <p data-ask-reply-line className="text-sm leading-relaxed">
+            {line}
+          </p>
+        )}
       </div>
       {expanded ? (
         <>
-          {item.summary === "" ? null : (
+          {item.summary === "" || line !== "" ? null : (
             <div className="text-muted-foreground text-sm leading-relaxed">
               {plainBoardText(item.summary)}
             </div>

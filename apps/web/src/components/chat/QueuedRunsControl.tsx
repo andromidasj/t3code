@@ -63,6 +63,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { AssistantCitationChip } from "./AssistantCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
+import { BoardMessageText } from "~/fork/BoardMessageText";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
 
@@ -705,7 +706,16 @@ function QueuedMessage(props: {
               </span>
             ) : null}
             {/* In full, like a sent turn: a queued message is read before it is sent. */}
-            {props.previewText ? <QueuedMessageText text={props.previewText} /> : null}
+            {props.previewText ? (
+              // Fork: a Board answer names its ask in place of its `Board <id>:`.
+              <BoardMessageText
+                text={props.previewText}
+                environmentId={props.environmentId}
+                threadRef={null}
+              >
+                {(text) => <QueuedMessageText text={text} />}
+              </BoardMessageText>
+            ) : null}
           </div>
         ) : null}
       </div>

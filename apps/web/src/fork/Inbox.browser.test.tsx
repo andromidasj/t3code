@@ -59,6 +59,7 @@ import {
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadShells } from "~/state/threads";
+import { useThreadPopoutStore, type ThreadPopout } from "~/threadPopoutStore";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
@@ -8612,6 +8613,53 @@ it("Split: a tool's diff opens in the thread itself, and no key opens one beside
     selectThreadRightPanelState(byThreadKey, panel).surfaces.map((surface) => surface.kind);
   expect(kindsIn(ref)).toEqual(["diff"]);
   expect(kindsIn(inboxAskPanelRef(ENVIRONMENT_ID, "ask", "studio/copy"))).toEqual(["inbox"]);
+});
+
+it("Split: with the ask's thread popped out, a link in one of its tabs still opens beside the ask (8e closing xc#3)", async () => {
+  closeBoardTabsAfter();
+  using _rendered = { [Symbol.dispose]: () => localStorage.removeItem("t3code.renderMarkdown") };
+  await using _env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    otherOnGitHub: true,
+    board: boardWithLinkedAsk("Read [the report](notes/report.md)."),
+    files: {
+      "/desks/studio/open/notes/report.md":
+        "See [the fix](https://github.com/acme/other/pull/12) and " +
+        "[the vendor notes](/desks/studio/open/notes/vendor.md).\n",
+      "/desks/studio/open/notes/vendor.md": "Vendor notes.\n",
+    },
+  });
+  await mainRow(/How much budget/).click();
+  await askCard().getByRole("link", { name: "the report" }).click();
+  await page.getByRole("button", { name: "Show rendered markdown" }).click();
+  await expect.element(page.getByRole("link", { name: "the fix" })).toBeVisible();
+  await act(() =>
+    useThreadPopoutStore.setState({
+      popouts: [
+        {
+          key: scopedThreadKey(DESK_REF),
+          name: "popout",
+          threadRef: DESK_REF,
+          window,
+          chat: document.createElement("div"),
+          popups: document.createElement("div"),
+          ChatView: () => null,
+          stopMirroringStyles: () => {},
+        } as unknown as ThreadPopout,
+      ],
+    }),
+  );
+  onTestFinished(() => useThreadPopoutStore.setState({ popouts: [] }));
+  await page.getByRole("link", { name: "the fix" }).click();
+  await vi.waitFor(() => expect(splitTabs()).toContain("#12*"));
+  await panelTab("report.md").click();
+  await page.getByRole("link", { name: "the vendor notes" }).click();
+  await vi.waitFor(() => expect(splitTabs()).toContain("vendor.md*"));
+  expect(deskPanel().panel).toBeUndefined();
+  // The pop-out's own actions still go to the thread's panel.
+  await act(() => useRightPanelStore.getState().open(DESK_REF, "files"));
+  expect(deskPanel().panel?.surfaces.map((surface) => surface.kind)).toEqual(["files"]);
 });
 
 it("Split: an answer opens the next ask without the last one's links, and the last answer closes the panel on inbox zero (8e 3, 5)", async () => {

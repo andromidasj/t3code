@@ -465,8 +465,10 @@ function InboxSplitLink(props: {
     shell === null ? null : scopeProjectRef(shell.environmentId, shell.projectId),
   );
   const [pendingFiles, setPendingFiles] = useState(NO_PENDING_FILES);
-  // Its browser tabs belong to the panel's entry, as links open them.
-  const ref = threadRef === null || surface.kind === "preview" ? hostRef : threadRef;
+  // Its browser tabs belong to the panel's entry, as links open them. A popped-out thread has its
+  // own panel back, so what a tab here opens has to name this one.
+  const poppedOut = useThreadPopout(threadRef) !== undefined;
+  const ref = threadRef === null || poppedOut || surface.kind === "preview" ? hostRef : threadRef;
   const serverConfig =
     environments.find((environment) => environment.environmentId === ref.environmentId)
       ?.serverConfig ?? null;

@@ -2747,13 +2747,14 @@ it("shows inbox zero's scene for the time of day, today's closes and a snoozed p
       },
     ],
   });
-  await using env = await mountInbox({ view: "inbox", board, replySeen: true });
-  const { router } = env;
-  await openLastAsk(router);
-  // Without fake timers this pins only the date, a minute after the close, for the screen's pick.
+  // Without fake timers this pins only the date, a minute after the close, for the screen's pick
+  // and its count; before the app loads, which keeps the day it opened on.
   const now = "2026-12-21T12:07:00.000Z";
   using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
   vi.setSystemTime(new Date(now));
+  await using env = await mountInbox({ view: "inbox", board, replySeen: true });
+  const { router } = env;
+  await openLastAsk(router);
   await page
     .getByRole("article", { name: "Ask" })
     .getByRole("button", { name: /^Use the maximum/ })

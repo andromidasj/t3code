@@ -8,6 +8,7 @@ import {
 } from "~/hooks/useLocalStorage";
 
 import { askQuestionCount } from "./askQuestions.logic";
+import { askOpenRound, askReturn, askSentMessage, askTurnsHold } from "./askTurns.logic";
 import { boardItemKey, parseBoardItemKey, plainBoardText } from "./board.logic";
 import type { BoardAnswerDestination } from "./boardAnswer.logic";
 import {
@@ -61,8 +62,11 @@ export interface BoardSentAnswer extends BoardSentMessage {
   readonly handedBack?: boolean | undefined;
 }
 
-/** Everything this Mac sent on the ask since it last asked, oldest first. */
-export const boardSentMessages = (entry: BoardSentAnswer): ReadonlyArray<BoardSentMessage> => [
+/** What stands on an ask: its newest message, and the ones before it since it last asked. */
+export type BoardStandingAnswer = BoardSentMessage & Pick<BoardSentAnswer, "earlier">;
+
+/** Everything sent on the ask since it last asked, oldest first. */
+export const boardSentMessages = (entry: BoardStandingAnswer): ReadonlyArray<BoardSentMessage> => [
   ...(entry.earlier ?? []),
   entry,
 ];
@@ -161,7 +165,7 @@ export function readBoardSentAnswers(): BoardSentAnswers {
 type AskWords = Pick<BoardItem, "ask" | "summary" | "options">;
 type AskStart = Pick<BoardItem, "startsAt" | "when">;
 type AskNotes = Pick<BoardItem, "details" | "body">;
-type AskStatus = Pick<BoardItem, "status">;
+type AskStatus = Pick<BoardItem, "status" | "turn" | "turnSince" | "turns">;
 type AnsweredAsk = AskWords & AskStart & AskNotes;
 
 /**
@@ -262,16 +266,64 @@ const heldAnswer = (sent: BoardSentAnswers, key: string): BoardSentAnswer | null
     : entry;
 };
 
+/** This Mac's answer to an ask with a history, until the history has it; from then on it's ignored. */
+function pendingAnswer(
+  sent: BoardSentAnswers,
+  key: string,
+  item: AskStatus,
+): BoardSentAnswer | null {
+  const entry = heldAnswer(sent, key);
+  return entry === null || askTurnsHold(item.turns ?? [], entry) ? null : entry;
+}
+
+/** The ask as the bots' machine will have it once it reads what this Mac just sent. */
+function withPendingAnswer<T extends AskStatus>(item: T, entry: BoardSentAnswer): T {
+  const turns = item.turns ?? [];
+  const pending = boardSentMessages(entry).filter((message) => !askTurnsHold(turns, message));
+  return {
+    ...item,
+    status: "working",
+    turn: "bot",
+    turnSince: item.turn === "bot" ? item.turnSince : pending[0]?.sentAt,
+    turns: [
+      ...turns,
+      ...pending.map(({ answer, sentAt, environmentId, threadId, messageId }) => ({
+        at: sentAt,
+        by: "josh" as const,
+        kind: "message",
+        text: answer,
+        environmentId,
+        threadId,
+        messageId,
+      })),
+    ],
+  };
+}
+
+/** What the user sent, from any device, that its bot hasn't given back yet. */
+function standingTurn(item: AskStatus): BoardStandingAnswer | null {
+  const messages = (askOpenRound(item)?.round.messages ?? []).flatMap(
+    (entry) => askSentMessage(entry) ?? [],
+  );
+  const newest = messages.at(-1);
+  return newest === undefined ? null : { ...newest, earlier: messages.slice(0, -1) };
+}
+
 /**
- * The answer sent for this item while it stands, and the item takes no other: until the ask's own
- * words change, its desk snoozes or parks it, or its bot answers it as a question or works on it
- * and hands it back, whatever else the bot does and however long it takes.
+ * The answer sent for this item while it stands, and the item takes no other. With a history, the
+ * bot's turn says so. Without one: until the ask's own words change, its desk snoozes or parks it,
+ * or its bot answers it as a question or works on it and hands it back, whatever else the bot does
+ * and however long it takes.
  */
 export function findBoardSentAnswer(
   sent: BoardSentAnswers,
   key: string,
   item: AnsweredAsk & AskStatus,
-): BoardSentAnswer | null {
+): BoardStandingAnswer | null {
+  if (item.turn !== undefined) {
+    const pending = pendingAnswer(sent, key, item);
+    return standingTurn(pending === null ? item : withPendingAnswer(item, pending));
+  }
   const entry = heldAnswer(sent, key);
   return entry !== null &&
     readsAsAnswered(entry, item) &&
@@ -293,7 +345,14 @@ export function findRevisedBoardAnswer(
   sent: BoardSentAnswers,
   key: string,
   item: AnsweredAsk & AskStatus,
-): { readonly sent: BoardSentAnswer; readonly release: BoardAnswerRelease } | null {
+): { readonly sent: BoardSentMessage; readonly release: BoardAnswerRelease } | null {
+  if (item.turn !== undefined) {
+    const returned = askReturn(item);
+    // A reply speaks for itself, at the top of the ask.
+    if (returned?.entry.kind !== "changed" || returned.message === null) return null;
+    const message = askSentMessage(returned.message);
+    return message === null ? null : { sent: message, release: "reworded" };
+  }
   const entry = heldAnswer(sent, key);
   if (entry === null || questionedSince(entry, item)) return null;
   const release = !readsAsAnswered(entry, item)
@@ -321,6 +380,7 @@ export function boardAnswersClosed(data: BoardData | null, sent: BoardSentAnswer
   });
 }
 
+/** The keys of answers `pick` picks, on asks without a history: with one, only the history counts. */
 function heldAnswerKeys(
   data: BoardData | null,
   sent: BoardSentAnswers,
@@ -330,7 +390,7 @@ function heldAnswerKeys(
     desk.items.flatMap((item) => {
       const key = boardItemKey(desk.slug, item.id);
       const entry = heldAnswer(sent, key);
-      return entry !== null && pick(entry, item, desk) ? [key] : [];
+      return entry !== null && item.turn === undefined && pick(entry, item, desk) ? [key] : [];
     }),
   );
 }
@@ -554,13 +614,22 @@ export function withAnswersFromHere(
   data: BoardData | null,
   sent: BoardSentAnswers,
 ): BoardData | null {
-  if (data === null || Object.keys(sent).length === 0) return data;
+  if (data === null) return data;
   let changed = false;
   const desks = data.desks.map((desk) => {
     let deskChanged = false;
     const items = desk.items.map((item) => {
+      const key = boardItemKey(desk.slug, item.id);
+      if (item.turn !== undefined) {
+        const pending = pendingAnswer(sent, key, item);
+        // The turn decides, whatever a desk also wrote as the ask's status.
+        const status = item.turn === "bot" ? "working" : null;
+        if (pending === null && item.status === status) return item;
+        deskChanged = true;
+        return pending === null ? { ...item, status } : withPendingAnswer(item, pending);
+      }
       if (item.status === "working") return item;
-      if (findBoardSentAnswer(sent, boardItemKey(desk.slug, item.id), item) === null) return item;
+      if (findBoardSentAnswer(sent, key, item) === null) return item;
       deskChanged = true;
       return { ...item, status: "working" };
     });

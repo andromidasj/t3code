@@ -102,6 +102,7 @@ import {
   findBoardSentAnswer,
   type BoardSentAnswer,
   type BoardSentAnswers,
+  type BoardStandingAnswer,
   readAnsweredBoardData,
   rememberBoardMessage,
   reviseBoardSentAnswer,
@@ -234,7 +235,7 @@ function useSentBarAnswer(itemKey: string): BoardSentAnswer | null {
 }
 
 /** The answer the last-answer key opens: the newer of the bar's and this ask's own, else (null) the last one. */
-function useKeyedAnswer(itemKey: string): BoardSentAnswer | null {
+function useKeyedAnswer(itemKey: string): BoardStandingAnswer | null {
   const { sent } = useInboxItem(itemKey);
   const previous = useSentBarAnswer(itemKey);
   return previous !== null && (sent === null || previous.sentAt > sent.sentAt) ? previous : sent;
@@ -1013,7 +1014,7 @@ function InboxAskProgress(props: {
  * Keeps what was sent on an open ask as its thread has it: each message edited while queued, or
  * dropped once removed, which lets go of the ask when it was the only one.
  */
-function useQueuedAnswerRevision(row: BoardItemRow, sent: BoardSentAnswer | null) {
+function useQueuedAnswerRevision(row: BoardItemRow, sent: BoardStandingAnswer | null) {
   const thread = useQuietThreadProjection(
     sent === null
       ? null

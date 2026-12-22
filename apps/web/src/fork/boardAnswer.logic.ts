@@ -53,6 +53,13 @@ export function readableBoardAnswer(sent: string): string {
   return (text + answer.slice(cursor)).trim();
 }
 
+/** Longer than any line is wide, so the rest of a long message stays out of the page. */
+const PREVIEW_CHARS = 200;
+
+/** A sent message as one line of text, for a line that truncates it. */
+export const boardAnswerPreview = (sent: string) =>
+  Array.from(readableBoardAnswer(sent).replace(/\s+/g, " ")).slice(0, PREVIEW_CHARS).join("");
+
 // The last resort for an item whose desk names no thread and matches no project here (Josh's
 // chief of staff desk).
 const BOARD_FALLBACK_PROJECT = "Drommy";

@@ -687,6 +687,55 @@ describe("parseBoardPayload", () => {
     expect(parsed!.desks[1]?.done).toEqual([]);
   });
 
+  it("reads an ask's turn and history, dropping malformed entries, and neither from a desk without them", () => {
+    const item = (extra: Record<string, unknown>) => ({
+      id: "a",
+      type: "decide",
+      ask: "A?",
+      ...extra,
+    });
+    const at = "2026-12-22T19:23:00.000+00:00";
+    const message = { at, by: "josh", kind: "message", text: "Go", messageId: "m1" };
+    const { desks } = parseBoardPayload({
+      desks: [
+        {
+          name: "Chief",
+          items: [
+            item({
+              turn: "bot",
+              turnSince: at,
+              turns: [
+                { ...message, thread: "env/thread/one" },
+                { ...message, thread: "nothing" },
+                { at, by: "bot", kind: "changed" },
+                { ...message, at: "soon" },
+                { ...message, by: "someone" },
+                "junk",
+              ],
+            }),
+            item({ id: "b", turn: "josh", turnSince: null, turns: "junk" }),
+            item({ id: "c" }),
+            item({ id: "d", turn: "nobody", turns: [message] }),
+          ],
+          done: [
+            { id: "e", ask: "E?", closedAt: at, turns: [message] },
+            { id: "f", ask: "F?", closedAt: at },
+          ],
+        },
+      ],
+    })!;
+    const [a, b, c, d] = desks[0]!.items;
+    expect(a).toMatchObject({ turn: "bot", turnSince: at });
+    expect(a!.turns).toEqual([
+      { ...message, environmentId: "env", threadId: "thread/one" },
+      message,
+      { at, by: "bot", kind: "changed", text: "" },
+    ]);
+    expect(b).toMatchObject({ turn: "josh", turnSince: null, turns: [] });
+    for (const without of [c, d]) expect(Object.keys(without!)).not.toContain("turn");
+    expect(desks[0]!.done.map((done) => done.turns)).toEqual([[message], undefined]);
+  });
+
   it("reads a project's optional fields, dropping a malformed one or an impossible due date but not the entry (r1 #9)", () => {
     const parsed = parseBoardPayload({
       desks: [

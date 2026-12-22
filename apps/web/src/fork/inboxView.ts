@@ -14,6 +14,7 @@ import { isEditableFocused } from "~/lib/editableFocus";
 import { resolveThreadRouteRef } from "~/threadRoutes";
 
 import { askQuestionCount } from "./askQuestions.logic";
+import { askReturnMark } from "./askTurns.logic";
 import { boardAnswerFingerprint } from "./boardSentAnswers";
 import type { BoardItem } from "./boardData";
 import {
@@ -473,12 +474,17 @@ export function useInboxFilter(spaceId: string | null) {
   return [filter, setFilter] as const;
 }
 
-type ReadItem = Pick<BoardItem, "ask" | "summary" | "options" | "details" | "body">;
+type ReadItem = Pick<BoardItem, "ask" | "summary" | "options" | "details" | "body" | "turns">;
 
-/** How an ask reads: its words, and how many of the user's questions its bot has answered. */
+/**
+ * How an ask reads: its words, how many of the user's questions its bot has answered, and when its
+ * bot last gave it back.
+ */
 export const inboxReadMark = (item: ReadItem): string => {
   const questions = askQuestionCount(item);
-  return boardAnswerFingerprint(item) + (questions === 0 ? "" : `#${questions}`);
+  return (
+    boardAnswerFingerprint(item) + (questions === 0 ? "" : `#${questions}`) + askReturnMark(item)
+  );
 };
 
 /** Whether the ask changed, or was never opened here, since it was last opened. */

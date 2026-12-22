@@ -11,6 +11,7 @@ import * as DateTime from "effect/DateTime";
 
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 
+import { askListLine, askRounds, askSentMessage } from "./askTurns.logic";
 import {
   boardAskState,
   boardItemDomain,
@@ -23,12 +24,22 @@ import {
   type BoardTagFilter,
 } from "./board.logic";
 import { boardAnswerMessage, boardThreadLinkRef, heldAmong } from "./boardAnswer.logic";
-import type { BoardData, BoardDataSnapshot, BoardDesk, BoardDomain, BoardItem } from "./boardData";
+import type {
+  BoardData,
+  BoardDataSnapshot,
+  BoardDesk,
+  BoardDomain,
+  BoardDoneItem,
+  BoardItem,
+  BoardTurnEntry,
+} from "./boardData";
 import {
   findBoardSentAnswer,
   isBoardSentAnswerFor,
   type BoardSentAnswer,
   type BoardSentAnswers,
+  type BoardSentMessage,
+  type BoardStandingAnswer,
 } from "./boardSentAnswers";
 import type { ThreadPlacementOverrides } from "./forkSettings";
 import { groupProjects, type BoardProjectEntry } from "./homeProjects.logic";
@@ -70,9 +81,9 @@ export interface InboxItemEntry {
   readonly kind: "item";
   readonly key: string;
   readonly row: BoardItemRow;
-  /** The answer sent from this Mac while it still stands, for a Running card. */
-  readonly sent: BoardSentAnswer | null;
-  /** When the row last changed: the answer going out, else the bot's last check. */
+  /** The answer that stands on it, for a Running card: from any device once it has a history. */
+  readonly sent: BoardStandingAnswer | null;
+  /** When the row last changed: its turn, the answer going out, or the bot's last check. */
   readonly at: string | null;
   /** When a snoozed ask comes back: this Mac's snooze, else the Board's start time; null for
    * one with no wake time. */
@@ -129,8 +140,10 @@ export interface InboxClosedAsk {
   /** Its Board item type; empty when its desk doesn't list it. */
   readonly type: string;
   readonly summary: string;
-  /** The answer sent from this Mac; null for one the bot closed without it. */
+  /** The last answer sent; null for one the bot closed without it. */
   readonly answer: InboxClosedAnswer | null;
+  /** Its history, from a desk that keeps them. */
+  readonly turns?: ReadonlyArray<BoardTurnEntry> | undefined;
   /** Its desk listed it as done, rather than it leaving the Board after an answer. */
   readonly deskClosed: boolean;
   readonly domain: string | null;
@@ -445,7 +458,11 @@ function inboxClosed(
         type: done.type,
         summary: done.summary,
         answer:
-          answer === undefined || !isBoardSentAnswerFor(answer, done) ? null : closedAnswer(answer),
+          lastTurnAnswer(done) ??
+          (answer === undefined || !isBoardSentAnswerFor(answer, done)
+            ? null
+            : closedAnswer(answer)),
+        turns: done.turns,
         deskClosed: true,
         domain: done.domain,
         labels: done.labels,
@@ -487,7 +504,14 @@ function inboxClosed(
   return [...asks.values(), ...settled].toSorted((a, b) => time(b.at) - time(a.at));
 }
 
-const closedAnswer = (sent: BoardSentAnswer): InboxClosedAnswer => ({
+/** The last message a closed ask's history holds, from whichever device. */
+function lastTurnAnswer(done: BoardDoneItem): InboxClosedAnswer | null {
+  const messages = askRounds(done.turns ?? []).flatMap((round) => round.messages);
+  const last = messages.flatMap((entry) => askSentMessage(entry) ?? []).at(-1);
+  return last === undefined ? null : closedAnswer(last);
+}
+
+const closedAnswer = (sent: BoardSentMessage): InboxClosedAnswer => ({
   text: sent.answer,
   at: sent.sentAt,
   environmentId: sent.environmentId,
@@ -670,7 +694,7 @@ export function closedAskEvidence(
 /** An ask Running lists: an answer from this Mac still stands, or the bot works on it. */
 export const isInboxAskInProgress = (
   item: Pick<BoardItem, "status">,
-  sent: BoardSentAnswer | null,
+  sent: BoardStandingAnswer | null,
 ): boolean => sent !== null || item.status === "working";
 
 const isUrgent = (item: Pick<BoardItem, "labels">) => item.labels.includes("urgent");
@@ -787,7 +811,7 @@ export function buildInbox(input: {
       key: row.key,
       row,
       sent,
-      at: latest(row.item.checked, sent?.sentAt ?? null),
+      at: latest(latest(row.item.checked, sent?.sentAt ?? null), row.item.turnSince ?? null),
       wakeAt: null,
     };
   };
@@ -1127,6 +1151,7 @@ export function searchInbox(
     return hit([
       plainBoardText(ask.ask),
       plainBoardText(ask.summary),
+      askListLine(ask),
       ask.details ?? ask.body,
       ask.banner,
       desk.name,

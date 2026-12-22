@@ -59,6 +59,27 @@ export interface BoardItem {
   readonly folds: ReadonlyArray<BoardItemFoldSection>;
   /** `working` while a bot acts on Josh's answer; null when the item waits on him. */
   readonly status: string | null;
+  /** Whose move it is, from a desk that keeps ask histories; it then decides, not `status`. */
+  readonly turn?: BoardTurn;
+  /** Since when (ISO); null before anything was sent on the ask. */
+  readonly turnSince?: string | null;
+  /** The ask's history, oldest first. */
+  readonly turns?: ReadonlyArray<BoardTurnEntry>;
+}
+
+export type BoardTurn = "josh" | "bot";
+
+/** One entry of an ask's history (bot-desk BOARD.md, "Ask histories"). */
+export interface BoardTurnEntry {
+  readonly at: string;
+  readonly by: BoardTurn;
+  /** Josh's `message`, or the bot's `reply`, `working` or `changed`. */
+  readonly kind: string;
+  readonly text: string;
+  /** The thread and T3 message a message went out as. */
+  readonly environmentId?: string | undefined;
+  readonly threadId?: string | undefined;
+  readonly messageId?: string | undefined;
 }
 
 export interface BoardItemOption {
@@ -95,6 +116,8 @@ export interface BoardDoneItem {
   readonly thread: string | null;
   /** When it closed (ISO). */
   readonly closedAt: string;
+  /** Its history, from a desk that keeps them. */
+  readonly turns?: ReadonlyArray<BoardTurnEntry>;
 }
 
 export interface BoardTodayEvent {
@@ -269,6 +292,26 @@ function parseStartsAt(value: unknown): string | null {
   return startsAt !== null && Number.isFinite(Date.parse(startsAt)) ? startsAt : null;
 }
 
+function parseTurnEntry(value: unknown): BoardTurnEntry | null {
+  if (!isRecord(value)) return null;
+  const at = isoOrNull(value.at);
+  const kind = text(value.kind);
+  if (at === null || kind === "" || (value.by !== "josh" && value.by !== "bot")) return null;
+  // `<environment>/<thread>`; a thread's own id can hold a slash, an environment's can't.
+  const [, environmentId, threadId] = /^([^/]+)\/(.+)$/.exec(text(value.thread)) ?? [];
+  return {
+    at,
+    by: value.by,
+    kind,
+    text: text(value.text),
+    ...(environmentId === undefined ? {} : { environmentId, threadId }),
+    ...(textOrNull(value.messageId) === null ? {} : { messageId: text(value.messageId) }),
+  };
+}
+
+const parseTurns = (value: unknown): BoardTurnEntry[] =>
+  Array.isArray(value) ? value.map(parseTurnEntry).filter(present) : [];
+
 function parseItem(value: unknown): BoardItem | null {
   if (!isRecord(value)) return null;
   const id = text(value.id).trim();
@@ -300,6 +343,13 @@ function parseItem(value: unknown): BoardItem | null {
     details: typeof value.details === "string" ? value.details : null,
     folds: Array.isArray(value.folds) ? value.folds.map(parseFold).filter(present) : [],
     status: textOrNull(value.status),
+    ...(value.turn === "josh" || value.turn === "bot"
+      ? {
+          turn: value.turn,
+          turnSince: isoOrNull(value.turnSince),
+          turns: parseTurns(value.turns),
+        }
+      : {}),
   };
 }
 
@@ -348,6 +398,7 @@ function parseDone(value: unknown): BoardDoneItem | null {
     labels: texts(value.labels),
     thread: textOrNull(text(value.thread).trim()),
     closedAt,
+    ...(Array.isArray(value.turns) ? { turns: parseTurns(value.turns) } : {}),
   };
 }
 

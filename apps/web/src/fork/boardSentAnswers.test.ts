@@ -339,3 +339,93 @@ describe("answers sent from this Mac", () => {
     expect(useInboxUiStore.getState().sentNotice).toEqual(notice);
   });
 });
+
+describe("answers to an ask with a history", () => {
+  type Turns = NonNullable<BoardItem["turns"]>;
+  const at = (minutes: number) => new Date(Date.parse(SENT_AT) + minutes * 60_000).toISOString();
+  const said = (text: string, minutes: number, messageId?: string): Turns[number] => ({
+    at: at(minutes),
+    by: "josh",
+    kind: "message",
+    text,
+    environmentId: "env",
+    threadId: "t",
+    messageId,
+  });
+  const bot = (kind: string, minutes: number, text = ""): Turns[number] => ({
+    at: at(minutes),
+    by: "bot",
+    kind,
+    text,
+  });
+  const ask = (turn: "josh" | "bot", turns: Turns, overrides: Partial<BoardItem> = {}) =>
+    item({ turn, turns, turnSince: null, ...overrides });
+  const standing = (receipt: ReturnType<typeof sent>, entry: BoardItem) => {
+    const found = findBoardSentAnswer(receipt, "chief/a", entry);
+    return found === null ? null : boardSentMessages(found).map(({ answer }) => answer);
+  };
+
+  it("holds on this Mac's record only until the history has the message", () => {
+    const asked = ask("josh", []);
+    const receipt = sent(asked, { answer: "Use a dash", messageId: "m1" });
+    // Whatever else the desk changes meanwhile, and past another device's earlier message.
+    for (const entry of [
+      asked,
+      ask("josh", [], { summary: "Reworded.", startsAt: at(60 * 24) }),
+      ask("josh", [said("Earlier", -5, "m0"), bot("reply", -2, "Done.")]),
+      ask("josh", [said("snooze until 9am", 1, "m0")]),
+    ]) {
+      expect(standing(receipt, entry)).toEqual(["Use a dash"]);
+      const shown = withAnswersFromHere(board(entry), receipt)!.desks[0]!.items[0]!;
+      expect(shown).toMatchObject({ status: "working", turn: "bot", turnSince: SENT_AT });
+    }
+    // Then the turn alone decides, both ways, whatever the desk's own status says.
+    const has = said("Use a dash", 0, "m1");
+    expect(standing(receipt, ask("bot", [has]))).toEqual(["Use a dash"]);
+    const back = ask("josh", [has, bot("reply", 2, "Done.")], { status: "working" });
+    expect(standing(receipt, back)).toBeNull();
+    expect(statusOf(withAnswersFromHere(board(back), receipt))).toBeNull();
+    expect(findRevisedBoardAnswer(receipt, "chief/a", back)).toBeNull();
+  });
+
+  it("matches an answer that kept no message id by its time", () => {
+    const receipt = sent(item());
+    expect(standing(receipt, ask("bot", [said("Older", -1, "m0")]))).toEqual(["Older", "Done"]);
+    expect(standing(receipt, ask("josh", [said("Done", 0, "m1")]))).toBeNull();
+  });
+
+  it("never holds an ask its bot gave back after the answer, sent where the history can't see", () => {
+    const receipt = sent(item(), { messageId: "elsewhere" });
+    expect(standing(receipt, ask("josh", [bot("reply", -1, "Done.")]))).toEqual(["Done"]);
+    expect(standing(receipt, ask("josh", [bot("reply", 1, "Done.")]))).toBeNull();
+  });
+
+  it("shows every message since the last handover, the one still on its way last", () => {
+    const receipt = sent(item(), { answer: "And one more", sentAt: at(5), messageId: "m3" });
+    const entry = ask("bot", [
+      said("First round", -9, "m0"),
+      bot("changed", -5),
+      said("From the phone", 1, "m1"),
+      bot("working", 2, "Looking"),
+      said("snooze until tomorrow 9am", 3, "m2"),
+    ]);
+    expect(standing(receipt, entry)).toEqual(["From the phone", "And one more"]);
+    expect(standing({}, entry)).toEqual(["From the phone"]);
+  });
+
+  it("names what an ask handed back with no reply had been answered, from any device", () => {
+    const entry = ask("josh", [said("Blue", 0, "m1"), bot("changed", 3)]);
+    expect(findRevisedBoardAnswer({}, "chief/a", entry)).toMatchObject({
+      sent: { answer: "Blue", threadId: "t", messageId: "m1" },
+      release: "reworded",
+    });
+  });
+
+  it("leaves the release rules to asks without a history", () => {
+    const entry = ask("bot", [said("Blue", 0, "m1")], { status: "working" });
+    const receipt = sent(entry, { messageId: "m1" });
+    const read = { data: board(entry), lastFetchedAt: at(1), failed: [] };
+    expect(boardAnswersSeenWorking(read, receipt)).toEqual([]);
+    expect(boardAnswersHandedBack(board({ ...entry, status: null }), receipt)).toEqual([]);
+  });
+});

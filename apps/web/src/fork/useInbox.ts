@@ -44,7 +44,7 @@ import { inboxEndedRuns, noteSeenRuns, type RunBoard, type SeenRuns } from "./in
 import {
   findBoardSentAnswer,
   latestBoardSentAnswer,
-  type BoardSentAnswer,
+  type BoardStandingAnswer,
   type BoardSentMessage,
   readAnsweredBoardData,
   readBoardAnswerRoute,
@@ -438,7 +438,7 @@ function inboxItemLocation(
   row: BoardItemRow,
   environments: Parameters<typeof resolveInboxItemTarget>[1],
   tab: InboxTab,
-  sent: BoardSentAnswer | null,
+  sent: BoardStandingAnswer | null,
 ) {
   return {
     params: inboxItemThread(row, environments, sent),
@@ -450,7 +450,7 @@ function inboxItemLocation(
 function inboxItemThread(
   row: BoardItemRow,
   environments: Parameters<typeof resolveInboxItemTarget>[1],
-  sent: BoardSentAnswer | null,
+  sent: BoardStandingAnswer | null,
 ): { readonly environmentId: string; readonly threadId: string } | null {
   if (sent !== null) return { environmentId: sent.environmentId, threadId: sent.threadId };
   const target = resolveInboxItemTarget(row, environments);
@@ -467,7 +467,7 @@ export function inboxAskThreadWaits(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   row: BoardItemRow,
   environments: Parameters<typeof resolveInboxItemTarget>[1],
-  sent: BoardSentAnswer | null,
+  sent: BoardStandingAnswer | null,
 ): boolean {
   return inboxThreadWaits(threads, inboxItemThread(row, environments, sent));
 }
@@ -553,7 +553,9 @@ export function showMessageInThread(
 ): void {
   // A quote, image, link or Markdown shows there as something else, so only the plain text before
   // the first one can be found.
-  const quote = (text.split(/\r?\n|!?\[|[`*_~$<\\&]|https?:/, 1)[0] ?? "").trim().slice(0, 500);
+  // So does the ask's own `Board <id>:`, which its title replaces (BoardMessageText).
+  const said = text.replace(/^Board [A-Za-z0-9][\w.-]*:\s*/, "");
+  const quote = (said.split(/\r?\n|!?\[|[`*_~$<\\&]|https?:/, 1)[0] ?? "").trim().slice(0, 500);
   openAssistantCitation(
     navigate,
     {
@@ -651,7 +653,7 @@ export function useOpenSentAnswer() {
  * Threads, where a wrong answer can be stopped. Says so when there is none.
  */
 export function useOpenLastAnswerKey(
-  shown: BoardSentAnswer | null,
+  shown: BoardStandingAnswer | null,
   surface: () => HTMLElement | null | undefined,
 ) {
   const gt = useGT();

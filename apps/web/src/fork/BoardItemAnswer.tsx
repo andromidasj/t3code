@@ -1,4 +1,5 @@
 import { BoardExplain } from "./BoardExplain";
+import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -32,6 +33,7 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
+import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { useComposerHandleContext } from "~/composerHandleContext";
@@ -40,6 +42,8 @@ import {
   useLocalStorage,
   writeLocalStorageValue,
 } from "~/hooks/useLocalStorage";
+import { useClientSettings } from "~/hooks/useSettings";
+import { useHasSoftwareKeyboard, useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useShortcutModifierState } from "~/shortcutModifierState";
@@ -95,6 +99,14 @@ const BOARD_KEYS_REGION = "[data-board-keys]";
 const REPLY_DRAFT_KEY = "t3code:fork:board-reply:";
 const ReplyDraft = Schema.NullOr(Schema.String);
 
+/** Eight lines and the small textarea's padding; a longer reply scrolls inside. */
+const REPLY_FIELD_STYLE = {
+  maxHeight: "calc(8lh + 2 * (var(--spacing) - 1px))",
+  resize: "none",
+  // Keeps the line being typed clear of the focus ring once the field scrolls.
+  scrollPaddingBlock: "calc(var(--spacing) - 1px)",
+} as const;
+
 /** Whether a typed reply for this item is saved on this device. */
 export function hasBoardReplyDraft(itemKey: string): boolean {
   return readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft) !== null;
@@ -116,8 +128,9 @@ export function useHasBoardReplyDraft(itemKey: string): boolean {
 }
 
 /**
- * One button per answer and a one-line reply. Either posts `Board <id>: <answer>` once to where
- * the item's answers go (see resolveBoardAnswerTarget), which this Mac can change per item.
+ * One button per answer and a reply field that grows with its text. Either posts
+ * `Board <id>: <answer>` once to where the item's answers go (see resolveBoardAnswerTarget), which
+ * this Mac can change per item.
  */
 export function BoardItemAnswer({
   answersRef,
@@ -172,6 +185,9 @@ export function BoardItemAnswer({
   const isMac = isMacPlatform(navigator.platform);
   const modifierHeld = isMac ? modifiers.metaKey : modifiers.ctrlKey;
   const { inboxShortcuts } = useForkSettings();
+  const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
+  const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
+  const hasSoftwareKeyboard = useHasSoftwareKeyboard();
 
   const answers = boardItemAnswers(item);
   const sent = findBoardSentAnswer(sentAnswers, itemKey, item);
@@ -253,12 +269,23 @@ export function BoardItemAnswer({
     event.preventDefault();
     void send(reply, true);
   };
-  // Escape leaves the field for the item, where J/K and Escape work again.
-  const onReplyKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
-    if (event.key === "Enter" && canDraft && (isMac ? event.metaKey : event.ctrlKey)) {
+  // Enter sends or adds a line as in the chat composer (composerSubmissionIntentForKey). Escape
+  // leaves the field for the item, where J/K and Escape work again.
+  const onReplyKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter") {
+      if (canDraft && (isMac ? event.metaKey : event.ctrlKey)) {
+        event.preventDefault();
+        addReply();
+        return;
+      }
+      if (event.shiftKey || event.altKey) return;
+      const onSoftwareKeyboard =
+        isSoftwareKeyboardOpen || (hasSoftwareKeyboard && event.code === "");
+      const plain = !event.metaKey && !event.ctrlKey;
+      if (plain && (onSoftwareKeyboard || composerRequiresModifier(sendShortcut, reply))) return;
       event.preventDefault();
-      addReply();
+      if (!event.repeat) void send(reply, true);
       return;
     }
     if (event.key !== "Escape") return;
@@ -544,8 +571,8 @@ export function BoardItemAnswer({
             >
               <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-success/24 bg-success/8 px-2.5 py-1 font-medium text-foreground text-sm dark:bg-success/16">
                 <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
-                <span className="line-clamp-3 wrap-anywhere">
-                  {readableBoardAnswer(message.answer)}
+                <span className="line-clamp-3 whitespace-pre-line wrap-anywhere">
+                  {readableBoardAnswer(message.answer).replace(/\n\s*\n/g, "\n")}
                 </span>
               </span>
               <span className="inline-flex min-w-0 items-center gap-1">
@@ -634,10 +661,12 @@ export function BoardItemAnswer({
         </div>
       )}
       {collapsed || props.optionsOnly || props.oneLine ? null : (
-        <form ref={formRef} className="flex gap-1.5" onSubmit={onSubmit}>
-          <Input
+        <form ref={formRef} className="flex items-end gap-1.5" onSubmit={onSubmit}>
+          <Textarea
             size="sm"
+            rows={1}
             className="min-w-0 flex-1"
+            style={REPLY_FIELD_STYLE}
             value={reply}
             placeholder={gt`Reply…`}
             aria-label={gt`Reply`}

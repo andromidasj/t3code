@@ -268,7 +268,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Open in <bot>, which opens that bot's thread with the item's details beside it.
      An item's details open with its summary; its History, Background and For … sections sit
      folded below the rest. Under the summary, one button per answer (the bot's recommended one
-     filled; a `do` item with none gets Done, Snooze and Can't) and a one-line reply each post
+     filled; a `do` item with none gets Done, Snooze and Can't) and a reply box that grows with
+     its text (Enter and Shift+Enter work as in the chat composer) each post
      `Board <id>: <answer>` through the normal send, queued behind a running turn rather than
      steering it. Sending closes the item and puts focus back on its row in the list (the
      Board's panel closes; a thread's Board tab goes back to its list). Answers go to the item's

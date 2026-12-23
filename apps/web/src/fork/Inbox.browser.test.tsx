@@ -57,7 +57,7 @@ import {
 } from "~/composerDraftStore";
 import { openCommandPalette } from "~/commandPaletteBus";
 import { useDiffPanelStore } from "~/diffPanelStore";
-import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import {
   inboxAskPanelRef,
   selectThreadRightPanelState,
@@ -4077,23 +4077,24 @@ it("keeps a new-thread reply typed after reopening its ask while the first one w
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null")).toBe("Second thoughts");
 });
 
+/** Lets new threads start, adding each one's first message to `launches`. */
+const recordLaunches = (launches: string[]) =>
+  answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, (input: OrchestrationV2ThreadLaunchInput) => {
+    launches.push(input.initialMessage?.text ?? "");
+    const threadId = input.threadId ?? ThreadId.make("launched");
+    return Effect.succeed({
+      threadId,
+      projection: projectionOf({ id: threadId, title: input.title, runs: [], items: [] }),
+      resumed: false,
+    });
+  });
+
 it("keeps a new-thread ask's unsent reply when one of its answer buttons goes out instead", async () => {
   const draftKey = "t3code:fork:board-reply:studio/copy";
   onTestFinished(() => localStorage.removeItem(draftKey));
   await using env = await mountInbox({ view: "inbox" });
   const launches: string[] = [];
-  using _launch = answerRpc(
-    ORCHESTRATION_V2_WS_METHODS.launchThread,
-    (input: OrchestrationV2ThreadLaunchInput) => {
-      launches.push(input.initialMessage?.text ?? "");
-      const threadId = input.threadId ?? ThreadId.make("launched");
-      return Effect.succeed({
-        threadId,
-        projection: projectionOf({ id: threadId, title: input.title, runs: [], items: [] }),
-        resumed: false,
-      });
-    },
-  );
+  using _launch = recordLaunches(launches);
   routeToNewThread("studio/copy");
   await mainRow(/Send the launch note\?/).click();
   await vi.waitFor(() =>
@@ -4109,6 +4110,74 @@ it("keeps a new-thread ask's unsent reply when one of its answer buttons goes ou
     ).toHaveProperty(["studio/copy"]),
   );
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null")).toBe("Check first");
+});
+
+it("grows a new-thread reply with its lines up to eight, and sends them as typed", async () => {
+  const draftKey = "t3code:fork:board-reply:studio/copy";
+  onTestFinished(() => localStorage.removeItem(draftKey));
+  await using env = await mountInbox({ view: "inbox" });
+  const launches: string[] = [];
+  using _launch = recordLaunches(launches);
+  routeToNewThread("studio/copy");
+  const open = async (row: RegExp, key: string) => {
+    await openFromList(env.router, row);
+    await vi.waitFor(() =>
+      expect(env.router.state.location.search).toMatchObject({ inboxItem: key }),
+    );
+  };
+  await mainRow(/Send the launch note\?/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  const reply = card.getByRole("textbox", { name: "Reply" });
+  await expect.element(reply).toBeVisible();
+  const field = () => reply.element() as HTMLTextAreaElement;
+  const box = () => field().parentElement!.getBoundingClientRect();
+  const send = () =>
+    card.getByRole("button", { name: "Send", exact: true }).element().getBoundingClientRect();
+  const line = Number.parseFloat(getComputedStyle(field()).lineHeight);
+  const oneLine = box().height;
+  const sendHeight = send().height;
+  expect(oneLine).toBe(sendHeight);
+
+  await reply.click();
+  await userEvent.keyboard("Hold it{Shift>}{Enter}{Enter}{/Shift}Then ask Sam");
+  await expect.element(reply).toHaveValue("Hold it\n\nThen ask Sam");
+  expect(launches).toEqual([]);
+  expect(box().height).toBeCloseTo(oneLine + 2 * line, 0);
+  expect(send().height).toBe(sendHeight);
+  expect(send().bottom).toBeCloseTo(box().bottom, 0);
+
+  const long = Array.from({ length: 12 }, (_, index) => `Line ${index + 1}`).join("\n");
+  await reply.fill(long);
+  expect(box().height).toBeCloseTo(oneLine + 7 * line, 0);
+  expect(field().scrollHeight).toBeGreaterThan(field().clientHeight);
+
+  // A saved draft opens at its full height.
+  await reply.fill("One\nTwo\nThree");
+  await open(/How much budget/, "studio/budget");
+  await open(/Send the launch note/, "studio/copy");
+  await expect.element(reply).toHaveValue("One\nTwo\nThree");
+  expect(box().height).toBeCloseTo(oneLine + 2 * line, 0);
+
+  await reply.click();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launches).toEqual(["Board copy: One\nTwo\nThree"]));
+});
+
+it("needs ⌘/Ctrl+Enter for a reply where the chat's Send shortcut asks for it", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  await using _env = await mountInbox({ view: "inbox" });
+  __setClientSettingsForTests({ ...getClientSettings(), sendShortcut: "mod-enter-multiline" });
+  const launches: string[] = [];
+  using _launch = recordLaunches(launches);
+  routeToNewThread("studio/copy");
+  await mainRow(/Send the launch note\?/).click();
+  const reply = page.getByRole("article", { name: "Ask" }).getByRole("textbox", { name: "Reply" });
+  await reply.click();
+  await userEvent.keyboard("One{Shift>}{Enter}{/Shift}Two{Enter}Three");
+  await expect.element(reply).toHaveValue("One\nTwo\nThree");
+  expect(launches).toEqual([]);
+  await userEvent.keyboard("{ControlOrMeta>}{Enter}{/ControlOrMeta}");
+  await vi.waitFor(() => expect(launches).toEqual(["Board copy: One\nTwo\nThree"]));
 });
 
 it("puts a failed chat message back in its thread's draft, never in an ask opened over it", async () => {

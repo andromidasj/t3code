@@ -13,6 +13,7 @@ import {
   countBoardAnswerQuestions,
   findBoardSentAnswer,
   findRevisedBoardAnswer,
+  forgetBoardSentMessage,
   markBoardAnswers,
   readBoardSentAnswers,
   recordBoardSentAnswer,
@@ -337,6 +338,27 @@ describe("answers sent from this Mac", () => {
     reviseBoardSentAnswer("chief/a", SENT_AT, null);
     expect(readBoardSentAnswers()["chief/a"]).toBeUndefined();
     expect(useInboxUiStore.getState().sentNotice).toEqual(notice);
+  });
+
+  it("drops only the removed message from its ask, which lets go with the last (Deep Review r1 #2)", () => {
+    const message = (messageId: string, minute: number) => ({
+      answer: messageId,
+      sentAt: `2026-12-11T15:0${minute}:00.000Z`,
+      environmentId: "env",
+      threadId: "t",
+      messageId,
+    });
+    const [first, second, other] = [message("m1", 1), message("m2", 2), message("m3", 3)];
+    const fingerprint = boardAnswerFingerprint(item());
+    rememberBoardSentAnswer("chief/a", { ...second, earlier: [first], fingerprint });
+    rememberBoardSentAnswer("chief/b", { ...other, fingerprint });
+    forgetBoardSentMessage("elsewhere");
+    expect(boardSentMessages(readBoardSentAnswers()["chief/a"]!)).toHaveLength(2);
+    forgetBoardSentMessage("m2");
+    expect(readBoardSentAnswers()["chief/a"]).toEqual({ ...first, fingerprint });
+    forgetBoardSentMessage("m1");
+    expect(readBoardSentAnswers()["chief/a"]).toBeUndefined();
+    expect(readBoardSentAnswers()["chief/b"]).toMatchObject(other);
   });
 });
 

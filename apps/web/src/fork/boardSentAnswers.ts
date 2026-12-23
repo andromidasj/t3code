@@ -591,6 +591,15 @@ export function reviseBoardSentAnswer(key: string, sentAt: string, answer: strin
   );
 }
 
+/** Drops a queued message removed on this Mac from whatever ask it was sent on. */
+export function forgetBoardSentMessage(messageId: string): void {
+  for (const [key, entry] of Object.entries(readBoardSentAnswers())) {
+    for (const message of boardSentMessages(entry)) {
+      if (message.messageId === messageId) reviseBoardSentAnswer(key, message.sentAt, null);
+    }
+  }
+}
+
 /** The answer this Mac sent last, or null before any. */
 export function latestBoardSentAnswer(sent: BoardSentAnswers): BoardSentAnswer | null {
   let latest: BoardSentAnswer | null = null;

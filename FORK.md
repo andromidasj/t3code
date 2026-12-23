@@ -296,7 +296,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      working` in a read from after the answer) and then cleared it hands the ask back: it returns
      unread with its choices, even when nothing in it reads differently, and stays let go if the bot
      works on it again. One never seen working holds. A Reopen,
-     its queued message edited away or removed (read when the ask is open), or its desk closing the ask (seen in the desk's
+     its queued message removed on this Mac, or edited away or removed elsewhere (read when the ask is open), or its desk closing the ask (seen in the desk's
      `done` and kept on this Mac, for when the same id opens again) lets go of it too. An item the
      bot is working on takes no answer. A bot that never acts leaves it under the Inbox's Running,
      where it turns Stuck. Reworded, snoozed or handed back, the ask offers its answers again under one line,

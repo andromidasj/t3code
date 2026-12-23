@@ -4809,6 +4809,39 @@ it("offers an answered ask's choices again once its queued answer is removed fro
   expect(readBoardSentAnswers()["studio/budget"]).toBeUndefined();
 });
 
+it("puts an ask back in Needs you, unopened, once its queued answer is removed in the chat (Deep Review r1 #2)", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: /^Use the maximum/ })
+    .click();
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  const { messageId } = readBoardSentAnswers()["studio/budget"]!;
+  const run = DESK_THREAD.runs[0]!;
+  const queued = {
+    ...run,
+    id: RunId.make("run:queued"),
+    ordinal: 2,
+    userMessageId: MessageId.make(messageId!),
+    status: "queued" as const,
+    startedAt: null,
+    completedAt: null,
+  };
+  await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${DESK_THREAD.id}` }));
+  updateFakeThread({ ...DESK_THREAD, runs: [run, queued] }, { detail: true });
+  await page.getByRole("button", { name: "Remove queued message" }).click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "queued-run.cancel", runId: queued.id }),
+    ),
+  );
+  await tab(/^Needs you/).click();
+  await expect.element(mainRow(/How much budget/)).toBeVisible();
+  expect(readBoardSentAnswers()["studio/budget"]).toBeUndefined();
+});
+
 let clockAhead = 0;
 /** Reads the Board again, as the window regaining focus does a few seconds after the last read. */
 async function refreshBoard() {

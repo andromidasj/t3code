@@ -989,12 +989,20 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
   await userEvent.keyboard(nextTab);
   await vi.waitFor(() => expect(activeTab()).toBe("Details"));
   await sheetFocused();
+  const fullThreadShown = () =>
+    vi.waitFor(() =>
+      expect([THREAD.id, DESK_THREAD.id].map((id) => `/${ENVIRONMENT_ID}/${id}`)).toContain(
+        router.state.location.pathname,
+      ),
+    );
   await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
-  await vi.waitFor(() =>
-    expect([THREAD.id, DESK_THREAD.id].map((id) => `/${ENVIRONMENT_ID}/${id}`)).toContain(
-      router.state.location.pathname,
-    ),
-  );
+  await fullThreadShown();
+
+  // A double-click opens it too, though the sheet its first click opens takes the second.
+  await act(() => router.navigate({ to: "/board" }));
+  useBoardPanelStore.setState({ open: false });
+  await first.dblClick({ position: { x: 30, y: 12 } });
+  await fullThreadShown();
 });
 
 it("lets a user plain-Escape binding win before closing the Board panel", async () => {

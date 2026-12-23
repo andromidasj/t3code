@@ -975,6 +975,7 @@ function BoardPageView() {
             returnFocus={selectedRow}
             frameRef={panelFrameRef}
             onSheetKey={onPageKeyDown}
+            onOpenFull={openSelectionFull}
             animationDurationMs={panelAnimationsActive ? durationMs : 0}
           >
             <BoardRightPanel
@@ -1120,6 +1121,7 @@ function BoardPanelFrame(props: {
   returnFocus: () => HTMLElement | null;
   frameRef: RefObject<HTMLDivElement | null>;
   onSheetKey: (event: KeyboardEvent) => void;
+  onOpenFull: () => void;
   animationDurationMs: number;
   children: ReactElement;
 }) {
@@ -1135,7 +1137,13 @@ function BoardPanelFrame(props: {
     >
       <RightPanelSheet
         open={props.open}
-        onClose={closeBoardPanel}
+        onClose={() => {
+          // The first click of a double-click on a row opens the sheet, so the second lands on its
+          // backdrop. The sheet doesn't pass the event on.
+          const { event } = window;
+          if (event instanceof MouseEvent && event.detail > 1) props.onOpenFull();
+          else closeBoardPanel();
+        }}
         animationDurationMs={props.animationDurationMs}
         // Not the first tab, whose tooltip would take the first Escape.
         focus={{ initialFocus: frameRef, finalFocus: props.returnFocus }}

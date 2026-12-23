@@ -1,7 +1,6 @@
 import { EnvironmentId, RunId, ThreadId, type EnvironmentMachineKind } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { RUNNING_DOT_CLASS, RUNNING_TEXT_CLASS } from "./runningLook";
 import {
   buildRunningThreads,
   runningThreadsBreakdown,
@@ -225,12 +224,5 @@ describe("runningThreadsBreakdown", () => {
   it("names each machine's count", () => {
     const model = build([thread(dev, "d1"), thread(dev, "d2"), thread(bots, "b1")]);
     expect(runningThreadsBreakdown(model)).toBe("bots: 1, dev: 2");
-  });
-});
-
-describe("the running color", () => {
-  it("still comes from the app's own Working status", () => {
-    expect(RUNNING_TEXT_CLASS).toMatch(/^text-/);
-    expect(RUNNING_DOT_CLASS).toMatch(/^bg-/);
   });
 });

@@ -2,6 +2,7 @@ import { T, useGT } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
+import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { cn, isMacPlatform } from "~/lib/utils";
 
@@ -9,10 +10,10 @@ import { updateForkSettings, useForkSettings, type SidebarFilterPreset } from ".
 import {
   addSidebarFilterPreset,
   findSidebarFilterPreset,
-  removeSidebarFilterPreset,
   sameProjectKeys,
   toggledPresetScope,
 } from "./sidebarHierarchy";
+import { useDeleteSavedView } from "./useDeleteSavedView";
 
 // One person saves views by hand on one Mac, so the time is unique enough.
 const newPresetId = () => `view-${Date.now().toString(36)}`;
@@ -71,8 +72,15 @@ function SidebarProjectViews(props: {
     setName("");
     setNaming(false);
   };
+  const remove = useDeleteSavedView();
   return (
-    <div className="flex flex-wrap items-center gap-1" aria-label={gt`Saved views`} role="group">
+    // A chip's delete button overhangs its corner by 8px. The touch gap and padding keep it off
+    // what sits above, and each control is positioned, so the next one covers the overhang.
+    <div
+      className="flex flex-wrap items-center gap-1 pointer-coarse:gap-y-2 pointer-coarse:pt-0.5"
+      aria-label={gt`Saved views`}
+      role="group"
+    >
       {presets.map((preset) => {
         const active = sameProjectKeys(preset.projectKeys, projectScopeKeys);
         return (
@@ -96,14 +104,12 @@ function SidebarProjectViews(props: {
             <button
               type="button"
               aria-label={gt`Delete view ${{ name: preset.name }}`}
-              className="absolute -end-1 -top-1 flex size-4 cursor-pointer items-center justify-center rounded-full border border-sidebar-border bg-popover text-muted-foreground opacity-0 shadow-xs outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/chip:opacity-100 group-focus-within/chip:opacity-100"
-              onClick={() =>
-                updateForkSettings({
-                  sidebarFilterPresets: removeSidebarFilterPreset(presets, preset.id),
-                })
-              }
+              className="pointer-events-none absolute -end-2 -top-2 flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-focus-within/chip:pointer-events-auto group-focus-within/chip:opacity-100 group-hover/chip:pointer-events-auto group-hover/chip:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100"
+              onClick={() => remove(preset)}
             >
-              <XIcon className="size-2.5" />
+              <span className="flex size-4 items-center justify-center rounded-full border border-sidebar-border bg-popover shadow-xs">
+                <XIcon aria-hidden className="size-2.5" />
+              </span>
             </button>
           </span>
         );
@@ -113,11 +119,11 @@ function SidebarProjectViews(props: {
           type="button"
           className={cn(
             CHIP_CLASS,
-            "border-dashed border-sidebar-border text-sidebar-muted-foreground hover:text-sidebar-foreground",
+            "relative border-dashed border-sidebar-border text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
           )}
           onClick={() => setNaming(true)}
         >
-          <PlusIcon className="size-3" />
+          <PlusIcon aria-hidden className="size-3" />
           <T>Save view</T>
         </button>
       ) : null}
@@ -138,16 +144,9 @@ function SidebarProjectViews(props: {
               }
             }}
           />
-          <button
-            type="submit"
-            disabled={name.trim() === ""}
-            className={cn(
-              CHIP_CLASS,
-              "shrink-0 border-sidebar-border text-sidebar-foreground disabled:cursor-default disabled:opacity-60",
-            )}
-          >
+          <Button type="submit" size="sm" variant="outline" disabled={name.trim() === ""}>
             <T>Save</T>
-          </button>
+          </Button>
         </form>
       ) : null}
     </div>

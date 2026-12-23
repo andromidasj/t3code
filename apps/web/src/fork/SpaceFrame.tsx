@@ -42,10 +42,11 @@ export function SpaceFrame(props: { readonly spaces: ForkSidebarSpaces }) {
     onSwitch: switchBy,
   });
   const onShortcut = useStableCallback((event: KeyboardEvent) => {
-    if (event.defaultPrevented || questionTakesKey(event) || overlayOwnsKey(event)) return;
     const index = spaceShortcutIndex(event);
     const space = index === null ? undefined : view?.resolved.spaces[index];
     if (space === undefined) return;
+    // Last, since these search the page and every key typed lands here.
+    if (event.defaultPrevented || questionTakesKey(event) || overlayOwnsKey(event)) return;
     event.preventDefault();
     spaces.switchTo(space.id);
   });

@@ -14,13 +14,13 @@ export function BoardSourcesStatus() {
     <SettingsRow
       devicePreference
       title={gt`Board sources`}
-      description={gt`Every connected environment that declares a Board folder in ${{ path: BOARD_DECLARATION_PATH }} shows its Board here; board.py writes that file on each build.`}
+      description={gt`The Boards found on your connected machines, shown together.`}
       status={
         board.boards.length === 0 ? (
           board.loading ? (
             gt`Looking for Boards…`
           ) : (
-            gt`No connected environment declares a Board.`
+            gt`No Boards found. A machine lists its Board folders in ${{ path: BOARD_DECLARATION_PATH }}.`
           )
         ) : (
           <ul className="flex flex-col gap-0.5">

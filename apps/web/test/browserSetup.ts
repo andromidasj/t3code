@@ -49,6 +49,8 @@ beforeEach(async () => {
       disableHistorySwipeNavigation: false,
     }),
   );
+  // The settings are kept in memory, so tell them storage changed, as another window's write does.
+  window.dispatchEvent(new StorageEvent("storage", { key: FORK_SETTINGS_STORAGE_KEY }));
 });
 
 // The app initializes GT at startup; components using its hooks need the same here.

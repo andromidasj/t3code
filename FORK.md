@@ -137,8 +137,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      environment this client is connected to (a `dev` lane beside a `bots` coordinator) as live,
      writable tabs named with that machine's label; a plain click on a chat link to such a thread
      opens it beside the thread too, and ⌘/Ctrl or a middle click full screen (links to this
-     machine's threads open as before). Settings → Labs → Customizations → "Open lanes and other
-     machines' threads in the side panel" (on by default) turns the plain click back to full
+     machine's threads open as before). Settings → Labs → Customizations → "Open
+     background and other machines' threads in the side panel" (on by default) turns the plain click back to full
      screen for both, with ⌘/Ctrl, middle click and the panel button opening the side panel.
      Such a tab keeps the lane's own right panel, since the coordinator's file, diff and terminal
      tabs are another machine's: its tool diffs, file links and its own lanes open there, with
@@ -185,17 +185,17 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      takes no room while nothing waits. While any thread is
      running on any connected machine, a small pill with a spinner and the count appears in the
      footer beside Settings and Usage; click it for the running threads grouped by machine
-     (bots' background lanes tagged `bg`), and click a row to open that thread. It hides when
+     (bots' background lanes tagged Background), and click a row to open that thread. It hides when
      nothing runs. Right-click a thread in the list: "Nest
      under parent" or "Move to main sidebar" overrides that rule for the one thread (kept on
      this Mac). In Inbox mode (below) nothing nests: bots' threads list in its Running instead,
      and the strip lists only other Spaces' threads. Shift-,
      ⌘- or Ctrl-click in the sidebar's project menu picks several projects; with projects
-     picked, "Save view" keeps that set as a chip; rename or delete views here. A project scope
+     picked, "Save view" keeps that set as a chip; delete one there (its toast has Undo). A project scope
      (menu, view or Space) also lists threads delegated, spawned or launched from its threads,
      across environments (`delegatedFrom`, `lineage.parentThreadId`, the launch message's sender),
      while "Nest background threads" or Spaces is on.
-     "Arc-style Spaces sidebar" (on by default) shows one Space at a time: its own projects
+     "Spaces" (on by default) shows one Space at a time: its own projects
      (each project is in exactly one; new and unassigned ones land in the default Space),
      the threads delegated from them, and a grid of threads you pinned there (right-click a
      thread: Pin to top grid; not in Inbox mode, which lists them with the rest and keeps the pins
@@ -212,8 +212,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Ctrl+1 to Ctrl+9. Switching opens the thread last open in that Space (kept on this
      Mac) while it is still live and still in it, else keeps the open chat; opening a thread from
      elsewhere shows its Space and becomes that Space's last thread. The ••• next to the Space's
-     name edits its name, icon, tint, projects, order and default, deletes it, and has New Space
-     (so does Settings, Labs, Customizations).
+     name edits its name, icon, tint, projects, order and default, deletes it (its toast has
+     Undo), and has New Space (so does Settings, Labs, Customizations).
      ⌘1–9 jump to the grid's tiles first (holding ⌘ numbers them), then on down
      the list. While on, it replaces the project menu and saved views.
      Spaces are saved on this Mac only.
@@ -699,7 +699,7 @@ before showing its settings, the fork's included.
 | Background threads nest under their parent                  | none (fork-only)           | upstream separates bot threads          |
 | Scheduled jobs health on the Board (Jobs)                   | none (fork-only)           | the Board patch is dropped              |
 | Project scope follows delegated threads                     | none (fork-only)           | upstream scopes lanes with their parent |
-| Arc-style Spaces sidebar with pinned thread grids           | none (fork-only)           | upstream ships sidebar spaces           |
+| Spaces sidebar with pinned thread grids                     | none (fork-only)           | upstream ships sidebar spaces           |
 | Spaces swipe-back and slide polish                          | none (fork-only)           | the Spaces patch is dropped             |
 | Keep bot turns with questions or new handoffs open          | none (fork-only)           | the folding patch is dropped            |
 | Projects & bots in `@` mentions; hide files                 | none (fork-only)           | upstream mentions projects with `@`     |

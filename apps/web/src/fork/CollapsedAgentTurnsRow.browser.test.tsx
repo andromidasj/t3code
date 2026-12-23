@@ -8,8 +8,9 @@ import "~/index.css";
 import { act, render } from "../../test/render";
 import { MessagesTimeline } from "~/components/chat/MessagesTimeline";
 
-import { FORK_SETTINGS_STORAGE_KEY } from "./forkSettings";
+import { updateForkSettings } from "./forkSettings";
 
+/* oxlint-disable t3code/no-mock-soup-in-tests -- the timeline alone, over one fixed scheduled task */
 vi.mock(import("~/state/query"), async (original) => ({
   ...(await original()),
   useEnvironmentQuery: (() => ({
@@ -22,6 +23,7 @@ vi.mock(import("~/state/query"), async (original) => ({
     refresh: () => {},
   })) as never,
 }));
+/* oxlint-enable t3code/no-mock-soup-in-tests */
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-local");
 const CREATED_AT = "2026-11-25T19:12:28.000Z";
@@ -97,7 +99,7 @@ const ENTRIES: ReadonlyArray<Entry> = [
 ];
 
 function setFolding(enabled: boolean) {
-  localStorage.setItem(FORK_SETTINGS_STORAGE_KEY, JSON.stringify({ collapseAgentTurns: enabled }));
+  updateForkSettings({ collapseAgentTurns: enabled });
 }
 
 async function renderTimeline(entries: ReadonlyArray<Entry>) {

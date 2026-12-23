@@ -22,7 +22,7 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
-import { FORK_SETTINGS_STORAGE_KEY, updateForkSettings } from "./forkSettings";
+import { updateForkSettings } from "./forkSettings";
 
 // The socket is the only fake layer; see test/appScenarios.renders.tsx.
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- predates this rule; replace with a fake-driver scenario when this suite is next reworked
@@ -41,16 +41,13 @@ const menuOptions = () =>
   );
 
 it("lists projects first in the @ menu, inserts @Name, and hides workspace files until turned off", async () => {
-  localStorage.setItem(
-    FORK_SETTINGS_STORAGE_KEY,
-    JSON.stringify({
-      collapseAgentTurns: false,
-      sidebarHierarchyEnabled: false,
-      spacesEnabled: false,
-      composerProjectMentions: true,
-      hideComposerWorkspaceFiles: true,
-    }),
-  );
+  updateForkSettings({
+    collapseAgentTurns: false,
+    sidebarHierarchyEnabled: false,
+    spacesEnabled: false,
+    composerProjectMentions: true,
+    hideComposerWorkspaceFiles: true,
+  });
   const thread = threadWithHistory("thread-mentions", 1);
   using _environment = installFakeEnvironment([thread], {
     extraProjects: [

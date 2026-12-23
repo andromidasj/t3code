@@ -278,6 +278,18 @@ describe("Nested background threads", () => {
     await expect
       .element(page.getByRole("option", { name: /desk/ }))
       .toHaveAttribute("aria-selected", "true");
+
+    // The delete badge overhangs the chip, but not over Save view beside it.
+    await userEvent.keyboard("{Escape}");
+    const saveView = screen.getByRole("button", { name: "Save view" });
+    await expect.element(saveView).toBeVisible();
+    await userEvent.hover(chip);
+    await vi.waitFor(() => expect(getComputedStyle(remove).opacity).toBe("1"));
+    const save = saveView.element().getBoundingClientRect();
+    expect(remove.getBoundingClientRect().right).toBeGreaterThan(save.left);
+    expect(document.elementFromPoint(save.left + 1, save.top + save.height / 3)).toBe(
+      saveView.element(),
+    );
   });
 
   it("is upstream's sidebar when turned off", async () => {

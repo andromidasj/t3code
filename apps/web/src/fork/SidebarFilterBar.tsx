@@ -73,9 +73,10 @@ function SidebarProjectViews(props: {
     setNaming(false);
   };
   return (
-    // The touch row gap keeps a chip's delete button, which overhangs it by 8px, off the chip above.
+    // A chip's delete button overhangs its corner by 8px. The touch gap and padding keep it off
+    // what sits above, and each control is positioned, so the next one covers the overhang.
     <div
-      className="flex flex-wrap items-center gap-1 pointer-coarse:gap-y-2"
+      className="flex flex-wrap items-center gap-1 pointer-coarse:gap-y-2 pointer-coarse:pt-0.5"
       aria-label={gt`Saved views`}
       role="group"
     >
@@ -121,7 +122,7 @@ function SidebarProjectViews(props: {
           type="button"
           className={cn(
             CHIP_CLASS,
-            "border-dashed border-sidebar-border text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+            "relative border-dashed border-sidebar-border text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
           )}
           onClick={() => setNaming(true)}
         >

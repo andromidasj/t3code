@@ -165,7 +165,7 @@ export function readBoardSentAnswers(): BoardSentAnswers {
 type AskWords = Pick<BoardItem, "ask" | "summary" | "options">;
 type AskStart = Pick<BoardItem, "startsAt" | "when">;
 type AskNotes = Pick<BoardItem, "details" | "body">;
-type AskStatus = Pick<BoardItem, "status" | "turn" | "turnSince" | "turns">;
+type AskStatus = Pick<BoardItem, "status" | "turn" | "turnSince" | "turns" | "changes">;
 type AnsweredAsk = AskWords & AskStart & AskNotes;
 
 /**
@@ -351,7 +351,8 @@ export function findRevisedBoardAnswer(
     // A reply speaks for itself, at the top of the ask.
     if (returned?.entry.kind !== "changed" || returned.message === null) return null;
     const message = askSentMessage(returned.message);
-    return message === null ? null : { sent: message, release: "reworded" };
+    if (message === null) return null;
+    return { sent: message, release: item.changes?.state === "same" ? "handedBack" : "reworded" };
   }
   const entry = heldAnswer(sent, key);
   if (entry === null || questionedSince(entry, item)) return null;

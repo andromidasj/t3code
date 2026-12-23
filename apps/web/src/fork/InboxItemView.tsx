@@ -59,8 +59,9 @@ import { useRouter } from "@tanstack/react-router";
 
 import { askCitationMessageId } from "./askCitation";
 import { AskQuestions } from "./AskQuestions";
-import { AskBotTurn, AskFold, AskReplyView, AskRounds, AskTurnLine } from "./AskTurns";
-import { askOpenRound, askReply, askReturn } from "./askTurns.logic";
+import { AskReturnedFolds, AskReturnedText, AskText } from "./AskReturned";
+import { AskBotTurn, AskFold, AskRounds, AskTurnLine } from "./AskTurns";
+import { askBack, askOpenRound, askReply } from "./askTurns.logic";
 import { askDetails, splitAskQuestions } from "./askQuestions.logic";
 import {
   boardAskRevision,
@@ -468,7 +469,7 @@ const CARD_CLASS =
 
 /**
  * An ask's text on its card, with its links opening beside it (`panelRef` for one with no thread).
- * `children`, its answers, go under that text, or under its bot's reply once it has a history.
+ * `children`, its answers, go under that text, and above it while its bot has the ask.
  */
 function InboxAskBody(props: {
   readonly row: BoardItemRow;
@@ -537,19 +538,12 @@ function InboxAskBody(props: {
   );
   const { details, questions } = splitAskQuestions(askDetails(item));
   const folds = item.details === null ? [] : item.folds;
-  const reply = askReply(item);
+  const returned = askBack(item);
   const open = askOpenRound(item);
-  const earlier = (open ?? askReturn(item))?.earlier ?? [];
+  const earlier = open?.earlier ?? [];
   const text = (
     <>
-      {item.summary === "" ? null : (
-        <div className="text-sm leading-relaxed">{markdown(item.summary, true)}</div>
-      )}
-      {details.trim() === "" ? null : (
-        <div className="border-border border-t pt-3 text-sm first:border-t-0 first:pt-0">
-          {markdown(details)}
-        </div>
-      )}
+      <AskText summary={item.summary} details={details} renderMarkdown={markdown} />
       {folds.map((fold) => (
         <AskFold key={fold.title} title={fold.title}>
           {markdown(fold.text)}
@@ -558,7 +552,6 @@ function InboxAskBody(props: {
       <AskQuestions questions={questions} renderMarkdown={markdown} />
     </>
   );
-  const moved = reply !== null || open !== null;
   return (
     <AskBoardLinks value={askLinks}>
       {/* One gallery across the banner, summary, details and folds. */}
@@ -566,19 +559,23 @@ function InboxAskBody(props: {
         {item.banner === null ? null : (
           <BoardNotReadyNote>{markdown(item.banner, true)}</BoardNotReadyNote>
         )}
-        {moved ? null : text}
-        {reply === null ? null : (
-          <AskReplyView key={reply.entry.at} text={reply.entry.text} renderMarkdown={markdown} />
-        )}
+        {returned !== null ? (
+          <AskReturnedText item={item} returned={returned} renderMarkdown={markdown} />
+        ) : open === null ? (
+          text
+        ) : null}
       </div>
       {props.children}
-      {!moved && earlier.length === 0 ? null : (
+      {returned === null ? null : (
         <div className="contents" data-image-gallery {...linkClicks}>
-          {moved ? (
-            <AskFold title={gt`Original ask`}>
-              <div className="flex flex-col gap-3">{text}</div>
-            </AskFold>
-          ) : null}
+          <AskReturnedFolds item={item} desk={desk} returned={returned} renderMarkdown={markdown} />
+        </div>
+      )}
+      {open === null ? null : (
+        <div className="contents" data-image-gallery {...linkClicks}>
+          <AskFold title={gt({ context: "heading over an ask's text" })`The ask`}>
+            <div className="flex flex-col gap-3">{text}</div>
+          </AskFold>
           {earlier.length === 0 ? null : (
             <AskFold title={gt`Earlier rounds (${{ count: earlier.length }})`}>
               <AskRounds rounds={earlier} deskName={desk.name} renderMarkdown={markdown} />

@@ -1,5 +1,5 @@
 import { boardItemKey, plainBoardText } from "./board.logic";
-import { boardThreadLinkRef } from "./boardAnswer.logic";
+import { boardThreadLinkRef, readableBoardAnswer } from "./boardAnswer.logic";
 import type { BoardData, BoardItem, BoardTurnEntry } from "./boardData";
 import { deskSourceSlug } from "./boardDiscovery";
 import type { BoardLinkTarget } from "./boardLinks";
@@ -83,6 +83,15 @@ export function askReturn(item: AskTurns): AskReturn | null {
     earlier: rounds.slice(0, -1),
   };
 }
+
+/** askReturn once it answers something: a bot's reply, or an ask handed back after a message. */
+export function askBack(item: AskTurns): AskReturn | null {
+  const returned = askReturn(item);
+  return returned?.entry.kind === "reply" || returned?.message != null ? returned : null;
+}
+
+export const isQuestion = (message: Pick<BoardTurnEntry, "text">) =>
+  readableBoardAnswer(message.text).includes("?");
 
 /** askReturn when the bot wrote a reply, which then opens the ask. */
 export function askReply(item: AskTurns): AskReturn | null {

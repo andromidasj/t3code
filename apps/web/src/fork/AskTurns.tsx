@@ -19,7 +19,7 @@ import { boardAnswerPreview } from "./boardAnswer.logic";
 import type { BoardDesk, BoardItem, BoardTurnEntry } from "./boardData";
 import { SentAnswerLink, SentTime } from "./SentAnswerLink";
 
-type RenderMarkdown = (text: string, inline?: boolean) => ReactNode;
+export type RenderMarkdown = (text: string, inline?: boolean) => ReactNode;
 
 const MESSAGE_LINK_CLASS =
   "rounded-sm underline decoration-muted-foreground/40 underline-offset-2 outline-none hover:text-foreground hover:decoration-current focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring";

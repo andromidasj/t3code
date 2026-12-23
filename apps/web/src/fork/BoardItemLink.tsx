@@ -18,7 +18,8 @@ import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 
-import { askReply, askReplyLine } from "./askTurns.logic";
+import { AskNowLabel } from "./AskReturned";
+import { askBack, askReplyLine } from "./askTurns.logic";
 import { boardDeskColors, boardItemKey, findBoardItem, plainBoardText } from "./board.logic";
 import { DeskBadge, ItemTypeBadge, NotReadyBadge, WhenBadge } from "./boardBadges";
 import { BoardItemAnswer, hasBoardReplyDraft } from "./BoardItemAnswer";
@@ -241,8 +242,8 @@ export function BoardItemCard(props: {
   }
 
   const { item, desk } = row;
-  const reply = askReply(item);
-  const line = reply === null ? "" : askReplyLine(reply.entry.text);
+  const returned = askBack(item);
+  const line = returned?.entry.kind === "reply" ? askReplyLine(returned.entry.text) : "";
   const toggle = () => setExpanded((value) => !value);
   return (
     <div
@@ -293,9 +294,12 @@ export function BoardItemCard(props: {
       </div>
       {expanded ? (
         <>
-          {item.summary === "" || line !== "" ? null : (
-            <div className="text-muted-foreground text-sm leading-relaxed">
-              {plainBoardText(item.summary)}
+          {item.summary === "" || item.changes?.state === "same" ? null : (
+            <div className="flex flex-col gap-1 text-sm">
+              {returned === null ? null : <AskNowLabel item={item} />}
+              <div className="text-muted-foreground leading-relaxed">
+                {plainBoardText(item.summary)}
+              </div>
             </div>
           )}
           <BoardItemAnswer

@@ -314,9 +314,14 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Mac's record of a sent answer only bridges until the history has its message id (one with no id,
      any message of his at or after it; a reply its bot wrote after it also ends it). A returned ask
      opens with the bot's reply: its first line, then the points that need him (`- [?]`), the ones
-     left out (`- [-]`) and the ones done (`- [x]`, three before "N more done"), then the answer
-     buttons, with "Original ask" and "Earlier rounds" folded below; its row and its live card show
-     the reply's first line. One handed back with no reply keeps the one-line note. On the bot's
+     left out (`- [-]`) and the ones done (`- [x]`, three before "N more done"), under one line of
+     the message it answers. The ask as it reads now follows, open, then the answer buttons, then
+     folds: how it read before the message, its own folds and "Earlier rounds". board.py's `changes`
+     says how it differs from what he read: `same` folds the ask under the buttons as "The ask
+     (unchanged)", `some` tints the new parts and counts them on a badge, `new` (mostly rewritten)
+     only gets the badge, and with none it shows unmarked. Parts that Markdown ties together render
+     whole and unmarked. Its row and its live card show the reply's first line, and the open card the
+     ask's summary now. One handed back with no reply keeps the one-line note. On the bot's
      turn it shows the bot's latest `working` line and what he sent since it last asked. A closed ask
      lists its rounds. An ask with no `turn` behaves as it did before.
      In a chat (and its queue), a sent message's `Board <id>:` shows as a link with the ask's title; copy, edit and send

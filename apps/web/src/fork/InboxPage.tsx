@@ -67,6 +67,7 @@ import { useEnvironments } from "~/state/environments";
 import { toastAskGone } from "./askCitation";
 import {
   boardAskState,
+  deskAsksRead,
   boardItemDomain,
   findBoardItem,
   plainBoardText,
@@ -339,7 +340,13 @@ export function InboxPage() {
   const pagePanel =
     !split || (tab === "projects" && !splitOpen && (pagePanelOpen || reopenSplit === null));
   const listShown = inboxFind === undefined && (split || (askKey === null && detail === null));
-  const unreadAsks = board.failed.length > 0 || desks.some((desk) => desk.errors.length > 0);
+  const unreadDesks = desks.filter((desk) => !deskAsksRead(desk));
+  const unreadAsks =
+    board.failed.length === 0 && unreadDesks.length === 0
+      ? null
+      : {
+          desk: board.failed.length === 0 && unreadDesks.length === 1 ? unreadDesks[0]!.name : null,
+        };
   // Needs you with nothing waiting, filters off, no search, a desk to have asked, and every Board
   // and desk read.
   const zero =
@@ -348,7 +355,7 @@ export function InboxPage() {
     model.needs.length + model.requests.length + model.replies.length === 0 &&
     !filtered &&
     (search ?? "").trim() === "" &&
-    !unreadAsks &&
+    unreadAsks === null &&
     !pending;
   const connectBoard = () => void navigate({ to: "/settings/labs" });
 
@@ -590,9 +597,9 @@ function InboxMainList(props: {
   boardRead: boolean;
   /**
    * A Board's read failed or a desk of the Space reports files it couldn't read, so an empty
-   * Needs you may hide asks.
+   * Needs you may hide asks; null when every ask was read. `desk` when it is only that one's.
    */
-  unreadAsks: boolean;
+  unreadAsks: { readonly desk: string | null } | null;
   /** A Board hasn't answered yet, so an empty Needs you may still fill. */
   pending: boolean;
   /** Opens where a Board is connected; null once one is, or while that isn't known. */
@@ -1056,19 +1063,21 @@ function InboxEmpty(props: {
   tab: InboxTab;
   filtered: boolean;
   searching: boolean;
-  unreadAsks: boolean;
+  unreadAsks: { readonly desk: string | null } | null;
   pending: boolean;
   onConnect: (() => void) | null;
 }) {
   const gt = useGT();
   const unknown = props.tab === "needs" && !props.filtered;
-  const connect = unknown && !props.searching && !props.unreadAsks ? props.onConnect : null;
+  const connect = unknown && !props.searching && props.unreadAsks === null ? props.onConnect : null;
   const text = props.searching
     ? gt`Nothing in this list matches your search.`
     : props.filtered
       ? gt`No asks here match this filter.`
-      : unknown && props.unreadAsks
-        ? gt`Some asks couldn't be read. Refresh the board to try again.`
+      : unknown && props.unreadAsks !== null
+        ? props.unreadAsks.desk === null
+          ? gt`Some asks couldn't be read. Refresh the board to try again.`
+          : gt`Some ${{ desk: props.unreadAsks.desk }} asks couldn't be read. Refresh the board to try again.`
         : unknown && props.pending
           ? gt`Loading the board…`
           : connect !== null

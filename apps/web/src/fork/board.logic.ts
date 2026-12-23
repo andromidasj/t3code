@@ -616,10 +616,17 @@ export function findBoardDoneItem(
 }
 
 /**
+ * Whether board.py read every ask of the desk: it skips one whose file it can't parse and reports
+ * the file. Trouble with `runs.json` is about its jobs.
+ */
+export const deskAsksRead = (desk: Pick<BoardDesk, "errors">) =>
+  desk.errors.every((error) => error.startsWith("runs.json"));
+
+/**
  * Whether the Board lists `key` open, or has closed it: the Board that holds its desk answered,
  * its read went through, and the desk no longer lists it open. Unknown while its machine hasn't
- * answered, a read on it failed, its desk isn't loaded, or the desk reports files it couldn't
- * read (board.py skips an item whose file fails to parse, so its absence proves nothing).
+ * answered, a read on it failed, its desk isn't loaded, or some of the desk's asks couldn't be
+ * read (deskAsksRead), so its absence proves nothing.
  */
 export function boardAskState(
   board: Pick<BoardDataSnapshot, "data" | "unanswered" | "failed">,
@@ -629,7 +636,7 @@ export function boardAskState(
   const parsed = parseBoardItemKey(key);
   const desk = board.data?.desks.find((entry) => entry.slug === parsed?.deskSlug);
   const environmentId = desk?.environmentId ?? null;
-  if (desk === undefined || environmentId === null || desk.errors.length > 0) return "unknown";
+  if (desk === undefined || environmentId === null || !deskAsksRead(desk)) return "unknown";
   return board.unanswered.includes(environmentId) || board.failed.includes(environmentId)
     ? "unknown"
     : "gone";

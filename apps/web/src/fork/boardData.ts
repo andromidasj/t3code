@@ -65,9 +65,37 @@ export interface BoardItem {
   readonly turnSince?: string | null;
   /** The ask's history, oldest first. */
   readonly turns?: ReadonlyArray<BoardTurnEntry>;
+  /** On an ask back with the user: how it reads against what he had in front of him when he wrote. */
+  readonly changes?: BoardItemChanges;
 }
 
 export type BoardTurn = "josh" | "bot";
+
+/** The words an ask had, without its folded sections. */
+interface BoardItemWords {
+  readonly ask: string;
+  readonly summary: string;
+  readonly details: string;
+}
+
+/** A run of an ask's details that is all new or all as it was; the parts join into the details. */
+export interface BoardItemPart {
+  readonly text: string;
+  readonly new: boolean;
+  /** How many paragraphs or list items it holds. */
+  readonly count: number;
+}
+
+/** `new` is an ask mostly rewritten, which marks no parts. */
+type BoardItemChanges =
+  | { readonly state: "same" }
+  | {
+      readonly state: "some" | "new";
+      readonly before: BoardItemWords;
+      readonly askNew: boolean;
+      readonly summaryNew: boolean;
+      readonly parts: ReadonlyArray<BoardItemPart>;
+    };
 
 /** One entry of an ask's history (bot-desk BOARD.md, "Ask histories"). */
 export interface BoardTurnEntry {
@@ -312,11 +340,41 @@ function parseTurnEntry(value: unknown): BoardTurnEntry | null {
 const parseTurns = (value: unknown): BoardTurnEntry[] =>
   Array.isArray(value) ? value.map(parseTurnEntry).filter(present) : [];
 
+function parsePart(value: unknown): BoardItemPart | null {
+  if (!isRecord(value) || typeof value.text !== "string") return null;
+  return { text: value.text, new: value.new === true, count: finite(value.count) ?? 1 };
+}
+
+/** Undefined for anything half-read, so the ask shows whole and unmarked. */
+function parseChanges(value: unknown): BoardItemChanges | undefined {
+  if (!isRecord(value)) return undefined;
+  if (value.state === "same") return { state: "same" };
+  if ((value.state !== "some" && value.state !== "new") || !isRecord(value.before)) {
+    return undefined;
+  }
+  const list = value.state === "some" ? value.parts : [];
+  if (!Array.isArray(list)) return undefined;
+  const parts = list.map(parsePart).filter(present);
+  if (parts.length < list.length) return undefined;
+  return {
+    state: value.state,
+    before: {
+      ask: text(value.before.ask),
+      summary: text(value.before.summary).trim(),
+      details: text(value.before.details),
+    },
+    askNew: value.askNew === true,
+    summaryNew: value.summaryNew === true,
+    parts,
+  };
+}
+
 function parseItem(value: unknown): BoardItem | null {
   if (!isRecord(value)) return null;
   const id = text(value.id).trim();
   if (id === "") return null;
   const startsAt = parseStartsAt(value.startsAt);
+  const changes = value.turn === "josh" ? parseChanges(value.changes) : undefined;
   return {
     id,
     type: text(value.type),
@@ -348,6 +406,7 @@ function parseItem(value: unknown): BoardItem | null {
           turn: value.turn,
           turnSince: isoOrNull(value.turnSince),
           turns: parseTurns(value.turns),
+          ...(changes === undefined ? {} : { changes }),
         }
       : {}),
   };

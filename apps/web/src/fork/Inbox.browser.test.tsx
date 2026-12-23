@@ -3094,9 +3094,9 @@ it("keeps an open ask whose desk reads with errors, never landing on a false inb
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
   );
-  // Its list says asks couldn't be read rather than inbox zero.
+  // Its list says whose asks couldn't be read rather than inbox zero.
   await expect
-    .element(page.getByText("Some asks couldn't be read. Refresh the board to try again."))
+    .element(page.getByText("Some Studio asks couldn't be read. Refresh the board to try again."))
     .toBeVisible();
   expect(document.querySelector("[data-inbox-zero]")).toBeNull();
 
@@ -3107,6 +3107,21 @@ it("keeps an open ask whose desk reads with errors, never landing on a false inb
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
   );
   await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
+});
+
+// Dec 22: board.py's reminders for the bot came as errors, and a cleared inbox said asks were unread.
+it("reaches inbox zero on a desk whose Board has reminders for its bot, or trouble with its jobs", async () => {
+  const board = lastAskBoard();
+  await using env = await mountInbox({ view: "inbox", board, replySeen: true });
+  const { router } = env;
+  await openLastAsk(router);
+  Object.assign(board.desks[0]!, {
+    items: board.desks[0]!.items.filter((item) => item.id !== "budget"),
+    errors: ["runs.json: Expecting value: line 1 column 1 (char 0)"],
+    warnings: ["deploy.md: status: working for 30 hours"],
+  });
+  await refreshBoard();
+  await expectInboxZero(router);
 });
 
 it("keeps an open ask whose Board's read fails, and opens it once the read goes through", async () => {
@@ -10232,7 +10247,7 @@ it("keeps an ask's turn as its history has it: sent, caught up, answered, and a 
   await expect
     .element(askCardRegion().getByText("Reserve enough for the largest expected request."))
     .toBeVisible();
-  expect(askCardRegion().getByText("Original ask").query()).toBeNull();
+  expect(document.querySelector("[data-ask-now], [data-ask-answer]")).toBeNull();
   await askCardRegion()
     .getByRole("button", { name: /^Use the maximum/ })
     .click();
@@ -10324,8 +10339,10 @@ it("opens a returned ask with its bot's reply, what needs the user first, then o
     "The subtitle says",
     "The pay buttons",
     "3 more done",
+    "The ask",
+    "Requests above the limit fail.",
     "Use the maximum",
-    "Original ask",
+    "History",
   ].map((part) => text.indexOf(part));
   expect(order).not.toContain(-1);
   expect(order).toEqual(order.toSorted((a, b) => a - b));
@@ -10334,14 +10351,12 @@ it("opens a returned ask with its bot's reply, what needs the user first, then o
   await expect.element(card.getByText("The images load at once")).toBeVisible();
   await card.getByRole("button", { name: "Show less" }).click();
   expect(card.getByText("The images load at once").query()).toBeNull();
-  // The ask's own text is folded under the answers.
-  await expect
-    .element(card.getByText("Requests above the limit fail.", { exact: false }))
-    .not.toBeVisible();
-  await card.getByText("Original ask").click();
+  // Its desk doesn't say what changed, so the ask shows open and unmarked.
   await expect
     .element(card.getByText("Requests above the limit fail.", { exact: false }))
     .toBeVisible();
+  expect(document.querySelector("[data-ask-now] [data-slot=badge]")).toBeNull();
+  expect(card.getByText(/^Before your/).query()).toBeNull();
   // A phone's width scrolls nothing sideways.
   await page.viewport(390, 900);
   await vi.waitFor(() =>
@@ -10368,6 +10383,182 @@ it("opens a returned ask with its bot's reply, what needs the user first, then o
   await vi.waitFor(() =>
     expect(messageDispatches().map((sent) => sent.text)).toEqual(["Board budget: Use the maximum"]),
   );
+});
+
+/** Where each text is on the ask's card, top to bottom; fails for one that isn't there. */
+function expectOrder(texts: ReadonlyArray<string>) {
+  const shown = askCardRegion().element().textContent!;
+  const order = texts.map((text) => shown.indexOf(text));
+  expect(order, texts.join(" / ")).not.toContain(-1);
+  expect(order).toEqual(order.toSorted((a, b) => a - b));
+}
+const newTexts = () =>
+  askCardRegion()
+    .getByRole("group", { name: "New since your message" })
+    .elements()
+    .map((element) => element.textContent!.trim());
+
+/** Opens the budget ask back with a reply to `message`, as `item` and its `changes` have it. */
+async function mountReturned(message: string, item: object, reply: string | null = "It's done.") {
+  const board = structuredClone(BOARD);
+  setTurns(board, "budget", "josh", [
+    turnEntry("josh", "message", "Use the maximum", 0, { messageId: "m0" }),
+    turnEntry("bot", "reply", "Set to the maximum.", 2),
+    turnEntry("josh", "message", "And soon", 4, { messageId: "m1" }),
+    turnEntry("josh", "message", message, 5, { messageId: "m2" }),
+    reply === null ? turnEntry("bot", "changed", "", 9) : turnEntry("bot", "reply", reply, 9),
+  ]);
+  Object.assign(board.desks[0]!.items[0]!, item);
+  const env = await mountInbox({ view: "inbox", board });
+  await mainRow(/How much budget/).click();
+  await expect.element(askCardRegion().getByText("Earlier rounds (1)")).toBeVisible();
+  return { env, board };
+}
+const BEFORE = {
+  ask: "How much budget should each request hold?",
+  summary: "Reserve enough for the largest expected request.",
+  details: "Ask support to raise the limit.",
+};
+
+it("opens a mostly rewritten ask under its bot's answer, above the buttons its keys press", async () => {
+  const { env: mounted } = await mountReturned("Can you write me the steps?", {
+    type: "do",
+    summary: "Two steps, five minutes.",
+    details: "1. Open the settings\n2. Set the limit",
+    changes: { state: "new", before: BEFORE, askNew: false, summaryNew: true },
+  });
+  await using env = mounted;
+  void env;
+  expectOrder([
+    'You asked: "Can you write me the steps?"',
+    "It's done.",
+    "What to do",
+    "New steps",
+    "Two steps, five minutes.",
+    "Set the limit",
+    "Use the maximum",
+    "Before your question",
+    "History",
+    "Earlier rounds (1)",
+  ]);
+  expect(newTexts()).toEqual([]);
+  expect(askCardRegion().getByText("Original ask").query()).toBeNull();
+  const old = askCardRegion().getByText("Ask support to raise the limit.");
+  await expect.element(old).not.toBeVisible();
+  await askCardRegion().getByText("Before your question").click();
+  await expect.element(old).toBeVisible();
+  await userEvent.keyboard("2");
+  await vi.waitFor(() =>
+    expect(messageDispatches().map((sent) => sent.text)).toEqual([
+      "Board budget: Add a safety margin",
+    ]),
+  );
+});
+
+const NEW_PARTS = [
+  { text: "Open times:\n\n1. Thursday 9 AM\n2. Thursday noon\n", new: false, count: 3 },
+  { text: "3. Thursday 4 PM\n   - ring twice\n", new: true, count: 1 },
+  { text: "4. Friday 9 AM\n\nSomeone has to be home.\n\n", new: false, count: 2 },
+  { text: "See [the list](https://example.com/list).\n\nBring a key.", new: true, count: 2 },
+];
+const PARTLY_NEW = {
+  details: NEW_PARTS.map((part) => part.text).join(""),
+  changes: { state: "some", before: BEFORE, askNew: false, summaryNew: true, parts: NEW_PARTS },
+};
+
+it("marks the new parts of a returned ask, keeping its numbers, and shows it whole when they can't stand alone", async () => {
+  const { env: mounted, board } = await mountReturned("Any later times.", PARTLY_NEW);
+  await using env = mounted;
+  void env;
+  expectOrder(['You wrote: "Any later times."', "It's done.", "The ask", "4 changes", "Use the"]);
+  expect(newTexts()).toEqual([
+    "Reserve enough for the largest expected request.",
+    expect.stringMatching(/^Thursday 4 PM\s*ring twice$/),
+    expect.stringMatching(/^See the list\.\s*Bring a key\.$/),
+  ]);
+  expect(
+    [...document.querySelectorAll<HTMLOListElement>("[data-ask-now] ol")].map((list) => list.start),
+  ).toEqual([1, 3, 4]);
+  await expect
+    .element(askCardRegion().getByRole("link", { name: "the list" }))
+    .toHaveAttribute("href", "https://example.com/list");
+  await expect.element(askCardRegion().getByText("Before your message")).toBeVisible();
+
+  // The link's address is in another part, so the details render as one and unmarked.
+  const tied = [
+    { text: "See [the list][1].\n\n", new: true, count: 1 },
+    { text: "Bring a key.\n\n[1]: https://example.com/list", new: false, count: 2 },
+  ];
+  const changes = { ...PARTLY_NEW.changes, summaryNew: false };
+  const budget = board.desks[0]!.items[0]!;
+  Object.assign(budget, {
+    details: tied.map((part) => part.text).join(""),
+    changes: { ...changes, parts: tied },
+  });
+  await refreshBoard();
+  await expect.element(askCardRegion().getByText("1 change", { exact: true })).toBeVisible();
+  await expect
+    .element(askCardRegion().getByRole("link", { name: "the list" }))
+    .toHaveAttribute("href", "https://example.com/list");
+  expect(newTexts()).toEqual([]);
+
+  // Nothing new to mark: text only came out, or only the title changed.
+  const kept = [{ text: "Bring a key.", new: false, count: 1 }];
+  Object.assign(budget, { details: "Bring a key.", changes: { ...changes, parts: kept } });
+  await refreshBoard();
+  await expect.element(askCardRegion().getByText("Shortened")).toBeVisible();
+  Object.assign(budget, { changes: { ...changes, askNew: true, parts: kept } });
+  await refreshBoard();
+  await expect.element(askCardRegion().getByText("New title")).toBeVisible();
+});
+
+it("cites across the new and old parts of a returned ask", async () => {
+  const { env: mounted } = await mountReturned("Any later times.", PARTLY_NEW);
+  await using env = mounted;
+  void env;
+  dragSelect(askCardRegion().element(), "Thursday noon", "Friday");
+  await citeButton().click();
+  await userEvent.keyboard("{Enter}");
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{End}{Enter}");
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  const [sent] = messageDispatches() as ReadonlyArray<{ readonly text: string }>;
+  const [quote] = collectAssistantCitations(sent!.text);
+  expect(quote?.citation.text.split(/\s*\n\s*/)).toEqual([
+    "Thursday noon",
+    "Thursday 4 PM",
+    "ring twice",
+    "Friday",
+  ]);
+});
+
+it("folds a returned ask that reads the same under its buttons, with a reply or without", async () => {
+  const { env: mounted, board } = await mountReturned("Is that all?", {
+    changes: { state: "same" },
+  });
+  await using env = mounted;
+  void env;
+  expectOrder([
+    'You asked: "Is that all?"',
+    "It's done.",
+    "Use the maximum",
+    "The ask (unchanged)",
+    "History",
+    "Earlier rounds (1)",
+  ]);
+  expect(document.querySelector("[data-ask-now]")).toBeNull();
+  const summary = askCardRegion().getByText("Reserve enough for the largest expected request.");
+  await expect.element(summary).not.toBeVisible();
+  await askCardRegion().getByText("The ask (unchanged)").click();
+  await expect.element(summary).toBeVisible();
+
+  setTurns(board, "budget", "josh", [
+    turnEntry("josh", "message", "Is that all?", 5, { messageId: "m2" }),
+    turnEntry("bot", "changed", "", 9),
+  ]);
+  await refreshBoard();
+  await expect.element(returnedNote()).toMatchTextContent(/^Bot worked on it after you answered/);
+  expect(document.querySelector("[data-ask-answer], [data-ask-now]")).toBeNull();
 });
 
 it("shows an answer from another device while its bot has it, over what this Mac last sent", async () => {

@@ -109,6 +109,21 @@ describe("a reply", () => {
       { lead: "Hi", points: [{ state: "done", text: "One\nand more\n\nstill" }], rest: "After" },
     ],
     [
+      "a code block with blank lines under a point, then one of its own line",
+      "- [?] Run this:\n  ```sh\n  a\n\nb\n- [x] not one\n  ```\n  Then say so\n- [x] ```\n\n  c\n  ```\n\nAfter",
+      {
+        lead: "",
+        points: [
+          {
+            state: "needs",
+            text: "Run this:\n```sh\na\n\nb\n- [x] not one\n```\nThen say so",
+          },
+          { state: "done", text: "```\n\nc\n```" },
+        ],
+        rest: "After",
+      },
+    ],
+    [
       "a plain item between points",
       "- [x] One\n- plain\n- [?] Two",
       {

@@ -160,7 +160,7 @@ const POINT_STATE: Readonly<Record<string, AskPointState>> = {
   x: "done",
 };
 const POINT_ORDER: ReadonlyArray<AskPointState> = ["needs", "left", "done"];
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})/;
 /** A line that starts a block of its own, so it doesn't continue the point above it. */
 const BLOCK = /^ {0,3}(?:[-*+] |\d+[.)] |#{1,6} |>|`{3}|~{3})/;
 
@@ -178,29 +178,33 @@ export function parseAskReply(text: string): AskReply {
   let open: { readonly lines: string[] } | null = null;
   let blank = false;
   for (const line of text.split(/\r?\n/)) {
-    const mark = FENCE.exec(line)?.[1] ?? null;
     const point = fence === null ? POINT.exec(line) : null;
     if (point !== null) {
-      const next = { state: POINT_STATE[point[1]!.toLowerCase()]!, lines: [point[2] ?? ""] };
+      const first: string = point[2] ?? "";
+      const next = { state: POINT_STATE[point[1]!.toLowerCase()]!, lines: [first] };
       points.push(next);
       open = next;
       blank = false;
+      fence = FENCE.exec(first)?.[1] ?? null;
       continue;
     }
+    // A code block a point opened is the point's to its end, blank and unindented lines too.
     const continues =
       open !== null &&
-      (/^(?: {2,}|\t)/.test(line) || (!blank && fence === null && !BLOCK.test(line)));
+      (fence !== null || /^(?: {2,}|\t)/.test(line) || (!blank && !BLOCK.test(line)));
     if (line.trim() === "" && fence === null) {
       blank = true;
       (open?.lines ?? (points.length === 0 ? lead : rest)).push("");
       continue;
     }
-    if (continues) open!.lines.push(line.replace(/^(?: {2}|\t)/, ""));
+    const own = continues ? line.replace(/^(?: {2}|\t)/, "") : line;
+    if (continues) open!.lines.push(own);
     else {
       open = null;
       (points.length === 0 ? lead : rest).push(line);
     }
     blank = false;
+    const mark = FENCE.exec(own)?.[1] ?? null;
     if (mark !== null) {
       if (fence === null) fence = mark;
       else if (mark.startsWith(fence)) fence = null;

@@ -19,7 +19,12 @@ import type { BoardChunkState, BoardProjectChunk, BoardProjectWaiting } from "./
 import { projectMilestones, waitedFor } from "./homeProjects.logic";
 import type { InboxProjectEntry } from "./inbox.logic";
 import { InboxSequenceSteps, useInboxSequenceKeys } from "./InboxClosedAsk";
-import { InboxDetailToolbar, InboxDetailView, InboxOpenThreadButton } from "./InboxDetailToolbar";
+import {
+  InboxDetailToolbar,
+  InboxDetailView,
+  InboxOpenThreadButton,
+  InboxPanelNotice,
+} from "./InboxDetailToolbar";
 import {
   nowMs,
   ProjectDueDate,
@@ -28,10 +33,8 @@ import {
   useProjectLinks,
   useProjectName,
 } from "./InboxProjects";
-import { InboxPanelNotice } from "./InboxRuns";
 import { systemTimeZone } from "./inboxZero.logic";
 import { ProjectRing } from "./ProjectRing";
-import { useOpenThread } from "./useInbox";
 
 const SECTION_TITLE = "font-semibold text-xs";
 const LINK_ROW =
@@ -59,7 +62,6 @@ export function InboxProjectPanel(props: {
   const gt = useGT();
   const { entry, sequence } = props;
   const openProject = useOpenInboxProject();
-  const openThread = useOpenThread();
   const ref = useRef<HTMLDivElement>(null);
   const name = useProjectName(entry);
   const links = useProjectLinks(entry, props.panelRef);
@@ -99,7 +101,6 @@ export function InboxProjectPanel(props: {
   }
   const { plan, thread, desk } = entry.project;
   const milestones = projectMilestones(plan);
-  const position = index + 1;
   return (
     <InboxDetailView
       ref={ref}
@@ -112,15 +113,13 @@ export function InboxProjectPanel(props: {
               index={index}
               step={step}
               open={open}
-              positionLabel={gt({
-                context: "an open project's place in its list",
-              })`${{ position }} of ${{ count: sequence.length }}`}
+              count={sequence.length}
               previousLabel={gt`Previous project`}
               nextLabel={gt`Next project`}
             />
           }
         >
-          <InboxOpenThreadButton onOpen={thread === null ? null : () => void openThread(thread)} />
+          <InboxOpenThreadButton thread={thread} />
         </InboxDetailToolbar>
       }
     >

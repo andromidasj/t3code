@@ -41,6 +41,7 @@ import {
   INBOX_CARD_CLASS,
   InboxDetailToolbar,
   InboxDetailView,
+  InboxPanelNotice,
   InboxToolbarSteps,
 } from "./InboxDetailToolbar";
 import { matchesInboxShortcut } from "./inboxShortcuts.logic";
@@ -176,7 +177,7 @@ export function InboxSequenceSteps<T extends { readonly key: string }>(props: {
   readonly index: number;
   readonly step: (by: 1 | -1) => T | null;
   readonly open: (entry: T) => void;
-  readonly positionLabel: string;
+  readonly count: number;
   readonly previousLabel: string;
   readonly nextLabel: string;
 }) {
@@ -186,7 +187,8 @@ export function InboxSequenceSteps<T extends { readonly key: string }>(props: {
   const next = props.step(1);
   return (
     <InboxToolbarSteps
-      position={props.index < 0 ? null : props.positionLabel}
+      position={props.index + 1}
+      count={props.count}
       previous={{
         label: props.previousLabel,
         shortcut: split ? "previous" : "listUp",
@@ -325,31 +327,20 @@ export function InboxClosedAskPanel(props: {
   };
 
   if (entry === null) {
+    if (props.pending) return <InboxPanelNotice ref={ref} text={gt`Loading the board…`} />;
     return (
-      <div
-        ref={ref}
-        tabIndex={-1}
-        className="chat-composer-lane min-h-0 flex-1 overflow-y-auto outline-none"
-      >
-        <div className="chat-content-lane flex flex-col items-start gap-2 py-4">
-          <p className="text-muted-foreground text-sm">
-            {props.pending ? gt`Loading the board…` : gt`This ask is no longer in Recently closed.`}
-          </p>
-          {props.pending ? null : (
-            <Button size="xs" variant="outline" onClick={() => openClosed(null)}>
-              <ArrowLeftIcon />
-              {gt`Back to Recently closed`}
-            </Button>
-          )}
-        </div>
-      </div>
+      <InboxPanelNotice ref={ref} text={gt`This ask is no longer in Recently closed.`}>
+        <Button size="xs" variant="outline" onClick={() => openClosed(null)}>
+          <ArrowLeftIcon />
+          {gt`Back to Recently closed`}
+        </Button>
+      </InboxPanelNotice>
     );
   }
   const domain = boardItemDomain(entry.desk, { domain: entry.domain });
   const excerpt =
     evidence.kind === "located" && evidence.reply !== null ? replyExcerpt(evidence.reply) : "";
   const pendingLabel = gt({ context: "a closed ask's thread history is still loading" })`Loading…`;
-  const position = index + 1;
   return (
     <InboxDetailView
       ref={ref}
@@ -362,9 +353,7 @@ export function InboxClosedAskPanel(props: {
               index={index}
               step={step}
               open={(next) => openClosed(next.key, true)}
-              positionLabel={gt({
-                context: "an open ask's place in its list",
-              })`${{ position }} of ${{ count: sequence.length }}`}
+              count={sequence.length}
               previousLabel={gt`Previous ask`}
               nextLabel={gt`Next ask`}
             />

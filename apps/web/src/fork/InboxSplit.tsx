@@ -132,7 +132,7 @@ export function InboxSplit(props: {
         selection.content
       ) : (
         <>
-          {kind === "request" ? <InboxSplitHeading threadRef={threadRef} /> : null}
+          {kind === "request" ? <InboxSplitHeading threadRef={selection.threadRef} /> : null}
           {threadRef === null ? (
             card
           ) : (
@@ -154,7 +154,7 @@ export function InboxSplit(props: {
  * The chat header's path, which a request in the panel has no chat header for: its thread, which it
  * opens, then what the request asks for. An ask names its thread itself.
  */
-function InboxSplitHeading(props: { readonly threadRef: ScopedThreadRef | null }) {
+function InboxSplitHeading(props: { readonly threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const { threadRef } = props;
   const thread = useThreadShell(threadRef);
@@ -164,7 +164,7 @@ function InboxSplitHeading(props: { readonly threadRef: ScopedThreadRef | null }
       data-inbox-split-heading
       className="flex h-9 shrink-0 items-center gap-2 border-border/60 border-b px-4 text-sm"
     >
-      {threadRef === null || thread === null ? null : (
+      {thread === null ? null : (
         <button
           type="button"
           onClick={() => void openThread(threadRef)}

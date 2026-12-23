@@ -7,7 +7,7 @@ import { useProjects } from "~/state/entities";
 
 import { boardForSpace, parseBoardItemKey } from "./board.logic";
 import type { BoardData } from "./boardData";
-import { useForkSettings, type ForkSettings } from "./forkSettings";
+import { useForkSettings } from "./forkSettings";
 import { sharedResult, sharedValue } from "./sharedResult";
 import { resolveSpaceScope, type SpaceScope } from "./spacesView.logic";
 import type { LauncherEdges } from "./sidebarLineage";
@@ -20,28 +20,12 @@ import {
 const NO_EDGES: LauncherEdges = new Map();
 const NO_THREADS: readonly EnvironmentThreadShell[] = [];
 
-const sharedGroups = sharedValue<ReadonlyArray<SidebarProjectSnapshot>>();
-const sharedLaneKeys = sharedValue<ReadonlySet<string>>();
-const sharedSpaceScope = sharedResult(
-  (
-    settings: ForkSettings,
-    groups: ReadonlyArray<SidebarProjectSnapshot>,
-    threads: readonly EnvironmentThreadShell[],
-    launchers: LauncherEdges,
-    unresolvedLanes: ReadonlySet<string>,
-  ): SpaceScope | null =>
-    resolveSpaceScope({
-      state: {
-        spaces: settings.spaces,
-        defaultSpaceId: settings.defaultSpaceId,
-        activeSpaceId: settings.activeSpaceId,
-      },
-      groups,
-      threads,
-      launcherEdges: settings.sidebarHierarchyEnabled ? launchers : NO_EDGES,
-      requestLaunchers: launchers,
-      unresolvedLanes,
-    }),
+const scopeInput =
+  sharedValue<
+    Parameters<typeof resolveSpaceScope<EnvironmentThreadShell, SidebarProjectSnapshot>>[0]
+  >();
+const sharedSpaceScope = sharedResult((input: ReturnType<typeof scopeInput>) =>
+  resolveSpaceScope(input),
 );
 
 /**
@@ -57,12 +41,17 @@ export function useSpaceScope(threads: readonly EnvironmentThreadShell[]): Space
   const now = `${useNowMinute()}:00.000Z`;
   const unresolvedLanes = useUnresolvedLaneKeys(settings.spacesEnabled ? threads : NO_THREADS, now);
   if (!settings.spacesEnabled) return null;
+  const launchers = sharedLauncherEdges(threads, senders);
+  const { spaces, defaultSpaceId, activeSpaceId } = settings;
   return sharedSpaceScope(
-    settings,
-    sharedGroups(groups),
-    threads,
-    sharedLauncherEdges(threads, senders),
-    sharedLaneKeys(unresolvedLanes),
+    scopeInput({
+      state: { spaces, defaultSpaceId, activeSpaceId },
+      groups,
+      threads,
+      launcherEdges: settings.sidebarHierarchyEnabled ? launchers : NO_EDGES,
+      requestLaunchers: launchers,
+      unresolvedLanes,
+    }),
   );
 }
 

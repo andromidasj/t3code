@@ -14,6 +14,7 @@ import {
   InboxDetailToolbar,
   InboxDetailView,
   InboxOpenThreadButton,
+  InboxPanelNotice,
 } from "./InboxDetailToolbar";
 import {
   LIST_ITEMS_SHOWN,
@@ -31,7 +32,7 @@ import { SearchHighlight } from "./inboxSearch";
 import { Age } from "./InboxSidebar";
 import { countSplitOpen } from "./inboxUiStore";
 import { INBOX_PATH, inboxTabSearch } from "./inboxView";
-import { heldThreadShell, useOpenInboxEntry, useOpenThread } from "./useInbox";
+import { heldThreadShell, useOpenInboxEntry } from "./useInbox";
 
 /** Opens a run's job view in the main panel, or Running's list with none. */
 export function useOpenInboxRun() {
@@ -201,32 +202,6 @@ export function EndedRunLabel(props: { status: InboxEndedRunStatus }) {
   );
 }
 
-/** A panel's one line and its way back, while it has no job or project to show. */
-export function InboxPanelNotice({
-  ref,
-  text,
-  children,
-}: {
-  ref: RefObject<HTMLDivElement | null>;
-  text: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div
-      ref={ref}
-      tabIndex={-1}
-      className="chat-composer-lane min-h-0 flex-1 overflow-y-auto outline-none"
-    >
-      <div className="chat-content-lane flex flex-col items-start gap-2 py-4">
-        <p className="text-muted-foreground text-sm">{text}</p>
-        {children === undefined ? null : (
-          <div className="flex flex-wrap items-center gap-1">{children}</div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 /**
  * A run's job view; ↑↓ step through Running's list, jobs and asks, Escape goes back to it. A job
  * a full read of its desk no longer lists shows what was last seen of it; one whose desk can't
@@ -245,7 +220,6 @@ export function InboxRunPanel(props: {
   const { entry, sequence } = props;
   const openRun = useOpenInboxRun();
   const openEntry = useOpenInboxEntry();
-  const openThread = useOpenThread();
   const ref = useRef<HTMLDivElement>(null);
   const open = (next: InboxRunningEntry) =>
     next.kind === "run" ? openRun(next.key, true) : void openEntry(next, "running");
@@ -293,7 +267,6 @@ export function InboxRunPanel(props: {
   }
   const { run } = entry;
   const owner = runOwnerRef(run, heldThreadShell);
-  const position = index + 1;
   return (
     <InboxDetailView
       ref={ref}
@@ -306,15 +279,13 @@ export function InboxRunPanel(props: {
               index={index}
               step={step}
               open={open}
-              positionLabel={gt({
-                context: "an open job's place in its list",
-              })`${{ position }} of ${{ count: sequence.length }}`}
+              count={sequence.length}
               previousLabel={gt`Previous job`}
               nextLabel={gt`Next job`}
             />
           }
         >
-          <InboxOpenThreadButton onOpen={owner === null ? null : () => void openThread(owner)} />
+          <InboxOpenThreadButton thread={owner} />
         </InboxDetailToolbar>
       }
     >
@@ -380,14 +351,13 @@ function EndedRunArticle({
   steps: ReactNode;
 }) {
   const gt = useGT();
-  const openThread = useOpenThread();
   const { thread } = entry;
   return (
     <InboxDetailView
       ref={ref}
       toolbar={
         <InboxDetailToolbar {...toolbar}>
-          <InboxOpenThreadButton onOpen={thread === null ? null : () => void openThread(thread)} />
+          <InboxOpenThreadButton thread={thread} />
         </InboxDetailToolbar>
       }
     >
@@ -468,7 +438,6 @@ export function InboxEndedRunPanel(props: {
     back: () => openClosed(null),
     ref,
   });
-  const position = index + 1;
   return (
     <EndedRunArticle
       ref={ref}
@@ -480,9 +449,7 @@ export function InboxEndedRunPanel(props: {
           index={index}
           step={step}
           open={open}
-          positionLabel={gt({ context: "an open job's place in its list" })`${{ position }} of ${{
-            count: props.sequence.length,
-          }}`}
+          count={props.sequence.length}
           previousLabel={gt`Previous job`}
           nextLabel={gt`Next job`}
         />

@@ -1,12 +1,11 @@
 import { useGT } from "gt-react";
 import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, ArrowUpRightIcon } from "lucide-react";
-import type { ComponentProps, ReactElement, ReactNode } from "react";
+import type { ComponentProps, ReactNode, RefObject } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useRightPanelSheetLayout } from "~/hooks/useRightPanelSheetLayout";
-import { cn } from "~/lib/utils";
 
 import { useForkSettings } from "./forkSettings";
 import type { InboxTab } from "./inbox.logic";
@@ -18,33 +17,42 @@ import {
 } from "./inboxShortcuts.logic";
 import { useInboxSplit } from "./inboxView";
 import { useInboxUiStore } from "./inboxUiStore";
+import { useOpenThread } from "./useInbox";
 
 /** The card an open ask's, closed ask's or job's text sits on. */
 export const INBOX_CARD_CLASS =
   "flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5";
 
-/** A toolbar button, with its key in its tooltip. */
-export function InboxToolbarTooltip(props: {
+/** A toolbar button, named by `label` and with its key in its tooltip. */
+export function InboxToolbarButton({
+  label,
+  shortcut,
+  ...props
+}: {
   readonly label: string;
   readonly shortcut: InboxShortcutId;
-  readonly render: ReactElement;
-  readonly children: ReactNode;
-}) {
+} & Omit<ComponentProps<typeof Button>, "variant" | "aria-label" | "aria-keyshortcuts">) {
   const { inboxShortcuts } = useForkSettings();
-  const key = inboxShortcutLabel(inboxShortcuts, props.shortcut, navigator.platform);
+  const { platform } = navigator;
+  const key = inboxShortcutLabel(inboxShortcuts, shortcut, platform);
   return (
     <SharedTooltipTrigger
-      render={props.render}
+      render={
+        <Button
+          {...props}
+          variant="ghost-muted"
+          aria-label={label}
+          aria-keyshortcuts={inboxAriaKeyShortcut(inboxShortcuts, shortcut, platform)}
+        />
+      }
       side="bottom"
       label={
         <span className="flex items-center gap-1.5">
-          {props.label}
+          {label}
           {key === null ? null : <Kbd>{key}</Kbd>}
         </span>
       }
-    >
-      {props.children}
-    </SharedTooltipTrigger>
+    />
   );
 }
 
@@ -63,14 +71,13 @@ export function InboxDetailToolbar({
   readonly tab: InboxTab;
   readonly onBack: () => void;
   readonly steps: ReactNode;
-  readonly children?: ReactNode;
+  readonly children: ReactNode;
 } & Omit<ComponentProps<"div">, "className">) {
   const gt = useGT();
   const labels = useInboxTabLabels();
   const split = useInboxSplit();
   const overList = useRightPanelSheetLayout();
   const maximized = useInboxUiStore((state) => state.splitMaximized);
-  const { inboxShortcuts } = useForkSettings();
   const backTo = {
     needs: gt`Back to Needs you`,
     running: gt`Back to Running`,
@@ -88,31 +95,13 @@ export function InboxDetailToolbar({
         {/* The first button's label, not its edge, lines up with the text below. */}
         <div className="-mx-2 flex min-h-7 min-w-0 items-center gap-1">
           {split && !overList && !maximized ? null : (
-            <InboxToolbarTooltip
-              label={backTo}
-              shortcut="back"
-              render={
-                <Button
-                  size="xs"
-                  variant="ghost-muted"
-                  aria-label={backTo}
-                  aria-keyshortcuts={inboxAriaKeyShortcut(
-                    inboxShortcuts,
-                    "back",
-                    navigator.platform,
-                  )}
-                  onClick={onBack}
-                />
-              }
-            >
+            <InboxToolbarButton label={backTo} shortcut="back" size="xs" onClick={onBack}>
               <ArrowLeftIcon />
               {labels[tab]}
-            </InboxToolbarTooltip>
+            </InboxToolbarButton>
           )}
           {steps}
-          {children === undefined ? null : (
-            <div className="ms-auto flex min-w-0 items-center gap-0.5">{children}</div>
-          )}
+          <div className="ms-auto flex min-w-0 items-center gap-0.5">{children}</div>
         </div>
       </div>
     </div>
@@ -128,56 +117,51 @@ export interface InboxToolbarStep {
 
 /** "2 of 5", where the open row sits in its list, then ↑ and ↓. */
 export function InboxToolbarSteps(props: {
-  /** Null for a row its list doesn't hold. */
-  readonly position: string | null;
+  /** From 1; 0 for a row its list doesn't hold. */
+  readonly position: number;
+  readonly count: number;
   readonly previous: InboxToolbarStep;
   readonly next: InboxToolbarStep;
 }) {
-  const { inboxShortcuts } = useForkSettings();
+  const gt = useGT();
+  const { position, count } = props;
   const steps = [
     { id: "previous", step: props.previous, icon: <ArrowUpIcon /> },
     { id: "next", step: props.next, icon: <ArrowDownIcon /> },
   ] as const;
   return (
     <span className="inline-flex shrink-0 items-center gap-0.5">
-      {props.position === null ? null : (
+      {position === 0 ? null : (
         <span data-inbox-ask-position className="px-2 text-muted-foreground text-xs tabular-nums">
-          {props.position}
+          {gt({ context: "an open ask's place in its list" })`${{ position }} of ${{ count }}`}
         </span>
       )}
       {steps.map(({ id, step, icon }) => (
-        <InboxToolbarTooltip
+        <InboxToolbarButton
           key={id}
           label={step.label}
           shortcut={step.shortcut}
-          render={
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              disabled={step.open === null}
-              aria-label={step.label}
-              aria-keyshortcuts={inboxAriaKeyShortcut(
-                inboxShortcuts,
-                step.shortcut,
-                navigator.platform,
-              )}
-              onClick={() => step.open?.()}
-            />
-          }
+          size="icon-xs"
+          disabled={step.open === null}
+          onClick={() => step.open?.()}
         >
           {icon}
-        </InboxToolbarTooltip>
+        </InboxToolbarButton>
       ))}
     </span>
   );
 }
 
 /** Opens the thread behind what is open; nothing without one. */
-export function InboxOpenThreadButton(props: { readonly onOpen: (() => void) | null }) {
+export function InboxOpenThreadButton(props: {
+  readonly thread: { readonly environmentId: string; readonly threadId: string } | null;
+}) {
   const gt = useGT();
-  if (props.onOpen === null) return null;
+  const openThread = useOpenThread();
+  const { thread } = props;
+  if (thread === null) return null;
   return (
-    <Button size="xs" variant="ghost-muted" onClick={props.onOpen}>
+    <Button size="xs" variant="ghost-muted" onClick={() => void openThread(thread)}>
       <ArrowUpRightIcon />
       {gt`Open thread`}
     </Button>
@@ -188,13 +172,42 @@ export function InboxOpenThreadButton(props: { readonly onOpen: (() => void) | n
 export function InboxDetailView({
   toolbar,
   children,
-  className,
-  ...props
-}: { readonly toolbar: ReactNode } & ComponentProps<"div">) {
+  ref,
+}: {
+  readonly toolbar: ReactNode;
+  readonly children: ReactNode;
+  readonly ref: RefObject<HTMLDivElement | null>;
+}) {
   return (
-    <div {...props} className={cn("flex min-h-0 flex-1 flex-col", className)}>
+    <div ref={ref} className="flex min-h-0 flex-1 flex-col">
       {toolbar}
       <div className="chat-composer-lane min-h-0 flex-1 overflow-y-auto">{children}</div>
+    </div>
+  );
+}
+
+/** A panel's one line and its way back, while it has nothing to show. */
+export function InboxPanelNotice({
+  ref,
+  text,
+  children,
+}: {
+  ref: RefObject<HTMLDivElement | null>;
+  text: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      className="chat-composer-lane min-h-0 flex-1 overflow-y-auto outline-none"
+    >
+      <div className="chat-content-lane flex flex-col items-start gap-2 py-4">
+        <p className="text-muted-foreground text-sm">{text}</p>
+        {children === undefined ? null : (
+          <div className="flex flex-wrap items-center gap-1">{children}</div>
+        )}
+      </div>
     </div>
   );
 }

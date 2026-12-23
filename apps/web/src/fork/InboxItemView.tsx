@@ -99,7 +99,7 @@ import {
   INBOX_CARD_CLASS,
   InboxDetailToolbar,
   InboxToolbarSteps,
-  InboxToolbarTooltip,
+  InboxToolbarButton,
 } from "./InboxDetailToolbar";
 import { useInboxShown, useScopedInboxItem } from "./InboxItemScope";
 import { inboxKeyActs } from "./inboxKeys";
@@ -343,7 +343,6 @@ export function InboxAskToolbar(props: {
   const backToList = useBackToInboxList();
   const openThread = useOpenThread();
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
-  const { inboxShortcuts } = useForkSettings();
   const { copyToClipboard } = useCopyToClipboard<string>({
     onCopy: (askId) => toastManager.add({ type: "success", title: gt`Copied`, description: askId }),
   });
@@ -354,26 +353,16 @@ export function InboxAskToolbar(props: {
         <>
           <InboxCardMoves row={row} threadRef={threadRef} sent={sentAnswers} />
           {threadRef === null ? null : (
-            <InboxToolbarTooltip
+            <InboxToolbarButton
               label={conversationLabel}
               shortcut="conversation"
-              render={
-                <Button
-                  size="xs"
-                  variant="ghost-muted"
-                  aria-expanded={expanded}
-                  aria-keyshortcuts={inboxAriaKeyShortcut(
-                    inboxShortcuts,
-                    "conversation",
-                    navigator.platform,
-                  )}
-                  onClick={() => toggleInboxConversation(itemKey)}
-                />
-              }
+              size="xs"
+              aria-expanded={expanded}
+              onClick={() => toggleInboxConversation(itemKey)}
             >
               <MessagesSquareIcon />
               <span className="@max-lg/detail-toolbar:sr-only">{conversationLabel}</span>
-            </InboxToolbarTooltip>
+            </InboxToolbarButton>
           )}
           <Menu>
             <MenuTrigger
@@ -408,8 +397,8 @@ export function InboxItemCard(props: {
   readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
   readonly composerRef: InboxComposerRef;
-  /** What the composer covers of the timeline, from its bottom. */
-  readonly bottomInset: number;
+  /** What the composer covers of the card's scroller, from its bottom. */
+  readonly bottomInset?: number;
   /** The thread waits on an approval whose controls only its conversation shows. */
   readonly pendingApproval?: boolean;
   /** The thread shows a provider question, which owns the composer and its digit keys. */
@@ -421,16 +410,15 @@ export function InboxItemCard(props: {
   useMarkInboxAskRead(row);
   const messageBlock = useInboxMessageBlock(row, props.threadRef, sentAnswers);
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
-  const { bottomInset } = props;
+  const { bottomInset = 0 } = props;
+  // The composer floats over the timeline, so only what clears it counts as shown.
   const observeAnswers = (node: HTMLElement | null) => {
     if (node === null) return;
-    const pane = node.closest("[data-fork-inbox-pane]");
     const observer = new IntersectionObserver(
       (entries) => useCardVisibility.setState({ visible: entries.at(-1)!.isIntersecting }),
       {
-        root: pane ?? node.closest(".messages-timeline-scroll"),
-        // The composer floats over the timeline, so only what clears it counts as shown there.
-        rootMargin: pane === null ? `0px 0px -${bottomInset}px 0px` : "0px",
+        root: node.closest("[data-fork-inbox-pane], .messages-timeline-scroll"),
+        rootMargin: `0px 0px -${bottomInset}px 0px`,
         // Short of 1, which a fraction of a pixel can keep a fully shown element from reaching.
         threshold: 0.98,
       },
@@ -981,13 +969,8 @@ export function InboxAskSteps(props: { readonly itemKey: string }) {
   }, [position, props.itemKey, tab]);
   return (
     <InboxToolbarSteps
-      position={
-        position === 0
-          ? null
-          : gt({ context: "an open ask's place in its list" })`${{ position }} of ${{
-              count: sequence.length,
-            }}`
-      }
+      position={position}
+      count={sequence.length}
       previous={step("previous", target(-1), gt`Previous ask`)}
       next={step("next", target(1), gt`Next ask`)}
     />
@@ -1333,7 +1316,6 @@ export function InboxItemPane(props: {
           inbox={props.inbox}
           threadRef={props.threadRef}
           composerRef={props.composerRef}
-          bottomInset={props.bottomInset}
           pendingApproval={props.pendingApproval}
           pendingQuestion={props.pendingQuestion}
         />

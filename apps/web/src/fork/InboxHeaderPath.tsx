@@ -6,23 +6,6 @@ import { inboxThreadRequest, type InboxRequestKind } from "./inbox.logic";
 import { useInboxRequestCard, useInboxRequestThread } from "./inboxRequests";
 import { useRouteInboxRequest } from "./inboxView";
 
-/** The chat header path's last segment over a thread request Needs you opened: the request's kind. */
-export function InboxHeaderPathSegment() {
-  const requestKey = useRouteInboxRequest();
-  return requestKey !== null ? <InboxRequestKindSegment requestKey={requestKey} /> : null;
-}
-
-function PathSeparator() {
-  return (
-    <span aria-hidden="true" className="flex shrink-0 items-center text-icon-muted">
-      <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
-    </span>
-  );
-}
-
-// No left margin: the thread title before it ends in its (hidden until hover) menu chevron.
-const SEGMENT_CLASS = "flex min-w-0 max-w-56 shrink-0 items-center gap-2 sm:gap-3";
-
 function useRequestKindNames(): Readonly<Record<InboxRequestKind, string>> {
   const gt = useGT();
   return {
@@ -35,17 +18,25 @@ function useRequestKindNames(): Readonly<Record<InboxRequestKind, string>> {
   };
 }
 
-function InboxRequestKindSegment(props: { readonly requestKey: string }) {
+/** The chat header path's last segment over a thread request Needs you opened: the request's kind. */
+export function InboxHeaderPathSegment() {
+  const requestKey = useRouteInboxRequest();
   const names = useRequestKindNames();
   const shell = useInboxRequestThread();
-  const card = useInboxRequestCard(props.requestKey);
+  const card = useInboxRequestCard(requestKey);
   const request = shell === null ? null : inboxThreadRequest(shell);
-  if (request === null) return null;
+  if (requestKey === null || request === null) return null;
   // A server's shell reads a link card as a secret; its card, once read, tells them apart.
   const kind = card?.kind ?? (request.kind === "secret" ? "action" : request.kind);
   return (
-    <span data-inbox-path-segment className={SEGMENT_CLASS}>
-      <PathSeparator />
+    // No left margin: the thread title before it ends in its (hidden until hover) menu chevron.
+    <span
+      data-inbox-path-segment
+      className="flex min-w-0 max-w-56 shrink-0 items-center gap-2 sm:gap-3"
+    >
+      <span aria-hidden="true" className="flex shrink-0 items-center text-icon-muted">
+        <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
+      </span>
       <span className="min-w-0 font-medium text-muted-foreground">
         <WorkspaceBreadcrumbText>{names[kind]}</WorkspaceBreadcrumbText>
       </span>

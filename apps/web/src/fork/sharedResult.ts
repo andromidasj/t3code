@@ -26,14 +26,4 @@ export function sharedResult<A extends ReadonlyArray<unknown>, R>(
 }
 
 /** One object for equal ones, such as each component's own decoding of the same stored record. */
-export function sharedValue<T extends object>(): (value: T) => T {
-  let shared: T | null = null;
-  const known = new WeakMap<T, T>();
-  return (value) => {
-    const seen = known.get(value);
-    if (seen !== undefined) return seen;
-    if (shared === null || !Equal.equals(shared, value)) shared = value;
-    known.set(value, shared);
-    return shared;
-  };
-}
+export const sharedValue = <T extends object>() => sharedResult((value: T) => value);

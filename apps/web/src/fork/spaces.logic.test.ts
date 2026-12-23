@@ -7,7 +7,6 @@ import {
   HOME_SPACE,
   moveProjectToSpace,
   moveSpace,
-  neighborSpaceId,
   nextSpaceLook,
   normalizeSidebarSpaces,
   normalizeSpaceLastThreads,
@@ -26,6 +25,7 @@ import {
   updateSpace,
   type SidebarSpace,
   type SidebarSpacesState,
+  spaceShortcutIndex,
 } from "./spaces.logic";
 
 const EMPTY: SidebarSpacesState = { spaces: [], defaultSpaceId: null, activeSpaceId: null };
@@ -125,13 +125,9 @@ describe("changing Spaces", () => {
     });
   });
 
-  it("switches only to a Space that exists, and finds neighbors", () => {
+  it("switches only to a Space that exists", () => {
     expect(setActiveSpace(three, "work").activeSpaceId).toBe("work");
     expect(setActiveSpace(three, "gone").activeSpaceId).toBe("eye");
-    const resolved = resolveSpaces(three);
-    expect(neighborSpaceId(resolved, -1)).toBe("home");
-    expect(neighborSpaceId(resolved, 1)).toBe("work");
-    expect(neighborSpaceId(resolveSpaces({ ...three, activeSpaceId: "work" }), 1)).toBeNull();
   });
 
   it("adds a Space after the others and shows it, with a look not yet taken", () => {
@@ -297,5 +293,27 @@ describe("Space last threads", () => {
     expect(resolve("home", { home: "env:settled" })).toBeNull();
     expect(resolve("home", { home: "env:gone" })).toBeNull();
     expect(resolve("home", { home: "env:a" }, "env:a")).toBeNull();
+  });
+});
+
+describe("Space shortcuts", () => {
+  const press = (
+    key: string,
+    modifiers: Partial<Record<"ctrl" | "meta" | "alt" | "shift", boolean>>,
+  ) => ({
+    key,
+    ctrlKey: modifiers.ctrl ?? false,
+    metaKey: modifiers.meta ?? false,
+    altKey: modifiers.alt ?? false,
+    shiftKey: modifiers.shift ?? false,
+  });
+
+  it("reads Ctrl+1 to Ctrl+9 and nothing else", () => {
+    expect(spaceShortcutIndex(press("1", { ctrl: true }))).toBe(0);
+    expect(spaceShortcutIndex(press("9", { ctrl: true }))).toBe(8);
+    expect(spaceShortcutIndex(press("0", { ctrl: true }))).toBeNull();
+    expect(spaceShortcutIndex(press("1", {}))).toBeNull();
+    expect(spaceShortcutIndex(press("1", { ctrl: true, meta: true }))).toBeNull();
+    expect(spaceShortcutIndex(press("1", { ctrl: true, shift: true }))).toBeNull();
   });
 });

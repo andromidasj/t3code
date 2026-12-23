@@ -48,6 +48,7 @@ import {
   useRouteInboxItem,
   useRouteInboxRequest,
   useRouteInboxTab,
+  useSpacePeeked,
   type SidebarView,
 } from "./inboxView";
 import type { SpaceScope } from "./spacesView.logic";
@@ -204,11 +205,14 @@ function useSidebarSection(
     boardAskState(board, routeItem) !== "unknown"
       ? scopedThreadKey(routeThread)
       : null;
+  const peeked = useSpacePeeked();
   const staleListed = staleThread !== null && (space === null || space.threadKeys.has(staleThread));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stores a chat whose ask left the Inbox under it as Threads' place, which the route tracking took for the Inbox's
   useEffect(() => {
-    if (staleThread !== null) rememberThreadsPlace(spaceId, staleListed ? staleThread : null);
-  }, [spaceId, staleListed, staleThread]);
+    if (staleThread !== null && !peeked) {
+      rememberThreadsPlace(spaceId, staleListed ? staleThread : null);
+    }
+  }, [peeked, spaceId, staleListed, staleThread]);
   const choose = useStableCallback((next: SidebarView) => {
     if ((next === "inbox") === shown) return;
     if (next === "inbox") {
@@ -332,7 +336,9 @@ const PLACE_ICONS: Readonly<Record<SidebarTab, React.ReactNode>> = {
 function InboxSectionRows(props: { readonly all: InboxModel }) {
   const gt = useGT();
   const tab = useRouteInboxTab();
-  const shown = useInboxShown();
+  const inboxShown = useInboxShown();
+  // The open place is still the Space's the swipe leaves.
+  const shown = !useSpacePeeked() && inboxShown;
   const navigate = useNavigate();
   const labels = useInboxTabLabels();
   const { isMobile, setOpenMobile } = useSidebar();

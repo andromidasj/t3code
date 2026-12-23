@@ -202,13 +202,11 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      for later). Switch with the dots above Settings (shown once there are two Spaces: the shown
      one filled, an amber mini-dot where something waits on you, in Inbox mode whatever its
      Inbox lists under Needs you, filters aside; the Space's name flashes as it changes), a
-     two-finger sideways swipe (one Space per swipe, however long its momentum or its drift up or
-     down; 40 px switches. A push that rises out of the last swipe's decaying momentum, 4 px and
-     1.5× above its low once it has fallen to 60% of its peak, or one the other way, is the next
-     swipe and switches again at once; otherwise the wheel resting 180 ms ends the swipe. On the
-     Mac desktop app the trackpad's own begin and end mark each gesture instead, so one gesture,
-     diagonal flicks and its momentum included, switches at most one Space, and the next gesture
-     switches again. Past the first or last Space the sidebar nudges 6 px and springs straight back), or
+     two-finger sideways swipe (the Spaces sit side by side in a sideways scroller, `SpacePager`,
+     so the page stays under the fingers and the browser settles it, off the main thread. It
+     reaches one Space either way per swipe; too short a swipe comes back. The search, the dots
+     and the chat stay put; the chat follows 80 ms after the page rests, so swiping straight on
+     skips the chats between. While a row is dragged or search lists threads it holds still), or
      Ctrl+1 to Ctrl+9. Switching opens the thread last open in that Space (kept on this
      Mac) while it is still live and still in it, else keeps the open chat; opening a thread from
      elsewhere shows its Space and becomes that Space's last thread. The ••• next to the Space's
@@ -227,8 +225,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      that menu and skips their search; threads, machines and models stay.
      "Disable swipe-to-navigate back/forward" (on by default) stops two-finger sideways swipes
      from going back or forward and showing the arrow; the shortcuts and header arrows still
-     work, and swipes still switch Spaces. Either way, a swipe that switched the Space never also
-     goes back or forward.
+     work, and swipes still switch Spaces. Either way, a swipe over the Spaces never goes back or
+     forward: upstream leaves anything that scrolls sideways alone.
      "Right panel size keys" set the open right panel (thread, Board, pull requests, issues) to
      2/3, 1/2 or 1/3 of the space beside the sidebar: ⌘⌃⌥⇧4, 5 and 6 by default, numpad digits
      too. Click one to record another key; Backspace clears it. They do nothing while the panel

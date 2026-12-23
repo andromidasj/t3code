@@ -8,6 +8,7 @@ import { boardForSpace, parseBoardItemKey } from "./board.logic";
 import type { BoardData } from "./boardData";
 import { useForkSettings } from "./forkSettings";
 import { resolveLauncherEdges } from "./launchedLanes";
+import { useSidebarSpaceId } from "./sidebarSpace";
 import { resolveSpaceScope, type SpaceScope } from "./spacesView.logic";
 import type { LauncherEdges } from "./sidebarLineage";
 import { useForkLauncherSenders, useUnresolvedLaneKeys } from "./useLaunchedLanes";
@@ -23,6 +24,7 @@ const NO_THREADS: readonly EnvironmentThreadShell[] = [];
  */
 export function useSpaceScope(threads: readonly EnvironmentThreadShell[]): SpaceScope | null {
   const settings = useForkSettings();
+  const sidebarSpaceId = useSidebarSpaceId();
   const groups = useSidebarProjectGroups();
   const senders = useForkLauncherSenders();
   const now = `${useNowMinute()}:00.000Z`;
@@ -33,7 +35,7 @@ export function useSpaceScope(threads: readonly EnvironmentThreadShell[]): Space
     state: {
       spaces: settings.spaces,
       defaultSpaceId: settings.defaultSpaceId,
-      activeSpaceId: settings.activeSpaceId,
+      activeSpaceId: sidebarSpaceId ?? settings.activeSpaceId,
     },
     groups,
     threads,

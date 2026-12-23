@@ -50,6 +50,7 @@ import {
   rememberSpaceThread,
   resolveSpaceNewThreadProjectRef,
   resolveSpaceReturnThread,
+  resolveSpaces,
   restoreSpace,
   setActiveSpace,
   setGridThread,
@@ -108,6 +109,14 @@ export interface ForkSidebarSpaces {
   readonly state: SidebarSpacesState;
   readonly save: (next: SidebarSpacesState) => void;
   readonly switchTo: (id: string) => void;
+  /** Where a swiped pager last rested, its chat maybe still to open; null when no swipe is on. */
+  readonly restingId: string | null;
+  /** A swipe brings `id` into view: the page shows it, and nothing else changes yet. */
+  readonly peek: (id: string) => void;
+  /** The pager rests on `id`; true when that Space is still to be opened (openResting). */
+  readonly rest: (id: string) => boolean;
+  /** Switches to the Space the pager rests on, its chat included. */
+  readonly openResting: () => void;
   /**
    * Shows `spaceId` and opens `ref` there, without the Space's last thread taking over and
    * without the route pulling the sidebar to another Space that also lists the thread.
@@ -146,7 +155,7 @@ export interface ForkSidebarSpaces {
   }) => boolean;
 }
 
-/** The sidebar the Space tint paints behind, which the swipe listens on. */
+/** The sidebar the Space tint paints behind, whose page a switch slides in. */
 export const SPACE_FRAME_ATTRIBUTE = "data-fork-space-frame";
 const spaceFrame = () =>
   document.querySelector(`[${SPACE_FRAME_ATTRIBUTE}]`)?.parentElement ?? null;
@@ -190,6 +199,13 @@ export function useSidebarSpaces(input: {
   const localLastVisitedAt = useUiStateStore((store) => store.threadLastVisitedAtById);
   const clearSelection = useThreadSelectionStore((store) => store.clearSelection);
   const [editorOpen, setEditorOpen] = useState(false);
+  // A swipe's page, ahead of the stored Space: what it shows, and where the pager last rested.
+  // It is over once the stored Space is no longer the one it left, whoever changed that.
+  const [storedSwipe, setSwipe] = useState<{
+    readonly from: string;
+    readonly shown: string;
+    readonly resting: string;
+  } | null>(null);
   const pendingSlideRef = useRef<{ readonly targetId: string; readonly direction: -1 | 1 } | null>(
     null,
   );
@@ -204,6 +220,8 @@ export function useSidebarSpaces(input: {
     defaultSpaceId: settings.defaultSpaceId,
     activeSpaceId: settings.activeSpaceId,
   };
+  const storedSpaceId = resolveSpaces(state).activeSpace.id;
+  const swipe = storedSwipe?.from === storedSpaceId ? storedSwipe : null;
   const routeThreadKey =
     input.routeThreadRef === null
       ? null
@@ -214,7 +232,7 @@ export function useSidebarSpaces(input: {
   const gridOn = !isInboxMode(settings);
   const view = enabled
     ? buildSpacesView({
-        state: gridOn ? state : withoutGrids(state),
+        state: withShownSpace(gridOn ? state : withoutGrids(state), swipe?.shown),
         groups: input.groups,
         threads,
         routeThreadKey,
@@ -265,6 +283,7 @@ export function useSidebarSpaces(input: {
   }, [enabled, routeInGrid, routeKept, routeOwnerKnown, routeReveal, routeSpaceId, routeThreadKey]);
 
   const shownSpaceIdForRoute = view?.shownSpace.id ?? null;
+  const swiping = swipe !== null;
   const routeInShownSpace =
     routeThreadKey !== null &&
     shownSpaceIdForRoute !== null &&
@@ -273,9 +292,10 @@ export function useSidebarSpaces(input: {
   useEffect(() => {
     if (!enabled || !routeInShownSpace || routeThreadKey === null || shownSpaceIdForRoute === null)
       return;
+    if (swiping) return;
     const last = readSpaceLastThreads();
     writeSpaceLastThreads(rememberSpaceThread(last, shownSpaceIdForRoute, routeThreadKey), last);
-  }, [enabled, routeInShownSpace, routeThreadKey, shownSpaceIdForRoute]);
+  }, [enabled, routeInShownSpace, routeThreadKey, shownSpaceIdForRoute, swiping]);
 
   const spaceIdsKey = view?.resolved.spaces.map((space) => space.id).join("\n") ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- forgets the last thread of a deleted Space
@@ -293,6 +313,8 @@ export function useSidebarSpaces(input: {
     });
   const shownSpace = view?.shownSpace ?? null;
   const shownSpaceId = shownSpace?.id ?? null;
+  // The stored Space, or the one the route just moved to, which is stored next.
+  const activeSpaceId = routeSpaceId ?? storedSpaceId;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- animates the freshly committed Space DOM and resets scroll after a Space switch
   useLayoutEffect(() => {
@@ -304,12 +326,13 @@ export function useSidebarSpaces(input: {
     playSpaceSlide(frame, pending.direction);
   }, [shownSpaceId]);
 
-  const switchTo = (id: string) => {
-    if (view === null || shownSpace === null || id === shownSpace.id) return;
+  const switchTo = (id: string, swiped = false) => {
+    setSwipe(null);
+    if (view === null || shownSpace === null) return;
     const { spaces } = view.resolved;
-    const from = spaces.indexOf(shownSpace);
+    const from = spaces.findIndex((space) => space.id === activeSpaceId);
     const to = spaces.findIndex((space) => space.id === id);
-    if (to < 0) return;
+    if (to < 0 || to === from) return;
     // A Space left on its Inbox comes back there: its sidebar opens the place once it shows.
     const inboxReturn = isInboxMode(settings) && readLastSidebarView(id) === "inbox";
     const returnKey = inboxReturn
@@ -338,7 +361,8 @@ export function useSidebarSpaces(input: {
     if (returnRef !== null && returnKey !== null) pendingRouteKeys.set(routeReveal, returnKey);
     else pendingRouteKeys.delete(routeReveal);
     clearSelection();
-    pendingSlideRef.current = { targetId: id, direction: to > from ? 1 : -1 };
+    // A swipe already brought the page in.
+    pendingSlideRef.current = swiped ? null : { targetId: id, direction: to > from ? 1 : -1 };
     if (inboxReturn) useInboxUiStore.setState({ spaceReturn: { spaceId: id, waitingFor: null } });
     save(setActiveSpace(state, id));
     if (inboxReturn) return;
@@ -352,7 +376,15 @@ export function useSidebarSpaces(input: {
       recordSidebarPlace(router);
     }
   };
+  const peek = (id: string) =>
+    setSwipe({ from: activeSpaceId, shown: id, resting: swipe?.resting ?? activeSpaceId });
+  const rest = (id: string) => {
+    if (id === activeSpaceId) setSwipe(null);
+    else setSwipe({ from: activeSpaceId, shown: id, resting: id });
+    return id !== activeSpaceId;
+  };
   const openThreadInSpace = (ref: ScopedThreadRef, id: string) => {
+    setSwipe(null);
     if (view === null || shownSpace === null) return;
     const { spaces } = view.resolved;
     const from = spaces.indexOf(shownSpace);
@@ -423,7 +455,13 @@ export function useSidebarSpaces(input: {
     routeThreadKey,
     state,
     save,
-    switchTo,
+    switchTo: (id) => switchTo(id),
+    restingId: swipe?.resting ?? null,
+    peek,
+    rest,
+    openResting: () => {
+      if (swipe !== null) switchTo(swipe.resting, true);
+    },
     openThreadInSpace,
     addSpace,
     deleteSpace: removeSpace,
@@ -507,6 +545,11 @@ const withoutGrids = (state: SidebarSpacesState): SidebarSpacesState => ({
     space.gridThreadKeys.length === 0 ? space : { ...space, gridThreadKeys: [] },
   ),
 });
+
+const withShownSpace = (
+  state: SidebarSpacesState,
+  shownId: string | undefined,
+): SidebarSpacesState => (shownId === undefined ? state : { ...state, activeSpaceId: shownId });
 
 function readSpacesState(): SidebarSpacesState {
   const { spaces, defaultSpaceId, activeSpaceId } = readForkSettings();

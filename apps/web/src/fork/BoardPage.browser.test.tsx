@@ -55,11 +55,13 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
 // One environment for the file: the app keeps its connection between tests.
 const THREAD = threadWithHistory("thread-b", 1);
 const DESK_THREAD = threadWithHistory("thread-desk", 1);
-// A user binding on ⌘Enter while the panel is open, which Board rows must leave alone.
+// A user binding on ⌘Enter while the panel is open, which Board rows must leave alone, and the
+// desktop app's next-tab key, whose default binds only there.
 const BASE_KEYBINDINGS = [
   ...DEFAULT_RESOLVED_KEYBINDINGS,
   ...compileResolvedKeybindingsConfig([
     { key: "mod+enter", command: "rightPanel.toggle", when: "rightPanelOpen" },
+    { key: "mod+alt+arrowright", command: "rightPanel.nextTab", when: "rightPanelOpen" },
   ]),
 ];
 installFakeEnvironment([THREAD, DESK_THREAD], {
@@ -951,7 +953,9 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
   expect(panel.getBoundingClientRect().width).toBeCloseTo(sheet.clientWidth, 0);
   expect(row.getBoundingClientRect().width).toBe(width);
   const sheetFocused = () =>
-    vi.waitFor(() => expect(document.activeElement?.contains(panel)).toBe(true));
+    vi.waitFor(() =>
+      expect(document.activeElement?.querySelector("[data-preview-panel-mode]")).not.toBeNull(),
+    );
   const openKey = () => {
     const { selection } = useBoardPanelStore.getState();
     return selection?.kind === "item" ? selection.key : null;
@@ -971,9 +975,13 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
 
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(tabs()).toContain("Bot chat"));
-  await vi.waitFor(() =>
-    expect(document.activeElement?.querySelector("[data-preview-panel-mode]")).not.toBeNull(),
-  );
+  await sheetFocused();
+  const nextTab = "{ControlOrMeta>}{Alt>}{ArrowRight}{/Alt}{/ControlOrMeta}";
+  await userEvent.keyboard(nextTab);
+  await vi.waitFor(() => expect(activeTab()).toBe("Bot chat"));
+  await userEvent.keyboard(nextTab);
+  await vi.waitFor(() => expect(activeTab()).toBe("Details"));
+  await sheetFocused();
   await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
   await vi.waitFor(() =>
     expect([THREAD.id, DESK_THREAD.id].map((id) => `/${ENVIRONMENT_ID}/${id}`)).toContain(

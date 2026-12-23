@@ -423,7 +423,7 @@ function BoardPageView() {
     if (!onFrame) moveBoardRowFocus(list, key.step);
   };
 
-  const onPanelKeyDown = useEffectEvent((event: KeyboardEvent) => {
+  const onPageKeyDown = (event: KeyboardEvent) => {
     if (isCommandPaletteOpen() || event.defaultPrevented) return;
     const command = resolveShortcutCommand(event, keybindings, {
       context: { ...boardShortcutContext(), rightPanelOpen: panelOpen },
@@ -461,7 +461,8 @@ function BoardPageView() {
     else if (panelModel.surfaces.some((surface) => surface.id === panelModel.activeTabId)) {
       panelModel.closeTab(panelModel.activeTabId ?? "");
     } else closeBoardPanel();
-  });
+  };
+  const onPanelKeyDown = useEffectEvent(onPageKeyDown);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the document right panel shortcuts and Escape while the Board is shown
   useEffect(() => {
@@ -973,7 +974,7 @@ function BoardPageView() {
             open={panelOpen}
             returnFocus={selectedRow}
             frameRef={panelFrameRef}
-            onArrow={onBoardKey}
+            onSheetKey={onPageKeyDown}
             animationDurationMs={panelAnimationsActive ? durationMs : 0}
           >
             <BoardRightPanel
@@ -1101,6 +1102,14 @@ function BoardPageView() {
 
 const BOARD_LINKS_SELECTION: BoardPanelSelection = { kind: "links" };
 const HOME_TODAY_ROWS = 4;
+const SHEET_STOPPED_KEYS = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+]);
 /**
  * The panel beside the Board, or over it on a narrow window as a thread's panel is. It sizes
  * itself as a column, so the sheet has it fill the sheet.
@@ -1110,18 +1119,18 @@ function BoardPanelFrame(props: {
   open: boolean;
   returnFocus: () => HTMLElement | null;
   frameRef: RefObject<HTMLDivElement | null>;
-  onArrow: (event: KeyboardEvent) => void;
+  onSheetKey: (event: KeyboardEvent) => void;
   animationDurationMs: number;
   children: ReactElement;
 }) {
   const { frameRef } = props;
   if (!props.sheet) return props.children;
   return (
-    // The sheet stops arrow keys on their way to the page, so they are read on the way in.
+    // The sheet stops these keys on their way to the page, so they are read on the way in.
     <div
       className="contents"
       onKeyDownCapture={({ key, nativeEvent }) => {
-        if (key === "ArrowUp" || key === "ArrowDown") props.onArrow(nativeEvent);
+        if (SHEET_STOPPED_KEYS.has(key)) props.onSheetKey(nativeEvent);
       }}
     >
       <RightPanelSheet

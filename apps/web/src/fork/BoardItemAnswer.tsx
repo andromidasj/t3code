@@ -593,6 +593,7 @@ export function BoardItemAnswer({
           data-ask-answers={props.oneLine ? undefined : ""}
           role="group"
           aria-label={gt`Answers`}
+          tabIndex={props.oneLine ? undefined : -1}
           // The chat's type-to-focus leaves these digits to the answers, as for a pending question.
           data-pending-user-input-options={
             bareDigitAnswers ? Math.min(answers.length, 9) : undefined
@@ -602,7 +603,7 @@ export function BoardItemAnswer({
             // Equal shares of the line, less for an answer that needs less, so a short one stays whole.
             props.oneLine
               ? "grid min-w-0 auto-cols-[minmax(0,max-content)] grid-flow-col"
-              : "flex flex-wrap",
+              : "-m-1 flex flex-wrap rounded-md p-1 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
           )}
         >
           {answers.map((option, index) => {

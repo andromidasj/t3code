@@ -10809,6 +10809,12 @@ it("keeps the Latest ask bar to one line: cut answers where they fit, else a but
   expect(bar.element().scrollWidth).toBeLessThanOrEqual(bar.element().clientWidth);
   await answers.click();
   await vi.waitFor(() => expect(cardAnswersShown()).toBe(true));
+  // Focus on the group, so a second Space or a held Enter answers nothing (Deep Review r1 #3).
+  expect(document.activeElement).toBe(cardAnswers());
+  await userEvent.keyboard(" ");
+  expect(messageDispatches()).toEqual([]);
+  cardAnswers().focus();
+  await userEvent.keyboard("{Tab}");
   expect(document.activeElement?.getAttribute("data-board-option")).toBe("1");
   await vi.waitFor(() => expect(latestAskBar().query()).toBeNull());
   // On the card a long answer starts at its button's left, beside a menu half as tall as it is.
@@ -10826,7 +10832,7 @@ it("keeps the Latest ask bar to one line: cut answers where they fit, else a but
   await vi.waitFor(() =>
     expect(cardAnswers().getBoundingClientRect().bottom).toBeLessThanOrEqual(composerTop() + 1),
   );
-  (document.activeElement as HTMLElement | null)?.blur();
+  expect(document.activeElement).toBe(cardAnswers());
   await userEvent.keyboard("3");
   await vi.waitFor(() =>
     expect(messageDispatches()).toMatchObject([{ text: "Board budget: Leave it alone" }]),

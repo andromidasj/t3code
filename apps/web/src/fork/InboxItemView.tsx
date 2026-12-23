@@ -1522,11 +1522,11 @@ function LatestAskBar(props: {
   );
 }
 
-/** Brings the card's answers into view, on its first. */
+/** Brings the card's answers into view, focus on their group: never an answer a held key would press. */
 function showCardAnswers() {
   const answers = document.querySelector<HTMLElement>("[data-fork-inbox-card] [data-ask-answers]");
   // Focus first: an ask under its thread's conversation holds its place until focus is in it.
-  answers?.querySelector("button")?.focus({ preventScroll: true });
+  answers?.focus({ preventScroll: true });
   answers?.scrollIntoView({ block: "center" });
 }
 

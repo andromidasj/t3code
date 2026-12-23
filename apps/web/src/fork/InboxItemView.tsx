@@ -38,7 +38,6 @@ import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { queuedRunEditDraftId, type DraftId } from "~/composerDraftStore";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -80,6 +79,7 @@ import {
   boardThreadLinkRef,
 } from "./boardAnswer.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
+import { inboxAskDraftId, moveInboxAskDraft } from "./inboxAskDraft";
 import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import { AskBoardLinks } from "./BoardItemLink";
 import { rewriteAskItemLinks, type AskItemTarget } from "./boardLinks";
@@ -191,7 +191,7 @@ export function useForkInboxRoute(input: {
   return {
     itemKey,
     expanded: expandedKey === itemKey,
-    draftTarget: queuedRunEditDraftId(input.routeThreadRef, `inbox:${itemKey}`) as DraftId,
+    draftTarget: inboxAskDraftId(input.routeThreadRef, itemKey),
     sendRef,
     /** Opens the next item once one is answered; the composer bar keeps it current. */
     advanceRef,
@@ -215,6 +215,27 @@ function useInboxItem(itemKey: string | null) {
 export function useAnswerableAskKey(itemKey: string | null): string | null {
   const { row, sent } = useInboxItem(itemKey);
   return row === null || isInboxAskInProgress(row.item, sent) ? null : row.key;
+}
+
+/** Reopens an ask where its answers now go, with what was typed over `from` (see moveInboxAskDraft). */
+function useReopenMovedAsk() {
+  const gt = useGT();
+  const { environments } = useEnvironments();
+  const openItem = useOpenInboxItem();
+  return (row: BoardItemRow, from: ScopedThreadRef | null) => {
+    const target = resolveInboxItemTarget(row, environments);
+    const to =
+      target.kind === "thread"
+        ? scopeThreadRef(EnvironmentId.make(target.environmentId), ThreadId.make(target.threadId))
+        : null;
+    if (moveInboxAskDraft(row.key, from, to)) {
+      toastManager.add({
+        type: "info",
+        title: gt`Attachments stay with the thread. A new thread takes only text here.`,
+      });
+    }
+    void openItem(row, { replace: true });
+  };
 }
 
 /** Marks the ask a card shows as read on this device, as it reads now. */
@@ -605,7 +626,7 @@ export function InboxAskPanel(props: {
   useMarkInboxAskRead(row);
   const { environments } = useEnvironments();
   const { inboxShortcuts } = useForkSettings();
-  const openItem = useOpenInboxItem();
+  const reopenAsk = useReopenMovedAsk();
   const advanceWithNotice = useInboxAdvanceWithNotice(useInboxModel(true));
   const backToList = useBackToInboxList();
   const router = useRouter();
@@ -699,7 +720,7 @@ export function InboxAskPanel(props: {
                       panelThreadRef={null}
                       numbered
                       onSent={() => advanceRef.current?.(row.key)}
-                      onPickDestination={() => void openItem(row, { replace: true })}
+                      onPickDestination={() => reopenAsk(row, null)}
                     />
                   )}
                 </InboxAskBody>
@@ -951,6 +972,7 @@ function InboxAnswerButtons({
 }) {
   const gt = useGT();
   const openItem = useOpenInboxItem();
+  const reopenAsk = useReopenMovedAsk();
   const { row } = props;
   const { block } = useInboxAnswerBlock(row, props.threadRef, props.sent);
   if (block === "answered" || block === "working") {
@@ -1015,7 +1037,7 @@ function InboxAnswerButtons({
           return addAnswerToComposer(props.composerRef, answer);
         }}
         onSent={() => props.inbox.advanceRef.current?.(row.key)}
-        {...(card ? { onPickDestination: () => void openItem(row, { replace: true }) } : {})}
+        {...(card ? { onPickDestination: () => reopenAsk(row, props.threadRef) } : {})}
       />
     </>
   );

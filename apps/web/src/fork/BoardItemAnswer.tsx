@@ -122,6 +122,13 @@ export function appendBoardReplyDraft(itemKey: string, text: string) {
   );
 }
 
+/** Takes this item's typed reply out of its field, "" when there is none. */
+export function takeBoardReplyDraft(itemKey: string): string {
+  const reply = readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft);
+  if (reply !== null) writeLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, null, ReplyDraft);
+  return reply ?? "";
+}
+
 /** hasBoardReplyDraft, kept current. */
 export function useHasBoardReplyDraft(itemKey: string): boolean {
   return useLocalStorage(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft)[0] !== null;

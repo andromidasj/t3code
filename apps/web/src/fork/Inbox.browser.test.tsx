@@ -3768,6 +3768,89 @@ const routeToNewThread = (...keys: ReadonlyArray<string>) =>
     ),
   );
 
+/** BOARD with its desk named after the render project, so Change offers a new thread there. */
+const RENDER_DESK_BOARD = { ...BOARD, desks: [{ ...BOARD.desks[0]!, name: "Render" }] };
+
+/** Picks where the open ask's answers go from its card's own menu. */
+const changeDestination = async (name: RegExp) => {
+  await page
+    .getByRole("article", { name: "Ask" })
+    .or(page.getByRole("region", { name: "Answer" }))
+    .getByRole("button", { name: "Change where answers go" })
+    .first()
+    .click();
+  await page.getByRole("menuitemradio", { name }).first().click();
+};
+
+it("carries what was typed on an ask to a new thread's reply, another thread and back", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  await using env = await mountInbox({ view: "inbox", board: RENDER_DESK_BOARD });
+  const { router } = env;
+  const deskRef = { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id };
+  useComposerDraftStore.getState().setPrompt(deskRef, "my own note");
+  await mainRow(/Send the launch note\?/).click();
+  await expect.element(itemEditor()).toBeVisible();
+  await userEvent.click(itemEditor());
+  await insertText("Wait for the numbers");
+
+  await changeDestination(/^New thread in render/);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await expect.element(reply).toHaveValue("Wait for the numbers");
+  await userEvent.click(reply);
+  await userEvent.keyboard("{End}, then send");
+  await expect.element(reply).toHaveValue("Wait for the numbers, then send");
+
+  // Back over its thread: once, with what was added, and never in the thread's own draft.
+  await changeDestination(new RegExp(`Thread ${DESK_THREAD.id}`));
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
+  );
+  await vi.waitFor(() =>
+    expect(itemEditor().element().textContent).toBe("Wait for the numbers, then send"),
+  );
+  expect(localStorage.getItem("t3code:fork:board-reply:studio/copy")).toBeOneOf([null, "null"]);
+
+  await changeDestination(new RegExp(`Thread ${OTHER_THREAD.id}`));
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`),
+  );
+  await vi.waitFor(() =>
+    expect(itemEditor().element().textContent).toBe("Wait for the numbers, then send"),
+  );
+  expect(readComposerDraftPrompt(deskRef)).toBe("my own note");
+  expect(sentBoardAnswers()).toEqual([]);
+});
+
+it("leaves an ask's image with its thread when only its text can go to a new one", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  await using _env = await mountInbox({ view: "inbox", board: RENDER_DESK_BOARD });
+  await mainRow(/Send the launch note\?/).click();
+  await expect.element(itemEditor()).toBeVisible();
+  await userEvent.click(itemEditor());
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+  itemEditor()
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+  await insertText("Use this one");
+
+  await changeDestination(/^New thread in render/);
+  await expect.element(page.getByRole("textbox", { name: "Reply" })).toHaveValue("Use this one");
+  await expect.element(page.getByText(/^Attachments stay with the thread/)).toBeVisible();
+
+  await changeDestination(new RegExp(`Thread ${DESK_THREAD.id}`));
+  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+  await vi.waitFor(() =>
+    expect(
+      itemEditor()
+        .element()
+        .textContent?.match(/Use this one/g),
+    ).toHaveLength(1),
+  );
+});
+
 it("shows a new-thread ask's card only in the Space whose Inbox lists it", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

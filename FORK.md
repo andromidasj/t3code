@@ -549,7 +549,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      to the thread the answer went to, and the ask stays open. A banner on the composer reads "Answering: <ask> · in <thread>", or
      "Following up on: <ask> · …"; only its tooltip shows
      the `Board <id>:` prefix and the thread's model, and the provider's predicted next prompt stays off there. An ask
-     without answer buttons says to type the answer. Under the full conversation the card sits
+     without answer buttons says to type the answer. Changing where an ask's answers go takes what was typed
+     along, to a thread's composer or a new thread's reply field; attachments stay with the thread, as the reply
+     field takes only text. Under the full conversation the card sits
      on its own tinted surface labelled **Your ask**. A `## Your questions` section in the ask's
      details (one `### <question> · <time>` per follow-up its bot answered, the answer under it)
      shows as a section of its own just above the answers, long answers clamped with Show all; one

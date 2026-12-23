@@ -599,17 +599,7 @@ it("keeps one flat list under the Space, the Inbox's places then Threads' list, 
     const item = place.element().closest("li")!;
     expect(getComputedStyle(item, "::before").content).toBe("none");
   }
-  // A divider, then Threads.
-  const divider = sections().element().parentElement!.querySelector('[role="separator"]')!;
-  expect(divider.getBoundingClientRect().top).toBeGreaterThan(
-    tab(/^Snoozed/)
-      .element()
-      .getBoundingClientRect().bottom - 1,
-  );
-  expect(divider.getBoundingClientRect().bottom).toBeLessThan(
-    threadsSection().element().getBoundingClientRect().top + 1,
-  );
-  // Needs you's count is amber while it holds any; Running has a still green dot while it does.
+  // Needs you's count is amber while it holds any; Running has a still dot while it does.
   await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
   expect(
     tab(/^Needs you/)
@@ -633,7 +623,7 @@ it("keeps one flat list under the Space, the Inbox's places then Threads' list, 
   expect(label.closest("button, a")).toBeNull();
   expect(label.hasAttribute("tabindex")).toBe(false);
   expect(label.querySelector("svg")).toBeNull();
-  expect(getComputedStyle(label).textTransform).toBe("uppercase");
+  expect(getComputedStyle(label).textTransform).toBe("none");
   expect(getComputedStyle(label).cursor).not.toBe("pointer");
   // Needs you names Open Needs you's key in its tooltip; the old ⇧⌘\ switches nothing.
   expect(
@@ -1443,9 +1433,7 @@ it("keeps the remembered ask on Open Needs you while its Board's read fails, and
     { tab: "needs", item: "studio/budget" },
   );
   // The list says the read failed rather than inbox zero (r1 #12).
-  await expect
-    .element(page.getByText("Some asks couldn't be read. Refresh the board to try again."))
-    .toBeVisible();
+  await expect.element(page.getByText("Some asks couldn't be read", { exact: true })).toBeVisible();
   expect(page.getByRole("heading", { name: "Inbox zero" }).query()).toBeNull();
 
   failing = false;
@@ -1764,12 +1752,11 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   // The Space's home is the list, not a new chat.
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
-  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/hold\?Studio.*Decide/);
+  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/hold\?.*Studio/);
   await expect.element(mainRow(/How much budget/)).toMatchTextContent("Reserve enough");
-  await expect
-    .element(mainRow(/How much budget/).getByRole("img", { name: "Priority 3 of 4" }))
-    .toBeVisible();
-  await expect.element(mainRow(/Send the launch note/).getByText("press")).toBeVisible();
+  // Its kind, priority and labels aren't in the list; labels are in the Filter menu.
+  await expect.element(mainRow(/How much budget/)).not.toMatchTextContent(/Decide|Priority/);
+  await expect.element(mainRow(/Send the launch note/)).not.toMatchTextContent(/press/);
   // The user's own thread with an unseen reply sits under the asks.
   await expect
     .element(page.getByRole("region", { name: "Replies" }).getByText(`Thread ${REPLY_THREAD.id}`))
@@ -1800,7 +1787,7 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   await vi.waitFor(() =>
     expect(rowKeys(mainAsks())).toEqual(["studio/renewal", "studio/offsite", "studio/invoice"]),
   );
-  await expect.element(mainRow(/Renew the domain/)).toMatchTextContent(/wakes /);
+  await expect.element(mainRow(/Renew the domain/)).toMatchTextContent(/Wakes /);
   await expect.element(mainRow(/Plan the offsite/)).toMatchTextContent("No wake time");
   await expect.element(mainRow(/Pay the invoice/)).toMatchTextContent("Waiting on finance");
   await expect.element(mainRow(/Pay the invoice/)).toMatchTextContent("No wake time");
@@ -1808,7 +1795,7 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   const recentlyClosed = page.getByRole("button", { name: "Recently closed", exact: true });
   await expect.element(recentlyClosed).toBeVisible();
   await recentlyClosed.click();
-  await expect.element(page.getByText("Nothing closed in the last 7 days.")).toBeVisible();
+  await expect.element(page.getByText("Nothing closed in the last 7 days")).toBeVisible();
   expect(router.state.location.search).toMatchObject({ inboxTab: "closed" });
   await expect
     .element(page.getByRole("heading", { level: 1, name: "Recently closed" }))
@@ -1861,7 +1848,7 @@ it("filters from one Filter menu: areas and labels as checkboxes, pills that rem
   await expect.element(check(/^Money/)).toMatchTextContent(/Money\s*0$/);
   await userEvent.keyboard("{Escape}");
   await tab(/^Snoozed/).click();
-  await expect.element(page.getByText("No asks here match this filter.")).toBeVisible();
+  await expect.element(page.getByText("Nothing here matches this filter")).toBeVisible();
 
   // Clear filter drops every pick.
   await clearFilter();
@@ -2114,7 +2101,7 @@ it("keeps a snoozed row's ask readable at phone width, its labels, wake time and
     .getByRole("listitem")
     .filter({ hasText: /Send the launch note/ });
   await expect.element(item.getByRole("button", { name: "Wake now" })).toBeVisible();
-  await expect.element(item).toMatchTextContent(/wakes Tomorrow 9:00\sAM/);
+  await expect.element(item).toMatchTextContent(/Wakes tomorrow 9:00\sAM/);
   const width = (text: string) =>
     Math.max(
       ...item
@@ -3096,7 +3083,7 @@ it("keeps an open ask whose desk reads with errors, never landing on a false inb
   );
   // Its list says whose asks couldn't be read rather than inbox zero.
   await expect
-    .element(page.getByText("Some Studio asks couldn't be read. Refresh the board to try again."))
+    .element(page.getByText("Some Studio asks couldn't be read", { exact: true }))
     .toBeVisible();
   expect(document.querySelector("[data-inbox-zero]")).toBeNull();
 
@@ -6251,7 +6238,7 @@ it("snoozes an ask from its row's menu on Central Time, lists it in Snoozed at o
   );
   await expect
     .element(mainRow(/Send the launch note/))
-    .toMatchTextContent(/wakes Tomorrow 9:00\sAM/);
+    .toMatchTextContent(/Wakes tomorrow 9:00\sAM/);
 
   // Change time on the Board's own snooze, then Wake now on this Mac's.
   await moveFromRowMenu("Renew the domain", "Change time", "Later today");
@@ -6264,7 +6251,7 @@ it("snoozes an ask from its row's menu on Central Time, lists it in Snoozed at o
   await vi.waitFor(() =>
     expect(rowKeys(mainAsks()).slice(0, 2)).toEqual(["studio/renewal", "studio/copy"]),
   );
-  await expect.element(mainRow(/Renew the domain/)).toMatchTextContent(/wakes (Today|Tomorrow) /);
+  await expect.element(mainRow(/Renew the domain/)).toMatchTextContent(/Wakes (today|tomorrow) /);
   await moveFromRowMenu("Send the launch note?", "Wake now");
   await vi.waitFor(() =>
     expect(sentBoardAnswers().at(-1)).toMatchObject({ text: "Board copy: Unpark" }),
@@ -6795,7 +6782,7 @@ it("searches the list as you type, on asks, summaries, details, desks and thread
   await userEvent.click(searchField());
   await userEvent.clear(searchField());
   await userEvent.keyboard("zebra");
-  await expect.element(page.getByText("Nothing in this list matches your search.")).toBeVisible();
+  await expect.element(page.getByText("Nothing matches your search")).toBeVisible();
   expect(page.getByRole("heading", { name: "Inbox zero" }).query()).toBeNull();
 });
 
@@ -9460,6 +9447,57 @@ it("draws only the widget kinds it knows (8d 4)", async () => {
   expect(screen.container.querySelector("ul")).toBeNull();
 });
 
+/** What each sidebar row that isn't a thread measures, by its text. */
+const sidebarRowMeasures = () =>
+  Object.fromEntries(
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-testid="space-header"], [data-fork-sidebar-menu] [data-sidebar="menu-button"]',
+      ),
+    ].map((row) => {
+      const icon = row.querySelector("[data-space-badge], svg")!.getBoundingClientRect();
+      const words = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, (node) =>
+        node.textContent!.trim() === "" || node.parentElement!.closest("svg, .sr-only")
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT,
+      );
+      const name = document.createRange();
+      name.selectNodeContents(words.nextNode()!);
+      const { left, height } = row.getBoundingClientRect();
+      return [
+        name.toString(),
+        {
+          height,
+          icon: [icon.width, icon.height],
+          inset: icon.left - left,
+          gap: Math.round(name.getBoundingClientRect().left - icon.right),
+        },
+      ];
+    }),
+  );
+const SIDEBAR_ROW = { height: 32, icon: [18, 18], inset: 8, gap: 8 };
+
+it("draws the Space, the Inbox's places, projects and the Board's pages as one kind of sidebar row", async () => {
+  using _clock = pinProjectsClock();
+  {
+    await using _env = await mountInbox({
+      view: "inbox",
+      board: boardWithProjects(),
+      threads: [BEACON_THREAD],
+    });
+    await vi.waitFor(() => expect(widgetKeys()).toHaveLength(3));
+    const names = ["Studio", "Needs you", "Running", "Snoozed", "Projects"];
+    expect(sidebarRowMeasures()).toEqual(
+      Object.fromEntries(
+        [...names, "Beacon", "Cobalt", "Atlas launch"].map((name) => [name, SIDEBAR_ROW]),
+      ),
+    );
+  }
+  await using _env = await mountInbox({ spacesOff: true });
+  await expect.element(boardRow()).toBeVisible();
+  expect(sidebarRowMeasures()).toEqual({ Home: SIDEBAR_ROW, Board: SIDEBAR_ROW });
+});
+
 // Last: turning Spaces off leaves the Board's shared reads in a state later mounts trip on.
 it("keeps Home and the Board, keys and all, with Spaces off, and has no Inbox", async () => {
   closeBoardTabsAfter();
@@ -10886,9 +10924,9 @@ it("keeps the timeline under a folded ask out of reach, but not the composer or 
 
 it("says no board is connected, not inbox zero, when there is none to have read", async () => {
   await using env = await mountInbox({ view: "inbox", board: null, replySeen: true });
-  await expect.element(page.getByText("No board is connected.")).toBeVisible();
+  await expect.element(page.getByText("No board is connected")).toBeVisible();
   expect(page.getByRole("heading", { name: "Inbox zero" }).query()).toBeNull();
-  await page.getByText("Connect Board").click();
+  await page.getByRole("button", { name: "Connect board" }).click();
   await vi.waitFor(() => expect(env.router.state.location.pathname).toBe("/settings/labs"));
 });
 

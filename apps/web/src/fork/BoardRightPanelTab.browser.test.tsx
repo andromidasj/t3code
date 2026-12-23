@@ -230,7 +230,7 @@ describe("Board tab beside a thread", () => {
   it("lines every row's time up in one column and steps through items from the keyboard", async () => {
     using stack = new DisposableStack();
     await setup(stack);
-    // A live thread waiting on approval, so Needs me holds a thread row too.
+    // A live thread waiting on approval, so Needs you holds a thread row too.
     const waiting = {
       ...shell("Eagle approval", eagle),
       hasPendingApprovals: true,
@@ -261,7 +261,7 @@ describe("Board tab beside a thread", () => {
     // Escape goes back. With an item open the arrows scroll its details.
     const focusedRow = () => document.activeElement?.getAttribute("data-board-row");
     await page.getByRole("button", { name: /^View:/ }).click();
-    await page.getByRole("menuitemradio", { name: /^Needs me/ }).click();
+    await page.getByRole("menuitemradio", { name: /^Needs you/ }).click();
     await userEvent.click(page.getByTestId("board-right-panel-tab").element(), {
       position: { x: 200, y: 700 },
     });

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
@@ -19,6 +20,7 @@ import { readLocalApi } from "~/localApi";
 
 import { boardThreadKey } from "./board.logic";
 import type { BoardChunkState } from "./boardData";
+import { BoardFoldButton, BoardSectionTitle } from "./boardRows";
 import {
   checkpoints,
   chunkProgress,
@@ -68,7 +70,7 @@ function LinkList({ title, links }: { title: string; links: readonly HomeLink[] 
   const gt = useGT();
   return (
     <div className="min-w-0">
-      <h4 className="mb-1 text-xs font-semibold">{title}</h4>
+      <h4 className="mb-1 text-xs font-medium">{title}</h4>
       {links.length === 0 && <p className="text-xs text-muted-foreground">{gt`None linked`}</p>}
       {links.map((link) => (
         <a
@@ -82,10 +84,10 @@ function LinkList({ title, links }: { title: string; links: readonly HomeLink[] 
             event.preventDefault();
             void api.shell.openExternal(link.url);
           }}
-          className="group flex items-center gap-2 border-t border-border/75 py-2 text-xs hover:bg-accent/40"
+          className="group flex items-center gap-2 border-t border-border/60 py-2 text-xs hover:bg-accent/60 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
           <span className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="font-mono break-all text-info-foreground group-hover:underline dark:text-board-later">
+            <span className="break-all text-info-foreground group-hover:underline">
               {link.label}
             </span>
             <span className="wrap-anywhere">{link.title}</span>
@@ -133,23 +135,25 @@ function ProjectCard({
       aria-expanded={selected}
       onClick={toggle}
       className={cn(
-        "flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-xl border border-border bg-linear-to-br from-current/5 to-transparent p-3.5 text-left text-xs hover:border-current/50 aria-expanded:border-current/80",
+        "flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-xl border border-border/60 bg-card p-4 text-left text-xs hover:bg-accent/60 aria-expanded:bg-accent outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         complete
-          ? "text-success-foreground dark:text-board-active"
+          ? "text-success-foreground"
           : priority === "1"
-            ? "text-warning-foreground dark:text-board-decision"
-            : "text-info-foreground dark:text-board-later",
+            ? "text-warning-foreground"
+            : "text-info-foreground",
       )}
     >
       <span className="flex w-full flex-wrap items-center gap-2">
         {priority && (
-          <span className="rounded bg-current/10 px-1.5 py-0.5 font-mono">{priority}</span>
+          <Badge size="sm" variant="outline">
+            {priority}
+          </Badge>
         )}
-        <span className="min-w-0 flex-1 text-sm font-semibold wrap-anywhere text-foreground">
+        <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere text-foreground">
           {name}
         </span>
         {plan?.due && (
-          <time dateTime={plan.due} className="text-2xs tabular-nums">
+          <time dateTime={plan.due} className="text-2xs text-muted-foreground tabular-nums">
             {plan.due}
           </time>
         )}
@@ -246,20 +250,20 @@ function ProjectCard({
       ) : (
         plan?.next && <span className="text-xs wrap-anywhere text-foreground">{plan.next}</span>
       )}
-      <span className="flex w-full flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
-        <span>
-          {gt`Active PRs`} {prs.length}
+      <span className="flex w-full items-end gap-1.5 text-2xs text-muted-foreground">
+        <span className="min-w-0 flex-1">
+          {[
+            [gt`Active PRs`, prs.length],
+            [gt`Linear tickets`, tickets.length],
+            ...(unknownPrs.length ? [[gt`Unknown PR status`, unknownPrs.length]] : []),
+          ]
+            .map((part) => part.join("\u00a0"))
+            .join("\u00a0· ")}
         </span>
-        <span>·</span>
-        <span>
-          {gt`Linear tickets`} {tickets.length}
-        </span>
-        {!!unknownPrs.length && (
-          <span>
-            · {gt`Unknown PR status`} {unknownPrs.length}
-          </span>
-        )}
-        <ChevronDownIcon className={cn("ml-auto size-3.5", selected && "rotate-180")} />
+        <ChevronDownIcon
+          aria-hidden
+          className={cn("mb-0.5 size-3 shrink-0 transition-transform", !selected && "-rotate-90")}
+        />
       </span>
     </button>
   );
@@ -278,6 +282,7 @@ function ProjectDetail({
 }) {
   const gt = useGT();
   const chunkLabels = useChunkLabels();
+  const [showThreads, setShowThreads] = useState(false);
   const { name, threads, plan, prs, tickets, unknownPrs, kept, chunks } = project;
   const labels = {
     scope: gt`Scope`,
@@ -290,9 +295,9 @@ function ProjectDetail({
   const update = (change: Partial<HomePlan>) =>
     save({ priority: "", due: "", next: "", verified: null, ...plan, ...change });
   return (
-    <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card/40 p-3.5">
+    <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold wrap-anywhere">{name}</h3>
+        <h3 className="text-sm font-medium wrap-anywhere">{name}</h3>
         <Button size="icon-xs" variant="ghost" aria-label={gt`Close project`} onClick={close}>
           <XIcon />
         </Button>
@@ -337,7 +342,7 @@ function ProjectDetail({
           {chunks.map((chunk) => (
             <li
               key={chunk.title}
-              className="flex min-w-0 items-baseline gap-2 border-t border-border/75 py-1.5"
+              className="flex min-w-0 items-baseline gap-2 border-t border-border/60 py-1.5"
             >
               <span className="w-14 shrink-0 text-2xs text-muted-foreground">
                 {chunkLabels[chunk.state]}
@@ -392,22 +397,25 @@ function ProjectDetail({
         <LinkList title={gt`Linear tickets`} links={tickets} />
       </div>
       {!!threads.length && (
-        <details className="min-w-0 text-xs">
-          <summary className="cursor-pointer font-medium">
-            {gt`Threads`} ({threads.length})
-          </summary>
-          {threads.map((thread) => (
+        <div className="-mx-2 min-w-0 text-xs">
+          <BoardFoldButton
+            title={gt`Threads`}
+            count={threads.length}
+            expanded={showThreads}
+            onClick={() => setShowThreads(!showThreads)}
+          />
+          {(showThreads ? threads : []).map((thread) => (
             <button
               key={boardThreadKey(thread)}
               type="button"
-              className="mt-1 flex w-full cursor-pointer items-center justify-between gap-2 rounded py-1 text-left wrap-anywhere hover:bg-accent"
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left wrap-anywhere hover:bg-accent/60 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               onClick={() => openThread(thread)}
             >
               {thread.title}
               <ArrowUpRightIcon className="size-3.5 shrink-0" />
             </button>
           ))}
-        </details>
+        </div>
       )}
     </div>
   );
@@ -440,35 +448,32 @@ export function HomeProjects({
   const projects = homeProjects(links, projectNames, plans);
   const current = projects.find((project) => project.key === selected);
   return (
-    <section className="@container/work flex min-w-0 flex-col gap-2.5">
+    <section className="@container/work flex min-w-0 flex-col gap-3">
       {focus && (
-        <div className="mb-2 flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card/40 p-3.5">
-          <div className="flex min-w-0 items-start gap-2">
-            <div className="min-w-0 flex-1">
-              <LinkList
-                title={focus === "prs" ? gt`Active PRs` : gt`Linear tickets`}
-                links={links[focus]}
-              />
-            </div>
-            {onCloseFocus && (
+        <div className="relative mb-1 flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4">
+          <LinkList
+            title={focus === "prs" ? gt`Active PRs` : gt`Linear tickets`}
+            links={links[focus]}
+          />
+          {onCloseFocus && (
+            <span className="absolute top-3 right-3 flex">
               <Button size="icon-xs" variant="ghost" aria-label={gt`Close`} onClick={onCloseFocus}>
                 <XIcon />
               </Button>
-            )}
-          </div>
+            </span>
+          )}
           {focus === "prs" && !!links.unknownPrs.length && (
             <LinkList title={gt`Unknown PR status`} links={links.unknownPrs} />
           )}
         </div>
       )}
-      <h2 className="flex flex-wrap items-baseline gap-3 text-base font-semibold">
-        {gt`Projects`}
+      <BoardSectionTitle title={gt`Projects`}>
         <span className="text-xs font-normal text-muted-foreground">{gt`By priority`}</span>
-      </h2>
+      </BoardSectionTitle>
       {!projects.length && (
         <p className="text-xs text-muted-foreground">{gt`No active projects in this view.`}</p>
       )}
-      <div className="grid gap-2.5 @md/work:grid-cols-2 @2xl/work:grid-cols-3">
+      <div className="grid gap-3 @md/work:grid-cols-2 @2xl/work:grid-cols-3">
         {(showAll ? projects : projects.slice(0, 3)).map((project) => (
           <ProjectCard
             key={project.key}

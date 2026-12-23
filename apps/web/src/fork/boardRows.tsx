@@ -1,5 +1,14 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import {
+  parseScopedThreadKey,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
+import {
+  EnvironmentId,
+  ThreadId,
+  type ScopedThreadRef,
+  type TimestampFormat,
+} from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import {
   ArrowUpRightIcon,
@@ -7,14 +16,22 @@ import {
   SplitIcon,
   ListTodoIcon,
   ChevronDownIcon,
-  ChevronRightIcon,
+  PinIcon,
 } from "lucide-react";
-import { useState, type MouseEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  memo,
+  useState,
+  type ComponentProps,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { RelativeTime } from "~/components/RelativeTime";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
 import {
   Menu,
   MenuItemDetail,
@@ -25,13 +42,15 @@ import {
   MenuRadioItem,
   MenuTrigger,
 } from "~/components/ui/menu";
-
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { Separator } from "~/components/ui/separator";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { Spinner } from "~/components/ui/spinner";
 import * as Schema from "effect/Schema";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { usePrimarySettings } from "~/hooks/useSettings";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { formatShortTimestamp } from "~/timestampFormat";
@@ -40,7 +59,6 @@ import {
   BOARD_GROUPINGS,
   NO_TAG_FILTER,
   boardDeskColors,
-  boardItemDomain,
   boardThreadKey,
   boardTodayContext,
   findDeskThreadRef,
@@ -51,7 +69,6 @@ import {
   type BoardGrouping,
   type BoardItemGroup,
   type BoardItemRow,
-  type BoardRow,
   type BoardTagFacets,
   type BoardProjectInput,
   type BoardTagFilter,
@@ -61,11 +78,10 @@ import {
   type BoardUrgency,
 } from "./board.logic";
 import { boardStartLabel, DeskBadge } from "./boardBadges";
-import type { BoardData } from "./boardData";
+import type { BoardData, BoardItem } from "./boardData";
 import { InboxCountChip } from "./InboxCountChip";
-import { IconAction } from "./boardPanels";
 
-export type ThreadOpener = (thread: BoardThreadInput, full: boolean) => void;
+export type ThreadOpener = (thread: BoardThreadInput, full?: boolean) => void;
 
 const BOARD_GROUPING_KEY = "t3code:fork:board-grouping";
 const BoardGroupingSchema = Schema.Literals(BOARD_GROUPINGS);
@@ -93,6 +109,8 @@ export function useBoardTagFilter() {
     BoardTagFilterSchema,
   );
 }
+
+const MENU_CHEVRON_CLASS = "size-3 shrink-0 text-muted-foreground/70";
 
 export function BoardTagMenus({
   showCounts = true,
@@ -143,7 +161,7 @@ export function BoardTagMenus({
               render={<Button size="sm" variant={picked.length ? "secondary" : "ghost"} />}
             >
               <span className="max-w-32 truncate">{title}</span>
-              <ChevronDownIcon />
+              <ChevronDownIcon aria-hidden className={MENU_CHEVRON_CLASS} />
             </MenuTrigger>
             <MenuPopup
               align="start"
@@ -223,7 +241,7 @@ export function BoardHeaderMenu<Value extends string>(props: {
       >
         {!props.compact && <span className="text-muted-foreground">{props.label}:</span>}
         <span className="truncate">{current.label}</span>
-        <ChevronDownIcon aria-hidden className="size-3 shrink-0 text-muted-foreground/70" />
+        <ChevronDownIcon aria-hidden className={MENU_CHEVRON_CLASS} />
       </MenuTrigger>
       <MenuPopup align="end" side="bottom" className="[&_[role=menuitemradio]]:cursor-pointer">
         <MenuRadioGroup value={props.value} onValueChange={(next) => props.onChange(next as Value)}>
@@ -252,213 +270,291 @@ export function BoardHeaderMenu<Value extends string>(props: {
   );
 }
 
+/** A section's title and count, as every section of the Board and Home heads itself. */
+export function BoardSectionTitle(props: { title: string; count?: number; children?: ReactNode }) {
+  return (
+    <h2 className="flex min-h-6 min-w-0 items-center gap-2 text-sm font-medium">
+      <span className="truncate">{props.title}</span>
+      {props.count === undefined ? null : (
+        <Badge size="sm" variant="secondary">
+          {props.count}
+        </Badge>
+      )}
+      {props.children}
+    </h2>
+  );
+}
+
+/** The official section fold with a title and count, for a list that starts folded. */
+export function BoardFoldButton({
+  title,
+  icon,
+  count,
+  ...button
+}: Omit<ComponentProps<typeof CollapsibleSectionHeader>, "children" | "title"> & {
+  title: string;
+  icon?: ReactNode;
+  count: number;
+}) {
+  return (
+    <CollapsibleSectionHeader {...button}>
+      <span className="flex items-center gap-2 [&_svg]:size-3.5">
+        {icon}
+        {title}
+        <span className="tabular-nums opacity-70">{count}</span>
+      </span>
+    </CollapsibleSectionHeader>
+  );
+}
+
 export function BoardSection(props: {
   title: string;
   count: number;
   /** Shown instead of the rows; null when there are rows. */
   empty: ReactNode;
+  /** The children are headed groups, set apart by space instead of a line. */
+  grouped?: boolean;
   children: ReactNode;
   /** Below the rows or the empty note, such as the Not ready and Later folds. */
   footer?: ReactNode;
 }) {
   return (
-    <section className="flex min-w-0 flex-col gap-3 ">
-      <h2 className="flex items-center gap-2 px-3 text-base font-semibold tracking-tight">
-        {props.title}
-        <span className="text-sm font-normal text-muted-foreground tabular-nums">
-          {props.count}
-        </span>
-      </h2>
+    <section className="@container/rows flex min-w-0 flex-col gap-2">
+      <div className="px-3">
+        <BoardSectionTitle title={props.title} count={props.count} />
+      </div>
       {props.empty !== null ? (
         <p className="px-3 text-muted-foreground text-sm">{props.empty}</p>
       ) : (
-        <div className="flex flex-col divide-y divide-border/60">{props.children}</div>
+        <div className={props.grouped ? "flex flex-col gap-3 pt-1" : ROW_LIST_CLASS}>
+          {props.children}
+        </div>
       )}
-      {props.footer ? <div className="flex flex-col gap-0.5">{props.footer}</div> : null}
+      {props.footer}
     </section>
   );
 }
 
+export const ROW_LIST_CLASS = "flex flex-col divide-y divide-border";
 const ROW_CLASS =
-  "flex w-full min-w-0 items-center gap-3 rounded-md px-3 py-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+  "flex w-full min-w-0 items-start gap-2 rounded-md px-3 py-2.5 text-left outline-none group-hover/row:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=true]:bg-accent";
+const ROW_ICON_CLASS =
+  "flex h-5 w-4 shrink-0 items-center justify-center text-muted-foreground [&_svg:not([class*='size-'])]:size-4";
+const ROW_TIME_CLASS =
+  "flex h-5 shrink-0 items-center whitespace-nowrap text-2xs text-muted-foreground tabular-nums";
+/** Rows scrolled out of view skip layout and paint; the size stands in until one is shown. */
+const ROW_BOX_CLASS =
+  "group/row relative min-w-0 [contain-intrinsic-size:auto_3.75rem] [content-visibility:auto]";
 
-export function BoardThreadRow(props: {
-  row: BoardRow;
-  showEnvironment: boolean;
-  environmentLabels: ReadonlyMap<string, string>;
-  selectedKey: string | null;
-  onOpen: ThreadOpener;
-  leading?: ReactNode;
-  status?: ReactNode;
+/** One live, running or pinned thread. Memoized: pass values that keep their identity. */
+export const BoardThreadRow = memo(function BoardThreadRow(props: {
+  thread: BoardThreadInput;
+  projectName: string | null;
+  /** Null hides it, while one environment is connected. */
+  environmentLabel?: string | null | undefined;
+  selected: boolean;
+  /** What a live thread waits on, or that it runs; null for a pinned one. */
+  state: BoardUrgency | "running" | null;
   timestamp: string;
+  onOpen: ThreadOpener;
 }) {
   const gt = useGT();
-  const { thread, projectName } = props.row;
-  const selected = props.selectedKey === boardThreadKey(thread);
-  const environmentLabel = props.showEnvironment
-    ? (props.environmentLabels.get(thread.environmentId) ?? null)
-    : null;
+  const { thread, projectName, environmentLabel, state, onOpen } = props;
   return (
-    <button
-      type="button"
-      data-board-row={boardThreadKey(thread)}
-      aria-current={selected || undefined}
-      className={cn(ROW_CLASS, selected && "bg-accent")}
-      onClick={(event: MouseEvent) => props.onOpen(thread, opensFullThread(event))}
-      onDoubleClick={() => props.onOpen(thread, true)}
-    >
-      <span className="flex size-4 shrink-0 items-center justify-center">{props.leading}</span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate font-medium text-sm">
-          {thread.title.trim() === "" ? gt`Untitled thread` : thread.title}
-        </span>
-        <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
-          {projectName === null ? null : <span className="truncate">{projectName}</span>}
-          {environmentLabel === null ? null : (
-            <Badge size="sm" variant="outline" className="shrink-0">
-              {environmentLabel}
-            </Badge>
-          )}
-        </span>
-      </span>
-      {props.status}
-      <span
-        data-board-time
-        className="w-14 shrink-0 text-right text-muted-foreground text-xs tabular-nums"
-      >
-        <RelativeTime timestamp={props.timestamp} />
-      </span>
-    </button>
-  );
-}
-
-export interface BoardItemListRowProps {
-  brief?: boolean;
-  featured?: boolean;
-  row: BoardItemRow;
-  color: string | undefined;
-  showDesk: boolean;
-  /** Off while the row sits under its domain's heading. */
-  showDomain: boolean;
-  selected: boolean;
-  onOpen: () => void;
-  /** Opens the desk's bot thread full screen; null when the desk has no thread here. */
-  onOpenDesk: (() => void) | null;
-}
-
-export function BoardItemListRow(props: BoardItemListRowProps) {
-  const gt = useGT();
-  const { item, desk } = props.row;
-  const { onOpenDesk } = props;
-  const domain = props.showDomain ? boardItemDomain(desk, item) : null;
-  const Icon = item.type === "send" ? SendIcon : item.type === "decide" ? SplitIcon : ListTodoIcon;
-  // The desk action sits over the time column on hover, so every row's time ends at one x.
-  return (
-    <div
-      className={cn(
-        "group/row relative flex min-w-0 items-center rounded-lg",
-        props.featured ? "hover:bg-foreground/5" : "hover:bg-accent/65",
-        props.selected && "bg-accent",
-      )}
-    >
+    <div className={ROW_BOX_CLASS}>
       <button
         type="button"
-        data-board-row={props.row.key}
+        data-board-row={boardThreadKey(thread)}
         aria-current={props.selected || undefined}
-        className={cn(
-          ROW_CLASS,
-          "items-start py-3 hover:bg-transparent",
-          item.banner !== null && "opacity-75",
-        )}
-        onClick={(event: MouseEvent) => {
-          if (onOpenDesk !== null && opensFullThread(event)) onOpenDesk();
-          else props.onOpen();
-        }}
-        onDoubleClick={onOpenDesk ?? undefined}
+        className={ROW_CLASS}
+        onClick={(event: MouseEvent) => onOpen(thread, opensFullThread(event))}
+        onDoubleClick={() => onOpen(thread, true)}
       >
-        <span className="mt-0.5 grid size-5 shrink-0 place-items-center text-muted-foreground">
-          <Icon className="size-4" />
+        <span className={ROW_ICON_CLASS}>
+          {state === "running" ? (
+            <Spinner size="sm" tone="muted" />
+          ) : state === null ? (
+            <PinIcon />
+          ) : (
+            <UrgencyDot urgency={state} />
+          )}
         </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex min-w-0 flex-1 flex-col items-start gap-x-3 gap-y-1 @md/rows:flex-row">
+          <span className="flex max-w-full min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate text-sm leading-5">
+              {thread.title.trim() === "" ? gt`Untitled thread` : thread.title}
+            </span>
+            {projectName === null && !environmentLabel ? null : (
+              <span className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
+                {projectName === null ? null : <span className="truncate">{projectName}</span>}
+                {environmentLabel ? (
+                  <Badge size="sm" variant="outline">
+                    {environmentLabel}
+                  </Badge>
+                ) : null}
+              </span>
+            )}
+          </span>
+          {state === null || state === "running" ? null : (
+            <span className="flex @md/rows:h-5 @md/rows:items-center">
+              <UrgencyBadge urgency={state} />
+            </span>
+          )}
+        </span>
+        <span data-board-time className={ROW_TIME_CLASS}>
+          <RelativeTime timestamp={props.timestamp} />
+        </span>
+      </button>
+    </div>
+  );
+});
+
+/** One Board item. Memoized: pass values that keep their identity, not the list's row wrapper. */
+export const BoardItemListRow = memo(function BoardItemListRow(props: {
+  itemKey: string;
+  item: BoardItem;
+  deskName: string;
+  color: string | undefined;
+  domainLabel: string | null;
+  showDesk: boolean;
+  /** The grouping whose heading the row sits under, which the row doesn't repeat. */
+  heading?: BoardGrouping | undefined;
+  brief?: boolean;
+  featured?: boolean;
+  selected: boolean;
+  /** Whether the item's desk has a thread here for `onOpenDesk` to open. */
+  hasDeskThread: boolean;
+  onOpen: (itemKey: string) => void;
+  onOpenDesk: (itemKey: string) => void;
+}) {
+  const gt = useGT();
+  const { itemKey, item, deskName, heading, hasDeskThread, onOpen, onOpenDesk } = props;
+  const Icon = item.type === "send" ? SendIcon : item.type === "decide" ? SplitIcon : ListTodoIcon;
+  const when =
+    item.when === "anytime" && item.startsAt !== null
+      ? boardStartLabel(item.startsAt, gt)
+      : heading === "priority"
+        ? null
+        : item.when === "now"
+          ? gt({ context: "board item priority" })`Do now`
+          : item.when === "anytime"
+            ? gt({ context: "board item timing" })`Anytime`
+            : null;
+  const meta = [
+    { key: "domain", label: heading === "domain" ? null : props.domainLabel },
+    {
+      key: "type",
+      label:
+        heading === "type" || (props.brief && item.type === "do")
+          ? null
+          : boardItemTypeLabel(item.type, gt),
+    },
+    {
+      key: "when",
+      label: when,
+      className: item.when === "now" ? "text-warning-foreground" : undefined,
+    },
+    ...(props.brief
+      ? []
+      : item.labels.map((label) => ({ key: `label:${label}`, label: `#${label}` }))),
+  ].filter((part) => part.label);
+  const showDesk = props.showDesk && heading !== "bot";
+  // The desk action sits over the time column on hover, so every row's time ends at one x.
+  return (
+    <div className={ROW_BOX_CLASS}>
+      <button
+        type="button"
+        data-board-row={itemKey}
+        aria-current={props.selected || undefined}
+        className={cn(ROW_CLASS, item.banner !== null && "opacity-75")}
+        onClick={(event: MouseEvent) => {
+          if (hasDeskThread && opensFullThread(event)) onOpenDesk(itemKey);
+          else onOpen(itemKey);
+        }}
+        onDoubleClick={hasDeskThread ? () => onOpenDesk(itemKey) : undefined}
+      >
+        <span className={ROW_ICON_CLASS}>
+          <Icon />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span
             className={
               props.featured
-                ? "text-lg font-semibold leading-snug tracking-tight text-balance"
-                : "line-clamp-2 text-sm leading-5 font-medium"
+                ? "text-base font-semibold leading-snug text-balance"
+                : "line-clamp-2 text-sm leading-5"
             }
           >
             {plainBoardText(item.ask)}
           </span>
           {item.summary && (
             <span
-              className={
+              className={cn(
+                "text-muted-foreground",
                 props.featured
-                  ? "line-clamp-4 text-sm leading-relaxed text-foreground/80"
+                  ? "line-clamp-4 text-sm"
                   : props.brief
-                    ? "line-clamp-1 text-xs text-muted-foreground"
-                    : "line-clamp-2 text-sm leading-5 text-muted-foreground"
-              }
+                    ? "line-clamp-1 text-xs"
+                    : "line-clamp-2 text-sm leading-5",
+              )}
             >
               {plainBoardText(item.summary)}
             </span>
           )}
-          <span className="mt-1 flex min-w-0 items-center gap-2 overflow-hidden text-2xs text-muted-foreground whitespace-nowrap">
-            {props.showDesk && (
-              <span className="flex items-center gap-1.5 font-medium text-foreground/80">
-                <span className="size-1.5 rounded-full" style={{ backgroundColor: props.color }} />
-                {desk.name}
-              </span>
-            )}
-            {domain && <span>{domain.label}</span>}
-            {(!props.brief || item.type !== "do") && (
-              <span>{boardItemTypeLabel(item.type, gt)}</span>
-            )}
-            {item.when === "now" ? (
-              <span className="text-warning-foreground dark:text-board-decision">{gt({
-                context: "board item priority",
-              })`Do now`}</span>
-            ) : item.when === "anytime" ? (
-              <span>
-                {item.startsAt === null
-                  ? gt({ context: "board item timing" })`Anytime`
-                  : boardStartLabel(item.startsAt, gt)}
-              </span>
-            ) : null}
-            {!props.brief &&
-              item.labels.map((label) => (
-                <span key={label} className="text-muted-foreground">
-                  #{label}
-                </span>
+          {!showDesk && meta.length === 0 ? null : (
+            <span data-board-meta className="truncate text-2xs text-muted-foreground">
+              {showDesk && (
+                <>
+                  <span
+                    aria-hidden
+                    className="mr-1.5 inline-block size-1.5 rounded-full align-middle"
+                    style={{ backgroundColor: props.color }}
+                  />
+                  {deskName}
+                </>
+              )}
+              {meta.map((part, index) => (
+                <Fragment key={part.key}>
+                  {index > 0 || showDesk ? " · " : null}
+                  <span className={part.className}>{part.label}</span>
+                </Fragment>
               ))}
-            {!props.brief && (
-              <span className="truncate font-mono text-muted-foreground">{item.id}</span>
-            )}
-          </span>
+            </span>
+          )}
         </span>
         <span
           data-board-time
           className={cn(
-            "shrink-0 text-right text-muted-foreground text-2xs tabular-nums",
-            onOpenDesk !== null &&
+            ROW_TIME_CLASS,
+            hasDeskThread &&
               "group-hover/row:opacity-0 group-has-[[data-desk-action]:focus-within]/row:opacity-0",
           )}
         >
           {item.checked === null ? null : <CheckedTime timestamp={item.checked} />}
         </span>
       </button>
-      {onOpenDesk === null ? null : (
+      {hasDeskThread ? (
         <span
           data-desk-action
-          className="absolute top-1/2 right-3 flex -translate-y-1/2 opacity-0 focus-within:opacity-100 group-hover/row:opacity-100"
+          className="absolute top-2 right-3 flex opacity-0 focus-within:opacity-100 group-hover/row:opacity-100"
         >
-          <IconAction label={gt`Open in ${{ desk: desk.name }}`} onClick={onOpenDesk}>
+          <SharedTooltipTrigger
+            label={gt`Open in ${{ desk: deskName }}`}
+            render={
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={gt`Open in ${{ desk: deskName }}`}
+                onClick={() => onOpenDesk(itemKey)}
+              />
+            }
+          >
             <ArrowUpRightIcon />
-          </IconAction>
+          </SharedTooltipTrigger>
         </span>
-      )}
+      ) : null}
     </div>
   );
-}
+});
 
 /** When a desk last checked an item, with the full wording on hover. */
 function CheckedTime({ timestamp }: { timestamp: string }) {
@@ -466,14 +562,14 @@ function CheckedTime({ timestamp }: { timestamp: string }) {
   const relative = useRelativeTimeState(timestamp);
   if (relative.status !== "relative") return null;
   return (
-    <Tooltip>
-      <TooltipTrigger render={<span />}>{relative.label}</TooltipTrigger>
-      <TooltipPopup side="top">
-        {gt({
-          context: "when a bot last checked a board item",
-        })`Checked ${{ when: relative.label }}`}
-      </TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={<span />}
+      label={gt({
+        context: "when a bot last checked a board item",
+      })`Checked ${{ when: relative.label }}`}
+    >
+      {relative.label}
+    </SharedTooltipTrigger>
   );
 }
 
@@ -516,8 +612,8 @@ export function boardGroupColor(
   return group.domain?.color;
 }
 
-/** What Needs me says when it lists nothing; null while it lists something. */
-export function boardNeedsMeEmpty(
+/** What Needs you says when it lists nothing; null while it lists something. */
+export function boardNeedsYouEmpty(
   gt: ReturnType<typeof useGT>,
   count: number,
   tagFilter: BoardTagFilter,
@@ -532,7 +628,7 @@ export function boardNeedsMeEmpty(
   return hasFolds ? gt`Nothing is ready for you right now.` : gt`Nothing is waiting on you.`;
 }
 
-/** A sub-header inside Needs me, for one priority, type, desk or domain. */
+/** A sub-header inside Needs you, headed as the pull request list heads its groups. */
 export function BoardGroupHeader(props: {
   label: string;
   count: number;
@@ -540,20 +636,25 @@ export function BoardGroupHeader(props: {
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-0.5" role="group" aria-label={props.label}>
-      <h3 className="mt-1 flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2 text-2xs font-semibold uppercase tracking-widest text-muted-foreground">
+    <div role="group" aria-label={props.label}>
+      <h3 className="flex items-center gap-2 px-3 pb-1 text-xs font-medium text-muted-foreground/70">
         {props.color === undefined ? null : (
-          <span aria-hidden className="size-2 rounded-full" style={{ background: props.color }} />
+          <span
+            aria-hidden
+            className="size-2 shrink-0 rounded-full"
+            style={{ background: props.color }}
+          />
         )}
-        {props.label}
-        <span className="tabular-nums text-muted-foreground/70">{props.count}</span>
+        <span className="truncate">{props.label}</span>
+        <span className="shrink-0 tabular-nums text-muted-foreground/50">{props.count}</span>
+        <Separator aria-hidden className="min-w-2 flex-1" />
       </h3>
-      {props.children}
+      <div className={ROW_LIST_CLASS}>{props.children}</div>
     </div>
   );
 }
 
-/** A folded list below Needs me: items not ready yet, or parked for later. */
+/** A folded list below Needs you: items not ready yet, or parked for later. */
 export function BoardItemFold(props: {
   label: string;
   icon?: ReactNode;
@@ -564,7 +665,7 @@ export function BoardItemFold(props: {
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   reveal?: (button: HTMLButtonElement | null, expand: () => void) => void;
-  rowProps: (row: BoardItemRow) => BoardItemListRowProps;
+  renderRow: (row: BoardItemRow) => ReactNode;
 }) {
   const holdsSelection = props.rows.some((row) => row.key === props.selectedKey);
   const [uncontrolledOpen, setUncontrolledOpen] = useState(props.defaultOpen ?? false);
@@ -573,28 +674,20 @@ export function BoardItemFold(props: {
   // Stays open once it held the selection, so closing that item leaves its row to take focus.
   if (holdsSelection && !open) setOpen(true);
   return (
-    <>
-      <button
-        type="button"
-        ref={(button) => props.reveal?.(button, () => setOpen(true))}
-        data-board-row={`fold:${props.label}`}
-        aria-expanded={open}
-        className={cn(ROW_CLASS, "py-1.5 text-muted-foreground text-xs")}
-        onClick={() => setOpen(!open)}
-      >
-        <span className="flex size-4 shrink-0 items-center justify-center">
-          <ChevronRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
-        </span>
-        <span className="flex items-center gap-1.5">
-          {props.icon}
-          {props.label}
-          <span className="tabular-nums text-muted-foreground/70">{props.rows.length}</span>
-        </span>
-      </button>
-      {open
-        ? props.rows.map((row) => <BoardItemListRow key={row.key} {...props.rowProps(row)} />)
-        : null}
-    </>
+    <div>
+      <div className="px-1">
+        <BoardFoldButton
+          ref={(button) => props.reveal?.(button, () => setOpen(true))}
+          data-board-row={`fold:${props.label}`}
+          expanded={open}
+          title={props.label}
+          icon={props.icon}
+          count={props.rows.length}
+          onClick={() => setOpen(!open)}
+        />
+      </div>
+      {open ? <div className={ROW_LIST_CLASS}>{props.rows.map(props.renderRow)}</div> : null}
+    </div>
   );
 }
 
@@ -619,84 +712,100 @@ export function BoardTodayRows(props: {
 }) {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const deskColors = boardDeskColors(props.data);
-  const deskThreads = new Map<string, BoardThreadRef | null>();
-  const deskThreadOf = (row: BoardTodayRow) => {
-    if (!deskThreads.has(row.desk.slug)) {
-      deskThreads.set(row.desk.slug, findDeskThreadRef(row.desk, props.projects, props.threads));
-    }
-    return deskThreads.get(row.desk.slug) ?? null;
-  };
-  const scoped = (ref: BoardThreadRef) =>
-    scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId));
-  return props.rows.map((row) => {
-    const deskThread = deskThreadOf(row);
-    const { environmentId, mediaThread } = boardTodayContext(
-      row.desk,
-      deskThread,
-      props.threads,
-      props.fallbackEnvironmentId,
-    );
+  const desks = new Map(
+    [...new Set(props.rows.map(({ desk }) => desk))].map((desk) => {
+      const thread = findDeskThreadRef(desk, props.projects, props.threads);
+      const context = boardTodayContext(desk, thread, props.threads, props.fallbackEnvironmentId);
+      return [desk.slug, { thread, ...context }] as const;
+    }),
+  );
+  const openFile = useStableCallback((slug: string, path: string, line: number | undefined) => {
+    const thread = desks.get(slug)?.thread;
+    if (!thread) return;
+    useRightPanelStore.getState().openFile(toScopedRef(thread), path, line);
+    props.onOpenThread(thread);
+  });
+  const times = boardTodayTimes(props.rows, timestampFormat);
+  return props.rows.map((row, index) => {
+    const desk = desks.get(row.desk.slug);
+    const mediaThread = desk?.mediaThread ?? null;
     return (
       <TodayRow
         key={row.key}
-        row={row}
+        text={row.event.text}
+        desk={row.desk.slug}
+        deskName={props.showDesk ? row.desk.name : null}
         color={deskColors.get(row.desk.slug)}
-        showDesk={props.showDesk}
-        time={formatShortTimestamp(row.event.t, timestampFormat)}
-        environmentId={environmentId === null ? null : EnvironmentId.make(environmentId)}
-        mediaThreadRef={mediaThread === null ? null : scoped(mediaThread)}
-        panelRef={props.panelRef}
+        time={times?.[index] ?? null}
+        environmentId={desk?.environmentId ?? null}
+        mediaThreadKey={mediaThread === null ? null : scopedThreadKey(toScopedRef(mediaThread))}
+        panelKey={props.panelRef === null ? null : scopedThreadKey(props.panelRef)}
         boardItemCards={props.boardItemCards}
-        onOpenFile={
-          deskThread === null
-            ? null
-            : (path, line) => {
-                useRightPanelStore.getState().openFile(scoped(deskThread), path, line);
-                props.onOpenThread(deskThread);
-              }
-        }
+        onOpenFile={desk?.thread ? openFile : null}
       />
     );
   });
 }
 
-export function TodayRow(props: {
-  row: BoardTodayRow;
+const toScopedRef = (ref: BoardThreadRef) =>
+  scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId));
+
+/** Each row's time of day, or null when none has one, so the list keeps no empty time column. */
+export function boardTodayTimes(
+  rows: ReadonlyArray<BoardTodayRow>,
+  timestampFormat: TimestampFormat,
+): ReadonlyArray<string> | null {
+  const times = rows.map((row) => formatShortTimestamp(row.event.t, timestampFormat));
+  return times.some((time) => time !== "") ? times : null;
+}
+
+/** One logged event. Memoized, since its text is Markdown: pass keys instead of thread refs. */
+export const TodayRow = memo(function TodayRow(props: {
+  text: string;
+  desk: string;
+  /** Null hides the desk, while the list shows only one. */
+  deskName: string | null;
   color: string | undefined;
-  showDesk: boolean;
-  time: string;
-  environmentId: EnvironmentId | null;
-  mediaThreadRef: ScopedThreadRef | null;
+  /** Null when no row of the list has a time; "" when only this one has none. */
+  time: string | null;
+  environmentId: string | null;
+  mediaThreadKey: string | null;
   /** The Board panel's entry that pull request links open in. */
-  panelRef: ScopedThreadRef | null;
-  /** Opens a file link in a thread's side panel; null leaves it to the default app. */
-  onOpenFile: ((path: string, line: number | undefined) => void) | null;
+  panelKey: string | null;
+  /** Opens a file link in the desk's thread; null leaves it to the default app. */
+  onOpenFile: ((desk: string, path: string, line: number | undefined) => void) | null;
   boardItemCards?: boolean | undefined;
 }) {
-  const { row } = props;
+  const { desk, onOpenFile } = props;
   return (
-    <div className="flex min-w-0 items-start gap-3 rounded-md px-3 py-1.5 text-sm">
-      <span className="w-16 shrink-0 pt-px text-muted-foreground text-xs tabular-nums">
-        {props.time}
-      </span>
-      {props.showDesk ? <DeskBadge desk={row.desk} color={props.color} className="mt-px" /> : null}
-      <div className="min-w-0 flex-1 leading-snug">
+    <div className="flex min-w-0 items-start gap-2 px-3 py-2 text-sm leading-5">
+      {props.time === null ? null : (
+        <span className={cn(ROW_TIME_CLASS, "w-14")}>{props.time}</span>
+      )}
+      {props.deskName === null ? null : (
+        <DeskBadge desk={{ name: props.deskName }} color={props.color} className="mt-0.5" />
+      )}
+      <div className="min-w-0 flex-1">
         <ChatMarkdown
           inline
-          text={rewriteBoardThreadLinks(row.event.text)}
+          text={rewriteBoardThreadLinks(props.text)}
           cwd={undefined}
-          environmentId={props.environmentId ?? undefined}
-          mediaThreadRef={props.mediaThreadRef ?? undefined}
-          pullRequestPanelRef={props.panelRef ?? undefined}
-          onOpenFileInPanel={props.onOpenFile ?? undefined}
+          environmentId={
+            props.environmentId === null ? undefined : EnvironmentId.make(props.environmentId)
+          }
+          mediaThreadRef={parseScopedThreadKey(props.mediaThreadKey ?? "") ?? undefined}
+          pullRequestPanelRef={parseScopedThreadKey(props.panelKey ?? "") ?? undefined}
+          onOpenFileInPanel={
+            onOpenFile === null ? undefined : (path, line) => onOpenFile(desk, path, line)
+          }
           boardItemCards={props.boardItemCards}
         />
       </div>
     </div>
   );
-}
+});
 
-export function UrgencyDot({ urgency }: { urgency: BoardUrgency }) {
+function UrgencyDot({ urgency }: { urgency: BoardUrgency }) {
   return (
     <span
       aria-hidden
@@ -708,23 +817,23 @@ export function UrgencyDot({ urgency }: { urgency: BoardUrgency }) {
   );
 }
 
-export function UrgencyBadge({ urgency }: { urgency: BoardUrgency }) {
+function UrgencyBadge({ urgency }: { urgency: BoardUrgency }) {
   switch (urgency) {
     case "approval":
       return (
-        <Badge variant="warning" className="shrink-0">
+        <Badge size="sm" variant="warning">
           <T context="a live thread waits on the user's approval">Live approval</T>
         </Badge>
       );
     case "input":
       return (
-        <Badge variant="info" className="shrink-0">
+        <Badge size="sm" variant="info">
           <T>Input needed</T>
         </Badge>
       );
     case "plan":
       return (
-        <Badge variant="success" className="shrink-0">
+        <Badge size="sm" variant="success">
           <T>Plan ready</T>
         </Badge>
       );

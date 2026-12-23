@@ -7,7 +7,7 @@ import { cn } from "~/lib/utils";
 import type { BoardDesk, BoardDomain, BoardItem } from "./boardData";
 
 export function DeskBadge(props: {
-  desk: BoardDesk;
+  desk: Pick<BoardDesk, "name">;
   color: string | undefined;
   className?: string;
 }) {
@@ -96,7 +96,7 @@ export function WhenBadge({
   switch (when) {
     case "now":
       return (
-        <Badge size="sm" variant="info" className="shrink-0">
+        <Badge size="sm" variant="warning" className="shrink-0">
           <T context="board item priority">Do now</T>
         </Badge>
       );

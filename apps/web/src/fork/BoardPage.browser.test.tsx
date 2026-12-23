@@ -383,7 +383,7 @@ it("opens a Board item's details beside the board and its desk's thread in one c
   );
 });
 
-it("groups ready items under Needs me and keeps every count in step", async () => {
+it("groups ready items under Needs you and keeps every count in step", async () => {
   const item = (id: string, type: string, when: string, banner?: string) => ({
     id,
     type,
@@ -431,12 +431,12 @@ it("groups ready items under Needs me and keeps every count in step", async () =
     );
   // Labels and counts sit in separate elements with no text between them.
   const text = (element: Element | null | undefined) => element?.textContent?.replace(/\s+/g, "");
-  // Needs me lists exactly its count; Not ready and Later stay folded below it.
+  // Needs you lists exactly its count; Not ready and Later stay folded below it.
   await vi.waitFor(() => expect(itemRows()).toHaveLength(4));
   const heading = [...document.querySelectorAll("h2")].find((h2) =>
-    h2.textContent?.startsWith("Needs me"),
+    h2.textContent?.startsWith("Needs you"),
   );
-  expect(text(heading)).toBe("Needsme4");
+  expect(text(heading)).toBe("Needsyou4");
   await expect.element(page.getByRole("button", { name: "Board, 4 need you" })).toBeVisible();
   await page.getByRole("button", { name: /^Filter by bot:/ }).click();
   expect(page.getByRole("menuitemradio").elements().slice(1).map(text)).toEqual([
@@ -449,12 +449,12 @@ it("groups ready items under Needs me and keeps every count in step", async () =
   await expect.element(notReady).toHaveAttribute("aria-expanded", "false");
   await expect.element(page.getByRole("button", { name: /^Later/ })).toBeVisible();
 
-  // Priority by default: Do now, then Anytime, with the priority beside the item's type.
+  // Priority by default: Do now, then Anytime, which their rows don't say again.
   const groups = () =>
     [...document.querySelectorAll('[role="group"] > h3')].map((header) => text(header));
   await vi.waitFor(() => expect(groups()).toEqual(["Donow3", "Anytime1"]));
   const renew = itemRows().find((row) => row.textContent?.includes("renewDomain"))!;
-  expect(text(renew)).toBe("AskaboutrenewDomainChiefDoDonowrenewDomain");
+  expect(text(renew)).toBe("AskaboutrenewDomainChief·Do");
 
   // Desks that don't tag their items get no domain or label menus and no Domain grouping.
   expect(page.getByRole("button", { name: /^Filter by domain:/ }).elements()).toHaveLength(0);
@@ -475,15 +475,16 @@ it("groups ready items under Needs me and keeps every count in step", async () =
   await pickGrouping("Flat");
   await vi.waitFor(() => expect(groups()).toEqual([]));
   expect(itemRows()).toHaveLength(4);
+  expect(itemRows().map(text)).toContain("AskaboutrenewDomainChief·Do·Donow");
 
   await notReady.click();
   await vi.waitFor(() => expect(itemRows()).toHaveLength(6));
 
   await page.getByRole("button", { name: /^View:/ }).click();
-  const needsMe = page.getByRole("menuitemradio", { name: /^Needs me/ });
-  await vi.waitFor(() => expect(text(needsMe.element())).toBe("Needsme4"));
+  const needsMe = page.getByRole("menuitemradio", { name: /^Needs you/ });
+  await vi.waitFor(() => expect(text(needsMe.element())).toBe("Needsyou4"));
   await needsMe.click();
-  await expect.element(page.getByRole("button", { name: /^View:\s*Needs me/ })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^View:\s*Needs you/ })).toBeVisible();
 });
 
 it("opens the Board tab beside a thread from the sidebar, ⌥⇧⌘B and the panel's + menu", async () => {
@@ -630,7 +631,9 @@ it("filters by domain and label, groups by domain and shows each item's tags", a
     await userEvent.keyboard("{Escape}");
   };
   const needsMeHeading = () =>
-    text([...document.querySelectorAll("h2")].find((h2) => h2.textContent?.startsWith("Needs me")));
+    text(
+      [...document.querySelectorAll("h2")].find((h2) => h2.textContent?.startsWith("Needs you")),
+    );
 
   // One desk: no bot menus, but domain and label menus counting what's ready.
   expect(page.getByRole("button", { name: /^Filter by bot:/ }).elements()).toHaveLength(0);
@@ -644,16 +647,16 @@ it("filters by domain and label, groups by domain and shows each item's tags", a
   ]);
   await vi.waitFor(() =>
     expect(itemRows()).toEqual([
-      "AskaboutheroWorkWebappDoDonow#look#reviewhero",
-      "AskaboutcopyWorkWebappDoDonow#reviewcopy",
-      "AskaboutdeployWorkOpsDoDonow#productiondeploy",
-      "AskaboutlooseWorkDoDonowloose",
+      "AskaboutheroWork·Webapp·Do·Donow·#look·#review",
+      "AskaboutcopyWork·Webapp·Do·Donow·#review",
+      "AskaboutdeployWork·Ops·Do·Donow·#production",
+      "AskaboutlooseWork·Do·Donow",
     ]),
   );
 
   await filter("domain", /^Web app/);
   await vi.waitFor(() => expect(itemRows()).toHaveLength(2));
-  expect(needsMeHeading()).toBe("Needsme2");
+  expect(needsMeHeading()).toBe("Needsyou2");
   await expect
     .element(page.getByRole("button", { name: "Filter by domain: Web app" }))
     .toBeVisible();
@@ -680,15 +683,15 @@ it("filters by domain and label, groups by domain and shows each item's tags", a
   const groups = () =>
     [...document.querySelectorAll('[role="group"] > h3')].map((header) => text(header));
   await vi.waitFor(() => expect(groups()).toEqual(["Webapp2", "Ops1", "Other1"]));
-  expect(itemRows()[0]).toBe("AskaboutheroWorkDoDonow#look#reviewhero");
+  expect(itemRows()[0]).toBe("AskaboutheroWork·Do·Donow·#look·#review");
   // Rows outside a domain heading keep their domain: a fold, and one domain's unheaded list.
   await page.getByRole("button", { name: /^Later/ }).click();
   await vi.waitFor(() =>
-    expect(itemRows().find((row) => row?.endsWith("retro"))).toContain("WorkOps"),
+    expect(itemRows().find((row) => row?.startsWith("Askaboutretro"))).toContain("Work·Ops"),
   );
   await filter("domain", /^Web app/);
   await vi.waitFor(() => expect(groups()).toEqual([]));
-  expect(itemRows()[0]).toBe("AskaboutheroWorkWebappDoDonow#look#reviewhero");
+  expect(itemRows()[0]).toBe("AskaboutheroWork·Webapp·Do·Donow·#look·#review");
   await filter("domain", "All domains");
   await vi.waitFor(() => expect(groups()).toEqual(["Webapp2", "Ops1", "Other1"]));
 
@@ -765,7 +768,7 @@ it("steps through the list and open items from the keyboard, in the view's order
   await vi.waitFor(() => expect(openKey()).toBe("render/second"));
   await vi.waitFor(() => expect(position()).toMatch(/2\s*of\s*5/));
 
-  // Open: the arrows step through Needs me as listed (Do now, Anytime, then Not ready), focus
+  // Open: the arrows step through Needs you as listed (Do now, Anytime, then Not ready), focus
   // following.
   await userEvent.keyboard("{ArrowDown}");
   await vi.waitFor(() => expect(openKey()).toBe("chief/third"));
@@ -821,7 +824,7 @@ it("steps through the list and open items from the keyboard, in the view's order
   expect(prevented).toEqual([false]);
   expect(openKey()).toBe("chief/fifth");
 
-  // A view without Needs me has no items to step through.
+  // A view without Needs you has no items to step through.
   const pickView = async (name: RegExp) => {
     await page.getByRole("button", { name: /^View:/ }).click();
     await page.getByRole("menuitemradio", { name }).click();
@@ -936,6 +939,19 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
   first.element().focus();
   await userEvent.keyboard("{ArrowDown}");
   expect(document.activeElement?.getAttribute("data-board-row")).toBe("chief/second");
+
+  // An open item covers the list, as a thread's panel does here, instead of squeezing it.
+  const row = page.getByRole("button", { name: /Ask second/ }).element();
+  const width = row.getBoundingClientRect().width;
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(tabs()).toContain("Details"));
+  const sheet = document.querySelector('[data-slot="sheet-popup"]:has([data-preview-panel-mode])')!;
+  const panel = sheet.querySelector("[data-preview-panel-mode]")!;
+  expect(panel.getBoundingClientRect().width).toBeCloseTo(sheet.clientWidth, 0);
+  expect(row.getBoundingClientRect().width).toBe(width);
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(document.activeElement).toBe(row));
+  expect(useBoardPanelStore.getState().open).toBe(false);
 });
 
 it("lets a user plain-Escape binding win before closing the Board panel", async () => {
@@ -1038,7 +1054,7 @@ it("opens a clarification draft from Home without answering or leaving the Board
   expect(page.getByRole("button", { name: "Expand map" }).query()).toBeNull();
   expect(page.getByPlaceholder("Add a reminder on this device").query()).toBeNull();
   await page.getByText("Handoffs", { exact: false }).last().click();
-  await expect.element(page.getByRole("heading", { name: "Shared with you" })).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: /^Shared with you/ })).toBeVisible();
   await expect.element(page.getByRole("button", { name: /Review the draft/ })).toBeVisible();
   // Home's row opens the item beside the Board.
   await page.getByRole("button", { name: /^Use a separate workspace/ }).click();
@@ -1396,6 +1412,7 @@ it("keeps the Work stage across profile and environment changes without showing 
             thread: `t3-thread://v2/${ENVIRONMENT_ID}/${DESK_THREAD.id}`,
           },
         ],
+        today: [{ t: "", text: "Shipped the pilot" }],
         benchmarks: [
           {
             id: "run__raw-filename__1",
@@ -1444,7 +1461,7 @@ it("keeps the Work stage across profile and environment changes without showing 
   await expect.element(page.getByText(/One run on this set/)).toBeVisible();
   const decision = page.getByRole("button", { name: /^Roll out offline mode/ });
   await decision.hover();
-  const highlight = decision.element().parentElement!;
+  const highlight = decision.element();
   expect(parseFloat(getComputedStyle(highlight).borderRadius)).toBeGreaterThan(0);
   const answers = page.getByRole("group", { name: "Answers", exact: true }).element();
   expect(
@@ -1456,6 +1473,9 @@ it("keeps the Work stage across profile and environment changes without showing 
   expect(earlier.element().querySelectorAll("polyline")).toHaveLength(3);
   await earlier.click();
   await expect.element(page.getByText("Compare all 2 runs")).toBeVisible();
+  const today = page.getByRole("button", { name: /^Today/, expanded: false });
+  await today.click();
+  await expect.element(page.getByText("Shipped the pilot")).toBeVisible();
   const back = page.getByRole("button", { name: "Back", exact: true });
   const picker = page.getByRole("button", { name: /^View:/ });
   const homeX = picker.element().getBoundingClientRect().x;
@@ -1495,10 +1515,10 @@ it("keeps the Work stage across profile and environment changes without showing 
   );
   await page.viewport(390, 880);
   await page
-    .getByRole("button", { name: /^Needs me \d/ })
+    .getByRole("button", { name: /^Needs you \d/ })
     .first()
     .click();
-  await expect.element(picker).toHaveAccessibleName("View: Needs me");
+  await expect.element(picker).toHaveAccessibleName("View: Needs you");
   const group = page.getByRole("button", { name: /^Group:/ });
   await expect.element(group).toBeVisible();
   expect(group.element().getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);

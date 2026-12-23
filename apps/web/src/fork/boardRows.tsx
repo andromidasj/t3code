@@ -82,6 +82,7 @@ import {
 import { boardStartLabel, DeskBadge } from "./boardBadges";
 import type { BoardData, BoardItem } from "./boardData";
 import { InboxCountChip } from "./InboxCountChip";
+import { RUNNING_TEXT_CLASS } from "./runningLook";
 
 export type ThreadOpener = (thread: BoardThreadInput, full?: boolean) => void;
 
@@ -373,7 +374,9 @@ export const BoardThreadRow = memo(function BoardThreadRow(props: {
       >
         <span className={ROW_ICON_CLASS}>
           {state === "running" ? (
-            <Spinner size="sm" tone="muted" />
+            <span className={cn("inline-flex", RUNNING_TEXT_CLASS)}>
+              <Spinner size="sm" />
+            </span>
           ) : state === null ? (
             <PinIcon />
           ) : (

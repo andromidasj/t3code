@@ -979,6 +979,13 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
   const nextTab = "{ControlOrMeta>}{Alt>}{ArrowRight}{/Alt}{/ControlOrMeta}";
   await userEvent.keyboard(nextTab);
   await vi.waitFor(() => expect(activeTab()).toBe("Bot chat"));
+  // Typing in the bot's chat keeps the caret keys, and the item stays put.
+  const editor = page.getByTestId("composer-editor");
+  await editor.click();
+  await userEvent.keyboard("bd{ArrowLeft}c{Home}a{End}e{ArrowUp}{ArrowDown}");
+  await expect.element(editor).toHaveTextContent("abcde");
+  expect(openKey()).toBe("render/first");
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}");
   await userEvent.keyboard(nextTab);
   await vi.waitFor(() => expect(activeTab()).toBe("Details"));
   await sheetFocused();

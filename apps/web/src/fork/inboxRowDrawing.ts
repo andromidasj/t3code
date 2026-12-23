@@ -1,64 +1,87 @@
-import { createContext, use, useState, type FocusEvent } from "react";
+import { useLayoutEffect, useState, type FocusEvent } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { observeIntersection } from "~/lib/observeIntersection";
 
-import { INBOX_LIST } from "./inboxRow";
+import { INBOX_LIST, OPEN_INBOX_ROW } from "./inboxRow";
 
 /** About a row's height, for how many fill the screen. */
 export const INBOX_ROW_HEIGHT = 56;
-
-/** The first row in sight as a list opens (inboxFirstRow). */
-export const InboxFirstRowContext = createContext(0);
-
-// Each list's observer, which outlives no list. A screen past either edge is drawn too.
-const observers = new WeakMap<Element, IntersectionObserver>();
-const watching = new WeakMap<Element, (entry: IntersectionObserverEntry) => void>();
-
-function listObserver(list: Element): IntersectionObserver {
-  const existing = observers.get(list);
-  if (existing !== undefined) return existing;
-  const observer = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) watching.get(entry.target)?.(entry);
-    },
-    { root: list, rootMargin: "100% 0px" },
-  );
-  observers.set(list, observer);
-  return observer;
-}
 
 /** A row in use keeps its lines, and its buttons and menu with them, wherever it is scrolled. */
 const inUse = (row: Element) =>
   row.contains(document.activeElement) || row.querySelector("[data-popup-open]") !== null;
 
+// The row the list keeps where it is while others are drawn, and how far down the list it was.
+let held: {
+  readonly list: Element;
+  readonly row: Element;
+  readonly top: number;
+  readonly time: number;
+} | null = null;
+
+const topInList = (list: Element, row: Element) => row.getBoundingClientRect().top + list.scrollTop;
+
+/** Before rows are drawn: holds the one in focus, else the open one, else the first in sight. */
+function holdPlace(list: Element, time: number): void {
+  if (held?.time === time) return;
+  const edges = list.getBoundingClientRect();
+  const inSight = (row: Element | null | undefined) => {
+    const box = row?.getBoundingClientRect();
+    return box !== undefined && box.bottom > edges.top && box.top < edges.bottom;
+  };
+  const row = [
+    document.activeElement,
+    list.querySelector(OPEN_INBOX_ROW),
+    ...list.querySelectorAll("[data-inbox-row]"),
+  ].find((element) => element !== null && list.contains(element) && inSight(element));
+  held = row ? { list, row, top: topInList(list, row), time } : null;
+}
+
+/** As they are drawn, some taller than their places were: scrolls the held row back to its place. */
+function keepPlace(): void {
+  if (held === null) return;
+  const { list, row, top } = held;
+  held = null;
+  if (!row.isConnected) return;
+  const moved = topInList(list, row) - top;
+  if (moved !== 0) list.scrollTop += moved;
+}
+
 /**
- * Whether a list row (`index` in its list) draws what it shows: the first screenful as the list
- * opens, then the rows near the screen, and one that takes focus. Off screen it keeps the height
- * it had, so nothing moves.
+ * Whether a list row (`index` from the first in sight as the list opens) draws what it shows: the
+ * first screenful at first, then the rows near the screen, and one that takes focus. Off screen it
+ * keeps the height it had, and what is in sight stays put as others are drawn.
  */
 export function useInboxRowDrawn(index: number) {
-  const first = use(InboxFirstRowContext);
   const [state, setState] = useState<{ readonly drawn: boolean; readonly height?: number }>(() => ({
-    drawn: index >= first && index <= first + Math.ceil(window.innerHeight / INBOX_ROW_HEIGHT),
+    drawn: index >= 0 && index <= Math.ceil(window.innerHeight / INBOX_ROW_HEIGHT),
   }));
   const ref = useStableCallback((row: HTMLElement | null) => {
     const list = row?.closest(INBOX_LIST) ?? null;
     if (row === null || list === null) return;
-    const observer = listObserver(list);
-    watching.set(row, ({ isIntersecting, boundingClientRect }) =>
-      setState((current) =>
-        isIntersecting
-          ? current.drawn
-            ? current
-            : { drawn: true }
-          : !current.drawn || inUse(row)
-            ? current
-            : { drawn: false, height: boundingClientRect.height },
-      ),
+    return observeIntersection(
+      row,
+      ({ isIntersecting, boundingClientRect, time }) => {
+        if (isIntersecting && !state.drawn) holdPlace(list, time);
+        setState((current) =>
+          isIntersecting
+            ? current.drawn
+              ? current
+              : { drawn: true }
+            : !current.drawn || inUse(row)
+              ? current
+              : { drawn: false, height: boundingClientRect.height },
+        );
+      },
+      // A screen past either edge is drawn too.
+      { root: list, rootMargin: "100% 0px" },
     );
-    observer.observe(row);
-    return () => observer.unobserve(row);
   });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- corrects the list's scroll in the commit that draws its rows, before it paints
+  useLayoutEffect(() => {
+    if (state.drawn) keepPlace();
+  }, [state.drawn]);
   const draw = useStableCallback((event: FocusEvent<HTMLElement>) => {
     if (state.drawn) return;
     setState({ drawn: true });

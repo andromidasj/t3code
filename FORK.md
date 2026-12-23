@@ -509,13 +509,15 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      in thread, until Show full conversation puts the thread in front; a plain thread keeps its
      own Find. Refresh rereads the bot board; while that fails, a line over the list says so, with Retry.
      Until the board is read the list shows placeholder rows, and with no board connected, Connect
-     board. An ask's row has the icon of its kind (decide, send, do), a blue dot and
+     board. A link to an ask the board no longer lists says so and opens the list; while its board or
+     machine can't be read, an address keeps its ask and opens it once it can, and a link in a chat
+     says it can't be read. An ask's row has the icon of its kind (decide, send, do), a blue dot and
      bold title until you open the ask (again once it changes), the ask with an `urgent` tag if it
      has one and its age, and under it its source (the ask's own `thread`, else its desk's name),
      its summary, and at the right "Unsent draft", when it wakes, or how it closed; amber there marks
      what waits on you. On hover, Snooze, Open thread and ⋯ take the place of its age; a touch
-     screen always shows ⋯ alone. Under 28rem, as beside an open ask, the title takes up to two
-     lines. The open ask's row has a plain background, and keyboard focus the app's ring. Every row's
+     screen always shows ⋯ alone, and a list under 28rem ⋯ alone on hover. There, as beside an open
+     ask, the title takes up to two lines. The open ask's row has a plain background, and keyboard focus the app's ring. Every row's
      button is in the page, so the keys, jumps and scroll reach all of them, but its lines are drawn
      only near the screen (`inboxRowDrawing.ts`) and its menus once opened. Its ⋯ menu (also
      right-click), like the open ask's **Snooze** button, offers (while the ask could take

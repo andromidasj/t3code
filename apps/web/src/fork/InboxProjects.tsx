@@ -289,7 +289,7 @@ function ProjectChips(props: {
  */
 export function InboxProjectCard(props: {
   entry: InboxProjectEntry;
-  /** Its place in the whole list (useInboxRowDrawn). */
+  /** Its place from the first row in sight as the list opens (useInboxRowDrawn). */
   index: number;
   /** The Split layout has it open beside the list. */
   shown: boolean;
@@ -454,6 +454,8 @@ function ProjectWidgetRow(props: { entry: InboxProjectEntry; open: boolean }) {
     if (isMobile) setOpenMobile(false);
     void openProject(entry.key);
   };
+  // "Waiting on …" already says it waits.
+  const word = line?.kind === "waiting" && health === "waiting" ? null : healthLabels[health];
   const status =
     line === null
       ? null
@@ -483,7 +485,7 @@ function ProjectWidgetRow(props: { entry: InboxProjectEntry; open: boolean }) {
           className={cn("order-first", FORK_SIDEBAR_ICON)}
         />
         <span className="sr-only">
-          {line?.kind === "waiting" && health === "waiting" ? null : healthLabels[health]}
+          {word}
           {status === null ? null : <span data-project-line={line?.kind}> {status}</span>}
         </span>
         {run === null || line?.kind !== "run" ? null : <RunDot state={run.state} />}
@@ -506,7 +508,7 @@ function ProjectWidgetRow(props: { entry: InboxProjectEntry; open: boolean }) {
         <span className="flex max-w-64 flex-col gap-0.5">
           <span>{name}</span>
           <span className="text-muted-foreground">
-            {status === null ? healthLabels[health] : `${healthLabels[health]} · ${status}`}
+            {[word, status].filter((part) => part !== null).join(" · ")}
           </span>
         </span>
       </TooltipPopup>

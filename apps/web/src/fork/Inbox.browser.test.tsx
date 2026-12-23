@@ -6852,6 +6852,28 @@ it("opens a result with Enter, counts and steps it within the results, and Escap
 const listBottomKey = "{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}";
 const listTopKey = "{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}";
 
+it("keeps the row ⌘↓ reaches in sight in a narrow list as the taller rows above it are drawn", async () => {
+  const board = boardWithAsks(60);
+  for (const item of board.desks[0]!.items as { ask: string }[]) {
+    item.ask = `${item.ask} It needs a second line in a list as narrow as a phone's.`;
+  }
+  await using _env = await mountInbox({ view: "inbox", board, replySeen: true });
+  await page.viewport(420, 900);
+  onTestFinished(() => page.viewport(1400, 900));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(60));
+  const keys = rowKeys(mainList());
+  await vi.waitFor(() => expect(focusedKey()).toBe(keys[0]));
+  const list = mainList().element();
+  const boxOf = (key: string | undefined) =>
+    list.querySelector(`[data-inbox-row][data-inbox-key="${key}"]`)!.getBoundingClientRect();
+  const place = boxOf(keys.at(-9)).height;
+  await userEvent.keyboard(listBottomKey);
+  await vi.waitFor(() => expect(boxOf(keys.at(-9)).height).toBeGreaterThan(place));
+  expect(focusedKey()).toBe(keys.at(-1));
+  expect(boxOf(keys.at(-1)).bottom).toBeLessThanOrEqual(list.getBoundingClientRect().bottom + 1);
+  expect(boxOf(keys.at(-1)).top).toBeGreaterThan(list.getBoundingClientRect().top);
+});
+
 it("goes to the top and bottom of a long list with ⌘↑ and ⌘↓, within the results from the search field, and leaves an open ask's alone", async () => {
   await using env = await mountInbox({ view: "inbox", board: boardWithAsks(30), replySeen: true });
   const { router } = env;
@@ -10947,15 +10969,31 @@ it("says no board is connected, not inbox zero, when there is none to have read"
   await vi.waitFor(() => expect(env.router.state.location.pathname).toBe("/settings/labs"));
 });
 
+const GONE_NOTICE = "This ask is unavailable";
+const UNREAD_NOTICE = "Couldn't open this ask";
 it.each([
-  { name: "says so for an ask that's gone", askId: "nope", lands: {}, gone: true },
+  {
+    name: "says so for an ask that's gone",
+    askId: "nope",
+    lands: {},
+    errors: [],
+    said: [GONE_NOTICE, GONE_NOTICE],
+  },
   {
     name: "opens a lately closed one with no notice",
     askId: "logo",
     lands: { inboxTab: "closed", inboxClosed: "studio/logo" },
-    gone: false,
+    errors: [],
+    said: [],
   },
-])("a link to an ask $name, from a chat or an address", async ({ askId, lands, gone }) => {
+  {
+    name: "never says one is gone while its desk has a file that can't be read",
+    askId: "unread",
+    lands: {},
+    errors: ["unread.md: no frontmatter block"],
+    said: [UNREAD_NOTICE],
+  },
+])("a link to an ask $name, from a chat or an address", async ({ askId, lands, errors, said }) => {
   const history = threadWithHistory("ask-linker", 1);
   const linker: FakeThread = {
     ...history,
@@ -10972,17 +11010,27 @@ it.each([
   await using env = await mountInbox({
     view: "threads",
     threads: [linker],
-    board: { ...BOARD, desks: [{ ...desk, done }] },
+    board: { ...BOARD, desks: [{ ...desk, done, errors }] },
   });
   const { router } = env;
   await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${linker.id}` }));
   await page.getByText("that ask").click();
   await vi.waitFor(() => expect(router.state.location.search).toEqual(lands));
-  const notices = () => page.getByText("This ask is unavailable").elements().length;
-  await vi.waitFor(() => expect(notices()).toBe(gone ? 1 : 0));
-  await act(() => router.navigate({ to: "/inbox", search: { inboxItem: `studio/${askId}` } }));
-  await vi.waitFor(() => expect(router.state.location.search).toEqual(lands));
-  await vi.waitFor(() => expect(notices()).toBe(gone ? 2 : 0));
+  const notices = () =>
+    [GONE_NOTICE, UNREAD_NOTICE].flatMap((notice) =>
+      page
+        .getByText(notice)
+        .elements()
+        .map(() => notice),
+    );
+  await vi.waitFor(() => expect(notices()).toEqual(said.slice(0, 1)));
+  const address = { inboxItem: `studio/${askId}` };
+  await act(() => router.navigate({ to: "/inbox", search: address }));
+  // An address keeps its ask while its Board can't say, and opens it once it can.
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual(errors.length > 0 ? address : lands),
+  );
+  await vi.waitFor(() => expect(notices()).toEqual(said));
 });
 
 /** A thread a bot started that the user never wrote in, from a machine this one doesn't know. */

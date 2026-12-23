@@ -64,9 +64,9 @@ import {
   useRightPanelStore,
 } from "~/rightPanelStore";
 import { useQuietThreadShells } from "~/state/entities";
-import { useEnvironments } from "~/state/environments";
+import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 
-import { toastAskGone } from "./askCitation";
+import { toastAskGone, toastAskUnread } from "./askCitation";
 import {
   boardAskState,
   deskAsksRead,
@@ -127,7 +127,6 @@ import {
   InboxRowStatus,
 } from "./InboxListRow";
 import { useInboxOpened, type InboxOpened } from "./inboxOpened";
-import { INBOX_ROW_HEIGHT, InboxFirstRowContext } from "./inboxRowDrawing";
 import { InboxZero } from "./InboxZero";
 import { InboxSearchField, InboxSearchQuery, SearchHighlight, useInboxSearch } from "./inboxSearch";
 import { inboxSearchKey, setInboxSearch, useInboxUiStore } from "./inboxUiStore";
@@ -262,7 +261,13 @@ export function InboxPage() {
   // Every desk of the Space's Board, so one with only Today or jobs can be picked too.
   const desks = data?.desks ?? [];
   const filtered = isInboxFilterActive(filter);
-  const pending = (board.data === null && board.loading) || board.unanswered.length > 0;
+  // Nothing has answered yet, good or bad: a later read with still no Board to show isn't this.
+  const firstRead =
+    board.data === null &&
+    board.loading &&
+    board.lastFetchedAt === null &&
+    board.failed.length === 0;
+  const pending = firstRead || board.unanswered.length > 0;
   const endedRun = inboxClosed === undefined ? null : findEndedRun(all, inboxClosed);
   // The rows Recently closed opens in its main panel: its asks and runs, not its threads.
   const closedSequence = model.closed.filter((entry) => entry.kind !== "settled");
@@ -363,19 +368,17 @@ export function InboxPage() {
       : {
           desk: board.failed.length === 0 && unreadDesks.length === 1 ? unreadDesks[0]!.name : null,
         };
-  // A link to an ask: one that names where to look, or one to an ask no Board here lists now.
-  const linked =
-    inboxItem === undefined
-      ? undefined
-      : resolveBoardAsk(board, { key: inboxItem, environmentId: null });
+  // An address of an ask its Board no longer lists. While that Board can't say, the address stays,
+  // and opens the ask once it can.
   const goneAsk =
     inboxItem !== undefined &&
     inboxItem !== shownAsk &&
     askKey === null &&
     spaceReturn === null &&
-    // While a Board can't be read, the notice over the list says asks may be missing.
-    board.failed.length === 0 &&
-    (linked === null || (linked !== undefined && findBoardItem(board.data, linked) === null))
+    boardAskState(
+      board,
+      resolveBoardAsk(board, { key: inboxItem, environmentId: null }) ?? inboxItem,
+    ) === "gone"
       ? inboxItem
       : null;
   const find =
@@ -460,7 +463,7 @@ export function InboxPage() {
               filtered={filtered}
               search={search}
               zero={zero}
-              boardRead={board.data !== null || !board.loading}
+              boardRead={!firstRead}
               unreadAsks={unreadAsks}
               pending={pending}
               onConnect={board.source === null && !pending ? connectBoard : null}
@@ -589,15 +592,14 @@ function useOpenSplitItemInFull(input: {
 }
 
 /**
- * Opens an ask where the Inbox lists it, for a way in that doesn't know its tab (a Board link,
- * the Board page): once the Board that holds it is read, the way a row opens it (it counts as
- * read then), in its tab; else open on Recently closed when it closed lately, else the list, with a
- * notice that it's gone. An ask another Space lists shows that Space first.
+ * Opens an ask as its row would, for a way in that doesn't know its tab (a Board link, the Board
+ * page), once its Board is read: in its tab and Space, else on Recently closed when it closed
+ * lately, else the list, with a notice that it's gone or that its Board can't be read.
  */
 function InboxFindAsk(props: {
   find: BoardAskRef;
   all: InboxModel;
-  board: Pick<BoardDataSnapshot, "data" | "unanswered">;
+  board: Pick<BoardDataSnapshot, "data" | "unanswered" | "failed">;
 }) {
   const gt = useGT();
   const openItem = useOpenInboxItem();
@@ -605,6 +607,15 @@ function InboxFindAsk(props: {
   const router = useRouter();
   const key = resolveBoardAsk(props.board, props.find);
   const otherSpace = useSpaceOfAsk(props.board.data, key ?? null);
+  const connected: ReadonlyArray<string> = useConnectedEnvironmentIds();
+  // Whether its absence proves nothing: its Board didn't read, or its machine isn't connected.
+  const unread = (resolved: string | null) => {
+    if (resolved !== null) return boardAskState(props.board, resolved) === "unknown";
+    const { environmentId } = props.find;
+    return environmentId === null
+      ? props.board.failed.length > 0
+      : props.board.failed.includes(environmentId) || !connected.includes(environmentId);
+  };
   const open = useStableCallback((resolved: string | null) => {
     const found = resolved === null ? null : findInboxAsk(props.all, resolved);
     if (found !== null) {
@@ -616,7 +627,7 @@ function InboxFindAsk(props: {
     );
     if (closed === undefined) {
       const quoted = router.state.location.state.assistantCitationActivation !== undefined;
-      void toastAskGone(quoted);
+      void (unread(resolved) ? toastAskUnread() : toastAskGone(quoted));
     }
     void navigate({
       to: INBOX_PATH,
@@ -667,7 +678,7 @@ function InboxBoardFailed(props: {
         </Tooltip>
       </AlertDescription>
       <AlertAction>
-        <Button size="xs" variant="outline" disabled={props.refreshing} onClick={props.onRetry}>
+        <Button size="xs" variant="outline" onClick={props.onRetry}>
           <RefreshIcon refreshing={props.refreshing} />
           {gt`Retry`}
         </Button>
@@ -839,7 +850,13 @@ function InboxMainList(props: {
   const onMoveAsk = useStableCallback(
     (entry: InboxItemEntry, move: InboxMoveChoice) => void moveAsk(entry.row, move),
   );
-  const row = (entry: InboxListEntry, index: number) => {
+  // Each row's place, from the first in sight as the list opens.
+  const [firstRow] = useState(() => inboxFirstRow(tab));
+  const places = new Map(
+    groups.flatMap((group) => group.entries).map((entry, at) => [entry.key, at - firstRow]),
+  );
+  const row = (entry: InboxListEntry) => {
+    const index = places.get(entry.key) ?? 0;
     const stuck = stuckKeys.has(entry.key);
     const shown = entry.key === openKey;
     switch (entry.kind) {
@@ -926,7 +943,7 @@ function InboxMainList(props: {
         );
       case "settled":
         return (
-          <InboxSettledRow
+          <InboxThreadRow
             key={entry.key}
             index={index}
             entry={entry}
@@ -938,12 +955,8 @@ function InboxMainList(props: {
   };
 
   const lanes = tab === "running" ? [...model.lanes.working, ...model.lanes.finished] : [];
-  const results =
-    groups.reduce((count, group) => count + group.entries.length, 0) +
-    replies.length +
-    lanes.length;
+  const results = places.size + replies.length + lanes.length;
   const empty = results === 0;
-  const [firstRow] = useState(() => inboxFirstRow(tab, INBOX_ROW_HEIGHT));
   const listRef = useRef<HTMLDivElement>(null);
   const ready = props.boardRead && !empty;
   const focusList = useStableCallback((list: HTMLElement, keepScroll: boolean) => {
@@ -965,6 +978,10 @@ function InboxMainList(props: {
       ?.querySelector('[data-inbox-row][aria-current="true"]')
       ?.scrollIntoView({ block: "nearest" });
   }, [openKey, ready]);
+  const clearSearch = () => {
+    setInboxSearch(inboxSearchKey(spaceKey, tab), null);
+    leaveSearch();
+  };
   const listProps = {
     ref: listRef,
     "data-inbox-list": true,
@@ -979,8 +996,7 @@ function InboxMainList(props: {
         const bare = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
         if (event.key === "Escape" && bare) {
           event.preventDefault();
-          setInboxSearch(inboxSearchKey(spaceKey, tab), null);
-          leaveSearch();
+          clearSearch();
           return;
         }
         // Up from the first result goes back to the search field.
@@ -1021,12 +1037,9 @@ function InboxMainList(props: {
     );
   }
   const shownGroups = groups.filter((group) => group.entries.length > 0);
-  const grouped = groups.reduce((count, group) => count + group.entries.length, 0);
-  const lists = shownGroups.map((group, position) => {
-    const before = shownGroups
-      .slice(0, position)
-      .reduce((count, earlier) => count + earlier.entries.length, 0);
-    const rows = group.entries.map((entry, index) => row(entry, before + index));
+  const listed = places.size - firstRow;
+  const lists = shownGroups.map((group) => {
+    const rows = group.entries.map(row);
     return group.label !== null ? (
       <InboxGroup key={group.id} label={group.label} rows={rows} cards={tab === "projects"} />
     ) : (
@@ -1038,9 +1051,8 @@ function InboxMainList(props: {
   return (
     <div
       {...listProps}
-      // Anchoring on rows still at their content-visibility placeholder size would throw a
-      // restored scroll back to the top. The scroll padding keeps a row the keys reach clear of
-      // the fade.
+      // Rows keep the list's place as they are drawn (useInboxRowDrawn), which the browser's
+      // anchoring would do again. The scroll padding keeps a row the keys reach clear of the fade.
       className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 scroll-pt-(--workspace-titlebar-scroll-fade-height) scroll-pb-2 overflow-y-auto [overflow-anchor:none]"
     >
       <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
@@ -1071,14 +1083,11 @@ function InboxMainList(props: {
               onConnect={props.onConnect}
               onRefresh={props.onRefresh}
               onClearFilter={props.onClearFilter}
-              onClearSearch={() => {
-                setInboxSearch(inboxSearchKey(spaceKey, tab), null);
-                leaveSearch();
-              }}
+              onClearSearch={clearSearch}
             />
           )
         ) : (
-          <InboxListContext firstRow={firstRow} query={searching ? (props.search ?? "") : ""}>
+          <InboxSearchQuery query={searching ? (props.search ?? "") : ""}>
             <div className="flex flex-col gap-4">
               {tab === "needs" && lists.length > 0 ? (
                 <div role="group" aria-label={gt`Asks`} className="flex flex-col gap-4">
@@ -1090,7 +1099,7 @@ function InboxMainList(props: {
               {lanes.length === 0 ? null : (
                 <InboxLaneGroups
                   lanes={model.lanes}
-                  from={grouped}
+                  from={listed}
                   machineOf={machineOf}
                   searching={searching}
                   onOpen={({ thread }) =>
@@ -1104,18 +1113,18 @@ function InboxMainList(props: {
                     context: "inbox group of the user's threads with an unseen reply",
                   })`Replies`}
                   rows={replies.map((entry, index) => (
-                    <InboxReplyRow
+                    <InboxThreadRow
                       key={entry.key}
-                      index={grouped + index}
+                      index={listed + index}
                       entry={entry}
-                      machine={machineOf(entry.thread.environmentId)}
+                      source={machineOf(entry.thread.environmentId)}
                       onOpen={onOpenThread}
                     />
                   ))}
                 />
               )}
             </div>
-          </InboxListContext>
+          </InboxSearchQuery>
         )}
         {/* What closed is asks and jobs, so the projects' list doesn't lead there. */}
         {tab === "closed" || tab === "projects" ? null : (
@@ -1125,19 +1134,6 @@ function InboxMainList(props: {
         )}
       </WorkspacePageContainer>
     </div>
-  );
-}
-
-/** What a list's rows read from it: its search, and which of them it opens on. */
-function InboxListContext(props: {
-  readonly firstRow: number;
-  readonly query: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <InboxFirstRowContext value={props.firstRow}>
-      <InboxSearchQuery query={props.query}>{props.children}</InboxSearchQuery>
-    </InboxFirstRowContext>
   );
 }
 
@@ -1159,14 +1155,6 @@ function InboxRecentlyClosedLink(props: { count: number }) {
   );
 }
 
-const EMPTY_ICONS: Readonly<Record<InboxTab, LucideIcon>> = {
-  needs: InboxIcon,
-  running: BotIcon,
-  projects: FolderKanbanIcon,
-  closed: ArchiveIcon,
-  snoozed: AlarmClockIcon,
-};
-
 /** A list with no rows: what that means, and the one thing to do about it. */
 function InboxEmpty(props: {
   readonly tab: InboxTab;
@@ -1182,8 +1170,9 @@ function InboxEmpty(props: {
 }) {
   const gt = useGT();
   const { tab, unreadAsks, onConnect } = props;
+  // Not disabled as it reads, which would drop the keyboard's focus; a read under way takes no other.
   const refresh = (label: string) => (
-    <Button size="sm" variant="outline" disabled={props.refreshing} onClick={props.onRefresh}>
+    <Button size="sm" variant="outline" onClick={props.onRefresh}>
       <RefreshIcon size="sm" refreshing={props.refreshing} />
       {label}
     </Button>
@@ -1241,25 +1230,29 @@ function InboxEmpty(props: {
                 action: refresh(gt`Try again`),
               }
             : {
-                icon: EMPTY_ICONS[tab],
                 ...{
                   needs: {
+                    icon: InboxIcon,
                     title: gt`Nothing needs you`,
                     detail: gt`Asks from your bots show up here.`,
                   },
                   running: {
+                    icon: BotIcon,
                     title: gt`Nothing is running`,
                     detail: gt`Jobs, and the asks a bot is working on, show up here.`,
                   },
                   projects: {
+                    icon: FolderKanbanIcon,
                     title: gt`No projects`,
                     detail: gt`Projects your bots keep on the board show up here.`,
                   },
                   closed: {
+                    icon: ArchiveIcon,
                     title: gt`Nothing closed in the last 7 days`,
                     detail: gt`Asks you answer and jobs that end are kept here for a week.`,
                   },
                   snoozed: {
+                    icon: AlarmClockIcon,
                     title: gt`Nothing is snoozed`,
                     detail: gt`Snooze an ask from its row, and it waits here until it wakes.`,
                   },
@@ -1429,6 +1422,7 @@ function InboxAskLines(props: InboxAskRowProps) {
           </>
         ) : null
       }
+      squeezed={props.place !== null && props.place !== "needs"}
       at={props.entry.at}
     />
   );
@@ -1672,42 +1666,16 @@ const InboxEndedRunRow = memo(function InboxEndedRunRow(
   );
 }, sameRow);
 
-const InboxSettledRow = memo(function InboxSettledRow(props: {
-  readonly entry: InboxSettledEntry;
+/** A thread's row: one with an unseen reply in Needs you, or a settled one in Recently closed. */
+const InboxThreadRow = memo(function InboxThreadRow(props: {
+  readonly entry: InboxReplyEntry | InboxSettledEntry;
   readonly index: number;
   readonly source: string;
-  readonly onOpen: (thread: InboxSettledEntry["thread"]) => void;
-}) {
-  const gt = useGT();
-  const { entry } = props;
-  const title = inboxThreadTitle(entry.thread.title, gt);
-  return (
-    <InboxListRow
-      entryKey={entry.key}
-      title={title}
-      index={props.index}
-      onOpen={() => props.onOpen(entry.thread)}
-    >
-      <InboxRowLines
-        glyph={MessageSquareIcon}
-        source={props.source}
-        sourceColor={null}
-        title={title}
-        summary=""
-        at={entry.at}
-      />
-    </InboxListRow>
-  );
-}, sameRow);
-
-const InboxReplyRow = memo(function InboxReplyRow(props: {
-  readonly entry: InboxReplyEntry;
-  readonly index: number;
-  readonly machine: string;
   readonly onOpen: (thread: InboxReplyEntry["thread"]) => void;
 }) {
   const gt = useGT();
   const { entry } = props;
+  const reply = entry.kind === "reply";
   const title = inboxThreadTitle(entry.thread.title, gt);
   return (
     <InboxListRow
@@ -1718,13 +1686,13 @@ const InboxReplyRow = memo(function InboxReplyRow(props: {
     >
       <InboxRowLines
         glyph={MessageSquareIcon}
-        mark={<UnreadMark />}
+        mark={reply ? <UnreadMark /> : null}
         title={title}
-        unread
-        source={props.machine}
+        unread={reply}
+        source={props.source}
         sourceColor={null}
         summary=""
-        status={<InboxRowStatus>{gt`Reply waiting`}</InboxRowStatus>}
+        status={reply ? <InboxRowStatus>{gt`Reply waiting`}</InboxRowStatus> : null}
         at={entry.at}
       />
     </InboxListRow>

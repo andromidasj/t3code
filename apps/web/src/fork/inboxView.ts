@@ -26,6 +26,7 @@ import {
 import { NO_INBOX_FILTER, readInboxTab, type InboxFilter, type InboxTab } from "./inbox.logic";
 import { writeInboxOpened, type InboxOpened } from "./inboxOpened";
 import { INBOX_LIST, OPEN_INBOX_ROW } from "./inboxRow";
+import { INBOX_ROW_HEIGHT } from "./inboxRowDrawing";
 import { isRunKey } from "./inboxRuns.logic";
 import { useInboxUiStore } from "./inboxUiStore";
 import { resolveSpaces } from "./spaces.logic";
@@ -326,12 +327,12 @@ export function takeInboxScroll(place: string): number | null {
  * The first of `tab`'s rows in sight as its list opens: where a Space
  * switch left it scrolled (takeInboxScroll), else enough above the selected row to show that last.
  */
-export function inboxFirstRow(tab: InboxTab, rowHeight: number): number {
-  const screen = Math.floor(window.innerHeight / rowHeight);
+export function inboxFirstRow(tab: InboxTab): number {
+  const screen = Math.floor(window.innerHeight / INBOX_ROW_HEIGHT);
   const space = readActiveSpaceViewKey();
   const pending = pendingScroll;
   if (pending?.place === inboxScrollPlace({ tab }) && pending.space === sidebarViewKey(space)) {
-    return Math.max(0, Math.floor(pending.top / rowHeight) - 3);
+    return Math.max(0, Math.floor(pending.top / INBOX_ROW_HEIGHT) - 3);
   }
   return Math.max(0, (readSidebarViewRoute(space).focuses?.[tab]?.index ?? 0) - screen + 1);
 }

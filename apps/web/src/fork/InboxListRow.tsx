@@ -18,7 +18,7 @@ export function InboxListRow(props: {
   readonly entryKey: string;
   /** The row's name while its lines aren't drawn. */
   readonly title: string;
-  /** Its place in the whole list, which decides whether it is drawn as the list opens. */
+  /** Its place from the first row in sight as the list opens (useInboxRowDrawn). */
   readonly index: number;
   /** The Split layout has it open beside the list. */
   readonly shown?: boolean;
@@ -36,7 +36,7 @@ export function InboxListRow(props: {
       role="listitem"
       style={style}
       className={cn(
-        "group/row relative flex min-h-14 items-center rounded-md [contain-intrinsic-block-size:auto_56px] [content-visibility:auto]",
+        "group/row relative flex min-h-14 items-center rounded-md",
         props.shown
           ? "bg-accent forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
           : "hover:bg-accent/60",
@@ -84,6 +84,8 @@ export function InboxRowLines(props: {
   readonly summary: string;
   /** Right of the second line. */
   readonly status?: ReactNode;
+  /** A button beside the lines leaves a narrow list room for `status` alone, not the summary. */
+  readonly squeezed?: boolean;
   readonly at: string | null;
 }) {
   return (
@@ -108,7 +110,7 @@ export function InboxRowLines(props: {
           <span
             data-inbox-row-meta
             // The row's actions stand in for these while they show (InboxRowActions).
-            className="flex h-5 shrink-0 items-center justify-end gap-1.5 text-2xs text-muted-foreground not-any-pointer-coarse:group-has-[[data-inbox-row-menu]]/row:min-w-20 not-any-pointer-coarse:group-has-[[data-inbox-row-menu]]/row:group-hover/row:invisible not-any-pointer-coarse:group-has-data-popup-open/row:invisible not-any-pointer-coarse:group-has-[[data-inbox-row-action]:focus-visible]/row:invisible"
+            className="flex h-5 min-w-5 shrink-0 items-center justify-end gap-1.5 text-2xs text-muted-foreground not-any-pointer-coarse:@md/inbox:group-has-[[data-inbox-row-menu]]/row:min-w-20 not-any-pointer-coarse:group-has-[[data-inbox-row-menu]]/row:group-hover/row:invisible not-any-pointer-coarse:group-has-data-popup-open/row:invisible not-any-pointer-coarse:group-has-[[data-inbox-row-action]:focus-visible]/row:invisible"
           >
             <span className="contents @max-md/inbox:hidden">{props.signals}</span>
             {props.at === null ? null : (
@@ -118,7 +120,12 @@ export function InboxRowLines(props: {
             )}
           </span>
         </span>
-        <span className="flex min-w-0 items-center gap-x-1.5 overflow-hidden text-2xs text-muted-foreground">
+        <span
+          className={cn(
+            "flex min-w-0 items-center gap-x-1.5 overflow-hidden text-2xs text-muted-foreground",
+            props.squeezed && "@max-md/inbox:flex-wrap",
+          )}
+        >
           {/* A narrow list leaves the first line to the title. */}
           <span className="hidden @max-md/inbox:contents">{props.signals}</span>
           <span className="flex min-w-0 max-w-48 shrink-0 items-center gap-1.5 @max-md/inbox:max-w-2/5">
@@ -128,12 +135,20 @@ export function InboxRowLines(props: {
             </span>
           </span>
           {props.summary === "" ? null : (
-            <span data-inbox-row-summary className="min-w-0 flex-1 truncate">
+            <span
+              data-inbox-row-summary
+              className={cn("min-w-0 flex-1 truncate", props.squeezed && "@max-md/inbox:hidden")}
+            >
               <SearchHighlight text={props.summary} />
             </span>
           )}
           {props.status ? (
-            <span className="ml-auto flex max-w-3/5 shrink-0 items-center gap-1.5 pl-2">
+            <span
+              className={cn(
+                "ml-auto flex max-w-3/5 shrink-0 items-center gap-1.5 pl-2",
+                props.squeezed && "@max-md/inbox:max-w-full",
+              )}
+            >
               {props.status}
             </span>
           ) : null}
@@ -144,10 +159,9 @@ export function InboxRowLines(props: {
 }
 
 /**
- * A row's buttons at its top right, over its age: with the pointer on the row, while one has
- * keyboard focus, or while a menu of theirs is open. On a machine with a touch screen `menu` alone
- * always shows, in a place of its own (it holds what the others do): a browser hovers what a tap
- * lands on before it clicks, so buttons shown on hover would take taps meant for the row.
+ * A row's buttons over its age, on hover, focus or an open menu. A narrow list shows `menu` alone,
+ * which holds what the others do. So does a machine with a touch screen, always and in a place of
+ * its own: a tap hovers before it clicks, so buttons shown on hover would take the row's taps.
  */
 export function InboxRowActions(props: {
   readonly menu: ReactNode;
@@ -156,7 +170,9 @@ export function InboxRowActions(props: {
   return (
     <span className="relative w-0 self-start any-pointer-coarse:w-auto any-pointer-coarse:self-center">
       <span className="pointer-events-none absolute top-2 right-2 flex items-center gap-0.5 opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 has-focus-visible:pointer-events-auto has-focus-visible:opacity-100 has-data-popup-open:pointer-events-auto has-data-popup-open:opacity-100 any-pointer-coarse:pointer-events-auto any-pointer-coarse:static any-pointer-coarse:pr-2 any-pointer-coarse:opacity-100">
-        <span className="contents any-pointer-coarse:hidden">{props.children}</span>
+        <span className="contents @max-md/inbox:hidden any-pointer-coarse:hidden">
+          {props.children}
+        </span>
         {props.menu}
       </span>
     </span>

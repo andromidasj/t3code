@@ -366,7 +366,9 @@ export function InboxClosedAskPanel(props: {
             onClick={() => void reopen()}
           >
             <Undo2Icon />
-            {gt({ context: "move a closed ask back to Needs you" })`Reopen`}
+            <span className="@max-sm/detail-toolbar:sr-only">
+              {gt({ context: "move a closed ask back to Needs you" })`Reopen`}
+            </span>
           </Button>
           <Button
             size="xs"
@@ -375,7 +377,9 @@ export function InboxClosedAskPanel(props: {
             onClick={showInThread}
           >
             <ArrowUpRightIcon />
-            {answered === null ? gt`Open thread` : gt`Show in thread`}
+            <span className="@max-sm/detail-toolbar:sr-only">
+              {answered === null ? gt`Open thread` : gt`Show in thread`}
+            </span>
           </Button>
         </InboxDetailToolbar>
       }

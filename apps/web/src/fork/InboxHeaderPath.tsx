@@ -18,7 +18,10 @@ function useRequestKindNames(): Readonly<Record<InboxRequestKind, string>> {
   };
 }
 
-/** The chat header path's last segment over a thread request Needs you opened: the request's kind. */
+/**
+ * The chat header path's last segment over a thread request Needs you opened: the request's kind.
+ * In a narrow window the toolbar under it, which says the same, has it alone.
+ */
 export function InboxHeaderPathSegment() {
   const requestKey = useRouteInboxRequest();
   const names = useRequestKindNames();
@@ -32,7 +35,7 @@ export function InboxHeaderPathSegment() {
     // No left margin: the thread title before it ends in its (hidden until hover) menu chevron.
     <span
       data-inbox-path-segment
-      className="flex min-w-0 max-w-56 shrink-0 items-center gap-2 sm:gap-3"
+      className="hidden min-w-0 max-w-56 shrink-0 items-center gap-3 sm:flex"
     >
       <span aria-hidden="true" className="flex shrink-0 items-center text-icon-muted">
         <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>

@@ -97,7 +97,8 @@ export function InboxDetailToolbar({
           {split && !overList && !maximized ? null : (
             <InboxToolbarButton label={backTo} shortcut="back" size="xs" onClick={onBack}>
               <ArrowLeftIcon />
-              {labels[tab]}
+              {/* Its tooltip and the page's title still say where, where the actions need the room. */}
+              <span className="@max-md/detail-toolbar:sr-only">{labels[tab]}</span>
             </InboxToolbarButton>
           )}
           {steps}

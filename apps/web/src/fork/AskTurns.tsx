@@ -17,12 +17,9 @@ import {
 import { plainBoardText } from "./board.logic";
 import { boardAnswerPreview } from "./boardAnswer.logic";
 import type { BoardDesk, BoardItem, BoardTurnEntry } from "./boardData";
-import { SentAnswerLink, SentTime } from "./SentAnswerLink";
+import { ASK_LINK_CLASS, SentAnswerLink, SentTime } from "./SentAnswerLink";
 
 export type RenderMarkdown = (text: string, inline?: boolean) => ReactNode;
-
-const MESSAGE_LINK_CLASS =
-  "rounded-sm underline decoration-muted-foreground/40 underline-offset-2 outline-none hover:text-foreground hover:decoration-current focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring";
 
 /** Opens the chat at one of the user's messages; plain text for one with no thread recorded. */
 function MessageLink(props: { readonly entry: BoardTurnEntry; readonly children: ReactNode }) {
@@ -30,7 +27,7 @@ function MessageLink(props: { readonly entry: BoardTurnEntry; readonly children:
   return sent === null ? (
     <span>{props.children}</span>
   ) : (
-    <SentAnswerLink sent={sent} className={MESSAGE_LINK_CLASS}>
+    <SentAnswerLink sent={sent} className={ASK_LINK_CLASS}>
       {props.children}
     </SentAnswerLink>
   );
@@ -244,10 +241,7 @@ function PointRow(props: { readonly point: AskPoint; readonly children: ReactNod
             ? gt({ context: "one of the user's points a bot didn't do" })`Left out`
             : gt({ context: "one of the user's points a bot finished" })`Done`
         }
-        className={cn(
-          "mt-1 size-3.5 shrink-0",
-          leftOut ? "text-warning-foreground" : "text-success",
-        )}
+        className={cn("mt-1 size-3.5 shrink-0", leftOut ? "text-muted-foreground" : "text-success")}
       />
       <div className="min-w-0 flex-1">{props.children}</div>
     </li>

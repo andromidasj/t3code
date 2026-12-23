@@ -34,7 +34,10 @@ export function AskQuestions(props: {
           data-ask-question
           className="flex min-w-0 gap-2.25 rounded-lg bg-foreground/4 px-3 py-2.5 text-sm"
         >
-          <CircleQuestionMarkIcon aria-hidden className="mt-0.75 size-3.5 shrink-0 text-primary" />
+          <CircleQuestionMarkIcon
+            aria-hidden
+            className="mt-0.75 size-3.5 shrink-0 text-muted-foreground"
+          />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
               <h4 className="min-w-0 flex-1 basis-40 font-medium">

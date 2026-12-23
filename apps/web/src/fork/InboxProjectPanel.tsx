@@ -2,7 +2,6 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import {
   ArrowLeftIcon,
-  ArrowUpRightIcon,
   CheckIcon,
   ChevronRightIcon,
   ExternalLinkIcon,
@@ -20,6 +19,7 @@ import type { BoardChunkState, BoardProjectChunk, BoardProjectWaiting } from "./
 import { projectMilestones, waitedFor } from "./homeProjects.logic";
 import type { InboxProjectEntry } from "./inbox.logic";
 import { InboxSequenceSteps, useInboxSequenceKeys } from "./InboxClosedAsk";
+import { InboxDetailToolbar, InboxDetailView, InboxOpenThreadButton } from "./InboxDetailToolbar";
 import {
   nowMs,
   ProjectDueDate,
@@ -101,7 +101,29 @@ export function InboxProjectPanel(props: {
   const milestones = projectMilestones(plan);
   const position = index + 1;
   return (
-    <div ref={ref} className="min-h-0 flex-1 overflow-y-auto px-4">
+    <InboxDetailView
+      ref={ref}
+      toolbar={
+        <InboxDetailToolbar
+          tab="projects"
+          onBack={() => void openProject(null)}
+          steps={
+            <InboxSequenceSteps
+              index={index}
+              step={step}
+              open={open}
+              positionLabel={gt({
+                context: "an open project's place in its list",
+              })`${{ position }} of ${{ count: sequence.length }}`}
+              previousLabel={gt`Previous project`}
+              nextLabel={gt`Next project`}
+            />
+          }
+        >
+          <InboxOpenThreadButton onOpen={thread === null ? null : () => void openThread(thread)} />
+        </InboxDetailToolbar>
+      }
+    >
       <article
         ref={focusOnOpen}
         data-inbox-project-view
@@ -123,24 +145,6 @@ export function InboxProjectPanel(props: {
             <ProjectPill plan={plan} />
           </span>
           <ProjectDueDate due={plan.due} />
-          <span className="ms-auto flex shrink-0 items-center gap-1">
-            <InboxSequenceSteps
-              index={index}
-              step={step}
-              open={open}
-              positionLabel={gt({
-                context: "an open project's place in its list",
-              })`${{ position }} of ${{ count: sequence.length }}`}
-              previousLabel={gt`Previous project`}
-              nextLabel={gt`Next project`}
-            />
-            {thread === null ? null : (
-              <Button size="xs" variant="outline" onClick={() => void openThread(thread)}>
-                <ArrowUpRightIcon />
-                {gt`Open thread`}
-              </Button>
-            )}
-          </span>
         </div>
         {plan.next === "" ? null : (
           <section
@@ -192,7 +196,7 @@ export function InboxProjectPanel(props: {
           </section>
         )}
       </article>
-    </div>
+    </InboxDetailView>
   );
 }
 

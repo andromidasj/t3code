@@ -9,6 +9,10 @@ import { formatDateTimeTimestamp, formatShortTimestamp } from "~/timestampFormat
 import type { BoardSentMessage } from "./boardSentAnswers";
 import { useOpenSentAnswer } from "./useInbox";
 
+/** A link in an ask's small gray lines: underlined, with the app's own focus ring. */
+export const ASK_LINK_CLASS =
+  "rounded-sm underline decoration-muted-foreground/40 underline-offset-2 outline-none hover:text-foreground hover:decoration-current focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+
 /** A link to a message a Board answer went out as: opens its chat with that message in view. */
 export function SentAnswerLink({
   sent,

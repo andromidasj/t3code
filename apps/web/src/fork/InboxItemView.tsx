@@ -1,15 +1,16 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { formatModelSlugName } from "@t3tools/shared/model";
 import { T, useGT } from "gt-react";
 import {
   AlarmClockIcon,
-  ArrowDownIcon,
-  ArrowUpIcon,
   ArrowUpRightIcon,
   BotIcon,
   ChevronDownIcon,
   CheckIcon,
+  CopyIcon,
+  EllipsisIcon,
   MessagesSquareIcon,
   ReplyIcon,
   XIcon,
@@ -35,10 +36,11 @@ import { ContextChip, ContextChipLabel } from "~/components/ContextChip";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
-import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { queuedRunEditDraftId, type DraftId } from "~/composerDraftStore";
+import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -93,6 +95,12 @@ import {
   queuedAnswerRevision,
   stepInbox,
 } from "./inbox.logic";
+import {
+  INBOX_CARD_CLASS,
+  InboxDetailToolbar,
+  InboxToolbarSteps,
+  InboxToolbarTooltip,
+} from "./InboxDetailToolbar";
 import { useInboxShown, useScopedInboxItem } from "./InboxItemScope";
 import { inboxKeyActs } from "./inboxKeys";
 import { InboxMoveMenuItems } from "./InboxMoveMenu";
@@ -122,6 +130,7 @@ import {
   rememberInboxFocus,
   inboxReadMark,
   isInboxAskUnread,
+  useInboxSplit,
   rememberInboxOpened,
   rememberInboxScroll,
   takeInboxScroll,
@@ -129,13 +138,14 @@ import {
   useRouteInboxTab,
 } from "./inboxView";
 import { useInboxOpened } from "./inboxOpened";
-import { SentAnswerLink, SentTime } from "./SentAnswerLink";
+import { ASK_LINK_CLASS, SentAnswerLink, SentTime } from "./SentAnswerLink";
 import { useInboxUiStore } from "./inboxUiStore";
 import { askFileFolder, openInboxFile } from "./InboxFileTab";
 import { useInboxPanelLink } from "./InboxRightPanel";
 import {
   inboxMessageBlock,
   inboxAskThreadWaits,
+  inboxItemThread,
   resolveInboxItemTarget,
   heldThreadShell,
   useBackToInboxList,
@@ -298,7 +308,7 @@ function InboxItemHeader(props: { readonly itemKey: string }) {
         {ownRef !== null && thread !== null ? (
           <button
             type="button"
-            className="inline-flex min-w-0 cursor-pointer items-center gap-0.5 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="inline-flex min-w-0 cursor-pointer items-center gap-0.5 rounded-sm outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             onClick={() => void openThread(ownRef)}
           >
             <span className="truncate">
@@ -319,6 +329,78 @@ function InboxItemHeader(props: { readonly itemKey: string }) {
 }
 
 /**
+ * The toolbar over an open ask: Snooze, its thread's conversation, and under ••• its ID (which
+ * answers name it by) and its thread as a plain chat. `threadRef` is the thread it shows over.
+ */
+export function InboxAskToolbar(props: {
+  readonly itemKey: string;
+  readonly threadRef: ScopedThreadRef | null;
+}) {
+  const gt = useGT();
+  const { itemKey, threadRef } = props;
+  const { row, sentAnswers } = useInboxItem(itemKey);
+  const tab = useRouteInboxTab();
+  const backToList = useBackToInboxList();
+  const openThread = useOpenThread();
+  const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
+  const { inboxShortcuts } = useForkSettings();
+  const { copyToClipboard } = useCopyToClipboard<string>({
+    onCopy: (askId) => toastManager.add({ type: "success", title: gt`Copied`, description: askId }),
+  });
+  const conversationLabel = expanded ? gt`Hide conversation` : gt`Show full conversation`;
+  return (
+    <InboxDetailToolbar tab={tab} onBack={backToList} steps={<InboxAskSteps itemKey={itemKey} />}>
+      {row === null ? null : (
+        <>
+          <InboxCardMoves row={row} threadRef={threadRef} sent={sentAnswers} />
+          {threadRef === null ? null : (
+            <InboxToolbarTooltip
+              label={conversationLabel}
+              shortcut="conversation"
+              render={
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  aria-expanded={expanded}
+                  aria-keyshortcuts={inboxAriaKeyShortcut(
+                    inboxShortcuts,
+                    "conversation",
+                    navigator.platform,
+                  )}
+                  onClick={() => toggleInboxConversation(itemKey)}
+                />
+              }
+            >
+              <MessagesSquareIcon />
+              <span className="@max-lg/detail-toolbar:sr-only">{conversationLabel}</span>
+            </InboxToolbarTooltip>
+          )}
+          <Menu>
+            <MenuTrigger
+              render={<Button size="icon-xs" variant="ghost-muted" aria-label={gt`More`} />}
+            >
+              <EllipsisIcon />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={() => copyToClipboard(row.item.id, row.item.id)}>
+                <CopyIcon />
+                {gt`Copy ID`}
+              </MenuItem>
+              {threadRef === null ? null : (
+                <MenuItem onClick={() => void openThread(threadRef)}>
+                  <ArrowUpRightIcon />
+                  {gt`Open thread`}
+                </MenuItem>
+              )}
+            </MenuPopup>
+          </Menu>
+        </>
+      )}
+    </InboxDetailToolbar>
+  );
+}
+
+/**
  * The item as the thread's last entry: its summary, details and folded sections, then its
  * numbered answers and where they go.
  */
@@ -326,7 +408,7 @@ export function InboxItemCard(props: {
   readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
   readonly composerRef: InboxComposerRef;
-  /** What the composer covers of the card's scroller, from its bottom. */
+  /** What the composer covers of the timeline, from its bottom. */
   readonly bottomInset: number;
   /** The thread waits on an approval whose controls only its conversation shows. */
   readonly pendingApproval?: boolean;
@@ -339,16 +421,16 @@ export function InboxItemCard(props: {
   useMarkInboxAskRead(row);
   const messageBlock = useInboxMessageBlock(row, props.threadRef, sentAnswers);
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
-  const { inboxShortcuts } = useForkSettings();
   const { bottomInset } = props;
-  // The composer floats over the scroller, so only what clears it counts as shown.
   const observeAnswers = (node: HTMLElement | null) => {
     if (node === null) return;
+    const pane = node.closest("[data-fork-inbox-pane]");
     const observer = new IntersectionObserver(
       (entries) => useCardVisibility.setState({ visible: entries.at(-1)!.isIntersecting }),
       {
-        root: node.closest("[data-fork-inbox-pane], .messages-timeline-scroll"),
-        rootMargin: `0px 0px -${bottomInset}px 0px`,
+        root: pane ?? node.closest(".messages-timeline-scroll"),
+        // The composer floats over the timeline, so only what clears it counts as shown there.
+        rootMargin: pane === null ? `0px 0px -${bottomInset}px 0px` : "0px",
         // Short of 1, which a fraction of a pixel can keep a fully shown element from reaching.
         threshold: 0.98,
       },
@@ -366,30 +448,10 @@ export function InboxItemCard(props: {
       </div>
     );
   }
-  const toggleLabel = inboxShortcutLabel(inboxShortcuts, "conversation", navigator.platform);
   const content = (
     <>
       <InboxItemHeader itemKey={itemKey} />
-      <div data-ask-chrome className="flex flex-wrap gap-1">
-        <InboxCardMoves row={row} threadRef={props.threadRef} sent={sentAnswers} />
-        <InboxAskSteps itemKey={itemKey} />
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          aria-expanded={expanded}
-          aria-keyshortcuts={inboxAriaKeyShortcut(
-            inboxShortcuts,
-            "conversation",
-            navigator.platform,
-          )}
-          onClick={() => toggleInboxConversation(itemKey)}
-        >
-          <MessagesSquareIcon />
-          {expanded ? gt`Hide conversation` : gt`Show full conversation`}
-          {toggleLabel === null ? null : <Kbd className="ms-0.5">{toggleLabel}</Kbd>}
-        </Button>
-      </div>
-      <div className={CARD_CLASS}>
+      <div className={INBOX_CARD_CLASS}>
         <InboxAskBody
           row={row}
           environmentId={props.threadRef.environmentId}
@@ -463,9 +525,6 @@ export function InboxItemCard(props: {
     </article>
   );
 }
-
-const CARD_CLASS =
-  "flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5";
 
 /**
  * An ask's text on its card, with its links opening beside it (`panelRef` for one with no thread).
@@ -588,8 +647,8 @@ function InboxAskBody(props: {
 }
 
 /**
- * An ask whose answers start a new thread, or have nowhere to go, as its card in the Inbox's main
- * panel: the card over a thread has no thread to sit on. Its answer form says where answers go
+ * An ask whose answers start a new thread, or have nowhere to go: laid out as one over its thread,
+ * with its reply field where that one has the thread's composer. The field says where answers go
  * (Change picks elsewhere, and a thread picked reopens the ask over it), sends through the same
  * checks, and opens the next ask in the tab. Owns its answer keys and Escape back to the list.
  */
@@ -600,7 +659,7 @@ export function InboxAskPanel(props: {
 }) {
   const gt = useGT();
   const { itemKey } = props;
-  const { row, sent, sentAnswers, loaded } = useInboxItem(itemKey);
+  const { row, sent, loaded } = useInboxItem(itemKey);
   const sentBar = useSentBarAnswer(itemKey);
   useMarkInboxAskRead(row);
   const { environments } = useEnvironments();
@@ -609,7 +668,21 @@ export function InboxAskPanel(props: {
   const advanceWithNotice = useInboxAdvanceWithNotice(useInboxModel(true));
   const backToList = useBackToInboxList();
   const router = useRouter();
-  const ref = useRef<HTMLElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const [dock, setDock] = useState<HTMLElement | null>(null);
+  // Decided as it opens: an answer that starts a thread must not pull this card over to it.
+  const split = useInboxSplit();
+  const [overThread, setOverThread] = useState<boolean | null>(null);
+  if (overThread === null && row !== null) {
+    setOverThread(!split && inboxItemThread(row, environments, sent) !== null);
+  }
+  const openOverThread = useStableCallback(() => {
+    if (row !== null) void openItem(row, { replace: true });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a link straight to this card's address moves on to the ask over its thread, as the list opens it, once the board says it has one
+  useEffect(() => {
+    if (overThread) openOverThread();
+  }, [openOverThread, overThread]);
   // Set while this card is mounted, so an answer that lands after it closed opens nothing.
   const advanceRef = useRef<((answeredKey: string) => void) | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the answer form's send, which can finish after this card closed, what opens next while the card is still shown
@@ -655,19 +728,25 @@ export function InboxAskPanel(props: {
       : target !== null && (target.kind === "thread" || target.kind === "new")
         ? EnvironmentId.make(target.environmentId)
         : null;
+  if (overThread) return null;
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <InboxAskScroll itemKey={itemKey} className="min-h-0 flex-1 overflow-y-auto px-4">
+    <div
+      ref={ref}
+      // Escape in its reply field comes back here, for the panel's keys.
+      data-board-keys
+      tabIndex={-1}
+      className="flex min-h-0 flex-1 flex-col outline-none"
+    >
+      <InboxAskToolbar itemKey={itemKey} threadRef={null} />
+      <InboxAskScroll
+        itemKey={itemKey}
+        className="chat-composer-lane min-h-0 flex-1 overflow-y-auto"
+      >
         <article
-          ref={ref}
           data-fork-inbox-card
           data-ask-message={row === null ? undefined : askCitationMessageId(row)}
-          // Escape in its reply field comes back here, for the panel's keys.
-          data-board-keys
-          tabIndex={-1}
           aria-label={gt`Ask`}
-          // Room below its answer for the Sent to bar, which floats over the panel's foot.
-          className="chat-content-lane flex flex-col gap-3 pt-4 pb-16 outline-none"
+          className="chat-content-lane flex flex-col gap-3 py-4"
         >
           {row === null ? (
             <p className="text-muted-foreground text-sm">
@@ -676,11 +755,7 @@ export function InboxAskPanel(props: {
           ) : (
             <>
               <InboxItemHeader itemKey={itemKey} />
-              <div className="flex flex-wrap gap-1">
-                <InboxCardMoves row={row} threadRef={null} sent={sentAnswers} />
-                <InboxAskSteps itemKey={itemKey} />
-              </div>
-              <div className={CARD_CLASS}>
+              <div className={INBOX_CARD_CLASS}>
                 <InboxAskBody
                   row={row}
                   environmentId={environmentId}
@@ -697,6 +772,7 @@ export function InboxAskPanel(props: {
                       desk={row.desk}
                       markdownEnvironmentId={environmentId}
                       panelThreadRef={null}
+                      dock={dock}
                       numbered
                       onSent={() => advanceRef.current?.(row.key)}
                       onPickDestination={() => void openItem(row, { replace: true })}
@@ -708,14 +784,18 @@ export function InboxAskPanel(props: {
           )}
         </article>
       </InboxAskScroll>
-      {sentBar === null ? null : (
-        // Where an ask over a thread shows it, above its composer: out of the card's flow.
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 px-4 pb-4">
-          <div className="chat-content-lane pointer-events-auto">
-            <InboxSentBar entry={sentBar} />
+      {/* Under the ask, where one over a thread has its composer. */}
+      <div className="chat-composer-lane relative shrink-0">
+        <div aria-hidden className={cn(ASK_FADE_CLASS, "bottom-full")} />
+        {sentBar === null ? null : (
+          <div className="chat-composer-lane pointer-events-none absolute inset-x-0 bottom-full pb-1.5">
+            <div className="chat-content-lane pointer-events-auto">
+              <InboxSentBar entry={sentBar} />
+            </div>
           </div>
-        </div>
-      )}
+        )}
+        <div ref={setDock} className="not-empty:pt-1.5" />
+      </div>
     </div>
   );
 }
@@ -859,10 +939,12 @@ function InboxCardMoves(props: {
     <Menu>
       <MenuTrigger render={<Button size="xs" variant="ghost-muted" />}>
         <AlarmClockIcon />
-        {isAsleep(place) ? gt`Snoozed` : gt({ context: "verb, opens a menu of times" })`Snooze`}
+        <span className="@max-sm/detail-toolbar:sr-only">
+          {isAsleep(place) ? gt`Snoozed` : gt({ context: "verb, opens a menu of times" })`Snooze`}
+        </span>
         <ChevronDownIcon />
       </MenuTrigger>
-      <MenuPopup align="start">
+      <MenuPopup align="end">
         <InboxMoveMenuItems
           place={place}
           onMove={(move) => void moveAsk(props.row, move)}
@@ -874,59 +956,41 @@ function InboxCardMoves(props: {
 }
 
 /**
- * Where the ask sits in its tab ("2 of 5"), and ↑ and ↓ beside Snooze: one step through the tab,
- * exactly as its step keys take it (stepInbox over inboxSequence), with those keys as hints; off
- * where they open nothing.
+ * Where the ask sits in its tab ("2 of 5"), and ↑ and ↓: one step through the tab, exactly as its
+ * step keys take it (stepInbox over inboxSequence); off where they open nothing.
  */
 export function InboxAskSteps(props: { readonly itemKey: string }) {
   const gt = useGT();
   const model = useSearchedInboxModel(useInboxModel(true));
   const tab = useRouteInboxTab();
-  const { inboxShortcuts } = useForkSettings();
   const openEntry = useOpenInboxEntry();
   const sequence = inboxSequence(model, tab);
   const target = (step: 1 | -1) => {
     const key = stepInbox(sequence, props.itemKey, step);
     return sequence.find((entry) => entry.key === key);
   };
-  const steps = [
-    { id: "previous", entry: target(-1), icon: <ArrowUpIcon /> },
-    { id: "next", entry: target(1), icon: <ArrowDownIcon /> },
-  ] as const;
+  const step = (id: "previous" | "next", entry: ReturnType<typeof target>, label: string) => ({
+    label,
+    shortcut: id,
+    open: entry === undefined ? null : () => void openEntry(entry, tab),
+  });
   const position = sequence.findIndex((entry) => entry.key === props.itemKey) + 1;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stores the open ask as its tab's selection, where the list (and a Space switch back) puts focus, or near it once it closes
   useEffect(() => {
     if (position > 0) rememberInboxFocus(tab, props.itemKey, position - 1);
   }, [position, props.itemKey, tab]);
   return (
-    <span className="inline-flex items-center gap-0.5">
-      {position === 0 ? null : (
-        <span data-inbox-ask-position className="px-1.5 text-muted-foreground text-xs tabular-nums">
-          {gt({ context: "an open ask's place in its list" })`${{ position }} of ${{
-            count: sequence.length,
-          }}`}
-        </span>
-      )}
-      {steps.map(({ id, entry, icon }) => {
-        const label = inboxShortcutLabel(inboxShortcuts, id, navigator.platform);
-        return (
-          <Button
-            key={id}
-            size="xs"
-            variant="ghost-muted"
-            disabled={entry === undefined}
-            aria-label={id === "previous" ? gt`Previous ask` : gt`Next ask`}
-            aria-keyshortcuts={inboxAriaKeyShortcut(inboxShortcuts, id, navigator.platform)}
-            onClick={() => {
-              if (entry !== undefined) void openEntry(entry, tab);
-            }}
-          >
-            {icon}
-            {label === null ? null : <Kbd>{label}</Kbd>}
-          </Button>
-        );
-      })}
-    </span>
+    <InboxToolbarSteps
+      position={
+        position === 0
+          ? null
+          : gt({ context: "an open ask's place in its list" })`${{ position }} of ${{
+              count: sequence.length,
+            }}`
+      }
+      previous={step("previous", target(-1), gt`Previous ask`)}
+      next={step("next", target(1), gt`Next ask`)}
+    />
   );
 }
 
@@ -1074,10 +1138,7 @@ function InboxAskProgressLine(props: { readonly row: BoardItemRow }) {
     <span className="flex min-w-0 max-w-[70%] items-center gap-1.5 text-muted-foreground text-xs">
       <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
       <span className="min-w-0 truncate text-foreground">{boardAnswerPreview(sent.answer)}</span>
-      <SentAnswerLink
-        sent={sent}
-        className="shrink-0 rounded-sm underline decoration-muted-foreground/40 underline-offset-2 outline-none hover:text-foreground hover:decoration-current focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
-      >
+      <SentAnswerLink sent={sent} className={cn("shrink-0", ASK_LINK_CLASS)}>
         <T context="when an answer was sent, linking to it">
           Sent <SentTime at={sent.sentAt} />
         </T>
@@ -1226,11 +1287,16 @@ function showExpandedAsk(node: HTMLElement | null, itemKey: string) {
 
 type SelectionToolbarProps = ComponentProps<typeof AssistantSelectionToolbar>;
 
+/** The soft edge where an ask scrolls out of sight above its composer. */
+const ASK_FADE_CLASS =
+  "pointer-events-none absolute inset-x-0 h-4 bg-linear-to-t from-background to-transparent";
+
 /** The collapsed item view: the card alone where the conversation would be. */
 export function InboxItemPane(props: {
   readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
   readonly composerRef: InboxComposerRef;
+  /** The composer's height. */
   readonly bottomInset: number;
   readonly pendingApproval: boolean;
   readonly pendingQuestion: boolean;
@@ -1246,7 +1312,7 @@ export function InboxItemPane(props: {
       ref={setViewport}
       data-fork-inbox-cover
       data-assistant-citation-viewport="true"
-      className="absolute inset-0 z-[5]"
+      className="absolute inset-0 z-[5] bg-background"
     >
       <AssistantSelectionToolbar
         viewport={viewport}
@@ -1259,12 +1325,9 @@ export function InboxItemPane(props: {
       <InboxAskScroll
         itemKey={props.inbox.itemKey}
         data-fork-inbox-pane
-        className="chat-composer-lane absolute inset-0 overflow-y-auto bg-background pt-2"
-        // The scroll padding keeps what focus or the Latest ask bar brings into view off the composer.
-        style={{
-          paddingBottom: props.bottomInset + 16,
-          scrollPaddingBottom: props.bottomInset + 16,
-        }}
+        // It ends at the composer, whose glass would show the ask's text and buttons through it.
+        className="chat-composer-lane absolute inset-x-0 top-0 scroll-pb-4 overflow-y-auto pb-4"
+        style={{ bottom: props.bottomInset }}
       >
         <InboxItemCard
           inbox={props.inbox}
@@ -1275,6 +1338,7 @@ export function InboxItemPane(props: {
           pendingQuestion={props.pendingQuestion}
         />
       </InboxAskScroll>
+      <div aria-hidden className={ASK_FADE_CLASS} style={{ bottom: props.bottomInset }} />
     </div>
   );
 }
@@ -1597,7 +1661,9 @@ function InboxAnswerBannerTitle(props: {
       </TooltipTrigger>
       <TooltipPopup>
         <p>{gt`Sends as “${{ prefix: props.prefix }}” and your text`}</p>
-        {props.model === null ? null : <p>{gt`Model: ${{ model: props.model }}`}</p>}
+        {props.model === null ? null : (
+          <p>{gt`Model: ${{ model: formatModelSlugName(props.model) }}`}</p>
+        )}
       </TooltipPopup>
     </Tooltip>
   );

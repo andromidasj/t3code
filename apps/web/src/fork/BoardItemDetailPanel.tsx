@@ -5,7 +5,6 @@ import {
   ArrowUpRightIcon,
   CheckIcon,
   ChevronDownIcon,
-  ChevronRightIcon,
   ChevronUpIcon,
   CopyIcon,
   TriangleAlertIcon,
@@ -21,7 +20,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 
 import { AskReturnedFolds, AskReturnedText } from "./AskReturned";
-import { AskTurnLine } from "./AskTurns";
+import { AskFold, AskTurnLine } from "./AskTurns";
 import { askBack } from "./askTurns.logic";
 import {
   boardItemDomain,
@@ -52,10 +51,7 @@ import { IconAction } from "./boardPanels";
 /** "Not ready: <why>", the bot's warning above an ask it isn't ready to act on. */
 export function BoardNotReadyNote(props: { readonly children: ReactNode }) {
   return (
-    <div
-      role="note"
-      className="flex gap-2 rounded-lg border border-warning/32 bg-warning/8 px-3 py-2 text-sm text-warning-foreground"
-    >
+    <div role="note" className="flex gap-2 rounded-lg bg-muted px-3 py-2 text-foreground text-sm">
       <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
       <div className="min-w-0">
         <span className="font-medium">
@@ -225,9 +221,8 @@ function BoardItemStepper(props: { step: BoardItemStep; onSelectItem: (key: stri
       <TooltipTrigger
         render={
           <Button
-            size="xs"
-            variant="ghost"
-            className="shrink-0"
+            size="icon-xs"
+            variant="ghost-muted"
             aria-label={label}
             aria-keyshortcuts={hint}
             // Not `disabled`: that would drop focus at either end, and the keys with it.
@@ -239,7 +234,6 @@ function BoardItemStepper(props: { step: BoardItemStep; onSelectItem: (key: stri
         }
       >
         {icon}
-        <Kbd>{hint}</Kbd>
       </TooltipTrigger>
       <TooltipPopup side="bottom">
         {label} <Kbd>{hint}</Kbd>
@@ -400,13 +394,9 @@ function BoardItemDetails(props: {
             )}
 
             {folds.map((fold) => (
-              <details key={fold.title} className="group/fold rounded-lg border border-border">
-                <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
-                  <ChevronRightIcon className="size-3.5 shrink-0 group-open/fold:rotate-90" />
-                  {fold.title}
-                </summary>
-                <div className="border-border border-t px-3 py-3">{markdown(fold.text)}</div>
-              </details>
+              <AskFold key={fold.title} title={fold.title}>
+                {markdown(fold.text)}
+              </AskFold>
             ))}
 
             <AskQuestions questions={questions} renderMarkdown={markdown} />

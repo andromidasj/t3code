@@ -132,11 +132,7 @@ export function InboxSplit(props: {
         selection.content
       ) : (
         <>
-          <InboxSplitHeading
-            threadRef={threadRef}
-            source={kind === "ask" ? selection.row.desk.name : ""}
-            itemKey={itemKey}
-          />
+          {kind === "request" ? <InboxSplitHeading threadRef={threadRef} /> : null}
           {threadRef === null ? (
             card
           ) : (
@@ -155,14 +151,10 @@ export function InboxSplit(props: {
 }
 
 /**
- * The chat header's path, which an ask in the panel has no chat header for: its thread, which it
- * opens, else its desk (`source`), then the ask's ID or what the request asks for.
+ * The chat header's path, which a request in the panel has no chat header for: its thread, which it
+ * opens, then what the request asks for. An ask names its thread itself.
  */
-function InboxSplitHeading(props: {
-  readonly threadRef: ScopedThreadRef | null;
-  readonly source: string;
-  readonly itemKey: string | null;
-}) {
+function InboxSplitHeading(props: { readonly threadRef: ScopedThreadRef | null }) {
   const gt = useGT();
   const { threadRef } = props;
   const thread = useThreadShell(threadRef);
@@ -172,11 +164,7 @@ function InboxSplitHeading(props: {
       data-inbox-split-heading
       className="flex h-9 shrink-0 items-center gap-2 border-border/60 border-b px-4 text-sm"
     >
-      {threadRef === null || thread === null ? (
-        <WorkspaceBreadcrumbText className="min-w-0 truncate text-muted-foreground">
-          {props.source}
-        </WorkspaceBreadcrumbText>
-      ) : (
+      {threadRef === null || thread === null ? null : (
         <button
           type="button"
           onClick={() => void openThread(threadRef)}
@@ -187,7 +175,7 @@ function InboxSplitHeading(props: {
           </WorkspaceBreadcrumbText>
         </button>
       )}
-      <InboxHeaderPathSegment itemKey={props.itemKey} />
+      <InboxHeaderPathSegment />
     </div>
   );
 }

@@ -603,7 +603,7 @@ export function BoardItemAnswer({
             // Equal shares of the line, less for an answer that needs less, so a short one stays whole.
             props.oneLine
               ? "grid min-w-0 auto-cols-[minmax(0,max-content)] grid-flow-col"
-              : "-m-1 flex flex-wrap rounded-md p-1 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+              : "-my-1 flex flex-wrap rounded-md py-1 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
           )}
         >
           {answers.map((option, index) => {

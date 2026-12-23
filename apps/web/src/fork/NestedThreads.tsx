@@ -14,6 +14,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
+import { shallow } from "zustand/shallow";
 
 import { ProjectFavicon, type ProjectFaviconProject } from "~/components/ProjectFavicon";
 import { TopStatusIcon } from "~/components/sidebar/SidebarThreadRow";
@@ -111,7 +112,7 @@ function childCountLabel(
 export function NestedChildrenPill(props: {
   readonly nested: NestedChildThreads<unknown>;
   readonly expanded: boolean;
-  readonly onToggle: () => void;
+  readonly onToggle: (parentKey: string) => void;
 }) {
   const gt = useGT();
   const statusLabel = useStatusLabel();
@@ -132,7 +133,7 @@ export function NestedChildrenPill(props: {
       onClick={(event) => {
         event.stopPropagation();
         event.preventDefault();
-        props.onToggle();
+        props.onToggle(nested.parentKey);
       }}
       onPointerDown={stopRowEvent}
       onDoubleClick={stopRowEvent}
@@ -219,7 +220,6 @@ function NestedChildList(props: NestedChildListProps & { readonly label: string 
   const { sidePanel } = props;
   const finished = props.finishedExpanded ? nested.finished : [];
   const hasToggle = nested.finished.length > 0;
-  const openThread = useStableCallback((ref: ScopedThreadRef) => props.onOpen(ref));
   const openInSidePanel = useStableCallback((ref: ScopedThreadRef) =>
     sidePanel?.open(ref, nested.parentRef),
   );
@@ -245,7 +245,7 @@ function NestedChildList(props: NestedChildListProps & { readonly label: string 
         }
         inSidePanel={sidePanel?.openThreadKeys.has(key) === true}
         openInSidePanelOnClick={sidePanel?.openOnClick === true}
-        onOpen={openThread}
+        onOpen={props.onOpen}
         onOpenInSidePanel={openInSidePanel}
         onContextMenu={props.onContextMenu}
       />
@@ -293,8 +293,22 @@ function NestedChildList(props: NestedChildListProps & { readonly label: string 
   );
 }
 
+type NestedChildrenItemProps = NestedChildListProps & { readonly parentTitle: string };
+
+/** The sidebar rebuilds every parent's `nested` on each thread change; this compares its threads. */
+function sameChildren(before: NestedChildrenItemProps, after: NestedChildrenItemProps): boolean {
+  const { nested, ...rest } = before;
+  const { nested: next, ...nextRest } = after;
+  return (
+    shallow(rest, nextRest) &&
+    nested.parentKey === next.parentKey &&
+    shallow(nested.threads, next.threads) &&
+    shallow(nested.finished, next.finished)
+  );
+}
+
 /** The list item under a parent row that holds its children while the row is open. */
-export function NestedChildrenItem(props: NestedChildListProps & { readonly parentTitle: string }) {
+export const NestedChildrenItem = memo(function NestedChildrenItem(props: NestedChildrenItemProps) {
   const gt = useGT();
   return (
     <li className="list-none pb-0.5">
@@ -304,7 +318,7 @@ export function NestedChildrenItem(props: NestedChildListProps & { readonly pare
       />
     </li>
   );
-}
+}, sameChildren);
 
 /** Memoized: the sidebar rebuilds every list on each thread change, and a row shows one thread. */
 const NestedChildRow = memo(function NestedChildRow(props: {

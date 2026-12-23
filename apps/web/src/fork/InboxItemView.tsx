@@ -722,7 +722,6 @@ export function InboxAskPanel(props: {
   return (
     <div
       ref={ref}
-      // Escape in its reply field comes back here, for the panel's keys.
       data-board-keys
       tabIndex={-1}
       className="flex min-h-0 flex-1 flex-col outline-none"
@@ -980,7 +979,7 @@ export function InboxAskSteps(props: { readonly itemKey: string }) {
   );
 }
 
-/** Opens `row` again where Change now sends its answers, with what was typed for it over `from`. */
+/** Opens `row` again where its answers now go, with what was typed for it over `from`. */
 function useMoveOpenAsk(row: BoardItemRow | null, from: ScopedThreadRef | null) {
   const openItem = useOpenInboxItem();
   return (destination: BoardAnswerDestination | null) => {
@@ -1017,7 +1016,7 @@ function InboxAnswerButtons({
   readonly pendingQuestion: boolean;
 }) {
   const gt = useGT();
-  const openItem = useOpenInboxItem();
+  const { environments } = useEnvironments();
   const { row } = props;
   const onPickDestination = useMoveOpenAsk(row, props.threadRef);
   const { block } = useInboxAnswerBlock(row, props.threadRef, props.sent);
@@ -1031,8 +1030,12 @@ function InboxAnswerButtons({
     );
   }
   if (block === "moved") {
+    const openThere = () => {
+      const thread = inboxItemThread(row, environments, null);
+      onPickDestination(thread === null ? null : { kind: "thread", ...thread });
+    };
     const open = (
-      <Button size="xs" variant="outline" onClick={() => void openItem(row, { replace: true })}>
+      <Button size="xs" variant="outline" onClick={openThere}>
         {gt`Open it there`}
       </Button>
     );

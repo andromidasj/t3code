@@ -3846,11 +3846,34 @@ it.each(["full", "split"] as const)(
     );
     await vi.waitFor(() => expect(composer()).toContain("Send it Friday"));
     await change(/^New thread in render/);
-    await expect
-      .element(page.getByRole("textbox", { name: "Reply" }))
-      .toHaveValue("Send it Friday");
+    const reply = page.getByRole("textbox", { name: "Reply" });
+    await expect.element(reply).toHaveValue("Send it Friday");
+    // Escape lands in the card, inside its scroller, so Page Down reads on.
+    await reply.click();
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() =>
+      expect(document.activeElement?.matches("article[data-fork-inbox-card]")).toBe(true),
+    );
   },
 );
+
+it("brings a typed reply along when an ask that moved opens in its new thread", async () => {
+  const board = structuredClone(BOARD);
+  await using env = await mountInbox({ view: "inbox", board });
+  await mainRow(/Send the launch note\?/).click();
+  await itemEditor().click();
+  await insertText("Send it Friday");
+  const item: { id: string; thread?: string } = board.desks[0]!.items.find(
+    (entry) => entry.id === "copy",
+  )!;
+  item.thread = `t3-thread://v2/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
+  await refreshBoard();
+  await page.getByRole("button", { name: "Open it there" }).first().click();
+  await vi.waitFor(() =>
+    expect(env.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`),
+  );
+  await expect.element(itemEditor()).toMatchTextContent("Send it Friday");
+});
 
 it("shows a new-thread ask's card only in the Space whose Inbox lists it", async () => {
   await using env = await mountInbox({ view: "inbox" });

@@ -111,6 +111,12 @@ import { ASK_LINK_CLASS, SentAnswerLink, SentTime } from "./SentAnswerLink";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
 
+/** Focus goes to an ask's card within its panel, so Page Down scrolls the ask. */
+const focusItem = (region: HTMLElement | null) =>
+  (region?.querySelector<HTMLElement>("article[data-fork-inbox-card]") ?? region)?.focus({
+    preventScroll: true,
+  });
+
 const REPLY_DRAFT_KEY = "t3code:fork:board-reply:";
 const ReplyDraft = Schema.NullOr(Schema.String);
 
@@ -299,7 +305,7 @@ export function BoardItemAnswer({
     if (fromReply) saveReply((current) => (current === answer ? null : current));
     const field = formRef.current;
     if (field?.contains(document.activeElement)) {
-      field.closest<HTMLElement>(BOARD_KEYS_REGION)?.focus();
+      focusItem(field.closest<HTMLElement>(BOARD_KEYS_REGION));
     }
     setSentAnswers((current) =>
       recordBoardSentAnswer(current, itemKey, {
@@ -342,7 +348,7 @@ export function BoardItemAnswer({
     if (region === null) return;
     event.preventDefault();
     event.stopPropagation();
-    region.focus();
+    focusItem(region);
   };
 
   const threadLink = (environmentId: string, threadId: string) =>

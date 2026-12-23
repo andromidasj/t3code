@@ -188,7 +188,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      (bots' background lanes tagged `bg`), and click a row to open that thread. It hides when
      nothing runs. Right-click a thread in the list: "Nest
      under parent" or "Move to main sidebar" overrides that rule for the one thread (kept on
-     this Mac). Shift-,
+     this Mac). In Inbox mode (below) nothing nests: bots' threads list in its Running instead,
+     and the strip lists only other Spaces' threads. Shift-,
      ⌘- or Ctrl-click in the sidebar's project menu picks several projects; with projects
      picked, "Save view" keeps that set as a chip; rename or delete views here. A project scope
      (menu, view or Space) also lists threads delegated, spawned or launched from its threads,
@@ -373,9 +374,21 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      row, a summary that lists things (one per line or `; `-separated, as Scope's) showing 5 and
      "N more", and the current step's last 4 events with Show N earlier. An ask's card reads
      "Working on your answer: <ask> · <thread>" with its age ("Waiting on you" while its thread
-     waits on a request of yours in any Space, which Needs you lists). Running threads, the
-     Board's work and what waits on others, Today and Scheduled jobs stay on the Board, off the
-     Inbox; Running's count holds its runs and asks. Recently closed lists
+     waits on a request of yours in any Space, which Needs you lists). Under the cards come the
+     Space's bot threads: "Lanes working", then "Finished, with the bot" (not settled and not
+     running: failed first, snoozed last), each newest first with its machine and status, 5 and
+     "N more". These are the threads Inbox mode keeps out of Threads: a bot started them, and you
+     neither wrote in them, pinned them nor moved them, and the title has no leading 👉. That holds
+     whatever launched them, wherever they run, and for the Working and Snoozed shelves too
+     (Settled still lists them, search finds them, and nothing nests under a parent). A bot's
+     thread with an answer of yours to its ask counts as written in: the shell holds only when you
+     last wrote. A row opens its thread; its ⋯ menu's Move to main sidebar, and the thread menu's
+     Move to Running, override the rule (the same saved choice as Nest under parent). A thread that
+     is a listed job's owner or belongs to a card's ask shows only as that; one waiting on you is
+     in Needs you (in Running too, as Waiting on you, only when another Space's lists it); and a
+     finished one whose ask is in Needs you is left to it. The Board's work and what waits on
+     others, Today and Scheduled jobs stay on the Board, off the Inbox; Running's count holds its
+     runs, asks and working lanes, not the finished ones. Recently closed lists
      the last 7 days under Today, Yesterday and This week (this Mac's days): each desk's
      `done` list, asks answered from this Mac that have left the Board since (for a desk whose
      board.py has no `done` yet, and only once that desk's read came back whole; an ask in both

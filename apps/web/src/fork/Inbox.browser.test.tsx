@@ -6449,7 +6449,7 @@ const BOARD_AT_WORK = {
   ],
 };
 
-it("lists only answered asks on Running, stuck first, with no threads, work rows, Today or jobs", async () => {
+it("lists answered asks on Running, stuck first, then bots' working threads, with no work rows, Today or jobs", async () => {
   scheduledJobs.tasks = [
     {
       id: ScheduledTaskId.make("nightly"),
@@ -6504,17 +6504,21 @@ it("lists only answered asks on Running, stuck first, with no threads, work rows
   expect(
     getComputedStyle(acting().element().querySelector("[data-inbox-row]")!).borderTopWidth,
   ).toBe("1px");
-  // Nothing else: no running threads or lanes, no work waiting on others, no Today or jobs.
-  expect(rowKeys(mainList())).toEqual(["studio/migrate", "studio/deploy"]);
-  expect(mainList().element().querySelector("section")).toBeNull();
+  // Then the bots' lanes at work, and nothing else: not the user's own running threads, no work
+  // waiting on others, no Today or jobs.
+  expect(rowKeys(mainList())).toEqual([
+    "studio/migrate",
+    "studio/deploy",
+    ...BUILD_LANES.map(threadKey),
+  ]);
   expect(page.getByText("Shipped the fix").query()).toBeNull();
   expect(page.getByText("Ship the render fix").query()).toBeNull();
   expect(page.getByText("Nightly backup").query()).toBeNull();
   expect(page.getByRole("region", { name: "Scheduled jobs" }).query()).toBeNull();
-  // Its count and its still dot are the answered asks alone, whatever the threads do.
-  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(2));
+  // Its count is the answered asks and the lanes, whatever the picks.
+  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(4));
   await pickFilter(/^Ops/, "menuitemcheckbox");
-  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(2));
+  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(4));
   await clearFilter();
   // The Recently closed link still ends it.
   await expect.element(mainList().getByRole("button", { name: /^Recently closed/ })).toBeVisible();
@@ -10623,4 +10627,185 @@ it.each([
   const notice = page.getByText("This ask is unavailable");
   if (gone) await expect.element(notice).toBeVisible();
   else expect(notice.query()).toBeNull();
+});
+
+/** A thread a bot started that the user never wrote in, from a machine this one doesn't know. */
+const botThread = (
+  name: string,
+  title: string,
+  { shell, ...extra }: Partial<FakeThread> = {},
+): FakeThread => ({
+  ...threadWithHistory(name, 1),
+  ...extra,
+  title,
+  shell: { createdBy: "agent", creationSource: "mcp", ...shell },
+});
+const at = (iso: string) => DateTime.makeUnsafe(iso);
+const threadRow = (thread: FakeThread) =>
+  document.querySelector(`[data-sidebar-row="${threadKey(thread)}"]`);
+const lanesWorking = () => runningList().getByRole("region", { name: "Lanes working" });
+const lanesFinished = () => runningList().getByRole("region", { name: "Finished, with the bot" });
+const keysOf = (threads: ReadonlyArray<FakeThread>) => threads.map(threadKey);
+
+it("lists bots' threads in Running, not Threads, unless the user pinned, moved, wrote in or is pointed at one", async () => {
+  const working = botThread("lane-working", "Fix the export", {
+    working: "running",
+    launchedBy: DESK_THREAD.id,
+  });
+  const failed = botThread("lane-failed", "Retry the upload", { shell: { status: "failed" } });
+  const digest = botThread("lane-digest", "Chief · inbox digest", {
+    activeAt: "2026-03-17T19:50:00.000Z",
+  });
+  const older = botThread("lane-older", "Desk · wake", { activeAt: "2026-03-17T19:10:00.000Z" });
+  const snoozed = botThread("lane-snoozed", "Check the invoice", {
+    activeAt: "2026-03-17T19:55:00.000Z",
+    shell: {
+      snoozedAt: at("2026-03-17T19:00:00.000Z"),
+      snoozedUntil: at("2099-01-01T00:00:00.000Z"),
+    },
+  });
+  const pinned = botThread("lane-pinned", "Pinned report", {
+    shell: { pinnedAt: at("2026-03-17T19:00:00.000Z") },
+  });
+  const pointed = botThread("lane-pointed", "👉 Pick a logo");
+  const wrote = botThread("lane-wrote", "Joined lane", {
+    shell: { latestUserAuthoredMessageAt: at("2026-03-17T19:00:00.000Z") },
+  });
+  const lanes = [working, failed, digest, older, snoozed];
+  const kept = [pinned, pointed, wrote];
+  await using env = await mountInbox({ threads: [...lanes, ...kept] });
+  const { router } = env;
+  await vi.waitFor(() => expect(threadRow(DESK_THREAD)).not.toBeNull());
+  expect(kept.map((thread) => threadRow(thread) !== null)).toEqual([true, true, true]);
+  expect(lanes.map((thread) => threadRow(thread) !== null)).toEqual(lanes.map(() => false));
+
+  // The answered ask and the working lane count; the finished ones don't.
+  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(2));
+  await tab(/^Running/).click();
+  await vi.waitFor(() =>
+    expect(rowKeys(runningList())).toEqual([
+      "studio/deploy",
+      ...keysOf([working, failed, digest, older, snoozed]),
+    ]),
+  );
+  expect(rowKeys(lanesWorking())).toEqual(keysOf([working]));
+  await expect.element(mainRow(/Fix the export/)).toMatchTextContent(/Working/);
+  await expect.element(mainRow(/Retry the upload/)).toMatchTextContent(/Failed/);
+  await expect.element(mainRow(/inbox digest/)).toMatchTextContent(/Finished/);
+  await expect.element(mainRow(/Check the invoice/)).toMatchTextContent(/Snoozed/);
+
+  // Settling one from elsewhere takes it off Running.
+  updateFakeThread({ ...older, settledAt: "2026-03-17T19:30:00.000Z" });
+  await vi.waitFor(() => expect(rowKeys(lanesFinished())).toHaveLength(3));
+
+  // A row opens its thread, which works with no row: back returns to Running.
+  await mainRow(/Fix the export/).click();
+  const path = `/${ENVIRONMENT_ID}/${working.id}`;
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(path));
+  await expect.element(page.getByText("Fix the export").first()).toBeVisible();
+  expect(threadRow(working)).toBeNull();
+  await act(() => router.history.back());
+  await expect.element(page.getByRole("heading", { level: 1, name: "Running" })).toBeVisible();
+
+  // Moved to the main sidebar, one has a row there and none here.
+  await mainRow(/inbox digest/).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to main sidebar" }).click();
+  await vi.waitFor(() => expect(threadRow(digest)).not.toBeNull());
+  await vi.waitFor(() => expect(rowKeys(lanesFinished())).toEqual(keysOf([failed, snoozed])));
+
+  // Search finds the ones with no row.
+  await userEvent.click(page.getByRole("combobox", { name: "Search threads" }));
+  await insertText("Retry the upload");
+  await expect.element(page.getByRole("option", { name: /Retry the upload/ })).toBeVisible();
+});
+
+it("steps to the next thread and back from an open lane that has no row", async () => {
+  const lane = botThread("lane-open", "Fix the export", { working: "running" });
+  await using env = await mountInbox({
+    threads: [lane],
+    keybindings: [{ key: "mod+shift+]", command: "thread.next" }],
+  });
+  const { router } = env;
+  await vi.waitFor(() => expect(threadRow(DESK_THREAD)).not.toBeNull());
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: lane.id },
+    }),
+  );
+  await expect.element(page.getByText("Fix the export").first()).toBeVisible();
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}]{/Shift}{/ControlOrMeta}");
+  const first = document.querySelector<HTMLElement>("[data-sidebar-row]")!.dataset.sidebarRow!;
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${first.replace(":", "/")}`),
+  );
+});
+
+it("lists a lane once: a waiting one under Needs you, a job's owner and an answered ask's thread as those", async () => {
+  const owner = botThread("lane-owner", "Nightly lane", { working: "running" });
+  const asked = botThread("lane-asked", "Deploy lane", { working: "running" });
+  const between = botThread("lane-between", "Banner lane");
+  const waiting: FakeThread = {
+    ...botThread("lane-waiting", "Approve the push", { working: "waiting" }),
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make("lane-waiting-approval"),
+      kind: "command",
+      createdAt: REQUEST_AT,
+    },
+  };
+  const link = (thread: FakeThread) => `t3-thread://v2/${ENVIRONMENT_ID}/${thread.id}`;
+  const desk = BOARD.desks[0]!;
+  const threads: Readonly<Record<string, FakeThread>> = { deploy: asked, budget: between };
+  await using _env = await mountInbox({
+    view: "inbox",
+    threads: [owner, asked, between, waiting],
+    board: {
+      ...BOARD,
+      desks: [
+        {
+          ...desk,
+          items: desk.items.map((item) =>
+            threads[item.id] ? { ...item, thread: link(threads[item.id]!) } : item,
+          ),
+          runs: [fakeBoardRun("render/nightly", owner.id)],
+        },
+      ],
+    },
+  });
+  await vi.waitFor(() => expect(requestRow(waiting)).not.toBeNull());
+  // The job and the ask; their threads aren't counted again.
+  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(2));
+  await tab(/^Running/).click();
+  await vi.waitFor(() =>
+    expect(rowKeys(runningList())).toEqual([runKey("render/nightly"), "studio/deploy"]),
+  );
+});
+
+it("folds a long lane group behind N more, and searches all of it", async () => {
+  const lanes = Array.from({ length: 8 }, (_, index) =>
+    botThread(`lane-${index}`, `Report ${index}`, {
+      activeAt: `2026-03-17T19:${50 - index}:00.000Z`,
+    }),
+  );
+  await using _env = await mountInbox({ view: "inbox", threads: lanes });
+  await tab(/^Running/).click();
+  await vi.waitFor(() => expect(rowKeys(lanesFinished())).toEqual(keysOf(lanes.slice(0, 5))));
+  expect(lanesFinished().query()?.textContent).toMatch(/^Finished, with the bot8/);
+  await runningList()
+    .getByRole("button", { name: /^3 more/ })
+    .click();
+  await vi.waitFor(() => expect(rowKeys(lanesFinished())).toEqual(keysOf(lanes)));
+  await runningList()
+    .getByRole("button", { name: /^Show fewer/ })
+    .click();
+  await vi.waitFor(() => expect(rowKeys(lanesFinished())).toHaveLength(5));
+  await userEvent.click(searchField());
+  await insertText("Report 7");
+  await vi.waitFor(() => expect(rowKeys(runningList())).toEqual(keysOf(lanes.slice(7))));
+});
+
+it("keeps a bot's report in the sidebar with Inbox mode off", async () => {
+  const digest = botThread("lane-digest", "Chief · inbox digest");
+  await using _env = await mountInbox({ threads: [digest], spacesOff: true });
+  await vi.waitFor(() => expect(threadRow(digest)).not.toBeNull());
 });

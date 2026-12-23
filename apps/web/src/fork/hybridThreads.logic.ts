@@ -11,6 +11,7 @@ import type { ThreadPlacementOverrides } from "./forkSettings";
 import {
   disabledSidebarHierarchy,
   isBackgroundBotThread,
+  isInboxLane,
   isThreadRunning,
   sidebarThreadKey,
   type ActiveChildStatus,
@@ -56,7 +57,7 @@ export function activeChildStatus(thread: SidebarHierarchyThread): ActiveChildSt
 const NO_KEYS: ReadonlySet<string> = new Set();
 
 /** When the thread last moved: created, or its latest run asked, started or ended. */
-function lastActivityMs(thread: HybridThread): number {
+export function lastActivityMs(thread: HybridThread): number {
   const run = thread.latestRun;
   let latest = 0;
   for (const value of [thread.createdAt, run?.requestedAt, run?.startedAt, run?.completedAt]) {
@@ -79,6 +80,8 @@ const rowSortKey = (thread: HybridThread) =>
 
 export interface HybridThreadsOptions<T> {
   readonly enabled: boolean;
+  /** Bots' threads leave the list for the Inbox's Running (isInboxLane), nesting nowhere. */
+  readonly inboxMode?: boolean;
   /** Every loaded thread, to walk lineage through threads the list does not show. */
   readonly lineageThreads: readonly T[];
   /** Live tasks delegated from a listed thread; upstream lists them nowhere. */
@@ -102,6 +105,7 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
   partition: P & SidebarPartitionLists<T>,
   options: HybridThreadsOptions<T>,
 ): P & { readonly forkHierarchy: SidebarHierarchyView<T> } {
+  if (options.inboxMode === true) return withoutInboxLanes<T, P>(partition, options);
   if (!options.enabled) {
     return { ...partition, forkHierarchy: disabledSidebarHierarchy<T>() };
   }
@@ -221,6 +225,32 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
       hiddenParents,
       unlistedChildKeys: unlistedChildKeys.size === 0 ? NO_KEYS : unlistedChildKeys,
     },
+  };
+}
+
+/**
+ * Inbox mode's list: the threads isInboxLane keeps out are gone from Active, Working and Snoozed,
+ * for Running to list. Settled keeps them, and search still finds them.
+ */
+function withoutInboxLanes<T extends HybridThread, P extends SidebarPartitionLists<T>>(
+  partition: P & SidebarPartitionLists<T>,
+  options: HybridThreadsOptions<T>,
+): P & { readonly forkHierarchy: SidebarHierarchyView<T> } {
+  const isLane = (thread: T) => isInboxLane(thread, options.placementOverrides);
+  const isListed = (thread: T) => !isLane(thread);
+  const lanes = [
+    ...partition.activeThreads,
+    ...partition.workingThreads,
+    ...partition.snoozedThreads,
+    ...options.unlistedChildren,
+  ].filter(isLane);
+  return {
+    ...partition,
+    activeThreads: [...partition.activeThreads, ...options.unlistedChildren].filter(isListed),
+    workingThreads: partition.workingThreads.filter(isListed),
+    snoozedThreads: partition.snoozedThreads.filter(isListed),
+    searchableThreads: [...(partition.searchableThreads ?? []), ...options.unlistedChildren],
+    forkHierarchy: { ...disabledSidebarHierarchy<T>(), enabled: true, hiddenThreads: lanes },
   };
 }
 

@@ -114,6 +114,7 @@ import {
   type InboxTab,
 } from "./inbox.logic";
 import { InboxFilterMenu, InboxFilterPills } from "./InboxFilterMenu";
+import { InboxLaneGroups } from "./InboxLanes";
 import { InboxGroup, InboxListRow, InboxRows, InboxRowStatus } from "./InboxListRow";
 import { useInboxOpened } from "./inboxOpened";
 import { InboxZero } from "./InboxZero";
@@ -847,8 +848,12 @@ function InboxMainList(props: {
     }
   };
 
-  const empty = groups.every((group) => group.entries.length === 0) && replies.length === 0;
-  const results = groups.reduce((count, group) => count + group.entries.length, 0) + replies.length;
+  const lanes = tab === "running" ? [...model.lanes.working, ...model.lanes.finished] : [];
+  const results =
+    groups.reduce((count, group) => count + group.entries.length, 0) +
+    replies.length +
+    lanes.length;
+  const empty = results === 0;
   const listRef = useRef<HTMLDivElement>(null);
   const ready = props.boardRead && !empty;
   const focusList = useStableCallback((list: HTMLElement, keepScroll: boolean) => {
@@ -984,6 +989,16 @@ function InboxMainList(props: {
                 </div>
               ) : (
                 lists
+              )}
+              {lanes.length === 0 ? null : (
+                <InboxLaneGroups
+                  lanes={model.lanes}
+                  machineOf={machineOf}
+                  searching={searching}
+                  onOpen={({ thread }) =>
+                    void openThread({ environmentId: thread.environmentId, threadId: thread.id })
+                  }
+                />
               )}
               {replies.length === 0 ? null : (
                 <InboxGroup

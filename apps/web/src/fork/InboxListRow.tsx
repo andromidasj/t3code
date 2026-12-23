@@ -181,11 +181,13 @@ export function InboxGroup(props: {
   readonly label: string;
   readonly icon: LucideIcon;
   readonly rows: ReadonlyArray<ReactElement>;
+  /** How many the group has, when `rows` are only the first of them. */
+  readonly count?: number;
   /** The rows are cards, set apart by space rather than a line. */
   readonly cards?: boolean;
 }) {
   return (
-    <section aria-label={props.label}>
+    <section aria-label={props.label} className="w-full">
       <div
         className={cn(
           "flex items-center gap-2 font-medium text-muted-foreground/70 text-xs",
@@ -194,7 +196,9 @@ export function InboxGroup(props: {
       >
         <props.icon aria-hidden className="size-3.5 shrink-0" />
         <h2 className="shrink-0">{props.label}</h2>
-        <span className="shrink-0 text-muted-foreground/50 tabular-nums">{props.rows.length}</span>
+        <span className="shrink-0 text-muted-foreground/50 tabular-nums">
+          {props.count ?? props.rows.length}
+        </span>
         <Separator aria-hidden className="min-w-2 flex-1" />
       </div>
       {props.cards ? (

@@ -284,6 +284,8 @@ export interface FakeThread {
   /** Plan mode, whose active proposed plan (in `plans`) waits on the user's review. */
   readonly interactionMode?: OrchestrationV2ThreadShell["interactionMode"];
   readonly plans?: OrchestrationV2ThreadProjection["plans"];
+  /** Fields its shell carries instead of the ones above give it. */
+  readonly shell?: Partial<OrchestrationV2ThreadShell>;
 }
 
 /**
@@ -511,6 +513,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     deletedAt: null,
     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
     ...(thread.unseenReply ? { latestRunCompletedAt: WOKE_AT } : {}),
+    ...thread.shell,
   };
 }
 

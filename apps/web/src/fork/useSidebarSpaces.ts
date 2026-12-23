@@ -224,6 +224,7 @@ export function useSidebarSpaces(input: {
         now: `${nowMinute}:00.000Z`,
         localLastVisitedAt,
         placementOverrides: settings.threadPlacementOverrides,
+        inboxMode: isInboxMode(settings),
       })
     : null;
   const routeSpaceId = view?.routeSpaceId ?? null;
@@ -410,6 +411,7 @@ export function useSidebarSpaces(input: {
           withThreadPlacementItem(baseItems, placement, {
             toMain: gt`Move to main sidebar`,
             toBackground: gt`Nest under parent`,
+            toRunning: gt`Move to Running`,
           }),
           sidePanel,
           gt`Open in side panel`,

@@ -21,7 +21,6 @@ import { useEnvironmentMachines, usePrimaryEnvironmentId } from "~/state/environ
 
 import { SpaceBadge, SpaceGlyph, SpaceTag, spaceTintColor, tintedStyle } from "./spaceLook";
 import {
-  deleteSpace,
   moveProjectToSpace,
   moveSpace,
   removeProjectFromSpace,
@@ -357,7 +356,7 @@ function SpaceEditor({
           disabled={resolved.spaces.length <= 1}
           onClick={() => {
             spaces.setEditorOpen(false);
-            save(deleteSpace(state, space.id));
+            spaces.deleteSpace(space);
           }}
         >
           <Trash2Icon />

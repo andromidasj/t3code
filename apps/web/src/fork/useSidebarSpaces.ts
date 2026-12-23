@@ -45,12 +45,15 @@ import { useInboxUiStore } from "./inboxUiStore";
 import { isInboxMode, readLastSidebarView, recordSidebarPlace } from "./inboxView";
 import { readSpaceLastThreads, writeSpaceLastThreads } from "./spaceLastThreads";
 import {
+  deleteSpace,
   pruneSpaceLastThreads,
   rememberSpaceThread,
   resolveSpaceNewThreadProjectRef,
   resolveSpaceReturnThread,
+  restoreSpace,
   setActiveSpace,
   setGridThread,
+  type SidebarSpace,
   type SidebarSpacesState,
 } from "./spaces.logic";
 import type { LauncherEdges } from "./sidebarLineage";
@@ -63,6 +66,7 @@ import {
   type ThreadPlacementMenuId,
 } from "./threadPlacementMenu";
 import { type SidePanelMenuId, withSidePanelItem } from "./sidePanelLanes";
+import { toastDeleted } from "./toastDeleted";
 
 export type SpacesThread = EnvironmentThreadShell;
 export type SpacesGroup = SidebarProjectSnapshot;
@@ -110,6 +114,8 @@ export interface ForkSidebarSpaces {
    */
   readonly openThreadInSpace: (ref: ScopedThreadRef, spaceId: string) => void;
   readonly addSpace: () => void;
+  /** Deletes a Space, with a toast that offers Undo. */
+  readonly deleteSpace: (space: SidebarSpace) => void;
   readonly toggleGrid: (threadKey: string) => void;
   readonly editorOpen: boolean;
   readonly setEditorOpen: (open: boolean) => void;
@@ -375,6 +381,20 @@ export function useSidebarSpaces(input: {
     addForkSpace(gt`New Space`);
     setEditorOpen(true);
   };
+  const removeSpace = (space: SidebarSpace) => {
+    const lastThreads = readSpaceLastThreads();
+    save(deleteSpace(state, space.id));
+    toastDeleted({
+      title: gt`Deleted the ${{ space: space.name }} Space`,
+      undoLabel: gt`Undo`,
+      undo: () => {
+        // Deleting the shown Space also recorded its open thread as the default Space's last one.
+        const last = readSpaceLastThreads();
+        writeSpaceLastThreads({ ...last, ...lastThreads }, last);
+        save(restoreSpace(readSpacesState(), state, space.id));
+      },
+    });
+  };
   const toggleGrid = (threadKey: string) => {
     if (shownSpace === null) return;
     save(
@@ -401,6 +421,7 @@ export function useSidebarSpaces(input: {
     switchTo,
     openThreadInSpace,
     addSpace,
+    deleteSpace: removeSpace,
     toggleGrid,
     editorOpen: enabled && editorOpen,
     setEditorOpen,

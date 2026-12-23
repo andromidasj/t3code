@@ -8,6 +8,7 @@ import type {
   ThreadPlacement,
   ThreadPlacementOverrides,
 } from "./forkSettings";
+import { putBack } from "./undoDelete.logic";
 
 export type SidebarHierarchyThread = Pick<
   EnvironmentThreadShell,
@@ -310,6 +311,18 @@ export function removeSidebarFilterPreset(
   id: string,
 ): ReadonlyArray<SidebarFilterPreset> {
   return presets.filter((preset) => preset.id !== id);
+}
+
+/** Undoes removing `id` from `before`; a view saved since for the same projects gives way to it. */
+export function restoreSidebarFilterPreset(
+  presets: ReadonlyArray<SidebarFilterPreset>,
+  before: ReadonlyArray<SidebarFilterPreset>,
+  id: string,
+): ReadonlyArray<SidebarFilterPreset> {
+  const preset = before.find((entry) => entry.id === id);
+  if (preset === undefined || presets.some((entry) => entry.id === id)) return presets;
+  const others = presets.filter((entry) => !sameProjectKeys(entry.projectKeys, preset.projectKeys));
+  return putBack(others, before, preset);
 }
 
 export function renameSidebarFilterPreset(

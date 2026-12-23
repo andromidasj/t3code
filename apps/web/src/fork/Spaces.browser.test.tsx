@@ -14,6 +14,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import Sidebar from "~/components/Sidebar";
 import type { SidebarRouteReveal } from "~/components/sidebar/routeReveal";
 import { SidebarProvider } from "~/components/ui/sidebar";
+import { ToastProvider } from "~/components/ui/toast";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
@@ -594,6 +595,39 @@ describe("Spaces sidebar", () => {
     await expect
       .element(page.getByTestId("space-editor").getByRole("button", { name: "Delete Space" }))
       .toBeDisabled();
+  });
+
+  it("puts a deleted Space back as it was from the toast's Undo", async () => {
+    using stack = new DisposableStack();
+    const eye = {
+      ...EYE,
+      gridThreadKeys: [threadKey(eagleMain)],
+      gridLabels: { [threadKey(eagleMain)]: "Main" },
+    };
+    // The default and the shown Space, first of three.
+    await setup(stack, { spaces: [eye, HOME, WORK] });
+    const lastThreads = JSON.stringify({ eye: threadKey(eagleMain), home: threadKey(chiefBrief) });
+    localStorage.setItem("t3code:fork:space-last-threads", lastThreads);
+    await using _toasts = await render(<ToastProvider>{null}</ToastProvider>);
+    await using _screen = await renderSidebar();
+    await vi.waitFor(() => expect(tileLabel(eagleMain)).toBe("Main"));
+    const before = readForkSettings();
+
+    await userEvent.click(page.getByTestId("space-editor-trigger"));
+    await userEvent.click(page.getByRole("button", { name: "Delete Space" }));
+    await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
+    expect(readForkSettings().defaultSpaceId).toBe("home");
+    await expect.element(page.getByText("Deleted the Eagle Eye Space")).toBeInTheDocument();
+
+    // Clicked directly: the toast is still sliding in.
+    (page.getByRole("button", { name: "Undo" }).element() as HTMLElement).click();
+    await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
+    expect(readForkSettings()).toEqual(before);
+    expect(tileLabel(eagleMain)).toBe("Main");
+    expect(JSON.parse(localStorage.getItem("t3code:fork:space-last-threads")!)).toEqual(
+      JSON.parse(lastThreads),
+    );
+    await vi.waitFor(() => expect(text()).not.toContain("Deleted the Eagle Eye Space"));
   });
 
   it("jumps with ⌘1–9 through the Pinned Grid tiles first, then the list below", async () => {

@@ -12,6 +12,7 @@ import {
   isThreadRunning,
   removeSidebarFilterPreset,
   renameSidebarFilterPreset,
+  restoreSidebarFilterPreset,
   sidebarThreadKey,
   threadNeedsMe,
   toggledPresetScope,
@@ -341,6 +342,14 @@ describe("saved project views", () => {
 
   it("removes and renames views", () => {
     expect(removeSidebarFilterPreset(presets, "a")).toEqual([presets[1]]);
+    const removed = removeSidebarFilterPreset(presets, "a");
+    expect(restoreSidebarFilterPreset(removed, presets, "a")).toEqual(presets);
+    const savedAgain = addSidebarFilterPreset(
+      removed,
+      { name: "Again", projectKeys: ["env:1", "env:2"] },
+      makeId,
+    );
+    expect(restoreSidebarFilterPreset(savedAgain, presets, "a")).toEqual(presets);
     expect(renameSidebarFilterPreset(presets, "a", "Desks")[0]?.name).toBe("Desks");
     expect(renameSidebarFilterPreset(presets, "a", "   ")).toBe(presets);
   });

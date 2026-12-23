@@ -18,6 +18,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import Sidebar from "~/components/Sidebar";
 import { SidebarProvider } from "~/components/ui/sidebar";
+import { ToastProvider } from "~/components/ui/toast";
 import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 
 import {
@@ -28,7 +29,7 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
-import { DEFAULT_FORK_SETTINGS, updateForkSettings } from "./forkSettings";
+import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./forkSettings";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Board suites' harness: a fake driver for the environment's socket
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -290,6 +291,31 @@ describe("Nested background threads", () => {
     expect(document.elementFromPoint(save.left + 1, save.top + save.height / 3)).toBe(
       saveView.element(),
     );
+  });
+
+  it("puts a deleted saved view back in its place from the toast's Undo", async () => {
+    using _environment = seedEnvironment();
+    const projectKey = scopedProjectKey(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+    const presets = [
+      { id: "bots", name: "Bots", projectKeys: [projectKey] },
+      { id: "home", name: "Home", projectKeys: ["elsewhere"] },
+    ];
+    updateForkSettings({ sidebarHierarchyEnabled: true, sidebarFilterPresets: presets });
+    await using _toasts = await render(<ToastProvider>{null}</ToastProvider>);
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const remove = screen.getByRole("button", { name: "Delete view Bots" });
+    await expect.element(remove).toBeInTheDocument();
+    (remove.element() as HTMLElement).click();
+    await expect.element(remove).not.toBeInTheDocument();
+    await expect.element(page.getByText("Deleted the Bots view")).toBeInTheDocument();
+
+    (page.getByRole("button", { name: "Undo" }).element() as HTMLElement).click();
+    await expect.element(remove).toBeInTheDocument();
+    expect(readForkSettings().sidebarFilterPresets).toEqual(presets);
   });
 
   it("is upstream's sidebar when turned off", async () => {

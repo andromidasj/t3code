@@ -6,14 +6,21 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { cn, isMacPlatform } from "~/lib/utils";
 
-import { updateForkSettings, useForkSettings, type SidebarFilterPreset } from "./forkSettings";
+import {
+  readForkSettings,
+  updateForkSettings,
+  useForkSettings,
+  type SidebarFilterPreset,
+} from "./forkSettings";
 import {
   addSidebarFilterPreset,
   findSidebarFilterPreset,
   removeSidebarFilterPreset,
+  restoreSidebarFilterPreset,
   sameProjectKeys,
   toggledPresetScope,
 } from "./sidebarHierarchy";
+import { toastDeleted } from "./toastDeleted";
 
 // One person saves views by hand on one Mac, so the time is unique enough.
 const newPresetId = () => `view-${Date.now().toString(36)}`;
@@ -72,6 +79,21 @@ function SidebarProjectViews(props: {
     setName("");
     setNaming(false);
   };
+  const remove = ({ id, name: view }: SidebarFilterPreset) => {
+    updateForkSettings({ sidebarFilterPresets: removeSidebarFilterPreset(presets, id) });
+    toastDeleted({
+      title: gt`Deleted the ${{ view }} view`,
+      undoLabel: gt`Undo`,
+      undo: () =>
+        updateForkSettings({
+          sidebarFilterPresets: restoreSidebarFilterPreset(
+            readForkSettings().sidebarFilterPresets,
+            presets,
+            id,
+          ),
+        }),
+    });
+  };
   return (
     // A chip's delete button overhangs its corner by 8px. The touch gap and padding keep it off
     // what sits above, and each control is positioned, so the next one covers the overhang.
@@ -104,11 +126,7 @@ function SidebarProjectViews(props: {
               type="button"
               aria-label={gt`Delete view ${{ name: preset.name }}`}
               className="pointer-events-none absolute -end-2 -top-2 flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-focus-within/chip:pointer-events-auto group-focus-within/chip:opacity-100 group-hover/chip:pointer-events-auto group-hover/chip:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100"
-              onClick={() =>
-                updateForkSettings({
-                  sidebarFilterPresets: removeSidebarFilterPreset(presets, preset.id),
-                })
-              }
+              onClick={() => remove(preset)}
             >
               <span className="flex size-4 items-center justify-center rounded-full border border-sidebar-border bg-popover shadow-xs">
                 <XIcon aria-hidden className="size-2.5" />

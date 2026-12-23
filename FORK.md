@@ -190,7 +190,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      under parent" or "Move to main sidebar" overrides that rule for the one thread (kept on
      this Mac). Shift-,
      ⌘- or Ctrl-click in the sidebar's project menu picks several projects; with projects
-     picked, "Save view" keeps that set as a chip; rename or delete views here. A project scope
+     picked, "Save view" keeps that set as a chip; delete one there (its toast has Undo). A project scope
      (menu, view or Space) also lists threads delegated, spawned or launched from its threads,
      across environments (`delegatedFrom`, `lineage.parentThreadId`, the launch message's sender),
      while "Nest background threads" or Spaces is on.
@@ -211,8 +211,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Ctrl+1 to Ctrl+9. Switching opens the thread last open in that Space (kept on this
      Mac) while it is still live and still in it, else keeps the open chat; opening a thread from
      elsewhere shows its Space and becomes that Space's last thread. The ••• next to the Space's
-     name edits its name, icon, tint, projects, order and default, deletes it, and has New Space
-     (so does Settings, Labs, Customizations).
+     name edits its name, icon, tint, projects, order and default, deletes it (its toast has
+     Undo), and has New Space (so does Settings, Labs, Customizations).
      ⌘1–9 jump to the grid's tiles first (holding ⌘ numbers them), then on down
      the list. While on, it replaces the project menu and saved views.
      Spaces are saved on this Mac only.

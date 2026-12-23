@@ -17,6 +17,7 @@ import {
   resolveSpaceNewThreadProjectRef,
   resolveSpaceReturnThread,
   resolveSpaces,
+  restoreSpace,
   setActiveSpace,
   setDefaultSpace,
   setGridLabel,
@@ -190,6 +191,33 @@ describe("changing Spaces", () => {
 
     const only = { spaces: [space("solo")], defaultSpaceId: "solo", activeSpaceId: "solo" };
     expect(deleteSpace(only, "solo")).toEqual(only);
+  });
+
+  it("puts a deleted Space back as it was, keeping what changed since", () => {
+    for (const id of ["home", "eye", "work"]) {
+      const before = { ...three, activeSpaceId: id };
+      expect(restoreSpace(deleteSpace(before, id), before, id)).toEqual(before);
+    }
+
+    // Two deleted, brought back in either order.
+    const oneGone = deleteSpace(three, "eye");
+    const twoGone = deleteSpace(oneGone, "work");
+    const eyeFirst = restoreSpace(twoGone, three, "eye");
+    expect(ids(restoreSpace(eyeFirst, oneGone, "work"))).toEqual(["home", "eye", "work"]);
+    const workFirst = restoreSpace(twoGone, oneGone, "work");
+    expect(ids(restoreSpace(workFirst, three, "eye"))).toEqual(["home", "eye", "work"]);
+
+    // A Space renamed and given the deleted one's project since: only the project goes back.
+    const since = moveProjectToSpace(
+      updateSpace(oneGone, "work", { name: "Office" }),
+      "eagle",
+      "work",
+    );
+    const restored = restoreSpace(since, three, "eye");
+    expect(keysOf(restored, "eye")).toEqual(["eagle"]);
+    expect(keysOf(restored, "work")).not.toContain("eagle");
+    expect(restored.spaces.at(-1)?.name).toBe("Office");
+    expect(restoreSpace(restored, three, "eye")).toEqual(restored);
   });
 
   it("reorders Spaces one place at a time", () => {

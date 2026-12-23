@@ -192,14 +192,14 @@ function BoardJobListRow({ row }: { row: BoardJobRow }) {
         </SharedTooltipTrigger>
         <span className="flex min-w-0 flex-1 flex-col gap-1 @md/rows:flex-row @md/rows:gap-2">
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className={cn("truncate text-sm leading-5", !task.enabled && "opacity-64")}>
+            <span className={cn("line-clamp-2 text-sm leading-5", !task.enabled && "opacity-64")}>
               {task.title}
             </span>
-            <span className="truncate text-2xs text-muted-foreground">
+            <span className="wrap-anywhere text-2xs text-muted-foreground">
               {details.map((detail, index) => (
                 <Fragment key={detail.key}>
                   {index === 0 ? null : " · "}
-                  {detail.node}
+                  <span className="inline-block max-w-full">{detail.node}</span>
                 </Fragment>
               ))}
             </span>

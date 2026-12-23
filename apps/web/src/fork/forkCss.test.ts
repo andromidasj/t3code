@@ -2,20 +2,20 @@
 import * as NodeFS from "node:fs";
 import { expect, it } from "vite-plus/test";
 
-// `:has()` with nothing (or `*`) before it in its compound is checked against the whole page on
-// every DOM change: one such rule doubled the time a streamed reply took.
+// A streamed reply changes the page many times a second, and each change rechecks every `:has()`
+// that could see it: one with nothing before it in its compound sees the whole page, and one that
+// looks inside its element sees all of that. So a rule here names its element and looks only at
+// the siblings after it.
 const PAGE_WIDE_HAS = /(?:^|[\s,>+~{};])\*?(?::(?:is|where|not)\(\s*)*:has\(/;
+const INWARD_HAS = /:has\((?!\s*[~+])/;
 
-it("has no page-wide :has() rule in the fork's CSS", () => {
+it("has no :has() rule in the fork's CSS that a streamed reply rechecks", () => {
   const files = NodeFS.readdirSync(import.meta.dirname).filter((file) => file.endsWith(".css"));
   expect(files).toContain("board.css");
-  const offenders = files.filter((file) =>
-    PAGE_WIDE_HAS.test(
-      NodeFS.readFileSync(`${import.meta.dirname}/${file}`, "utf8").replaceAll(
-        /\/\*[\s\S]*?\*\//g,
-        "",
-      ),
-    ),
-  );
+  const offenders = files.filter((file) => {
+    const css = NodeFS.readFileSync(`${import.meta.dirname}/${file}`, "utf8");
+    const rules = css.replaceAll(/\/\*[\s\S]*?\*\//g, "");
+    return PAGE_WIDE_HAS.test(rules) || INWARD_HAS.test(rules);
+  });
   expect(offenders).toEqual([]);
 });

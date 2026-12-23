@@ -10537,6 +10537,50 @@ it("keeps the Latest ask bar to one line: cut answers where they fit, else a but
   expect(router.state.location.search).not.toMatchObject({ inboxItem: "studio/budget" });
 });
 
+it("keeps the timeline under a folded ask out of reach, but not the composer or the Latest ask bar", async () => {
+  await page.viewport(1400, 900);
+  await using _env = await mountInbox({ view: "inbox", board: longAskBoard() });
+  await mainRow(/How much budget/).click();
+  const timeline = () => document.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+  const composer = () => document.querySelector<HTMLElement>("[data-chat-composer-overlay]")!;
+  await vi.waitFor(() =>
+    expect(timeline().textContent).toContain(`Answer 0 for ${DESK_THREAD.id}.`),
+  );
+  await expect.element(latestAskBar()).toBeVisible();
+  await expect.element(itemEditor()).toBeVisible();
+  const spoken = document.querySelector('[data-workspace-area="conversation"] > [aria-live]')!;
+  expect(getComputedStyle(spoken).visibility).toBe("visible");
+  const reach = async () => {
+    document.querySelector<HTMLElement>('[data-workspace-area="conversation"]')!.focus();
+    let tabbed = false;
+    for (let presses = 0; presses < 60 && !composer().contains(document.activeElement); presses++) {
+      await userEvent.keyboard("{Tab}");
+      tabbed ||= timeline().contains(document.activeElement);
+    }
+    return {
+      visibility: getComputedStyle(timeline()).visibility,
+      buttonsByRole: page.elementLocator(timeline()).getByRole("button").elements().length > 0,
+      tabbed,
+      tabGetsToComposer: composer().contains(document.activeElement),
+    };
+  };
+  expect(await reach()).toEqual({
+    visibility: "hidden",
+    buttonsByRole: false,
+    tabbed: false,
+    tabGetsToComposer: true,
+  });
+
+  await userEvent.keyboard("{ControlOrMeta>}g{/ControlOrMeta}");
+  await vi.waitFor(() => expect(askPane()).toBeNull());
+  expect(await reach()).toEqual({
+    visibility: "visible",
+    buttonsByRole: true,
+    tabbed: true,
+    tabGetsToComposer: true,
+  });
+});
+
 it("says no board is connected, not inbox zero, when there is none to have read", async () => {
   await using env = await mountInbox({ view: "inbox", board: null, replySeen: true });
   await expect.element(page.getByText("No board is connected.")).toBeVisible();

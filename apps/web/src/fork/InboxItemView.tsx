@@ -1244,6 +1244,7 @@ export function InboxItemPane(props: {
   return (
     <div
       ref={setViewport}
+      data-fork-inbox-cover
       data-assistant-citation-viewport="true"
       className="absolute inset-0 z-[5]"
     >

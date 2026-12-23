@@ -73,7 +73,12 @@ function SidebarProjectViews(props: {
     setNaming(false);
   };
   return (
-    <div className="flex flex-wrap items-center gap-1" aria-label={gt`Saved views`} role="group">
+    // The touch row gap keeps a chip's delete button, which overhangs it by 8px, off the chip above.
+    <div
+      className="flex flex-wrap items-center gap-1 pointer-coarse:gap-y-2"
+      aria-label={gt`Saved views`}
+      role="group"
+    >
       {presets.map((preset) => {
         const active = sameProjectKeys(preset.projectKeys, projectScopeKeys);
         return (

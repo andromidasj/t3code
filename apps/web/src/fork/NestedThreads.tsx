@@ -293,7 +293,11 @@ function NestedChildList(props: NestedChildListProps & { readonly label: string 
   );
 }
 
-type NestedChildrenItemProps = NestedChildListProps & { readonly parentTitle: string };
+type NestedChildrenItemProps = NestedChildListProps & {
+  readonly parentTitle: string;
+  /** Keys of the children a side panel can show now: `canOpen` also reads the open pop-outs. */
+  readonly panelChildKeys: string;
+};
 
 /** The sidebar rebuilds every parent's `nested` on each thread change; this compares its threads. */
 function sameChildren(before: NestedChildrenItemProps, after: NestedChildrenItemProps): boolean {

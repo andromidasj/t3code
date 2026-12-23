@@ -177,6 +177,12 @@ export function useForkSidebarNesting(input: {
         finishedExpanded={nested.isFinishedExpanded(entry.parentKey)}
         navigationParent={rowKey}
         parentTitle={parentTitle}
+        panelChildKeys={[...entry.threads, ...entry.finished]
+          .filter((thread) =>
+            canOpen(scopeThreadRef(thread.environmentId, thread.id), entry.parentRef),
+          )
+          .map(sidebarThreadKey)
+          .join()}
       />
     ) : null;
 

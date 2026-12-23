@@ -39,13 +39,20 @@
 
 /*
  * The collapsed Inbox item covers the thread's timeline, which stays mounted so ⌘G unfolds it at
- * once; hidden, its rows leave the tab order and the accessibility tree. The thread's spoken updates
+ * once; hidden, its rows leave the tab order and the accessibility tree, and a reply streaming into
+ * them costs no layout or paint. The thread's spoken updates
  * (aria-live) stay. The :has() sits on the conversation's children and looks only at their
  * siblings: on a parent, or on nothing, every streamed update restyles the timeline or the page.
  */
 :is([data-workspace-area="conversation"] > :not([aria-live])):has(~ [data-fork-inbox-cover]),
 [data-fork-inbox-cover] ~ * {
   visibility: hidden;
+  content-visibility: hidden;
+}
+
+/* A maximized panel, such as the Board's tab, leaves the chat no width; its timeline rests too. */
+[data-chat-column-maximized-away="true"] [data-workspace-area="conversation"] > :not([aria-live]) {
+  content-visibility: hidden;
 }
 
 [data-chat-canvas] [data-scroll-to-end] {

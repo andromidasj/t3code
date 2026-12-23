@@ -1,6 +1,7 @@
 import { useGT } from "gt-react";
 import { ListFilterIcon, XIcon } from "lucide-react";
 
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
   Menu,
@@ -24,6 +25,7 @@ import {
   inboxFacets,
   inboxTabCount,
   NO_INBOX_FILTER,
+  type InboxFacets,
   type InboxFilter,
   type InboxModel,
   type InboxTab,
@@ -45,7 +47,7 @@ function useDeskLabel(desks: ReadonlyArray<BoardDesk>) {
 /**
  * The Inbox's one Filter button, with how many picks are on: a menu of the Space's bots (while it
  * has more than one), its Areas (domains) and Labels as checkboxes, each with what it would list
- * in the open place, and Clear filter. Picks are kept per Space (useInboxFilter).
+ * in the open place, and Clear filter. It stays in place with nothing to pick, as while the Board loads. Picks are kept per Space (useInboxFilter).
  */
 export function InboxFilterMenu(props: {
   readonly all: InboxModel;
@@ -55,12 +57,47 @@ export function InboxFilterMenu(props: {
   readonly onChange: (next: InboxFilter) => void;
 }) {
   const gt = useGT();
-  const { all, tab, filter, desks, onChange } = props;
+  const { filter } = props;
+  const picks = pickCount(filter);
+  const facets = inboxFacets(props.all, props.tab, filter);
+  const nothingToPick =
+    picks === 0 &&
+    props.desks.length < 2 &&
+    facets.domains.length === 0 &&
+    facets.labels.length === 0;
+  return (
+    <Menu>
+      <MenuTrigger
+        aria-label={picks === 0 ? gt`Filter` : gt`Filter, ${{ count: picks }} on`}
+        render={<Button variant="outline" disabled={nothingToPick} />}
+      >
+        <ListFilterIcon className="size-4" />
+        {gt({ context: "button that opens the inbox's filter menu" })`Filter`}
+        {picks === 0 ? null : (
+          <Badge aria-hidden size="sm" variant="secondary">
+            {picks}
+          </Badge>
+        )}
+      </MenuTrigger>
+      <MenuPopup
+        align="start"
+        className="max-h-[min(28rem,var(--available-height))] min-w-56 overflow-y-auto [&_[role^=menuitem]]:cursor-pointer"
+      >
+        <InboxFilterItems {...props} facets={facets} />
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+/** The menu's sections, counted only while it is open. */
+function InboxFilterItems(
+  props: Parameters<typeof InboxFilterMenu>[0] & { readonly facets: InboxFacets },
+) {
+  const gt = useGT();
+  const { all, tab, filter, desks, onChange, facets } = props;
   const deskLabel = useDeskLabel(desks);
-  const facets = inboxFacets(all, tab, filter);
   const picks = pickCount(filter);
   const showDesks = desks.length > 1 || filter.desk !== null;
-  if (!showDesks && facets.domains.length === 0 && facets.labels.length === 0) return null;
   const toggle = (key: "domains" | "labels", value: string, checked: boolean) =>
     onChange({
       ...filter,
@@ -69,108 +106,88 @@ export function InboxFilterMenu(props: {
         : filter[key].filter((entry: string) => entry !== value),
     });
   return (
-    <Menu>
-      <MenuTrigger
-        aria-label={picks === 0 ? gt`Filter` : gt`Filter, ${{ count: picks }} on`}
-        render={<Button variant="outline" />}
-      >
-        <ListFilterIcon className="size-4" />
-        {gt({ context: "button that opens the inbox's filter menu" })`Filter`}
-        {picks === 0 ? null : (
-          <span
-            aria-hidden
-            className="rounded-full bg-muted px-1.5 text-muted-foreground text-xs tabular-nums"
+    <>
+      {showDesks ? (
+        <MenuGroup>
+          <MenuGroupLabel>{gt({
+            context: "inbox filter section of bot desks",
+          })`Bot`}</MenuGroupLabel>
+          <MenuRadioGroup
+            value={filter.desk ?? ""}
+            onValueChange={(value: string) =>
+              onChange({ ...filter, desk: value === "" ? null : value })
+            }
           >
-            {picks}
-          </span>
-        )}
-      </MenuTrigger>
-      <MenuPopup
-        align="start"
-        className="max-h-[min(28rem,var(--available-height))] min-w-56 overflow-y-auto [&_[role^=menuitem]]:cursor-pointer"
-      >
-        {showDesks ? (
-          <MenuGroup>
-            <MenuGroupLabel>{gt({
-              context: "inbox filter section of bot desks",
-            })`Bot`}</MenuGroupLabel>
-            <MenuRadioGroup
-              value={filter.desk ?? ""}
-              onValueChange={(value: string) =>
-                onChange({ ...filter, desk: value === "" ? null : value })
-              }
-            >
-              <MenuRadioItem value="" closeOnClick={false}>
+            <MenuRadioItem value="" closeOnClick={false}>
+              <span className="flex items-center">
+                {gt`All bots`}
+                <MenuItemDetail>
+                  {inboxTabCount(filterInbox(all, { ...filter, desk: null }), tab)}
+                </MenuItemDetail>
+              </span>
+            </MenuRadioItem>
+            {desks.map((desk) => (
+              <MenuRadioItem key={desk.slug} value={desk.slug} closeOnClick={false}>
                 <span className="flex items-center">
-                  {gt`All bots`}
+                  <span className="min-w-0 truncate">{deskLabel(desk)}</span>
                   <MenuItemDetail>
-                    {inboxTabCount(filterInbox(all, { ...filter, desk: null }), tab)}
+                    {facets.desks.find((entry) => entry.desk.slug === desk.slug)?.count ?? 0}
                   </MenuItemDetail>
                 </span>
               </MenuRadioItem>
-              {desks.map((desk) => (
-                <MenuRadioItem key={desk.slug} value={desk.slug} closeOnClick={false}>
-                  <span className="flex items-center">
-                    <span className="min-w-0 truncate">{deskLabel(desk)}</span>
-                    <MenuItemDetail>
-                      {facets.desks.find((entry) => entry.desk.slug === desk.slug)?.count ?? 0}
-                    </MenuItemDetail>
-                  </span>
-                </MenuRadioItem>
-              ))}
-            </MenuRadioGroup>
-          </MenuGroup>
-        ) : null}
-        {facets.domains.length === 0 ? null : (
-          <MenuGroup>
-            {showDesks ? <MenuSeparator /> : null}
-            <MenuGroupLabel>
-              {gt({ context: "inbox filter section of domains, such as Ops or Money" })`Area`}
-            </MenuGroupLabel>
-            {facets.domains.map(({ domain, count }) => (
-              <MenuCheckboxItem
-                key={domain.slug}
-                closeOnClick={false}
-                checked={filter.domains.includes(domain.slug)}
-                onCheckedChange={(checked) => toggle("domains", domain.slug, checked)}
-              >
-                <span className="flex items-center gap-2">
-                  <DomainDot color={domain.color} />
-                  <span className="min-w-0 truncate">{domain.label}</span>
-                  <MenuItemDetail>{count}</MenuItemDetail>
-                </span>
-              </MenuCheckboxItem>
             ))}
-          </MenuGroup>
-        )}
-        {facets.labels.length === 0 ? null : (
-          <MenuGroup>
-            {showDesks || facets.domains.length > 0 ? <MenuSeparator /> : null}
-            <MenuGroupLabel>{gt({
-              context: "inbox filter section of labels",
-            })`Labels`}</MenuGroupLabel>
-            {facets.labels.map(({ label, count }) => (
-              <MenuCheckboxItem
-                key={label}
-                closeOnClick={false}
-                checked={filter.labels.includes(label)}
-                onCheckedChange={(checked) => toggle("labels", label, checked)}
-              >
-                <span className="flex items-center">
-                  <span className="min-w-0 truncate">#{label}</span>
-                  <MenuItemDetail>{count}</MenuItemDetail>
-                </span>
-              </MenuCheckboxItem>
-            ))}
-          </MenuGroup>
-        )}
-        <MenuSeparator />
-        <MenuItem disabled={picks === 0} onClick={() => onChange(NO_INBOX_FILTER)}>
-          <XIcon />
-          {gt`Clear filter`}
-        </MenuItem>
-      </MenuPopup>
-    </Menu>
+          </MenuRadioGroup>
+        </MenuGroup>
+      ) : null}
+      {facets.domains.length === 0 ? null : (
+        <MenuGroup>
+          {showDesks ? <MenuSeparator /> : null}
+          <MenuGroupLabel>
+            {gt({ context: "inbox filter section of domains, such as Ops or Money" })`Area`}
+          </MenuGroupLabel>
+          {facets.domains.map(({ domain, count }) => (
+            <MenuCheckboxItem
+              key={domain.slug}
+              closeOnClick={false}
+              checked={filter.domains.includes(domain.slug)}
+              onCheckedChange={(checked) => toggle("domains", domain.slug, checked)}
+            >
+              <span className="flex items-center gap-2">
+                <DomainDot color={domain.color} />
+                <span className="min-w-0 truncate">{domain.label}</span>
+                <MenuItemDetail>{count}</MenuItemDetail>
+              </span>
+            </MenuCheckboxItem>
+          ))}
+        </MenuGroup>
+      )}
+      {facets.labels.length === 0 ? null : (
+        <MenuGroup>
+          {showDesks || facets.domains.length > 0 ? <MenuSeparator /> : null}
+          <MenuGroupLabel>{gt({
+            context: "inbox filter section of labels",
+          })`Labels`}</MenuGroupLabel>
+          {facets.labels.map(({ label, count }) => (
+            <MenuCheckboxItem
+              key={label}
+              closeOnClick={false}
+              checked={filter.labels.includes(label)}
+              onCheckedChange={(checked) => toggle("labels", label, checked)}
+            >
+              <span className="flex items-center">
+                <span className="min-w-0 truncate">#{label}</span>
+                <MenuItemDetail>{count}</MenuItemDetail>
+              </span>
+            </MenuCheckboxItem>
+          ))}
+        </MenuGroup>
+      )}
+      <MenuSeparator />
+      <MenuItem disabled={picks === 0} onClick={() => onChange(NO_INBOX_FILTER)}>
+        <XIcon />
+        {gt`Clear filter`}
+      </MenuItem>
+    </>
   );
 }
 
@@ -214,19 +231,21 @@ export function InboxFilterPills(props: {
     <ul aria-label={gt`Filters on`} className="flex min-w-0 flex-wrap items-center gap-1">
       {pills.map((pill) => (
         <li key={pill.key}>
-          <button
-            type="button"
-            aria-label={gt`Remove filter ${{ filter: pill.label }}`}
-            onClick={() => onChange({ ...filter, ...pill.remove })}
-            className="group/pill inline-flex h-5 max-w-40 cursor-pointer items-center gap-1 rounded-full border border-border ps-2 pe-1 text-muted-foreground text-xs outline-none hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground"
+          <Badge
+            size="control"
+            variant="outline"
+            render={
+              <button
+                type="button"
+                aria-label={gt`Remove filter ${{ filter: pill.label }}`}
+                onClick={() => onChange({ ...filter, ...pill.remove })}
+              />
+            }
           >
             {pill.color === null ? null : <DomainDot color={pill.color} />}
-            <span className="truncate">{pill.label}</span>
-            <XIcon
-              aria-hidden
-              className="size-3 shrink-0 opacity-60 group-hover/pill:opacity-100"
-            />
-          </button>
+            <span className="max-w-32 truncate">{pill.label}</span>
+            <XIcon aria-hidden />
+          </Badge>
         </li>
       ))}
     </ul>

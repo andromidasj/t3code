@@ -1,147 +1,226 @@
 import type { LucideIcon } from "lucide-react";
-import { Fragment, type ReactElement, type ReactNode } from "react";
+import { useRef, useState, type ReactElement, type ReactNode } from "react";
 
-import { Separator } from "~/components/ui/separator";
+import { Button } from "~/components/ui/button";
+import { Menu, MenuPopup } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
 
+import { useInboxRowDrawn } from "./inboxRowDrawing";
 import { Age } from "./InboxSidebar";
 import { SearchHighlight } from "./inboxSearch";
 
 /**
- * A row of the Inbox's lists, in the pull request list's page style (PullRequestRowLines). Under
- * 42rem, a list beside an open ask, the title and summary get lines of their own.
+ * A row of the Inbox's lists, in the pull request list's page style (PullRequestRow). Its button is
+ * always there, so the list's keys, focus and scroll reach every row; what it shows (`children` and
+ * `aside`) is drawn only near the screen.
  */
 export function InboxListRow(props: {
   readonly entryKey: string;
-  readonly glyph: LucideIcon;
-  readonly glyphClassName?: string;
-  /** The dot in the left gutter: unread, or stuck. */
-  readonly mark?: ReactNode;
+  /** The row's name while its lines aren't drawn. */
   readonly title: string;
-  readonly unread?: boolean;
-  /** Right of the title. */
-  readonly signals?: ReactNode;
-  readonly source: string;
-  readonly sourceColor: string | null;
-  readonly summary: string;
-  /** Right of the second line, before the age. */
-  readonly status?: ReactNode;
-  readonly at: string | null;
+  /** Its place in the whole list, which decides whether it is drawn as the list opens. */
+  readonly index: number;
   /** The Split layout has it open beside the list. */
   readonly shown?: boolean;
   readonly request?: string;
   readonly onOpen: () => void;
-  /** Stand in for `signals` while the row is hovered, so nothing else moves. */
-  readonly actions?: ReactNode;
-  /** Right of the row's lines, always shown. */
-  readonly trailing?: ReactNode;
-  readonly onContextMenu?: (event: React.MouseEvent) => void;
+  /** The row's lines: an InboxRowLines. */
+  readonly children: ReactNode;
+  /** Right of the lines, outside the row's button: its actions (InboxRowActions). */
+  readonly aside?: ReactNode;
 }) {
-  const hasActions = props.actions != null;
-  // The row is one box: its button covers it (after:inset-0) and it carries the highlight, so
-  // `trailing` and the actions, outside the button, sit inside both.
+  const { drawn, ref, onFocus, style } = useInboxRowDrawn(props.index);
   return (
     <div
+      ref={ref}
       role="listitem"
+      style={style}
       className={cn(
-        "group/row relative flex items-center rounded-md [contain-intrinsic-size:auto_3.53rem] [content-visibility:auto] has-[[data-inbox-row]:focus-visible]:bg-accent",
+        "group/row relative flex min-h-14 items-center rounded-md [contain-intrinsic-block-size:auto_56px] [content-visibility:auto]",
         props.shown
-          ? "not-has-[[data-inbox-row]:focus-visible]:bg-primary/8 dark:not-has-[[data-inbox-row]:focus-visible]:bg-primary/20"
-          : "hover:not-has-[[data-inbox-row]:focus-visible]:bg-accent/60",
+          ? "bg-accent forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
+          : "hover:bg-accent/60",
       )}
-      onContextMenu={props.onContextMenu}
+      onFocus={onFocus}
+      onContextMenu={(event) => {
+        const menu = event.currentTarget.querySelector<HTMLElement>("[data-inbox-row-menu]");
+        if (menu === null) return;
+        event.preventDefault();
+        menu.click();
+      }}
     >
+      {/* Its ::after covers the whole row, so the row is one target with one focus ring. */}
       <button
         type="button"
         data-inbox-row
         data-inbox-key={props.entryKey}
         data-inbox-request={props.request}
+        aria-label={drawn ? undefined : props.title}
         aria-current={props.shown || undefined}
         onClick={props.onOpen}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-2.5 text-left outline-none after:absolute after:inset-0 after:rounded-md"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-2.5 text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-1 focus-visible:after:ring-ring focus-visible:after:ring-inset"
       >
-        {props.mark ? (
-          <span className="absolute top-[1.0625rem] left-[3px] flex">{props.mark}</span>
-        ) : null}
-        <span className="mt-0.5 flex w-4 shrink-0 justify-center self-start">
-          <props.glyph
-            aria-hidden
-            className={cn(
-              "size-4",
-              props.glyphClassName ?? (props.unread ? "text-primary" : "text-muted-foreground"),
-            )}
-          />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="group/line flex min-w-0 items-center gap-1.5 @max-2xl/inbox:items-start @max-md/inbox:has-data-[slot=badge]:flex-wrap @max-md/inbox:gap-y-1">
-            <span
-              data-inbox-row-title
-              className={cn(
-                "min-w-0 truncate text-sm @max-2xl/inbox:line-clamp-2 @max-2xl/inbox:whitespace-normal @max-2xl/inbox:wrap-anywhere @max-md/inbox:group-has-data-[slot=badge]/line:w-full",
-                props.unread && "font-semibold",
-              )}
-            >
-              <SearchHighlight text={props.title} />
-            </span>
-            <span
-              data-inbox-row-meta
-              className={cn(
-                "ml-auto flex h-5 shrink-0 items-center justify-end gap-1.5 text-2xs",
-                hasActions &&
-                  "@md/inbox:min-w-20 @md/inbox:group-hover/row:invisible @md/inbox:group-has-data-popup-open/row:invisible @md/inbox:group-has-[[data-inbox-row-action]:focus-visible]/row:invisible",
-              )}
-            >
-              {props.signals}
-            </span>
-          </span>
-          <span className="flex min-w-0 items-center gap-x-1.5 overflow-hidden text-2xs text-muted-foreground @max-2xl/inbox:flex-wrap @max-2xl/inbox:gap-y-0.5">
-            <span className="flex min-w-0 max-w-48 shrink-0 items-center gap-1.5 @max-2xl/inbox:max-w-none @max-2xl/inbox:flex-1">
-              <SourceDot color={props.sourceColor} />
-              <span className="truncate">
-                <SearchHighlight text={props.source} />
-              </span>
-            </span>
-            {props.summary === "" ? null : (
-              <span
-                data-inbox-row-summary
-                className="min-w-0 flex-1 truncate @max-2xl/inbox:order-last @max-2xl/inbox:basis-full"
-              >
-                <SearchHighlight text={props.summary} />
-              </span>
-            )}
-            <span className="ml-auto flex max-w-3/5 shrink-0 items-center gap-2 pl-2">
-              {props.status}
-              {props.at === null ? null : (
-                <span className="shrink-0 whitespace-nowrap tabular-nums">
-                  <Age at={props.at} />
-                </span>
-              )}
-            </span>
-          </span>
-        </span>
+        {drawn ? props.children : null}
       </button>
-      {hasActions ? (
-        <span className="relative w-0 self-start">
-          <span className="absolute top-2 right-2 flex items-center gap-0.5 rounded-md opacity-0 group-hover/row:opacity-100 has-focus-visible:opacity-100 has-data-popup-open:opacity-100 @max-md/inbox:bg-accent">
-            {props.actions}
-          </span>
-        </span>
-      ) : null}
-      {props.trailing}
+      {drawn ? props.aside : null}
     </div>
   );
 }
 
-/** Where a row stands, in a word with its icon, as a pull request row says what it waits on. */
-export function InboxRowStatus(props: {
+/**
+ * A row's two lines: its title and age, then where it comes from, its summary and where it stands.
+ * In a narrow list the title gets a line or two of its own, as a pull request's does.
+ */
+export function InboxRowLines(props: {
+  readonly glyph: LucideIcon;
+  /** The dot in the left gutter: unread, or stuck. */
+  readonly mark?: ReactNode;
+  readonly title: string;
+  readonly unread?: boolean;
+  /** Right of the title, before the age. */
+  readonly signals?: ReactNode;
+  readonly source: string;
+  readonly sourceColor: string | null;
+  readonly summary: string;
+  /** Right of the second line. */
+  readonly status?: ReactNode;
+  readonly at: string | null;
+}) {
+  return (
+    <>
+      {props.mark ? (
+        <span className="absolute top-[1.0625rem] left-[3px] flex">{props.mark}</span>
+      ) : null}
+      <span className="mt-0.5 flex w-4 shrink-0 justify-center self-start">
+        <props.glyph aria-hidden className="size-4 text-muted-foreground" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-start gap-2">
+          <span
+            data-inbox-row-title
+            className={cn(
+              "min-w-0 flex-1 truncate text-sm @max-md/inbox:line-clamp-2 @max-md/inbox:whitespace-normal @max-md/inbox:wrap-anywhere",
+              props.unread && "font-semibold",
+            )}
+          >
+            <SearchHighlight text={props.title} />
+          </span>
+          <span
+            data-inbox-row-meta
+            // The row's actions stand in for these while they show (InboxRowActions).
+            className="flex h-5 shrink-0 items-center justify-end gap-1.5 text-2xs text-muted-foreground pointer-fine:group-has-[[data-inbox-row-menu]]/row:min-w-20 pointer-fine:group-has-[[data-inbox-row-menu]]/row:group-hover/row:invisible pointer-fine:group-has-data-popup-open/row:invisible pointer-fine:group-has-[[data-inbox-row-action]:focus-visible]/row:invisible"
+          >
+            {props.signals}
+            {props.at === null ? null : (
+              <span className="whitespace-nowrap tabular-nums">
+                <Age at={props.at} />
+              </span>
+            )}
+          </span>
+        </span>
+        <span className="flex min-w-0 items-center gap-x-1.5 overflow-hidden text-2xs text-muted-foreground">
+          <span className="flex min-w-0 max-w-48 shrink-0 items-center gap-1.5 @max-md/inbox:max-w-2/5">
+            <SourceDot color={props.sourceColor} />
+            <span className="truncate">
+              <SearchHighlight text={props.source} />
+            </span>
+          </span>
+          {props.summary === "" ? null : (
+            <span data-inbox-row-summary className="min-w-0 flex-1 truncate">
+              <SearchHighlight text={props.summary} />
+            </span>
+          )}
+          {props.status ? (
+            <span className="ml-auto flex max-w-3/5 shrink-0 items-center gap-1.5 pl-2">
+              {props.status}
+            </span>
+          ) : null}
+        </span>
+      </span>
+    </>
+  );
+}
+
+/**
+ * A row's buttons at its top right, over its age: with the pointer on the row, while one has
+ * keyboard focus, or while a menu of theirs is open. Hidden, they take no tap. A touch screen has
+ * no hover, so there `menu` alone always shows, in a place of its own; it holds what the others do.
+ */
+export function InboxRowActions(props: {
+  readonly menu: ReactNode;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <span className="relative w-0 self-start pointer-coarse:w-auto pointer-coarse:self-center">
+      <span className="pointer-events-none absolute top-2 right-2 flex items-center gap-0.5 opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 has-focus-visible:pointer-events-auto has-focus-visible:opacity-100 has-data-popup-open:pointer-events-auto has-data-popup-open:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:static pointer-coarse:pr-2 pointer-coarse:opacity-100">
+        <span className="contents pointer-coarse:hidden">{props.children}</span>
+        {props.menu}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * One of a row's buttons that opens a menu, which is built only once it opens. `more` marks the
+ * row's ⋯ menu, which its context menu opens too.
+ */
+export function InboxRowMenu(props: {
+  readonly label: string;
   readonly icon: LucideIcon;
-  readonly iconClassName?: string;
+  readonly more?: boolean;
+  /** The menu's items. */
+  readonly children: ReactNode;
+}) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [built, setBuilt] = useState(false);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button
+        ref={buttonRef}
+        data-inbox-row-action
+        data-inbox-row-menu={props.more ? "" : undefined}
+        data-popup-open={open ? "" : undefined}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={props.label}
+        size="icon-xs"
+        variant="ghost"
+        onClick={() => {
+          setBuilt(true);
+          setOpen(true);
+        }}
+      >
+        <props.icon />
+      </Button>
+      {built ? (
+        <Menu
+          open={open}
+          onOpenChange={setOpen}
+          onOpenChangeComplete={(next) => {
+            if (!next) setBuilt(false);
+          }}
+        >
+          <MenuPopup align="end" anchor={buttonRef} finalFocus={buttonRef}>
+            {props.children}
+          </MenuPopup>
+        </Menu>
+      ) : null}
+    </>
+  );
+}
+
+/** Where a row stands, in a word. Amber marks one that waits on the user. */
+export function InboxRowStatus(props: {
+  readonly waiting?: boolean;
   readonly children: ReactNode;
 }) {
   return (
-    <span data-inbox-row-status className="flex min-w-0 items-center gap-1">
-      <props.icon aria-hidden className={cn("size-3 shrink-0", props.iconClassName)} />
-      <span className="truncate">{props.children}</span>
+    <span
+      data-inbox-row-status
+      className={cn("min-w-0 truncate", props.waiting && "text-warning-foreground")}
+    >
+      {props.children}
     </span>
   );
 }
@@ -159,55 +238,42 @@ function SourceDot(props: { color: string | null }) {
   );
 }
 
-/** Rows with the pull request list's thin line between them. */
+/** Rows set apart by space alone. */
 export function InboxRows(props: {
   readonly label: string;
   readonly rows: ReadonlyArray<ReactElement>;
+  /** The rows are cards, which stand further apart. */
+  readonly cards?: boolean;
 }) {
   return (
-    <div role="list" aria-label={props.label}>
-      {props.rows.map((row, index) => (
-        <Fragment key={row.key}>
-          {index > 0 ? <Separator aria-hidden /> : null}
-          {row}
-        </Fragment>
-      ))}
+    <div
+      role="list"
+      aria-label={props.label}
+      className={cn("flex w-full flex-col", props.cards ? "gap-2" : "gap-0.5")}
+    >
+      {props.rows}
     </div>
   );
 }
 
-/** A labelled group of rows, headed as the pull request list heads "Authored". */
+/** A labelled group of rows, with how many it has. */
 export function InboxGroup(props: {
   readonly label: string;
-  readonly icon: LucideIcon;
   readonly rows: ReadonlyArray<ReactElement>;
   /** How many the group has, when `rows` are only the first of them. */
   readonly count?: number;
-  /** The rows are cards, set apart by space rather than a line. */
   readonly cards?: boolean;
 }) {
   return (
     <section aria-label={props.label} className="w-full">
       <div
-        className={cn(
-          "flex items-center gap-2 font-medium text-muted-foreground/70 text-xs",
-          props.cards ? "px-0.5 pb-2" : "px-3 pb-1",
-        )}
+        data-inbox-group-header
+        className="flex items-center gap-2 px-3 pb-1 font-medium text-muted-foreground text-xs"
       >
-        <props.icon aria-hidden className="size-3.5 shrink-0" />
-        <h2 className="shrink-0">{props.label}</h2>
-        <span className="shrink-0 text-muted-foreground/50 tabular-nums">
-          {props.count ?? props.rows.length}
-        </span>
-        <Separator aria-hidden className="min-w-2 flex-1" />
+        <h2 className="min-w-0 truncate">{props.label}</h2>
+        <span className="shrink-0 tabular-nums">{props.count ?? props.rows.length}</span>
       </div>
-      {props.cards ? (
-        <div role="list" aria-label={props.label} className="flex flex-col gap-2">
-          {props.rows}
-        </div>
-      ) : (
-        <InboxRows label={props.label} rows={props.rows} />
-      )}
+      <InboxRows label={props.label} rows={props.rows} cards={props.cards ?? false} />
     </section>
   );
 }

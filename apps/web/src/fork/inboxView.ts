@@ -322,6 +322,20 @@ export function takeInboxScroll(place: string): number | null {
   return pending.space === sidebarViewKey(readActiveSpaceViewKey()) ? pending.top : null;
 }
 
+/**
+ * The first of `tab`'s rows in sight as its list opens: where a Space
+ * switch left it scrolled (takeInboxScroll), else enough above the selected row to show that last.
+ */
+export function inboxFirstRow(tab: InboxTab, rowHeight: number): number {
+  const screen = Math.floor(window.innerHeight / rowHeight);
+  const space = readActiveSpaceViewKey();
+  const pending = pendingScroll;
+  if (pending?.place === inboxScrollPlace({ tab }) && pending.space === sidebarViewKey(space)) {
+    return Math.max(0, Math.floor(pending.top / rowHeight) - 3);
+  }
+  return Math.max(0, (readSidebarViewRoute(space).focuses?.[tab]?.index ?? 0) - screen + 1);
+}
+
 /** Where each view of the Space was last left on this device. */
 export function readSidebarViewRoute(spaceId: string | null): SidebarViewRoute {
   const { focus, ...route } =

@@ -1138,11 +1138,19 @@ function BoardPanelFrame(props: {
       <RightPanelSheet
         open={props.open}
         onClose={() => {
-          // The first click of a double-click on a row opens the sheet, so the second lands on its
-          // backdrop. The sheet doesn't pass the event on.
+          // The first click of a double-click opens the sheet, so the second lands on its backdrop.
+          // Over a selected row (a pinned, running thread has two), that opens the full thread;
+          // elsewhere, such as a Home row, the panel stays open. The sheet doesn't pass the event on.
           const { event } = window;
-          if (event instanceof MouseEvent && event.detail > 1) props.onOpenFull();
-          else closeBoardPanel();
+          if (!(event instanceof MouseEvent) || event.detail < 2) return closeBoardPanel();
+          const { clientX: x, clientY: y } = event;
+          const onSelectedRow = [
+            ...document.querySelectorAll('[data-board-row][aria-current="true"]'),
+          ].some((row) => {
+            const box = row.getBoundingClientRect();
+            return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+          });
+          if (onSelectedRow) props.onOpenFull();
         }}
         animationDurationMs={props.animationDurationMs}
         // Not the first tab, whose tooltip would take the first Escape.

@@ -921,7 +921,14 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
         name: "Render scenarios",
         slug: "render",
         items: [item("first"), item("second")],
-        rows: [],
+        rows: [
+          {
+            id: "second",
+            section: "Waiting",
+            cols: ["id", "what", "who"],
+            cells: ["second", "Handoff second", "Studio"],
+          },
+        ],
         today: [],
         errors: [],
       },
@@ -1003,6 +1010,18 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
   useBoardPanelStore.setState({ open: false });
   await first.dblClick({ position: { x: 30, y: 12 } });
   await fullThreadShown();
+
+  // Home's rows have no double-click action, so there the panel just stays open.
+  useBoardPanelStore.setState({ open: false });
+  await act(() => router.navigate({ to: "/board", search: { boardView: "home" } }));
+  await page.getByRole("button", { name: /^Handoffs/, expanded: false }).click();
+  await page
+    .getByRole("button", { name: /Handoff second/ })
+    .dblClick({ position: { x: 30, y: 12 } });
+  await vi.waitFor(() => expect(openKey()).toBe("render/second"));
+  await sheetFocused();
+  expect(useBoardPanelStore.getState().open).toBe(true);
+  expect(router.state.location.pathname).toBe("/board");
 });
 
 it("lets a user plain-Escape binding win before closing the Board panel", async () => {

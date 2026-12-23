@@ -949,8 +949,11 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
   const panel = sheet.querySelector("[data-preview-panel-mode]")!;
   expect(panel.getBoundingClientRect().width).toBeCloseTo(sheet.clientWidth, 0);
   expect(row.getBoundingClientRect().width).toBe(width);
+  await vi.waitFor(() => expect(sheet.contains(document.activeElement)).toBe(true));
+  await userEvent.keyboard("{ArrowUp}");
+  expect(useBoardPanelStore.getState().selection).toEqual({ kind: "item", key: "chief/first" });
   await userEvent.keyboard("{Escape}");
-  await vi.waitFor(() => expect(document.activeElement).toBe(row));
+  await vi.waitFor(() => expect(document.activeElement).toBe(first.element()));
   expect(useBoardPanelStore.getState().open).toBe(false);
 });
 

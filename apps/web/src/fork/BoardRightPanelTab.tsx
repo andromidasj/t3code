@@ -31,7 +31,6 @@ import {
   boardItemDomain,
   boardItemView,
   boardProjectKey,
-  boardRunningSince,
   boardThreadKey,
   buildBoardModel,
   collectBoardToday,
@@ -77,6 +76,7 @@ import {
   boardGroupColor,
   boardGroupLabel,
   boardNeedsYouEmpty,
+  needsYouLabel,
   boardTodayTimes,
   useBoardGrouping,
   useBoardTagFilter,
@@ -393,7 +393,6 @@ export function BoardRightPanelTab(props: {
   const threadRow = (
     { thread, projectName }: BoardRow,
     state: ComponentProps<typeof BoardThreadRow>["state"],
-    since?: string,
   ) => {
     const key = boardThreadKey(thread);
     return (
@@ -403,7 +402,6 @@ export function BoardRightPanelTab(props: {
         projectName={projectName}
         selected={key === ownThreadKey}
         state={state}
-        timestamp={since ?? thread.updatedAt}
         onOpen={openRowThread}
       />
     );
@@ -421,7 +419,7 @@ export function BoardRightPanelTab(props: {
             selectedKey={null}
             open={openFolds.inProgress}
             onOpenChange={(open) => setOpenFolds((current) => ({ ...current, inProgress: open }))}
-            renderRow={(row) => itemRow(row)}
+            renderRow={itemRow}
           />
         )}
         {items.notReady.length === 0 ? null : (
@@ -432,7 +430,7 @@ export function BoardRightPanelTab(props: {
             selectedKey={null}
             open={openFolds.notReady}
             onOpenChange={(open) => setOpenFolds((current) => ({ ...current, notReady: open }))}
-            renderRow={(row) => itemRow(row)}
+            renderRow={itemRow}
           />
         )}
         {items.later.length === 0 ? null : (
@@ -442,14 +440,14 @@ export function BoardRightPanelTab(props: {
             selectedKey={null}
             open={openFolds.later}
             onOpenChange={(open) => setOpenFolds((current) => ({ ...current, later: open }))}
-            renderRow={(row) => itemRow(row)}
+            renderRow={itemRow}
           />
         )}
       </>
     );
   const needsMeSection = (
     <BoardSection
-      title={gt({ context: "inbox tab of asks waiting on the user" })`Needs you`}
+      title={needsYouLabel(gt)}
       count={needsMeCount}
       empty={boardNeedsYouEmpty(gt, needsMeCount, tagFilter, folds !== null)}
       grouped={headedGroups}
@@ -484,7 +482,7 @@ export function BoardRightPanelTab(props: {
       count={model.running.length}
       empty={model.running.length === 0 ? gt`No threads are running.` : null}
     >
-      {model.running.map((row) => threadRow(row, "running", boardRunningSince(row.thread)))}
+      {model.running.map((row) => threadRow(row, "running"))}
     </BoardSection>
   );
   const todayTimes = boardTodayTimes(today, timestampFormat);
@@ -553,7 +551,7 @@ export function BoardRightPanelTab(props: {
           options={[
             {
               value: "needs-me",
-              label: gt({ context: "inbox tab of asks waiting on the user" })`Needs you`,
+              label: needsYouLabel(gt),
               detail: needsMeCount,
               warn: model.needsMe.length > 0,
             },

@@ -66,7 +66,6 @@ import {
   boardItemView,
   boardDeskCounts,
   boardProjectKey,
-  boardRunningSince,
   boardThreadKey,
   buildBoardModel,
   collectBoardToday,
@@ -111,6 +110,7 @@ import {
   boardGroupColor,
   boardGroupLabel,
   boardNeedsYouEmpty,
+  needsYouLabel,
   useBoardGrouping,
   useBoardTagFilter,
   type ThreadOpener,
@@ -386,6 +386,12 @@ function BoardPageView() {
     if (!listRef.current?.contains(document.activeElement)) selectedRow()?.focus();
   };
 
+  const stepItem = (step: 1 | -1) => {
+    const nextKey = (step === 1 ? itemStep?.nextKey : itemStep?.previousKey) ?? null;
+    if (nextKey !== null) flushSync(() => openItem(nextKey));
+    return nextKey;
+  };
+
   // The arrows, from the list only so the details scroll: with an item open they step to the next
   // or previous item; otherwise they move focus down the list for Enter to open.
   const onBoardKey = (event: KeyboardEvent) => {
@@ -403,11 +409,8 @@ function BoardPageView() {
     if (region !== list) return;
     event.preventDefault();
     if (panelOpen && itemStep !== null) {
-      const nextKey = key.step === 1 ? itemStep.nextKey : itemStep.previousKey;
-      if (nextKey === null) return;
-      flushSync(() => openItem(nextKey));
-      const row = findBoardRow(list, nextKey);
-      row?.focus();
+      const nextKey = stepItem(key.step);
+      if (nextKey !== null) findBoardRow(list, nextKey)?.focus();
       return;
     }
     moveBoardRowFocus(list, key.step);
@@ -485,7 +488,6 @@ function BoardPageView() {
   const threadRow = (
     { thread, projectName }: BoardRow,
     state: ComponentProps<typeof BoardThreadRow>["state"],
-    since?: string,
   ) => {
     const key = boardThreadKey(thread);
     return (
@@ -498,7 +500,6 @@ function BoardPageView() {
         }
         selected={panelOpen && key === selectedThreadKey}
         state={state}
-        timestamp={since ?? thread.updatedAt}
         onOpen={openThread}
       />
     );
@@ -545,7 +546,7 @@ function BoardPageView() {
             reveal={revealFold("working")}
             rows={items.inProgress}
             selectedKey={activeItemKey}
-            renderRow={(row) => itemRow(row)}
+            renderRow={itemRow}
             defaultOpen
           />
         )}
@@ -555,7 +556,7 @@ function BoardPageView() {
             icon={<CircleAlertIcon />}
             rows={items.notReady}
             selectedKey={activeItemKey}
-            renderRow={(row) => itemRow(row)}
+            renderRow={itemRow}
           />
         )}
         {items.later.length === 0 ? null : (
@@ -564,14 +565,14 @@ function BoardPageView() {
             reveal={revealFold("later")}
             rows={items.later}
             selectedKey={activeItemKey}
-            renderRow={(row) => itemRow(row)}
+            renderRow={itemRow}
           />
         )}
       </>
     );
   const needsMeSection = (
     <BoardSection
-      title={gt({ context: "inbox tab of asks waiting on the user" })`Needs you`}
+      title={needsYouLabel(gt)}
       count={needsMeCount}
       empty={boardNeedsYouEmpty(gt, needsMeCount, tagFilter, folds !== null)}
       grouped={headedGroups}
@@ -607,7 +608,7 @@ function BoardPageView() {
       count={model.running.length}
       empty={model.running.length === 0 ? gt`No threads are running.` : null}
     >
-      {model.running.map((row) => threadRow(row, "running", boardRunningSince(row.thread)))}
+      {model.running.map((row) => threadRow(row, "running"))}
     </BoardSection>
   );
 
@@ -652,6 +653,13 @@ function BoardPageView() {
     closeBoardPanel();
     updateSearch(boardViewSearch(search, boardView));
   };
+  const showAll = (target: BoardView) => (
+    <div className="px-1">
+      <Button variant="ghost" size="sm" onClick={() => openView(target)}>
+        {gt`Show all`}
+      </Button>
+    </div>
+  );
   const selectedEnvironment = environments.find((e) => e.environmentId === scopeId);
   const allLabel = gt`All environments`;
   return (
@@ -689,7 +697,7 @@ function BoardPageView() {
                       { value: "all", label: gt({ context: "board view" })`All work` },
                       {
                         value: "needs-me",
-                        label: gt({ context: "inbox tab of asks waiting on the user" })`Needs you`,
+                        label: needsYouLabel(gt),
                         detail: needsMeCount,
                         warn: model.needsMe.length > 0,
                       },
@@ -895,20 +903,10 @@ function BoardPageView() {
                     open={openView}
                     decisions={
                       <BoardSection
-                        title={gt({ context: "inbox tab of asks waiting on the user" })`Needs you`}
+                        title={needsYouLabel(gt)}
                         count={needsMeCount}
                         empty={needsMeCount === 0 ? gt`Nothing is waiting on you.` : null}
-                        footer={
-                          needsMeCount > 3 ? (
-                            <div className="px-1">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => openView("needs-me")}
-                              >{gt`Show all`}</Button>
-                            </div>
-                          ) : null
-                        }
+                        footer={needsMeCount > 3 ? showAll("needs-me") : null}
                       >
                         {liveRows.slice(0, 3)}
                         {items.ready
@@ -944,15 +942,7 @@ function BoardPageView() {
                           <div className={ROW_LIST_CLASS}>
                             {todayRows(today.slice(0, HOME_TODAY_ROWS))}
                           </div>
-                          {today.length > HOME_TODAY_ROWS && (
-                            <div className="px-1">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => openView("today")}
-                              >{gt`Show all`}</Button>
-                            </div>
-                          )}
+                          {today.length > HOME_TODAY_ROWS && showAll("today")}
                         </>
                       )
                     }
@@ -975,6 +965,7 @@ function BoardPageView() {
             sheet={sheetLayout}
             open={panelOpen}
             returnFocus={selectedRow}
+            onStep={stepItem}
             animationDurationMs={panelAnimationsActive ? durationMs : 0}
           >
             <BoardRightPanel
@@ -1116,6 +1107,7 @@ function BoardPanelFrame(props: {
   sheet: boolean;
   open: boolean;
   returnFocus: () => HTMLElement | null;
+  onStep: (step: 1 | -1) => void;
   animationDurationMs: number;
   children: ReactElement;
 }) {
@@ -1132,6 +1124,14 @@ function BoardPanelFrame(props: {
       <div
         ref={content}
         tabIndex={-1}
+        // The sheet keeps arrow keys from the page. Inside the content they scroll.
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
+          const key = boardKeyFromEvent(event.nativeEvent, event.currentTarget);
+          if (key?.type !== "move") return;
+          event.preventDefault();
+          props.onStep(key.step);
+        }}
         className="outline-none @container flex h-full min-h-0 [&>[data-preview-panel-mode]]:border-l-0 [&>[data-preview-panel-mode]]:transition-none! [&>[data-preview-panel-mode]]:[--resizable-width:100cqw]! [&>[data-preview-panel-mode]>[role=separator]]:hidden"
       >
         {props.children}

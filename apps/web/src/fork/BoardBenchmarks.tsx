@@ -113,32 +113,30 @@ function Sparkline({
             <stop offset="1" stopColor="currentColor" stopOpacity="0.02" />
           </linearGradient>
         </defs>
-        {plot.map((segment) => {
-          const first = segment[0]!;
-          const last = segment.at(-1)!;
-          const line = segment.map(({ x, y }) => `${x},${y}`).join(" ");
-          return (
-            <g key={first.row.id}>
-              {segment.length > 1 && (
-                <>
-                  <polygon
-                    fill={`url(#${gradient})`}
-                    points={`${first.x},${baseline} ${line} ${last.x},${baseline}`}
-                  />
-                  <polyline
-                    fill="none"
-                    points={line}
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </>
-              )}
-            </g>
-          );
-        })}
+        {plot
+          .filter((segment) => segment.length > 1)
+          .map((segment) => {
+            const first = segment[0]!;
+            const last = segment.at(-1)!;
+            const line = segment.map(({ x, y }) => `${x},${y}`).join(" ");
+            return (
+              <g key={first.row.id}>
+                <polygon
+                  fill={`url(#${gradient})`}
+                  points={`${first.x},${baseline} ${line} ${last.x},${baseline}`}
+                />
+                <polyline
+                  fill="none"
+                  points={line}
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </g>
+            );
+          })}
       </svg>
       {/* Outside the chart, which stretches to its box and would squash the dots. */}
       {plot.flatMap((segment) =>
@@ -335,11 +333,11 @@ function BenchmarkHistory({
 export function BoardBenchmarks({
   source,
   desk,
-  scores,
+  scores = empty,
 }: {
   source: string;
   desk: string;
-  scores: readonly ReaderScore[];
+  scores?: readonly ReaderScore[] | undefined;
 }) {
   const gt = useGT();
   const [saved, save] = useLocalStorage(

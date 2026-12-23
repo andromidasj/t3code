@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, TimestampFormat } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ArrowUpRightIcon, ChevronDownIcon } from "lucide-react";
 import { memo, useState } from "react";
@@ -11,7 +11,7 @@ import { usePrimarySettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { formatShortTimestamp } from "~/timestampFormat";
 
-import { BoardHeaderMenu, BoardSectionTitle } from "./boardRows";
+import { BoardHeaderMenu, BoardSectionTitle, needsYouLabel } from "./boardRows";
 import { RUNNING_TEXT_CLASS } from "./runningLook";
 import { activityStates, homeThreadGroups, type ActivityRow } from "./homeThreads.logic";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
@@ -28,7 +28,7 @@ const PAGE = 6;
 const colors = {
   needs: "text-warning-foreground",
   running: RUNNING_TEXT_CLASS,
-  waiting: "text-info-foreground",
+  waiting: "text-violet-600 dark:text-violet-300/90",
   failed: "text-destructive-foreground",
   stopped: "text-muted-foreground",
   finished: "text-muted-foreground",
@@ -51,11 +51,8 @@ function segment(row: RunSpan, since: number, now: number) {
   return { left: `min(${left}%, 100% - 2px)`, width: Math.max(0, position(end) - left) + "%" };
 }
 
-/** A time of day in the app's format, as every other timestamp shows it. */
-function useClock() {
-  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  return (time: number) => formatShortTimestamp(new Date(time).toISOString(), timestampFormat);
-}
+const timeOfDay = (time: number, format: TimestampFormat) =>
+  formatShortTimestamp(new Date(time).toISOString(), format);
 
 function Ticks() {
   return [0, 25, 50, 75].map((tick) => (
@@ -67,9 +64,14 @@ function Ticks() {
   ));
 }
 
-function RunBar({ since, now, ...row }: RunSpan & { since: number; now: number }) {
+function RunBar({
+  since,
+  now,
+  timestampFormat,
+  ...row
+}: RunSpan & { since: number; now: number; timestampFormat: TimestampFormat }) {
   const gt = useGT();
-  const clock = useClock();
+  const clock = (time: number) => timeOfDay(time, timestampFormat);
   const place = segment(row, since, now);
   const range =
     row.start !== null
@@ -100,11 +102,12 @@ const RunRow = memo(function RunRow(
     label: string;
     since: number;
     now: number;
+    timestampFormat: TimestampFormat;
     onOpen: (thread: EnvironmentThreadShell) => void;
   },
 ) {
-  const { thread, state, start, end, title, projectName, nested, label, since, now, onOpen } =
-    props;
+  const { thread, state, start, end, title, projectName, nested, label } = props;
+  const { since, now, timestampFormat, onOpen } = props;
   return (
     <button
       type="button"
@@ -124,7 +127,14 @@ const RunRow = memo(function RunRow(
         {title}
         <RunProject name={projectName} />
       </span>
-      <RunBar state={state} start={start} end={end} since={since} now={now} />
+      <RunBar
+        state={state}
+        start={start}
+        end={end}
+        since={since}
+        now={now}
+        timestampFormat={timestampFormat}
+      />
       <RunStatus state={state} label={label} />
     </button>
   );
@@ -148,13 +158,15 @@ function GroupBar({
   rows,
   since,
   now,
+  timestampFormat,
 }: {
   rows: readonly ActivityRow[];
   since: number;
   now: number;
+  timestampFormat: TimestampFormat;
 }) {
   const gt = useGT();
-  const clock = useClock();
+  const clock = (time: number) => timeOfDay(time, timestampFormat);
   const placed = rows.flatMap((row) => {
     const place = segment(row, since, now);
     return place ? [{ row, place }] : [];
@@ -198,7 +210,7 @@ export function HomeThreads({
   openThread,
 }: HomeThreadsProps) {
   const gt = useGT();
-  const clock = useClock();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const minute = useNowMinute();
   const [filter, setFilter] = useState("");
   const [limit, setLimit] = useState(PAGE);
@@ -216,7 +228,7 @@ export function HomeThreads({
     expanded[group.key] ?? group.rows[0]!.state === "needs";
   const allOpen = expandable.every(isOpen);
   const labels = {
-    needs: gt({ context: "inbox tab of asks waiting on the user" })`Needs you`,
+    needs: needsYouLabel(gt),
     running: gt`Running`,
     waiting: gt`Waiting`,
     finished: gt`Finished`,
@@ -284,7 +296,7 @@ export function HomeThreads({
                 key={tick}
                 style={{ left: tick * 25 + "%" }}
               >
-                {clock(since + ((now - since) * tick) / 4)}
+                {timeOfDay(since + ((now - since) * tick) / 4, timestampFormat)}
               </span>
             ))}
             <span className="absolute right-0">{gt`Now`}</span>
@@ -335,7 +347,7 @@ export function HomeThreads({
                       })}
                     </span>
                   </button>
-                  <GroupBar rows={rows} since={since} now={now} />
+                  <GroupBar rows={rows} since={since} now={now} timestampFormat={timestampFormat} />
                   <span className="flex items-center justify-between gap-1">
                     <RunStatus state={rows[0]!.state} label={labels[rows[0]!.state]} />
                     <Button
@@ -369,6 +381,7 @@ export function HomeThreads({
                       label={labels[row.state]}
                       since={since}
                       now={now}
+                      timestampFormat={timestampFormat}
                       onOpen={openThread}
                     />
                   ))}

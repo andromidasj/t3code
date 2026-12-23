@@ -57,14 +57,51 @@ function useScheduledDeliveryHelp(mode: ScheduledDeliveryMode | null): string {
   }
 }
 
-/** Saves a task's delivery from its row; empty for a task saved before modes existed. */
-export function ScheduledTaskDeliverySelect(props: {
-  environmentId: EnvironmentId;
-  task: ScheduledTask;
+/** Silent | Updates only | Always. Nothing is pressed for a task saved before modes existed. */
+function ScheduledDeliveryModePicker(props: {
+  value: ScheduledDeliveryMode | null;
+  onChange: (mode: ScheduledDeliveryMode) => void;
+  disabled?: boolean;
+  /** Names the task in the label when several pickers share a page. */
+  taskTitle?: string;
 }) {
   const gt = useGT();
   const labels = useDeliveryModeLabels();
-  const { environmentId, task } = props;
+  return (
+    <ToggleGroup
+      aria-label={
+        props.taskTitle === undefined
+          ? gt`Delivery`
+          : gt`Delivery for ${{ title: props.taskTitle }}`
+      }
+      value={props.value === null ? [] : [props.value]}
+      disabled={props.disabled}
+      onValueChange={(values) => {
+        const next = values[0];
+        // Pressing the chosen mode again would clear it; a task keeps one mode once set.
+        if (next !== undefined && next !== props.value) {
+          const mode = SCHEDULED_DELIVERY_MODES.find((candidate) => candidate === next);
+          if (mode) props.onChange(mode);
+        }
+      }}
+    >
+      {SCHEDULED_DELIVERY_MODES.map((mode) => (
+        <Toggle key={mode} value={mode}>
+          {labels[mode]}
+        </Toggle>
+      ))}
+    </ToggleGroup>
+  );
+}
+
+interface TaskDeliveryProps {
+  environmentId: EnvironmentId;
+  task: ScheduledTask;
+}
+
+/** A task's mode and a save that takes effect at once, for the pickers on its row. */
+function useTaskDelivery({ environmentId, task }: TaskDeliveryProps) {
+  const gt = useGT();
   const canOperate = useAtomValue(
     serverEnvironment.upsertScheduledTask.permissionAtom(environmentId),
   );
@@ -93,19 +130,40 @@ export function ScheduledTaskDeliverySelect(props: {
       );
     }
   };
+  return { value: pending ?? saved, disabled: !canOperate || pending !== null, save };
+}
+
+/** The picker on a task's row in Settings. */
+export function ScheduledTaskDeliverySwitch(props: TaskDeliveryProps) {
+  const { value, disabled, save } = useTaskDelivery(props);
+  return (
+    <ScheduledDeliveryModePicker
+      value={value}
+      onChange={(mode) => void save(mode)}
+      disabled={disabled}
+      taskTitle={props.task.title}
+    />
+  );
+}
+
+/** The same choice on a Board job's row, where the job's name leads. */
+export function ScheduledTaskDeliverySelect(props: TaskDeliveryProps) {
+  const gt = useGT();
+  const labels = useDeliveryModeLabels();
+  const { value, disabled, save } = useTaskDelivery(props);
   return (
     <Select
-      value={pending ?? saved}
+      value={value}
       items={SCHEDULED_DELIVERY_MODES.map((mode) => ({ value: mode, label: labels[mode] }))}
-      disabled={!canOperate || pending !== null}
+      disabled={disabled}
       onValueChange={(mode) => {
-        if (mode !== null && mode !== saved) void save(mode);
+        if (mode !== null && mode !== value) void save(mode);
       }}
     >
       <SelectTrigger
         size="xs"
         variant="ghost"
-        aria-label={gt`Delivery for ${{ title: task.title }}`}
+        aria-label={gt`Delivery for ${{ title: props.task.title }}`}
       >
         <SelectValue placeholder={gt`Not set`} />
       </SelectTrigger>
@@ -120,32 +178,17 @@ export function ScheduledTaskDeliverySelect(props: {
   );
 }
 
-/** The Delivery field of the task form: Silent, Updates only or Always, and what it does. */
+/** The Delivery field of the task form: the picker and what the chosen mode does. */
 export function ScheduledDeliveryField(props: {
   value: ScheduledDeliveryMode | null;
   onChange: (mode: ScheduledDeliveryMode) => void;
 }) {
   const gt = useGT();
-  const labels = useDeliveryModeLabels();
   const help = useScheduledDeliveryHelp(props.value);
   return (
     <div className="space-y-1.5">
       <Label render={<div />}>{gt`Delivery`}</Label>
-      <ToggleGroup
-        aria-label={gt`Delivery`}
-        value={props.value === null ? [] : [props.value]}
-        onValueChange={(values) => {
-          // Pressing the chosen mode again would clear it; a task keeps one mode once set.
-          const mode = SCHEDULED_DELIVERY_MODES.find((candidate) => candidate === values[0]);
-          if (mode && mode !== props.value) props.onChange(mode);
-        }}
-      >
-        {SCHEDULED_DELIVERY_MODES.map((mode) => (
-          <Toggle key={mode} value={mode}>
-            {labels[mode]}
-          </Toggle>
-        ))}
-      </ToggleGroup>
+      <ScheduledDeliveryModePicker value={props.value} onChange={props.onChange} />
       <p className="text-xs text-muted-foreground">{help}</p>
     </div>
   );

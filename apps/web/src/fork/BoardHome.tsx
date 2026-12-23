@@ -29,7 +29,7 @@ import {
   type BoardView,
 } from "./board.logic";
 import type { BoardDesk } from "./boardData";
-import { BoardFoldButton, BoardGroupHeader, BoardSectionTitle } from "./boardRows";
+import { BoardFoldButton, BoardGroupHeader, BoardSectionTitle, needsYouLabel } from "./boardRows";
 import { waitingOwner, workCell } from "./boardMap";
 import { HomeMetrics } from "./HomeMetrics";
 import { HomeProfilePicker, useHomeProfile } from "./HomeProfile";
@@ -45,7 +45,6 @@ import night from "./home-night.png";
 
 const Strings = Schema.Array(Schema.String);
 const empty: readonly string[] = [];
-const NO_SCORES: NonNullable<BoardDesk["benchmarks"]> = [];
 const Hours = Schema.Literals([1, 24]);
 const card = "min-w-0 rounded-xl border border-border/60 bg-card p-4";
 /** For content whose rows bring their own side padding. */
@@ -64,7 +63,7 @@ export function BoardHomeCustomize({ scope }: { scope: string }) {
   const [profile] = useHomeProfile();
   const [hidden, save] = useHidden(scope);
   const labels = {
-    decisions: gt({ context: "inbox tab of asks waiting on the user" })`Needs you`,
+    decisions: needsYouLabel(gt),
     ...(profile === "personal" ? { benchmarks: gt`Reader benchmarks` } : {}),
     active: gt`Worker activity`,
     waiting: gt`Handoffs`,
@@ -218,7 +217,7 @@ function Focus(props: HomeProps & { work: boolean }) {
   const links = work ? homeProjectLinks(threads, desks, readForkLauncherEdges(threads)) : null;
   const metrics = [
     {
-      name: gt({ context: "inbox tab of asks waiting on the user" })`Needs you`,
+      name: needsYouLabel(gt),
       value: props.ready,
       icon: <InboxIcon />,
       onClick: () => props.open("needs-me"),
@@ -331,7 +330,7 @@ function Focus(props: HomeProps & { work: boolean }) {
                 <BoardBenchmarks
                   source={props.source}
                   desk={reader.slug}
-                  scores={reader.benchmarks ?? NO_SCORES}
+                  scores={reader.benchmarks}
                 />
               </div>
             ))}

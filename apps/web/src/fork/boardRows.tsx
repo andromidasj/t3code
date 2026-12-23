@@ -45,6 +45,7 @@ import {
 import { Separator } from "~/components/ui/separator";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";
@@ -59,6 +60,7 @@ import {
   BOARD_GROUPINGS,
   NO_TAG_FILTER,
   boardDeskColors,
+  boardRunningSince,
   boardThreadKey,
   boardTodayContext,
   findDeskThreadRef,
@@ -355,7 +357,6 @@ export const BoardThreadRow = memo(function BoardThreadRow(props: {
   selected: boolean;
   /** What a live thread waits on, or that it runs; null for a pinned one. */
   state: BoardUrgency | "running" | null;
-  timestamp: string;
   onOpen: ThreadOpener;
 }) {
   const gt = useGT();
@@ -402,14 +403,16 @@ export const BoardThreadRow = memo(function BoardThreadRow(props: {
           )}
         </span>
         <span data-board-time className={ROW_TIME_CLASS}>
-          <RelativeTime timestamp={props.timestamp} />
+          <RelativeTime
+            timestamp={state === "running" ? boardRunningSince(thread) : thread.updatedAt}
+          />
         </span>
       </button>
     </div>
   );
 });
 
-/** One Board item. Memoized: pass values that keep their identity, not the list's row wrapper. */
+/** One Board item. Memoized by content, since each read of the board makes every item anew. */
 export const BoardItemListRow = memo(function BoardItemListRow(props: {
   itemKey: string;
   item: BoardItem;
@@ -554,7 +557,7 @@ export const BoardItemListRow = memo(function BoardItemListRow(props: {
       ) : null}
     </div>
   );
-});
+}, Equal.equals);
 
 /** When a desk last checked an item, with the full wording on hover. */
 function CheckedTime({ timestamp }: { timestamp: string }) {
@@ -572,6 +575,10 @@ function CheckedTime({ timestamp }: { timestamp: string }) {
     </SharedTooltipTrigger>
   );
 }
+
+/** What waits on the user, as the Inbox names it. */
+export const needsYouLabel = (gt: ReturnType<typeof useGT>) =>
+  gt({ context: "inbox tab of asks waiting on the user" })`Needs you`;
 
 /** A Board item's type as the Board and the Inbox name it: Send, Decide or Do. */
 export function boardItemTypeLabel(type: string, gt: ReturnType<typeof useGT>): string {
@@ -686,7 +693,9 @@ export function BoardItemFold(props: {
           onClick={() => setOpen(!open)}
         />
       </div>
-      {open ? <div className={ROW_LIST_CLASS}>{props.rows.map(props.renderRow)}</div> : null}
+      {open ? (
+        <div className={ROW_LIST_CLASS}>{props.rows.map((row) => props.renderRow(row))}</div>
+      ) : null}
     </div>
   );
 }

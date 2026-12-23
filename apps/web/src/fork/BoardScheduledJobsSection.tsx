@@ -35,7 +35,7 @@ import {
   type BoardJobRow,
   type BoardJobsSource,
 } from "./boardJobs";
-import { BoardFoldButton, BoardSectionTitle } from "./boardRows";
+import { BoardFoldButton, BoardSectionTitle, ROW_LIST_CLASS } from "./boardRows";
 import { RUNNING_DOT_CLASS } from "./runningLook";
 import { ScheduledTaskDeliverySelect } from "./ScheduledDeliveryControl";
 
@@ -114,7 +114,7 @@ export function BoardScheduledJobsSection(props: {
           <T>No scheduled jobs for this filter.</T>
         </p>
       ) : (
-        <div className="flex flex-col divide-y divide-border">
+        <div className={ROW_LIST_CLASS}>
           {props.rows.map((row) => (
             <BoardJobListRow key={row.key} row={row} />
           ))}
@@ -190,33 +190,35 @@ function BoardJobListRow({ row }: { row: BoardJobRow }) {
         >
           <span className={cn("size-2 rounded-full", DOT_CLASS[health])} />
         </SharedTooltipTrigger>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className={cn("truncate text-sm leading-5", !task.enabled && "opacity-64")}>
-            {task.title}
+        <span className="flex min-w-0 flex-1 flex-col gap-1 @md/rows:flex-row @md/rows:gap-2">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className={cn("truncate text-sm leading-5", !task.enabled && "opacity-64")}>
+              {task.title}
+            </span>
+            <span className="truncate text-2xs text-muted-foreground">
+              {details.map((detail, index) => (
+                <Fragment key={detail.key}>
+                  {index === 0 ? null : " · "}
+                  {detail.node}
+                </Fragment>
+              ))}
+            </span>
           </span>
-          <span className="truncate text-2xs text-muted-foreground">
-            {details.map((detail, index) => (
-              <Fragment key={detail.key}>
-                {index === 0 ? null : " · "}
-                {detail.node}
-              </Fragment>
-            ))}
+          <span className="-ms-3 flex shrink-0 items-center gap-1 @md/rows:ms-0">
+            <ScheduledTaskDeliverySelect environmentId={environmentId} task={task} />
+            <RunJobNowButton environmentId={environmentId} task={task} />
+            <IconAction
+              label={gt`Edit ${{ title: task.title }} in Settings`}
+              onClick={() =>
+                void navigate({
+                  to: "/settings/scheduled-tasks",
+                  search: { environmentId, taskId: task.id },
+                })
+              }
+            >
+              <PencilIcon />
+            </IconAction>
           </span>
-        </span>
-        <span className="flex shrink-0 items-center gap-1">
-          <ScheduledTaskDeliverySelect environmentId={environmentId} task={task} />
-          <RunJobNowButton environmentId={environmentId} task={task} />
-          <IconAction
-            label={gt`Edit ${{ title: task.title }} in Settings`}
-            onClick={() =>
-              void navigate({
-                to: "/settings/scheduled-tasks",
-                search: { environmentId, taskId: task.id },
-              })
-            }
-          >
-            <PencilIcon />
-          </IconAction>
         </span>
       </div>
     </div>

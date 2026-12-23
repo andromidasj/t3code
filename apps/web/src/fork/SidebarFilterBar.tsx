@@ -6,21 +6,14 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { cn, isMacPlatform } from "~/lib/utils";
 
-import {
-  readForkSettings,
-  updateForkSettings,
-  useForkSettings,
-  type SidebarFilterPreset,
-} from "./forkSettings";
+import { updateForkSettings, useForkSettings, type SidebarFilterPreset } from "./forkSettings";
 import {
   addSidebarFilterPreset,
   findSidebarFilterPreset,
-  removeSidebarFilterPreset,
-  restoreSidebarFilterPreset,
   sameProjectKeys,
   toggledPresetScope,
 } from "./sidebarHierarchy";
-import { toastDeleted } from "./toastDeleted";
+import { useDeleteSavedView } from "./useDeleteSavedView";
 
 // One person saves views by hand on one Mac, so the time is unique enough.
 const newPresetId = () => `view-${Date.now().toString(36)}`;
@@ -79,21 +72,7 @@ function SidebarProjectViews(props: {
     setName("");
     setNaming(false);
   };
-  const remove = ({ id, name: view }: SidebarFilterPreset) => {
-    updateForkSettings({ sidebarFilterPresets: removeSidebarFilterPreset(presets, id) });
-    toastDeleted({
-      title: gt`Deleted the ${{ view }} view`,
-      undoLabel: gt`Undo`,
-      undo: () =>
-        updateForkSettings({
-          sidebarFilterPresets: restoreSidebarFilterPreset(
-            readForkSettings().sidebarFilterPresets,
-            presets,
-            id,
-          ),
-        }),
-    });
-  };
+  const remove = useDeleteSavedView();
   return (
     // A chip's delete button overhangs its corner by 8px. The touch gap and padding keep it off
     // what sits above, and each control is positioned, so the next one covers the overhang.

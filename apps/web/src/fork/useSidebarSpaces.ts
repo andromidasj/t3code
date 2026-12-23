@@ -388,9 +388,13 @@ export function useSidebarSpaces(input: {
       title: gt`Deleted the ${{ space: space.name }} Space`,
       undoLabel: gt`Undo`,
       undo: () => {
-        // Deleting the shown Space also recorded its open thread as the default Space's last one.
+        // Deleting the shown Space recorded its open thread as the default Space's last one, so
+        // that goes back too, unless a thread was opened there since.
         const last = readSpaceLastThreads();
-        writeSpaceLastThreads({ ...last, ...lastThreads }, last);
+        const undone = Object.entries(lastThreads).filter(
+          ([spaceId]) => spaceId === space.id || last[spaceId] === routeThreadKey,
+        );
+        writeSpaceLastThreads({ ...last, ...Object.fromEntries(undone) }, last);
         save(restoreSpace(readSpacesState(), state, space.id));
       },
     });

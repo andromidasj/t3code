@@ -31,9 +31,10 @@ import {
   type PanelSizeShortcuts,
 } from "./panelSizeShortcuts.logic";
 import { ShortcutRecorder } from "./ShortcutRecorder";
-import { removeSidebarFilterPreset, renameSidebarFilterPreset } from "./sidebarHierarchy";
+import { renameSidebarFilterPreset } from "./sidebarHierarchy";
 import { resolveSpaces } from "./spaces.logic";
 import { isBoardPagesMode, isInboxMode } from "./inboxView";
+import { useDeleteSavedView } from "./useDeleteSavedView";
 
 /** Settings this fork adds, saved on this Mac only. Shown under Settings, Labs. */
 export function ForkSettingsSection() {
@@ -346,6 +347,7 @@ function SettingsSelect<Value extends string>(props: {
 function SidebarFilterPresetsControl(props: { presets: ReadonlyArray<SidebarFilterPreset> }) {
   const gt = useGT();
   const { presets } = props;
+  const remove = useDeleteSavedView();
   return (
     <ul className="mt-1 mb-2 flex flex-col gap-0.5" aria-label={gt`Saved sidebar views`}>
       {presets.map((preset) => (
@@ -372,11 +374,7 @@ function SidebarFilterPresetsControl(props: { presets: ReadonlyArray<SidebarFilt
             size="icon-xs"
             variant="ghost"
             aria-label={gt`Delete view ${{ name: preset.name }}`}
-            onClick={() =>
-              updateForkSettings({
-                sidebarFilterPresets: removeSidebarFilterPreset(presets, preset.id),
-              })
-            }
+            onClick={() => remove(preset)}
           >
             <XIcon />
           </Button>

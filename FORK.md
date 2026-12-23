@@ -732,3 +732,4 @@ before showing its settings, the fork's included.
 | Inbox mode: flat places over Threads, no Home or Board      | none (fork-only)           | the Board patch is dropped              |
 | Needs you lists threads waiting on you, from thread state   | none (fork-only)           | the Board patch is dropped              |
 | Space dots, one Space per swipe, Inbox Filter menu          | none (fork-only)           | the Spaces patch is dropped             |
+| `check:changed` compares with josh/patches by default       | none (fork-only)           | the fork's main tracks upstream         |

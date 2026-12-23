@@ -218,6 +218,8 @@ export function HomeThreads({
   const [rowLimits, setRowLimits] = useState<Record<string, number>>({});
   const now = Date.parse(minute + ":00Z");
   const since = now - hours * 3_600_000;
+  const tickLabel = (tick: number) =>
+    timeOfDay(since + ((now - since) * tick) / 4, timestampFormat);
   const groups = timeline(threads, connectedIds, since);
   const projects = new Set(groups.map((group) => group.project));
   const project = projects.has(filter) ? filter : "";
@@ -285,18 +287,28 @@ export function HomeThreads({
         <div className={cn(rail, "text-2xs text-muted-foreground")}>
           <span>{gt`Thread`}</span>
           <span className={cn(track, "relative h-4 tabular-nums")}>
-            {[0, 1, 2, 3].map((tick) => (
+            <span className="absolute left-0">{tickLabel(0)}</span>
+            {/* The first label isn't centered on its line, so only the second can run into it. The
+                hidden copies measure that: with no room, the second wraps out of view. */}
+            <span className="absolute left-0 flex h-full w-1/2 flex-wrap justify-center overflow-hidden">
+              <span className="h-full" />
+              <span className="flex gap-0.5 whitespace-nowrap">
+                <span aria-hidden className="invisible">
+                  {tickLabel(0)}
+                </span>
+                {tickLabel(1)}
+                <span aria-hidden className="invisible">
+                  {tickLabel(0)}
+                </span>
+              </span>
+            </span>
+            {[2, 3].map((tick) => (
               <span
-                className={cn(
-                  "absolute",
-                  tick > 0 && "-translate-x-1/2",
-                  // Between the two layouts the track is too short for every label.
-                  tick % 2 === 1 && "@lg/activity:@max-2xl/activity:hidden",
-                )}
+                className="absolute -translate-x-1/2"
                 key={tick}
                 style={{ left: tick * 25 + "%" }}
               >
-                {timeOfDay(since + ((now - since) * tick) / 4, timestampFormat)}
+                {tickLabel(tick)}
               </span>
             ))}
             <span className="absolute right-0">{gt`Now`}</span>

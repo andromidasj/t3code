@@ -2,18 +2,47 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useSidebarProjectGroups } from "~/hooks/useSidebarProjectGroups";
+import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { useProjects } from "~/state/entities";
 
 import { boardForSpace, parseBoardItemKey } from "./board.logic";
 import type { BoardData } from "./boardData";
-import { useForkSettings } from "./forkSettings";
-import { resolveLauncherEdges } from "./launchedLanes";
+import { useForkSettings, type ForkSettings } from "./forkSettings";
+import { sharedResult, sharedValue } from "./sharedResult";
 import { resolveSpaceScope, type SpaceScope } from "./spacesView.logic";
 import type { LauncherEdges } from "./sidebarLineage";
-import { useForkLauncherSenders, useUnresolvedLaneKeys } from "./useLaunchedLanes";
+import {
+  sharedLauncherEdges,
+  useForkLauncherSenders,
+  useUnresolvedLaneKeys,
+} from "./useLaunchedLanes";
 
 const NO_EDGES: LauncherEdges = new Map();
 const NO_THREADS: readonly EnvironmentThreadShell[] = [];
+
+const sharedGroups = sharedValue<ReadonlyArray<SidebarProjectSnapshot>>();
+const sharedLaneKeys = sharedValue<ReadonlySet<string>>();
+const sharedSpaceScope = sharedResult(
+  (
+    settings: ForkSettings,
+    groups: ReadonlyArray<SidebarProjectSnapshot>,
+    threads: readonly EnvironmentThreadShell[],
+    launchers: LauncherEdges,
+    unresolvedLanes: ReadonlySet<string>,
+  ): SpaceScope | null =>
+    resolveSpaceScope({
+      state: {
+        spaces: settings.spaces,
+        defaultSpaceId: settings.defaultSpaceId,
+        activeSpaceId: settings.activeSpaceId,
+      },
+      groups,
+      threads,
+      launcherEdges: settings.sidebarHierarchyEnabled ? launchers : NO_EDGES,
+      requestLaunchers: launchers,
+      unresolvedLanes,
+    }),
+);
 
 /**
  * The sidebar's active Space, for the Board and Home to follow; null while Spaces are off or
@@ -28,19 +57,13 @@ export function useSpaceScope(threads: readonly EnvironmentThreadShell[]): Space
   const now = `${useNowMinute()}:00.000Z`;
   const unresolvedLanes = useUnresolvedLaneKeys(settings.spacesEnabled ? threads : NO_THREADS, now);
   if (!settings.spacesEnabled) return null;
-  const launchers = resolveLauncherEdges(threads, senders);
-  return resolveSpaceScope({
-    state: {
-      spaces: settings.spaces,
-      defaultSpaceId: settings.defaultSpaceId,
-      activeSpaceId: settings.activeSpaceId,
-    },
-    groups,
+  return sharedSpaceScope(
+    settings,
+    sharedGroups(groups),
     threads,
-    launcherEdges: settings.sidebarHierarchyEnabled ? launchers : NO_EDGES,
-    requestLaunchers: launchers,
-    unresolvedLanes,
-  });
+    sharedLauncherEdges(threads, senders),
+    sharedLaneKeys(unresolvedLanes),
+  );
 }
 
 /** The Space to show for the ask `key` names when only another one lists its desk, else null. */

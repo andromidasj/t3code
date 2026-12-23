@@ -4,6 +4,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { EnvironmentId, MessageId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useLocation, useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
@@ -38,9 +39,15 @@ import {
 } from "./boardAnswer.logic";
 import type { HeldThread } from "./boardAnswer.logic";
 import { boardAnswerSending, toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
-import { boardRunStepStatuses, type BoardData } from "./boardData";
-import { boardProjectEntries } from "./homeProjects.logic";
-import { inboxEndedRuns, noteSeenRuns, type RunBoard, type SeenRuns } from "./inboxRuns.logic";
+import { boardRunStepStatuses, type BoardData, type BoardDesk } from "./boardData";
+import { boardProjectEntries, type BoardProjectEntry } from "./homeProjects.logic";
+import {
+  inboxEndedRuns,
+  noteSeenRuns,
+  type InboxEndedRunEntry,
+  type RunBoard,
+  type SeenRuns,
+} from "./inboxRuns.logic";
 import {
   findBoardSentAnswer,
   latestBoardSentAnswer,
@@ -71,10 +78,14 @@ import {
   resolveInboxFilter,
   searchInbox,
   stepInbox,
+  type InboxBoardReads,
   type InboxEntry,
+  type InboxFilter,
   type InboxModel,
+  type InboxRequestCard,
   type InboxRequestEntry,
   type InboxTab,
+  type InboxThreadRules,
 } from "./inbox.logic";
 import {
   forgetInboxMoves,
@@ -88,6 +99,7 @@ import {
   inboxMoveFingerprint,
   retiredInboxMoves,
   type InboxMove,
+  type InboxMoveRecords,
 } from "./inboxMoves.logic";
 import {
   focusOpenInboxRow,
@@ -108,11 +120,75 @@ import {
 import { useInboxRequestCards, useInboxRequestThread } from "./inboxRequests";
 import { countSplitOpen, useInboxUiStore } from "./inboxUiStore";
 import { openInboxSearch, useInboxSearch } from "./inboxSearch";
+import { sharedResult, sharedValue } from "./sharedResult";
 import { sidebarThreadKey } from "./sidebarHierarchy";
+import type { LauncherEdges } from "./sidebarLineage";
 import { filterSpaceRequestThreads, filterSpaceThreads, type SpaceScope } from "./spacesView.logic";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 import { keepSpaceForRoute } from "./useSidebarSpaces";
 import { useSpaceScope } from "./useSpaceScope";
+
+const NO_THREADS: ReadonlyArray<never> = [];
+const NO_DESKS: ReadonlyArray<BoardDesk> = [];
+
+// Up to seven components show some of the Inbox at once. Each part below is worked out once for all
+// of them, and only when what it reads changes.
+const spaceBoard = sharedResult(boardForSpace);
+const spaceThreads = sharedResult(
+  (space: SpaceScope | null, threads: ReadonlyArray<EnvironmentThreadShell>) =>
+    filterSpaceThreads(space, threads),
+);
+const spaceRequestThreads = sharedResult(
+  (
+    space: SpaceScope | null,
+    threads: ReadonlyArray<EnvironmentThreadShell>,
+    openThread: EnvironmentThreadShell | null,
+  ) =>
+    filterSpaceRequestThreads(space, threads).map((thread) =>
+      openThread !== null && sidebarThreadKey(thread) === sidebarThreadKey(openThread)
+        ? openThread
+        : thread,
+    ),
+);
+const projectEntries = sharedResult(boardProjectEntries);
+const endedRuns = sharedResult(inboxEndedRuns);
+const sharedInbox = sharedResult(
+  (
+    data: BoardData | null,
+    failed: InboxBoardReads["failed"],
+    unanswered: InboxBoardReads["unanswered"],
+    sent: BoardSentAnswers,
+    moves: InboxMoveRecords,
+    threads: ReadonlyArray<EnvironmentThreadShell>,
+    requestThreads: ReadonlyArray<EnvironmentThreadShell>,
+    requestCards: ReadonlyMap<string, InboxRequestCard>,
+    projects: ReadonlyArray<BoardProjectEntry>,
+    ended: ReadonlyArray<InboxEndedRunEntry>,
+    now: string,
+    localLastVisitedAt: InboxThreadRules["localLastVisitedAt"],
+    placementOverrides: InboxThreadRules["placementOverrides"],
+    launchedLanes: LauncherEdges,
+  ) =>
+    buildInbox({
+      data,
+      reads: { failed, unanswered },
+      sent,
+      moves,
+      threads,
+      requestThreads,
+      requestCards,
+      projects,
+      endedRuns: ended,
+      rules: {
+        now,
+        localLastVisitedAt,
+        ...(placementOverrides === undefined ? {} : { placementOverrides }),
+        launchedLanes,
+      },
+    }),
+);
+const sharedFilter = sharedValue<InboxFilter>();
+const pickedInbox = sharedResult(filterInbox);
 
 /**
  * The shown Space's Inbox, narrowed the way the Board and Home are (useSpaceScope), before its
@@ -132,40 +208,35 @@ function useUnfilteredInboxModel(active: boolean): {
   const localLastVisitedAt = useUiStateStore((store) => store.threadLastVisitedAtById);
   const { threadPlacementOverrides } = useForkSettings();
   const now = `${useNowMinute()}:00.000Z`;
-  const data = active ? boardForSpace(board.data, projects, space) : null;
+  const data = active ? spaceBoard(board.data, projects, space) : null;
   const retired = retiredInboxMoves(moves.stored, data, sent, Date.parse(now)).join("\n");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deletes this device's stored moves that no longer stand, so a later Board state can never revive one
   useEffect(() => {
     if (retired !== "") forgetInboxMoves(retired.split("\n"));
   }, [retired]);
   const openThread = useInboxRequestThread();
-  const requestThreads = filterSpaceRequestThreads(space, threads).map((thread) =>
-    openThread !== null && sidebarThreadKey(thread) === sidebarThreadKey(openThread)
-      ? openThread
-      : thread,
-  );
+  const requestThreads = spaceRequestThreads(space, threads, openThread);
   const requestCards = useInboxRequestCards(active ? requestThreads : NO_THREADS);
   const seenRuns = useSeenRuns(active ? board : null, Date.parse(now));
   if (!active) return { model: EMPTY_INBOX, data: null, space };
   const launchedLanes = readForkLauncherEdges(threads);
-  const desks = data?.desks ?? [];
-  const model = buildInbox({
+  const desks = data?.desks ?? NO_DESKS;
+  const model = sharedInbox(
     data,
-    reads: board,
+    board.failed,
+    board.unanswered,
     sent,
-    moves: moves.shown,
-    threads: filterSpaceThreads(space, threads),
+    moves.shown,
+    spaceThreads(space, threads),
     requestThreads,
     requestCards,
-    projects: boardProjectEntries(desks, threads, launchedLanes),
-    endedRuns: inboxEndedRuns(seenRuns, desks, Date.parse(now)),
-    rules: {
-      now,
-      localLastVisitedAt,
-      placementOverrides: threadPlacementOverrides,
-      launchedLanes,
-    },
-  });
+    projectEntries(desks, threads, launchedLanes),
+    endedRuns(seenRuns, desks, Date.parse(now)),
+    now,
+    localLastVisitedAt,
+    threadPlacementOverrides,
+    launchedLanes,
+  );
   return { model, data, space };
 }
 
@@ -195,15 +266,26 @@ const SeenRunsSchema = Schema.Record(
   }),
 );
 const NO_SEEN_RUNS: SeenRuns = {};
+const sharedSeenRuns = sharedValue<SeenRuns>();
+const notedRuns = sharedResult(
+  (
+    stored: SeenRuns,
+    data: RunBoard["data"],
+    boards: RunBoard["boards"],
+    unasked: RunBoard["unasked"],
+    now: number,
+  ) => noteSeenRuns(stored, { data, boards, unasked }, now),
+);
 
 /**
  * The desks' runs as this device last saw them (noteSeenRuns), kept up to date with `board`:
  * how Recently closed knows a run ended, since a desk's feed only lists open ones.
  */
 function useSeenRuns(board: RunBoard | null, now: number): SeenRuns {
-  const [stored] = useLocalStorage(SEEN_RUNS_KEY, NO_SEEN_RUNS, SeenRunsSchema);
-  const seen = board === null ? stored : noteSeenRuns(stored, board, now);
-  const changed = seen === stored ? null : JSON.stringify(seen);
+  const stored = sharedSeenRuns(useLocalStorage(SEEN_RUNS_KEY, NO_SEEN_RUNS, SeenRunsSchema)[0]);
+  const seen =
+    board === null ? stored : notedRuns(stored, board.data, board.boards, board.unasked, now);
+  const changed = Equal.equals(seen, stored) ? null : JSON.stringify(seen);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the runs a Board read listed in this device's storage, which is all that remembers a run after it leaves its feed
   useEffect(() => {
     if (changed !== null) {
@@ -226,8 +308,10 @@ function useSeenRuns(board: RunBoard | null, now: number): SeenRuns {
 export function useInbox(active: boolean) {
   const { model: all, data, space } = useUnfilteredInboxModel(active);
   const [saved, setFilter] = useInboxFilter(useActiveSpaceViewKey());
-  const filter = resolveInboxFilter(saved, inboxFacets(all, "needs", saved), data?.desks ?? []);
-  return { all, model: filterInbox(all, filter), filter, setFilter, data, space };
+  const filter = sharedFilter(
+    resolveInboxFilter(saved, inboxFacets(all, "needs", saved), data?.desks ?? NO_DESKS),
+  );
+  return { all, model: pickedInbox(all, filter), filter, setFilter, data, space };
 }
 
 /** The shown Space's Inbox as its lists show it (see useInbox). */
@@ -249,8 +333,6 @@ export function useSearchedInboxModel(model: InboxModel): InboxModel {
     thread === null ? undefined : titles.get(`${thread.environmentId}/${thread.threadId}`),
   );
 }
-
-const NO_THREADS: ReadonlyArray<never> = [];
 
 /**
  * Whether the shown Space's Inbox lists the item, by the same Board scoping as the list, or the
@@ -447,7 +529,7 @@ function inboxItemLocation(
 }
 
 /** The thread an ask opens over: the one its standing answer went to, else its answers' own. */
-function inboxItemThread(
+export function inboxItemThread(
   row: BoardItemRow,
   environments: Parameters<typeof resolveInboxItemTarget>[1],
   sent: BoardStandingAnswer | null,

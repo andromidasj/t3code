@@ -12,6 +12,7 @@ import { askOpenRound, askReturn, askSentMessage, askTurnsHold } from "./askTurn
 import { boardItemKey, parseBoardItemKey, plainBoardText } from "./board.logic";
 import type { BoardAnswerDestination } from "./boardAnswer.logic";
 import {
+  awaitBoardRead,
   readLatestBoardSnapshot,
   useBoardData,
   type BoardData,
@@ -21,6 +22,7 @@ import {
 } from "./boardData";
 import { forgetInboxOpened } from "./inboxOpened";
 import { retireSentNotice } from "./inboxUiStore";
+import { sharedResult, sharedValue } from "./sharedResult";
 
 /** One message this Mac sent on an ask. */
 export interface BoardSentMessage {
@@ -143,10 +145,12 @@ function useStoredValue<T, E>(
   ];
 }
 
+const sharedSentAnswers = sharedValue<BoardSentAnswers>();
+
 /** Answers sent from this Mac's Board, by item key; shared by every Board view. */
 export function useBoardSentAnswers(active = true) {
   const [sent] = useStoredValue(active, SENT_ANSWERS_KEY, NO_SENT_ANSWERS, SentAnswersSchema);
-  return [sent, writeBoardSentAnswers] as const;
+  return [sharedSentAnswers(sent), writeBoardSentAnswers] as const;
 }
 
 /** Every write records a new answer, which retires the "Sent to" bar naming an earlier one. */
@@ -436,6 +440,20 @@ export const boardAnswersSeenWorking = (
       !board.failed.includes(desk.environmentId ?? ""),
   );
 
+/** Whether an answer's ask already said `status: working`, so only a later read's time tells. */
+export const boardAnswersAwaitRead = (
+  board: Pick<BoardDataSnapshot, "data" | "lastFetchedAt">,
+  sent: BoardSentAnswers,
+): boolean =>
+  heldAnswerKeys(
+    board.data,
+    sent,
+    (entry, item) =>
+      entry.seenWorking !== true &&
+      item.status === "working" &&
+      !(Date.parse(board.lastFetchedAt ?? "") >= Date.parse(entry.sentAt)),
+  ).length > 0;
+
 /** The keys of answers whose bot has handed their ask back since, not marked `handedBack` yet. */
 export const boardAnswersHandedBack = (data: BoardData | null, sent: BoardSentAnswers) =>
   heldAnswerKeys(
@@ -654,6 +672,8 @@ export function withAnswersFromHere(
   return changed ? { ...data, desks } : data;
 }
 
+const answeredBoardData = sharedResult(withAnswersFromHere);
+
 /**
  * useBoardData with this Mac's answers laid over it, so every count and list agrees, and those
  * answers as read for it (`sent`).
@@ -674,9 +694,14 @@ export function useAnsweredBoardData(active = true) {
     if (seenWorking !== "") markBoardAnswers(seenWorking.split("\n"), "seenWorking");
     if (handedBack !== "") releaseHandedBackAnswers(handedBack.split("\n"));
   }, [closed, handedBack, questioned, rescheduled, seenWorking]);
+  const awaitsRead = boardAnswersAwaitRead(board, sent);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the Board's poller, which publishes only what changed, for its next read's time
+  useEffect(() => {
+    if (awaitsRead) awaitBoardRead();
+  }, [awaitsRead]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fills in on this device what an older build's stored answers lack, from the Board as first read
   useEffect(() => countBoardAnswerQuestions(board.data, sent), [board.data, sent]);
-  return { ...board, data: withAnswersFromHere(board.data, sent), sent };
+  return { ...board, data: answeredBoardData(board.data, sent), sent };
 }
 
 /** useAnsweredBoardData as last read, for a check at send time outside React. */

@@ -1,6 +1,7 @@
 import { parseScopedProjectKey } from "@t3tools/client-runtime/environment";
 import { AuthFilesystemReadScope } from "@t3tools/contracts";
 import { parseUrl } from "@t3tools/shared/url";
+import { replaceEqualDeep } from "@tanstack/react-router";
 import { getMessages, msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
@@ -678,7 +679,9 @@ export interface BoardDataSnapshot {
   /** Every Board found, merged; each Board keeps its last good read while a later read fails. */
   readonly data: BoardData | null;
   readonly error: string | null;
+  /** When the read last published came in: one that found nothing new isn't (awaitBoardRead). */
   readonly lastFetchedAt: string | null;
+  /** While the first read or one the user asked for runs; the 30-second ones show nothing. */
   readonly loading: boolean;
   readonly boards: ReadonlyArray<BoardSourceStatus>;
   /**
@@ -711,6 +714,18 @@ let latestSnapshot: BoardDataSnapshot = EMPTY_SNAPSHOT;
 
 /** The Board as last read, whether or not anything shows it now. */
 export const readLatestBoardSnapshot = (): BoardDataSnapshot => latestSnapshot;
+
+// Set while something waits on a read's time and not only on what it found.
+let readAwaited = false;
+
+/** Publishes the next read even when it finds nothing new, for its `lastFetchedAt`. */
+export function awaitBoardRead(): void {
+  readAwaited = true;
+}
+
+// Reads out now, of every store; `loading` shows only some.
+let readsOut = 0;
+export const __isBoardReadingForTests = () => readsOut > 0;
 
 const REFRESH_INTERVAL_MS = 30_000;
 const FIRST_LOAD_DELAY_MS = 300;
@@ -779,6 +794,7 @@ export function __resetBoardDataForTests() {
   lastGood.clear();
   lastResults.clear();
   latestSnapshot = EMPTY_SNAPSHOT;
+  readAwaited = false;
 }
 
 /** One environment's Boards as of its latest answer. */
@@ -849,7 +865,11 @@ async function loadEnvironment(
   const statuses: BoardSourceStatus[] = [];
   const errors: string[] = [];
   for (const { entry, startedAt, result } of read) {
-    if (result.ok) lastGood.set(entry.source, { data: result.data, readAt: startedAt });
+    if (result.ok) {
+      // What didn't change keeps its objects, so whatever is derived from it can be kept too.
+      const data = replaceEqualDeep(lastGood.get(entry.source)?.data, result.data);
+      lastGood.set(entry.source, { data, readAt: startedAt });
+    }
     const good = lastGood.get(entry.source);
     if (good !== undefined) {
       boards.push({
@@ -967,11 +987,32 @@ function createBoardDataStore(
     for (const listener of listeners) listener();
   };
 
-  const load = () => {
+  const publishRead = () => {
+    const read = boardSnapshot(scope, results);
+    const lastFetchedAt = new Date().toISOString();
+    const known = replaceEqualDeep<BoardDataSnapshot>(snapshot, {
+      ...snapshot,
+      ...read,
+      // Every read moves this, so alone it isn't news.
+      boards: read.boards.map((board, index) => ({
+        ...board,
+        readAt: snapshot.boards[index]?.readAt ?? board.readAt,
+      })),
+    });
+    if (known === snapshot && snapshot.lastFetchedAt !== null && !readAwaited) {
+      latestSnapshot = { ...snapshot, boards: read.boards, lastFetchedAt };
+      return;
+    }
+    readAwaited = false;
+    publish({ ...known, boards: read.boards, lastFetchedAt });
+  };
+
+  const load = (asked = false) => {
+    if (asked && !snapshot.loading) publish({ loading: true });
     if (inflight) return;
     inflight = true;
+    readsOut += 1;
     lastStartedAt = Date.now();
-    publish({ loading: true });
     void (async () => {
       try {
         const { readBoardDeclaration } = await import("./readBoardFile");
@@ -995,16 +1036,13 @@ function createBoardDataStore(
           (environmentId) => {
             const live = listeners.size > 0;
             shareResult(results, environmentId, live);
-            if (live)
-              publish({
-                ...boardSnapshot(scope, results),
-                lastFetchedAt: new Date().toISOString(),
-              });
+            if (live) publishRead();
           },
         );
       } finally {
         inflight = false;
-        publish({ loading: false });
+        readsOut -= 1;
+        if (snapshot.loading) publish({ loading: false });
       }
     })();
   };
@@ -1013,20 +1051,33 @@ function createBoardDataStore(
     if (Date.now() - lastStartedAt >= FOCUS_MIN_GAP_MS) load();
   };
 
+  const stopInterval = () => {
+    if (interval !== null) clearInterval(interval);
+    interval = null;
+  };
+  const onVisibility = () => {
+    stopInterval();
+    if (document.visibilityState === "hidden") return;
+    if (firstLoad === null) onFocus();
+    interval = setInterval(() => load(), REFRESH_INTERVAL_MS);
+  };
+
   const start = () => {
-    firstLoad = setTimeout(load, FIRST_LOAD_DELAY_MS);
-    interval = setInterval(() => {
-      if (document.visibilityState !== "hidden") load();
-    }, REFRESH_INTERVAL_MS);
+    firstLoad = setTimeout(() => {
+      firstLoad = null;
+      load();
+    }, FIRST_LOAD_DELAY_MS);
+    onVisibility();
     window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
   };
 
   const stop = () => {
     if (firstLoad !== null) clearTimeout(firstLoad);
-    if (interval !== null) clearInterval(interval);
     firstLoad = null;
-    interval = null;
+    stopInterval();
     window.removeEventListener("focus", onFocus);
+    document.removeEventListener("visibilitychange", onVisibility);
     onIdle(store);
   };
 
@@ -1043,7 +1094,7 @@ function createBoardDataStore(
       };
     },
     getSnapshot: () => snapshot,
-    refresh: load,
+    refresh: () => load(true),
   };
   return store;
 }

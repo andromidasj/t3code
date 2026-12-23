@@ -28,6 +28,7 @@ import {
   type InboxRequestCard,
 } from "./inbox.logic";
 import { useRouteInboxRequest } from "./inboxView";
+import { sharedResult } from "./sharedResult";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 
 const turnItemRead = createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -90,6 +91,11 @@ const useRequestCardStore = create<{
 /** A thread request's card as read so far (useInboxRequestCards), by inboxRequestKey; null until then. */
 export const useInboxRequestCard = (key: string | null): InboxRequestCard | null =>
   useRequestCardStore((state) => (key === null ? null : (state.cards[key] ?? null)));
+
+const cardsByKey = sharedResult(
+  (cards: Readonly<Record<string, InboxRequestCard>>): ReadonlyMap<string, InboxRequestCard> =>
+    new Map(Object.entries(cards)),
+);
 
 const reading = new Set<string>();
 // A card not read yet (none there, or the read failed) was last tried at this thread state; it
@@ -313,5 +319,5 @@ export function useInboxRequestCards(
       for (const stop of stops) stop();
     };
   }, [readAll, watchedThreads, wanted]);
-  return new Map(Object.entries(cards));
+  return cardsByKey(cards);
 }

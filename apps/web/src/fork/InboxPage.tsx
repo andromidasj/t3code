@@ -30,6 +30,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { shallow } from "zustand/shallow";
 
 import { PullRequestListGhost } from "~/components/pullRequest/PullRequestGhosts";
 import { draftPenClassName } from "~/components/sidebar/SidebarThreadRow";
@@ -363,13 +364,18 @@ export function InboxPage() {
           desk: board.failed.length === 0 && unreadDesks.length === 1 ? unreadDesks[0]!.name : null,
         };
   // A link to an ask: one that names where to look, or one to an ask no Board here lists now.
+  const linked =
+    inboxItem === undefined
+      ? undefined
+      : resolveBoardAsk(board, { key: inboxItem, environmentId: null });
   const goneAsk =
     inboxItem !== undefined &&
     inboxItem !== shownAsk &&
     askKey === null &&
     spaceReturn === null &&
-    unreadAsks === null &&
-    resolveBoardAsk(board, { key: inboxItem, environmentId: null }) === null
+    // While a Board can't be read, the notice over the list says asks may be missing.
+    board.failed.length === 0 &&
+    (linked === null || (linked !== undefined && findBoardItem(board.data, linked) === null))
       ? inboxItem
       : null;
   const find =
@@ -1113,7 +1119,7 @@ function InboxMainList(props: {
         )}
         {/* What closed is asks and jobs, so the projects' list doesn't lead there. */}
         {tab === "closed" || tab === "projects" ? null : (
-          <div className="flex">
+          <div className="flex px-1.5">
             <InboxRecentlyClosedLink count={model.closed.length} />
           </div>
         )}
@@ -1141,7 +1147,7 @@ function InboxRecentlyClosedLink(props: { count: number }) {
   const navigate = useNavigate();
   return (
     <Button
-      size="sm"
+      size="xs"
       variant="ghost-muted"
       data-inbox-recently-closed
       onClick={() => void navigate({ to: INBOX_PATH, search: inboxTabSearch("closed") })}
@@ -1341,6 +1347,19 @@ interface InboxAskRowProps {
   readonly onMove: (entry: InboxItemEntry, move: InboxMoveChoice) => void;
 }
 
+/**
+ * Whether a row shows the same: the Inbox's entries are built anew each minute and as anything of
+ * its Board or threads changes, mostly to say what they said before.
+ */
+function sameRow<Props extends { readonly entry: object }>(before: Props, after: Props): boolean {
+  if (!shallow({ ...before, entry: null }, { ...after, entry: null })) return false;
+  const [old, now] = [before.entry, after.entry];
+  if ("row" in old && "row" in now) {
+    return shallow(old.row, now.row) && shallow({ ...old, row: null }, { ...now, row: null });
+  }
+  return shallow(old, now);
+}
+
 const InboxAskRow = memo(function InboxAskRow(props: InboxAskRowProps) {
   return (
     <InboxListRow
@@ -1354,7 +1373,7 @@ const InboxAskRow = memo(function InboxAskRow(props: InboxAskRowProps) {
       <InboxAskLines {...props} />
     </InboxListRow>
   );
-});
+}, sameRow);
 
 function InboxAskLines(props: InboxAskRowProps) {
   const gt = useGT();
@@ -1596,7 +1615,7 @@ const InboxClosedAskRow = memo(function InboxClosedAskRow(
       <InboxClosedAskLines entry={entry} source={props.source} />
     </InboxListRow>
   );
-});
+}, sameRow);
 
 function InboxClosedAskLines(props: { readonly entry: InboxClosedAsk; readonly source: string }) {
   const gt = useGT();
@@ -1651,7 +1670,7 @@ const InboxEndedRunRow = memo(function InboxEndedRunRow(
       />
     </InboxListRow>
   );
-});
+}, sameRow);
 
 const InboxSettledRow = memo(function InboxSettledRow(props: {
   readonly entry: InboxSettledEntry;
@@ -1679,7 +1698,7 @@ const InboxSettledRow = memo(function InboxSettledRow(props: {
       />
     </InboxListRow>
   );
-});
+}, sameRow);
 
 const InboxReplyRow = memo(function InboxReplyRow(props: {
   readonly entry: InboxReplyEntry;
@@ -1710,7 +1729,7 @@ const InboxReplyRow = memo(function InboxReplyRow(props: {
       />
     </InboxListRow>
   );
-});
+}, sameRow);
 
 /**
  * A thread waiting on the user, among Needs you's asks: its title, the card's own title, what it
@@ -1752,7 +1771,7 @@ const InboxRequestRow = memo(function InboxRequestRow(props: {
       />
     </InboxListRow>
   );
-});
+}, sameRow);
 
 /** "Wakes Mon 9:00 AM", or "No wake time", on a snoozed ask's row. */
 function WakeLabel(props: { at: string | null }) {

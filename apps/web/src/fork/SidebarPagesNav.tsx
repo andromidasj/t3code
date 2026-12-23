@@ -5,6 +5,7 @@ import { HouseIcon, LayoutGridIcon } from "lucide-react";
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
+import { cn } from "~/lib/utils";
 import { selectActiveRightPanel, useRightPanelStore } from "~/rightPanelStore";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 
@@ -12,7 +13,7 @@ import { boardForSpace, countNeedsMe, countReadyBoardItems } from "./board.logic
 import { useBoardDestination, useToggleBoard } from "./boardNavigation";
 import { boardShortcutLabel, homeShortcutLabel } from "./boardShortcut";
 import { useAnsweredBoardData } from "./boardSentAnswers";
-import { FORK_SIDEBAR_ICON, ForkSidebarMenu } from "./ForkSidebarMenu";
+import { FORK_SIDEBAR_ICON, FORK_SIDEBAR_TEXT, ForkSidebarMenu } from "./ForkSidebarMenu";
 import { InboxCountChip } from "./InboxCountChip";
 import { useBoardPagesMode } from "./inboxView";
 import { filterSpaceThreads } from "./spacesView.logic";
@@ -49,7 +50,7 @@ export function SidebarPagesNav() {
             }
           >
             <HouseIcon className={FORK_SIDEBAR_ICON} />
-            {gt`Home`}
+            <span className={FORK_SIDEBAR_TEXT}>{gt`Home`}</span>
           </TooltipTrigger>
           <TooltipPopup side="right">{gt`Home` + " (" + homeShortcutLabel() + ")"}</TooltipPopup>
         </Tooltip>
@@ -98,7 +99,7 @@ function SidebarBoardRow() {
               }}
             >
               <LayoutGridIcon className={FORK_SIDEBAR_ICON} />
-              <span className="min-w-0 flex-1 truncate">{name}</span>
+              <span className={cn("min-w-0 flex-1 truncate", FORK_SIDEBAR_TEXT)}>{name}</span>
               {count > 0 ? (
                 <InboxCountChip count={count} tone={liveCount > 0 ? "warning" : undefined} />
               ) : null}

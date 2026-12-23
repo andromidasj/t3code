@@ -1733,7 +1733,7 @@ it("names an ask's own thread as its source, else its desk, never the thread ans
   await expect
     .element(mainRow(/Send the launch note/))
     .toMatchTextContent(new RegExp(`Send the launch note\\?.*Thread ${OTHER_THREAD.id}`));
-  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/hold\?Studio/);
+  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/hold\?.*Studio/);
 
   const header = () => document.querySelector("[data-fork-inbox-header]")?.textContent ?? "";
   await mainRow(/How much budget/).click();
@@ -1963,7 +1963,7 @@ it("marks an ask read once opened, and shows its unsent answer until it is sent"
   expect(budget().getByText("Unsent draft").query()).toBeNull();
 });
 
-/** Shows a row highlighted by its background alone: no ring, inset border, left bar or outline. */
+/** Shows a place highlighted by its background alone: no ring, inset border, left bar or outline. */
 function expectPlainHighlight(element: Element) {
   const style = getComputedStyle(element);
   expect(style.boxShadow).toBe("none");
@@ -1973,17 +1973,17 @@ function expectPlainHighlight(element: Element) {
   expect(style.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
 }
 
-it("highlights a selected or focused row by its background alone, with no ring or left bar", async () => {
+it("marks the row with keyboard focus with the app's ring, and the open place by its background alone", async () => {
   await using env = await mountInbox({ view: "inbox" });
   // The main list's row focused from the keyboard.
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/budget"));
   await userEvent.keyboard("{ArrowDown}");
   expect(focusedKey()).toBe("studio/copy");
-  // Its whole row is the box, Wake now included, so the row carries the highlight.
-  expect(getComputedStyle(document.activeElement!).boxShadow).toBe("none");
-  await vi.waitFor(() =>
-    expectPlainHighlight(document.activeElement!.closest('[role="listitem"]')!),
-  );
+  // Its whole row is the box, Wake now included.
+  const row = document.activeElement!.closest('[role="listitem"]')!.getBoundingClientRect();
+  const ring = getComputedStyle(document.activeElement!, "::after");
+  expect(ring.boxShadow).toMatch(/ 0px 0px 0px 1px inset/);
+  expect([ring.width, ring.height]).toEqual([`${row.width}px`, `${row.height}px`]);
   // The open place in the sidebar, which keeps it while one of its asks is open.
   await vi.waitFor(() => expectPlainHighlight(tab(/^Needs you/).element()));
   await userEvent.keyboard("{Enter}");
@@ -2063,7 +2063,18 @@ it("swaps a row's labels and age for Snooze, Open thread and ⋯ on hover", asyn
     .filter({ hasText: /Send the launch note/ });
   const meta = () => item.element().querySelector<HTMLElement>("[data-inbox-row-meta]")!;
   const snooze = item.getByRole("button", { name: /^Snooze Send the launch note/ });
+  const more = item.getByRole("button", { name: /^More for Send the launch note/ });
+  /** The button a click on `target` would reach. */
+  const hit = (target: Element) => {
+    const box = target.getBoundingClientRect();
+    return document
+      .elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+      ?.closest("button");
+  };
   expect(getComputedStyle(meta()).visibility).toBe("visible");
+  // Unseen, they leave their place to the row.
+  const main = mainRow(/Send the launch note/).element();
+  expect([snooze, more].map((button) => hit(button.element()))).toEqual([main, main]);
   await userEvent.hover(mainRow(/Send the launch note/));
   await vi.waitFor(() => expect(getComputedStyle(meta()).visibility).toBe("hidden"));
   await expect.element(snooze).toBeVisible();
@@ -5887,7 +5898,7 @@ it("leaves Ctrl+digit to an open dialog or menu, not the Space keys, and switche
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await vi.waitFor(() => expect(dialog.query()).toBeNull());
   // A row's open ⋯ menu.
-  await mainList().getByRole("button", { name: "More for Send the launch note?" }).click();
+  await (await rowMenuButton("Send the launch note?")).click();
   await expect.element(page.getByRole("menu")).toBeVisible();
   await userEvent.keyboard("{Control>}2{/Control}");
   expect(readForkSettings().activeSpaceId).toBe("studio");
@@ -6200,11 +6211,17 @@ it("brings an Inbox place back whole on Back, and a row's move never opens anoth
   expect(router.state.location.search).toEqual({});
 });
 
+/** An ask's ⋯ in the main list, shown by the pointer on its row. */
+async function rowMenuButton(ask: string) {
+  const more = mainList().getByRole("button", { name: `More for ${ask}` });
+  await expect.element(more).toBeInTheDocument();
+  await userEvent.hover(more.element().closest('[role="listitem"]')!);
+  return more;
+}
+
 /** Picks `path` (a submenu's label, then its item) from an ask's ⋯ menu in the main list. */
 async function moveFromRowMenu(ask: string, ...path: ReadonlyArray<string>) {
-  await mainList()
-    .getByRole("button", { name: `More for ${ask}` })
-    .click();
+  await (await rowMenuButton(ask)).click();
   for (const name of path) await page.getByRole("menuitem", { name, exact: true }).click();
 }
 
@@ -9280,11 +9297,11 @@ it("shows the pinned projects as sidebar widgets, else the first four, and a wid
     // Who it waits on, else its live run, else what's next; its health and ring for a screen reader.
     await expect
       .element(widget("studio/Beacon"))
-      .toMatchTextContent(/^BeaconOverdueDue Dec 20Dec 20Logo export$/);
+      .toMatchTextContent(/^BeaconOverdue Logo exportDue Dec 20Dec 20$/);
     await expect
       .element(widget("studio/Atlas launch"))
-      .toMatchTextContent(/^Atlas launchWaitingDue Jan 25Jan 25Waiting on Morgan · 2d$/);
-    await expect.element(widget("studio/Cobalt")).toMatchTextContent(/Book the venue$/);
+      .toMatchTextContent(/^Atlas launch Waiting on Morgan · 2dDue Jan 25Jan 25$/);
+    await expect.element(widget("studio/Cobalt")).toMatchTextContent(/Book the venueDue/);
     await expect
       .element(widget("studio/Atlas launch").getByRole("img", { name: "1 of 3 done" }))
       .toBeVisible();
@@ -9871,7 +9888,7 @@ it("Split: arrows only move the highlight, Enter opens and marks read, and Escap
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/a3"));
   await userEvent.keyboard("1");
   // Its row's buttons are its own too: closing its menu leaves focus on one.
-  const more = page.getByRole("button", { name: "More for Ask number 3?" });
+  const more = await rowMenuButton("Ask number 3?");
   await more.click();
   await expect.element(page.getByRole("menu")).toBeVisible();
   await userEvent.keyboard("{Escape}");
@@ -10938,7 +10955,7 @@ it.each([
     lands: { inboxTab: "closed", inboxClosed: "studio/logo" },
     gone: false,
   },
-])("a chat's link to an ask $name", async ({ askId, lands, gone }) => {
+])("a link to an ask $name, from a chat or an address", async ({ askId, lands, gone }) => {
   const history = threadWithHistory("ask-linker", 1);
   const linker: FakeThread = {
     ...history,
@@ -10961,9 +10978,11 @@ it.each([
   await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${linker.id}` }));
   await page.getByText("that ask").click();
   await vi.waitFor(() => expect(router.state.location.search).toEqual(lands));
-  const notice = page.getByText("This ask is unavailable");
-  if (gone) await expect.element(notice).toBeVisible();
-  else expect(notice.query()).toBeNull();
+  const notices = () => page.getByText("This ask is unavailable").elements().length;
+  await vi.waitFor(() => expect(notices()).toBe(gone ? 1 : 0));
+  await act(() => router.navigate({ to: "/inbox", search: { inboxItem: `studio/${askId}` } }));
+  await vi.waitFor(() => expect(router.state.location.search).toEqual(lands));
+  await vi.waitFor(() => expect(notices()).toBe(gone ? 2 : 0));
 });
 
 /** A thread a bot started that the user never wrote in, from a machine this one doesn't know. */

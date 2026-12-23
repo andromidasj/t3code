@@ -440,8 +440,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      to three chips, then "+N", for what its project thread's lineage (as Home's) has open: live runs
      (each opens its job view), open asks, and open pull requests, by the newest copy any of its
      threads has (in the right panel); a project without a thread has no lineage and matches nothing.
-     Under 28rem, as beside an open project, the pill goes under the name and the chips are left
-     out. ↑/↓,
+     Under 42rem, as beside an open project, the chips are left out; under
+     28rem the pill goes under the name. ↑/↓,
      ⌘↑/⌘↓, ⌘F (names, next steps, chunk titles; a card whose match it doesn't show says which
      milestone matched) and Escape work as in the other lists. A card, Enter or its widget opens the
      project (`inboxProject` in the route) as a job opens: next step, milestones with their notes, the

@@ -58,7 +58,7 @@ export function InboxListRow(props: {
         aria-label={drawn ? undefined : props.title}
         aria-current={props.shown || undefined}
         onClick={props.onOpen}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-2.5 text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-1 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch px-3 py-2.5 text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-1 focus-visible:after:ring-ring focus-visible:after:ring-inset"
       >
         {drawn ? props.children : null}
       </button>
@@ -77,7 +77,7 @@ export function InboxRowLines(props: {
   readonly mark?: ReactNode;
   readonly title: string;
   readonly unread?: boolean;
-  /** Right of the title, before the age. */
+  /** Right of the title, before the age; before the source in a narrow list. */
   readonly signals?: ReactNode;
   readonly source: string;
   readonly sourceColor: string | null;
@@ -108,9 +108,9 @@ export function InboxRowLines(props: {
           <span
             data-inbox-row-meta
             // The row's actions stand in for these while they show (InboxRowActions).
-            className="flex h-5 shrink-0 items-center justify-end gap-1.5 text-2xs text-muted-foreground pointer-fine:group-has-[[data-inbox-row-menu]]/row:min-w-20 pointer-fine:group-has-[[data-inbox-row-menu]]/row:group-hover/row:invisible pointer-fine:group-has-data-popup-open/row:invisible pointer-fine:group-has-[[data-inbox-row-action]:focus-visible]/row:invisible"
+            className="flex h-5 shrink-0 items-center justify-end gap-1.5 text-2xs text-muted-foreground not-any-pointer-coarse:group-has-[[data-inbox-row-menu]]/row:min-w-20 not-any-pointer-coarse:group-has-[[data-inbox-row-menu]]/row:group-hover/row:invisible not-any-pointer-coarse:group-has-data-popup-open/row:invisible not-any-pointer-coarse:group-has-[[data-inbox-row-action]:focus-visible]/row:invisible"
           >
-            {props.signals}
+            <span className="contents @max-md/inbox:hidden">{props.signals}</span>
             {props.at === null ? null : (
               <span className="whitespace-nowrap tabular-nums">
                 <Age at={props.at} />
@@ -119,6 +119,8 @@ export function InboxRowLines(props: {
           </span>
         </span>
         <span className="flex min-w-0 items-center gap-x-1.5 overflow-hidden text-2xs text-muted-foreground">
+          {/* A narrow list leaves the first line to the title. */}
+          <span className="hidden @max-md/inbox:contents">{props.signals}</span>
           <span className="flex min-w-0 max-w-48 shrink-0 items-center gap-1.5 @max-md/inbox:max-w-2/5">
             <SourceDot color={props.sourceColor} />
             <span className="truncate">
@@ -143,17 +145,18 @@ export function InboxRowLines(props: {
 
 /**
  * A row's buttons at its top right, over its age: with the pointer on the row, while one has
- * keyboard focus, or while a menu of theirs is open. Hidden, they take no tap. A touch screen has
- * no hover, so there `menu` alone always shows, in a place of its own; it holds what the others do.
+ * keyboard focus, or while a menu of theirs is open. On a machine with a touch screen `menu` alone
+ * always shows, in a place of its own (it holds what the others do): a browser hovers what a tap
+ * lands on before it clicks, so buttons shown on hover would take taps meant for the row.
  */
 export function InboxRowActions(props: {
   readonly menu: ReactNode;
   readonly children?: ReactNode;
 }) {
   return (
-    <span className="relative w-0 self-start pointer-coarse:w-auto pointer-coarse:self-center">
-      <span className="pointer-events-none absolute top-2 right-2 flex items-center gap-0.5 opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 has-focus-visible:pointer-events-auto has-focus-visible:opacity-100 has-data-popup-open:pointer-events-auto has-data-popup-open:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:static pointer-coarse:pr-2 pointer-coarse:opacity-100">
-        <span className="contents pointer-coarse:hidden">{props.children}</span>
+    <span className="relative w-0 self-start any-pointer-coarse:w-auto any-pointer-coarse:self-center">
+      <span className="pointer-events-none absolute top-2 right-2 flex items-center gap-0.5 opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 has-focus-visible:pointer-events-auto has-focus-visible:opacity-100 has-data-popup-open:pointer-events-auto has-data-popup-open:opacity-100 any-pointer-coarse:pointer-events-auto any-pointer-coarse:static any-pointer-coarse:pr-2 any-pointer-coarse:opacity-100">
+        <span className="contents any-pointer-coarse:hidden">{props.children}</span>
         {props.menu}
       </span>
     </span>

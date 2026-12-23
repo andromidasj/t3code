@@ -12,13 +12,14 @@ export function ForkSidebarMenu({ className, ...props }: ComponentProps<typeof S
   return (
     <SidebarMenu
       data-fork-sidebar-menu
-      className={cn(
-        "[--sidebar-row-content-inset:--spacing(2)] [&_button:enabled]:cursor-pointer",
-        className,
-      )}
+      className={cn("[--sidebar-row-content-inset:--spacing(2)]", className)}
       {...props}
     />
   );
 }
 
 export const FORK_SIDEBAR_ICON = "size-4.5 shrink-0";
+
+/** A row's words: the button's own resting color is too faint to read (3.2:1). */
+export const FORK_SIDEBAR_TEXT =
+  "in-[[data-active=false]:not(:hover)]:text-sidebar-muted-foreground";

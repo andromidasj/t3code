@@ -31,7 +31,7 @@ import {
   type ProjectHealth,
   type ProjectPullRequest,
 } from "./homeProjects.logic";
-import { FORK_SIDEBAR_ICON, ForkSidebarMenu } from "./ForkSidebarMenu";
+import { FORK_SIDEBAR_ICON, FORK_SIDEBAR_TEXT, ForkSidebarMenu } from "./ForkSidebarMenu";
 import { inboxProjectMatches, type InboxProjectEntry } from "./inbox.logic";
 import { useInboxRequestLabels } from "./InboxRequestBar";
 import { STATE_DOT, useOpenInboxRun, useRunStateLabels } from "./InboxRuns";
@@ -252,7 +252,7 @@ function ProjectChips(props: {
     // Between the chips a click is still the card's.
     <div
       data-project-chips
-      className="pointer-events-none relative -mt-0.5 flex min-w-0 gap-1.5 ps-16.5 pe-3 pb-3 @max-md/inbox:hidden"
+      className="pointer-events-none relative -mt-0.5 flex min-w-0 gap-1.5 ps-16.5 pe-3 pb-3 @max-2xl/inbox:hidden"
     >
       {shown.map((link) => (
         <button
@@ -264,7 +264,7 @@ function ProjectChips(props: {
         >
           {link.mark}
           <span className="truncate">{link.title}</span>
-          <span className="shrink-0 text-muted-foreground">{link.note}</span>
+          <span className="shrink-0 text-foreground/65">{link.note}</span>
         </button>
       ))}
       {more === 0 ? null : (
@@ -273,7 +273,7 @@ function ProjectChips(props: {
           data-project-more
           aria-label={gt`Show ${{ count: more }} more`}
           onClick={props.onOpen}
-          className={cn(CHIP, "shrink-0 text-muted-foreground tabular-nums")}
+          className={cn(CHIP, "shrink-0 text-foreground/65 tabular-nums")}
         >
           +{more}
         </button>
@@ -284,8 +284,8 @@ function ProjectChips(props: {
 
 /**
  * A project's card in Projects: its milestones' ring, name and status, next step, due date and how
- * many milestones are done, then its links as chips. The card opens the project. In a narrow list
- * the status goes under the name, and the chips stay in the project.
+ * many milestones are done, then its links as chips. The card opens the project. Beside an open one
+ * the chips are left out, and in a narrower list yet the status goes under the name.
  */
 export function InboxProjectCard(props: {
   entry: InboxProjectEntry;
@@ -308,7 +308,7 @@ export function InboxProjectCard(props: {
       style={style}
       data-inbox-project={entry.key}
       className={cn(
-        "relative min-h-16 rounded-lg border border-border transition-colors",
+        "relative rounded-lg border border-border transition-colors",
         shown ? "bg-accent" : "bg-card hover:bg-accent/50",
       )}
       onFocus={onFocus}
@@ -320,7 +320,7 @@ export function InboxProjectCard(props: {
         aria-label={drawn ? undefined : name}
         aria-current={shown || undefined}
         onClick={open}
-        className="flex w-full min-w-0 cursor-pointer items-center gap-3 p-3 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-1 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+        className="flex min-h-16 w-full min-w-0 cursor-pointer items-center gap-3 p-3 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-1 focus-visible:after:ring-ring focus-visible:after:ring-inset"
       >
         {drawn ? <ProjectCardLines entry={entry} name={name} /> : null}
       </button>
@@ -475,7 +475,7 @@ function ProjectWidgetRow(props: { entry: InboxProjectEntry; open: boolean }) {
           />
         }
       >
-        <span className="min-w-0 flex-1 truncate">{name}</span>
+        <span className={cn("min-w-0 flex-1 truncate", FORK_SIDEBAR_TEXT)}>{name}</span>
         {/* First to the eye, after the name for a screen reader. */}
         <ProjectRing
           small
@@ -483,7 +483,7 @@ function ProjectWidgetRow(props: { entry: InboxProjectEntry; open: boolean }) {
           className={cn("order-first", FORK_SIDEBAR_ICON)}
         />
         <span className="sr-only">
-          {healthLabels[health]}
+          {line?.kind === "waiting" && health === "waiting" ? null : healthLabels[health]}
           {status === null ? null : <span data-project-line={line?.kind}> {status}</span>}
         </span>
         {run === null || line?.kind !== "run" ? null : <RunDot state={run.state} />}
@@ -492,7 +492,7 @@ function ProjectWidgetRow(props: { entry: InboxProjectEntry; open: boolean }) {
             data-project-due
             className={cn(
               "shrink-0 whitespace-nowrap font-normal text-2xs tabular-nums",
-              health === "overdue" && "text-destructive-foreground",
+              health === "overdue" ? "text-destructive-foreground" : FORK_SIDEBAR_TEXT,
             )}
           >
             <span className="sr-only">

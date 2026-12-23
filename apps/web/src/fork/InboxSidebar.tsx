@@ -15,7 +15,7 @@ import { readThreadShell } from "~/state/entities";
 import { boardAskState, parseBoardItemKey } from "./board.logic";
 import { boardRunState } from "./inboxRuns.logic";
 import { useAnsweredBoardData } from "./boardSentAnswers";
-import { FORK_SIDEBAR_ICON, ForkSidebarMenu } from "./ForkSidebarMenu";
+import { FORK_SIDEBAR_ICON, FORK_SIDEBAR_TEXT, ForkSidebarMenu } from "./ForkSidebarMenu";
 import { InboxCountChip } from "./InboxCountChip";
 import { inboxWidgets, InboxWidgetSlot } from "./InboxProjects";
 import { useForkSettings } from "./forkSettings";
@@ -364,7 +364,7 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
           const content = (
             <>
               {PLACE_ICONS[id]}
-              <span className="min-w-0 flex-1 truncate">{labels[id]}</span>
+              <span className={cn("min-w-0 flex-1 truncate", FORK_SIDEBAR_TEXT)}>{labels[id]}</span>
               {id === "running" && count > 0 ? (
                 <span
                   aria-hidden

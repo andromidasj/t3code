@@ -1,4 +1,4 @@
-import { createContext, use, useState } from "react";
+import { createContext, use, useState, type FocusEvent } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 
@@ -59,9 +59,18 @@ export function useInboxRowDrawn(index: number) {
     observer.observe(row);
     return () => observer.unobserve(row);
   });
-  const draw = useStableCallback(() =>
-    setState((current) => (current.drawn ? current : { drawn: true })),
-  );
+  const draw = useStableCallback((event: FocusEvent<HTMLElement>) => {
+    if (state.drawn) return;
+    setState({ drawn: true });
+    // Its lines can be taller than its place was, so the end of a row the keys reached may go
+    // under the list's edge.
+    const row = event.currentTarget;
+    requestAnimationFrame(() => {
+      const edge = row.closest(INBOX_LIST)?.getBoundingClientRect().bottom ?? Infinity;
+      const { top, bottom } = row.getBoundingClientRect();
+      if (top < edge && bottom > edge) row.scrollIntoView({ block: "nearest" });
+    });
+  });
   return {
     drawn: state.drawn,
     ref,

@@ -39,6 +39,7 @@ import {
 import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -3786,6 +3787,66 @@ const routeToNewThread = (...keys: ReadonlyArray<string>) =>
       ),
     ),
   );
+
+it("keeps the ask in view and Send's focus while a long new-thread reply goes out and fails", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  await using _env = await mountInbox({ view: "inbox" });
+  const gone = Deferred.makeUnsafe<void>();
+  let launches = 0;
+  using _launch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, () => {
+    launches += 1;
+    return Deferred.await(gone).pipe(Effect.andThen(Effect.die("gone")));
+  });
+  routeToNewThread("studio/copy");
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() => expect(dockedReply()).not.toBeNull());
+  const text = Array.from({ length: 60 }, (_, line) => `Point ${line + 1}`).join("\n");
+  await page.getByRole("textbox", { name: "Reply" }).fill(text);
+  const dock = () => dockedReply() ?? null;
+  const typed = await settledBox(dock);
+  const send = dock()!.querySelector<HTMLElement>('button[type="submit"]')!;
+  send.focus();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(dock()?.textContent).toMatch(/Sending "Point 1/));
+  expect((await settledBox(dock))!.height).toBe(typed!.height);
+  // Pressed again while it goes out, it sends nothing.
+  await userEvent.keyboard("{Enter}");
+  Deferred.doneUnsafe(gone, Effect.void);
+  await vi.waitFor(() => expect(dock()?.textContent).not.toMatch(/Sending/));
+  expect(document.activeElement).toBe(send);
+  await expect.element(page.getByRole("textbox", { name: "Reply" })).toHaveValue(text);
+  expect(launches).toBe(1);
+});
+
+it("brings a typed reply along when Change moves the ask over a thread", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  await using env = await mountInbox({ view: "inbox" });
+  routeToNewThread("studio/copy");
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() => expect(dockedReply()?.textContent).toMatch(/a new thread in render/));
+  await page.getByRole("textbox", { name: "Reply" }).fill("Send it Friday");
+  await page.getByRole("button", { name: "Change where answers go" }).click();
+  await page
+    .getByRole("menuitemradio", { name: new RegExp(`Thread ${DESK_THREAD.id}`) })
+    .first()
+    .click();
+  await vi.waitFor(() =>
+    expect(env.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
+  );
+  expect(
+    readComposerDraftPrompt(
+      queuedRunEditDraftId(
+        { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id },
+        "inbox:studio/copy",
+      ),
+    ),
+  ).toBe("Send it Friday");
+  await vi.waitFor(() =>
+    expect(
+      document.querySelector('[data-chat-composer-main-surface="true"]')?.textContent,
+    ).toContain("Send it Friday"),
+  );
+});
 
 it("shows a new-thread ask's card only in the Space whose Inbox lists it", async () => {
   await using env = await mountInbox({ view: "inbox" });

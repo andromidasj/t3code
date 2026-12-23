@@ -1000,7 +1000,7 @@ function createBoardDataStore(
       })),
     });
     if (known === snapshot && snapshot.lastFetchedAt !== null && !readAwaited) {
-      latestSnapshot = { ...snapshot, boards: read.boards, lastFetchedAt };
+      latestSnapshot = snapshot;
       return;
     }
     readAwaited = false;

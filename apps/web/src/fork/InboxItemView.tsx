@@ -81,7 +81,7 @@ import {
   boardItemAnswers,
   boardThreadLinkRef,
 } from "./boardAnswer.logic";
-import { BoardItemAnswer } from "./BoardItemAnswer";
+import { BoardItemAnswer, moveBoardReplyDraft } from "./BoardItemAnswer";
 import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import { AskBoardLinks } from "./BoardItemLink";
 import { rewriteAskItemLinks, type AskItemTarget } from "./boardLinks";
@@ -734,7 +734,8 @@ export function InboxAskPanel(props: {
           data-fork-inbox-card
           data-ask-message={row === null ? undefined : askCitationMessageId(row)}
           aria-label={gt`Ask`}
-          className="chat-content-lane flex flex-col gap-3 py-4"
+          tabIndex={-1}
+          className="chat-content-lane flex flex-col gap-3 pt-4 pb-8 outline-none"
         >
           {row === null ? (
             <p className="text-muted-foreground text-sm">
@@ -763,7 +764,21 @@ export function InboxAskPanel(props: {
                       dock={dock}
                       numbered
                       onSent={() => advanceRef.current?.(row.key)}
-                      onPickDestination={() => void openItem(row, { replace: true })}
+                      onPickDestination={(destination) => {
+                        if (!split && destination?.kind === "thread") {
+                          moveBoardReplyDraft(
+                            row.key,
+                            queuedRunEditDraftId(
+                              scopeThreadRef(
+                                EnvironmentId.make(destination.environmentId),
+                                ThreadId.make(destination.threadId),
+                              ),
+                              `inbox:${row.key}`,
+                            ),
+                          );
+                        }
+                        void openItem(row, { replace: true });
+                      }}
                     />
                   )}
                 </InboxAskBody>

@@ -44,7 +44,7 @@ import {
 import { Spinner } from "~/components/ui/spinner";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
-import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
+import { readComposerDraftPrompt, useComposerDraftStore, type DraftId } from "~/composerDraftStore";
 import { useComposerHandleContext } from "~/composerHandleContext";
 import {
   readLocalStorageValue,
@@ -131,6 +131,14 @@ export function appendBoardReplyDraft(itemKey: string, text: string) {
   );
 }
 
+/** Moves this item's typed reply to `composer`, which takes its place, unless that has text. */
+export function moveBoardReplyDraft(itemKey: string, composer: DraftId) {
+  const reply = readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft);
+  if (reply === null || (readComposerDraftPrompt(composer) ?? "") !== "") return;
+  useComposerDraftStore.getState().setPrompt(composer, reply);
+  writeLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, null, ReplyDraft);
+}
+
 /** hasBoardReplyDraft, kept current. */
 export function useHasBoardReplyDraft(itemKey: string): boolean {
   return useLocalStorage(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft)[0] !== null;
@@ -171,7 +179,7 @@ export function BoardItemAnswer({
   pendingQuestion?: boolean;
   /** Takes "Add to my message" instead of the open chat's draft, such as the Inbox's composer. */
   onAddToDraft?: (answer: string) => boolean;
-  /** Runs after this Mac picks where the item's answers go. */
+  /** Runs after this Mac picks where the item's answers go, with where that is now, if anywhere. */
   onPickDestination?: (destination: BoardAnswerDestination | null) => void;
 }) {
   const gt = useGT();
@@ -220,7 +228,8 @@ export function BoardItemAnswer({
       boardDestinationKey(destination) === boardDestinationKey(defaultTarget);
     setOverride(same ? null : destination);
     setError(null);
-    props.onPickDestination?.(destination);
+    const picked = destination ?? defaultTarget;
+    props.onPickDestination?.(picked.kind === "thread" || picked.kind === "new" ? picked : null);
   };
   const targetEnvironmentId =
     target.kind === "thread" || target.kind === "new"
@@ -327,12 +336,16 @@ export function BoardItemAnswer({
       <span>{gt`a new thread in ${{ project: destination.projectTitle }}`}</span>
     );
 
+  // One line beside its icon in the dock, which can't scroll and would push the ask off screen.
+  const quoteClass = props.dock == null ? undefined : "max-w-[calc(100%-1.25rem)] truncate";
   const status = (() => {
     if (sent !== null) {
       return (
         <>
           <CheckIcon className="size-3.5 shrink-0 text-success" />
-          <span>{gt`Sent "${{ answer: readableBoardAnswer(sent.answer) }}" to`}</span>
+          <span
+            className={quoteClass}
+          >{gt`Sent "${{ answer: readableBoardAnswer(sent.answer) }}" to`}</span>
           {threadLink(sent.environmentId, sent.threadId)}
           <span>
             · <SentTime at={sent.sentAt} />
@@ -344,7 +357,9 @@ export function BoardItemAnswer({
       return (
         <>
           <Spinner className="size-3.5" />
-          <span>{gt`Sending "${{ answer: readableBoardAnswer(pending) }}"…`}</span>
+          <span
+            className={quoteClass}
+          >{gt`Sending "${{ answer: readableBoardAnswer(pending) }}"…`}</span>
         </>
       );
     }
@@ -727,9 +742,10 @@ export function BoardItemAnswer({
                       </div>
                       <button
                         type="submit"
-                        disabled={replyDisabled}
+                        // Not `disabled`: focus stays here through its own send.
+                        aria-disabled={replyDisabled || undefined}
                         aria-label={gt`Send`}
-                        className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs outline-none hover:bg-message-action-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none"
+                        className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs outline-none hover:bg-message-action-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-disabled:pointer-events-none aria-disabled:bg-foreground/12 aria-disabled:text-muted-foreground aria-disabled:shadow-none"
                       >
                         {pending === null ? (
                           <ArrowUpIcon aria-hidden className="size-4" />

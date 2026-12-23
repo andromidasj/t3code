@@ -915,8 +915,9 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
     built: "2026-12-01T10:00:00-06:00",
     desks: [
       {
-        name: "Chief",
-        slug: "chief",
+        // Named after the fake environment's project, so its thread is the desk's bot chat.
+        name: "Render scenarios",
+        slug: "render",
         items: [item("first"), item("second")],
         rows: [],
         today: [],
@@ -926,7 +927,7 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
   };
   using _board = declareBoard(() => board);
   useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
-  const { app } = await mountBoard();
+  const { app, router } = await mountBoard();
   await using _app = app;
   // Under 768px the sidebar is a sheet Base UI keeps mounted, closed, with role="dialog".
   await page.viewport(720, 900);
@@ -938,7 +939,7 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
   await expect.element(first).toBeVisible();
   first.element().focus();
   await userEvent.keyboard("{ArrowDown}");
-  expect(document.activeElement?.getAttribute("data-board-row")).toBe("chief/second");
+  expect(document.activeElement?.getAttribute("data-board-row")).toBe("render/second");
 
   // An open item covers the list, as a thread's panel does here, instead of squeezing it.
   const row = page.getByRole("button", { name: /Ask second/ }).element();
@@ -949,12 +950,36 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
   const panel = sheet.querySelector("[data-preview-panel-mode]")!;
   expect(panel.getBoundingClientRect().width).toBeCloseTo(sheet.clientWidth, 0);
   expect(row.getBoundingClientRect().width).toBe(width);
-  await vi.waitFor(() => expect(sheet.contains(document.activeElement)).toBe(true));
+  const sheetFocused = () =>
+    vi.waitFor(() => expect(document.activeElement?.contains(panel)).toBe(true));
+  const openKey = () => {
+    const { selection } = useBoardPanelStore.getState();
+    return selection?.kind === "item" ? selection.key : null;
+  };
+  await sheetFocused();
   await userEvent.keyboard("{ArrowUp}");
-  expect(useBoardPanelStore.getState().selection).toEqual({ kind: "item", key: "chief/first" });
+  expect(openKey()).toBe("render/first");
+  // The button goes with the item it left, and the keys keep working.
+  await page.getByRole("button", { name: "Next item" }).click();
+  await vi.waitFor(() => expect(openKey()).toBe("render/second"));
+  await sheetFocused();
+  await userEvent.keyboard("{ArrowUp}");
+  expect(openKey()).toBe("render/first");
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(document.activeElement).toBe(first.element()));
   expect(useBoardPanelStore.getState().open).toBe(false);
+
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(tabs()).toContain("Bot chat"));
+  await vi.waitFor(() =>
+    expect(document.activeElement?.querySelector("[data-preview-panel-mode]")).not.toBeNull(),
+  );
+  await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+  await vi.waitFor(() =>
+    expect([THREAD.id, DESK_THREAD.id].map((id) => `/${ENVIRONMENT_ID}/${id}`)).toContain(
+      router.state.location.pathname,
+    ),
+  );
 });
 
 it("lets a user plain-Escape binding win before closing the Board panel", async () => {

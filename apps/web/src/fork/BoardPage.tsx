@@ -28,6 +28,7 @@ import {
   useState,
   type ComponentProps,
   type ReactElement,
+  type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
 
@@ -263,6 +264,7 @@ function BoardPageView() {
     selectedItem === null ? null : boardItemThreadRef(selectedItem, projects, scopedThreads);
   const itemStep = boardItemStep(itemSequence, selectedItemKey);
   const listRef = useRef<HTMLDivElement>(null);
+  const panelFrameRef = useRef<HTMLDivElement>(null);
   const hostEnvironmentFor = (target: BoardPanelSelection): string | null => {
     if (target.kind === "thread") return target.environmentId;
     if (target.kind === "item") {
@@ -371,6 +373,13 @@ function BoardPageView() {
     if (ref !== null) openFullThread(ref);
   });
 
+  /** Opens the panel's thread, or its item's bot thread; false when it has none. */
+  const openSelectionFull = () => {
+    const thread = selection?.kind === "thread" ? selection : selectedDeskThread;
+    if (thread !== null) openFullThread(thread);
+    return thread !== null;
+  };
+
   const togglePanel = () => {
     if (panelOpen) closeBoardPanel();
     else reopenBoardPanel();
@@ -386,34 +395,32 @@ function BoardPageView() {
     if (!listRef.current?.contains(document.activeElement)) selectedRow()?.focus();
   };
 
-  const stepItem = (step: 1 | -1) => {
-    const nextKey = (step === 1 ? itemStep?.nextKey : itemStep?.previousKey) ?? null;
-    if (nextKey !== null) flushSync(() => openItem(nextKey));
-    return nextKey;
-  };
-
   // The arrows, from the list only so the details scroll: with an item open they step to the next
   // or previous item; otherwise they move focus down the list for Enter to open.
   const onBoardKey = (event: KeyboardEvent) => {
     const list = listRef.current;
     const target = event.target instanceof Element ? event.target : null;
+    // Over the list, the panel's own frame can hold focus; its keys act on what the panel shows.
+    const onFrame = panelFrameRef.current !== null && !!target?.contains(panelFrameRef.current);
     // Only from the list, the open item's details or nowhere; a PR guide or chat keeps its keys.
-    const region = boardKeyRegion(document, target, list);
+    const region = onFrame ? list : boardKeyRegion(document, target, list);
     if (region === null) return;
     const key = boardKeyFromEvent(event, target);
     if (list === null || key === null || key.type === "close") return;
     if (key.type === "open-full") {
-      if (clickBoardRowFull(event)) event.preventDefault();
+      if (onFrame ? openSelectionFull() : clickBoardRowFull(event)) event.preventDefault();
       return;
     }
     if (region !== list) return;
     event.preventDefault();
     if (panelOpen && itemStep !== null) {
-      const nextKey = stepItem(key.step);
-      if (nextKey !== null) findBoardRow(list, nextKey)?.focus();
+      const nextKey = key.step === 1 ? itemStep.nextKey : itemStep.previousKey;
+      if (nextKey === null) return;
+      flushSync(() => openItem(nextKey));
+      if (!onFrame) findBoardRow(list, nextKey)?.focus();
       return;
     }
-    moveBoardRowFocus(list, key.step);
+    if (!onFrame) moveBoardRowFocus(list, key.step);
   };
 
   const onPanelKeyDown = useEffectEvent((event: KeyboardEvent) => {
@@ -965,7 +972,8 @@ function BoardPageView() {
             sheet={sheetLayout}
             open={panelOpen}
             returnFocus={selectedRow}
-            onStep={stepItem}
+            frameRef={panelFrameRef}
+            onArrow={onBoardKey}
             animationDurationMs={panelAnimationsActive ? durationMs : 0}
           >
             <BoardRightPanel
@@ -995,13 +1003,7 @@ function BoardPageView() {
                 <>
                   {selection.kind === "thread" ||
                   (panelModel.activeTabId === BOARD_CHAT_TAB && selectedDeskThread !== null) ? (
-                    <IconAction
-                      label={gt`Open full thread`}
-                      onClick={() => {
-                        if (selection.kind === "thread") openFullThread(selection);
-                        else if (selectedDeskThread !== null) openFullThread(selectedDeskThread);
-                      }}
-                    >
+                    <IconAction label={gt`Open full thread`} onClick={openSelectionFull}>
                       <ArrowUpRightIcon />
                     </IconAction>
                   ) : null}
@@ -1107,36 +1109,37 @@ function BoardPanelFrame(props: {
   sheet: boolean;
   open: boolean;
   returnFocus: () => HTMLElement | null;
-  onStep: (step: 1 | -1) => void;
+  frameRef: RefObject<HTMLDivElement | null>;
+  onArrow: (event: KeyboardEvent) => void;
   animationDurationMs: number;
   children: ReactElement;
 }) {
-  const content = useRef<HTMLDivElement>(null);
+  const { frameRef } = props;
   if (!props.sheet) return props.children;
   return (
-    <RightPanelSheet
-      open={props.open}
-      onClose={closeBoardPanel}
-      animationDurationMs={props.animationDurationMs}
-      // Not the first tab, whose tooltip would take the first Escape.
-      focus={{ initialFocus: content, finalFocus: props.returnFocus }}
+    // The sheet stops arrow keys on their way to the page, so they are read on the way in.
+    <div
+      className="contents"
+      onKeyDownCapture={({ key, nativeEvent }) => {
+        if (key === "ArrowUp" || key === "ArrowDown") props.onArrow(nativeEvent);
+      }}
     >
-      <div
-        ref={content}
-        tabIndex={-1}
-        // The sheet keeps arrow keys from the page. Inside the content they scroll.
-        onKeyDown={(event) => {
-          if (event.target !== event.currentTarget) return;
-          const key = boardKeyFromEvent(event.nativeEvent, event.currentTarget);
-          if (key?.type !== "move") return;
-          event.preventDefault();
-          props.onStep(key.step);
-        }}
-        className="outline-none @container flex h-full min-h-0 [&>[data-preview-panel-mode]]:border-l-0 [&>[data-preview-panel-mode]]:transition-none! [&>[data-preview-panel-mode]]:[--resizable-width:100cqw]! [&>[data-preview-panel-mode]>[role=separator]]:hidden"
+      <RightPanelSheet
+        open={props.open}
+        onClose={closeBoardPanel}
+        animationDurationMs={props.animationDurationMs}
+        // Not the first tab, whose tooltip would take the first Escape.
+        focus={{ initialFocus: frameRef, finalFocus: props.returnFocus }}
       >
-        {props.children}
-      </div>
-    </RightPanelSheet>
+        <div
+          ref={frameRef}
+          tabIndex={-1}
+          className="outline-none @container flex h-full min-h-0 [&>[data-preview-panel-mode]]:w-full! [&>[data-preview-panel-mode]]:border-l-0 [&>[data-preview-panel-mode]]:transition-none! [&>[data-preview-panel-mode]]:[--resizable-width:100cqw]! [&>[data-preview-panel-mode]>[role=separator]]:hidden"
+        >
+          {props.children}
+        </div>
+      </RightPanelSheet>
+    </div>
   );
 }
 

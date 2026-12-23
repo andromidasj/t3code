@@ -312,7 +312,7 @@ const standingAnswer = (row: BoardItemRow, sent: BoardSentAnswers | undefined) =
  * (null): no answer from here stands, the bot isn't working on one, and inboxMessageBlock's.
  * Unset `sent`/`override` read now.
  */
-export function inboxAnswerBlock(
+function inboxAnswerBlock(
   row: BoardItemRow,
   threadRef: ScopedThreadRef | null,
   context: InboxBlockContext,

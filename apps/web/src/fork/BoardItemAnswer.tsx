@@ -119,7 +119,10 @@ export function useHasBoardReplyDraft(itemKey: string): boolean {
  * One button per answer and a one-line reply. Either posts `Board <id>: <answer>` once to where
  * the item's answers go (see resolveBoardAnswerTarget), which this Mac can change per item.
  */
-export function BoardItemAnswer(props: {
+export function BoardItemAnswer({
+  answersRef,
+  ...props
+}: {
   itemKey: string;
   item: BoardItem;
   desk: BoardDesk;
@@ -559,7 +562,7 @@ export function BoardItemAnswer(props: {
       )}
       {answers.length === 0 || collapsed || pick !== null ? null : (
         <div
-          ref={props.answersRef}
+          ref={answersRef}
           data-ask-answers={props.oneLine ? undefined : ""}
           role="group"
           aria-label={gt`Answers`}

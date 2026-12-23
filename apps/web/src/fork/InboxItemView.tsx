@@ -938,7 +938,10 @@ export function InboxAskSteps(props: { readonly itemKey: string }) {
  * bar (`bar`) one line of them. An item Running lists shows its answer instead; one whose answers
  * now go elsewhere takes none here.
  */
-function InboxAnswerButtons(props: {
+function InboxAnswerButtons({
+  answersRef,
+  ...props
+}: {
   readonly bar?: boolean;
   /** The card's answers, or what stands in for them, for the Latest ask bar to watch. */
   readonly answersRef?: RefCallback<HTMLElement>;
@@ -957,7 +960,7 @@ function InboxAnswerButtons(props: {
     return props.bar ? (
       <InboxAskProgressLine row={row} />
     ) : (
-      <div ref={props.answersRef}>
+      <div ref={answersRef}>
         <InboxAskProgress row={row} panelThreadRef={props.threadRef} />
       </div>
     );
@@ -972,7 +975,7 @@ function InboxAnswerButtons(props: {
       open
     ) : (
       <p
-        ref={props.answersRef}
+        ref={answersRef}
         className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs"
       >
         {gt`This ask's answers go elsewhere now.`}
@@ -1002,7 +1005,7 @@ function InboxAnswerButtons(props: {
         numbered={card}
         pendingQuestion={props.pendingQuestion}
         oneLine={!card}
-        answersRef={props.answersRef}
+        answersRef={answersRef}
         onAddToDraft={(answer) => {
           // The thread's own question owns the editor, so the line would become its answer.
           if (props.composerRef.current?.getSendContext().answeringPendingUserInput) {

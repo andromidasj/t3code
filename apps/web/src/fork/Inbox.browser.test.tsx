@@ -3822,7 +3822,9 @@ it.each(["full", "split"] as const)(
   "keeps a typed reply in view as Change moves the ask over a thread and back (%s)",
   async (layout) => {
     onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
-    await using _env = await mountInbox({ view: "inbox", layout });
+    // Named as its project, so Change offers a new thread there.
+    const board = { ...BOARD, desks: [{ ...BOARD.desks[0]!, name: "render" }] };
+    await using _env = await mountInbox({ view: "inbox", layout, board });
     routeToNewThread("studio/copy");
     await mainRow(/Send the launch note\?/).click();
     await vi.waitFor(() => expect(dockedReply()?.textContent).toMatch(/a new thread in render/));

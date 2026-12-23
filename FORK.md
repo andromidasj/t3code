@@ -370,8 +370,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      then running, then the asks a bot acts on (`status: working`, or answered from this Mac),
      Stuck ones first (red dot: nothing touched it for 3 hours), newest activity first. A run's
      card shows its title and project (the Projects entry whose thread lineage holds its owner
-     thread, else its id's prefix), its state (Running green; Slow, Stalled and
-     Offline neutral, as none of them waits on you),
+     thread, else its id's prefix), its state (Running blue, as in the
+     sidebar; Stalled red; Slow and Offline gray),
      a step bar (done, current, pending; failed and stopped their own), the step it's on, its last
      event and age, and its `note` as an alert strip. It opens a full-panel job view
      (`?inboxRun=`, which a Space comes back to) with "N of M", ↑/↓ and ⇧⌘[ / ⇧⌘] through

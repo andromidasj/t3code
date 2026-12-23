@@ -32,6 +32,7 @@ import { SearchHighlight } from "./inboxSearch";
 import { Age } from "./InboxSidebar";
 import { countSplitOpen } from "./inboxUiStore";
 import { INBOX_PATH, inboxTabSearch } from "./inboxView";
+import { RUNNING_DOT_CLASS } from "./runningLook";
 import { heldThreadShell, useOpenInboxEntry } from "./useInbox";
 
 /** Opens a run's job view in the main panel, or Running's list with none. */
@@ -48,9 +49,9 @@ export function useOpenInboxRun() {
 }
 
 export const STATE_DOT: Readonly<Record<BoardRunState, string>> = {
-  running: "bg-success",
+  running: RUNNING_DOT_CLASS,
   slow: "bg-muted-foreground",
-  stalled: "bg-foreground",
+  stalled: "bg-destructive",
   offline: "bg-muted-foreground/50",
 };
 
@@ -64,7 +65,7 @@ export function useRunStateLabels(): Readonly<Record<BoardRunState, string>> {
   };
 }
 
-/** A run's state as a dot and its word; one that stopped moving stands out from the rest. */
+/** A run's state as a dot and its word, red for Stalled. */
 function RunState(props: { state: BoardRunState }) {
   const labels = useRunStateLabels();
   return (
@@ -72,7 +73,7 @@ function RunState(props: { state: BoardRunState }) {
       data-inbox-run-state={props.state}
       className={cn(
         "inline-flex shrink-0 items-center gap-1.5 text-xs",
-        props.state === "stalled" ? "font-medium text-foreground" : "text-muted-foreground",
+        props.state === "stalled" ? "text-destructive-foreground" : "text-muted-foreground",
       )}
     >
       <span aria-hidden className={cn("size-1.5 rounded-full", STATE_DOT[props.state])} />
@@ -84,7 +85,7 @@ function RunState(props: { state: BoardRunState }) {
 const SEGMENT: Readonly<Record<BoardRunStep["status"], string>> = {
   done: "bg-success/70",
   running: "bg-primary",
-  failed: "bg-foreground",
+  failed: "bg-destructive",
   stopped: "bg-muted-foreground",
   pending: "bg-muted-foreground/20",
 };
@@ -117,11 +118,19 @@ function RunStepBar(props: { run: BoardRun }) {
   );
 }
 
-/** The note a run's card and view lead with. */
+/** The note a run's card and view lead with, red while it's stalled. */
 function RunNote(props: { run: BoardRun }) {
   if (props.run.note === null) return null;
   return (
-    <span data-inbox-run-note className="rounded-md bg-muted px-2 py-1 text-foreground text-xs">
+    <span
+      data-inbox-run-note
+      className={cn(
+        "rounded-md px-2 py-1 text-xs",
+        props.run.state === "stalled"
+          ? "bg-destructive/8 text-destructive-foreground"
+          : "bg-muted text-foreground",
+      )}
+    >
       {props.run.note}
     </span>
   );
@@ -158,7 +167,7 @@ export function InboxRunCard(props: {
         data-inbox-run={run.state}
         aria-current={props.shown || undefined}
         onClick={props.onOpen}
-        className="flex w-full min-w-0 flex-col gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent not-focus-visible:aria-[current=true]:bg-primary/8"
+        className="flex w-full min-w-0 flex-col gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=true]:bg-primary/8"
       >
         <span className="flex w-full min-w-0 items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate text-sm">
@@ -461,7 +470,7 @@ export function InboxEndedRunPanel(props: {
 const STEP_MARK: Readonly<Record<BoardRunStep["status"], string>> = {
   done: "bg-success",
   running: "bg-primary",
-  failed: "bg-foreground",
+  failed: "bg-destructive",
   stopped: "bg-muted-foreground",
   pending: "border border-muted-foreground/40",
 };
@@ -531,7 +540,7 @@ function RunSteps(props: { run: BoardRun }) {
                     className={cn(
                       "text-xs",
                       step.status === "failed"
-                        ? "font-medium text-foreground"
+                        ? "text-destructive-foreground"
                         : "text-muted-foreground",
                     )}
                   >

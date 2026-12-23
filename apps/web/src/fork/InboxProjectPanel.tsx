@@ -38,7 +38,7 @@ import { ProjectRing } from "./ProjectRing";
 
 const SECTION_TITLE = "font-semibold text-xs";
 const LINK_ROW =
-  "flex min-w-0 cursor-pointer items-center gap-2.5 border-border border-t py-2 text-left text-sm outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent";
+  "flex min-w-0 cursor-pointer items-center gap-2.5 border-border border-t py-2 text-left text-sm outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 // Its keys act from the main column, and a sidebar widget that opened it would keep focus.
 const focusOnOpen = (view: HTMLElement | null) => view?.focus({ preventScroll: true });

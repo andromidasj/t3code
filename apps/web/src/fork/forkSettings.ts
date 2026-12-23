@@ -237,27 +237,46 @@ function readRaw(storage: ForkSettingsStorage | null): string | null {
   }
 }
 
-export function readForkSettings(
-  storage: ForkSettingsStorage | null = defaultStorage(),
-): ForkSettings {
-  return parseForkSettings(readRaw(storage));
-}
-
 const listeners = new Set<() => void>();
 let cachedRaw: string | null | undefined;
 let cachedSettings: ForkSettings = DEFAULT_FORK_SETTINGS;
+
+/** Rereads this window's settings, keeping the same object while the stored text is the same. */
+function refreshSettings(): void {
+  const raw = readRaw(defaultStorage());
+  if (raw === cachedRaw) return;
+  cachedRaw = raw;
+  cachedSettings = parseForkSettings(raw);
+}
+
+if (typeof window !== "undefined") {
+  // Another window of the app writing the same key, or clearing storage (a null key).
+  window.addEventListener("storage", (event) => {
+    if (event.key !== FORK_SETTINGS_STORAGE_KEY && event.key !== null) return;
+    refreshSettings();
+    for (const listener of listeners) listener();
+  });
+}
+
+/** This window's settings, from memory: storage is read once, then again only when it changes. */
+export function readForkSettings(storage?: ForkSettingsStorage | null): ForkSettings {
+  if (storage !== undefined) return parseForkSettings(readRaw(storage));
+  if (cachedRaw === undefined) refreshSettings();
+  return cachedSettings;
+}
 
 export function updateForkSettings(
   patch: Partial<ForkSettings>,
   storage: ForkSettingsStorage | null = defaultStorage(),
 ): ForkSettings {
   // Parsed first, so fields older builds saved (sidebarPages, botDockEnabled) drop on this write.
-  const next: ForkSettings = { ...readForkSettings(storage), ...patch };
+  const next: ForkSettings = { ...parseForkSettings(readRaw(storage)), ...patch };
   try {
     storage?.setItem(FORK_SETTINGS_STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Blocked or full storage: keep the app working without saving.
   }
+  refreshSettings();
   for (const listener of listeners) listener();
   return next;
 }
@@ -284,29 +303,11 @@ export function addForkSpace(
   return id;
 }
 
-// useSyncExternalStore needs the same object back until the stored text changes.
-function getSnapshot(): ForkSettings {
-  const raw = readRaw(defaultStorage());
-  if (raw !== cachedRaw) {
-    cachedRaw = raw;
-    cachedSettings = parseForkSettings(raw);
-  }
-  return cachedSettings;
-}
-
 export function subscribeForkSettings(onChange: () => void): () => void {
   listeners.add(onChange);
-  // Another window of the app writing the same key.
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === FORK_SETTINGS_STORAGE_KEY) onChange();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(onChange);
-    window.removeEventListener("storage", onStorage);
-  };
+  return () => listeners.delete(onChange);
 }
 
 export function useForkSettings(): ForkSettings {
-  return useSyncExternalStore(subscribeForkSettings, getSnapshot, () => DEFAULT_FORK_SETTINGS);
+  return useSyncExternalStore(subscribeForkSettings, readForkSettings, () => DEFAULT_FORK_SETTINGS);
 }

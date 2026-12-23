@@ -23,7 +23,12 @@ import { makeThreadFixture } from "~/test-fixtures";
 import type { Project } from "~/types";
 
 import { act, render } from "../../test/render";
-import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./forkSettings";
+import {
+  DEFAULT_FORK_SETTINGS,
+  FORK_SETTINGS_STORAGE_KEY,
+  readForkSettings,
+  updateForkSettings,
+} from "./forkSettings";
 import { ForkSettingsSection } from "./ForkSettingsSection";
 import type { SidebarSpace } from "./spaces.logic";
 import { SWIPE_IDLE_RESET_MS } from "./spaceSwipe.logic";
@@ -485,6 +490,34 @@ describe("Spaces sidebar", () => {
     contextMenu(tile.getByRole("button").element());
     await vi.waitFor(() => expect(tiles()).toEqual([]));
     await vi.waitFor(() => expect(row(chiefBrief)).not.toBeNull());
+  });
+
+  it("shows a change made in another window, and reads storage only then", async () => {
+    using stack = new DisposableStack();
+    await setup(stack);
+    await using _screen = await renderSidebar();
+    await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
+
+    using reads = vi.spyOn(Storage.prototype, "getItem");
+    readForkSettings();
+    expect(reads.mock.calls.filter(([key]) => key === FORK_SETTINGS_STORAGE_KEY)).toEqual([]);
+
+    // Another window saves, and this one hears of it through the storage event.
+    localStorage.setItem(
+      FORK_SETTINGS_STORAGE_KEY,
+      JSON.stringify({ ...readForkSettings(), activeSpaceId: "eye" }),
+    );
+    // A save here before the event arrives keeps the other window's change.
+    updateForkSettings({ boardUrl: "https://board.test/" });
+    await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
+
+    localStorage.setItem(
+      FORK_SETTINGS_STORAGE_KEY,
+      JSON.stringify({ ...readForkSettings(), activeSpaceId: "work" }),
+    );
+    window.dispatchEvent(new StorageEvent("storage", { key: FORK_SETTINGS_STORAGE_KEY }));
+    await vi.waitFor(() => expect(shownSpace()).toContain("Work"));
+    expect(readForkSettings().boardUrl).toBe("https://board.test/");
   });
 
   it("marks grid tiles that need the user", async () => {

@@ -3818,35 +3818,37 @@ it("keeps the ask in view and Send's focus while a long new-thread reply goes ou
   expect(launches).toBe(1);
 });
 
-it("brings a typed reply along when Change moves the ask over a thread", async () => {
-  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
-  await using env = await mountInbox({ view: "inbox" });
-  routeToNewThread("studio/copy");
-  await mainRow(/Send the launch note\?/).click();
-  await vi.waitFor(() => expect(dockedReply()?.textContent).toMatch(/a new thread in render/));
-  await page.getByRole("textbox", { name: "Reply" }).fill("Send it Friday");
-  await page.getByRole("button", { name: "Change where answers go" }).click();
-  await page
-    .getByRole("menuitemradio", { name: new RegExp(`Thread ${DESK_THREAD.id}`) })
-    .first()
-    .click();
-  await vi.waitFor(() =>
-    expect(env.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
-  );
-  expect(
-    readComposerDraftPrompt(
-      queuedRunEditDraftId(
-        { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id },
-        "inbox:studio/copy",
+it.each(["full", "split"] as const)(
+  "keeps a typed reply in view as Change moves the ask over a thread and back (%s)",
+  async (layout) => {
+    onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+    await using _env = await mountInbox({ view: "inbox", layout });
+    routeToNewThread("studio/copy");
+    await mainRow(/Send the launch note\?/).click();
+    await vi.waitFor(() => expect(dockedReply()?.textContent).toMatch(/a new thread in render/));
+    await page.getByRole("textbox", { name: "Reply" }).fill("Send it Friday");
+    const change = async (name: string | RegExp) => {
+      await page.getByRole("button", { name: "Change where answers go" }).click();
+      await page.getByRole("menuitemradio", { name }).first().click();
+    };
+    const composer = () =>
+      document.querySelector('[data-chat-composer-main-surface="true"]')?.textContent;
+
+    await change(new RegExp(`Thread ${DESK_THREAD.id}`));
+    await vi.waitFor(() => expect(composer()).toContain("Send it Friday"));
+    await change(new RegExp(`Thread ${OTHER_THREAD.id}`));
+    await vi.waitFor(() =>
+      expect(page.getByRole("article", { name: "Ask" }).element().textContent).toContain(
+        `Thread ${OTHER_THREAD.id}`,
       ),
-    ),
-  ).toBe("Send it Friday");
-  await vi.waitFor(() =>
-    expect(
-      document.querySelector('[data-chat-composer-main-surface="true"]')?.textContent,
-    ).toContain("Send it Friday"),
-  );
-});
+    );
+    await vi.waitFor(() => expect(composer()).toContain("Send it Friday"));
+    await change(/^New thread in render/);
+    await expect
+      .element(page.getByRole("textbox", { name: "Reply" }))
+      .toHaveValue("Send it Friday");
+  },
+);
 
 it("shows a new-thread ask's card only in the Space whose Inbox lists it", async () => {
   await using env = await mountInbox({ view: "inbox" });

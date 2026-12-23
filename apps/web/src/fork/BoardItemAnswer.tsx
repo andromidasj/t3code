@@ -44,7 +44,13 @@ import {
 import { Spinner } from "~/components/ui/spinner";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
-import { readComposerDraftPrompt, useComposerDraftStore, type DraftId } from "~/composerDraftStore";
+import {
+  composerDraftHasNonPromptContent,
+  composerDraftHasUserContent,
+  queuedRunEditDraftId,
+  readComposerDraftPrompt,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
 import { useComposerHandleContext } from "~/composerHandleContext";
 import {
   readLocalStorageValue,
@@ -131,12 +137,35 @@ export function appendBoardReplyDraft(itemKey: string, text: string) {
   );
 }
 
-/** Moves this item's typed reply to `composer`, which takes its place, unless that has text. */
-export function moveBoardReplyDraft(itemKey: string, composer: DraftId) {
-  const reply = readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft);
-  if (reply === null || (readComposerDraftPrompt(composer) ?? "") !== "") return;
-  useComposerDraftStore.getState().setPrompt(composer, reply);
-  writeLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, null, ReplyDraft);
+/**
+ * Brings what is typed for an Inbox ask along as it moves from one thread to another, or to or from
+ * its card alone (null) and that card's reply field. It stays put when the new place has text of
+ * its own, isn't a thread this client holds, or is a field that can't take its attachments.
+ */
+export function moveInboxReply(
+  itemKey: string,
+  from: ScopedThreadRef | null,
+  to: ScopedThreadRef | null,
+) {
+  const store = useComposerDraftStore.getState();
+  const draftOf = (ref: ScopedThreadRef) => queuedRunEditDraftId(ref, `inbox:${itemKey}`);
+  const thread = to === null ? null : readThreadShell(to);
+  if (to !== null && (!thread || thread.deletedAt)) return;
+  if (from !== null && to !== null) {
+    store.moveComposerContent(draftOf(from), draftOf(to));
+    return;
+  }
+  const saved = readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft);
+  if (to !== null) {
+    if (saved === null || composerDraftHasUserContent(store.draftsByThreadKey[draftOf(to)])) return;
+    store.setPrompt(draftOf(to), saved);
+    writeLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, null, ReplyDraft);
+  } else if (from !== null) {
+    const draft = store.draftsByThreadKey[draftOf(from)];
+    if (saved !== null || !draft?.prompt || composerDraftHasNonPromptContent(draft)) return;
+    writeLocalStorageValue(REPLY_DRAFT_KEY + itemKey, draft.prompt, null, ReplyDraft);
+    store.setPrompt(draftOf(from), "");
+  }
 }
 
 /** hasBoardReplyDraft, kept current. */

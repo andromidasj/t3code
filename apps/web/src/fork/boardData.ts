@@ -59,6 +59,55 @@ export interface BoardItem {
   readonly folds: ReadonlyArray<BoardItemFoldSection>;
   /** `working` while a bot acts on Josh's answer; null when the item waits on him. */
   readonly status: string | null;
+  /** Whose move it is, from a desk that keeps ask histories; it then decides, not `status`. */
+  readonly turn?: BoardTurn;
+  /** Since when (ISO); null before anything was sent on the ask. */
+  readonly turnSince?: string | null;
+  /** The ask's history, oldest first. */
+  readonly turns?: ReadonlyArray<BoardTurnEntry>;
+  /** On an ask back with the user: how it reads against what he had in front of him when he wrote. */
+  readonly changes?: BoardItemChanges;
+}
+
+export type BoardTurn = "josh" | "bot";
+
+/** The words an ask had, without its folded sections. */
+interface BoardItemWords {
+  readonly ask: string;
+  readonly summary: string;
+  readonly details: string;
+}
+
+/** A run of an ask's details that is all new or all as it was; the parts join into the details. */
+export interface BoardItemPart {
+  readonly text: string;
+  readonly new: boolean;
+  /** How many paragraphs or list items it holds. */
+  readonly count: number;
+}
+
+/** `new` is an ask mostly rewritten, which marks no parts. */
+type BoardItemChanges =
+  | { readonly state: "same" }
+  | {
+      readonly state: "some" | "new";
+      readonly before: BoardItemWords;
+      readonly askNew: boolean;
+      readonly summaryNew: boolean;
+      readonly parts: ReadonlyArray<BoardItemPart>;
+    };
+
+/** One entry of an ask's history (bot-desk BOARD.md, "Ask histories"). */
+export interface BoardTurnEntry {
+  readonly at: string;
+  readonly by: BoardTurn;
+  /** Josh's `message`, or the bot's `reply`, `working` or `changed`. */
+  readonly kind: string;
+  readonly text: string;
+  /** The thread and T3 message a message went out as. */
+  readonly environmentId?: string | undefined;
+  readonly threadId?: string | undefined;
+  readonly messageId?: string | undefined;
 }
 
 export interface BoardItemOption {
@@ -87,6 +136,7 @@ export interface BoardWorkRow {
 export interface BoardDoneItem {
   readonly id: string;
   readonly ask: string;
+  readonly type: string;
   readonly summary: string;
   readonly domain: string | null;
   readonly labels: ReadonlyArray<string>;
@@ -94,6 +144,8 @@ export interface BoardDoneItem {
   readonly thread: string | null;
   /** When it closed (ISO). */
   readonly closedAt: string;
+  /** Its history, from a desk that keeps them. */
+  readonly turns?: ReadonlyArray<BoardTurnEntry>;
 }
 
 export interface BoardTodayEvent {
@@ -268,11 +320,61 @@ function parseStartsAt(value: unknown): string | null {
   return startsAt !== null && Number.isFinite(Date.parse(startsAt)) ? startsAt : null;
 }
 
+function parseTurnEntry(value: unknown): BoardTurnEntry | null {
+  if (!isRecord(value)) return null;
+  const at = isoOrNull(value.at);
+  const kind = text(value.kind);
+  if (at === null || kind === "" || (value.by !== "josh" && value.by !== "bot")) return null;
+  // `<environment>/<thread>`; a thread's own id can hold a slash, an environment's can't.
+  const [, environmentId, threadId] = /^([^/]+)\/(.+)$/.exec(text(value.thread)) ?? [];
+  return {
+    at,
+    by: value.by,
+    kind,
+    text: text(value.text),
+    ...(environmentId === undefined ? {} : { environmentId, threadId }),
+    ...(textOrNull(value.messageId) === null ? {} : { messageId: text(value.messageId) }),
+  };
+}
+
+const parseTurns = (value: unknown): BoardTurnEntry[] =>
+  Array.isArray(value) ? value.map(parseTurnEntry).filter(present) : [];
+
+function parsePart(value: unknown): BoardItemPart | null {
+  if (!isRecord(value) || typeof value.text !== "string") return null;
+  return { text: value.text, new: value.new === true, count: finite(value.count) ?? 1 };
+}
+
+/** Undefined for anything half-read, so the ask shows whole and unmarked. */
+function parseChanges(value: unknown): BoardItemChanges | undefined {
+  if (!isRecord(value)) return undefined;
+  if (value.state === "same") return { state: "same" };
+  if ((value.state !== "some" && value.state !== "new") || !isRecord(value.before)) {
+    return undefined;
+  }
+  const list = value.state === "some" ? value.parts : [];
+  if (!Array.isArray(list)) return undefined;
+  const parts = list.map(parsePart).filter(present);
+  if (parts.length < list.length) return undefined;
+  return {
+    state: value.state,
+    before: {
+      ask: text(value.before.ask),
+      summary: text(value.before.summary).trim(),
+      details: text(value.before.details),
+    },
+    askNew: value.askNew === true,
+    summaryNew: value.summaryNew === true,
+    parts,
+  };
+}
+
 function parseItem(value: unknown): BoardItem | null {
   if (!isRecord(value)) return null;
   const id = text(value.id).trim();
   if (id === "") return null;
   const startsAt = parseStartsAt(value.startsAt);
+  const changes = value.turn === "josh" ? parseChanges(value.changes) : undefined;
   return {
     id,
     type: text(value.type),
@@ -299,6 +401,14 @@ function parseItem(value: unknown): BoardItem | null {
     details: typeof value.details === "string" ? value.details : null,
     folds: Array.isArray(value.folds) ? value.folds.map(parseFold).filter(present) : [],
     status: textOrNull(value.status),
+    ...(value.turn === "josh" || value.turn === "bot"
+      ? {
+          turn: value.turn,
+          turnSince: isoOrNull(value.turnSince),
+          turns: parseTurns(value.turns),
+          ...(changes === undefined ? {} : { changes }),
+        }
+      : {}),
   };
 }
 
@@ -341,11 +451,13 @@ function parseDone(value: unknown): BoardDoneItem | null {
   return {
     id,
     ask: text(value.ask, id),
+    type: text(value.type),
     summary: text(value.summary).trim(),
     domain: textOrNull(value.domain),
     labels: texts(value.labels),
     thread: textOrNull(text(value.thread).trim()),
     closedAt,
+    ...(Array.isArray(value.turns) ? { turns: parseTurns(value.turns) } : {}),
   };
 }
 

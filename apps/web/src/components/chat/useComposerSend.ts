@@ -1233,7 +1233,12 @@ export function useComposerSend(input: ComposerSendInput) {
       resumeCompactionTokens,
       keepFullHistory,
       phase,
-      dispatchMode: forkBoardAnswer ? "queue" : dispatchMode,
+      // Fork: an Inbox answer always queues; a follow-up goes as a plain message does, except into
+      // an approval, which the ask's composer never declines.
+      dispatchMode:
+        forkBoardAnswer && !(forkBoardAnswer.followUp && pendingApprovals.length === 0)
+          ? "queue"
+          : dispatchMode,
       freshContext: freshArm !== undefined,
     });
     if (missingWorktreeBaseBranch) {

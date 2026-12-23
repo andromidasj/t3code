@@ -104,7 +104,7 @@ function hybrid(
 ) {
   const base = partition(lists);
   return applyHybridThreads(base, {
-    enabled: true,
+    enabled: options.enabled ?? true,
     lineageThreads: options.all ?? [
       ...base.pinnedThreads,
       ...base.activeThreads,
@@ -117,6 +117,7 @@ function hybrid(
     shownAboveKeys: options.shownAboveKeys ?? new Set(),
     ...(options.placementOverrides ? { placementOverrides: options.placementOverrides } : {}),
     ...(options.launcherEdges ? { launcherEdges: options.launcherEdges } : {}),
+    ...(options.inboxMode ? { inboxMode: true } : {}),
   });
 }
 
@@ -484,6 +485,60 @@ function laneShell(
 
 const upstreamKey = (thread: EnvironmentThreadShell) =>
   threadKey({ environmentId: thread.environmentId, threadId: thread.id });
+
+describe("applyHybridThreads in Inbox mode", () => {
+  const mine = thread("mine", { createdBy: "user" });
+  const lane = thread("lane", { from: "mine", run: "running" });
+  const orphan = thread("orphan", { run: "completed" });
+  const pinned = thread("pinned", { pinnedAt: "2026-12-22T20:00:00.000Z" });
+  const snoozed = thread("snoozed");
+  const settled = thread("settled");
+  const delegated = thread("delegated", { parent: "mine" });
+  const joined = thread("joined", {
+    parent: "mine",
+    latestUserAuthoredMessageAt: "2026-12-22T20:00:00.000Z",
+  });
+  const lists = {
+    pinnedThreads: [pinned],
+    activeThreads: [mine, orphan],
+    workingThreads: [lane],
+    snoozedThreads: [snoozed],
+    settledThreads: [settled],
+    searchableThreads: [pinned, mine, orphan, lane, snoozed, settled],
+  };
+  const options = { inboxMode: true, unlistedChildren: [delegated, joined] };
+
+  it.each([true, false])(
+    "leaves bots' threads out with nothing nested, nesting on: %s",
+    (enabled) => {
+      const result = hybrid(lists, { ...options, enabled });
+      expect(ids(result.pinnedThreads)).toEqual(["pinned"]);
+      expect(ids(result.activeThreads)).toEqual(["mine", "joined"]);
+      expect(result.workingThreads).toEqual([]);
+      expect(result.snoozedThreads).toEqual([]);
+      expect(ids(result.settledThreads)).toEqual(["settled"]);
+      expect(result.forkHierarchy.nestedByParentKey.size).toBe(0);
+      expect(result.forkHierarchy.enabled).toBe(true);
+    },
+  );
+
+  it("still finds every thread in search, moved or not", () => {
+    expect(ids(hybrid(lists, options).searchableThreads ?? [])).toEqual([
+      ...ids(lists.searchableThreads),
+      "delegated",
+      "joined",
+    ]);
+  });
+
+  it("lists a lane the user moved to the main sidebar", () => {
+    const result = hybrid(lists, {
+      ...options,
+      placementOverrides: { [key(orphan)]: "main", [key(lane)]: "main" },
+    });
+    expect(ids(result.activeThreads)).toEqual(["mine", "orphan", "joined"]);
+    expect(ids(result.workingThreads)).toEqual(["lane"]);
+  });
+});
 
 describe("real lane shapes", () => {
   // A grid tile that is also upstream-pinned and itself running.

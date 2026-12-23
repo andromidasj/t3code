@@ -1,4 +1,5 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import {
@@ -8,13 +9,13 @@ import {
   ArrowUpRightIcon,
   BotIcon,
   ChevronDownIcon,
-  ChevronRightIcon,
   CheckIcon,
   MessagesSquareIcon,
   ReplyIcon,
   XIcon,
 } from "lucide-react";
 import {
+  type RefCallback,
   Fragment,
   useEffect,
   useLayoutEffect,
@@ -27,8 +28,11 @@ import {
 import { create } from "zustand";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
+import { AssistantSelectionToolbar } from "~/components/chat/AssistantSelectionToolbar";
 import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
 import type { TimelineViewport } from "~/components/chat/timelineViewport";
+import { ContextChip, ContextChipLabel } from "~/components/ContextChip";
+import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
@@ -36,13 +40,29 @@ import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { queuedRunEditDraftId, type DraftId } from "~/composerDraftStore";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
+import { useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
+import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { useProjects, useQuietThreadShells, useThreadShell } from "~/state/entities";
+import {
+  useProject,
+  useProjects,
+  useQuietThreadProjection,
+  useQuietThreadShells,
+  useThreadShell,
+} from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
+import { useProjectIconFallbacks } from "~/state/projects";
+import { textDirection } from "~/textDirection";
 import { useRouter } from "@tanstack/react-router";
 
+import { askCitationMessageId } from "./askCitation";
+import { AskQuestions } from "./AskQuestions";
+import { AskReturnedFolds, AskReturnedText, AskText } from "./AskReturned";
+import { AskBotTurn, AskFold, AskRounds, AskTurnLine } from "./AskTurns";
+import { askBack, askOpenRound, askReply } from "./askTurns.logic";
+import { askDetails, splitAskQuestions } from "./askQuestions.logic";
 import {
   boardAskRevision,
   boardItemDomain,
@@ -53,7 +73,12 @@ import {
   rewriteBoardThreadLinks,
   type BoardItemRow,
 } from "./board.logic";
-import { boardAnswerMessage, boardItemAnswers, boardThreadLinkRef } from "./boardAnswer.logic";
+import {
+  boardAnswerMessage,
+  boardAnswerPreview,
+  boardItemAnswers,
+  boardThreadLinkRef,
+} from "./boardAnswer.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import { AskBoardLinks } from "./BoardItemLink";
@@ -65,6 +90,7 @@ import {
   inboxSequence,
   isAsleep,
   isInboxAskInProgress,
+  queuedAnswerRevision,
   stepInbox,
 } from "./inbox.logic";
 import { useInboxShown, useScopedInboxItem } from "./InboxItemScope";
@@ -77,37 +103,45 @@ import {
   inboxShortcutLabel,
   matchesInboxShortcut,
 } from "./inboxShortcuts.logic";
+import type { BoardItem } from "./boardData";
 import type { ForkBoardAnswer } from "./inboxAnswer";
 import {
-  boardAnswerFingerprint,
   boardSentAsk,
+  boardSentMessages,
   findBoardSentAnswer,
   type BoardSentAnswer,
   type BoardSentAnswers,
+  type BoardStandingAnswer,
   readAnsweredBoardData,
-  rememberBoardSentAnswer,
+  rememberBoardMessage,
+  reviseBoardSentAnswer,
   useAnsweredBoardData,
 } from "./boardSentAnswers";
 import {
   inboxScrollPlace,
   rememberInboxFocus,
+  inboxReadMark,
+  isInboxAskUnread,
   rememberInboxOpened,
   rememberInboxScroll,
   takeInboxScroll,
   toggleInboxConversation,
   useRouteInboxTab,
 } from "./inboxView";
+import { useInboxOpened } from "./inboxOpened";
+import { SentAnswerLink, SentTime } from "./SentAnswerLink";
 import { useInboxUiStore } from "./inboxUiStore";
 import { askFileFolder, openInboxFile } from "./InboxFileTab";
 import { useInboxPanelLink } from "./InboxRightPanel";
 import {
-  inboxAnswerBlock,
+  inboxMessageBlock,
   inboxAskThreadWaits,
   resolveInboxItemTarget,
   heldThreadShell,
   useBackToInboxList,
   useInboxAdvanceWithNotice,
   useInboxAnswerBlock,
+  useInboxMessageBlock,
   useInboxModel,
   useInboxStepKeys,
   useSearchedInboxModel,
@@ -177,7 +211,7 @@ function useInboxItem(itemKey: string | null) {
   return { row, sent, sentAnswers: board.sent, loaded: board.data !== null };
 }
 
-/** The open ask's key while its reply field is shown, so a file's quote has somewhere to go. */
+/** A card-alone ask's key while its reply field is shown, so a file's quote has somewhere to go. */
 export function useAnswerableAskKey(itemKey: string | null): string | null {
   const { row, sent } = useInboxItem(itemKey);
   return row === null || isInboxAskInProgress(row.item, sent) ? null : row.key;
@@ -185,14 +219,16 @@ export function useAnswerableAskKey(itemKey: string | null): string | null {
 
 /** Marks the ask a card shows as read on this device, as it reads now. */
 function useMarkInboxAskRead(row: BoardItemRow | null) {
-  const fingerprint = row === null ? null : boardAnswerFingerprint(row.item);
+  const opened = useInboxOpened();
+  const unread = row !== null && isInboxAskUnread(opened, row.key, row.item);
+  const readMark = row === null ? null : `${row.key} ${inboxReadMark(row.item)}`;
   const markRead = useStableCallback(() => {
     if (row !== null) rememberInboxOpened(row.key, row.item);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an ask counts as read once its card is on screen, not when a way in asked for it
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an ask counts as read once its card is on screen, not when a way in asked for it, and stays read while its bot hands it back
   useEffect(() => {
-    if (fingerprint !== null) markRead();
-  }, [fingerprint, markRead]);
+    if (readMark !== null && unread) markRead();
+  }, [markRead, readMark, unread]);
 }
 
 /**
@@ -208,13 +244,13 @@ function useSentBarAnswer(itemKey: string): BoardSentAnswer | null {
 }
 
 /** The answer the last-answer key opens: the newer of the bar's and this ask's own, else (null) the last one. */
-function useKeyedAnswer(itemKey: string): BoardSentAnswer | null {
+function useKeyedAnswer(itemKey: string): BoardStandingAnswer | null {
   const { sent } = useInboxItem(itemKey);
   const previous = useSentBarAnswer(itemKey);
   return previous !== null && (sent === null || previous.sentAt > sent.sentAt) ? previous : sent;
 }
 
-/** Whether the card's answer buttons are on screen, which hides the Latest ask bar. */
+/** Whether the card's answers show in full above the composer, which hides the Latest ask bar. */
 const useCardVisibility = create<{ readonly visible: boolean }>(() => ({ visible: true }));
 
 function Age(props: { at: string | null }) {
@@ -241,11 +277,17 @@ function InboxItemHeader(props: { readonly itemKey: string }) {
   const meta: Array<{ readonly key: string; readonly node: ReactNode }> = [];
   if (domain !== null) meta.push({ key: "domain", node: domain.label });
   meta.push({ key: "type", node: boardItemTypeLabel(row.item.type, gt) });
-  if (row.item.checked !== null) meta.push({ key: "age", node: <Age at={row.item.checked} /> });
+  // The turn line above, when it shows, says since when.
+  if (row.item.checked !== null && row.item.turn !== "bot" && askReply(row.item) === null)
+    meta.push({ key: "age", node: <Age at={row.item.checked} /> });
   return (
     <header data-fork-inbox-header className="flex min-w-0 flex-col gap-1">
       <h2 className="font-semibold text-base leading-snug">{plainBoardText(row.item.ask)}</h2>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs">
+      <AskTurnLine item={row.item} desk={row.desk} />
+      <div
+        data-ask-chrome
+        className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs"
+      >
         {meta.map((part, index) => (
           <Fragment key={part.key}>
             {index === 0 ? null : <span aria-hidden>·</span>}
@@ -284,6 +326,8 @@ export function InboxItemCard(props: {
   readonly inbox: ForkInboxRoute;
   readonly threadRef: ScopedThreadRef;
   readonly composerRef: InboxComposerRef;
+  /** What the composer covers of the card's scroller, from its bottom. */
+  readonly bottomInset: number;
   /** The thread waits on an approval whose controls only its conversation shows. */
   readonly pendingApproval?: boolean;
   /** The thread shows a provider question, which owns the composer and its digit keys. */
@@ -293,21 +337,28 @@ export function InboxItemCard(props: {
   const { itemKey } = props.inbox;
   const { row, sentAnswers, loaded } = useInboxItem(itemKey);
   useMarkInboxAskRead(row);
+  const messageBlock = useInboxMessageBlock(row, props.threadRef, sentAnswers);
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
   const { inboxShortcuts } = useForkSettings();
-  // Whether the answer buttons are on screen, for the Latest ask bar above the composer.
-  const observeAnswers = useStableCallback((node: HTMLDivElement | null) => {
+  const { bottomInset } = props;
+  // The composer floats over the scroller, so only what clears it counts as shown.
+  const observeAnswers = (node: HTMLElement | null) => {
     if (node === null) return;
     const observer = new IntersectionObserver(
-      ([entry]) => useCardVisibility.setState({ visible: entry?.isIntersecting ?? true }),
-      { rootMargin: "0px 0px -120px 0px" },
+      (entries) => useCardVisibility.setState({ visible: entries.at(-1)!.isIntersecting }),
+      {
+        root: node.closest("[data-fork-inbox-pane], .messages-timeline-scroll"),
+        rootMargin: `0px 0px -${bottomInset}px 0px`,
+        // Short of 1, which a fraction of a pixel can keep a fully shown element from reaching.
+        threshold: 0.98,
+      },
     );
     observer.observe(node);
-    return () => {
-      observer.disconnect();
-      useCardVisibility.setState({ visible: true });
-    };
-  });
+    return () => observer.disconnect();
+  };
+  const resetVisibility = useStableCallback((node: HTMLDivElement | null) =>
+    node === null ? undefined : () => useCardVisibility.setState({ visible: true }),
+  );
   if (row === null) {
     return (
       <div data-fork-inbox-card className="chat-content-lane py-4 text-muted-foreground text-sm">
@@ -319,7 +370,7 @@ export function InboxItemCard(props: {
   const content = (
     <>
       <InboxItemHeader itemKey={itemKey} />
-      <div className="flex flex-wrap gap-1">
+      <div data-ask-chrome className="flex flex-wrap gap-1">
         <InboxCardMoves row={row} threadRef={props.threadRef} sent={sentAnswers} />
         <InboxAskSteps itemKey={itemKey} />
         <Button
@@ -343,40 +394,61 @@ export function InboxItemCard(props: {
           row={row}
           environmentId={props.threadRef.environmentId}
           threadRef={props.threadRef}
-        />
-        {props.pendingApproval && !expanded ? (
-          <p className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
-            {gt`This thread is waiting for your approval.`}
-            <Button size="xs" variant="outline" onClick={() => toggleInboxConversation(itemKey)}>
-              {gt`Show conversation`}
-            </Button>
-          </p>
-        ) : null}
-        <div ref={observeAnswers}>
-          <InboxAnswerButtons
-            variant="card"
-            row={row}
-            sent={sentAnswers}
-            inbox={props.inbox}
-            threadRef={props.threadRef}
-            composerRef={props.composerRef}
-            pendingQuestion={props.pendingQuestion}
-          />
-        </div>
+        >
+          {props.pendingApproval && !expanded ? (
+            <p
+              data-ask-chrome
+              className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs"
+            >
+              {gt`This thread is waiting for your approval.`}
+              <Button size="xs" variant="outline" onClick={() => toggleInboxConversation(itemKey)}>
+                {gt`Show conversation`}
+              </Button>
+            </p>
+          ) : null}
+          <div ref={resetVisibility} data-ask-chrome>
+            <InboxAnswerButtons
+              answersRef={observeAnswers}
+              row={row}
+              sent={sentAnswers}
+              inbox={props.inbox}
+              threadRef={props.threadRef}
+              composerRef={props.composerRef}
+              pendingQuestion={props.pendingQuestion}
+            />
+          </div>
+        </InboxAskBody>
       </div>
     </>
   );
+  const messageId = askCitationMessageId(row);
+  // Its text is citable, as a reply's is, while the composer below takes a message on it.
+  const citationSource =
+    messageBlock === null && !props.pendingQuestion
+      ? {
+          "data-assistant-citation-source": messageId,
+          "data-assistant-citation-environment": props.threadRef.environmentId,
+          "data-assistant-citation-thread": props.threadRef.threadId,
+        }
+      : {};
   return (
     <article
       {...(expanded ? { ref: (node: HTMLElement | null) => showExpandedAsk(node, itemKey) } : {})}
+      {...citationSource}
       data-fork-inbox-card
+      data-ask-message={messageId}
+      // Where a click on a quote of it puts focus.
+      tabIndex={-1}
       aria-label={gt`Ask`}
-      className="chat-content-lane flex flex-col gap-3 py-4"
+      className="chat-content-lane flex flex-col gap-3 py-4 outline-none"
     >
       {expanded ? (
         // Under the conversation, its own surface keeps the ask from reading as a chat message.
         <div className="flex flex-col gap-1.5">
-          <p className="px-1 font-medium text-2xs text-muted-foreground uppercase tracking-wide">
+          <p
+            data-ask-chrome
+            className="px-1 font-medium text-2xs text-muted-foreground uppercase tracking-wide"
+          >
             <T context="label above the user's open ask, under the thread's conversation">
               Your ask
             </T>
@@ -396,10 +468,8 @@ const CARD_CLASS =
   "flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5";
 
 /**
- * The ask's not-ready warning, summary, details and folded History/Background/For sections, on
- * its card. Its links open beside it: files from its desk's folder, pull requests, and its desk's
- * items (relative `.md` links to them included), in its thread's right panel, else the Inbox
- * page's.
+ * An ask's text on its card, with its links opening beside it (`panelRef` for one with no thread).
+ * `children`, its answers, go under that text, and above it while its bot has the ask.
  */
 function InboxAskBody(props: {
   readonly row: BoardItemRow;
@@ -408,7 +478,9 @@ function InboxAskBody(props: {
   readonly threadRef: ScopedThreadRef | undefined;
   /** The Inbox page's right panel, beside an ask without a thread. */
   readonly panelRef?: ScopedThreadRef | null;
+  readonly children: ReactNode;
 }) {
+  const gt = useGT();
   const { item, desk } = props.row;
   const panelRef = props.threadRef ?? props.panelRef ?? null;
   const linkClicks = useInboxPanelLink(panelRef);
@@ -464,8 +536,22 @@ function InboxAskBody(props: {
       boardItemCards={false}
     />
   );
-  const details = item.details ?? item.body;
+  const { details, questions } = splitAskQuestions(askDetails(item));
   const folds = item.details === null ? [] : item.folds;
+  const returned = askBack(item);
+  const open = askOpenRound(item);
+  const earlier = open?.earlier ?? [];
+  const text = (
+    <>
+      <AskText summary={item.summary} details={details} renderMarkdown={markdown} />
+      {folds.map((fold) => (
+        <AskFold key={fold.title} title={fold.title}>
+          {markdown(fold.text)}
+        </AskFold>
+      ))}
+      <AskQuestions questions={questions} renderMarkdown={markdown} />
+    </>
+  );
   return (
     <AskBoardLinks value={askLinks}>
       {/* One gallery across the banner, summary, details and folds. */}
@@ -473,22 +559,30 @@ function InboxAskBody(props: {
         {item.banner === null ? null : (
           <BoardNotReadyNote>{markdown(item.banner, true)}</BoardNotReadyNote>
         )}
-        {item.summary === "" ? null : (
-          <div className="text-sm leading-relaxed">{markdown(item.summary, true)}</div>
-        )}
-        {details.trim() === "" ? null : (
-          <div className="border-border border-t pt-3 text-sm">{markdown(details)}</div>
-        )}
-        {folds.map((fold) => (
-          <details key={fold.title} className="group/fold rounded-lg border border-border">
-            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
-              <ChevronRightIcon className="size-3.5 shrink-0 group-open/fold:rotate-90" />
-              {fold.title}
-            </summary>
-            <div className="border-border border-t px-3 py-3">{markdown(fold.text)}</div>
-          </details>
-        ))}
+        {returned !== null ? (
+          <AskReturnedText item={item} returned={returned} renderMarkdown={markdown} />
+        ) : open === null ? (
+          text
+        ) : null}
       </div>
+      {props.children}
+      {returned === null ? null : (
+        <div className="contents" data-image-gallery {...linkClicks}>
+          <AskReturnedFolds item={item} desk={desk} returned={returned} renderMarkdown={markdown} />
+        </div>
+      )}
+      {open === null ? null : (
+        <div className="contents" data-image-gallery {...linkClicks}>
+          <AskFold title={gt({ context: "heading over an ask's text" })`The ask`}>
+            <div className="flex flex-col gap-3">{text}</div>
+          </AskFold>
+          {earlier.length === 0 ? null : (
+            <AskFold title={gt`Earlier rounds (${{ count: earlier.length }})`}>
+              <AskRounds rounds={earlier} deskName={desk.name} renderMarkdown={markdown} />
+            </AskFold>
+          )}
+        </div>
+      )}
     </AskBoardLinks>
   );
 }
@@ -567,6 +661,7 @@ export function InboxAskPanel(props: {
         <article
           ref={ref}
           data-fork-inbox-card
+          data-ask-message={row === null ? undefined : askCitationMessageId(row)}
           // Escape in its reply field comes back here, for the panel's keys.
           data-board-keys
           tabIndex={-1}
@@ -591,22 +686,23 @@ export function InboxAskPanel(props: {
                   environmentId={environmentId}
                   threadRef={undefined}
                   panelRef={props.panelRef}
-                />
-                {inProgress ? (
-                  <InboxAskProgress row={row} panelThreadRef={null} />
-                ) : (
-                  <BoardItemAnswer
-                    key={row.key}
-                    itemKey={row.key}
-                    item={row.item}
-                    desk={row.desk}
-                    markdownEnvironmentId={environmentId}
-                    panelThreadRef={null}
-                    numbered
-                    onSent={() => advanceRef.current?.(row.key)}
-                    onPickDestination={() => void openItem(row, { replace: true })}
-                  />
-                )}
+                >
+                  {inProgress ? (
+                    <InboxAskProgress row={row} panelThreadRef={null} />
+                  ) : (
+                    <BoardItemAnswer
+                      key={row.key}
+                      itemKey={row.key}
+                      item={row.item}
+                      desk={row.desk}
+                      markdownEnvironmentId={environmentId}
+                      panelThreadRef={null}
+                      numbered
+                      onSent={() => advanceRef.current?.(row.key)}
+                      onPickDestination={() => void openItem(row, { replace: true })}
+                    />
+                  )}
+                </InboxAskBody>
               </div>
             </>
           )}
@@ -629,8 +725,61 @@ const SENT_BAR_MS = 8_000;
 
 const endSentBar = () => useInboxUiStore.setState({ sentNotice: null });
 
+/** The thread the answer went to, by name, as the card's Sent row links it; opens at the answer. */
+function SentThreadLink(props: { readonly entry: BoardSentAnswer }) {
+  const gt = useGT();
+  const { entry } = props;
+  const environmentId = EnvironmentId.make(entry.environmentId);
+  const threadId = ThreadId.make(entry.threadId);
+  const thread = useThreadShell(scopeThreadRef(environmentId, threadId));
+  const project = useProject(
+    thread === null ? null : scopeProjectRef(environmentId, thread.projectId),
+  );
+  const iconFallbacks = useProjectIconFallbacks(
+    project,
+    useClientSettings(selectProjectGroupingSettings),
+  );
+  const { inboxShortcuts } = useForkSettings();
+  const keyLabel = inboxShortcutLabel(inboxShortcuts, "openLastAnswer", navigator.platform);
+  const title = thread === null ? gt`its thread` : inboxThreadTitle(thread.title, gt);
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <ContextChip
+            kind="thread"
+            render={<SentAnswerLink sent={entry} />}
+            aria-label={title}
+            aria-keyshortcuts={inboxAriaKeyShortcut(
+              inboxShortcuts,
+              "openLastAnswer",
+              navigator.platform,
+            )}
+            className="min-w-0 leading-4 no-underline"
+          >
+            {project ? (
+              <ProjectFavicon
+                project={project}
+                fallbackProjects={iconFallbacks}
+                className="size-[1em] self-center"
+              />
+            ) : (
+              <MessagesSquareIcon />
+            )}
+            <ContextChipLabel dir={textDirection(title)} className="self-center">
+              {title}
+            </ContextChipLabel>
+            {keyLabel === null ? null : <Kbd className="ms-1 shrink-0">{keyLabel}</Kbd>}
+          </ContextChip>
+        }
+      />
+      <TooltipPopup side="top">{gt`Open ${{ thread: title }}`}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
 /**
- * "Sent to <thread> · Open" for the open ask (useSentBarAnswer), floating just above its composer,
+ * "Sent to <thread>" for the open ask (useSentBarAnswer), floating just above its composer,
  * or the foot of a card-alone ask's panel, out of the content's flow so nothing moves as it comes
  * and goes. For the answer that just went out from this Mac, for SENT_BAR_MS or until dismissed.
  */
@@ -651,15 +800,6 @@ function InboxSentBar(props: { readonly entry: BoardSentAnswer }) {
       remaining.current -= performance.now() - started;
     };
   }, [paused]);
-  const ref = scopeThreadRef(
-    EnvironmentId.make(entry.environmentId),
-    ThreadId.make(entry.threadId),
-  );
-  const thread = useThreadShell(ref);
-  const openThread = useOpenThread();
-  const { inboxShortcuts } = useForkSettings();
-  const keyLabel = inboxShortcutLabel(inboxShortcuts, "openLastAnswer", navigator.platform);
-  const title = thread === null ? gt`its thread` : inboxThreadTitle(thread.title, gt);
   // It floats over content, so its tint sits on an opaque surface; it fades in, never slides.
   return (
     <div className="rounded-xl bg-popover shadow-sm transition-opacity duration-200 ease-out starting:opacity-0">
@@ -672,30 +812,17 @@ function InboxSentBar(props: { readonly entry: BoardSentAnswer }) {
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
         }}
-        // Its buttons and keycap keep corners concentric with it: its radius less the 1px border
-        // and 4px padding between them, and the keycap's less its 2px inset in the button.
-        className="flex min-w-0 items-center gap-1.5 rounded-xl border border-success/24 bg-success/8 py-1 ps-2.5 pe-1 text-xs [--control-radius:calc(var(--radius-xl)-5px)] [--keycap-radius:calc(var(--control-radius)-2px)] dark:bg-success/16 [&_[data-slot=kbd]]:rounded-(--keycap-radius)"
+        // Dismiss keeps corners concentric with it: its radius less the 1px border and 4px padding.
+        className="flex min-w-0 items-center gap-1.5 rounded-xl border border-success/24 bg-success/8 py-1 ps-2.5 pe-1 text-xs [--control-radius:calc(var(--radius-xl)-5px)] dark:bg-success/16"
       >
         <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
-        <span className="min-w-0 truncate">{gt`Sent to ${{ thread: title }}`}</span>
-        <span aria-hidden className="text-muted-foreground">
-          ·
-        </span>
-        <Button
-          size="xs"
-          variant="ghost"
-          aria-keyshortcuts={inboxAriaKeyShortcut(
-            inboxShortcuts,
-            "openLastAnswer",
-            navigator.platform,
-          )}
-          onClick={() => void openThread(ref)}
-        >
-          {gt({ context: "opens the thread an answer went to" })`Open`}
-          {keyLabel === null ? null : <Kbd>{keyLabel}</Kbd>}
-        </Button>
+        <span className="shrink-0">
+          {gt({ context: "followed by the name of the thread an answer went to" })`Sent to`}
+        </span>{" "}
+        <SentThreadLink entry={entry} />
         {entry.ask === undefined ? null : (
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+          // Its share of the bar holds, so a long thread name gives way first.
+          <span className="ms-1 min-w-1/4 flex-1 truncate text-muted-foreground">
             {plainBoardText(entry.ask)}
           </span>
         )}
@@ -804,11 +931,17 @@ export function InboxAskSteps(props: { readonly itemKey: string }) {
 }
 
 /**
- * The item's answer buttons, for the card (numbered, with where answers go) and the Latest ask
- * bar. An item Running lists, or whose answers now go elsewhere, takes none here.
+ * The item's answers: the card's buttons (numbered, with where answers go), or for the Latest ask
+ * bar (`bar`) one line of them. An item Running lists shows its answer instead; one whose answers
+ * now go elsewhere takes none here.
  */
-function InboxAnswerButtons(props: {
-  readonly variant: "card" | "bar";
+function InboxAnswerButtons({
+  answersRef,
+  ...props
+}: {
+  readonly bar?: boolean;
+  /** The card's answers, or what stands in for them, for the Latest ask bar to watch. */
+  readonly answersRef?: RefCallback<HTMLElement>;
   readonly row: BoardItemRow;
   readonly sent: BoardSentAnswers;
   readonly inbox: ForkInboxRoute;
@@ -821,21 +954,33 @@ function InboxAnswerButtons(props: {
   const { row } = props;
   const { block } = useInboxAnswerBlock(row, props.threadRef, props.sent);
   if (block === "answered" || block === "working") {
-    return props.variant === "card" ? (
-      <InboxAskProgress row={row} panelThreadRef={props.threadRef} />
-    ) : null;
+    return props.bar ? (
+      <InboxAskProgressLine row={row} />
+    ) : (
+      <div ref={answersRef}>
+        <InboxAskProgress row={row} panelThreadRef={props.threadRef} />
+      </div>
+    );
   }
   if (block === "moved") {
-    return (
-      <p className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+    const open = (
+      <Button size="xs" variant="outline" onClick={() => void openItem(row, { replace: true })}>
+        {gt`Open it there`}
+      </Button>
+    );
+    return props.bar ? (
+      open
+    ) : (
+      <p
+        ref={answersRef}
+        className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs"
+      >
         {gt`This ask's answers go elsewhere now.`}
-        <Button size="xs" variant="outline" onClick={() => void openItem(row, { replace: true })}>
-          {gt`Open it there`}
-        </Button>
+        {open}
       </p>
     );
   }
-  const card = props.variant === "card";
+  const card = !props.bar;
   const buttonless = boardItemAnswers(row.item).length === 0;
   return (
     <>
@@ -856,7 +1001,8 @@ function InboxAnswerButtons(props: {
         optionsOnly={card}
         numbered={card}
         pendingQuestion={props.pendingQuestion}
-        buttonsOnly={!card}
+        oneLine={!card}
+        answersRef={answersRef}
         onAddToDraft={(answer) => {
           // The thread's own question owns the editor, so the line would become its answer.
           if (props.composerRef.current?.getSendContext().answeringPendingUserInput) {
@@ -876,9 +1022,8 @@ function InboxAnswerButtons(props: {
 }
 
 /**
- * An ask Running lists, in place of its answers: the answer this Mac sent, where it went (the
- * Board's own status line, its record), and that the bot is on it, or that its thread waits on
- * the user (Needs you lists that request).
+ * An ask Running lists, in place of its answers: the answer this Mac sent, when and where it went,
+ * and that the bot is on it, or that its thread waits on the user (Needs you lists that request).
  */
 function InboxAskProgress(props: {
   readonly row: BoardItemRow;
@@ -889,6 +1034,8 @@ function InboxAskProgress(props: {
   const { sent } = useInboxItem(row.key);
   const { environments } = useEnvironments();
   const waiting = inboxAskThreadWaits(useQuietThreadShells(), row, environments, sent);
+  useQueuedAnswerRevision(row, sent);
+  if (row.item.turn === "bot") return <AskBotTurn item={row.item} waiting={waiting} />;
   return (
     <div data-inbox-ask-progress className="flex flex-col gap-1.5">
       {sent === null ? null : (
@@ -910,6 +1057,64 @@ function InboxAskProgress(props: {
       </p>
     </div>
   );
+}
+
+/** InboxAskProgress in the Latest ask bar: the newest message sent, else that its bot is on it. */
+function InboxAskProgressLine(props: { readonly row: BoardItemRow }) {
+  const gt = useGT();
+  const { sent } = useInboxItem(props.row.key);
+  if (sent === null) {
+    return (
+      <span className="min-w-0 truncate text-muted-foreground text-xs">
+        {gt`The bot is working on your answer.`}
+      </span>
+    );
+  }
+  return (
+    <span className="flex min-w-0 max-w-[70%] items-center gap-1.5 text-muted-foreground text-xs">
+      <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
+      <span className="min-w-0 truncate text-foreground">{boardAnswerPreview(sent.answer)}</span>
+      <SentAnswerLink
+        sent={sent}
+        className="shrink-0 rounded-sm underline decoration-muted-foreground/40 underline-offset-2 outline-none hover:text-foreground hover:decoration-current focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <T context="when an answer was sent, linking to it">
+          Sent <SentTime at={sent.sentAt} />
+        </T>
+      </SentAnswerLink>
+    </span>
+  );
+}
+
+/**
+ * Keeps what was sent on an open ask as its thread has it: each message edited while queued, or
+ * dropped once removed, which lets go of the ask when it was the only one.
+ */
+function useQueuedAnswerRevision(row: BoardItemRow, sent: BoardStandingAnswer | null) {
+  const thread = useQuietThreadProjection(
+    sent === null
+      ? null
+      : scopeThreadRef(EnvironmentId.make(sent.environmentId), ThreadId.make(sent.threadId)),
+  );
+  // One at a time: each write renders the ask again, which finds the next.
+  const revised =
+    sent === null || thread === null
+      ? undefined
+      : boardSentMessages(sent)
+          .filter((message) => message.threadId === sent.threadId)
+          .map((message) => ({
+            sentAt: message.sentAt,
+            answer: queuedAnswerRevision(thread.projection, row.item.id, message),
+          }))
+          .find((message) => message.answer !== undefined);
+  const sentAt = revised?.sentAt ?? null;
+  const revision = revised?.answer;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the thread records what was sent: this Mac's receipt follows its queued messages being edited or removed there
+  useEffect(() => {
+    if (sentAt !== null && revision !== undefined) {
+      reviseBoardSentAnswer(row.key, sentAt, revision);
+    }
+  }, [revision, row.key, sentAt]);
 }
 
 function addAnswerToComposer(composerRef: InboxComposerRef, answer: string): boolean {
@@ -1019,6 +1224,8 @@ function showExpandedAsk(node: HTMLElement | null, itemKey: string) {
   };
 }
 
+type SelectionToolbarProps = ComponentProps<typeof AssistantSelectionToolbar>;
+
 /** The collapsed item view: the card alone where the conversation would be. */
 export function InboxItemPane(props: {
   readonly inbox: ForkInboxRoute;
@@ -1027,24 +1234,53 @@ export function InboxItemPane(props: {
   readonly bottomInset: number;
   readonly pendingApproval: boolean;
   readonly pendingQuestion: boolean;
+  /** The chat's own Cite, its shortcut's context, and Ask in side chat where it is offered. */
+  readonly onCite: NonNullable<SelectionToolbarProps["onCite"]>;
+  readonly getShortcutContext: SelectionToolbarProps["getShortcutContext"];
+  readonly onAskInSideChat: SelectionToolbarProps["onAskInSideChat"] | undefined;
 }) {
+  // The covered timeline's toolbar can't see the card, so the pane has its own for its selections.
+  const [viewport, setViewport] = useState<HTMLElement | null>(null);
   return (
-    <InboxAskScroll
-      itemKey={props.inbox.itemKey}
-      data-fork-inbox-pane
-      className="chat-composer-lane absolute inset-0 z-[5] overflow-y-auto bg-background pt-2"
-      style={{ paddingBottom: props.bottomInset + 16 }}
+    <div
+      ref={setViewport}
+      data-fork-inbox-cover
+      data-assistant-citation-viewport="true"
+      className="absolute inset-0 z-[5]"
     >
-      <InboxItemCard
-        inbox={props.inbox}
+      <AssistantSelectionToolbar
+        viewport={viewport}
+        isWorking={false}
         threadRef={props.threadRef}
-        composerRef={props.composerRef}
-        pendingApproval={props.pendingApproval}
-        pendingQuestion={props.pendingQuestion}
+        onCite={props.onCite}
+        {...(props.onAskInSideChat ? { onAskInSideChat: props.onAskInSideChat } : {})}
+        getShortcutContext={props.getShortcutContext}
       />
-    </InboxAskScroll>
+      <InboxAskScroll
+        itemKey={props.inbox.itemKey}
+        data-fork-inbox-pane
+        className="chat-composer-lane absolute inset-0 overflow-y-auto bg-background pt-2"
+        // The scroll padding keeps what focus or the Latest ask bar brings into view off the composer.
+        style={{
+          paddingBottom: props.bottomInset + 16,
+          scrollPaddingBottom: props.bottomInset + 16,
+        }}
+      >
+        <InboxItemCard
+          inbox={props.inbox}
+          threadRef={props.threadRef}
+          composerRef={props.composerRef}
+          bottomInset={props.bottomInset}
+          pendingApproval={props.pendingApproval}
+          pendingQuestion={props.pendingQuestion}
+        />
+      </InboxAskScroll>
+    </div>
   );
 }
+
+/** The ask as a message typed on it reads it: its bot starting or stopping work changes nothing. */
+const askTextRevision = (item: BoardItem) => boardAskRevision({ ...item, status: null });
 
 /**
  * Above the composer: the Latest ask bar while the card's answers are scrolled away. Owns the
@@ -1066,7 +1302,6 @@ export function InboxItemComposerBar(props: {
   const model = useInboxModel(true);
   const advanceWithNotice = useInboxAdvanceWithNotice(model);
   useInboxStepKeys(useSearchedInboxModel(model));
-  const thread = useThreadShell(props.threadRef);
   const { environments } = useEnvironments();
   const { inboxShortcuts } = useForkSettings();
   const backToList = useBackToInboxList();
@@ -1079,34 +1314,33 @@ export function InboxItemComposerBar(props: {
     (options) => {
       const latest = findBoardItem(readAnsweredBoardData(), answeredKey);
       if (latest === null) return gt`This ask is no longer on the board.`;
-      const block = inboxAnswerBlock(latest, props.threadRef, {
+      // Answered or at work, the ask's buttons stop; a typed message still goes to its bot.
+      const block = inboxMessageBlock(latest, props.threadRef, {
         environments,
         ownSend: options?.ownSend === true,
       });
       switch (block) {
-        case "answered":
-          return gt`This ask is already answered.`;
-        case "working":
-          return gt`The bot is working on your answer.`;
         case "sending":
           return gt`This answer is still sending.`;
         case "moved":
           return gt`This ask's answers go to another thread now. Open it again from the Inbox.`;
         case null:
-          return boardAskRevision(latest.item) === revision
+          return askTextRevision(latest.item) === revision
             ? null
             : gt`This ask changed. Read it again before you answer.`;
       }
     };
+  const followUp = row !== null && isInboxAskInProgress(row.item, sent);
   const publish = useStableCallback((): ForkBoardAnswer | null =>
     row === null
       ? null
       : {
           itemKey: row.key,
           itemId: row.item.id,
-          blockedReason: blockedReason(row.key, boardAskRevision(row.item)),
+          followUp,
+          blockedReason: blockedReason(row.key, askTextRevision(row.item)),
           onSent: (answer) => {
-            rememberBoardSentAnswer(row.key, {
+            rememberBoardMessage(row.key, row.item, {
               answer: answer.answer.trim() === "" ? gt`(see attached)` : answer.answer.trim(),
               ...boardSentAsk(row.item),
               sentAt: answer.sentAt,
@@ -1115,7 +1349,8 @@ export function InboxItemComposerBar(props: {
               messageId: answer.messageId,
             });
             // Through the mounted item view, so a send that lands after it closed opens nothing.
-            props.inbox.advanceRef.current?.(row.key);
+            // A follow-up's ask stays, showing what went out.
+            if (!followUp) props.inbox.advanceRef.current?.(row.key);
           },
         },
   );
@@ -1131,10 +1366,12 @@ export function InboxItemComposerBar(props: {
   });
 
   const barRef = useRef<HTMLDivElement>(null);
-  useOpenLastAnswerKey(useKeyedAnswer(itemKey), () => barRef.current);
+  // The bar has no height of its own, so the composer it is on says whether the ask is on screen.
+  const surface = () => barRef.current?.closest<HTMLElement>("[data-chat-composer-stack]") ?? null;
+  useOpenLastAnswerKey(useKeyedAnswer(itemKey), surface);
   const keyScope = () => ({
     router,
-    surface: barRef.current,
+    surface: surface(),
     pendingQuestion: props.pendingQuestion,
   });
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
@@ -1189,7 +1426,9 @@ export function InboxItemComposerBar(props: {
 
   // Without answer buttons the bar would hold only the ask; the composer below takes the answer.
   const showBar =
-    row !== null && sent === null && !cardVisible && boardItemAnswers(row.item).length > 0;
+    row !== null &&
+    !cardVisible &&
+    (isInboxAskInProgress(row.item, sent) || boardItemAnswers(row.item).length > 0);
   // The floating bar sits where the timeline's Scroll to end pill rests; lift the pill above it.
   const liftScrollToEnd = useStableCallback((node: HTMLDivElement | null) => {
     const canvas = node?.closest<HTMLElement>("[data-chat-canvas]");
@@ -1208,7 +1447,7 @@ export function InboxItemComposerBar(props: {
       data-fork-inbox-composer-bar
       // Open Ask 1–9 reads it to leave a question's keys to the question.
       data-pending-question={props.pendingQuestion || undefined}
-      className="relative flex flex-col pb-1.5"
+      className="relative"
     >
       {/* Floats above the composer: growing it would re-follow the timeline to its end and
           bring the card, and so the Latest ask bar's reason to show, straight back; the Sent to
@@ -1220,19 +1459,9 @@ export function InboxItemComposerBar(props: {
         >
           {sentBar === null ? null : <InboxSentBar entry={sentBar} />}
           {showBar ? (
-            <div
-              role="region"
-              aria-label={gt`Latest ask`}
-              className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-popover/95 px-3 py-2 shadow-sm backdrop-blur-sm"
-            >
-              <span className="truncate text-muted-foreground text-xs">
-                <T context="inbox bar above the composer, followed by the item's question">
-                  Latest ask:
-                </T>{" "}
-                <span className="text-foreground">{plainBoardText(row.item.ask)}</span>
-              </span>
+            <LatestAskBar row={row} inProgress={isInboxAskInProgress(row.item, sent)}>
               <InboxAnswerButtons
-                variant="bar"
+                bar
                 row={row}
                 sent={sentAnswers}
                 inbox={props.inbox}
@@ -1240,50 +1469,107 @@ export function InboxItemComposerBar(props: {
                 composerRef={props.composerRef}
                 pendingQuestion={props.pendingQuestion}
               />
-            </div>
+            </LatestAskBar>
           ) : null}
         </div>
       ) : null}
-      {thread === null ? null : (
-        <span className={ROUTE_CHIP_CLASS}>
-          <span className="truncate">↳ {thread.title}</span>
-          <span className="shrink-0">· {thread.modelSelection.model}</span>
-        </span>
-      )}
     </div>
   );
 }
 
+/** More answers than this never fit one line of the bar beside the ask, whose lane is 46rem. */
+const BAR_ANSWERS = 4;
+
 /**
- * The composer's banner while it answers the ask: what a send does, and where it goes. The ask's
- * `Board <id>:` prefix shows only in its tooltip. Null while the ask takes no answer here.
+ * One line: the ask's name, then its answers (`children`), or where they don't fit a button that
+ * goes to the card's.
  */
-export function useForkInboxAnswerBanner(
+function LatestAskBar(props: {
+  readonly row: BoardItemRow;
+  readonly inProgress: boolean;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const { item } = props.row;
+  const roomy = boardItemAnswers(item).length <= BAR_ANSWERS;
+  return (
+    <div
+      role="region"
+      aria-label={gt`Latest ask`}
+      className="@container/ask-bar min-w-0 rounded-xl border border-border bg-popover/95 px-3 py-1.5 shadow-sm backdrop-blur-sm"
+    >
+      <div className="flex h-8 min-w-0 items-center gap-2 sm:h-7">
+        <span className="min-w-[25%] flex-1 basis-0 truncate text-muted-foreground text-xs">
+          <T context="inbox bar above the composer, followed by the item's question">Latest ask:</T>{" "}
+          <span className="text-foreground">{plainBoardText(item.ask)}</span>
+        </span>
+        {props.inProgress ? (
+          props.children
+        ) : (
+          <>
+            {roomy ? (
+              <div className="hidden min-w-0 @xl/ask-bar:block">{props.children}</div>
+            ) : null}
+            <div className={cn("shrink-0", roomy && "@xl/ask-bar:hidden")}>
+              <Button size="sm" variant="outline" onClick={showCardAnswers}>
+                {gt({ context: "button that goes to an ask's answer buttons" })`Answers`}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Brings the card's answers into view, focus on their group: never an answer a held key would press. */
+function showCardAnswers() {
+  const answers = document.querySelector<HTMLElement>("[data-fork-inbox-card] [data-ask-answers]");
+  // Focus first: an ask under its thread's conversation holds its place until focus is in it.
+  answers?.focus({ preventScroll: true });
+  answers?.scrollIntoView({ block: "center" });
+}
+
+/**
+ * The composer over an ask: its banner, which says what a send does and where it goes (the ask's
+ * `Board <id>:` prefix only in its tooltip; null while the ask takes no message here), and whether
+ * that send is a follow-up on an ask already answered or worked on.
+ */
+export function useForkInboxComposer(
   inbox: ForkInboxRoute | null,
   threadRef: ScopedThreadRef,
-): ComposerBannerStackItem | null {
-  const { row, sentAnswers } = useInboxItem(inbox?.itemKey ?? null);
-  const { block } = useInboxAnswerBlock(row, threadRef, sentAnswers);
+): { readonly banner: ComposerBannerStackItem | null; readonly followUp: boolean } {
+  const { row, sent, sentAnswers } = useInboxItem(inbox?.itemKey ?? null);
+  const block = useInboxMessageBlock(row, threadRef, sentAnswers);
   const thread = useThreadShell(inbox === null ? null : threadRef);
-  if (row === null || block !== null) return null;
+  const followUp = row !== null && isInboxAskInProgress(row.item, sent);
+  if (row === null || block !== null) return { banner: null, followUp };
   return {
-    id: "fork-inbox-answer",
-    variant: "info",
-    icon: <ReplyIcon />,
-    title: (
-      <InboxAnswerBannerTitle
-        ask={plainBoardText(row.item.ask)}
-        prefix={boardAnswerMessage(row.item.id, "").trimEnd()}
-        threadTitle={thread?.title ?? null}
-      />
-    ),
+    followUp,
+    banner: {
+      id: "fork-inbox-answer",
+      variant: "info",
+      icon: <ReplyIcon />,
+      title: (
+        <InboxAnswerBannerTitle
+          followUp={followUp}
+          ask={plainBoardText(row.item.ask)}
+          prefix={boardAnswerMessage(row.item.id, "").trimEnd()}
+          threadTitle={thread?.title ?? null}
+          model={thread?.modelSelection.model ?? null}
+        />
+      ),
+    },
   };
 }
 
 function InboxAnswerBannerTitle(props: {
+  readonly followUp: boolean;
   readonly ask: string;
   readonly prefix: string;
   readonly threadTitle: string | null;
+  /** The thread's own, which an answer never changes. */
+  readonly model: string | null;
 }) {
   const gt = useGT();
   return (
@@ -1292,7 +1578,11 @@ function InboxAnswerBannerTitle(props: {
         render={<span data-fork-inbox-answer-banner className="flex min-w-0 items-baseline" />}
       >
         <span className="shrink-0 whitespace-pre text-muted-foreground">
-          <T context="composer banner, followed by the ask the send answers">Answering:</T>{" "}
+          {props.followUp ? (
+            <T context="composer banner, followed by an ask already answered">Following up on:</T>
+          ) : (
+            <T context="composer banner, followed by the ask the send answers">Answering:</T>
+          )}{" "}
         </span>
         {/* The ask gives way first, down to a word or two, then where the answer goes. */}
         <span className="min-w-16 truncate">{props.ask}</span>
@@ -1305,15 +1595,10 @@ function InboxAnswerBannerTitle(props: {
           </span>
         )}
       </TooltipTrigger>
-      {/* Beside the title: above it would cover the composer's thread and model line. */}
-      <TooltipPopup side="right">
-        {gt`Sends as “${{ prefix: props.prefix }}” and your text`}
+      <TooltipPopup>
+        <p>{gt`Sends as “${{ prefix: props.prefix }}” and your text`}</p>
+        {props.model === null ? null : <p>{gt`Model: ${{ model: props.model }}`}</p>}
       </TooltipPopup>
     </Tooltip>
   );
 }
-
-// Where the composer's answer goes: the thread keeps its own model, so this only names it. Its
-// own background, as the timeline scrolls under the composer overlay around the input surface.
-const ROUTE_CHIP_CLASS =
-  "mb-1 flex min-w-0 max-w-full items-center gap-1 self-start rounded-md bg-background px-1.5 py-0.5 text-muted-foreground text-xs";

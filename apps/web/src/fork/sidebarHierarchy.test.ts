@@ -9,6 +9,7 @@ import {
   isProjectScopeMultiSelectClick,
   isBackgroundBotThread,
   isHumanThread,
+  isInboxLane,
   isThreadRunning,
   removeSidebarFilterPreset,
   renameSidebarFilterPreset,
@@ -165,6 +166,34 @@ describe("classification", () => {
   });
 });
 
+describe("isInboxLane", () => {
+  const at = "2026-12-22T20:00:00.000Z";
+  const group = { id: "g", title: "Lanes" } as unknown as Thread["group"];
+
+  it.each([
+    ["the user started", thread("a", { createdBy: "user" }), false],
+    ["the user wrote in", thread("b", { latestUserAuthoredMessageAt: at }), false],
+    ["the user pinned", thread("c", { pinnedAt: at }), false],
+    ["a bot pointed at the user", thread("d", { title: "👉 Pick a logo" }), false],
+    ["a bot launched", thread("e", { lane: true, run: "running" }), true],
+    ["a bot opened with no launcher and no worktree", thread("f"), true],
+    ["the system started", thread("g", { createdBy: "system" }), true],
+    ["a bot grouped", thread("h", { group }), true],
+    ["a bot left failed", thread("i", { run: "failed" }), true],
+  ])("reads a thread %s", (_name, entry, lane) => {
+    expect(isInboxLane(entry)).toBe(lane);
+  });
+
+  it("follows a placement override over the rule, but not over a pin", () => {
+    const lane = thread("lane");
+    const mine = thread("mine", { createdBy: "user" });
+    expect(isInboxLane(lane, { [sidebarThreadKey(lane)]: "main" })).toBe(false);
+    expect(isInboxLane(mine, { [sidebarThreadKey(mine)]: "background" })).toBe(true);
+    const pinned = thread("mine", { createdBy: "user", pinnedAt: at });
+    expect(isInboxLane(pinned, { [sidebarThreadKey(mine)]: "background" })).toBe(false);
+  });
+});
+
 describe("isThreadRunning", () => {
   const awaited = [{ taskId: "bash-1", kind: "command", awaited: true }] as const;
 
@@ -264,6 +293,16 @@ describe("placement overrides", () => {
       toggleThreadPlacementOverride({ [key(lane)]: "main", ...other }, lane, "background"),
     ).toEqual(other);
     expect(toggleThreadPlacementOverride({ [key(mine)]: "background" }, mine, "main")).toEqual({});
+  });
+
+  it("sets an override against Inbox mode's rule, under which a wake thread leaves the sidebar", () => {
+    const wake = thread("wake", { title: "Desk · wake" });
+    expect(toggleThreadPlacementOverride({}, wake, "main", undefined, true)).toEqual({
+      [key(wake)]: "main",
+    });
+    expect(
+      toggleThreadPlacementOverride({ [key(wake)]: "main" }, wake, "background", undefined, true),
+    ).toEqual({});
   });
 
   it("moves overridden threads between the list and their parent", () => {

@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import {
   readLocalStorageValue,
@@ -7,53 +7,98 @@ import {
   writeLocalStorageValue,
 } from "~/hooks/useLocalStorage";
 
-import {
-  boardAskRevision,
-  boardItemKey,
-  isBoardAskRevision,
-  plainBoardText,
-  type RevisedBoardItem,
-} from "./board.logic";
+import { askQuestionCount } from "./askQuestions.logic";
+import { askOpenRound, askReturn, askSentMessage, askTurnsHold } from "./askTurns.logic";
+import { boardItemKey, parseBoardItemKey, plainBoardText } from "./board.logic";
 import type { BoardAnswerDestination } from "./boardAnswer.logic";
-import { readLatestBoardSnapshot, useBoardData, type BoardData, type BoardItem } from "./boardData";
+import {
+  readLatestBoardSnapshot,
+  useBoardData,
+  type BoardData,
+  type BoardDataSnapshot,
+  type BoardDesk,
+  type BoardItem,
+} from "./boardData";
+import { forgetInboxOpened } from "./inboxOpened";
 import { retireSentNotice } from "./inboxUiStore";
 
-export interface BoardSentAnswer {
+/** One message this Mac sent on an ask. */
+export interface BoardSentMessage {
   readonly answer: string;
+  readonly sentAt: string;
+  readonly environmentId: string;
+  readonly threadId: string;
+  /** The message it went out as; older builds didn't keep it. */
+  readonly messageId?: string | undefined;
+}
+
+/** What this Mac last sent on an ask, which holds the ask by the rules below. */
+export interface BoardSentAnswer extends BoardSentMessage {
+  /** What it sent before that since the ask last asked, oldest first; older builds kept none. */
+  readonly earlier?: ReadonlyArray<BoardSentMessage> | undefined;
   /** The ask, its domain and labels, so Closed can list it once it leaves the Board. */
   readonly ask?: string | undefined;
   readonly domain?: string | null | undefined;
   readonly labels?: ReadonlyArray<string> | undefined;
-  /** The ask as it read when answered, in an older build's narrower form (boardAnswerFingerprint). */
+  /** The ask's words when answered (boardAnswerFingerprint); the answer holds it until they change. */
   readonly fingerprint: string;
-  /** The ask's revision when answered (boardAskRevision); a bot that revises it asks again. */
-  readonly revision?: string | undefined;
-  readonly sentAt: string;
-  readonly environmentId: string;
-  readonly threadId: string;
-  /** The message the answer went out as; older builds didn't keep it. */
-  readonly messageId?: string | undefined;
+  /** The ask's start when answered, null for none; older builds didn't keep it. */
+  readonly startsAt?: string | null | undefined;
+  /** The ask was `when: later` when answered; older builds didn't keep it. */
+  readonly later?: boolean | undefined;
   /** A Reopen sent since: the answer no longer holds its ask, but Closed still shows it. */
   readonly reopenedAt?: string | undefined;
+  /** Its desk closed the ask since, so the answer doesn't hold the same id open again. */
+  readonly closed?: boolean | undefined;
+  /** Its desk snoozed or parked the ask since, so the answer lets go of it for good. */
+  readonly rescheduled?: boolean | undefined;
+  /** How many of the user's questions the ask had answered then; older builds didn't keep it. */
+  readonly questions?: number | undefined;
+  /** Its bot answered one more since: what went out was a question, so it lets go for good. */
+  readonly questioned?: boolean | undefined;
+  /** The Board has said `status: working` since it went out. */
+  readonly seenWorking?: boolean | undefined;
+  /** And then stopped: its bot handed the ask back, so the answer lets go of it for good. */
+  readonly handedBack?: boolean | undefined;
 }
+
+/** What stands on an ask: its newest message, and the ones before it since it last asked. */
+export type BoardStandingAnswer = BoardSentMessage & Pick<BoardSentAnswer, "earlier">;
+
+/** Everything sent on the ask since it last asked, oldest first. */
+export const boardSentMessages = (entry: BoardStandingAnswer): ReadonlyArray<BoardSentMessage> => [
+  ...(entry.earlier ?? []),
+  entry,
+];
 
 export type BoardSentAnswers = Readonly<Record<string, BoardSentAnswer>>;
 
 const SENT_ANSWERS_KEY = "t3code:fork:board-sent-answers";
+const SENT_MESSAGE_FIELDS = {
+  answer: Schema.String,
+  sentAt: Schema.String,
+  environmentId: Schema.String,
+  threadId: Schema.String,
+  messageId: Schema.optional(Schema.String),
+};
 const SentAnswersSchema = Schema.Record(
   Schema.String,
   Schema.Struct({
-    answer: Schema.String,
+    ...SENT_MESSAGE_FIELDS,
+    earlier: Schema.optional(Schema.Array(Schema.Struct(SENT_MESSAGE_FIELDS))),
     ask: Schema.optional(Schema.String),
     domain: Schema.optional(Schema.NullOr(Schema.String)),
     labels: Schema.optional(Schema.Array(Schema.String)),
     fingerprint: Schema.String,
-    revision: Schema.optional(Schema.String),
-    sentAt: Schema.String,
-    environmentId: Schema.String,
-    threadId: Schema.String,
-    messageId: Schema.optional(Schema.String),
+    startsAt: Schema.optional(Schema.NullOr(Schema.String)),
+    later: Schema.optional(Schema.Boolean),
     reopenedAt: Schema.optional(Schema.String),
+    closed: Schema.optional(Schema.Boolean),
+    rescheduled: Schema.optional(Schema.Boolean),
+    questions: Schema.optional(Schema.Number),
+    questioned: Schema.optional(Schema.Boolean),
+    seenWorking: Schema.optional(Schema.Boolean),
+    handedBack: Schema.optional(Schema.Boolean),
   }),
 );
 const NO_SENT_ANSWERS: BoardSentAnswers = {};
@@ -117,26 +162,44 @@ export function readBoardSentAnswers(): BoardSentAnswers {
   return readLocalStorageValue(SENT_ANSWERS_KEY, NO_SENT_ANSWERS, SentAnswersSchema);
 }
 
-type AnsweredItem = RevisedBoardItem & Pick<BoardItem, "checked">;
+type AskWords = Pick<BoardItem, "ask" | "summary" | "options">;
+type AskStart = Pick<BoardItem, "startsAt" | "when">;
+type AskNotes = Pick<BoardItem, "details" | "body">;
+type AskStatus = Pick<BoardItem, "status" | "turn" | "turnSince" | "turns" | "changes">;
+type AnsweredAsk = AskWords & AskStart & AskNotes;
 
-/** What a sent answer keeps of its ask: how it read, and enough for Closed to list it later. */
-export const boardSentAsk = (item: RevisedBoardItem) => ({
+/**
+ * What a sent answer keeps of its ask: how it read, its start, the questions its bot had answered,
+ * and enough for Closed to list it.
+ */
+export const boardSentAsk = (item: AnsweredAsk & Pick<BoardItem, "domain" | "labels">) => ({
   ask: item.ask,
   domain: item.domain,
   labels: item.labels,
   fingerprint: boardAnswerFingerprint(item),
-  revision: boardAskRevision(item),
+  startsAt: item.startsAt,
+  later: item.when === "later",
+  questions: askQuestionCount(item),
 });
 
-/** The ask's words and choices, as older builds recorded an answer's ask and read marks still do. */
-export const boardAnswerFingerprint = (item: Pick<BoardItem, "ask" | "summary" | "options">) =>
+/** The ask's words and choices, as an answer and the read marks record them. */
+export const boardAnswerFingerprint = (item: AskWords) =>
   JSON.stringify([item.ask, item.summary, item.options.map((option) => option.label)]);
 
-/** The question an answer was for, as every build's fingerprint records it: [ask, summary, options]. */
-function answeredQuestion(entry: BoardSentAnswer): { ask: string; summary: string } | null {
+const isText = (value: unknown) => typeof value === "string";
+
+/** The words an answer was for, as every build's fingerprint records them. */
+function answeredWords(
+  entry: BoardSentAnswer,
+): { ask: string; summary: string; choices: ReadonlyArray<string> } | null {
   try {
-    const [ask, summary] = JSON.parse(entry.fingerprint) as ReadonlyArray<unknown>;
-    return typeof ask === "string" && typeof summary === "string" ? { ask, summary } : null;
+    const [ask, summary, choices] = JSON.parse(entry.fingerprint) as ReadonlyArray<unknown>;
+    return typeof ask === "string" &&
+      typeof summary === "string" &&
+      Array.isArray(choices) &&
+      choices.every(isText)
+      ? { ask, summary, choices }
+      : null;
   } catch {
     return null;
   }
@@ -152,7 +215,7 @@ export function isBoardSentAnswerFor(
   entry: BoardSentAnswer,
   question: Pick<BoardItem, "ask" | "summary">,
 ): boolean {
-  const answered = answeredQuestion(entry);
+  const answered = answeredWords(entry);
   return (
     answered !== null &&
     sameBoardText(answered.ask, question.ask) &&
@@ -160,44 +223,323 @@ export function isBoardSentAnswerFor(
   );
 }
 
+/** The ask's question, summary and choices still read as they did when answered. */
+const readsAsAnswered = (entry: BoardSentAnswer, item: AskWords) => {
+  const choices = answeredWords(entry)?.choices;
+  return (
+    choices !== undefined &&
+    isBoardSentAnswerFor(entry, item) &&
+    choices.length === item.options.length &&
+    choices.every((choice, index) => sameBoardText(choice, item.options[index]!.label))
+  );
+};
+
 /**
- * The ask still reads as it did when answered. A bot working on the answer (or this Mac standing
- * in for it, withAnswersFromHere) is what the answer asked for, so `working` isn't a revision.
+ * The ask's desk gave it another start, one after the answer, or parked it (`when: later`), as an
+ * answer like "snooze until Monday" asks for. An unchanged start never counts, even once it passes.
  */
-const readsAsAnswered = (item: AnsweredItem, entry: BoardSentAnswer) =>
-  entry.revision === undefined
-    ? entry.fingerprint === boardAnswerFingerprint(item)
-    : isBoardAskRevision(
-        entry.revision,
-        item.status === "working" ? { ...item, status: null } : item,
-      );
+const rescheduledSince = (entry: BoardSentAnswer, item: AskStart): boolean => {
+  if (entry.rescheduled === true) return true;
+  if (entry.later === false && item.when === "later") return true;
+  if (entry.startsAt === undefined || item.startsAt === null) return false;
+  const start = Date.parse(item.startsAt);
+  return (
+    start > Date.parse(entry.sentAt) &&
+    (entry.startsAt === null || start !== Date.parse(entry.startsAt))
+  );
+};
 
-const time = (value: string | null) => (value === null ? Number.NaN : Date.parse(value));
+/** The ask's bot answered another of the user's questions since; an edited entry doesn't count. */
+const questionedSince = (entry: BoardSentAnswer, item: AskNotes): boolean =>
+  entry.questioned === true ||
+  (entry.questions !== undefined && askQuestionCount(item) > entry.questions);
 
-/** The bot looked at the item again after the answer went out. */
-const checkedSince = (item: AnsweredItem, entry: BoardSentAnswer) =>
-  time(item.checked) > time(entry.sentAt);
+/** The ask's bot said it was working after the answer went out, and no longer does. */
+const handedBackSince = (entry: BoardSentAnswer, item: AskStatus): boolean =>
+  entry.handedBack === true || (entry.seenWorking === true && item.status !== "working");
+
+/** The item's answer from this Mac, unless a Reopen or its desk closing the ask let go of it. */
+const heldAnswer = (sent: BoardSentAnswers, key: string): BoardSentAnswer | null => {
+  const entry = sent[key];
+  return entry === undefined || entry.reopenedAt !== undefined || entry.closed === true
+    ? null
+    : entry;
+};
 
 /**
- * The answer sent for this item, while it still stands: the item reads as it did, and the bot
- * either hasn't looked again or is still working on it. Null when the item can be answered.
+ * This Mac's answer to an ask with a history, until the history has it; from then on it's ignored.
+ * An ask that waits on the user in other words is a new one, which it doesn't answer.
+ */
+function pendingAnswer(
+  sent: BoardSentAnswers,
+  key: string,
+  item: AskWords & AskStatus,
+): BoardSentAnswer | null {
+  const entry = heldAnswer(sent, key);
+  if (entry === null || askTurnsHold(item.turns ?? [], entry)) return null;
+  return item.turn === "josh" && !readsAsAnswered(entry, item) ? null : entry;
+}
+
+/** The ask as the bots' machine will have it once it reads what this Mac just sent. */
+function withPendingAnswer<T extends AskStatus>(item: T, entry: BoardSentAnswer): T {
+  const turns = item.turns ?? [];
+  const pending = boardSentMessages(entry).filter((message) => !askTurnsHold(turns, message));
+  return {
+    ...item,
+    status: "working",
+    turn: "bot",
+    turnSince: item.turn === "bot" ? item.turnSince : pending[0]?.sentAt,
+    turns: [
+      ...turns,
+      ...pending.map(({ answer, sentAt, environmentId, threadId, messageId }) => ({
+        at: sentAt,
+        by: "josh" as const,
+        kind: "message",
+        text: answer,
+        environmentId,
+        threadId,
+        messageId,
+      })),
+    ],
+  };
+}
+
+/** What the user sent, from any device, that its bot hasn't given back yet. */
+function standingTurn(item: AskStatus): BoardStandingAnswer | null {
+  const messages = (askOpenRound(item)?.round.messages ?? []).flatMap(
+    (entry) => askSentMessage(entry) ?? [],
+  );
+  const newest = messages.at(-1);
+  return newest === undefined ? null : { ...newest, earlier: messages.slice(0, -1) };
+}
+
+/**
+ * The answer sent for this item while it stands, and the item takes no other. With a history, the
+ * bot's turn says so. Without one: until the ask's own words change, its desk snoozes or parks it,
+ * or its bot answers it as a question or works on it and hands it back, whatever else the bot does
+ * and however long it takes.
  */
 export function findBoardSentAnswer(
   sent: BoardSentAnswers,
   key: string,
-  item: AnsweredItem,
-): BoardSentAnswer | null {
-  const entry = sent[key];
-  if (entry === undefined || entry.reopenedAt !== undefined || !readsAsAnswered(item, entry)) {
-    return null;
+  item: AnsweredAsk & AskStatus,
+): BoardStandingAnswer | null {
+  if (item.turn !== undefined) {
+    const pending = pendingAnswer(sent, key, item);
+    return standingTurn(pending === null ? item : withPendingAnswer(item, pending));
   }
-  return checkedSince(item, entry) && item.status !== "working" ? null : entry;
+  const entry = heldAnswer(sent, key);
+  return entry !== null &&
+    readsAsAnswered(entry, item) &&
+    !rescheduledSince(entry, item) &&
+    !questionedSince(entry, item) &&
+    !handedBackSince(entry, item)
+    ? entry
+    : null;
 }
 
-/** Records an answer that went out from this Mac, outside a component (the Inbox's composer). */
+/** What brought an answered ask back: new words, a snooze or park, or its bot handing it back. */
+export type BoardAnswerRelease = "reworded" | "rescheduled" | "handedBack";
+
+/**
+ * The last message sent for this item before it asked again, and why it did. Null for a question,
+ * which its bot answered on the ask.
+ */
+export function findRevisedBoardAnswer(
+  sent: BoardSentAnswers,
+  key: string,
+  item: AnsweredAsk & AskStatus,
+): { readonly sent: BoardSentMessage; readonly release: BoardAnswerRelease } | null {
+  if (item.turn !== undefined) {
+    const returned = askReturn(item);
+    // A reply speaks for itself, at the top of the ask.
+    if (returned?.entry.kind !== "changed" || returned.message === null) return null;
+    const message = askSentMessage(returned.message);
+    if (message === null) return null;
+    return { sent: message, release: item.changes?.state === "same" ? "handedBack" : "reworded" };
+  }
+  const entry = heldAnswer(sent, key);
+  if (entry === null || questionedSince(entry, item)) return null;
+  const release = !readsAsAnswered(entry, item)
+    ? "reworded"
+    : rescheduledSince(entry, item)
+      ? "rescheduled"
+      : handedBackSince(entry, item)
+        ? "handedBack"
+        : null;
+  return release === null ? null : { sent: entry, release };
+}
+
+/** The keys of answers whose ask its desk has closed since, not marked `closed` yet. */
+export function boardAnswersClosed(data: BoardData | null, sent: BoardSentAnswers): string[] {
+  const desks = new Map((data?.desks ?? []).map((desk) => [desk.slug, desk]));
+  return Object.keys(sent).filter((key) => {
+    const entry = heldAnswer(sent, key);
+    const id = parseBoardItemKey(key);
+    const desk = desks.get(id?.deskSlug ?? "");
+    const done = desk?.done.find((candidate) => candidate.id === id?.itemId);
+    if (entry === null || desk === undefined || done === undefined) return false;
+    // Open as well, the closed one can be an earlier ask of the same id.
+    const open = desk.items.some((item) => item.id === id?.itemId);
+    return !open || Date.parse(done.closedAt) > Date.parse(entry.sentAt);
+  });
+}
+
+/** The keys of answers `pick` picks, on asks without a history: with one, only the history counts. */
+function heldAnswerKeys(
+  data: BoardData | null,
+  sent: BoardSentAnswers,
+  pick: (entry: BoardSentAnswer, item: BoardItem, desk: BoardDesk) => boolean,
+): string[] {
+  return (data?.desks ?? []).flatMap((desk) =>
+    desk.items.flatMap((item) => {
+      const key = boardItemKey(desk.slug, item.id);
+      const entry = heldAnswer(sent, key);
+      return entry !== null && item.turn === undefined && pick(entry, item, desk) ? [key] : [];
+    }),
+  );
+}
+
+/** The keys of answers whose ask its desk has snoozed or parked since, not marked `rescheduled` yet. */
+export const boardAnswersRescheduled = (data: BoardData | null, sent: BoardSentAnswers) =>
+  heldAnswerKeys(
+    data,
+    sent,
+    (entry, item) => entry.rescheduled !== true && rescheduledSince(entry, item),
+  );
+
+/** The keys of answers whose bot has answered them as a question since, not marked `questioned` yet. */
+export const boardAnswersQuestioned = (data: BoardData | null, sent: BoardSentAnswers) =>
+  heldAnswerKeys(
+    data,
+    sent,
+    (entry, item) => entry.questioned !== true && questionedSince(entry, item),
+  );
+
+/**
+ * The keys of answers whose ask says `status: working` in a read from after they went out, not
+ * marked `seenWorking` yet. A read from before says only what the bot did about an earlier message.
+ */
+export const boardAnswersSeenWorking = (
+  board: Pick<BoardDataSnapshot, "data" | "lastFetchedAt" | "failed">,
+  sent: BoardSentAnswers,
+) =>
+  heldAnswerKeys(
+    board.data,
+    sent,
+    (entry, item, desk) =>
+      entry.seenWorking !== true &&
+      item.status === "working" &&
+      board.lastFetchedAt !== null &&
+      Date.parse(board.lastFetchedAt) >= Date.parse(entry.sentAt) &&
+      // A failed read leaves its machine's asks as they were.
+      !board.failed.includes(desk.environmentId ?? ""),
+  );
+
+/** The keys of answers whose bot has handed their ask back since, not marked `handedBack` yet. */
+export const boardAnswersHandedBack = (data: BoardData | null, sent: BoardSentAnswers) =>
+  heldAnswerKeys(
+    data,
+    sent,
+    (entry, item) => entry.handedBack !== true && handedBackSince(entry, item),
+  );
+
+/**
+ * Gives an older build's answers, which kept no count of the questions answered on their ask, the
+ * count it has as this build first reads it, so only a later one lets go.
+ */
+export function countBoardAnswerQuestions(data: BoardData | null, sent: BoardSentAnswers): void {
+  const counts = new Map(
+    (data?.desks ?? []).flatMap((desk) =>
+      desk.items.flatMap((item) => {
+        const key = boardItemKey(desk.slug, item.id);
+        return sent[key] !== undefined && sent[key].questions === undefined
+          ? [[key, askQuestionCount(item)] as const]
+          : [];
+      }),
+    ),
+  );
+  if (counts.size === 0) return;
+  writeLocalStorageValue(
+    SENT_ANSWERS_KEY,
+    (current: BoardSentAnswers) => {
+      const next = { ...current };
+      for (const [key, questions] of counts) {
+        const entry = next[key];
+        if (entry !== undefined && entry.questions === undefined)
+          next[key] = { ...entry, questions };
+      }
+      return next;
+    },
+    NO_SENT_ANSWERS,
+    SentAnswersSchema,
+  );
+}
+
+/**
+ * Keeps what the Board can stop saying about those answers: a reopened ask leaves its desk's
+ * `done`, a snoozed one can lose its start again, a bot can tidy its answered questions away, and
+ * it works on an ask only for a while. Every mark but `seenWorking` lets go of them for good.
+ */
+export function markBoardAnswers(
+  keys: ReadonlyArray<string>,
+  mark: "closed" | "rescheduled" | "questioned" | "seenWorking" | "handedBack",
+): void {
+  if (keys.length === 0) return;
+  writeLocalStorageValue(
+    SENT_ANSWERS_KEY,
+    (current: BoardSentAnswers) => {
+      const next = { ...current };
+      for (const key of keys) {
+        const entry = next[key];
+        if (entry !== undefined) next[key] = { ...entry, [mark]: true };
+      }
+      return next;
+    },
+    NO_SENT_ANSWERS,
+    SentAnswersSchema,
+  );
+}
+
+/** Lets go of asks their bot handed back and shows them as unread, once per answer. */
+export function releaseHandedBackAnswers(keys: ReadonlyArray<string>): void {
+  const sent = readBoardSentAnswers();
+  const fresh = keys.filter((key) => sent[key] !== undefined && sent[key].handedBack !== true);
+  if (fresh.length === 0) return;
+  markBoardAnswers(fresh, "handedBack");
+  forgetInboxOpened(fresh);
+}
+
+/** Records an answer that went out from this Mac, outside a component. */
 export function rememberBoardSentAnswer(key: string, entry: BoardSentAnswer): void {
   writeBoardSentAnswers((current) => recordBoardSentAnswer(current, key, entry));
 }
+
+/** Records a message the Inbox's composer sent on `item`, after those that still stand on it. */
+export function rememberBoardMessage(
+  key: string,
+  item: AnsweredAsk & AskStatus,
+  entry: BoardSentAnswer,
+): void {
+  writeBoardSentAnswers((current) => {
+    const standing = findBoardSentAnswer(current, key, item);
+    return recordBoardSentAnswer(
+      current,
+      key,
+      standing === null
+        ? entry
+        : { ...entry, earlier: boardSentMessages(standing).map(sentMessage) },
+    );
+  });
+}
+
+const sentMessage = (message: BoardSentMessage): BoardSentMessage => ({
+  answer: message.answer,
+  sentAt: message.sentAt,
+  environmentId: message.environmentId,
+  threadId: message.threadId,
+  messageId: message.messageId,
+});
 
 /** A Reopen went out for the ask this answer closed, so the answer stops holding it. */
 export function retireBoardSentAnswer(key: string, sentAt: string, reopenedAt: string): void {
@@ -210,21 +552,52 @@ export function retireBoardSentAnswer(key: string, sentAt: string, reopenedAt: s
 }
 
 /**
- * The thread's record of an answer this Mac sent: its text after a queued edit, or null when the
- * message no longer answers the ask. Not a new answer, so a live Sent bar stays.
+ * The thread's record of a message this Mac sent (at `sentAt`): its text after a queued edit, or
+ * null when it no longer answers the ask, which leaves the ones sent beside it. Not a new answer,
+ * so a live Sent bar stays.
  */
 export function reviseBoardSentAnswer(key: string, sentAt: string, answer: string | null): void {
   writeLocalStorageValue(
     SENT_ANSWERS_KEY,
     (current: BoardSentAnswers) => {
       const entry = current[key];
-      if (entry === undefined || entry.sentAt !== sentAt || entry.answer === answer) return current;
-      if (answer !== null) return { ...current, [key]: { ...entry, answer } };
-      return Object.fromEntries(Object.entries(current).filter(([other]) => other !== key));
+      if (entry === undefined) return current;
+      const messages = boardSentMessages(entry);
+      if (!messages.some((message) => message.sentAt === sentAt && message.answer !== answer)) {
+        return current;
+      }
+      const revised = messages.flatMap((message) =>
+        message.sentAt !== sentAt
+          ? [sentMessage(message)]
+          : answer === null
+            ? []
+            : [{ ...sentMessage(message), answer }],
+      );
+      const newest = revised.at(-1);
+      if (newest === undefined) {
+        return Object.fromEntries(Object.entries(current).filter(([other]) => other !== key));
+      }
+      return {
+        ...current,
+        [key]: {
+          ...entry,
+          ...newest,
+          earlier: revised.length > 1 ? revised.slice(0, -1) : undefined,
+        },
+      };
     },
     NO_SENT_ANSWERS,
     SentAnswersSchema,
   );
+}
+
+/** Drops a queued message removed on this Mac from whatever ask it was sent on. */
+export function forgetBoardSentMessage(messageId: string): void {
+  for (const [key, entry] of Object.entries(readBoardSentAnswers())) {
+    for (const message of boardSentMessages(entry)) {
+      if (message.messageId === messageId) reviseBoardSentAnswer(key, message.sentAt, null);
+    }
+  }
 }
 
 /** The answer this Mac sent last, or null before any. */
@@ -250,27 +623,27 @@ export function recordBoardSentAnswer(
   return Object.fromEntries(entries);
 }
 
-// Long enough for a bot to pick an answer up; after that the item waits on Josh again.
-const ANSWERED_HERE_FOR_MS = 2 * 60 * 60 * 1000;
-
-/**
- * The board with items answered from this Mac shown as being worked on, until the bot's next
- * check of them says otherwise (it sets `status: working` itself, or rewrites the item).
- */
+/** The board with every item an answer from this Mac still holds shown as being worked on. */
 export function withAnswersFromHere(
   data: BoardData | null,
   sent: BoardSentAnswers,
-  now: number,
 ): BoardData | null {
-  if (data === null || Object.keys(sent).length === 0) return data;
+  if (data === null) return data;
   let changed = false;
   const desks = data.desks.map((desk) => {
     let deskChanged = false;
     const items = desk.items.map((item) => {
+      const key = boardItemKey(desk.slug, item.id);
+      if (item.turn !== undefined) {
+        const pending = pendingAnswer(sent, key, item);
+        // The turn decides, whatever a desk also wrote as the ask's status.
+        const status = item.turn === "bot" ? "working" : null;
+        if (pending === null && item.status === status) return item;
+        deskChanged = true;
+        return pending === null ? { ...item, status } : withPendingAnswer(item, pending);
+      }
       if (item.status === "working") return item;
-      const entry = findBoardSentAnswer(sent, boardItemKey(desk.slug, item.id), item);
-      if (entry === null || checkedSince(item, entry)) return item;
-      if (now - time(entry.sentAt) > ANSWERED_HERE_FOR_MS) return item;
+      if (findBoardSentAnswer(sent, key, item) === null) return item;
       deskChanged = true;
       return { ...item, status: "working" };
     });
@@ -288,16 +661,27 @@ export function withAnswersFromHere(
 export function useAnsweredBoardData(active = true) {
   const board = useBoardData(active);
   const [sent] = useBoardSentAnswers(active);
-  // The last read stands in for the clock: it moves every 30 seconds, plenty for a 2-hour expiry.
-  const now = board.lastFetchedAt === null ? Number.NaN : Date.parse(board.lastFetchedAt);
-  return { ...board, data: withAnswersFromHere(board.data, sent, now), sent };
+  const closed = boardAnswersClosed(board.data, sent).join("\n");
+  const rescheduled = boardAnswersRescheduled(board.data, sent).join("\n");
+  const questioned = boardAnswersQuestioned(board.data, sent).join("\n");
+  const seenWorking = boardAnswersSeenWorking(board, sent).join("\n");
+  const handedBack = boardAnswersHandedBack(board.data, sent).join("\n");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records on this device that a desk closed, snoozed, parked, answered a question on, worked on or handed back an answered ask, which the Board can stop saying
+  useEffect(() => {
+    if (closed !== "") markBoardAnswers(closed.split("\n"), "closed");
+    if (rescheduled !== "") markBoardAnswers(rescheduled.split("\n"), "rescheduled");
+    if (questioned !== "") markBoardAnswers(questioned.split("\n"), "questioned");
+    if (seenWorking !== "") markBoardAnswers(seenWorking.split("\n"), "seenWorking");
+    if (handedBack !== "") releaseHandedBackAnswers(handedBack.split("\n"));
+  }, [closed, handedBack, questioned, rescheduled, seenWorking]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fills in on this device what an older build's stored answers lack, from the Board as first read
+  useEffect(() => countBoardAnswerQuestions(board.data, sent), [board.data, sent]);
+  return { ...board, data: withAnswersFromHere(board.data, sent), sent };
 }
 
 /** useAnsweredBoardData as last read, for a check at send time outside React. */
 export function readAnsweredBoardData(): BoardData | null {
-  const board = readLatestBoardSnapshot();
-  const now = board.lastFetchedAt === null ? Number.NaN : Date.parse(board.lastFetchedAt);
-  return withAnswersFromHere(board.data, readBoardSentAnswers(), now);
+  return withAnswersFromHere(readLatestBoardSnapshot().data, readBoardSentAnswers());
 }
 
 const DestinationSchema = Schema.Union([

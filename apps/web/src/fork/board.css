@@ -38,10 +38,13 @@
 }
 
 /*
- * The collapsed Inbox item covers the thread's timeline, which stays mounted so ⌘E unfolds it at
- * once; hidden, its rows leave the tab order and the accessibility tree.
+ * The collapsed Inbox item covers the thread's timeline, which stays mounted so ⌘G unfolds it at
+ * once; hidden, its rows leave the tab order and the accessibility tree. The thread's spoken updates
+ * (aria-live) stay. The :has() sits on the conversation's children and looks only at their
+ * siblings: on a parent, or on nothing, every streamed update restyles the timeline or the page.
  */
-:has(> [data-fork-inbox-pane]) > :not([data-fork-inbox-pane]) {
+:is([data-workspace-area="conversation"] > :not([aria-live])):has(~ [data-fork-inbox-cover]),
+[data-fork-inbox-cover] ~ * {
   visibility: hidden;
 }
 

@@ -91,6 +91,7 @@ import {
 import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
 import type { ChatMarkdownContextReference } from "../ChatMarkdown";
 import { cn } from "~/lib/utils";
+import { BoardMessageText } from "~/fork/BoardMessageText";
 import { withoutScheduledDeliveryDirective } from "~/fork/scheduledDelivery";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -1487,6 +1488,7 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   markdownCwd: string | undefined;
   collapsible?: boolean;
 }) {
+  const ctx = use(TimelineRowCtx);
   const [expanded, setExpanded] = useState(false);
   const revealForFind = () => setExpanded(true);
   const revealRef = findRevealRef(revealForFind);
@@ -1522,12 +1524,21 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
             ref={contentRef}
             className={props.quotes.length ? "flex min-w-0 flex-col gap-2.5" : undefined}
           >
-            <UserMessageBody
+            {/* Fork: a Board answer names its ask in place of its `Board <id>:`. */}
+            <BoardMessageText
               text={props.text}
-              renderContextReference={props.renderContextReference}
-              skills={props.skills}
-              markdownCwd={props.markdownCwd}
-            />
+              environmentId={ctx.activeThreadEnvironmentId}
+              threadRef={ctx.threadRef}
+            >
+              {(text) => (
+                <UserMessageBody
+                  text={text}
+                  renderContextReference={props.renderContextReference}
+                  skills={props.skills}
+                  markdownCwd={props.markdownCwd}
+                />
+              )}
+            </BoardMessageText>
             {props.quotes.map(({ record, start }) => (
               <div key={start} className="min-w-0">
                 {props.renderContextReference(record)}

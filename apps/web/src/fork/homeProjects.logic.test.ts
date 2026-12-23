@@ -14,10 +14,14 @@ import {
   boardProjectEntries,
   chunkProgress,
   formatElapsed,
+  groupProjects,
   homeProjectLinks,
   homeProjects,
   pickProjectWidgets,
   projectHealth,
+  projectMilestones,
+  projectPill,
+  projectSearchHit,
   projectWidgetLine,
   verifiedStage,
 } from "./homeProjects.logic";
@@ -348,8 +352,7 @@ describe("project health", () => {
   const CENTRAL = "America/Chicago";
   // Monday 2026-12-21, 1:00 PM in Chicago.
   const now = Date.parse("2026-12-21T19:00:00.000Z");
-  const health = (extra: object, at = now, zone = CENTRAL) =>
-    projectHealth(plan(extra), at, zone).health;
+  const health = (extra: object, at = now, zone = CENTRAL) => projectHealth(plan(extra), at, zone);
 
   it("reads overdue, due soon, waiting, stale and on track from the entry's facts", () => {
     expect(health({ due: "2026-12-20" })).toBe("overdue");
@@ -383,23 +386,20 @@ describe("project health", () => {
     expect(health({ waiting, updatedAt: old })).toBe("waiting");
   });
 
-  it("turns a wait amber after a day, or after an hour on the due date", () => {
-    const since = (hours: number) => ({
-      on: "Legal",
-      since: new Date(now - hours * 3_600_000).toISOString(),
-    });
-    const amber = (extra: object) => projectHealth(plan(extra), now, CENTRAL).amber;
-    expect(amber({ waiting: since(23) })).toBe(false);
-    expect(amber({ waiting: since(24) })).toBe(true);
-    // Due today counts as due soon, which outranks the wait; past the due date it is overdue.
-    expect(projectHealth(plan({ due: "2026-12-21", waiting: since(1) }), now, CENTRAL)).toEqual({
-      health: "dueSoon",
-      amber: false,
-    });
-    const done = [{ title: "Outline", state: "done", note: "" }];
-    expect(amber({ due: "2026-12-21", chunks: done, waiting: since(0.5) })).toBe(false);
-    expect(amber({ due: "2026-12-21", chunks: done, waiting: since(1) })).toBe(true);
-    expect(amber({ due: "2026-12-29", chunks: done, waiting: since(1) })).toBe(false);
+  it("says in its pill what to flag first, and On track only for a project under way", () => {
+    const waiting = { on: "Legal", since: "2026-12-15T18:00:00.000Z" };
+    const updatedAt = "2026-12-01T12:00:00-06:00";
+    const pill = (extra: object) => projectPill(plan(extra), now, CENTRAL);
+    expect(pill({ due: "2026-12-20", waiting, updatedAt })).toBe("overdue");
+    expect(pill({ due: "2026-12-22", waiting, updatedAt })).toBe("dueSoon");
+    expect(pill({ waiting, updatedAt })).toBe("waiting");
+    expect(pill({ updatedAt })).toBe("stale");
+    expect(pill({})).toBe("onTrack");
+    // Nothing active yet: nothing to flag.
+    const todo = [{ title: "Outline", state: "todo", note: "" }];
+    expect(pill({ chunks: todo })).toBeNull();
+    expect(pill({ chunks: null, verified: ["scope"] })).toBeNull();
+    expect(pill({ chunks: todo, updatedAt })).toBe("stale");
   });
 
   it("turns over at midnight on the Mac's calendar, not Central's", () => {
@@ -517,6 +517,56 @@ describe("Projects entries", () => {
   });
 });
 
+describe("Projects list", () => {
+  const entry = (name: string, extra: object = {}) => ({
+    project: {
+      name,
+      plan: parseBoardPayload({
+        desks: [{ slug: "studio", name: "Studio", projects: [{ name, ...extra }] }],
+      })!.desks[0]!.projects![0]!,
+    },
+  });
+  const active = [{ title: "Draft", state: "active", note: "" }];
+
+  it("puts projects in progress first, then the ones waiting on others, then the rest, in the order given", () => {
+    const waiting = { on: "Legal", since: "2026-12-15T18:00:00.000Z" };
+    const groups = groupProjects([
+      entry("Rest 1"),
+      entry("Waiting, with work under way", { chunks: active, waiting }),
+      entry("Under way 1", { chunks: active }),
+      entry("Rest 2", { chunks: [{ title: "Held", state: "waiting", note: "" }] }),
+      entry("Under way 2", { chunks: active }),
+    ]);
+    expect(groups.map(({ id, entries }) => [id, entries.map((e) => e.project.name)])).toEqual([
+      ["inProgress", ["Under way 1", "Under way 2"]],
+      ["waiting", ["Waiting, with work under way"]],
+      ["upNext", ["Rest 1", "Rest 2"]],
+    ]);
+  });
+
+  it("counts a project's chunks, else its checkpoints, else nothing", () => {
+    const states = (extra: object) =>
+      projectMilestones(entry("Atlas", extra).project.plan).map((step) => step.state);
+    expect(states({ chunks: active, verified: ["scope"] })).toEqual(["active"]);
+    expect(states({ verified: ["scope", "qa"] })).toEqual(["done", "todo", "done", "todo", "todo"]);
+    expect(states({})).toEqual([]);
+  });
+
+  it("names what a search found when the project's name doesn't say it", () => {
+    const { project } = entry("Atlas launch", {
+      next: "Book the venue",
+      chunks: [{ title: "Contract", state: "done", note: "" }],
+    });
+    expect(projectSearchHit(project, "")).toBeNull();
+    expect(projectSearchHit(project, "ATLAS")).toBeNull();
+    expect(projectSearchHit(project, "venue")).toEqual({ kind: "next" });
+    expect(projectSearchHit(project, " contract ")).toEqual({
+      kind: "milestone",
+      title: "Contract",
+    });
+  });
+});
+
 describe("project widgets", () => {
   const entry = (name: string, pinned: boolean) => ({
     name,
@@ -530,27 +580,26 @@ describe("project widgets", () => {
     expect(pickProjectWidgets(pinned).map((widget) => widget.name)).toEqual(["B", "D"]);
   });
 
-  it("reads its line from the active chunk's note, else the wait, else what's next", () => {
+  it("says who it waits on, else its live run, else the active chunk's note, else what's next", () => {
     const now = Date.parse("2026-12-21T19:00:00.000Z");
     const waiting = { on: "Legal", since: "2026-12-19T15:00:00.000Z" };
     const chunks = [
       { title: "Draft", state: "active", note: "Second pass" },
       { title: "Review", state: "waiting", note: "With legal" },
     ] as const;
-    expect(projectWidgetLine({ chunks, waiting, next: "Ship" }, now)).toEqual({
-      kind: "note",
-      text: "Second pass",
-    });
-    const quiet = [{ title: "Draft", state: "active", note: "" }] as const;
-    expect(projectWidgetLine({ chunks: quiet, waiting, next: "Ship" }, now)).toEqual({
+    const line = (extra: object, run: string | null = null) =>
+      projectWidgetLine({ chunks: null, waiting: null, next: "Ship", ...extra }, run, now);
+    expect(line({ chunks, waiting }, "Export")).toEqual({
       kind: "waiting",
       on: "Legal",
       elapsed: "2d",
     });
-    expect(projectWidgetLine({ chunks: null, waiting: null, next: "Ship" }, now)).toEqual({
+    expect(line({ chunks }, "Export")).toEqual({ kind: "run", text: "Export" });
+    expect(line({ chunks })).toEqual({ kind: "note", text: "Second pass" });
+    expect(line({ chunks: [{ title: "Draft", state: "active", note: "" }] })).toEqual({
       kind: "next",
       text: "Ship",
     });
-    expect(projectWidgetLine({ chunks: null, waiting: null, next: "" }, now)).toBeNull();
+    expect(line({ next: "" })).toBeNull();
   });
 });

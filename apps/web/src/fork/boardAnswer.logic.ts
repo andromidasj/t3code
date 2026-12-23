@@ -1,4 +1,10 @@
 import { isListedThreadLineage } from "@t3tools/contracts";
+import {
+  assistantCitationLabel,
+  collectAssistantCitations,
+} from "@t3tools/shared/assistantCitations";
+import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 
 import {
   findDeskThreadRef,
@@ -25,6 +31,34 @@ export function boardItemAnswers(
 /** The reply a desk's thread acts on: `Board <id>: <option or text>`. */
 export const boardAnswerMessage = (itemId: string, answer: string) =>
   `Board ${itemId}: ${answer.trim()}`;
+
+/**
+ * An answer as text to read, not the links it went out as: each quote in it as “its words” (its
+ * comment), each image as [image], and any other attachment, file or thread by its name.
+ */
+export function readableBoardAnswer(sent: string): string {
+  const answer = composerFileLinksToPlainText(
+    replaceComposerContextReferences(sent, (reference) =>
+      reference.kind === "image" ? "[image]" : reference.label,
+    ),
+  );
+  let text = "";
+  let cursor = 0;
+  for (const { citation, start, end } of collectAssistantCitations(answer)) {
+    const { comment, ...quote } = citation;
+    text += `${answer.slice(cursor, start)}“${assistantCitationLabel(quote).trim()}”`;
+    if (comment !== undefined) text += ` (${comment.replace(/\s+/g, " ")})`;
+    cursor = end;
+  }
+  return (text + answer.slice(cursor)).trim();
+}
+
+/** Longer than any line is wide, so the rest of a long message stays out of the page. */
+const PREVIEW_CHARS = 200;
+
+/** A sent message as one line of text, for a line that truncates it. */
+export const boardAnswerPreview = (sent: string) =>
+  Array.from(readableBoardAnswer(sent).replace(/\s+/g, " ")).slice(0, PREVIEW_CHARS).join("");
 
 // The last resort for an item whose desk names no thread and matches no project here (Josh's
 // chief of staff desk).

@@ -81,7 +81,7 @@ const BoardRightPanelTab = lazy(() =>
 
 /** What the Split layout's panel shows beside the list. */
 export interface InboxSplitOpen {
-  readonly kind: "ask" | "request" | "closed" | "run";
+  readonly kind: "ask" | "request" | "closed" | "run" | "project";
   readonly key: string;
   /** Its own panel's entry (inboxAskPanelRef), which holds the tabs its links opened. */
   readonly hostRef: ScopedThreadRef;
@@ -212,8 +212,8 @@ export function useInboxSplitToggleKeys(input: {
 }
 
 /**
- * The Split layout's open ask, request, closed ask or job beside its list, in the app's own right
- * panel: its tab (`children`) first, then the links it opened, which are its own. Opening it always
+ * The Split layout's open ask, request, closed ask, job or project beside its list, in the app's own
+ * right panel: its tab (`children`) first, then the links it opened, which are its own. Opening it always
  * shows it, never a link; its thread's saved panel is neither read nor written. Escape goes back to
  * the open row, then closes the panel. Rendered unkeyed, so stepping through asks moves nothing.
  */

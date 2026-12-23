@@ -263,7 +263,8 @@ const FOLDS_REVISION_MARK = "v2:";
 
 /**
  * The Board's revision of an ask: everything it shows of the ask and everything that ranks,
- * places or routes it. An answer or a move made on one revision no longer stands on another.
+ * places or routes it. A move made on one revision no longer stands on another, and an answer
+ * written on one doesn't go out on another; one sent stands by its words (findBoardSentAnswer).
  */
 export const boardAskRevision = (item: RevisedBoardItem) => {
   // Folds show only beside details.
@@ -274,11 +275,6 @@ export const boardAskRevision = (item: RevisedBoardItem) => {
 /** The revision as builds before folds counted wrote it, to read the records they left. */
 export const legacyBoardAskRevision = (item: RevisedBoardItem) =>
   JSON.stringify(revisionFields(item));
-
-/** A recorded revision is the ask's, read in the encoding it was written in. */
-export const isBoardAskRevision = (recorded: string, item: RevisedBoardItem) =>
-  recorded ===
-  (recorded.startsWith(FOLDS_REVISION_MARK) ? boardAskRevision : legacyBoardAskRevision)(item);
 
 export function parseBoardItemKey(key: string): { deskSlug: string; itemId: string } | null {
   const slash = key.indexOf("/");
@@ -620,10 +616,17 @@ export function findBoardDoneItem(
 }
 
 /**
+ * Whether board.py read every ask of the desk: it skips one whose file it can't parse and reports
+ * the file. Trouble with `runs.json` is about its jobs.
+ */
+export const deskAsksRead = (desk: Pick<BoardDesk, "errors">) =>
+  desk.errors.every((error) => error.startsWith("runs.json"));
+
+/**
  * Whether the Board lists `key` open, or has closed it: the Board that holds its desk answered,
  * its read went through, and the desk no longer lists it open. Unknown while its machine hasn't
- * answered, a read on it failed, its desk isn't loaded, or the desk reports files it couldn't
- * read (board.py skips an item whose file fails to parse, so its absence proves nothing).
+ * answered, a read on it failed, its desk isn't loaded, or some of the desk's asks couldn't be
+ * read (deskAsksRead), so its absence proves nothing.
  */
 export function boardAskState(
   board: Pick<BoardDataSnapshot, "data" | "unanswered" | "failed">,
@@ -633,7 +636,7 @@ export function boardAskState(
   const parsed = parseBoardItemKey(key);
   const desk = board.data?.desks.find((entry) => entry.slug === parsed?.deskSlug);
   const environmentId = desk?.environmentId ?? null;
-  if (desk === undefined || environmentId === null || desk.errors.length > 0) return "unknown";
+  if (desk === undefined || environmentId === null || !deskAsksRead(desk)) return "unknown";
   return board.unanswered.includes(environmentId) || board.failed.includes(environmentId)
     ? "unknown"
     : "gone";

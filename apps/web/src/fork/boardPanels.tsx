@@ -61,14 +61,16 @@ export function IconAction(props: {
   onClick: () => void;
   children: ReactNode;
   disabled?: boolean;
+  /** Sized and bordered as a page toolbar's buttons. */
+  outlined?: boolean;
 }) {
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <Button
-            variant="ghost"
-            size="icon-xs"
+            variant={props.outlined ? "outline" : "ghost"}
+            size={props.outlined ? "icon" : "icon-xs"}
             aria-label={props.label}
             disabled={props.disabled}
             onClick={(event: MouseEvent) => {
@@ -406,12 +408,16 @@ export function BoardSideThread(props: {
  * The bot board's refresh, with a warning while it fails to load and a way to set one up, for the
  * Board tab and the Inbox.
  */
-export function BoardRefreshStatus(props: { board: BoardDataHandle; onConnect: () => void }) {
+export function BoardRefreshStatus(props: {
+  board: BoardDataHandle;
+  onConnect: () => void;
+  outlined?: boolean;
+}) {
   const gt = useGT();
-  const { board } = props;
+  const { board, outlined = false } = props;
   if (board.source === null) {
     return (
-      <IconAction label={gt`Connect Board`} onClick={props.onConnect}>
+      <IconAction label={gt`Connect Board`} outlined={outlined} onClick={props.onConnect}>
         <PlugIcon />
       </IconAction>
     );
@@ -432,8 +438,8 @@ export function BoardRefreshStatus(props: { board: BoardDataHandle; onConnect: (
   return (
     <>
       {warning}
-      <IconAction label={gt`Refresh bot board`} onClick={board.refresh}>
-        <RefreshIcon size="sm" refreshing={board.loading} />
+      <IconAction label={gt`Refresh bot board`} outlined={outlined} onClick={board.refresh}>
+        <RefreshIcon size={outlined ? "md" : "sm"} refreshing={board.loading} />
       </IconAction>
     </>
   );

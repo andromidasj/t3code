@@ -9,6 +9,7 @@ import {
   type ActionNeededThread,
 } from "./actionNeeded.logic";
 import { useForkSettings } from "./forkSettings";
+import { isInboxMode } from "./inboxView";
 import { findNestedParent } from "./hybridThreads.logic";
 import { sidebarThreadKey, type SidebarHierarchyView } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
@@ -39,7 +40,8 @@ export function useForkActionNeeded<T extends ActionNeededThread>(input: {
   readonly launcherEdges?: LauncherEdges;
   readonly onNavigate: (ref: ScopedThreadRef) => void;
 }): ForkActionNeeded<T> {
-  const { threadPlacementOverrides } = useForkSettings();
+  const settings = useForkSettings();
+  const { threadPlacementOverrides } = settings;
   const nowMinute = useNowMinute();
   const { hierarchy, nested, spaces, routeThreadKey } = input;
   const view = spaces.view;
@@ -66,7 +68,8 @@ export function useForkActionNeeded<T extends ActionNeededThread>(input: {
         : { shownSpaceId: view.shownSpace.id, spaceIdsByThreadKey: view.spaceIdsByThreadKey },
   });
   return {
-    rows,
+    // Inbox mode lists the shown Space's under Needs you.
+    rows: isInboxMode(settings) ? rows.filter((row) => row.spaceId !== null) : rows,
     spaceById: new Map(view?.resolved.spaces.map((space) => [space.id, space]) ?? []),
     open: (row) => {
       const ref = scopeThreadRef(row.thread.environmentId, row.thread.id);

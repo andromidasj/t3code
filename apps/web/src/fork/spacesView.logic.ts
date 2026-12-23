@@ -11,7 +11,9 @@ import { inboxThreadRequest } from "./inbox.logic";
 import { isLiveThread } from "./liveThreads.logic";
 import {
   isHumanThread,
+  isInboxLane,
   isThreadRunning,
+  isWaitingOnUser,
   sidebarThreadKey,
   threadNeedsMe,
 } from "./sidebarHierarchy";
@@ -173,6 +175,8 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   readonly now: string;
   readonly localLastVisitedAt: Readonly<Record<string, string>>;
   readonly placementOverrides?: ThreadPlacementOverrides;
+  /** Inbox mode, where a bot's finished or failed lane is Running's, not the user's. */
+  readonly inboxMode?: boolean;
   /** Same-environment launched lanes' launchers, as the sidebar nests them. */
   readonly launcherEdges?: LauncherEdges;
   /** The launchers a request's root follows, nested or not; else `launcherEdges`. */
@@ -220,9 +224,14 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   const lanesRunning = new Set<string>();
   for (const [key, thread] of lineage) {
     if (!isLiveThread(thread, input.now)) continue;
-    const needs = threadNeedsMe(thread, input.placementOverrides, input.launcherEdges);
+    const inboxLane = input.inboxMode === true && isInboxLane(thread, input.placementOverrides);
+    const needs = inboxLane
+      ? isWaitingOnUser(thread)
+      : threadNeedsMe(thread, input.placementOverrides, input.launcherEdges);
     const unread =
-      isHumanThread(thread, input.placementOverrides, input.launcherEdges) && isUnread(thread);
+      !inboxLane &&
+      isHumanThread(thread, input.placementOverrides, input.launcherEdges) &&
+      isUnread(thread);
     // A request waits in its root thread's Space only, as its Needs you lists it.
     const requestSpace =
       needs && inboxThreadRequest(thread) !== null

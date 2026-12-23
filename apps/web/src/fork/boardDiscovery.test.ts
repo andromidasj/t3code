@@ -373,7 +373,15 @@ describe("loading each environment's Boards", () => {
     await loadBoards(plain, results, reads, () => {});
     expect(state()).toBe("open");
     // Closed by its bot, while a read fails: the last good read still holds it.
-    const done = { id: "c", ask: "Ask c", summary: "", domain: null, labels: [], thread: null };
+    const done = {
+      id: "c",
+      ask: "Ask c",
+      type: "",
+      summary: "",
+      domain: null,
+      labels: [],
+      thread: null,
+    };
     const closed = data("", desk("personal", [], { done: [{ ...done, closedAt: "2026-12-20" }] }));
     bots = { ok: false, error: "Timed out" };
     await loadBoards(plain, results, reads, () => {});

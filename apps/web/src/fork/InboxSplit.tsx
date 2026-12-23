@@ -28,7 +28,7 @@ export type InboxSplitSelection =
   | { readonly kind: "ask"; readonly key: string; readonly row: BoardItemRow }
   | { readonly kind: "request"; readonly key: string; readonly threadRef: ScopedThreadRef }
   | {
-      readonly kind: "closed" | "run";
+      readonly kind: "closed" | "run" | "project";
       readonly key: string;
       readonly title: string;
       /** Its Board's machine; null for the first connected one. */
@@ -128,7 +128,7 @@ export function InboxSplit(props: {
     );
   return (
     <InboxSplitPanel open={open} layoutElement={props.layoutElement} onClose={props.onClose}>
-      {kind === "closed" || kind === "run" ? (
+      {kind === "closed" || kind === "run" || kind === "project" ? (
         selection.content
       ) : (
         <>

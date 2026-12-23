@@ -31,6 +31,7 @@ import {
   showThreadPopoutCitation,
 } from "../threadPopoutStore";
 import { environmentThreadShells } from "~/state/threads";
+import { openCitedAsk } from "~/fork/askCitation";
 import { randomUUID } from "./utils";
 
 declare module "@tanstack/react-router" {
@@ -156,6 +157,8 @@ export function openAssistantCitation(
   citation: AssistantCitation,
   parentThreadId: ThreadId | null,
 ) {
+  // Fork: a quote from an Inbox ask opens the ask.
+  if (openCitedAsk(navigate, citation)) return;
   const threadRef = scopeThreadRef(citation.environmentId, citation.threadId);
   if (revealThreadPopout(threadRef)) {
     showThreadPopoutCitation(threadRef, { citation, activation: randomUUID() });

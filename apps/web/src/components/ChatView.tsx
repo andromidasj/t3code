@@ -65,7 +65,7 @@ import {
   InboxItemCard,
   InboxItemComposerBar,
   InboxItemPane,
-  useForkInboxAnswerBanner,
+  useForkInboxComposer,
   useForkInboxRoute,
   withInboxAskTimeline,
 } from "~/fork/InboxItemView";
@@ -3239,7 +3239,10 @@ export default function ChatView(props: ChatViewProps) {
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
   // Fork: what the composer's send does while it answers an Inbox ask.
-  const forkInboxAnswerBanner = useForkInboxAnswerBanner(forkInbox, routeThreadRef);
+  const { banner: forkInboxAnswerBanner, followUp: forkInboxFollowUp } = useForkInboxComposer(
+    forkInbox,
+    routeThreadRef,
+  );
   const composerBannerItems = (() => {
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
     const forkInboxItems = forkInboxAnswerBanner === null ? [] : [forkInboxAnswerBanner];
@@ -4419,6 +4422,7 @@ export default function ChatView(props: ChatViewProps) {
                           inbox={forkInbox}
                           threadRef={routeThreadRef}
                           composerRef={composerRef}
+                          bottomInset={composerReservedHeight}
                           pendingQuestion={pendingUserInputs.length > 0}
                         />
                       </>
@@ -4495,6 +4499,13 @@ export default function ChatView(props: ChatViewProps) {
                   bottomInset={composerReservedHeight}
                   pendingApproval={activePendingApproval !== null}
                   pendingQuestion={pendingUserInputs.length > 0}
+                  onCite={citeAssistantTextStable}
+                  getShortcutContext={getShortcutContextStable}
+                  onAskInSideChat={
+                    sideChat.available && sideChatDisabledReason === null
+                      ? askInSideChatStable
+                      : undefined
+                  }
                 />
               ) : null}
               {showScrollToBottom && !isThreadFindActive && (
@@ -4631,8 +4642,13 @@ export default function ChatView(props: ChatViewProps) {
                                   isLocalDraftThread && activeProject === null
                                 }
                                 phase={phase}
-                                // Fork: an Inbox ask's Board answer always queues.
-                                canSteer={canSteer && forkInbox === null}
+                                // Fork: an Inbox ask's answer always queues; a follow-up steers as
+                                // usual, except into an approval (see useComposerSend).
+                                canSteer={
+                                  canSteer &&
+                                  (forkInbox === null ||
+                                    (forkInboxFollowUp && pendingApprovals.length === 0))
+                                }
                                 canInterrupt={canInterruptRunningThread}
                                 isSendBusy={
                                   (isSendBusy && !sendQueuesBehindSetup) ||

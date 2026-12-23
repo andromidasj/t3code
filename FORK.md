@@ -391,7 +391,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      thread with an answer of yours to its ask counts as written in: the shell holds only when you
      last wrote. A row opens its thread; its ⋯ menu's Move to main sidebar, and the thread menu's
      Move to Running, override the rule (the same saved choice as Nest under parent). A thread that
-     is a listed job's owner or belongs to a card's ask shows only as that; one waiting on you is
+     is a listed job's owner or belongs to a card's ask shows only as that, unless it failed, which
+     always lists; one waiting on you is
      in Needs you (in Running too, as Waiting on you, only when another Space's lists it); and a
      finished one whose ask is in Needs you is left to it. The Board's work and what waits on
      others, Today and Scheduled jobs stay on the Board, off the Inbox; Running's count holds its

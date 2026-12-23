@@ -822,7 +822,8 @@ const LANE_ORDER: Readonly<Record<InboxLaneStatus, number>> = {
 /**
  * The Space's bot threads for Running. One that waits on the user is Needs you's (`requests`), and
  * one that a listed job or answered ask belongs to (`shownBy`) shows as that; a finished one whose
- * ask waits on the user (`askedBy`) isn't with its bot.
+ * ask waits on the user (`askedBy`) isn't with its bot. A failed one always lists: neither card
+ * says so.
  */
 function inboxLanes(input: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
@@ -837,7 +838,7 @@ function inboxLanes(input: {
     .flatMap((thread): InboxLaneEntry[] => {
       const key = sidebarThreadKey(thread);
       if (thread.deletedAt !== null || !isInboxLane(thread, rules.placementOverrides)) return [];
-      if (requested.has(key) || input.shownBy.has(key)) return [];
+      if (requested.has(key)) return [];
       const snoozed = effectiveSnoozed(thread, { now: rules.now });
       // A snoozed thread is live but for its snooze.
       if (
@@ -857,7 +858,8 @@ function inboxLanes(input: {
             : thread.latestRun?.status === "failed"
               ? "failed"
               : "finished";
-      if (LANE_ORDER[status] > 0 && input.askedBy.has(key)) return [];
+      if (status !== "failed" && input.shownBy.has(key)) return [];
+      if ((status === "finished" || status === "snoozed") && input.askedBy.has(key)) return [];
       const at = lastActivityMs(thread);
       return [
         { kind: "lane", key, thread, status, at: at === 0 ? null : new Date(at).toISOString() },

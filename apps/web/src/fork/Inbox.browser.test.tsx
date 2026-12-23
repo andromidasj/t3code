@@ -11080,6 +11080,40 @@ it("lists a lane once: a waiting one under Needs you, a job's owner and an answe
   );
 });
 
+it("lists a failed lane beside the job, answered ask or open ask it belongs to (Deep Review r1 #5, #6)", async () => {
+  const failed = (name: string, title: string) =>
+    botThread(name, title, { shell: { status: "failed" } });
+  const owner = failed("lane-owner", "Nightly lane");
+  const asked = failed("lane-asked", "Deploy lane");
+  const waited = failed("lane-between", "Budget lane");
+  const link = (thread: FakeThread) => `t3-thread://v2/${ENVIRONMENT_ID}/${thread.id}`;
+  const desk = BOARD.desks[0]!;
+  const threads: Readonly<Record<string, FakeThread>> = { deploy: asked, budget: waited };
+  await using _env = await mountInbox({
+    view: "inbox",
+    threads: [owner, asked, waited],
+    board: {
+      ...BOARD,
+      desks: [
+        {
+          ...desk,
+          items: desk.items.map((item) =>
+            threads[item.id] ? { ...item, thread: link(threads[item.id]!) } : item,
+          ),
+          runs: [fakeBoardRun("render/nightly", owner.id)],
+        },
+      ],
+    },
+  });
+  await expect.element(mainRow(/How much budget/)).toBeVisible();
+  await tab(/^Running/).click();
+  await vi.waitFor(() =>
+    expect(rowKeys(lanesFinished()).toSorted()).toEqual(keysOf([asked, waited, owner])),
+  );
+  await expect.element(mainRow(/Budget lane/)).toMatchTextContent(/Failed/);
+  expect(rowKeys(runningList()).slice(0, 2)).toEqual([runKey("render/nightly"), "studio/deploy"]);
+});
+
 it("folds a long lane group behind N more, and searches all of it", async () => {
   const lanes = Array.from({ length: 8 }, (_, index) =>
     botThread(`lane-${index}`, `Report ${index}`, {

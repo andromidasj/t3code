@@ -4,7 +4,7 @@ import { T, useGT } from "gt-react";
 import { AlarmClockIcon, BotIcon, FolderKanbanIcon, InboxIcon } from "lucide-react";
 import { useEffect, useLayoutEffect } from "react";
 
-import { useSidebar } from "~/components/ui/sidebar";
+import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
@@ -15,6 +15,7 @@ import { readThreadShell } from "~/state/entities";
 import { boardAskState, parseBoardItemKey } from "./board.logic";
 import { boardRunState } from "./inboxRuns.logic";
 import { useAnsweredBoardData } from "./boardSentAnswers";
+import { FORK_SIDEBAR_ICON, ForkSidebarMenu } from "./ForkSidebarMenu";
 import { InboxCountChip } from "./InboxCountChip";
 import { inboxWidgets, InboxWidgetSlot } from "./InboxProjects";
 import { useForkSettings } from "./forkSettings";
@@ -50,6 +51,7 @@ import {
   useRouteInboxTab,
   type SidebarView,
 } from "./inboxView";
+import { RUNNING_DOT_CLASS } from "./runningLook";
 import type { SpaceScope } from "./spacesView.logic";
 import { useInboxShown } from "./InboxItemScope";
 import { useInboxUiStore } from "./inboxUiStore";
@@ -260,7 +262,7 @@ function useSidebarSection(
 
 /**
  * Inbox mode's sidebar under the Space's header, one flat list always shown: the Inbox's places
- * with their counts (the main panel's lists), a divider unless projects end them, then the Threads
+ * with their counts (the main panel's lists), then the Threads
  * label over the list below. Owns Open Needs you's key: from a thread the Space's last Inbox place, from another tab
  * of the Inbox Needs you, and from Needs you back to the last thread.
  */
@@ -300,32 +302,25 @@ export function InboxSections(props: {
   }, [inboxMode, onKeyDown]);
   if (!inboxMode || props.hidden) return null;
   return (
-    <div data-fork-space-slide className="flex flex-col gap-px px-1 pt-1 not-pointer-fine:pt-4">
+    <div data-fork-space-slide className="flex flex-col pt-1 not-pointer-fine:pt-4">
       <InboxSectionRows all={all} />
-      {/* The projects end the places by themselves. */}
-      {inboxWidgets(all.projects).length > 0 ? null : (
-        <div role="separator" className="mx-2 my-1 border-sidebar-border border-t" />
-      )}
-      <h2 className="px-2 pt-1.5 pb-1 font-medium text-2xs text-sidebar-muted-foreground uppercase tracking-wide">
+      <h2 className="px-2 pt-3 pb-1 font-medium text-sidebar-muted-foreground text-xs">
         <T context="sidebar section that lists threads">Threads</T>
       </h2>
     </div>
   );
 }
 
-const SECTION_ROW_CLASS =
-  "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md text-left outline-none transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:bg-sidebar-row-hover focus-visible:text-sidebar-foreground";
-
 const PLACE_ICONS: Readonly<Record<SidebarTab, React.ReactNode>> = {
-  needs: <InboxIcon aria-hidden className="size-4 shrink-0" />,
-  running: <BotIcon aria-hidden className="size-4 shrink-0" />,
-  projects: <FolderKanbanIcon aria-hidden className="size-4 shrink-0" />,
-  snoozed: <AlarmClockIcon aria-hidden className="size-4 shrink-0" />,
+  needs: <InboxIcon aria-hidden className={FORK_SIDEBAR_ICON} />,
+  running: <BotIcon aria-hidden className={FORK_SIDEBAR_ICON} />,
+  projects: <FolderKanbanIcon aria-hidden className={FORK_SIDEBAR_ICON} />,
+  snoozed: <AlarmClockIcon aria-hidden className={FORK_SIDEBAR_ICON} />,
 };
 
 /**
  * The Inbox's places, each with its whole count (the main list's picks narrow only that list):
- * Needs you, amber while it holds any, Running, with a green dot while it does, Snoozed, and
+ * Needs you, amber while it holds any, Running, with a dot while it does, Snoozed, and
  * Projects over the Space's project widgets. They open the main panel's list; the row of a project
  * open there stands in for Projects as the selected one.
  */
@@ -354,24 +349,17 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
   };
   return (
     <nav aria-label={gt`Inbox sections`}>
-      <ul className="flex flex-col gap-px">
+      <ForkSidebarMenu>
         {SIDEBAR_TABS.map((id) => {
           const count = inboxTabCount(props.all, id);
           const active = shown && tab === id && !(id === "projects" && openHasRow);
           // Needs you names Open Needs you's key, which opens the Space's last Inbox place.
           const keyLabel = id === "needs" ? openInboxLabel : null;
           const rowProps = {
-            type: "button",
+            isActive: active,
             "aria-current": active ? "page" : undefined,
             "aria-keyshortcuts": keyLabel === null ? undefined : openInboxAria,
             onClick: () => void openTab(id),
-            className: cn(
-              SECTION_ROW_CLASS,
-              "h-8 px-2 text-sm",
-              active
-                ? "bg-sidebar-row-selected font-medium text-sidebar-foreground focus-visible:bg-sidebar-row-active"
-                : "text-sidebar-muted-foreground",
-            ),
           } as const;
           const content = (
             <>
@@ -381,25 +369,23 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
                 <span
                   aria-hidden
                   data-inbox-running-dot
-                  className="size-1.5 shrink-0 rounded-full bg-success"
+                  className={cn("size-1.5 shrink-0 rounded-full", RUNNING_DOT_CLASS)}
                 />
               ) : null}
               {count === 0 ? null : (
-                <InboxCountChip
-                  count={count}
-                  onAccent={active}
-                  tone={id === "needs" ? "warning" : undefined}
-                />
+                <InboxCountChip count={count} tone={id === "needs" ? "warning" : undefined} />
               )}
             </>
           );
           return (
-            <li key={id}>
+            <SidebarMenuItem key={id}>
               {keyLabel === null ? (
-                <button {...rowProps}>{content}</button>
+                <SidebarMenuButton {...rowProps}>{content}</SidebarMenuButton>
               ) : (
                 <Tooltip>
-                  <TooltipTrigger render={<button {...rowProps} />}>{content}</TooltipTrigger>
+                  <TooltipTrigger render={<SidebarMenuButton {...rowProps} />}>
+                    {content}
+                  </TooltipTrigger>
                   <TooltipPopup side="right">
                     <span className="flex flex-col gap-0.5">
                       <span>{`${labels[id]} · ${keyLabel}`}</span>
@@ -411,10 +397,10 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
                 </Tooltip>
               )}
               {id === "projects" ? <InboxWidgetSlot widgets={widgets} openKey={openKey} /> : null}
-            </li>
+            </SidebarMenuItem>
           );
         })}
-      </ul>
+      </ForkSidebarMenu>
     </nav>
   );
 }

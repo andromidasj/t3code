@@ -2,13 +2,7 @@ import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { HouseIcon, LayoutGridIcon } from "lucide-react";
 
-import { Badge } from "~/components/ui/badge";
-import {
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
-} from "~/components/ui/sidebar";
+import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { selectActiveRightPanel, useRightPanelStore } from "~/rightPanelStore";
@@ -18,6 +12,8 @@ import { boardForSpace, countNeedsMe, countReadyBoardItems } from "./board.logic
 import { useBoardDestination, useToggleBoard } from "./boardNavigation";
 import { boardShortcutLabel, homeShortcutLabel } from "./boardShortcut";
 import { useAnsweredBoardData } from "./boardSentAnswers";
+import { FORK_SIDEBAR_ICON, ForkSidebarMenu } from "./ForkSidebarMenu";
+import { InboxCountChip } from "./InboxCountChip";
 import { useBoardPagesMode } from "./inboxView";
 import { filterSpaceThreads } from "./spacesView.logic";
 import { useSpaceScope } from "./useSpaceScope";
@@ -37,7 +33,7 @@ export function SidebarPagesNav() {
   });
   if (!boardPages) return null;
   return (
-    <SidebarMenu className="mt-1 not-pointer-fine:mt-2.5 [&_button:enabled]:cursor-pointer">
+    <ForkSidebarMenu className="mt-1 not-pointer-fine:mt-2.5">
       <SidebarMenuItem>
         <Tooltip>
           <TooltipTrigger
@@ -52,14 +48,14 @@ export function SidebarPagesNav() {
               />
             }
           >
-            <HouseIcon />
+            <HouseIcon className={FORK_SIDEBAR_ICON} />
             {gt`Home`}
           </TooltipTrigger>
           <TooltipPopup side="right">{gt`Home` + " (" + homeShortcutLabel() + ")"}</TooltipPopup>
         </Tooltip>
       </SidebarMenuItem>
       <SidebarBoardRow />
-    </SidebarMenu>
+    </ForkSidebarMenu>
   );
 }
 
@@ -101,12 +97,10 @@ function SidebarBoardRow() {
                 toggleBoard();
               }}
             >
-              <LayoutGridIcon />
+              <LayoutGridIcon className={FORK_SIDEBAR_ICON} />
               <span className="min-w-0 flex-1 truncate">{name}</span>
               {count > 0 ? (
-                <Badge aria-hidden size="sm" variant={liveCount > 0 ? "warning" : "outline"}>
-                  {count > 99 ? "99+" : count}
-                </Badge>
+                <InboxCountChip count={count} tone={liveCount > 0 ? "warning" : undefined} />
               ) : null}
             </SidebarMenuButton>
           }

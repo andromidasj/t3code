@@ -44,7 +44,8 @@ export function ActionNeededStrip(props: {
     <section
       data-testid="action-needed-strip"
       aria-label={gt`Action needed`}
-      className="mx-2 mb-1.5 overflow-hidden rounded-lg border border-sidebar-border bg-sidebar-control-surface/50"
+      // Under the saved views, whose chips can wrap down to it, it keeps the gap it leaves the list.
+      className="mx-2 mb-1.5 overflow-hidden [[data-testid=sidebar-filter-bar]+&]:mt-1.5 rounded-lg border border-sidebar-border bg-sidebar-control-surface/50"
     >
       <div className="flex h-7 items-center gap-1.5 px-2.5 text-xs">
         <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />

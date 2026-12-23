@@ -371,7 +371,7 @@ describe("answers to an ask with a history", () => {
     // Whatever else the desk changes meanwhile, and past another device's earlier message.
     for (const entry of [
       asked,
-      ask("josh", [], { summary: "Reworded.", startsAt: at(60 * 24) }),
+      ask("josh", [], { details: "Checked again.", startsAt: at(60 * 24) }),
       ask("josh", [said("Earlier", -5, "m0"), bot("reply", -2, "Done.")]),
       ask("josh", [said("snooze until 9am", 1, "m0")]),
     ]) {

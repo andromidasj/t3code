@@ -266,14 +266,18 @@ const heldAnswer = (sent: BoardSentAnswers, key: string): BoardSentAnswer | null
     : entry;
 };
 
-/** This Mac's answer to an ask with a history, until the history has it; from then on it's ignored. */
+/**
+ * This Mac's answer to an ask with a history, until the history has it; from then on it's ignored.
+ * An ask that waits on the user in other words is a new one, which it doesn't answer.
+ */
 function pendingAnswer(
   sent: BoardSentAnswers,
   key: string,
-  item: AskStatus,
+  item: AskWords & AskStatus,
 ): BoardSentAnswer | null {
   const entry = heldAnswer(sent, key);
-  return entry === null || askTurnsHold(item.turns ?? [], entry) ? null : entry;
+  if (entry === null || askTurnsHold(item.turns ?? [], entry)) return null;
+  return item.turn === "josh" && !readsAsAnswered(entry, item) ? null : entry;
 }
 
 /** The ask as the bots' machine will have it once it reads what this Mac just sent. */

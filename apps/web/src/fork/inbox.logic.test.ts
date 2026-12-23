@@ -806,6 +806,38 @@ describe("buildInbox", () => {
     });
   });
 
+  it("lists a reworded ask with a history under Needs you, whatever an older build sent on it (Deep Review r1 #1)", () => {
+    const asked: BoardItem = { ...copy, when: "now", turn: "josh", turns: [] };
+    // As the base build wrote it: no `closed`, though its desk may have closed that ask since.
+    const sent: BoardSentAnswers = {
+      "studio/copy": {
+        ask: asked.ask,
+        domain: asked.domain,
+        labels: asked.labels,
+        ...answered["studio/copy"],
+        messageId: "m1",
+      },
+    };
+    const place = (item: BoardItem) =>
+      inboxAskTab(
+        buildInbox({
+          data: withAnswersFromHere(
+            { ...data, desks: [{ ...data.desks[0]!, items: [item] }] },
+            sent,
+          ),
+          reads: READ,
+          sent,
+          moves: {},
+          threads: [],
+          rules: { now: "2026-12-18T15:03:00.000Z", localLastVisitedAt: {} },
+        }),
+        "studio/copy",
+      );
+    expect(place(asked)).toBe("running");
+    expect(place({ ...asked, ask: "Send the second launch note?" })).toBe("needs");
+    expect(place({ ...asked, options: [] })).toBe("needs");
+  });
+
   it("lets a Reopen free the ask its answer closed, even with a check in the answer's minute (r1 #11)", () => {
     const rotate = { ...copy, when: "now", checked: "2026-12-21T12:00:00Z" };
     const receipt = {

@@ -312,7 +312,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      histories") says whose turn each ask is, and none of the rules above run for its asks: `turn`
      alone puts one in Needs you or Running, on every Mac, wherever the answer was sent from. This
      Mac's record of a sent answer only bridges until the history has its message id (one with no id,
-     any message of his at or after it; a reply its bot wrote after it also ends it). A returned ask
+     any message of his at or after it; a reply its bot wrote after it also ends it, and so does the
+     ask reading differently while it waits on him). A returned ask
      opens with the bot's reply: its first line, then the points that need him (`- [?]`), the ones
      left out (`- [-]`) and the ones done (`- [x]`, three before "N more done"), under one line of
      the message it answers. The ask as it reads now follows, open, then the answer buttons, then

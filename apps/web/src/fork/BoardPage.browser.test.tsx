@@ -1024,9 +1024,14 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
   expect(router.state.location.pathname).toBe("/board");
 });
 
-it.each([{ panelOpen: false }, { panelOpen: true }])(
-  "double-clicking Home's second ask in a narrow window opens its bot and answers nothing (panel open: $panelOpen)",
-  async ({ panelOpen }) => {
+it.each([
+  { on: "the second ask", shows: `/${ENVIRONMENT_ID}/home-second`, sends: [] },
+  { on: "the second ask beside the panel", shows: `/${ENVIRONMENT_ID}/home-second`, sends: [] },
+  // Its answer brings the second ask's buttons under the pointer.
+  { on: "the first ask's answer", shows: "/board", sends: ["home-first: Board ask: Send it"] },
+])(
+  "double-clicking $on on Home in a narrow window never answers another ask",
+  async ({ on, shows, sends }) => {
     // Only the second desk's slug is the fake project's title, so its bot is that project's latest
     // thread.
     const bots = [
@@ -1060,7 +1065,12 @@ it.each([{ panelOpen: false }, { panelOpen: true }])(
     await act(() => router.navigate({ to: "/board", search: { boardView: "home" } }));
     await expect.element(page.getByRole("button", { name: /^Send it/ })).toBeVisible();
     const second = page.getByRole("button", { name: /^Question 2/ });
-    if (panelOpen) {
+    if (on === "the first ask's answer") {
+      await page.getByRole("button", { name: /^Send it/ }).dblClick({ delay: 100 });
+      await expect
+        .element(page.getByRole("button", { name: /^Question 1/ }))
+        .not.toBeInTheDocument();
+    } else if (on === "the second ask beside the panel") {
       const row = second.element();
       await page.getByRole("button", { name: /^Question 1/ }).click();
       await vi.waitFor(() => expect(tabs()).toContain("Details"));
@@ -1074,9 +1084,11 @@ it.each([{ panelOpen: false }, { panelOpen: true }])(
     await expect
       .poll(() => [
         router.state.location.pathname,
-        ...dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+        ...dispatchedCommands().flatMap((command) =>
+          command.type === "message.dispatch" ? [`${command.threadId}: ${command.text}`] : [],
+        ),
       ])
-      .toEqual([`/${ENVIRONMENT_ID}/${bots[1]!.id}`]);
+      .toEqual([shows, ...sends]);
   },
 );
 

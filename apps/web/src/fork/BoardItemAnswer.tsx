@@ -630,6 +630,8 @@ export function BoardItemAnswer({
                 aria-disabled={locked || undefined}
                 aria-pressed={sent === null ? undefined : isPicked(option.label)}
                 onClick={(event) => {
+                  // A double-click's first click can bring another ask's button under its second.
+                  if (event.detail > 1) return;
                   if (canDraft && (isMac ? event.metaKey : event.ctrlKey)) {
                     if (!locked) addToMessage(option.label);
                     return;
@@ -683,6 +685,8 @@ export function BoardItemAnswer({
               variant="outline"
               aria-disabled={replyDisabled || undefined}
               onClick={(event) => {
+                // As for the answers above: another ask's saved reply could go.
+                if (event.detail > 1) return event.preventDefault();
                 if (!canDraft || !(isMac ? event.metaKey : event.ctrlKey)) return;
                 event.preventDefault();
                 addReply();

@@ -22652,5 +22652,6 @@
   "58deda33380e1c3b": "Use an http:// or https:// address.",
   "d6d1a5da56244cb9": "Couldn't ask this environment for its Board.",
   "d7d39310e8a8f7ed": "The environment didn't answer in time.",
-  "71936b40ab6f8d52": "返回稍后处理"
+  "71936b40ab6f8d52": "返回稍后处理",
+  "49522e637c87d0d1": "附件会保留在原会话中。新会话在此处仅支持文本。"
 }

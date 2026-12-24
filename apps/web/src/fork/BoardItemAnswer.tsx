@@ -2,7 +2,6 @@ import { BoardExplain } from "./BoardExplain";
 import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import {
   ArrowUpIcon,
@@ -44,13 +43,7 @@ import {
 import { Spinner } from "~/components/ui/spinner";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
-import {
-  composerDraftHasNonPromptContent,
-  composerDraftHasUserContent,
-  queuedRunEditDraftId,
-  readComposerDraftPrompt,
-  useComposerDraftStore,
-} from "~/composerDraftStore";
+import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { useComposerHandleContext } from "~/composerHandleContext";
 import {
   readLocalStorageValue,
@@ -107,6 +100,7 @@ import {
   questionTakesInboxAnswerKey,
 } from "./inboxShortcuts.logic";
 import { inboxComposerItem } from "./inboxView";
+import { REPLY_DRAFT_KEY, ReplyDraft } from "./inboxReply";
 import { ASK_LINK_CLASS, SentAnswerLink, SentTime } from "./SentAnswerLink";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
@@ -116,9 +110,6 @@ const focusItem = (region: HTMLElement | null) =>
   (region?.querySelector<HTMLElement>("article[data-fork-inbox-card]") ?? region)?.focus({
     preventScroll: true,
   });
-
-const REPLY_DRAFT_KEY = "t3code:fork:board-reply:";
-const ReplyDraft = Schema.NullOr(Schema.String);
 
 /** Eight lines and the small textarea's padding; a longer reply scrolls inside. */
 const REPLY_FIELD_STYLE = {
@@ -141,37 +132,6 @@ export function appendBoardReplyDraft(itemKey: string, text: string) {
     null,
     ReplyDraft,
   );
-}
-
-/**
- * Brings what is typed for an Inbox ask along as it moves from one thread to another, or to or from
- * its card alone (null) and that card's reply field. It stays put when the new place has text of
- * its own, isn't a thread this client holds, or is a field that can't take its attachments.
- */
-export function moveInboxReply(
-  itemKey: string,
-  from: ScopedThreadRef | null,
-  to: ScopedThreadRef | null,
-) {
-  const store = useComposerDraftStore.getState();
-  const draftOf = (ref: ScopedThreadRef) => queuedRunEditDraftId(ref, `inbox:${itemKey}`);
-  const thread = to === null ? null : readThreadShell(to);
-  if (to !== null && (!thread || thread.deletedAt)) return;
-  if (from !== null && to !== null) {
-    store.moveComposerContent(draftOf(from), draftOf(to));
-    return;
-  }
-  const saved = readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft);
-  if (to !== null) {
-    if (saved === null || composerDraftHasUserContent(store.draftsByThreadKey[draftOf(to)])) return;
-    store.setPrompt(draftOf(to), saved);
-    writeLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, null, ReplyDraft);
-  } else if (from !== null) {
-    const draft = store.draftsByThreadKey[draftOf(from)];
-    if (saved !== null || !draft?.prompt || composerDraftHasNonPromptContent(draft)) return;
-    writeLocalStorageValue(REPLY_DRAFT_KEY + itemKey, draft.prompt, null, ReplyDraft);
-    store.setPrompt(draftOf(from), "");
-  }
 }
 
 /** hasBoardReplyDraft, kept current. */
@@ -214,7 +174,7 @@ export function BoardItemAnswer({
   pendingQuestion?: boolean;
   /** Takes "Add to my message" instead of the open chat's draft, such as the Inbox's composer. */
   onAddToDraft?: (answer: string) => boolean;
-  /** Runs after this Mac picks where the item's answers go, with where that is now, if anywhere. */
+  /** Runs after this Mac picks where the item's answers go. */
   onPickDestination?: (destination: BoardAnswerDestination | null) => void;
 }) {
   const gt = useGT();
@@ -263,8 +223,7 @@ export function BoardItemAnswer({
       boardDestinationKey(destination) === boardDestinationKey(defaultTarget);
     setOverride(same ? null : destination);
     setError(null);
-    const picked = destination ?? defaultTarget;
-    props.onPickDestination?.(picked.kind === "thread" || picked.kind === "new" ? picked : null);
+    props.onPickDestination?.(destination);
   };
   const targetEnvironmentId =
     target.kind === "thread" || target.kind === "new"

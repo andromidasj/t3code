@@ -3818,62 +3818,123 @@ it("keeps the ask in view and Send's focus while a long new-thread reply goes ou
   expect(launches).toBe(1);
 });
 
+/** BOARD with its desk named after the render project, so Change offers a new thread there. */
+const RENDER_DESK_BOARD = { ...BOARD, desks: [{ ...BOARD.desks[0]!, name: "render" }] };
+
+/** Picks where the open ask's answers go. */
+const changeDestination = async (name: RegExp) => {
+  await page.getByRole("button", { name: "Change where answers go" }).first().click();
+  await page.getByRole("menuitemradio", { name }).first().click();
+};
+
 it.each(["full", "split"] as const)(
-  "keeps a typed reply in view as Change moves the ask over a thread and back (%s)",
+  "carries a typed reply through Change: a new thread and back, then another thread (%s)",
   async (layout) => {
     onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
-    // Named as its project, so Change offers a new thread there.
-    const board = { ...BOARD, desks: [{ ...BOARD.desks[0]!, name: "render" }] };
-    await using _env = await mountInbox({ view: "inbox", layout, board });
-    routeToNewThread("studio/copy");
+    await using _env = await mountInbox({ view: "inbox", layout, board: RENDER_DESK_BOARD });
+    const deskRef = { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id };
+    useComposerDraftStore.getState().setPrompt(deskRef, "my own note");
     await mainRow(/Send the launch note\?/).click();
-    await vi.waitFor(() => expect(dockedReply()?.textContent).toMatch(/a new thread in render/));
-    await page.getByRole("textbox", { name: "Reply" }).fill("Send it Friday");
-    const change = async (name: string | RegExp) => {
-      await page.getByRole("button", { name: "Change where answers go" }).click();
-      await page.getByRole("menuitemradio", { name }).first().click();
-    };
-    const composer = () =>
-      document.querySelector('[data-chat-composer-main-surface="true"]')?.textContent;
+    await userEvent.click(itemEditor());
+    await insertText("Wait for the numbers");
 
-    await change(new RegExp(`Thread ${DESK_THREAD.id}`));
-    await vi.waitFor(() => expect(composer()).toContain("Send it Friday"));
-    await change(new RegExp(`Thread ${OTHER_THREAD.id}`));
-    await vi.waitFor(() =>
-      expect(page.getByRole("article", { name: "Ask" }).element().textContent).toContain(
-        `Thread ${OTHER_THREAD.id}`,
-      ),
-    );
-    await vi.waitFor(() => expect(composer()).toContain("Send it Friday"));
-    await change(/^New thread in render/);
+    await changeDestination(/^New thread in render/);
     const reply = page.getByRole("textbox", { name: "Reply" });
-    await expect.element(reply).toHaveValue("Send it Friday");
+    await expect.element(reply).toHaveValue("Wait for the numbers");
+    await reply.fill("Wait for the numbers, then send");
     // Escape lands in the card, inside its scroller, so Page Down reads on.
-    await reply.click();
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() =>
       expect(document.activeElement?.matches("article[data-fork-inbox-card]")).toBe(true),
     );
+
+    // Back over its thread: once, with what was added, and never in the thread's own draft.
+    for (const { id } of [DESK_THREAD, OTHER_THREAD]) {
+      await changeDestination(new RegExp(`Thread ${id}`));
+      await vi.waitFor(() =>
+        expect(page.getByRole("article", { name: "Ask" }).element().textContent).toContain(
+          `Thread ${id}`,
+        ),
+      );
+      await vi.waitFor(() =>
+        expect(itemEditor().element().textContent).toBe("Wait for the numbers, then send"),
+      );
+      expect(localStorage.getItem("t3code:fork:board-reply:studio/copy")).toBeOneOf([null, "null"]);
+    }
+    expect(readComposerDraftPrompt(deskRef)).toBe("my own note");
+    expect(sentBoardAnswers()).toEqual([]);
   },
 );
 
-it("brings a typed reply along when an ask that moved opens in its new thread", async () => {
-  const board = structuredClone(BOARD);
-  await using env = await mountInbox({ view: "inbox", board });
+it("leaves a typed reply's attachments with its thread at Change to a new one, whole again over any thread", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  await using _env = await mountInbox({ view: "inbox", board: RENDER_DESK_BOARD });
   await mainRow(/Send the launch note\?/).click();
-  await itemEditor().click();
-  await insertText("Send it Friday");
-  const item: { id: string; thread?: string } = board.desks[0]!.items.find(
-    (entry) => entry.id === "copy",
-  )!;
-  item.thread = `t3-thread://v2/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
-  await refreshBoard();
-  await page.getByRole("button", { name: "Open it there" }).first().click();
-  await vi.waitFor(() =>
-    expect(env.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`),
-  );
-  await expect.element(itemEditor()).toMatchTextContent("Send it Friday");
+  await userEvent.click(itemEditor());
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+  clipboardData.items.add(new File(["Notes"], "notes.md", { type: "text/markdown" }));
+  itemEditor()
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  const image = page.getByRole("img", { name: "shot.png" });
+  await expect.element(image).toBeVisible();
+  await expect.element(itemEditor()).toMatchTextContent("notes.md");
+  await insertText("Use this one");
+  const typed = () => itemEditor().element().textContent;
+  await vi.waitFor(() => expect(typed()).toContain("Use this one"));
+  const before = typed();
+
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  for (const { id } of [DESK_THREAD, OTHER_THREAD]) {
+    await changeDestination(/^New thread in render/);
+    await expect.element(reply).toHaveValue("notes.md Use this one");
+    await expect.element(page.getByText(/^Attachments stay with the thread/).first()).toBeVisible();
+    await changeDestination(new RegExp(`Thread ${id}`));
+    await expect.element(image).toBeVisible();
+    await vi.waitFor(() => expect(typed()).toBe(before));
+  }
 });
+
+it.each(["full", "split"] as const)(
+  "keeps a typed reply with an ask its bot moves, however it opens again (%s)",
+  async (layout) => {
+    onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+    const board = structuredClone(BOARD);
+    const item: { id: string; thread?: string } = board.desks[0]!.items.find(
+      (entry) => entry.id === "copy",
+    )!;
+    const moveTo = async (thread: { id: string }) => {
+      item.thread = `t3-thread://v2/${ENVIRONMENT_ID}/${thread.id}`;
+      await refreshBoard();
+    };
+    const row = mainRow(/Send the launch note\?/);
+    const composerHolds = () => expect.element(itemEditor()).toMatchTextContent("Send it Friday");
+    await using env = await mountInbox({ view: "inbox", layout, board });
+    const toList = () => act(() => env.router.navigate({ to: "/inbox", search: {} }));
+
+    // Typed on its card alone, then given a thread.
+    routeToNewThread("studio/copy");
+    await row.click();
+    await page.getByRole("textbox", { name: "Reply" }).fill("Send it Friday");
+    await toList();
+    await moveTo(DESK_THREAD);
+    await row.click();
+    await composerHolds();
+    // Moved while open.
+    await moveTo(OTHER_THREAD);
+    await page.getByRole("button", { name: "Open it there" }).first().click();
+    await vi.waitFor(() =>
+      expect(page.getByRole("button", { name: "Open it there" }).query()).toBeNull(),
+    );
+    await composerHolds();
+    // Moved while closed, then opened by its address.
+    await toList();
+    await moveTo(DESK_THREAD);
+    await act(() => env.router.navigate({ to: "/inbox", search: { inboxItem: "studio/copy" } }));
+    await composerHolds();
+  },
+);
 
 it("shows a new-thread ask's card only in the Space whose Inbox lists it", async () => {
   await using env = await mountInbox({ view: "inbox" });

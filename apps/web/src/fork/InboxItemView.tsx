@@ -80,9 +80,8 @@ import {
   boardAnswerPreview,
   boardItemAnswers,
   boardThreadLinkRef,
-  type BoardAnswerDestination,
 } from "./boardAnswer.logic";
-import { BoardItemAnswer, moveInboxReply } from "./BoardItemAnswer";
+import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import { AskBoardLinks } from "./BoardItemLink";
 import { rewriteAskItemLinks, type AskItemTarget } from "./boardLinks";
@@ -654,7 +653,6 @@ export function InboxAskPanel(props: {
   const { environments } = useEnvironments();
   const { inboxShortcuts } = useForkSettings();
   const openItem = useOpenInboxItem();
-  const onPickDestination = useMoveOpenAsk(row, null);
   const advanceWithNotice = useInboxAdvanceWithNotice(useInboxModel(true));
   const backToList = useBackToInboxList();
   const router = useRouter();
@@ -765,7 +763,7 @@ export function InboxAskPanel(props: {
                       dock={dock}
                       numbered
                       onSent={() => advanceRef.current?.(row.key)}
-                      onPickDestination={onPickDestination}
+                      onPickDestination={() => void openItem(row, { replace: true, changed: true })}
                     />
                   )}
                 </InboxAskBody>
@@ -979,23 +977,6 @@ export function InboxAskSteps(props: { readonly itemKey: string }) {
   );
 }
 
-/** Opens `row` again where its answers now go, with what was typed for it over `from`. */
-function useMoveOpenAsk(row: BoardItemRow | null, from: ScopedThreadRef | null) {
-  const openItem = useOpenInboxItem();
-  return (destination: BoardAnswerDestination | null) => {
-    if (row === null) return;
-    const to =
-      destination?.kind === "thread"
-        ? scopeThreadRef(
-            EnvironmentId.make(destination.environmentId),
-            ThreadId.make(destination.threadId),
-          )
-        : null;
-    moveInboxReply(row.key, from, to);
-    void openItem(row, { replace: true });
-  };
-}
-
 /**
  * The item's answers: the card's buttons (numbered, with where answers go), or for the Latest ask
  * bar (`bar`) one line of them. An item Running lists shows its answer instead; one whose answers
@@ -1016,9 +997,8 @@ function InboxAnswerButtons({
   readonly pendingQuestion: boolean;
 }) {
   const gt = useGT();
-  const { environments } = useEnvironments();
+  const openItem = useOpenInboxItem();
   const { row } = props;
-  const onPickDestination = useMoveOpenAsk(row, props.threadRef);
   const { block } = useInboxAnswerBlock(row, props.threadRef, props.sent);
   if (block === "answered" || block === "working") {
     return props.bar ? (
@@ -1030,12 +1010,12 @@ function InboxAnswerButtons({
     );
   }
   if (block === "moved") {
-    const openThere = () => {
-      const thread = inboxItemThread(row, environments, null);
-      onPickDestination(thread === null ? null : { kind: "thread", ...thread });
-    };
     const open = (
-      <Button size="xs" variant="outline" onClick={openThere}>
+      <Button
+        size="xs"
+        variant="outline"
+        onClick={() => void openItem(row, { replace: true, changed: true })}
+      >
         {gt`Open it there`}
       </Button>
     );
@@ -1086,7 +1066,9 @@ function InboxAnswerButtons({
           return addAnswerToComposer(props.composerRef, answer);
         }}
         onSent={() => props.inbox.advanceRef.current?.(row.key)}
-        {...(card ? { onPickDestination } : {})}
+        {...(card
+          ? { onPickDestination: () => void openItem(row, { replace: true, changed: true }) }
+          : {})}
       />
     </>
   );

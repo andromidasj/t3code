@@ -24295,5 +24295,6 @@
   "58deda33380e1c3b": "Use an http:// or https:// address.",
   "d6d1a5da56244cb9": "Couldn't ask this environment for its Board.",
   "d7d39310e8a8f7ed": "The environment didn't answer in time.",
-  "71936b40ab6f8d52": "Volver a Pospuestos"
+  "71936b40ab6f8d52": "Volver a Pospuestos",
+  "49522e637c87d0d1": "Los archivos adjuntos se quedan en el hilo. Un hilo nuevo solo admite texto aquí."
 }

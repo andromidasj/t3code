@@ -56,6 +56,7 @@ import {
 } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
 import { inboxKeyActs, pressedShortcut } from "./inboxKeys";
+import { useBringInboxReply } from "./inboxReply";
 import { inboxDigitFromEvent, matchesInboxShortcut } from "./inboxShortcuts.logic";
 import {
   buildInbox,
@@ -427,23 +428,37 @@ export function useInboxMessageBlock(
 }
 
 /**
- * Opens a Board item in its tab where inboxItemLocation puts it, in this Space even when that
- * thread is another's; one Running with its conversation unfolded, to show what the bot does
- * with the answer. It counts as read once its card shows (InboxItemView). The Split layout opens
- * every ask beside its list (InboxSplitPanel).
+ * Opens a Board item where inboxItemLocation puts it (Split: beside its list), in this Space even
+ * when that thread is another's, with what was typed for it before its answers went elsewhere. One
+ * Running opens unfolded, to show what the bot does with the answer. It counts as read once its
+ * card shows (InboxItemView).
  */
 export function useOpenInboxItem() {
   const navigate = useNavigate();
   const router = useRouter();
   const { environments } = useEnvironments();
+  const bringReply = useBringInboxReply();
   return async (
     row: BoardItemRow,
-    options: { readonly replace?: boolean; readonly tab?: InboxTab } = {},
+    options: {
+      readonly replace?: boolean;
+      readonly tab?: InboxTab;
+      /** The user just moved it: say so when attachments can't come along. */
+      readonly changed?: boolean;
+    } = {},
   ) => {
     const tab = options.tab ?? locationInboxTab(router.state.location);
     const sent = findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item);
     const location = inboxItemLocation(row, environments, tab, sent);
     const replace = options.replace ?? false;
+    const threadRef =
+      location.params === null
+        ? null
+        : scopeThreadRef(
+            EnvironmentId.make(location.params.environmentId),
+            ThreadId.make(location.params.threadId),
+          );
+    if (sent === null) bringReply(row.key, threadRef, options.changed);
     if (isInboxAskInProgress(row.item, sent)) {
       useInboxUiStore.setState({ expandedKey: row.key });
     }
@@ -452,14 +467,7 @@ export function useOpenInboxItem() {
       await navigate({ to: INBOX_PATH, search: location.search, replace });
       return;
     }
-    if (location.params !== null) {
-      keepSpaceForRoute(
-        scopeThreadRef(
-          EnvironmentId.make(location.params.environmentId),
-          ThreadId.make(location.params.threadId),
-        ),
-      );
-    }
+    if (threadRef !== null) keepSpaceForRoute(threadRef);
     await (location.params === null
       ? navigate({ to: INBOX_PATH, search: location.search, replace })
       : navigate({

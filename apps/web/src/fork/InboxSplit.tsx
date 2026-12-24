@@ -11,12 +11,18 @@ import { useGT } from "gt-react";
 
 import { plainBoardText, type BoardItemRow } from "./board.logic";
 import { boardItemRouting, resolveBoardAnswerTarget } from "./boardAnswer.logic";
-import { findBoardSentAnswer, useAnsweredBoardData, useBoardAnswerRoute } from "./boardSentAnswers";
+import {
+  findBoardSentAnswer,
+  readBoardSentAnswers,
+  useAnsweredBoardData,
+  useBoardAnswerRoute,
+} from "./boardSentAnswers";
 import { InboxHeaderPathSegment } from "./InboxHeaderPath";
 import { InboxAskPanel, useAnswerableAskKey } from "./InboxItemView";
 import { useInboxRequestLabels } from "./InboxRequestBar";
 import { inboxThreadRequest } from "./inbox.logic";
 import { useInboxRequestThread } from "./inboxRequests";
+import { useBringInboxReply } from "./inboxReply";
 import { inboxThreadTitle } from "./InboxSidebar";
 import { InboxSplitChat } from "./InboxSplitChat";
 import { InboxSplitPanel, type InboxSplitOpen } from "./InboxSplitPanel";
@@ -92,6 +98,16 @@ export function InboxSplit(props: {
         : { splitItems: new Set([...splitItems, itemKey]) }),
     });
   }, [itemKey, key, place]);
+  const row = kind === "ask" ? selection.row : null;
+  const bringReply = useBringInboxReply();
+  const askThreadHeld = useThreadShell(askThread) !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a reload, a link or a Space's return shows the ask without useOpenInboxItem, which else brings along what was typed before it moved
+  useEffect(() => {
+    if (row === null || (askThread !== null && !askThreadHeld)) return;
+    if (findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item) === null) {
+      bringReply(row.key, askThread);
+    }
+  }, [askThread, askThreadHeld, bringReply, row]);
 
   const threadRef = kind === "ask" ? askThread : kind === "request" ? selection.threadRef : null;
   const owner =

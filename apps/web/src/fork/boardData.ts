@@ -723,6 +723,14 @@ export function awaitBoardRead(): void {
   readAwaited = true;
 }
 
+const readListeners = new Set<(environmentId: string) => void>();
+
+/** Calls `listener` each time an environment's Boards were read, changed or not. */
+export function onBoardRead(listener: (environmentId: string) => void): () => void {
+  readListeners.add(listener);
+  return () => readListeners.delete(listener);
+}
+
 // Reads out now, of every store; `loading` shows only some.
 let readsOut = 0;
 export const __isBoardReadingForTests = () => readsOut > 0;
@@ -751,12 +759,16 @@ export interface BoardScope {
 // One machine that stops answering mustn't hold up every other machine's Board.
 const READ_TIMEOUT_MS = 10_000;
 
-function withTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
+export function withTimeout<T>(
+  promise: Promise<T>,
+  fallback: T,
+  ms: number = READ_TIMEOUT_MS,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     promise,
     new Promise<T>((resolve) => {
-      timer = setTimeout(() => resolve(fallback), READ_TIMEOUT_MS);
+      timer = setTimeout(() => resolve(fallback), ms);
     }),
   ]).finally(() => clearTimeout(timer));
 }
@@ -1036,7 +1048,9 @@ function createBoardDataStore(
           (environmentId) => {
             const live = listeners.size > 0;
             shareResult(results, environmentId, live);
-            if (live) publishRead();
+            if (!live) return;
+            publishRead();
+            for (const listener of readListeners) listener(environmentId);
           },
         );
       } finally {

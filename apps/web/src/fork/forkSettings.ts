@@ -10,6 +10,7 @@ import {
   normalizeInboxShortcuts,
   type InboxShortcuts,
 } from "./inboxShortcuts.logic";
+import { FORK_SETTINGS_STORAGE_KEY } from "./forkSettingsKey";
 import { addNewSpace, normalizeSidebarSpaces, type SidebarSpace } from "./spaces.logic";
 
 /**
@@ -72,8 +73,6 @@ export interface ForkSettings {
   readonly inboxShortcuts: InboxShortcuts;
   readonly inboxLayout: InboxLayout;
 }
-
-export const FORK_SETTINGS_STORAGE_KEY = "t3code:fork:settings:v1";
 
 export const DEFAULT_FORK_SETTINGS: ForkSettings = {
   boardEnabled: true,

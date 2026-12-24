@@ -25,12 +25,8 @@ import type { Project } from "~/types";
 
 import { act, render, stubGlobal } from "../../test/render";
 import { ForkHistorySwipeNavigation } from "./ForkHistorySwipeNavigation";
-import {
-  DEFAULT_FORK_SETTINGS,
-  FORK_SETTINGS_STORAGE_KEY,
-  readForkSettings,
-  updateForkSettings,
-} from "./forkSettings";
+import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./forkSettings";
+import { FORK_SETTINGS_STORAGE_KEY } from "./forkSettingsKey";
 import { ForkSettingsSection } from "./ForkSettingsSection";
 import type { SidebarSpace } from "./spaces.logic";
 

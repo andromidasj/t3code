@@ -21,6 +21,7 @@ export interface Artifact extends ArtifactRef {
   readonly id: string;
   /** Its machine's `.artifacts` folder. */
   readonly root: string;
+  /** The index's own word for its desk; withDeskNames puts the Board's in its place. */
   readonly deskName: string;
   readonly title: string;
   readonly kind: ArtifactKind;
@@ -114,6 +115,18 @@ export function parseArtifactIndex(
   return [...artifacts.values()];
 }
 
+/**
+ * Where a restore request goes: the artifact's own desk folder, beside `.artifacts`. The server
+ * writes only inside a project, and a machine's projects can be its desks rather than their parent.
+ */
+export const restoreRequestPlace = (
+  artifact: Pick<Artifact, "root" | "deskSlug">,
+  name: string,
+) => ({
+  folder: `${artifact.root.slice(0, artifact.root.lastIndexOf("/"))}/${artifact.deskSlug}`,
+  path: `.artifact-requests/${name}`,
+});
+
 export const latestVersion = (artifact: Artifact): ArtifactVersion => artifact.versions[0]!;
 
 /** What a restore request's answer says, or null for a file that isn't one. */
@@ -188,6 +201,16 @@ export const artifactDesk = (artifact: Artifact, data: BoardData | null): BoardD
     (desk) =>
       desk.environmentId === artifact.environmentId && deskSourceSlug(desk) === artifact.deskSlug,
   ) ?? null;
+
+/** `artifacts` under the names the Board gives their desks. One without a desk keeps its index's. */
+export const withDeskNames = (
+  artifacts: ReadonlyArray<Artifact>,
+  data: BoardData | null,
+): ReadonlyArray<Artifact> =>
+  artifacts.map((artifact) => {
+    const name = artifactDesk(artifact, data)?.name.trim() ?? "";
+    return name === "" ? artifact : { ...artifact, deskName: name };
+  });
 
 /**
  * The artifacts of a Space's desks, newest change first. One whose desk the Board doesn't have goes

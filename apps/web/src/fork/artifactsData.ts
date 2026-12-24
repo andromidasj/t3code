@@ -8,6 +8,7 @@ import {
   latestVersion,
   parseArtifactIndex,
   parseRestoreAnswer,
+  restoreRequestPlace,
   type Artifact,
 } from "./artifacts.logic";
 import {
@@ -242,14 +243,16 @@ export type RestoreOutcome =
   | { readonly state: "unsent" };
 
 /**
- * Asks an artifact's machine to put version `n` back as a new one, and waits for its answer. The
- * request is a file beside the index; the machine writes its answer under the same name.
+ * Asks an artifact's machine to put version `n` back as a new one, and waits for its answer: a
+ * request file in its desk's folder, answered beside the index under the same name.
  */
 export async function restoreVersion(artifact: Artifact, n: number): Promise<RestoreOutcome> {
-  const files = await io(artifact);
   const name = `${randomUUID()}.json`;
+  const { folder, path } = restoreRequestPlace(artifact, name);
+  const files = await io(artifact);
+  const desk = await io({ environmentId: artifact.environmentId, root: folder });
   const sent = await withTimeout<"sent" | "unsent" | "unanswered">(
-    files.write(`requests/${name}`, JSON.stringify({ id: artifact.id, restore: n })).then(
+    desk.write(path, JSON.stringify({ id: artifact.id, restore: n })).then(
       () => "sent",
       () => "unsent",
     ),

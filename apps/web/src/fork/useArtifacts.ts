@@ -2,7 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 
 import { useProjects } from "~/state/entities";
 
-import { artifactNews, artifactsInSpace } from "./artifacts.logic";
+import { artifactNews, artifactsInSpace, withDeskNames } from "./artifacts.logic";
 import { useArtifactFolders } from "./artifactsData";
 import { useArtifactsSeen } from "./artifactsSeen";
 import { boardForSpace } from "./board.logic";
@@ -17,7 +17,11 @@ export function useArtifacts() {
   const board = useBoardData(true);
   const projects = useProjects();
   const space = useSpaceScope(NO_THREADS);
-  const { folders, pending } = useArtifactFolders(board);
+  const { folders: read, pending } = useArtifactFolders(board);
+  const folders = read.map((folder) => ({
+    ...folder,
+    artifacts: withDeskNames(folder.artifacts, board.data),
+  }));
   const seen = useArtifactsSeen();
   const inSpace = boardForSpace(board.data, projects, space);
   const artifacts = artifactsInSpace(

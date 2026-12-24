@@ -37,7 +37,9 @@ export function SidebarWaitingRequest(props: {
           dir={textDirection(text)}
         />
       }
-      side="top"
+      side="right"
+      align="start"
+      besideClosest="[data-sidebar-row]"
       label={<div className={WHOLE_TEXT_CLASS}>{card?.text ?? text}</div>}
       className="max-w-96"
     >

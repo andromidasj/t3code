@@ -254,6 +254,20 @@ it("says what a waiting thread asks in the machine's place, all of it on hover, 
     [...document.querySelectorAll<HTMLElement>('[data-slot="tooltip-popup"] div')].find(
       (element) => element.childElementCount === 0 && element.textContent === whole,
     );
+  const coveredRows = () => {
+    const box = popup()!.closest('[data-slot="tooltip-popup"]')!.getBoundingClientRect();
+    return [...document.querySelectorAll<HTMLElement>("[data-sidebar-row]")]
+      .filter((element) => {
+        const rect = element.getBoundingClientRect();
+        return (
+          rect.left < box.right &&
+          rect.right > box.left &&
+          rect.top < box.bottom &&
+          rect.bottom > box.top
+        );
+      })
+      .map((element) => element.dataset.sidebarRow);
+  };
   const asked = page.elementLocator(row(first.id).querySelector("[data-waiting-request]")!);
   await expect.element(asked).toHaveTextContent(question, { normalizeWhitespace: true });
   for (const target of [asked, page.elementLocator(row(first.id)).getByText(first.title)]) {
@@ -261,6 +275,7 @@ it("says what a waiting thread asks in the machine's place, all of it on hover, 
     await expect.poll(popup).toBeDefined();
     expect(popup()!.clientHeight).toBeLessThanOrEqual(240);
     expect(popup()!.scrollHeight).toBeGreaterThan(popup()!.clientHeight);
+    await expect.poll(coveredRows).toEqual([]);
     await userEvent.hover(page.getByRole("button", { name: "New thread" }).first());
     await expect.poll(popup).toBeUndefined();
   }

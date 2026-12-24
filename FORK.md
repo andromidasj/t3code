@@ -616,7 +616,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      thread: the Board's answer form (its reply, "Answers go to a new thread in <project>" and
      Change, where a thread picked reopens the ask over it), with the same checks, keys 1–9,
      Escape back to the list and the next ask once answered. For half a second as that one opens
-     (or the row after a thread's request), a double-click's second click and the same key pressed
+     (or the row after a thread's request), a double-click's second click and the same answer key pressed
      again do nothing, so a press meant for what was just answered never answers the next. Every other change of ask (an answer's
      advance, ↑/↓, the step keys, Open Ask 1–9, a row) opens the new one at its top. Closing the last ask
      of Needs you any way (an answer, a move, or the ask leaving the Board while open) lands on its

@@ -2,8 +2,10 @@
 const SECOND_PRESS_MS = 500;
 
 const MODIFIERS = new Set(["Alt", "Control", "Meta", "Shift"]);
+/** The keys that answer a row or press its focused button. */
+const ANSWER_KEY = /^(?:Enter|NumpadEnter|Space|(?:Digit|Numpad)\d)$/;
 
-/** The key pressed last, or null once the pointer was. */
+/** The key pressed last, or null when it answers nothing or the pointer was pressed since. */
 let lastKey: string | null = null;
 let dropUntil = 0;
 
@@ -18,9 +20,8 @@ if (typeof window !== "undefined") {
     "keydown",
     (event) => {
       if (MODIFIERS.has(event.key)) return;
-      const key = event.code || null;
-      if (key !== null && key === lastKey && performance.now() < dropUntil) return drop(event);
-      lastKey = key;
+      if (event.code === lastKey && performance.now() < dropUntil) return drop(event);
+      lastKey = ANSWER_KEY.test(event.code) ? event.code : null;
       dropUntil = 0;
     },
     true,

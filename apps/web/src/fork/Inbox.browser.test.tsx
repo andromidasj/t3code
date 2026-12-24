@@ -7218,7 +7218,7 @@ it("Split: the list a maximized ask covers comes back on the row it was at", asy
   rows[rows.findIndex((row) => row.dataset.inboxKey === firstRowInSight().key) + 3]!.click();
   await expect.element(askCard()).toBeVisible();
   const left = firstRowInSight();
-  // Until the rows hear the list's new width, which is when they are drawn or not.
+  // Until the rows hear where the list is, which is when they are drawn or not.
   const seen = async () => {
     const heard = Promise.withResolvers<void>();
     const observer = new IntersectionObserver(() => heard.resolve(), {
@@ -7235,6 +7235,53 @@ it("Split: the list a maximized ask covers comes back on the row it was at", asy
   await seen();
   await vi.waitFor(() => expect(firstRowInSight()).toEqual(left));
 });
+
+it.each([
+  { from: "the open panel", closed: false },
+  // The list was as wide as the page then, and is narrow enough beside the panel to wrap.
+  { from: "the closed panel in a narrow window", closed: true },
+])(
+  "Split: stepping far behind a panel maximized from $from comes back to the open row, with every row drawn",
+  async ({ closed }) => {
+    await using env = await mountInbox({
+      view: "inbox",
+      layout: "split",
+      board: boardWithTwoLineAsks(),
+      replySeen: true,
+    });
+    await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(60));
+    mainList().element().querySelector<HTMLElement>("[data-inbox-row]")!.click();
+    await expect.element(askCard()).toBeVisible();
+    if (closed) {
+      onTestFinished(() => page.viewport(1400, 900));
+      await page.viewport(1200, 900);
+      await act(() => env.router.navigate({ to: "/inbox", search: {} }));
+      await vi.waitFor(() => expect(askCard().query()).toBeNull());
+    }
+    await userEvent.keyboard("{ControlOrMeta>}{Alt>}e{/Alt}{/ControlOrMeta}");
+    await expect.element(askCard()).toBeVisible();
+    await vi.waitFor(() => expect(useInboxUiStore.getState().splitMaximized).toBe(true));
+    for (let step = 0; step < 25; step += 1) {
+      await page.getByRole("button", { name: "Next ask", exact: true }).click();
+    }
+    const keys = rowKeys(mainList());
+    const openRow = () =>
+      mainList().element().querySelector('[data-inbox-row][aria-current="true"]')!;
+    await vi.waitFor(() => expect(openRow().getAttribute("data-inbox-key")).toBe(keys[25]));
+    await act(() => useInboxUiStore.setState({ splitMaximized: false }));
+    await vi.waitFor(() => {
+      const list = mainList().element().getBoundingClientRect();
+      const inSight = [...mainList().element().querySelectorAll("[data-inbox-row]")].filter(
+        (row) => {
+          const { top, bottom } = row.getBoundingClientRect();
+          return bottom > list.top && top < list.bottom;
+        },
+      );
+      expect(inSight).toContain(openRow());
+      expect(inSight.filter((row) => row.childElementCount === 0)).toEqual([]);
+    });
+  },
+);
 
 it("keeps the row ⌘↓ reaches in sight in a narrow list as the taller rows above it are drawn", async () => {
   await using _env = await mountInbox({

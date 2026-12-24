@@ -126,6 +126,7 @@ import {
   InboxRowStatus,
 } from "./InboxListRow";
 import { useInboxOpened, type InboxOpened } from "./inboxOpened";
+import { useCoveredListPlace } from "./inboxRowDrawing";
 import { InboxZero } from "./InboxZero";
 import { InboxSearchField, InboxSearchQuery, SearchHighlight, useInboxSearch } from "./inboxSearch";
 import { inboxSearchKey, setInboxSearch, useInboxUiStore } from "./inboxUiStore";
@@ -238,6 +239,7 @@ export function InboxPage() {
   const requestThreadRef = useInboxRequestThreadRef();
   const [layoutElement, setLayoutElement] = useState<HTMLElement | null>(null);
   const maximized = useInboxUiStore((state) => state.splitMaximized);
+  const keepsPlace = useCoveredListPlace(maximized);
   useOpenSplitRequestInFull(all, split ? null : (inboxRequest ?? null));
   const closeSplit = () => {
     useInboxUiStore.setState({ sentNotice: null });
@@ -407,12 +409,15 @@ export function InboxPage() {
           toggle={splitOpen ? closeSplit : reopenSplit}
         />
         <div
+          ref={keepsPlace}
           data-inbox-main
           inert={maximizedAway}
           data-chat-column-maximized-away={maximizedAway || undefined}
           className={cn(
             "@container/inbox flex min-h-0 min-w-0 flex-col bg-background",
-            maximizedAway ? "w-0 flex-none overflow-hidden" : "flex-1",
+            maximizedAway
+              ? "absolute inset-y-0 left-0 w-(--covered-list-width) max-w-full opacity-0"
+              : "flex-1",
           )}
         >
           <WorkspacePageHeader

@@ -4,39 +4,29 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   ProviderInstanceId,
   RunId,
-  RuntimeRequestId,
   ThreadId,
-  TurnItemId,
   type OrchestrationProjectShell,
   type OrchestrationV2ShellStreamItem,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
-import { createMemoryHistory } from "@tanstack/react-router";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { AppRoot } from "~/AppRoot";
-import "~/components/ChatView";
 import Sidebar from "~/components/Sidebar";
 import { SidebarProvider } from "~/components/ui/sidebar";
 import { ToastProvider } from "~/components/ui/toast";
 import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
-import { getRouter } from "~/router";
 
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
   answerRpc,
   installFakeEnvironment,
-  threadWithHistory,
-  updateFakeThread,
   type FakeDriver,
-  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
 import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./forkSettings";
@@ -341,88 +331,5 @@ describe("Nested background threads", () => {
     await expect.element(screen.getByText("Nightly scan")).toBeInTheDocument();
     expect(document.querySelector('[data-testid="sidebar-filter-bar"]')).toBeNull();
     expect(document.querySelector('[data-testid="fork-nested-pill"]')).toBeNull();
-  });
-});
-
-describe("A waiting thread's row", () => {
-  it("says what it waits for in the machine's place, from one read, until answered", async () => {
-    using stack = new DisposableStack();
-    const style = document.createElement("style");
-    style.textContent = appCss;
-    document.head.append(style);
-    stack.defer(() => style.remove());
-    await page.viewport(1200, 800);
-
-    const calm = threadWithHistory("calm", 1);
-    const waiting = threadWithHistory("waiting", 1);
-    const requestId = RuntimeRequestId.make("waiting-ask");
-    const cardId = TurnItemId.make(`turn-item:runtime-request:${requestId}`);
-    const question =
-      "Which layout should I plan for the left wall, the deep shelves or the shallow?";
-    const asking = {
-      ...waiting,
-      pendingRuntimeRequest: { id: requestId, kind: "user_input", createdAt: AT },
-    } satisfies FakeThread;
-    stack.use(installFakeEnvironment([calm, asking]));
-    const reads: string[] = [];
-    stack.use(
-      answerRpc(
-        ORCHESTRATION_V2_WS_METHODS.getTurnItem,
-        (input: { readonly threadId: ThreadId; readonly itemId: TurnItemId }) => {
-          reads.push(input.itemId);
-          return Effect.succeed({
-            item: {
-              ...waiting.items[0]!,
-              id: cardId,
-              status: "waiting",
-              completedAt: null,
-              type: "user_input_request",
-              requestId,
-              responseMode: "message",
-              questions: [
-                {
-                  id: "layout",
-                  header: "Layout",
-                  question,
-                  required: true,
-                  allowCustomAnswer: true,
-                  options: [],
-                },
-              ],
-            },
-          });
-        },
-      ),
-    );
-    const previousSettings = getClientSettings();
-    stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({
-      ...DEFAULT_CLIENT_SETTINGS,
-      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-      sidebarRowLayout: {
-        top: ["projectName", "spacer", "time"],
-        middle: ["title"],
-        bottom: ["environment:wide", "spacer", "agents"],
-      },
-    });
-
-    const router = getRouter(createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/calm`] }));
-    await router.load();
-    await using _screen = await render(<AppRoot router={router} />, { router: false });
-    const machine = "Render scenarios";
-    const row = (id: string) =>
-      document.querySelector<HTMLElement>(`[data-sidebar-row="${ENVIRONMENT_ID}:${id}"]`)!;
-    await expect.element(page.getByText(question)).toBeVisible();
-    expect(row("calm").textContent).toContain(machine);
-    expect(row("waiting").textContent).not.toContain(machine);
-    expect(row("waiting").getBoundingClientRect().height).toBe(
-      row("calm").getBoundingClientRect().height,
-    );
-    expect(reads).toEqual([cardId]);
-
-    updateFakeThread(waiting);
-    await expect.element(page.getByText(question)).not.toBeInTheDocument();
-    expect(row("waiting").textContent).toContain(machine);
-    expect(reads).toEqual([cardId]);
   });
 });

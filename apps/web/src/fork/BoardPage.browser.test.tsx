@@ -1024,6 +1024,62 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
   expect(router.state.location.pathname).toBe("/board");
 });
 
+it.each([{ panelOpen: false }, { panelOpen: true }])(
+  "double-clicking Home's second ask in a narrow window opens its bot and answers nothing (panel open: $panelOpen)",
+  async ({ panelOpen }) => {
+    // Only the second desk's slug is the fake project's title, so its bot is that project's latest
+    // thread.
+    const bots = [
+      threadWithHistory("home-first", 1),
+      { ...threadWithHistory("home-second", 1), activeAt: "2026-03-18T19:12:28.000Z" },
+    ];
+    using _environment = installFakeEnvironment(bots, { acceptCommands: true });
+    const board = {
+      desks: bots.map(({ id }, index) => ({
+        name: id,
+        slug: ["chief", "render"][index],
+        thread: `t3-thread://v2/${ENVIRONMENT_ID}/${id}`,
+        items: [
+          {
+            id: "ask",
+            type: "decide",
+            ask: `Question ${index + 1}?`,
+            summary: "The draft is ready to go out.",
+            when: "now",
+            options: ["Send it*", "Hold until Friday"],
+          },
+        ],
+      })),
+    };
+    updateForkSettings({ boardEnabled: true });
+    using _board = declareBoard(() => board);
+    useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+    const { app, router } = await mountBoard();
+    await using _app = app;
+    await page.viewport(900, 900);
+    await act(() => router.navigate({ to: "/board", search: { boardView: "home" } }));
+    await expect.element(page.getByRole("button", { name: /^Send it/ })).toBeVisible();
+    const second = page.getByRole("button", { name: /^Question 2/ });
+    if (panelOpen) {
+      const row = second.element();
+      await page.getByRole("button", { name: /^Question 1/ }).click();
+      await vi.waitFor(() => expect(tabs()).toContain("Details"));
+      const { left, top } = row.getBoundingClientRect();
+      await page
+        .elementLocator(document.querySelector('[data-slot="sheet-viewport"]')!)
+        .dblClick({ position: { x: left + 60, y: top + 20 } });
+    } else {
+      await second.dblClick({ position: { x: 60, y: 20 } });
+    }
+    await expect
+      .poll(() => [
+        router.state.location.pathname,
+        ...dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+      ])
+      .toEqual([`/${ENVIRONMENT_ID}/${bots[1]!.id}`]);
+  },
+);
+
 it("lets a user plain-Escape binding win before closing the Board panel", async () => {
   installFakeEnvironment([THREAD, DESK_THREAD], {
     keybindings: [

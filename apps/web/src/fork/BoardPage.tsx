@@ -925,7 +925,9 @@ function BoardPageView() {
                             return (
                               <div key={row.key}>
                                 {itemRow(row, { brief: true, featured: true })}
-                                {!panelOpen && row.item.options.length > 0 && (
+                                {/* An overlay panel closes on the first click beside it; buttons that came
+                                    back then would take the second. */}
+                                {(sheetLayout || !panelOpen) && row.item.options.length > 0 && (
                                   <div className="ps-9 pe-3 pt-2 pb-3">
                                     <BoardItemAnswer
                                       itemKey={row.key}

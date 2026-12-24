@@ -4,6 +4,7 @@ import {
   PUSH_HOOKS_APPROVAL_LABEL,
   PUSH_HOOKS_APPROVAL_QUESTION,
 } from "@t3tools/client-runtime/state/thread-requests";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { msg, T, useMessages, type Msg } from "gt-react";
 import { ShieldIcon } from "lucide-react";
 import { memo, use } from "react";
@@ -13,7 +14,9 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
-import { TimelineRowCtx } from "./timelineRowContext";
+import { TimelineRowCtx, type TimelineRowSharedState } from "./timelineRowContext";
+import { PillRequestLine } from "~/fork/PillRequestLine";
+import { usePillRequest } from "~/fork/statusPill";
 
 const APPROVAL_PRESENTATION = {
   command: {
@@ -26,7 +29,7 @@ const APPROVAL_PRESENTATION = {
   "mcp-elicitation": { label: msg("App access approval"), detailLabel: msg("App access request") },
 } satisfies Record<PendingApproval["requestKind"], { label: string; detailLabel: string | Msg }>;
 
-/** A pending approval as one card: what is asked, the request itself, then the answers. */
+/** Fork: the approval's line in the chat while the status pill has its answers, else its card. */
 export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalRow({
   approval,
 }: {
@@ -34,6 +37,43 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
 }) {
   const { respondingRequestIds, canOperateThread, onRespondToApproval, activeThreadEnvironmentId } =
     use(TimelineRowCtx);
+  const openInPill = usePillRequest(approval.requestId);
+  if (openInPill !== null) {
+    return (
+      <PillRequestLine
+        kind="approval"
+        requestId={approval.requestId}
+        detail={approval.detail ?? approval.reason}
+        onOpen={openInPill}
+      />
+    );
+  }
+  return (
+    <PendingApprovalCard
+      approval={approval}
+      environmentId={activeThreadEnvironmentId}
+      canOperateThread={canOperateThread}
+      respondingRequestIds={respondingRequestIds}
+      onRespondToApproval={onRespondToApproval}
+    />
+  );
+});
+
+/** A pending approval as one card: what is asked, the request itself, then the answers. */
+export function PendingApprovalCard({
+  approval,
+  environmentId,
+  canOperateThread,
+  respondingRequestIds,
+  onRespondToApproval,
+}: {
+  approval: PendingApproval;
+} & Pick<
+  TimelineRowSharedState,
+  "canOperateThread" | "respondingRequestIds" | "onRespondToApproval"
+> & {
+    environmentId: EnvironmentId;
+  }) {
   const m = useMessages();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
@@ -106,7 +146,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
         onRespondToApproval ? (
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
             <ComposerPendingApprovalActions
-              environmentId={activeThreadEnvironmentId}
+              environmentId={environmentId}
               requestId={approval.requestId}
               disabled={!canOperateThread}
               isResponding={respondingRequestIds.includes(approval.requestId)}
@@ -123,4 +163,4 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
       )}
     </div>
   );
-});
+}

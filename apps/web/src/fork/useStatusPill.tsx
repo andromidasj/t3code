@@ -1,4 +1,9 @@
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ProviderApprovalDecision,
+  type RuntimeRequestId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import type {
   ThreadStructure,
   ThreadStructureVisibleTurnItem,
@@ -14,6 +19,8 @@ import { HandoffRequestCard } from "~/components/chat/HandoffRequestCard";
 import { LinkRequestCard } from "~/components/chat/LinkRequestCard";
 import { SecretRequestCard } from "~/components/chat/SecretRequestCard";
 import { getThreadErrorBannerMessage } from "~/components/chat/ThreadErrorBanner";
+import { PendingApprovalCard } from "~/components/chat/TimelinePendingApprovalRow";
+import type { PendingApproval } from "~/session-logic";
 
 import { errorHasOwnAction } from "./errorRow";
 import { requestCardWaits, type RequestCardItem } from "./inbox.logic";
@@ -54,6 +61,11 @@ function RequestCard(props: {
   }
 }
 
+interface PillThreadRequests {
+  readonly approvals: PendingApproval[];
+  readonly activeApproval: PendingApproval | null;
+}
+
 export function useStatusPill(input: {
   readonly threadKey: string;
   readonly threadRef: ScopedThreadRef;
@@ -65,6 +77,14 @@ export function useStatusPill(input: {
   readonly namedRequestId: string | null;
   /** When the user last wrote in the thread, which ends a link's wait. */
   readonly movedOnAt: string | null;
+  readonly pendingApprovals: PendingApproval[];
+  readonly heldRequestIds: ReadonlySet<string>;
+  readonly respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
+  readonly canOperateThread: boolean;
+  readonly onRespondToApproval: (
+    requestId: RuntimeRequestId,
+    decision: ProviderApprovalDecision,
+  ) => Promise<unknown>;
   readonly error: {
     readonly id: string;
     readonly text: string;
@@ -75,6 +95,8 @@ export function useStatusPill(input: {
 }): {
   readonly items: ReadonlyArray<StatusPillItem>;
   readonly shown: StatusPillItem | null;
+  /** The requests the message box acts on: only the one the pill shows. */
+  readonly composer: PillThreadRequests;
   readonly requests: PillRequests;
   /** The cards answered since, whose typed fields go. */
   readonly answered: string;
@@ -84,37 +106,57 @@ export function useStatusPill(input: {
   const { threadKey, threadRef, projection, overAsk } = input;
   const { environmentId } = threadRef;
   const choice = useStatusPillStore((state) => state.shown[threadKey]);
+  const held = (requestId: string) => input.heldRequestIds.has(requestId);
 
-  const requests: ReadonlyArray<StatusPillFoldingItem & { readonly at: number }> =
-    input.visibleTurnItems
-      .flatMap(({ item, visibility }) => {
-        if (visibility !== "local" || projection === null || !isPendingCard(item)) return [];
-        if (
-          item.id !== input.namedRequestId &&
-          !requestCardWaits(item, projection, input.movedOnAt)
-        ) {
-          return [];
-        }
-        const asked = item.startedAt ?? item.updatedAt;
-        const kind = CARD_KIND[item.type];
-        return [
-          {
-            kind: "folding" as const,
-            id: item.id,
-            waits: true,
-            at: DateTime.toEpochMillis(asked),
-            since: DateTime.formatIso(asked),
-            icon: REQUEST_ICON[kind],
-            // The chat's own announcer speaks for what the thread's shell counts.
-            ...(kind === "handoff" || kind === "feedback" ? { announced: labels[kind] } : {}),
-            label: labels[kind],
-            detail: requestCardDetail(item),
-            startsOpen: !overAsk,
-            body: <RequestCard environmentId={environmentId} item={item} />,
-          },
-        ];
-      })
-      .toSorted(oldestFirst);
+  const requests: ReadonlyArray<StatusPillFoldingItem & { readonly at: number }> = [
+    ...input.pendingApprovals.map((approval) => ({
+      kind: "folding" as const,
+      id: approval.requestId,
+      waits: true,
+      at: Date.parse(approval.createdAt),
+      since: approval.createdAt,
+      icon: REQUEST_ICON.approval,
+      label: labels.approval,
+      detail: firstLine(approval.detail ?? approval.reason),
+      startsOpen: !overAsk && !held(approval.requestId),
+      body: (
+        <PendingApprovalCard
+          approval={approval}
+          environmentId={environmentId}
+          canOperateThread={input.canOperateThread}
+          respondingRequestIds={input.respondingRequestIds}
+          onRespondToApproval={input.onRespondToApproval}
+        />
+      ),
+    })),
+    ...input.visibleTurnItems.flatMap(({ item, visibility }) => {
+      if (visibility !== "local" || projection === null || !isPendingCard(item)) return [];
+      if (
+        item.id !== input.namedRequestId &&
+        !requestCardWaits(item, projection, input.movedOnAt)
+      ) {
+        return [];
+      }
+      const asked = item.startedAt ?? item.updatedAt;
+      const kind = CARD_KIND[item.type];
+      return [
+        {
+          kind: "folding" as const,
+          id: item.id,
+          waits: true,
+          at: DateTime.toEpochMillis(asked),
+          since: DateTime.formatIso(asked),
+          icon: REQUEST_ICON[kind],
+          // The chat's own announcer speaks for what the thread's shell counts.
+          ...(kind === "handoff" || kind === "feedback" ? { announced: labels[kind] } : {}),
+          label: labels[kind],
+          detail: requestCardDetail(item),
+          startsOpen: !overAsk,
+          body: <RequestCard environmentId={environmentId} item={item} />,
+        },
+      ];
+    }),
+  ].toSorted(oldestFirst);
 
   const items: ReadonlyArray<StatusPillItem> = [
     ...requests,
@@ -151,6 +193,9 @@ export function useStatusPill(input: {
     })),
   ];
 
+  const shown = shownPillItem(items, choice);
+  const shownId = shown?.id ?? null;
+  const shownApprovals = input.pendingApprovals.filter(({ requestId }) => requestId === shownId);
   // Strings, so the chat's rows render only when a request comes or goes.
   const ids = requests.map(({ id }) => id).join("\n");
   const answered = input.visibleTurnItems
@@ -158,7 +203,16 @@ export function useStatusPill(input: {
     .join("\n");
   return {
     items,
-    shown: shownPillItem(items, choice),
+    shown,
+    composer: overAsk
+      ? {
+          approvals: input.pendingApprovals,
+          activeApproval: input.pendingApprovals[0] ?? null,
+        }
+      : {
+          approvals: shownApprovals,
+          activeApproval: shownApprovals[0] ?? null,
+        },
     requests: { threadKey, ids: new Set(ids === "" ? [] : ids.split("\n")) },
     answered,
   };

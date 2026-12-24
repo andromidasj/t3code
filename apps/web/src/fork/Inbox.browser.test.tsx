@@ -6285,6 +6285,17 @@ it("offers an approval's feedback nowhere in an Inbox ask's composer, and answer
   await expect.element(approvalNote).toBeVisible();
   await card.getByRole("button", { name: "Show conversation", exact: true }).click();
   const approve = page.getByRole("button", { name: "Approve", exact: true });
+  // The Answering banner carries it, so it adds no layer over the message box until opened.
+  const folded = page.getByRole("button", {
+    name: "Needs approval",
+    exact: true,
+    expanded: false,
+  });
+  await expect.element(folded).toBeVisible();
+  expect(folded.element().closest("[data-chat-composer-form]")).not.toBeNull();
+  expect(statusPill()).toBeNull();
+  expect(approve.query()).toBeNull();
+  await folded.click();
   await expect.element(approve).toBeVisible();
   expect(approvalNote.query()).toBeNull();
   expect(answerBanner()?.textContent).toMatch(/^Answering: Send the launch note\?/);
@@ -8038,6 +8049,7 @@ const composerQuestion = () =>
   null;
 const waitingBar = () => page.getByRole("region", { name: "Waiting on you" });
 const statusPill = () => document.querySelector<HTMLElement>("[data-status-pill]");
+const pillCount = () => statusPill()?.querySelector("[data-pill-count]")?.textContent;
 
 it("leaves a provider question opened from Needs you its digits, with Next Ask on a plain digit (xc#6)", async () => {
   const asking = threadAskingQuestion();
@@ -8272,7 +8284,8 @@ it.each([
     await vi.waitFor(() => expect(revealedRequest()).toBe("asking-question"));
 
     updateFakeThread(both, { detail: true });
-    await vi.waitFor(() => expect(approvalCard()).not.toBeNull());
+    await vi.waitFor(() => expect(pillCount()).toBe("1/2"));
+    expect(approvalCard()).toBeNull();
     await expect
       .element(waitingBar())
       .toMatchTextContent(/Has a question\s*Which region first\?\s*\+1 more/);
@@ -8418,7 +8431,8 @@ it.each([
     await vi.waitFor(() => expect(secretCard()?.contains(document.activeElement)).toBe(true));
 
     updateFakeThread(both, { detail: true });
-    await vi.waitFor(() => expect(approvalCard()).not.toBeNull());
+    await vi.waitFor(() => expect(pillCount()).toBe("1/2"));
+    expect(approvalCard()).toBeNull();
     await expect
       .element(waitingBar())
       .toMatchTextContent(/Asking for a secret\s*Deploy token\s*\+1 more/);
@@ -11773,4 +11787,49 @@ it("shows a newer error in the status pill though an older one's row is on scree
   await vi.waitFor(() =>
     expect(statusPill()?.textContent).toContain("the provider process exited"),
   );
+});
+
+it("shows one request at a time in the status pill, keeping a typed secret through a step, a fold and a thread switch", async () => {
+  const asked = threadAskingForSecret("pill-both", "Deploy token", { title: "Ship the fix" });
+  const approving = threadWithApprovalCard("pill-both");
+  const both: FakeThread = {
+    ...asked,
+    items: [
+      ...asked.items,
+      { ...approving.items.at(-1)!, ordinal: 3, startedAt: LATER_AT, updatedAt: LATER_AT },
+    ],
+    runtimeRequests: [{ ...approving.runtimeRequests![0]!, createdAt: LATER_AT }],
+  };
+  const other = threadWithHistory("pill-other", 1);
+  await using env = await mountInbox({ threads: [both, other], spacesOff: true });
+  await openThread(env.router, both);
+  const field = () =>
+    document.querySelector<HTMLInputElement>('form[data-v2-item-type="secret_request"] input');
+  await vi.waitFor(() => expect(field()).not.toBeNull());
+  await vi.waitFor(() => expect(pillCount()).toBe("1/2"));
+  // The chat keeps a line for each, and only the pill has the controls.
+  expect(document.querySelectorAll("[data-pill-request-line]")).toHaveLength(2);
+  expect(document.querySelectorAll("[data-request-id]")).toHaveLength(1);
+  await userEvent.click(page.elementLocator(field()!));
+  await insertText("half-typed");
+
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect.element(page.getByRole("button", { name: "Allow once" })).toBeVisible();
+  expect(field()).toBeNull();
+  // Enter in the message box sends there and never answers the approval.
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{Enter}");
+  expect(runtimeResponses()).toEqual([]);
+
+  // The chat's line brings its request back.
+  await page.getByRole("button", { name: /^Asking for a secret · Deploy token/ }).click();
+  await vi.waitFor(() => expect(field()?.value).toBe("half-typed"));
+  await page.getByRole("button", { name: /^Asking for a secret/, expanded: true }).click();
+  await vi.waitFor(() => expect(field()).toBeNull());
+  await openThread(env.router, other);
+  await vi.waitFor(() => expect(statusPill()).toBeNull());
+  await openThread(env.router, both);
+  // Folded as it was left.
+  await page.getByRole("button", { name: /^Asking for a secret/, expanded: false }).click();
+  await vi.waitFor(() => expect(field()?.value).toBe("half-typed"));
 });

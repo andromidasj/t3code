@@ -3404,6 +3404,11 @@ export default function ChatView(props: ChatViewProps) {
     visibleTurnItems: serverVisibleTurnItems,
     namedRequestId: activeThreadShell?.source.pendingRuntimeRequest?.id ?? null,
     movedOnAt: activeThreadShell?.latestUserAuthoredMessageAt ?? null,
+    pendingApprovals,
+    heldRequestIds: heldApprovalRequestIds,
+    respondingRequestIds,
+    canOperateThread,
+    onRespondToApproval: onRespondToApprovalStable,
     error:
       pillError !== null && (pillErrorOutOfView || errorHasOwnAction(pillErrorCode))
         ? {
@@ -4798,8 +4803,8 @@ export default function ChatView(props: ChatViewProps) {
                                     : undefined
                                 }
                                 environmentUnavailable={activeEnvironmentUnavailableState}
-                                activePendingApproval={forkComposerRequests.activeApproval}
-                                pendingApprovals={forkComposerRequests.approvals}
+                                activePendingApproval={pill.composer.activeApproval}
+                                pendingApprovals={pill.composer.approvals}
                                 onHeldRequestIdsChange={onHeldRequestIdsChange}
                                 pendingUserInputs={forkComposerRequests.inputs}
                                 activePendingIsResponding={activePendingIsResponding}

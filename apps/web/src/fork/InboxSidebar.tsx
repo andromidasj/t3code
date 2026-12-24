@@ -53,6 +53,7 @@ import {
   type SidebarView,
 } from "./inboxView";
 import { RUNNING_DOT_CLASS } from "./runningLook";
+import { SidebarArtifactsRow } from "./SidebarArtifactsRow";
 import type { SpaceScope } from "./spacesView.logic";
 import { useInboxShown } from "./InboxItemScope";
 import { useInboxUiStore } from "./inboxUiStore";
@@ -406,6 +407,7 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
             </SidebarMenuItem>
           );
         })}
+        <SidebarArtifactsRow />
       </ForkSidebarMenu>
     </nav>
   );

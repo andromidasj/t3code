@@ -167,6 +167,8 @@ import {
 import { ContextChip } from "./ContextChip";
 import { useComposerProjectMention } from "~/fork/composerProjectMentionRegistry";
 import { ComposerProjectMentionChip } from "~/fork/ComposerProjectMentionChip";
+import { ComposerArtifactLinkChip } from "~/fork/ArtifactLink";
+import { parseArtifactLinkSource } from "~/fork/artifactLinks";
 import { ComposerBoardLinkChip } from "~/fork/BoardItemLink";
 import { parseBoardLinkSource } from "~/fork/boardLinks";
 import {
@@ -439,6 +441,21 @@ function ComposerMentionNodeView({ node }: NodeViewProps) {
         <ComposerBoardLinkChip
           label={boardLink.label}
           itemId={boardLink.itemId}
+          dir="auto"
+          contentEditable={false}
+          spellCheck={false}
+          data-composer-mention-chip="true"
+        />
+      </NodeViewWrapper>
+    );
+  }
+  const artifactLink = parseArtifactLinkSource(String(node.attrs.source ?? ""));
+  if (artifactLink) {
+    return (
+      <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
+        <ComposerArtifactLinkChip
+          label={artifactLink.label}
+          slug={artifactLink.target.slug}
           dir="auto"
           contentEditable={false}
           spellCheck={false}

@@ -34,7 +34,6 @@ import {
   inboxClosedState,
   type InboxClosedAsk,
   type InboxClosedState,
-  type InboxTab,
 } from "./inbox.logic";
 import { inboxKeyActs } from "./inboxKeys";
 import {
@@ -53,7 +52,7 @@ import {
   rememberInboxFocus,
   useInboxSplit,
 } from "./inboxView";
-import { countSplitOpen } from "./inboxUiStore";
+import { countSplitOpen, type InboxListId } from "./inboxUiStore";
 import { showMessageInThread, useOpenThread } from "./useInbox";
 
 /** Opens a closed ask in the main panel, or Recently closed's list with none. */
@@ -113,7 +112,7 @@ const INBOX_MAIN_COLUMN = "[data-inbox-main]";
  * panel closes. In the Split layout ↑↓ are the list's beside it, and the panel has Escape.
  */
 export function useInboxSequenceKeys<T extends { readonly key: string }>(props: {
-  readonly tab: InboxTab;
+  readonly tab: InboxListId;
   readonly entryKey: string | null;
   readonly sequence: ReadonlyArray<T>;
   readonly open: (entry: T) => void;
@@ -122,7 +121,8 @@ export function useInboxSequenceKeys<T extends { readonly key: string }>(props: 
 }) {
   const { tab, entryKey, sequence, ref } = props;
   const router = useRouter();
-  const split = useInboxSplit();
+  // An artifact takes its list's place in either layout.
+  const split = useInboxSplit() && tab !== "artifacts";
   const { inboxShortcuts } = useForkSettings();
   const index = entryKey === null ? -1 : sequence.findIndex((entry) => entry.key === entryKey);
   const step = (by: 1 | -1): T | null => sequence[index + by] ?? null;

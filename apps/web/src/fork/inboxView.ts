@@ -26,6 +26,7 @@ import {
 import { NO_INBOX_FILTER, readInboxTab, type InboxFilter, type InboxTab } from "./inbox.logic";
 import { writeInboxOpened, type InboxOpened } from "./inboxOpened";
 import { INBOX_LIST, OPEN_INBOX_ROW } from "./inboxRow";
+import { INBOX_ROW_HEIGHT } from "./inboxRowDrawing";
 import { isRunKey } from "./inboxRuns.logic";
 import { useInboxUiStore } from "./inboxUiStore";
 import { useSidebarSpaceId } from "./sidebarSpace";
@@ -321,6 +322,68 @@ export function takeInboxScroll(place: string): number | null {
   if (pending === null || pending.place !== place) return null;
   pendingScroll = null;
   return pending.space === sidebarViewKey(readActiveSpaceViewKey()) ? pending.top : null;
+}
+
+// The first row in sight of each list as it was last left: a row not drawn yet can be shorter than
+// it was, so a scroll offset alone would come back to another one.
+const rowsInSight = new Map<
+  string,
+  { readonly key: string; readonly index: number; readonly offset: number }
+>();
+const rowInSightKey = (spaceId: string | null, tab: InboxTab) =>
+  JSON.stringify([sidebarViewKey(spaceId), tab]);
+
+/** Remembers the row `tab`'s list is left at, for a return to its scroll (restoreInboxScroll). */
+export function rememberInboxRowInSight(
+  list: HTMLElement,
+  spaceId: string | null,
+  tab: InboxTab,
+): void {
+  const { top } = list.getBoundingClientRect();
+  const rows = inboxRows(list);
+  const index = rows.findIndex((row) => row.getBoundingClientRect().bottom > top);
+  const key = rows[index]?.dataset.inboxKey;
+  if (list.scrollTop === 0 || key === undefined) rowsInSight.delete(rowInSightKey(spaceId, tab));
+  else {
+    const offset = rows[index]!.getBoundingClientRect().top - top;
+    rowsInSight.set(rowInSightKey(spaceId, tab), { key, index, offset });
+  }
+}
+
+/** Scrolls `tab`'s list, opening, to `top`: with the row it was left at in the same place. */
+export function restoreInboxScroll(
+  list: HTMLElement,
+  spaceId: string | null,
+  tab: InboxTab,
+  top: number,
+): void {
+  list.scrollTop = top;
+  const left = rowsInSight.get(rowInSightKey(spaceId, tab));
+  const row = inboxRows(list).find((entry) => entry.dataset.inboxKey === left?.key);
+  if (left === undefined || row === undefined) return;
+  list.scrollTop +=
+    row.getBoundingClientRect().top - list.getBoundingClientRect().top - left.offset;
+}
+
+/**
+ * The first of `tab`'s rows in sight as its list opens: where a Space
+ * switch left it scrolled (takeInboxScroll), else enough above the selected row to show that last.
+ */
+export function inboxFirstRow(tab: InboxTab): number {
+  const screen = Math.floor(window.innerHeight / INBOX_ROW_HEIGHT);
+  const space = readActiveSpaceViewKey();
+  const view = sidebarViewKey(space);
+  const place = inboxScrollPlace({ tab });
+  // A Space switch shows the list before the sidebar arms its scroll (armInboxScroll).
+  const { spaceReturn } = useInboxUiStore.getState();
+  const switched = spaceReturn?.waitingFor === null && sidebarViewKey(spaceReturn.spaceId) === view;
+  const armed = pendingScroll?.space === view && pendingScroll.place === place;
+  const top = armed ? pendingScroll?.top : switched ? scrollTops.get(view)?.get(place) : undefined;
+  if (top !== undefined) {
+    const left = rowsInSight.get(rowInSightKey(space, tab));
+    return Math.max(0, (left?.index ?? Math.floor(top / INBOX_ROW_HEIGHT)) - 3);
+  }
+  return Math.max(0, (readSidebarViewRoute(space).focuses?.[tab]?.index ?? 0) - screen + 1);
 }
 
 /** Where each view of the Space was last left on this device. */

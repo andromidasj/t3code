@@ -36,8 +36,6 @@ interface InboxUiState {
   /** Counts the opens in the Split layout, so opening the ask already open shows it, over a link
    * of its own. */
   readonly splitOpens: number;
-  /** The asks the Split layout showed, which open over their threads once Full is picked. */
-  readonly splitItems: ReadonlySet<string>;
   /** What the Split layout last had open, on which Space's tab, for its closed panel's toggle. */
   readonly splitLast: { readonly place: string; readonly key: string } | null;
   /** Each list's open search and its query, by Space and tab (inboxSearchKey), for the session. */
@@ -52,7 +50,6 @@ export const useInboxUiStore = create<InboxUiState>(() => ({
   sentNotice: null,
   splitMaximized: false,
   splitOpens: 0,
-  splitItems: new Set(),
   splitLast: null,
   searches: {},
 }));

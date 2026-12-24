@@ -1,6 +1,7 @@
 import { useGT } from "gt-react";
 import { ListFilterIcon, XIcon } from "lucide-react";
 
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
   Menu,
@@ -45,7 +46,8 @@ function useDeskLabel(desks: ReadonlyArray<BoardDesk>) {
 /**
  * The Inbox's one Filter button, with how many picks are on: a menu of the Space's bots (while it
  * has more than one), its Areas (domains) and Labels as checkboxes, each with what it would list
- * in the open place, and Clear filter. Picks are kept per Space (useInboxFilter).
+ * in the open place, and Clear filter. It stays in place with nothing to pick, as while the Board
+ * loads. Picks are kept per Space (useInboxFilter).
  */
 export function InboxFilterMenu(props: {
   readonly all: InboxModel;
@@ -60,7 +62,8 @@ export function InboxFilterMenu(props: {
   const facets = inboxFacets(all, tab, filter);
   const picks = pickCount(filter);
   const showDesks = desks.length > 1 || filter.desk !== null;
-  if (!showDesks && facets.domains.length === 0 && facets.labels.length === 0) return null;
+  const nothingToPick =
+    picks === 0 && !showDesks && facets.domains.length === 0 && facets.labels.length === 0;
   const toggle = (key: "domains" | "labels", value: string, checked: boolean) =>
     onChange({
       ...filter,
@@ -72,17 +75,14 @@ export function InboxFilterMenu(props: {
     <Menu>
       <MenuTrigger
         aria-label={picks === 0 ? gt`Filter` : gt`Filter, ${{ count: picks }} on`}
-        render={<Button variant="outline" />}
+        render={<Button variant="outline" disabled={nothingToPick} />}
       >
         <ListFilterIcon className="size-4" />
         {gt({ context: "button that opens the inbox's filter menu" })`Filter`}
         {picks === 0 ? null : (
-          <span
-            aria-hidden
-            className="rounded-full bg-muted px-1.5 text-muted-foreground text-xs tabular-nums"
-          >
+          <Badge aria-hidden size="sm" variant="secondary">
             {picks}
-          </span>
+          </Badge>
         )}
       </MenuTrigger>
       <MenuPopup
@@ -214,19 +214,21 @@ export function InboxFilterPills(props: {
     <ul aria-label={gt`Filters on`} className="flex min-w-0 flex-wrap items-center gap-1">
       {pills.map((pill) => (
         <li key={pill.key}>
-          <button
-            type="button"
-            aria-label={gt`Remove filter ${{ filter: pill.label }}`}
-            onClick={() => onChange({ ...filter, ...pill.remove })}
-            className="group/pill inline-flex h-5 max-w-40 cursor-pointer items-center gap-1 rounded-full border border-border ps-2 pe-1 text-muted-foreground text-xs outline-none hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground"
+          <Badge
+            size="control"
+            variant="outline"
+            render={
+              <button
+                type="button"
+                aria-label={gt`Remove filter ${{ filter: pill.label }}`}
+                onClick={() => onChange({ ...filter, ...pill.remove })}
+              />
+            }
           >
             {pill.color === null ? null : <DomainDot color={pill.color} />}
-            <span className="truncate">{pill.label}</span>
-            <XIcon
-              aria-hidden
-              className="size-3 shrink-0 opacity-60 group-hover/pill:opacity-100"
-            />
-          </button>
+            <span className="max-w-32 truncate">{pill.label}</span>
+            <XIcon aria-hidden />
+          </Badge>
         </li>
       ))}
     </ul>

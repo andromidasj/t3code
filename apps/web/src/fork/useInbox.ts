@@ -57,6 +57,7 @@ import {
 import { useForkSettings } from "./forkSettings";
 import { inboxKeyActs, pressedShortcut } from "./inboxKeys";
 import { useBringInboxReply } from "./inboxReply";
+import { dropSecondPress } from "./inboxSecondPress";
 import { inboxDigitFromEvent, matchesInboxShortcut } from "./inboxShortcuts.logic";
 import {
   buildInbox,
@@ -753,6 +754,7 @@ function useInboxAdvance(model: InboxModel) {
       return;
     }
     if (next.kind === "item") beforeOpen?.(next.key);
+    dropSecondPress();
     void openEntry(next, tab);
   };
 }

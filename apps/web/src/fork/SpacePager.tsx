@@ -119,7 +119,7 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
   const width = `${100 / pages.length}%`;
   const start = (page: number) => `${(page * 100) / pages.length}%`;
 
-  const openResting = useStableCallback(() => spaces.openResting());
+  const openResting = useStableCallback((id: string) => spaces.openResting(id));
   /** Turns the page the second swipe asked for, if the pager was still held at the one before. */
   const carryOn = useStableCallback(() => {
     const element = scroller.current;
@@ -135,8 +135,12 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
       Math.abs(from.distance) >= element.clientWidth / 2 &&
       pages[restingAt + (rtl ? -direction : direction)] !== undefined;
     // Momentum still adds to the distance and may stop the turn, so the scroll's end decides anew.
-    if (!gesture.current.down) carry.current = null;
-    if (!turns) return false;
+    // A turn keeps it until the next page is reached: if the browser's own glide ends just after
+    // the turn begins, the browser drops the turn, and that glide's scrollend begins it again.
+    if (!turns) {
+      if (!gesture.current.down) carry.current = null;
+      return false;
+    }
     clearTimeout(openTimer.current);
     gesture.current.ended = true;
     gesture.current.turning = true;
@@ -166,7 +170,7 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
     const opens = spaces.rest(id);
     // The second swipe may go on from here, so this Space's chat waits for its end.
     if (gesture.current.down && holds()) return;
-    if (opens) openTimer.current = setTimeout(openResting, OPEN_AFTER_REST_MS);
+    if (opens) openTimer.current = setTimeout(openResting, OPEN_AFTER_REST_MS, id);
   });
 
   const onScroll = useStableCallback(() => {

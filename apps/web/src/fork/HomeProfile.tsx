@@ -9,13 +9,13 @@ export function useHomeProfile() {
   return useLocalStorage<HomeProfile, HomeProfile>("t3code:fork:home-profile", "personal", Profile);
 }
 
-export function HomeProfilePicker({ compact = false }: { compact?: boolean }) {
+export function HomeProfilePicker() {
   const gt = useGT();
   const [profile, save] = useHomeProfile();
   return (
     <BoardHeaderMenu<HomeProfile>
       label={gt`Home profile`}
-      compact={compact}
+      compact
       value={profile}
       options={[
         { value: "personal", label: gt`Personal` },

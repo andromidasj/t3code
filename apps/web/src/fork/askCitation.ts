@@ -117,6 +117,16 @@ export function openCitedAsk(
   return true;
 }
 
+/** Says the ask a way in names can't be looked up now: its Board didn't read. */
+export async function toastAskUnread(): Promise<void> {
+  const m = await getMessages();
+  toastManager.add({
+    type: "warning",
+    title: m(msg("Couldn't open this ask")),
+    description: m(msg("The board it's on can't be read right now.")),
+  });
+}
+
 /** Says an ask a quote (`quoted`) or a link names is neither open nor recently closed. */
 export async function toastAskGone(quoted: boolean): Promise<void> {
   const m = await getMessages();

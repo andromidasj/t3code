@@ -58,11 +58,11 @@ import {
 } from "./boardLinks";
 import {
   DEFAULT_FORK_SETTINGS,
-  FORK_SETTINGS_STORAGE_KEY,
   normalizeBoardUrl,
   readForkSettings,
   updateForkSettings,
 } from "./forkSettings";
+import { FORK_SETTINGS_STORAGE_KEY } from "./forkSettingsKey";
 import { DEFAULT_INBOX_SHORTCUTS } from "./inboxShortcuts.logic";
 import { DEFAULT_PANEL_SIZE_SHORTCUTS } from "./panelSizeShortcuts.logic";
 

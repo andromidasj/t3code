@@ -12,7 +12,6 @@ import { useForkSettings } from "./forkSettings";
 import {
   findInboxRequest,
   inboxNeedsRows,
-  inboxThreadRequest,
   nextInboxAsk,
   type InboxItemEntry,
   type InboxRequestEntry,
@@ -21,9 +20,9 @@ import {
 import { InboxDetailToolbar } from "./InboxDetailToolbar";
 import { InboxAskSteps } from "./InboxItemView";
 import { inboxKeyActs } from "./inboxKeys";
-import { useInboxRequestThread } from "./inboxRequests";
 import { dropSecondPress } from "./inboxSecondPress";
 import { sidebarThreadKey } from "./sidebarHierarchy";
+import { openPillRequest } from "./statusPill";
 import { matchesInboxShortcut } from "./inboxShortcuts.logic";
 import { Age } from "./InboxSidebar";
 import {
@@ -57,34 +56,6 @@ export function useInboxRequestLabels(): Readonly<Record<InboxRequestKind, strin
   };
 }
 
-const NO_INPUTS: never[] = [];
-
-/**
- * The requests the composer acts on in the Inbox's own view of a thread request (`enabled`): only
- * the thread's current one, as the bar and Needs you read it, so a typed redirect declines that
- * approval alone, and an older approval or secret keeps the composer from asking a newer question
- * meanwhile. Elsewhere, an embedded or popped-out chat included, all of them.
- */
-export function useInboxRequestComposerRequests<
-  A extends { readonly requestId: string },
-  Q extends { readonly requestId: string },
->(
-  enabled: boolean,
-  requests: { readonly approvals: A[]; readonly activeApproval: A | null; readonly inputs: Q[] },
-): { readonly approvals: A[]; readonly activeApproval: A | null; readonly inputs: Q[] } {
-  const thread = useInboxRequestThread();
-  const current = thread === null ? null : (inboxThreadRequest(thread)?.requestId ?? null);
-  if (!enabled || current === null) return requests;
-  const shown = (request: { readonly requestId: string }) => request.requestId === current;
-  const approvals = requests.approvals.filter(shown);
-  const firstInput = requests.inputs[0];
-  return {
-    approvals: approvals.length === requests.approvals.length ? requests.approvals : approvals,
-    activeApproval: approvals[0] ?? null,
-    inputs: firstInput === undefined || shown(firstInput) ? requests.inputs : NO_INPUTS,
-  };
-}
-
 const CARD_WAIT_MS = 5000;
 
 // The open request as this route last listed it in its Space, with Needs you's rows then, for the
@@ -115,7 +86,8 @@ function revealRequestCard(kind: InboxRequestKind, requestId: string | null): ()
   const reveal = () => {
     const card = [...document.querySelectorAll<HTMLElement>(selector)].at(-1);
     if (card === undefined) return false;
-    card.scrollIntoView({ block: "center" });
+    // In the status pill it is on screen already, but for the pill's own scroll.
+    card.scrollIntoView({ block: card.closest("[data-status-pill]") ? "nearest" : "center" });
     if (moved) return true;
     const target = card.matches("[data-pending-user-input-toggle]")
       ? card
@@ -229,11 +201,12 @@ export function InboxRequestBar(props: {
 
   const requestId = entry?.requestId ?? null;
   const kind = entry?.request ?? null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the request's pending card in front once its thread renders it
-  useEffect(
-    () => (kind === null ? undefined : revealRequestCard(kind, requestId)),
-    [kind, requestId],
-  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the request's pending card in front, opening the status pill on it, once its thread renders it
+  useEffect(() => {
+    if (kind === null) return;
+    if (requestId !== null) openPillRequest(threadKey, requestId);
+    return revealRequestCard(kind, requestId);
+  }, [kind, requestId, threadKey]);
 
   const onEscape = useStableCallback((event: KeyboardEvent) => {
     if (event.isComposing) return;

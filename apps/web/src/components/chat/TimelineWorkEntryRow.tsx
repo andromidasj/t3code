@@ -1,3 +1,4 @@
+import { RepeatedErrorsContext, watchErrorRow } from "~/fork/errorRow";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { workEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
@@ -429,6 +430,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     workEntry.projectedItem?.item.type === "notification"
       ? notificationChildThreadId(workEntry.projectedItem.item.source)
       : undefined;
+  const repeatedErrors = use(RepeatedErrorsContext);
   const groupView = use(WorkGroupViewCtx);
   const expandedEntries =
     groupView?.state.expandedEntries ?? ctx.workGroupViewState.expandedEntries;
@@ -518,6 +520,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         : null;
     return (
       <WorkLogRow
+        // Fork: while this row is on screen, the status pill leaves its error to it.
+        ref={watchErrorRow(item.id)}
         data-v2-item-type="error"
         data-v2-item-visibility={workEntry.projectedItem?.visibility}
         wrapLabel
@@ -544,7 +548,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           />
         }
       >
-        {!warning ? (
+        {!warning && !repeatedErrors.split("\n").includes(item.id) ? (
           <p className="ms-7.5 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-foreground/80">
             {item.failure.message}
           </p>

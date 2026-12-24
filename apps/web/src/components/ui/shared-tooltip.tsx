@@ -46,6 +46,8 @@ interface SharedTooltipContent {
   readonly sideOffset?: number;
   readonly collisionAvoidance?: ComponentProps<typeof TooltipPopup>["collisionAvoidance"];
   readonly holdPositionOnExit?: boolean;
+  /** Selector for the enclosing element to sit beside, when the trigger is only a part of it. */
+  readonly besideClosest?: string;
   readonly variant?: TooltipVariant;
   readonly className?: string;
 }
@@ -127,6 +129,10 @@ function createPositionAnchor(anchor: HTMLElement) {
   };
 }
 
+function positionElement(anchor: HTMLElement, { besideClosest }: SharedTooltipContent) {
+  return (besideClosest && anchor.closest<HTMLElement>(besideClosest)) || anchor;
+}
+
 const SharedTooltipContext = createContext<SharedTooltipApi | null>(null);
 
 /**
@@ -187,7 +193,9 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
       const next = {
         ...content,
         anchor,
-        positionAnchor: content.holdPositionOnExit ? createPositionAnchor(anchor) : undefined,
+        positionAnchor: content.holdPositionOnExit
+          ? createPositionAnchor(positionElement(anchor, content))
+          : undefined,
         open: true,
         instant: active !== null && active.anchor !== anchor && !isLikePlacement(active, content),
       };
@@ -399,7 +407,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
           <TooltipPopup
             ref={popupRef}
             id={popupId}
-            anchor={state.positionAnchor ?? state.anchor}
+            anchor={state.positionAnchor ?? positionElement(state.anchor, state)}
             side={state.side ?? "top"}
             align={state.align ?? "center"}
             sideOffset={state.sideOffset ?? 4}
@@ -556,6 +564,7 @@ export function SharedTooltipTrigger({
   sideOffset,
   collisionAvoidance,
   holdPositionOnExit = false,
+  besideClosest,
   variant,
   className,
   disabled,
@@ -568,6 +577,7 @@ export function SharedTooltipTrigger({
   sideOffset?: SharedTooltipContent["sideOffset"];
   collisionAvoidance?: SharedTooltipContent["collisionAvoidance"];
   holdPositionOnExit?: boolean;
+  besideClosest?: SharedTooltipContent["besideClosest"];
   variant?: SharedTooltipContent["variant"];
   className?: SharedTooltipContent["className"];
   disabled?: boolean | undefined;
@@ -582,6 +592,7 @@ export function SharedTooltipTrigger({
       holdPositionOnExit,
       ...(align ? { align } : {}),
       ...(sideOffset === undefined ? {} : { sideOffset }),
+      ...(besideClosest ? { besideClosest } : {}),
       ...(variant ? { variant } : {}),
       ...(className ? { className } : {}),
     },

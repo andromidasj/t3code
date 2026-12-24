@@ -15,6 +15,7 @@ import {
   ScheduledTaskId,
   SourceControlProviderKind,
   THREAD_JUMP_KEYBINDING_COMMANDS,
+  ThreadHandoffError,
   ThreadId,
   RunId,
   TurnItemId,
@@ -371,6 +372,8 @@ async function mountInbox(
     /** This device's answers sent from the Board, by ask key. */
     readonly sentAnswers?: Readonly<Record<string, unknown>>;
     readonly threadFind?: boolean;
+    /** The machine links to others, which a thread can move to. */
+    readonly peerLinks?: boolean;
     /** The server's settings, over the fixtures' defaults. */
     readonly settings?: Record<string, unknown>;
     /** The other project is a GitHub checkout, so a pull request link resolves without a thread. */
@@ -433,6 +436,7 @@ async function mountInbox(
         ],
         ...(options.holdCommand ? { holdCommand: options.holdCommand } : {}),
         ...(options.threadFind ? { threadFind: true } : {}),
+        ...(options.peerLinks ? { peerLinks: true } : {}),
         ...(options.settings ? { settings: options.settings } : {}),
         ...(options.keybindings
           ? {
@@ -6285,6 +6289,17 @@ it("offers an approval's feedback nowhere in an Inbox ask's composer, and answer
   await expect.element(approvalNote).toBeVisible();
   await card.getByRole("button", { name: "Show conversation", exact: true }).click();
   const approve = page.getByRole("button", { name: "Approve", exact: true });
+  // The Answering banner carries it, so it adds no layer over the message box until opened.
+  const folded = page.getByRole("button", {
+    name: "Needs approval",
+    exact: true,
+    expanded: false,
+  });
+  await expect.element(folded).toBeVisible();
+  expect(folded.element().closest("[data-chat-composer-form]")).not.toBeNull();
+  expect(statusPill()).toBeNull();
+  expect(approve.query()).toBeNull();
+  await folded.click();
   await expect.element(approve).toBeVisible();
   expect(approvalNote.query()).toBeNull();
   expect(answerBanner()?.textContent).toMatch(/^Answering: Send the launch note\?/);
@@ -8037,6 +8052,8 @@ const composerQuestion = () =>
   document.querySelector("[data-pending-user-input-toggle]")?.getAttribute("data-request-id") ??
   null;
 const waitingBar = () => page.getByRole("region", { name: "Waiting on you" });
+const statusPill = () => document.querySelector<HTMLElement>("[data-status-pill]");
+const pillCount = () => statusPill()?.querySelector("[data-pill-count]")?.textContent;
 
 it("leaves a provider question opened from Needs you its digits, with Next Ask on a plain digit (xc#6)", async () => {
   const asking = threadAskingQuestion();
@@ -8271,7 +8288,8 @@ it.each([
     await vi.waitFor(() => expect(revealedRequest()).toBe("asking-question"));
 
     updateFakeThread(both, { detail: true });
-    await vi.waitFor(() => expect(approvalCard()).not.toBeNull());
+    await vi.waitFor(() => expect(pillCount()).toBe("1/2"));
+    expect(approvalCard()).toBeNull();
     await expect
       .element(waitingBar())
       .toMatchTextContent(/Has a question\s*Which region first\?\s*\+1 more/);
@@ -8417,7 +8435,8 @@ it.each([
     await vi.waitFor(() => expect(secretCard()?.contains(document.activeElement)).toBe(true));
 
     updateFakeThread(both, { detail: true });
-    await vi.waitFor(() => expect(approvalCard()).not.toBeNull());
+    await vi.waitFor(() => expect(pillCount()).toBe("1/2"));
+    expect(approvalCard()).toBeNull();
     await expect
       .element(waitingBar())
       .toMatchTextContent(/Asking for a secret\s*Deploy token\s*\+1 more/);
@@ -10498,11 +10517,11 @@ it("Split: a half-typed secret is still there after its thread's link was in fro
   await page.viewport(820, 800);
   await vi.waitFor(() => expect(splitPane()?.closest('[role="dialog"]')).not.toBeNull());
   await vi.waitFor(() => expect(field()?.value).toBe("half-typed"));
-  // Closing the request forgets it.
+  // So does closing the request: only answering it forgets what was typed.
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(splitPane()).toBeNull());
   requestRow(secret)!.click();
-  await vi.waitFor(() => expect(field()?.value).toBe(""));
+  await vi.waitFor(() => expect(field()?.value).toBe("half-typed"));
 });
 
 it("Split: an approval opens to its card, never to a decision, and is answered there (8e 2, 5)", async () => {
@@ -11709,4 +11728,385 @@ it("keeps a bot's report in the sidebar with Inbox mode off", async () => {
   const digest = botThread("lane-digest", "Chief · inbox digest");
   await using _env = await mountInbox({ threads: [digest], spacesOff: true });
   await vi.waitFor(() => expect(threadRow(digest)).not.toBeNull());
+});
+
+/** A thread whose last run failed with `message`, which its chat shows as an error row. */
+function threadWithError(name: string, message: string, turns = 1): FakeThread {
+  const thread = threadWithHistory(name, turns);
+  const run = { ...thread.runs.at(-1)!, status: "failed" as const };
+  return {
+    ...thread,
+    runs: [...thread.runs.slice(0, -1), run],
+    items: [
+      ...thread.items,
+      {
+        id: TurnItemId.make(`${name}-error`),
+        threadId: thread.id,
+        runId: run.id,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: turns * 2,
+        status: "failed",
+        title: null,
+        startedAt: REQUEST_AT,
+        completedAt: REQUEST_AT,
+        updatedAt: REQUEST_AT,
+        type: "error",
+        failure: { class: "transport_error", message, code: null, retryable: true },
+      },
+    ],
+  };
+}
+
+const errorRow = () => document.querySelector<HTMLElement>('[data-v2-item-type="error"]');
+const openThread = (router: { navigate: (to: { to: "/" }) => unknown }, thread: FakeThread) =>
+  act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${thread.id}` as "/" }));
+
+it("shows a thread's error once: in its row while on screen, else in the status pill", async () => {
+  const message = "stream disconnected before completion";
+  const failed = threadWithError("failed", message, 12);
+  await using env = await mountInbox({ threads: [failed], spacesOff: true });
+  await openThread(env.router, failed);
+  await vi.waitFor(() => expect(errorRow()).not.toBeNull());
+  expect(statusPill()).toBeNull();
+  const scrollBy = (y: number) =>
+    userEvent.wheel(page.getByLabelText(/^Conversation/).first(), { delta: { y } });
+  await scrollBy(-4000);
+  await vi.waitFor(() => expect(statusPill()?.textContent).toContain(message));
+  await scrollBy(8000);
+  await vi.waitFor(() => expect(statusPill()).toBeNull());
+  const seen = page.getByText(message).elements();
+  expect(seen.filter((element) => element.closest("[aria-live]") === null)).toHaveLength(1);
+
+  await scrollBy(-4000);
+  await vi.waitFor(() => expect(statusPill()).not.toBeNull());
+  await page.getByRole("button", { name: "Dismiss error" }).click();
+  await vi.waitFor(() => expect(statusPill()).toBeNull());
+});
+
+it("says an error once when the agent's last message has its words, as Claude's does", async () => {
+  const message = "API Error: 400 unknown model";
+  const thread = threadWithError("failed-told", message);
+  const told = thread.items.findLast((item) => item.type === "assistant_message")!;
+  const failed: FakeThread = {
+    ...thread,
+    items: thread.items.map((item) =>
+      item.id === told.id && item.type === "assistant_message" ? { ...item, text: message } : item,
+    ),
+  };
+  await using env = await mountInbox({ threads: [failed], spacesOff: true });
+  await openThread(env.router, failed);
+  await vi.waitFor(() => expect(errorRow()?.textContent).toContain("Provider error"));
+  const seen = () =>
+    page
+      .getByText(message)
+      .elements()
+      .filter((element) => element.closest("[aria-live]") === null);
+  await vi.waitFor(() => expect(seen()).toHaveLength(1));
+  expect(errorRow()!.textContent).not.toContain(message);
+
+  // A later reply folds that message away, so the row says it again: here in a run of its own, as
+  // when a delegate the failed turn started finishes and wakes the thread.
+  const woken = { ...failed.runs.at(-1)!, id: RunId.make("failed-told-woken"), ordinal: 2 };
+  updateFakeThread(
+    {
+      ...failed,
+      runs: [...failed.runs, { ...woken, status: "completed" }],
+      items: [
+        ...failed.items,
+        {
+          ...told,
+          id: TurnItemId.make("failed-told-later"),
+          messageId: MessageId.make("failed-told-later"),
+          runId: woken.id,
+          text: "The delegate is done.",
+          ordinal: 9,
+        } as typeof told,
+      ],
+    },
+    { detail: true },
+  );
+  await vi.waitFor(() => expect(errorRow()?.textContent).toContain(message));
+});
+
+it("shows a newer error in the status pill though an older one's row is on screen", async () => {
+  const failed: FakeThread = {
+    ...threadWithError("failed-twice", "stream disconnected before completion"),
+    sessionError: "the provider process exited",
+  };
+  await using env = await mountInbox({ threads: [failed], spacesOff: true });
+  await openThread(env.router, failed);
+  await vi.waitFor(() => expect(errorRow()).not.toBeNull());
+  await vi.waitFor(() =>
+    expect(statusPill()?.textContent).toContain("the provider process exited"),
+  );
+});
+
+it("shows one request at a time in the status pill, keeping a typed secret through a step, a fold and a thread switch", async () => {
+  const asked = threadAskingForSecret("pill-both", "Deploy token", { title: "Ship the fix" });
+  const approving = threadWithApprovalCard("pill-both");
+  const both: FakeThread = {
+    ...asked,
+    items: [
+      ...asked.items,
+      { ...approving.items.at(-1)!, ordinal: 3, startedAt: LATER_AT, updatedAt: LATER_AT },
+    ],
+    runtimeRequests: [{ ...approving.runtimeRequests![0]!, createdAt: LATER_AT }],
+  };
+  const other = threadWithHistory("pill-other", 1);
+  await using env = await mountInbox({ threads: [both, other], spacesOff: true });
+  await openThread(env.router, both);
+  const field = () =>
+    document.querySelector<HTMLInputElement>('form[data-v2-item-type="secret_request"] input');
+  await vi.waitFor(() => expect(field()).not.toBeNull());
+  await vi.waitFor(() => expect(pillCount()).toBe("1/2"));
+  // The chat keeps a line for each, and only the pill has the controls.
+  expect(document.querySelectorAll("[data-pill-request-line]")).toHaveLength(2);
+  expect(document.querySelectorAll("[data-request-id]")).toHaveLength(1);
+  await userEvent.click(page.elementLocator(field()!));
+  await insertText("half-typed");
+
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect.element(page.getByRole("button", { name: "Allow once" })).toBeVisible();
+  expect(field()).toBeNull();
+  // Enter in the message box sends there and never answers the approval.
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{Enter}");
+  expect(runtimeResponses()).toEqual([]);
+
+  // The chat's line brings its request back.
+  await page.getByRole("button", { name: /^Asking for a secret · Deploy token/ }).click();
+  await vi.waitFor(() => expect(field()?.value).toBe("half-typed"));
+  await page.getByRole("button", { name: /^Asking for a secret/, expanded: true }).click();
+  await vi.waitFor(() => expect(field()).toBeNull());
+  await openThread(env.router, other);
+  await vi.waitFor(() => expect(statusPill()).toBeNull());
+  await openThread(env.router, both);
+  // Folded as it was left.
+  await page.getByRole("button", { name: /^Asking for a secret/, expanded: false }).click();
+  await vi.waitFor(() => expect(field()?.value).toBe("half-typed"));
+});
+
+const LAPTOP = EnvironmentId.make("laptop");
+
+function threadAskingToMove(name: string): FakeThread {
+  const secret = threadAskingForSecret(name, "", { title: "Finish on the laptop" });
+  return {
+    ...secret,
+    items: secret.items.map((item) => {
+      if (item.type !== "secret_request") return item;
+      const { label: _, reason: __, secretStatus: ___, ...rest } = item;
+      return {
+        ...rest,
+        type: "handoff_request",
+        environmentId: LAPTOP,
+        label: "Laptop",
+        handoffStatus: "pending",
+      };
+    }),
+  };
+}
+
+const NO_SPACE = "Laptop is out of disk space.";
+
+/** Moves to the laptop that wait until `refuse`, then fail. */
+function refusedMoves() {
+  const stack = new DisposableStack();
+  const { promise: refused, resolve: refuse } = Promise.withResolvers<void>();
+  const start = vi.fn(() =>
+    Effect.promise(() => refused).pipe(
+      Effect.andThen(Effect.fail(new ThreadHandoffError({ reason: "failed", message: NO_SPACE }))),
+    ),
+  );
+  stack.use(
+    answerRpc(WS_METHODS.threadHandoffOptions, () =>
+      Effect.succeed({
+        options: [{ environmentId: LAPTOP, label: "Laptop", projectId: null, reason: null }],
+      }),
+    ),
+  );
+  stack.use(answerRpc(WS_METHODS.threadHandoffStart, start));
+  return { start, refuse, [Symbol.dispose]: () => stack.dispose() };
+}
+
+it("opens a folded request to move the thread again when the move fails", async () => {
+  const asked = threadAskingToMove("pill-move");
+  using moves = refusedMoves();
+  await using env = await mountInbox({ threads: [asked], spacesOff: true, peerLinks: true });
+  await openThread(env.router, asked);
+  const move = page.getByRole("button", { name: "Move", exact: true });
+  await expect.element(move).toBeEnabled();
+  await move.click();
+  await vi.waitFor(() => expect(moves.start).toHaveBeenCalledTimes(1));
+  const toggle = (expanded: boolean) =>
+    page.getByRole("button", { name: /^Asking to move this thread/, expanded });
+  await toggle(true).click();
+  // Opened while the move is under way, it can't be sent twice.
+  await toggle(false).click();
+  await expect.element(move).toBeDisabled();
+  await toggle(true).click();
+  await expect.element(toggle(false)).toBeVisible();
+
+  moves.refuse();
+  await expect.element(page.getByText(NO_SPACE)).toBeVisible();
+  await expect.element(move).toBeEnabled();
+  expect(moves.start).toHaveBeenCalledTimes(1);
+});
+
+it("leaves the request the user stepped to in front when a move behind it fails", async () => {
+  const asked = threadAskingToMove("pill-move-behind");
+  const approving = threadWithApprovalCard("pill-move-behind");
+  const both: FakeThread = {
+    ...asked,
+    items: [
+      ...asked.items,
+      { ...approving.items.at(-1)!, ordinal: 3, startedAt: LATER_AT, updatedAt: LATER_AT },
+    ],
+    runtimeRequests: [{ ...approving.runtimeRequests![0]!, createdAt: LATER_AT }],
+  };
+  using moves = refusedMoves();
+  await using env = await mountInbox({ threads: [both], spacesOff: true, peerLinks: true });
+  await openThread(env.router, both);
+  const move = page.getByRole("button", { name: "Move", exact: true });
+  await expect.element(move).toBeEnabled();
+  await move.click();
+  await vi.waitFor(() => expect(moves.start).toHaveBeenCalledTimes(1));
+  const next = page.getByRole("button", { name: "Next", exact: true });
+  await next.click();
+  await expect.element(page.getByRole("button", { name: "Allow once" })).toBeVisible();
+
+  moves.refuse();
+  await vi.waitFor(() =>
+    expect(statusPill()?.querySelector("[data-pill-error-waits]")).not.toBeNull(),
+  );
+  await expect.element(page.getByRole("button", { name: "Allow once" })).toBeVisible();
+  await next.click();
+  await expect.element(page.getByText(NO_SPACE)).toBeVisible();
+});
+
+it("leaves what's typed after a clicked approval to the message box, not to the pill's next state", async () => {
+  const asked = threadWithApprovalCard("pill-approve");
+  await using env = await mountInbox({ threads: [asked], spacesOff: true });
+  await openThread(env.router, asked);
+  await page.getByRole("button", { name: "Allow once" }).click();
+  await vi.waitFor(() => expect(runtimeResponses()).toHaveLength(1));
+  updateFakeThread(
+    {
+      ...asked,
+      working: "running",
+      runs: [{ ...asked.runs[0]!, status: "running", completedAt: null }],
+      items: asked.items.map((item) =>
+        item.type === "approval_request"
+          ? { ...item, status: "completed", completedAt: LATER_AT }
+          : item,
+      ),
+      runtimeRequests: [
+        { ...asked.runtimeRequests![0]!, status: "resolved", resolvedAt: LATER_AT },
+      ],
+      pendingRuntimeRequest: null,
+    },
+    { detail: true },
+  );
+  await vi.waitFor(() => expect(statusPill()?.textContent).toMatch(/^Starting/));
+  await userEvent.keyboard("next");
+  await expect.element(itemEditor()).toMatchTextContent("next");
+});
+
+it("pastes each key into its own secret: the one the pill shows, then the one still empty", async () => {
+  const asked = threadAskingForSecret("pill-keys", "Deploy token");
+  const run = { ...asked.runs[0]!, status: "waiting" as const, completedAt: null };
+  const first = { ...asked.items.at(-1)!, runId: run.id };
+  const thread = {
+    ...asked,
+    runs: [run],
+    working: "waiting",
+    items: [
+      ...asked.items.slice(0, -1),
+      first,
+      {
+        ...first,
+        id: TurnItemId.make("pill-keys-second"),
+        ordinal: 3,
+        label: "Registry token",
+        startedAt: LATER_AT,
+        updatedAt: LATER_AT,
+      } as OrchestrationV2TurnItem,
+    ],
+    runtimeRequests: [],
+  } satisfies FakeThread;
+  await using env = await mountInbox({ threads: [thread], spacesOff: true });
+  await openThread(env.router, thread);
+  const field = () =>
+    document.querySelector<HTMLInputElement>('form[data-v2-item-type="secret_request"] input');
+  const shownSecret = () => field()?.closest("form")?.getAttribute("data-request-id");
+  await vi.waitFor(() => expect(pillCount()).toBe("1/2"));
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await vi.waitFor(() => expect(shownSecret()).toBe("pill-keys-second"));
+  const paste = (key: string) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", key);
+    itemEditor()
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+  };
+  const registryKey = `npm_${"aBC1".repeat(9)}`;
+  const deployKey = `npm_${"zYX2".repeat(9)}`;
+  await userEvent.click(itemEditor());
+  paste(registryKey);
+  await vi.waitFor(() => expect(field()?.value).toBe(registryKey));
+  expect(shownSecret()).toBe("pill-keys-second");
+  paste(deployKey);
+  await vi.waitFor(() => expect(shownSecret()).toBe("pill-keys-secret"));
+  expect(field()?.value).toBe(deployKey);
+  await expect.element(itemEditor()).not.toMatchTextContent("npm_");
+});
+
+it("over an ask, keeps the secret being typed when a question comes, and sends to the ask while it shows", async () => {
+  const secret = threadAskingForSecret("asking", "Deploy token");
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [secret],
+    board: {
+      ...BOARD,
+      desks: [{ ...BOARD.desks[0]!, thread: `t3-thread://v2/${ENVIRONMENT_ID}/${secret.id}` }],
+    },
+  });
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  const folded = page.getByRole("button", { name: "Asking for a secret", expanded: false });
+  await expect.element(folded).toBeVisible();
+  // By keyboard the pill that takes the button's place takes its focus.
+  folded.element().focus();
+  await userEvent.keyboard("{Enter}");
+  const field = () =>
+    document.querySelector<HTMLInputElement>('form[data-v2-item-type="secret_request"] input');
+  await vi.waitFor(() => expect(field()).not.toBeNull());
+  expect(document.activeElement).toBe(statusPill()?.querySelector("[data-pill-toggle]"));
+  await userEvent.click(page.elementLocator(field()!));
+  await userEvent.keyboard("12");
+
+  const question = ASKING_THREAD.items.find((item) => item.type === "user_input_request")!;
+  updateFakeThread(
+    {
+      ...secret,
+      items: [...secret.items, { ...question, ordinal: 3 }],
+      runtimeRequests: ASKING_THREAD.runtimeRequests!,
+    },
+    { detail: true },
+  );
+  await vi.waitFor(() => expect(pillCount()).toMatch(/^\d\/2$/));
+  await userEvent.keyboard("1");
+  expect(field()?.value).toBe("121");
+  await userEvent.click(itemEditor());
+  await insertText("Do not publish");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  expect(runtimeResponses()).toEqual([]);
 });

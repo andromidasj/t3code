@@ -1,3 +1,4 @@
+import { HTML_RENDER_ESCAPE_SCRIPT, injectHtmlRenderBootstrap } from "@t3tools/shared/htmlRender";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { randomUUID } from "~/lib/utils";
@@ -9,7 +10,6 @@ import {
   parseRestoreAnswer,
   type Artifact,
 } from "./artifacts.logic";
-import { artifactPageHtml } from "./artifactPage.logic";
 import {
   onBoardRead,
   readLatestBoardSnapshot,
@@ -152,6 +152,18 @@ export function findArtifact(known: Iterable<ArtifactFolder>, key: string | null
   return null;
 }
 
+// The app's frame gives the page an opaque origin. Opened any other way, as by the browser's own
+// "open frame in new tab", a blob address has the app's origin: the page stops before it starts.
+const SANDBOX_ONLY =
+  '<script>if(self.origin!=="null"){window.stop();location.replace("about:blank")}</script>';
+
+/** A version's HTML as the app's isolated frame shows it: in the app's theme, and only there. */
+function artifactPageHtml(html: string): string {
+  const page = injectHtmlRenderBootstrap(html);
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(page)?.[0] ?? "";
+  return `${doctype || "<!doctype html>"}${SANDBOX_ONLY}${HTML_RENDER_ESCAPE_SCRIPT}${page.slice(doctype.length)}`;
+}
+
 // Version files never change, so one read stays good; a few, for stepping between versions.
 const KEPT_VERSIONS = 12;
 const versionContents = new Map<string, { readonly content: string; readonly drop: () => void }>();
@@ -223,7 +235,7 @@ const RESTORE_ANSWER_MS = 20_000;
 const RESTORE_CHECK_MS = 500;
 
 export type RestoreOutcome =
-  /** `latest` is its newest version now, or null while the index has yet to say. */
+  /** `latest` is the version it came back as, or null while the index has yet to say. */
   | { readonly state: "restored"; readonly latest: number | null }
   | { readonly state: "failed"; readonly summary: string }
   | { readonly state: "unanswered" }
@@ -260,11 +272,6 @@ export async function restoreVersion(artifact: Artifact, n: number): Promise<Res
   if (!answer.ok) return { state: "failed", summary: answer.summary };
   await readArtifacts(artifact.environmentId, true);
   const now = findArtifact(folders.values(), artifact.key);
-  return { state: "restored", latest: now === null ? null : latestVersion(now).n };
-}
-
-export function __resetArtifactsForTests(): void {
-  folders = new Map();
-  texts.clear();
-  versionContents.clear();
+  const latest = now === null ? 0 : latestVersion(now).n;
+  return { state: "restored", latest: latest > latestVersion(artifact).n ? latest : null };
 }

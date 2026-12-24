@@ -61,7 +61,7 @@ import {
   type BoardItemRow,
 } from "./board.logic";
 import { askListLine } from "./askTurns.logic";
-import { boardThreadLinkRef, readableBoardAnswer } from "./boardAnswer.logic";
+import { readableBoardAnswer } from "./boardAnswer.logic";
 import type { BoardDataSnapshot } from "./boardData";
 import { resolveBoardAsk, type BoardAskRef } from "./boardLinks";
 import { BoardRefreshStatus } from "./boardPanels";
@@ -73,7 +73,7 @@ import {
 } from "./boardSentAnswers";
 import { updateForkSettings } from "./forkSettings";
 import { groupProjects, type ProjectGroup } from "./homeProjects.logic";
-import { useSpaceOfAsk } from "./useSpaceScope";
+import { useSpaceOfDesk } from "./useSpaceScope";
 import {
   findInboxAsk,
   findInboxRequest,
@@ -99,7 +99,7 @@ import {
   type InboxTab,
   NO_INBOX_FILTER,
 } from "./inbox.logic";
-import { InboxFilterMenu, InboxFilterPills } from "./InboxFilterMenu";
+import { ListFilterMenu, ListFilterPills, tabFacets } from "./InboxFilterMenu";
 import { InboxLaneGroups } from "./InboxLanes";
 import {
   InboxGroup,
@@ -166,7 +166,7 @@ import {
   inboxTabSearch,
 } from "./inboxView";
 import {
-  heldThreadShell,
+  scopedLinkRef,
   inboxAskThreadWaits,
   useInbox,
   useInboxAnswerBlock,
@@ -246,6 +246,7 @@ export function InboxPage() {
 
   // Every desk of the Space's Board, so one with only Today or jobs can be picked too.
   const desks = data?.desks ?? [];
+  const filterProps = { filter, desks, facets: tabFacets(all, tab, filter), onChange: setFilter };
   const filtered = isInboxFilterActive(filter);
   // No Board yet, and a machine still to answer: a later read with still none to show isn't this.
   const firstRead =
@@ -470,13 +471,7 @@ export function InboxPage() {
               }
               toolbar={
                 <>
-                  <InboxFilterMenu
-                    all={all}
-                    tab={tab}
-                    filter={filter}
-                    desks={desks}
-                    onChange={setFilter}
-                  />
+                  <ListFilterMenu {...filterProps} />
                   {/* The notice below says a read failed. */}
                   <BoardRefreshStatus
                     board={{ ...board, error: null }}
@@ -485,15 +480,7 @@ export function InboxPage() {
                   />
                 </>
               }
-              pills={
-                <InboxFilterPills
-                  all={all}
-                  tab={tab}
-                  filter={filter}
-                  desks={desks}
-                  onChange={setFilter}
-                />
-              }
+              pills={<ListFilterPills {...filterProps} />}
             />
           )}
         </div>
@@ -579,7 +566,10 @@ function InboxFindAsk(props: {
   const navigate = useNavigate();
   const router = useRouter();
   const key = props.gone ?? resolveBoardAsk(props.board, props.find);
-  const otherSpace = useSpaceOfAsk(props.board.data, key ?? null);
+  const otherSpace = useSpaceOfDesk(
+    props.board.data,
+    key == null ? undefined : parseBoardItemKey(key)?.deskSlug,
+  );
   const connected: ReadonlyArray<string> = useConnectedEnvironmentIds();
   // Whether its absence proves nothing: its Board didn't read, or its machine isn't connected.
   const unread = (resolved: string | null) => {
@@ -1147,13 +1137,6 @@ function InboxTabEmpty(props: {
     />
   );
 }
-
-const scopedLinkRef = (href: string | null): ScopedThreadRef | null => {
-  const ref = boardThreadLinkRef(href, heldThreadShell);
-  return ref === null
-    ? null
-    : scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId));
-};
 
 /** The thread an ask names as its own, the one its source shows; its desk's name stands in. */
 const askThreadRef = (row: BoardItemRow) => scopedLinkRef(row.item.thread);

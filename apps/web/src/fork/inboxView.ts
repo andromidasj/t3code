@@ -531,10 +531,10 @@ const FilterSchema = Schema.Struct({
 const FiltersSchema = Schema.Record(Schema.String, FilterSchema);
 const NO_FILTERS: Readonly<Record<string, typeof FilterSchema.Type>> = {};
 
-/** The Inbox's desk, domain and label picks for each Space, kept on this device. */
-export function useInboxFilter(spaceId: string | null) {
+/** A list's desk, domain and label picks for each Space, kept on this device. */
+export function useInboxFilter(spaceId: string | null, list: "inbox" | "artifacts" = "inbox") {
   const [filters] = useLocalStorage(FILTER_KEY, NO_FILTERS, FiltersSchema);
-  const key = sidebarViewKey(spaceId);
+  const key = `${sidebarViewKey(spaceId)}${list === "inbox" ? "" : `:${list}`}`;
   const saved = filters[key];
   const filter: InboxFilter =
     saved === undefined ? NO_INBOX_FILTER : { ...saved, desk: saved.desk ?? null };

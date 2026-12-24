@@ -51,14 +51,20 @@ describe("parseArtifactIndex", () => {
     expect(parse([entry({ versions: [version(1, path)] })])).toEqual([]);
   });
 
-  it.each(["../..", "studio/..", "studio", "studio/plan/more", "/plan"])(
-    "skips an artifact whose id isn't a desk and a name: %s",
-    (id) => {
-      expect(parse([entry({ id, versions: [version(1, `${id}/v1.html`)] }), entry()])).toHaveLength(
-        1,
-      );
-    },
-  );
+  it.each([
+    "../..",
+    "studio/..",
+    "studio",
+    "studio/plan/more",
+    "/plan",
+    "~/.ssh",
+    "C:/Users",
+    "studio/half-\ud83d",
+  ])("skips an artifact whose id isn't a desk and a name: %s", (id) => {
+    expect(parse([entry({ id, versions: [version(1, `${id}/v1.html`)] }), entry()])).toHaveLength(
+      1,
+    );
+  });
 
   it("skips what it can't read and keeps the rest, newest version first", () => {
     const read = parse([

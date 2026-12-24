@@ -5,6 +5,7 @@ import {
   ImageIcon,
   LayersIcon,
   PanelsTopLeftIcon,
+  TriangleAlertIcon,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -28,11 +29,11 @@ import {
   type ArtifactKind,
   type ArtifactsSeen,
 } from "./artifacts.logic";
+import { parseArtifactKey } from "./artifactLinks";
 import { findArtifact, readArtifacts } from "./artifactsData";
 import { writeArtifactsSeen } from "./artifactsSeen";
 import { ARTIFACTS_PATH } from "./artifactsView";
 import { ArtifactGone, ArtifactView } from "./ArtifactView";
-import { boardItemKey } from "./board.logic";
 import { BoardRefreshStatus } from "./boardPanels";
 import { updateForkSettings, useForkSettings } from "./forkSettings";
 import { NO_INBOX_FILTER } from "./inbox.logic";
@@ -53,7 +54,7 @@ import { focusInboxList, inboxFirstRow, useActiveSpaceViewKey, useInboxFilter } 
 import { spaceTintColor } from "./spaceLook";
 import { resolveSpaces } from "./spaces.logic";
 import { useArtifacts } from "./useArtifacts";
-import { useSpaceOfAsk } from "./useSpaceScope";
+import { useSpaceOfDesk } from "./useSpaceScope";
 
 const KIND_GLYPHS: Readonly<Record<ArtifactKind, LucideIcon>> = {
   html: PanelsTopLeftIcon,
@@ -77,12 +78,19 @@ function ShownArtifactsPage() {
   const { board, folders, pending, seen, data, artifacts } = useArtifacts();
   const { environments } = useEnvironments();
   const spaceKey = useActiveSpaceViewKey();
-  const [saved, setSaved] = useInboxFilter(spaceKey);
+  const [filter, setFilter] = useInboxFilter(spaceKey, "artifacts");
   const query = useInboxSearch("artifacts");
   const panelRef = useInboxPanelRef();
 
+  // A link can name what its bot saved a moment ago, which the last read doesn't have.
+  const [checked, setChecked] = useState(false);
+  const opening = useStableCallback(async () => {
+    void readArtifacts();
+    if (openKey !== undefined) await readArtifacts(parseArtifactKey(openKey)?.environmentId);
+    setChecked(true);
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads each machine's index as the page opens; after that they follow the Board's reads
-  useEffect(() => void readArtifacts(), []);
+  useEffect(() => void opening(), [opening]);
   const read = folders.filter((folder) => !folder.failed);
   const unlisted = seenAtFirst(seen, read) !== seen;
   const countAsSeen = useStableCallback(() =>
@@ -93,28 +101,23 @@ function ShownArtifactsPage() {
     if (unlisted) countAsSeen();
   }, [countAsSeen, unlisted]);
 
-  const desks = (data?.desks ?? []).filter((desk) =>
-    artifacts.some((artifact) => artifactDesk(artifact, data)?.slug === desk.slug),
-  );
-  // The bot picked in the Inbox, where it has artifacts; its other picks are of asks alone.
-  const desk = desks.find((entry) => entry.slug === saved.desk)?.slug ?? null;
-  const filter = { ...NO_INBOX_FILTER, desk };
-  const setDesk = (next: string | null) => setSaved({ ...saved, desk: next });
+  const deskOf = new Map(artifacts.map((entry) => [entry.key, artifactDesk(entry, data)?.slug]));
+  const made = new Set(deskOf.values());
+  const desks = (data?.desks ?? []).filter((entry) => made.has(entry.slug));
+  const desk = desks.find((entry) => entry.slug === filter.desk)?.slug ?? null;
   const found = searchArtifacts(artifacts, query ?? "");
-  const listed =
-    desk === null ? found : found.filter((entry) => artifactDesk(entry, data)?.slug === desk);
-  const countOf = (slug: string) =>
-    found.filter((entry) => artifactDesk(entry, data)?.slug === slug).length;
+  const ofDesk = (slug: string) => found.filter((entry) => deskOf.get(entry.key) === slug);
+  const listed = desk === null ? found : ofDesk(desk);
   const filterProps = {
-    filter,
+    filter: { ...filter, desk },
     desks,
     facets: {
-      desks: desks.map((entry) => ({ desk: entry, count: countOf(entry.slug) })),
+      desks: desks.map((entry) => ({ desk: entry, count: ofDesk(entry.slug).length })),
       domains: [],
       labels: [],
       everyDesk: found.length,
     },
-    onChange: (next: typeof filter) => setDesk(next.desk),
+    onChange: setFilter,
   };
 
   const failed = [
@@ -131,6 +134,9 @@ function ShownArtifactsPage() {
   };
   const connectBoard = () => void navigate({ to: "/settings/labs" });
   const shown = findArtifact(folders, openKey ?? null);
+  // A version file never changes, so one the last read has can show at once.
+  const known = version !== undefined && shown?.versions.some((entry) => entry.n === version);
+  const waiting = pending || !(checked || known);
   const open = (entry: Pick<Artifact, "key">, replace = false) =>
     void navigate({ to: ARTIFACTS_PATH, search: { artifact: entry.key }, replace });
   const back = () => void navigate({ to: ARTIFACTS_PATH });
@@ -157,10 +163,7 @@ function ShownArtifactsPage() {
   }, [onSearchKey]);
   // Each one opens in its own Space, as an ask does; a later switch away leaves it open.
   const shownDesk = shown === null ? null : artifactDesk(shown, board.data);
-  const otherSpace = useSpaceOfAsk(
-    board.data,
-    shownDesk === null ? null : boardItemKey(shownDesk.slug, "artifact"),
-  );
+  const otherSpace = useSpaceOfDesk(board.data, shownDesk?.slug);
   const placed = useRef<string | null>(null);
   const shownKey = shown?.key ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switches the sidebar, once, to the Space of an artifact a link or address opened
@@ -202,11 +205,12 @@ function ShownArtifactsPage() {
               query={query}
               filtered={desk !== null}
               pending={pending}
+              failed={failed.length > 0}
               refreshing={board.loading}
               onOpen={open}
               onRefresh={refresh}
               onConnect={board.source === null && !pending ? connectBoard : null}
-              onClearFilter={() => setDesk(null)}
+              onClearFilter={() => setFilter(NO_INBOX_FILTER)}
               toolbar={
                 <>
                   <ListFilterMenu {...filterProps} />
@@ -237,13 +241,12 @@ function ShownArtifactsPage() {
                 )
               }
             />
-          ) : shown === null ? (
+          ) : shown === null || !(checked || known) ? (
             <ArtifactGone
               key={openKey}
               artifactKey={openKey}
-              pending={pending}
+              pending={waiting}
               failed={failed}
-              machineOf={machineOf}
               onRetry={refresh}
               onBack={back}
             />
@@ -287,6 +290,8 @@ function ArtifactList(props: {
   readonly filtered: boolean;
   /** A machine hasn't answered yet, so an empty list may still fill. */
   readonly pending: boolean;
+  /** A machine's read failed, so an empty list may hide some. */
+  readonly failed: boolean;
   readonly refreshing: boolean;
   readonly onOpen: (artifact: Artifact) => void;
   readonly onRefresh: () => void;
@@ -366,12 +371,21 @@ function ArtifactList(props: {
           onRefresh={props.onRefresh}
           onClearFilter={props.onClearFilter}
           onClearSearch={clearSearch}
-          otherwise={{
-            icon: LayersIcon,
-            title: gt`No artifacts`,
-            detail: gt`Pages, plans and images your bots make show up here, each with its versions.`,
-            refresh: gt`Check again`,
-          }}
+          otherwise={
+            props.failed
+              ? {
+                  icon: TriangleAlertIcon,
+                  title: gt`Some artifacts couldn't be read`,
+                  detail: gt`Your bots may have made some that don't show here.`,
+                  refresh: gt`Try again`,
+                }
+              : {
+                  icon: LayersIcon,
+                  title: gt`No artifacts`,
+                  detail: gt`Pages, plans and images your bots make show up here, each with its versions.`,
+                  refresh: gt`Check again`,
+                }
+          }
         />
       )}
     </InboxListBody>

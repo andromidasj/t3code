@@ -9594,9 +9594,12 @@ it("lists the Space's projects in groups, by priority, due date and name, each c
     "Artifacts",
   ]);
   await vi.waitFor(() => expect(names("ul ul button")).toHaveLength(3));
-  expect(sections().element().querySelector(":scope > ul > li:last-child ul")).toBe(
-    widgets().element(),
-  );
+  expect(
+    tab(/^Projects/)
+      .element()
+      .closest("li")
+      ?.querySelector("ul"),
+  ).toBe(widgets().element());
   expect(sections().element().parentElement!.querySelector('[role="separator"]')).toBeNull();
   await expect.element(tab(/^Projects/)).toMatchTextContent(chipCount(5));
   await tab(/^Projects/).click();

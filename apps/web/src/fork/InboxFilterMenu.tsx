@@ -50,31 +50,21 @@ export interface InboxFilterFacets extends InboxFacets {
   readonly everyDesk: number;
 }
 
-const tabFacets = (all: InboxModel, tab: InboxTab, filter: InboxFilter): InboxFilterFacets => ({
+/** What the Inbox's tab offers its filter. */
+export const tabFacets = (
+  all: InboxModel,
+  tab: InboxTab,
+  filter: InboxFilter,
+): InboxFilterFacets => ({
   ...inboxFacets(all, tab, filter),
   everyDesk: inboxTabCount(filterInbox(all, { ...filter, desk: null }), tab),
 });
 
-interface InboxFilterProps {
-  readonly all: InboxModel;
-  readonly tab: InboxTab;
+interface ListFilterProps {
   readonly filter: InboxFilter;
   readonly desks: ReadonlyArray<BoardDesk>;
-  readonly onChange: (next: InboxFilter) => void;
-}
-
-interface ListFilterProps extends Omit<InboxFilterProps, "all" | "tab"> {
   readonly facets: InboxFilterFacets;
-}
-
-/** The Filter button of the Inbox's tab. */
-export function InboxFilterMenu({ all, tab, ...props }: InboxFilterProps) {
-  return <ListFilterMenu {...props} facets={tabFacets(all, tab, props.filter)} />;
-}
-
-/** The picks of the Inbox's tab. */
-export function InboxFilterPills({ all, tab, ...props }: InboxFilterProps) {
-  return <ListFilterPills {...props} facets={tabFacets(all, tab, props.filter)} />;
+  readonly onChange: (next: InboxFilter) => void;
 }
 
 /**

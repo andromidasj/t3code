@@ -45,7 +45,10 @@ const isDate = (value: unknown): value is string =>
 const isText = (value: unknown): value is string =>
   typeof value === "string" && value.trim() !== "";
 
-const isSegment = (part: string) => /^[^/\\\p{Cc}]+$/u.test(part) && part !== "." && part !== "..";
+// The server reads `~/…` and `C:/…` in place, wherever they are meant to be relative to, and half a
+// surrogate pair can't be written in a link.
+const isSegment = (part: string) =>
+  /^(?!~)[^/\\:\p{Cc}\p{Cs}]+$/u.test(part) && part !== "." && part !== "..";
 
 /** Whether an index's `path` stays in its artifact's own folder: the client reads nothing else. */
 const isVersionPath = (path: unknown, id: string): path is string =>
@@ -140,8 +143,8 @@ const seenFolder = (artifact: Pick<Artifact, "environmentId" | "root">) =>
 export function artifactNews(artifact: Artifact, seen: ArtifactsSeen): "new" | number | null {
   const folder = seen[seenFolder(artifact)];
   if (folder === undefined) return null;
-  const last = Object.hasOwn(folder, artifact.id) ? folder[artifact.id]! : null;
-  if (last === null) return "new";
+  const last = folder[artifact.id];
+  if (last === undefined) return "new";
   const count = artifact.versions.filter((version) => version.n > last).length;
   return count === 0 ? null : count;
 }
@@ -175,7 +178,7 @@ export function seenThrough(seen: ArtifactsSeen, artifact: Artifact, n: number):
   const key = seenFolder(artifact);
   const folder = seen[key];
   if (folder === undefined) return seen;
-  const last = Object.hasOwn(folder, artifact.id) ? folder[artifact.id]! : 0;
+  const last = folder[artifact.id] ?? 0;
   return last >= n ? seen : { ...seen, [key]: { ...folder, [artifact.id]: n } };
 }
 

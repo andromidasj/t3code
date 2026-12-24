@@ -6,29 +6,24 @@ import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftS
 import { resolveAssistantCitationRange } from "~/lib/assistantTextSelection";
 import { readThreadShell } from "~/state/entities";
 
-import { artifactKey, parseArtifactKey, type ArtifactLinkTarget } from "./artifactLinks";
+import {
+  formatArtifactLinkHref,
+  parseArtifactLinkHref,
+  type ArtifactLinkTarget,
+} from "./artifactLinks";
 import { openArtifactLink } from "./artifactsView";
 
 /**
  * A quote from an artifact is an ordinary citation of the artifact's own thread, whose message id
- * names the version instead (as askCitationMessageId does an ask), so every client can open it.
+ * is the version's link instead (as askCitationMessageId's names an ask), so every client can open
+ * it.
  */
-const ARTIFACT_MESSAGE_PREFIX = "board-artifact:";
-
 export const artifactCitationMessageId = (target: ArtifactLinkTarget) =>
-  MessageId.make(`${ARTIFACT_MESSAGE_PREFIX}${artifactKey(target)}/${target.version ?? ""}`);
+  MessageId.make(formatArtifactLinkHref(target));
 
 /** The version a citation quotes, or null for a quote of anything else. */
-export function citedArtifact(
-  citation: Pick<AssistantCitation, "messageId">,
-): ArtifactLinkTarget | null {
-  if (!citation.messageId.startsWith(ARTIFACT_MESSAGE_PREFIX)) return null;
-  const path = citation.messageId.slice(ARTIFACT_MESSAGE_PREFIX.length);
-  const slash = path.lastIndexOf("/");
-  const ref = parseArtifactKey(path.slice(0, slash));
-  const version = Number(path.slice(slash + 1));
-  return ref === null || !Number.isSafeInteger(version) || version < 1 ? null : { ...ref, version };
-}
+export const citedArtifact = (citation: Pick<AssistantCitation, "messageId">) =>
+  parseArtifactLinkHref(citation.messageId);
 
 // The quote a click opens its version for, until the version's text shows it.
 let quoteToShow: AssistantCitation | null = null;
@@ -47,13 +42,12 @@ export function openCitedArtifact(
 
 const CITED_TEXT_SHOWN_MS = 2_000;
 
-/** As a version's text opens for a clicked quote: brings the quote into view and marks it a while. */
-export function showOpenedQuote(source: HTMLElement): void {
-  const citation = quoteToShow;
-  if (citation === null || citation.messageId !== source.dataset.assistantCitationSource) return;
-  quoteToShow = null;
-  const range = resolveAssistantCitationRange(source, citation);
-  if (range === null) return;
+/** Brings a quote into view in what it is from, and marks it a while. */
+export function showCitedRange(
+  source: HTMLElement,
+  range: Range,
+  citation: AssistantCitation,
+): void {
   range.startContainer.parentElement?.scrollIntoView({ block: "center" });
   const stop = observeAssistantCitationCommentSource({
     anchor: { source, range, viewport: source },
@@ -61,6 +55,15 @@ export function showOpenedQuote(source: HTMLElement): void {
     onUnavailable: () => {},
   });
   setTimeout(stop, CITED_TEXT_SHOWN_MS);
+}
+
+/** As a version's text opens for a clicked quote: shows the quote in it. */
+export function showOpenedQuote(source: HTMLElement): void {
+  const citation = quoteToShow;
+  if (citation === null || citation.messageId !== source.dataset.assistantCitationSource) return;
+  quoteToShow = null;
+  const range = resolveAssistantCitationRange(source, citation);
+  if (range !== null) showCitedRange(source, range, citation);
 }
 
 /** Adds text to the message being written in a thread this client holds; false when it can't. */

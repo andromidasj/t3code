@@ -349,6 +349,9 @@ function FileDocument(props: {
   );
 }
 
+// How long browsers count one click or key as the reader being active.
+const TRANSIENT_ACTIVATION_MS = 5_000;
+
 /** Keep the initial URL while mounted; re-signing must not reload the page. */
 export function HtmlRenderDocument(props: {
   readonly src: string;
@@ -358,6 +361,11 @@ export function HtmlRenderDocument(props: {
   readonly threadRef?: ScopedThreadRef | undefined;
   readonly onContentHeight?: (height: number) => void;
   readonly onUnhandledEscape?: () => void;
+  /**
+   * Fork: takes a link the page asks for while the click that opened the page still counts as the
+   * reader's own, so the page could have asked by itself.
+   */
+  readonly onEarlyLink?: (url: string) => void;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
   readonly containScroll?: boolean | undefined;
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
@@ -371,6 +379,7 @@ export function HtmlRenderDocument(props: {
       `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
   );
   const [loaded, setLoaded] = useState(false);
+  const [openedAt] = useState(() => performance.now());
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const [followHeight] = useState(htmlRenderHeightFollower);
   const postTheme = () => {
@@ -485,7 +494,14 @@ export function HtmlRenderDocument(props: {
     if (view.navigator.userActivation?.isActive === false) return;
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
-      open(linkRequest.url, linkRequest);
+      if (
+        props.onEarlyLink !== undefined &&
+        performance.now() - openedAt < TRANSIENT_ACTIVATION_MS
+      ) {
+        props.onEarlyLink(linkRequest.url);
+      } else {
+        open(linkRequest.url, linkRequest);
+      }
       frame.contentWindow?.postMessage(htmlRenderResult(linkRequest.id), "*");
       return;
     }

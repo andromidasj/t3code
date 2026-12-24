@@ -1,7 +1,7 @@
 import {
+  AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   EnvironmentId,
-  ThreadId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -20,6 +20,7 @@ import {
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useAssetUrlState } from "~/assets/assetUrls";
+import { useOpenLink } from "~/browser/useOpenLink";
 import { AssistantSelectionToolbar } from "~/components/chat/AssistantSelectionToolbar";
 import { HtmlRenderDocument } from "~/components/files/BrowserDocumentFrame";
 import { FileSurfaceLoading } from "~/components/files/fileSurfaceChrome";
@@ -40,7 +41,7 @@ import { toastManager } from "~/components/ui/toast";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
-import { useThreadShell } from "~/state/entities";
+import { useQuietThreadShells, useThreadShell } from "~/state/entities";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
@@ -51,11 +52,10 @@ import { latestVersion, seenThrough, type Artifact, type ArtifactVersion } from 
 import { restoreVersion, useVersionContent } from "./artifactsData";
 import { writeArtifactsSeen } from "./artifactsSeen";
 import { ARTIFACTS_PATH } from "./artifactsView";
-import { boardThreadLinkRef } from "./boardAnswer.logic";
 import { BoardItemCardsAllowed, InboxFileOwner } from "./boardLinks";
-import { useInboxSequenceKeys } from "./InboxClosedAsk";
-import { InboxDetailBar, InboxPanelNotice, InboxToolbarSteps } from "./InboxDetailToolbar";
-import { heldThreadShell, useOpenThread } from "./useInbox";
+import { InboxSequenceSteps, useInboxSequenceKeys } from "./InboxClosedAsk";
+import { InboxDetailBar, InboxPanelNotice } from "./InboxDetailToolbar";
+import { scopedLinkRef, useOpenThread } from "./useInbox";
 
 const FileMarkdownPreview = lazy(() =>
   import("~/components/files/FileMarkdownPreview").then((module) => ({
@@ -79,14 +79,7 @@ function useVersionDate(): (at: string) => string {
 
 /** The artifact's own thread while this client can write to it, else null. */
 function useArtifactThread(artifact: Artifact): ScopedThreadRef | null {
-  const link = boardThreadLinkRef(artifact.thread, heldThreadShell);
-  const environmentId = link?.environmentId;
-  const threadId = link?.threadId;
-  const shell = useThreadShell(
-    environmentId === undefined || threadId === undefined
-      ? null
-      : scopeThreadRef(EnvironmentId.make(environmentId), ThreadId.make(threadId)),
-  );
+  const shell = useThreadShell(scopedLinkRef(artifact.thread));
   return shell === null || shell.deletedAt || shell.archivedAt
     ? null
     : scopeThreadRef(shell.environmentId, shell.id);
@@ -97,7 +90,6 @@ export function ArtifactGone(props: {
   readonly artifactKey: string;
   readonly pending: boolean;
   readonly failed: ReadonlyArray<string>;
-  readonly machineOf: (environmentId: string) => string;
   readonly onRetry: () => void;
   readonly onBack: () => void;
 }) {
@@ -105,6 +97,7 @@ export function ArtifactGone(props: {
   const ref = useRef<HTMLDivElement>(null);
   const connected: ReadonlyArray<string> = useConnectedEnvironmentIds();
   const environmentId = parseArtifactKey(props.artifactKey)?.environmentId ?? "";
+  const canRead = useEnvironmentScope(EnvironmentId.make(environmentId), AuthFilesystemReadScope);
   useInboxSequenceKeys({
     tab: "artifacts",
     entryKey: null,
@@ -114,13 +107,14 @@ export function ArtifactGone(props: {
     ref,
   });
   if (props.pending) return <InboxPanelNotice ref={ref} text={gt`Loading artifacts…`} />;
-  const unread = !connected.includes(environmentId) || props.failed.includes(environmentId);
+  const unread =
+    !connected.includes(environmentId) || !canRead || props.failed.includes(environmentId);
   return (
     <InboxPanelNotice
       ref={ref}
       text={
         unread
-          ? gt`Couldn't open this artifact. Its machine isn't connected, or didn't answer.`
+          ? gt`Couldn't open this artifact. Its machine isn't connected, didn't answer, or doesn't let this device read its files.`
           : gt`This artifact is gone. It may have been removed or renamed.`
       }
     >
@@ -178,8 +172,9 @@ export function ArtifactView(props: {
   const openThread = useOpenThread();
   const { artifact, sequence } = props;
   const latest = latestVersion(artifact);
-  const [opened, setOpened] = useState(latest.n);
-  const n = props.version ?? opened;
+  // Null follows the latest, after a restore whose new version isn't listed yet.
+  const [opened, setOpened] = useState<number | null>(latest.n);
+  const n = props.version ?? opened ?? latest.n;
   const version = artifact.versions.find((entry) => entry.n === n) ?? null;
   const thread = useArtifactThread(artifact);
   const canWrite = useEnvironmentScope(
@@ -200,10 +195,11 @@ export function ArtifactView(props: {
     back: props.onBack,
     ref,
   });
+  const seenTo = opened ?? latest.n;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stores in this device's storage that the user has looked at the artifact, up to the latest it had
   useEffect(() => {
-    writeArtifactsSeen((seen) => seenThrough(seen, artifact, opened));
-  }, [artifact, opened]);
+    writeArtifactsSeen((seen) => seenThrough(seen, artifact, seenTo));
+  }, [artifact, seenTo]);
   const { copyToClipboard } = useCopyToClipboard<void>({
     target: {
       target: "artifact link",
@@ -249,7 +245,7 @@ export function ArtifactView(props: {
       title: gt`v${{ version: from }} is back as the latest version of ${{ title: artifact.title }}`,
     });
     if (ref.current === null) return;
-    if (outcome.latest !== null) setOpened(outcome.latest);
+    setOpened(outcome.latest);
     void navigate({ to: ARTIFACTS_PATH, search: { artifact: artifact.key }, replace: true });
   };
   const addToThread = (text: string) => {
@@ -267,35 +263,27 @@ export function ArtifactView(props: {
   const link =
     version === null ? "" : formatArtifactLink({ ...artifact, version: n }, artifact.title);
 
-  const steps = (
-    <InboxToolbarSteps
-      position={index + 1}
-      count={sequence.length}
-      previous={stepTo(-1, gt`Previous artifact`)}
-      next={stepTo(1, gt`Next artifact`)}
-    />
-  );
-  function stepTo(by: 1 | -1, label: string) {
-    const next = index < 0 ? null : step(by);
-    return {
-      label,
-      shortcut: by === 1 ? ("listDown" as const) : ("listUp" as const),
-      open: next === null ? null : () => props.onOpen(next),
-    };
-  }
-  const versions = <ArtifactVersions artifact={artifact} shown={n} onShow={show} />;
   const content =
     version === null ? null : (
       <ArtifactContent
         key={version.path}
         artifact={artifact}
         version={version}
-        thread={thread}
+        thread={fullScreen ? null : thread}
         panelRef={props.panelRef}
         onCite={(quote) => addToThread(`${link} ${quote}`)}
-        onEscape={() => ref.current?.querySelector<HTMLElement>("[data-artifact-content]")?.focus()}
+        onEscape={() =>
+          fullScreen
+            ? setFullScreen(false)
+            : ref.current?.querySelector<HTMLElement>("[data-artifact-content]")?.focus()
+        }
       />
     );
+
+  const pane = cn(
+    "min-h-0 flex-1",
+    artifact.kind === "md" ? "overflow-y-auto" : "flex flex-col overflow-hidden",
+  );
 
   return (
     <div ref={ref} data-artifact-view className="flex min-h-0 flex-1 flex-col">
@@ -306,7 +294,16 @@ export function ArtifactView(props: {
           place: gt({ context: "page of the pages, plans and images bots made" })`Artifacts`,
           onBack: props.onBack,
         }}
-        steps={steps}
+        steps={
+          <InboxSequenceSteps
+            index={index}
+            step={step}
+            open={props.onOpen}
+            count={sequence.length}
+            previousLabel={gt`Previous artifact`}
+            nextLabel={gt`Next artifact`}
+          />
+        }
       >
         {version === null ? null : (
           <>
@@ -378,10 +375,7 @@ export function ArtifactView(props: {
             ref={focusOnOpen}
             tabIndex={-1}
             data-artifact-content
-            className={cn(
-              "min-h-0 flex-1 border-border/60 border-t outline-none",
-              artifact.kind === "md" ? "overflow-y-auto" : "flex flex-col overflow-hidden",
-            )}
+            className={cn("border-border/60 border-t outline-none", pane)}
           >
             {fullScreen ? null : content}
           </div>
@@ -391,7 +385,7 @@ export function ArtifactView(props: {
           className="hidden w-64 shrink-0 flex-col overflow-y-auto border-border/60 border-l px-2 py-3 @3xl/artifact:flex"
         >
           <h3 className="px-2 pb-1.5 font-medium text-muted-foreground text-xs">{gt`Versions`}</h3>
-          {versions}
+          <ArtifactVersions artifact={artifact} shown={n} onShow={show} />
         </aside>
       </div>
       <Dialog open={fullScreen} onOpenChange={setFullScreen}>
@@ -423,24 +417,7 @@ export function ArtifactView(props: {
                 <XIcon />
               </Button>
             </div>
-            <div
-              className={cn(
-                "min-h-0 flex-1",
-                artifact.kind === "md" ? "overflow-y-auto" : "flex flex-col overflow-hidden",
-              )}
-            >
-              {version === null ? null : (
-                <ArtifactContent
-                  key={version.path}
-                  artifact={artifact}
-                  version={version}
-                  thread={null}
-                  panelRef={props.panelRef}
-                  onCite={() => {}}
-                  onEscape={() => setFullScreen(false)}
-                />
-              )}
-            </div>
+            <div className={pane}>{content}</div>
           </div>
         </DialogPopup>
       </Dialog>
@@ -655,12 +632,32 @@ function ContentNote(props: { readonly text: string; readonly children?: ReactNo
 
 /** The page in the app's own isolated frame (HtmlRenderDocument), which scrolls inside itself. */
 function ArtifactHtml(props: ContentProps & { readonly src: string }) {
+  const gt = useGT();
+  const openLink = useOpenLink(null);
+  const asked = useRef<ReturnType<typeof toastManager.add> | null>(null);
+  const askToOpen = (url: string) => {
+    if (asked.current !== null) toastManager.close(asked.current);
+    const id = toastManager.add({
+      type: "info",
+      title: gt`This page wants to open a link`,
+      description: url,
+      actionProps: {
+        children: gt`Open link`,
+        onClick: () => {
+          toastManager.close(id);
+          void openLink(url).catch((cause: unknown) => console.error(cause));
+        },
+      },
+    });
+    asked.current = id;
+  };
   return (
     <HtmlRenderDocument
       src={props.src}
       title={props.artifact.title}
       className="block min-h-0 w-full flex-1"
       onUnhandledEscape={props.onEscape}
+      onEarlyLink={askToOpen}
     />
   );
 }
@@ -668,6 +665,11 @@ function ArtifactHtml(props: ContentProps & { readonly src: string }) {
 function ArtifactMarkdown(props: ContentProps & { readonly text: string }) {
   const { artifact, version, thread, panelRef } = props;
   const [viewport, setViewport] = useState<HTMLElement | null>(null);
+  // Media loads through any thread on the artifact's machine: its own, else the first listed.
+  const there = useQuietThreadShells().find(
+    (entry) => entry.environmentId === artifact.environmentId,
+  );
+  const mediaThreadRef = thread ?? (there && scopeThreadRef(there.environmentId, there.id));
   if (panelRef === null) return null;
   const source =
     thread === null
@@ -699,7 +701,7 @@ function ArtifactMarkdown(props: ContentProps & { readonly text: string }) {
             <InboxFileOwner
               value={{
                 owner: { environmentId: artifact.environmentId, root: artifact.root },
-                mediaThreadRef: thread ?? undefined,
+                mediaThreadRef,
               }}
             >
               <FileMarkdownPreview

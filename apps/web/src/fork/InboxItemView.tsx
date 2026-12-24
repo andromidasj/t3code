@@ -75,12 +75,7 @@ import {
   rewriteBoardThreadLinks,
   type BoardItemRow,
 } from "./board.logic";
-import {
-  boardAnswerMessage,
-  boardAnswerPreview,
-  boardItemAnswers,
-  boardThreadLinkRef,
-} from "./boardAnswer.logic";
+import { boardAnswerMessage, boardAnswerPreview, boardItemAnswers } from "./boardAnswer.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import { AskBoardLinks } from "./BoardItemLink";
@@ -149,7 +144,7 @@ import {
   inboxAskThreadWaits,
   inboxItemThread,
   resolveInboxItemTarget,
-  heldThreadShell,
+  scopedLinkRef,
   useBackToInboxList,
   useInboxAdvanceWithNotice,
   useInboxAnswerBlock,
@@ -277,11 +272,7 @@ function Age(props: { at: string | null }) {
 function InboxItemHeader(props: { readonly itemKey: string }) {
   const gt = useGT();
   const { row } = useInboxItem(props.itemKey);
-  const link = row === null ? null : boardThreadLinkRef(row.item.thread, heldThreadShell);
-  const ownRef =
-    link === null
-      ? null
-      : scopeThreadRef(EnvironmentId.make(link.environmentId), ThreadId.make(link.threadId));
+  const ownRef = row === null ? null : scopedLinkRef(row.item.thread);
   const thread = useThreadShell(ownRef);
   const openThread = useOpenThread();
   if (row === null) return null;

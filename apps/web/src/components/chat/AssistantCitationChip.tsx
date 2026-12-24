@@ -26,8 +26,7 @@ import {
 } from "../../lib/assistantCitationNavigation";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { cn } from "~/lib/utils";
-import { citedAsk, citedAskSearch } from "~/fork/askCitation";
-import { INBOX_PATH } from "~/fork/inboxView";
+import { citedPlace } from "~/fork/askCitation";
 import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
@@ -45,12 +44,9 @@ function useCitationSourceLinkProps(citation: AssistantCitation) {
   const parentThreadId = useSideChatParentId(
     scopeThreadRef(citation.environmentId, citation.threadId),
   );
-  // Fork: a quote from an Inbox ask links to the ask.
-  const ask = citedAsk(citation);
   return {
-    ...(ask === null
-      ? assistantCitationRoute(citation, parentThreadId)
-      : { to: INBOX_PATH, search: citedAskSearch(ask) }),
+    // Fork: a quote from an Inbox ask or an artifact links to it.
+    ...(citedPlace(citation) ?? assistantCitationRoute(citation, parentThreadId)),
     "data-markdown-copy": serializeAssistantCitation(citation),
     onClick: (event: ReactMouseEvent<HTMLAnchorElement>) => {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {

@@ -6,6 +6,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
 import type { FileSurfaceOwner } from "~/rightPanelStore";
 
+import { artifactLinks } from "./artifactLinks";
 import {
   boardItemKey,
   findBoardItem,
@@ -16,6 +17,7 @@ import {
 import type { BoardData, BoardDataSnapshot, BoardDesk, BoardItem } from "./boardData";
 import { matchTier } from "./composerProjectMentions";
 import { deskSourceSlug, resolveBoardLinkDesk } from "./boardDiscovery";
+import { encodeLinkSegment, linkScheme, type LinkToken } from "./linkScheme";
 
 /**
  * `[ask](t3-board://<desk>/<item id>)`: how bots (see bot-desk's BOARD.md) and the composer's `$`
@@ -40,12 +42,8 @@ export function parseBoardLinkHref(href: string): BoardLinkTarget | null {
   }
 }
 
-// Parentheses too, or a Markdown link would end at the first `)` in an id.
-const encodeSegment = (value: string) =>
-  encodeURIComponent(value).replaceAll("(", "%28").replaceAll(")", "%29");
-
 export const formatBoardLinkHref = (target: BoardLinkTarget) =>
-  `${BOARD_LINK_PREFIX}${encodeSegment(target.deskSlug)}/${encodeSegment(target.itemId)}`;
+  `${BOARD_LINK_PREFIX}${encodeLinkSegment(target.deskSlug)}/${encodeLinkSegment(target.itemId)}`;
 
 export const boardLinkItemKey = (target: BoardLinkTarget) =>
   boardItemKey(target.deskSlug, target.itemId);
@@ -269,36 +267,16 @@ export function formatBoardItemLink(deskSlug: string, item: Pick<BoardItem, "id"
   return `[${label}](${formatBoardLinkHref({ deskSlug, itemId: item.id })})`;
 }
 
-const BOARD_LINK = /(?<!!)\[([^[\]\n]{1,512})\]\((t3-board:\/\/[^\s)]+)\)/g;
-const BARE_BOARD_URI = /t3-board:\/\/[^\s<>()[\]"'`]+/g;
-const TRAILING_URI_PUNCTUATION = /[.,;:!?]+$/;
+const boardLinks = linkScheme(BOARD_LINK_PREFIX, parseBoardLinkHref);
+export const collectBareBoardLinkUris = boardLinks.collectBare;
+export const collectBoardLinkTokens = boardLinks.collectTokens;
 
-export interface BareBoardLinkMatch {
-  readonly target: BoardLinkTarget;
-  readonly href: string;
-  readonly start: number;
-  readonly end: number;
-}
-
-/** Bare `t3-board://<desk>/<id>` URIs in plain text, trimming trailing sentence punctuation. */
-export function collectBareBoardLinkUris(text: string): BareBoardLinkMatch[] {
-  if (!text.includes(BOARD_LINK_PREFIX)) return [];
-  const matches: BareBoardLinkMatch[] = [];
-  for (const match of text.matchAll(BARE_BOARD_URI)) {
-    const raw = match[0];
-    const href = raw.replace(TRAILING_URI_PUNCTUATION, "");
-    const target = parseBoardLinkHref(href);
-    if (target === null) continue;
-    matches.push({ target, href, start: match.index, end: match.index + href.length });
-  }
-  return matches;
-}
-
-/** True when a HAST block holds a bare `t3-board://` URI outside links and code spans. */
+/** True when a HAST block holds a bare Board or artifact URI outside links and code spans. */
 export function hastTextHasBoardLink(node: HastElement): boolean {
   return node.children.some((child) =>
     child.type === "text"
-      ? collectBareBoardLinkUris(child.value).length > 0
+      ? collectBareBoardLinkUris(child.value).length > 0 ||
+        artifactLinks.collectBare(child.value).length > 0
       : child.type === "element" &&
         child.tagName !== "code" &&
         child.tagName !== "a" &&
@@ -306,39 +284,12 @@ export function hastTextHasBoardLink(node: HastElement): boolean {
   );
 }
 
-/** A board link in composer text, shaped like the composer's file mention tokens. */
-export interface BoardLinkToken {
-  readonly type: "mention";
-  /** The link's href; the label stays in `source`. */
-  readonly value: string;
-  readonly source: string;
-  readonly start: number;
-  readonly end: number;
-}
-
-export function collectBoardLinkTokens(text: string): BoardLinkToken[] {
-  if (!text.includes(BOARD_LINK_PREFIX)) return [];
-  return [...text.matchAll(BOARD_LINK)].flatMap((match) => {
-    const href = match[2] ?? "";
-    if (parseBoardLinkHref(href) === null) return [];
-    return [
-      {
-        type: "mention" as const,
-        value: href,
-        source: match[0],
-        start: match.index,
-        end: match.index + match[0].length,
-      },
-    ];
-  });
-}
-
-/** The composer's inline tokens with board links added; a link replaces anything it overlaps. */
-function withBoardLinkTokens<T extends { readonly start: number; readonly end: number }>(
+/** The composer's inline tokens with these links added; a link replaces anything it overlaps. */
+function withLinkTokens<T extends { readonly start: number; readonly end: number }>(
   text: string,
   tokens: ReadonlyArray<T>,
-): ReadonlyArray<T | BoardLinkToken> {
-  const links = collectBoardLinkTokens(text);
+): ReadonlyArray<T | LinkToken> {
+  const links = [...boardLinks.collectTokens(text), ...artifactLinks.collectTokens(text)];
   if (links.length === 0) return tokens;
   return [
     ...tokens.filter((token) =>
@@ -348,15 +299,14 @@ function withBoardLinkTokens<T extends { readonly start: number; readonly end: n
   ].sort((left, right) => left.start - right.start);
 }
 
-setComposerInlineTokenExtension("boardLinks", withBoardLinkTokens);
+setComposerInlineTokenExtension("boardLinks", withLinkTokens);
 
 /** The label and target of a board link as the composer stores it, or null for anything else. */
 export function parseBoardLinkSource(
   source: string,
 ): (BoardLinkTarget & { readonly label: string }) | null {
-  const match = /^\[([^[\]\n]*)\]\((t3-board:\/\/[^\s)]+)\)$/.exec(source);
-  const target = match === null ? null : parseBoardLinkHref(match[2] ?? "");
-  return target === null ? null : { ...target, label: match?.[1]?.trim() || target.itemId };
+  const link = boardLinks.parseSource(source);
+  return link === null ? null : { ...link.target, label: link.label || link.target.itemId };
 }
 
 /**

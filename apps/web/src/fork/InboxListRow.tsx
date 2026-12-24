@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import type { LucideIcon } from "lucide-react";
 import { useRef, useState, type ReactElement, type ReactNode } from "react";
 
@@ -226,6 +227,19 @@ export function InboxRowMenu(props: {
         </Menu>
       ) : null}
     </>
+  );
+}
+
+/** The unread dot in a row's left gutter. */
+export function UnreadMark() {
+  const gt = useGT();
+  return (
+    <span
+      data-inbox-unread
+      role="img"
+      aria-label={gt`Unread`}
+      className="size-1.5 rounded-full bg-primary"
+    />
   );
 }
 

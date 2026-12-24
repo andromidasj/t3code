@@ -7,9 +7,8 @@ import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 
 import { useForkSettings } from "./forkSettings";
-import type { InboxTab } from "./inbox.logic";
 import { inboxAriaKeyShortcut } from "./inboxShortcuts.logic";
-import { inboxSearchKey, setInboxSearch, useInboxUiStore } from "./inboxUiStore";
+import { inboxSearchKey, setInboxSearch, useInboxUiStore, type InboxListId } from "./inboxUiStore";
 import {
   INBOX_PATH,
   INBOX_SEARCH_INPUT,
@@ -20,7 +19,7 @@ import {
 } from "./inboxView";
 
 /** The shown Space's search of a list: its query, or null while it has none. */
-export function useInboxSearch(tab: InboxTab): string | null {
+export function useInboxSearch(tab: InboxListId): string | null {
   const key = inboxSearchKey(useActiveSpaceViewKey(), tab);
   return useInboxUiStore((state) => state.searches[key] ?? null);
 }
@@ -55,6 +54,14 @@ export function openInboxSearch(router: Pick<AnyRouter, "state" | "navigate">): 
   if (onList) return;
   focusOnMount = true;
   void router.navigate({ to: INBOX_PATH, search: inboxTabSearch(tab) });
+}
+
+/** Focuses a list's search field in place, or as the list the caller opens next mounts it. */
+export function focusInboxSearch(): void {
+  const input = document.querySelector<HTMLInputElement>(INBOX_SEARCH_INPUT);
+  focusOnMount = input === null;
+  input?.focus();
+  input?.select();
 }
 
 const focusWhenAsked = (input: HTMLInputElement | null) => {
@@ -101,7 +108,7 @@ export function SearchHighlight(props: { text: string }): ReactNode {
  * to the list.
  */
 export function InboxSearchField(props: {
-  readonly tab: InboxTab;
+  readonly tab: InboxListId;
   readonly query: string;
   readonly results: number;
   readonly onLeave: () => void;
@@ -129,7 +136,9 @@ export function InboxSearchField(props: {
         placeholder={
           props.tab === "projects"
             ? gt`Search projects`
-            : gt`Search asks, summaries, desks and threads`
+            : props.tab === "artifacts"
+              ? gt`Search artifacts`
+              : gt`Search asks, summaries, desks and threads`
         }
         onChange={(event) => setQuery(event.currentTarget.value)}
         onKeyDown={(event) => {

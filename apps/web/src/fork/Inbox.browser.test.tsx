@@ -9765,7 +9765,7 @@ it("lists the Space's projects in groups, by priority, due date and name, each c
     threads: [BEACON_THREAD],
   });
   const { router } = env;
-  // Its place is the last, over the Space's pinned projects.
+  // Its place is over the Space's pinned projects, with Artifacts after them.
   const names = (selector: string) =>
     [...(sections().query()?.querySelectorAll(selector) ?? [])].map((button) =>
       button.textContent?.replace(/\d+$/, ""),
@@ -9775,11 +9775,15 @@ it("lists the Space's projects in groups, by priority, due date and name, each c
     "Running",
     "Snoozed",
     "Projects",
+    "Artifacts",
   ]);
   await vi.waitFor(() => expect(names("ul ul button")).toHaveLength(3));
-  expect(sections().element().querySelector(":scope > ul > li:last-child ul")).toBe(
-    widgets().element(),
-  );
+  expect(
+    tab(/^Projects/)
+      .element()
+      .closest("li")
+      ?.querySelector("ul"),
+  ).toBe(widgets().element());
   expect(sections().element().parentElement!.querySelector('[role="separator"]')).toBeNull();
   await expect.element(tab(/^Projects/)).toMatchTextContent(chipCount(5));
   await tab(/^Projects/).click();
@@ -10164,7 +10168,7 @@ it("draws the Space, the Inbox's places, projects and the Board's pages as one k
       threads: [BEACON_THREAD],
     });
     await vi.waitFor(() => expect(widgetKeys()).toHaveLength(3));
-    const names = ["Studio", "Needs you", "Running", "Snoozed", "Projects"];
+    const names = ["Studio", "Needs you", "Running", "Snoozed", "Projects", "Artifacts"];
     expect(sidebarRowMeasures()).toEqual(
       Object.fromEntries(
         [...names, "Beacon", "Cobalt", "Atlas launch"].map((name) => [name, SIDEBAR_ROW]),
@@ -10173,7 +10177,9 @@ it("draws the Space, the Inbox's places, projects and the Board's pages as one k
   }
   await using _env = await mountInbox({ spacesOff: true });
   await expect.element(boardRow()).toBeVisible();
-  expect(sidebarRowMeasures()).toEqual({ Home: SIDEBAR_ROW, Board: SIDEBAR_ROW });
+  expect(sidebarRowMeasures()).toEqual(
+    Object.fromEntries(["Home", "Board", "Artifacts"].map((name) => [name, SIDEBAR_ROW])),
+  );
 });
 
 // Last: turning Spaces off leaves the Board's shared reads in a state later mounts trip on.

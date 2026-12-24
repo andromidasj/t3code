@@ -2,12 +2,13 @@ import { MessageId, type AssistantCitation } from "@t3tools/contracts";
 import type { useNavigate } from "@tanstack/react-router";
 import { getMessages, msg } from "gt-react";
 
-import { observeAssistantCitationCommentSource } from "~/components/chat/AssistantCitationSource";
 import { toastManager } from "~/components/ui/toast";
 import { resolveAssistantCitationRange } from "~/lib/assistantTextSelection";
 import { randomUUID } from "~/lib/utils";
 import { isWorkspaceElementVisible } from "~/lib/workspaceFocus";
 
+import { citedArtifact, openCitedArtifact, showCitedRange } from "./artifactCitation";
+import { ARTIFACTS_PATH, artifactLinkSearch } from "./artifactsView";
 import { boardItemKey, type BoardItemRow } from "./board.logic";
 import { readLatestBoardSnapshot } from "./boardData";
 import { deskSourceSlug } from "./boardDiscovery";
@@ -48,12 +49,19 @@ export function citedAsk(citation: Pick<AssistantCitation, "messageId">): BoardA
 }
 
 /** The Inbox page's search that finds a cited ask, open or closed, wherever the Inbox lists it. */
-export const citedAskSearch = (ask: BoardAskRef): InboxPageSearch => ({
+const citedAskSearch = (ask: BoardAskRef): InboxPageSearch => ({
   inboxFind: ask.key,
   ...(ask.environmentId === null ? {} : { inboxFindIn: ask.environmentId }),
 });
 
-const CITED_TEXT_SHOWN_MS = 2_000;
+/** Where a quote of an ask or an artifact links, or null for a quote of a message. */
+export function citedPlace(citation: Pick<AssistantCitation, "messageId">) {
+  const artifact = citedArtifact(citation);
+  if (artifact !== null) return { to: ARTIFACTS_PATH, search: artifactLinkSearch(artifact) };
+  const ask = citedAsk(citation);
+  return ask === null ? null : { to: INBOX_PATH, search: citedAskSearch(ask) };
+}
+
 const flat = (text: string | null) => (text ?? "").replace(/\s+/g, " ");
 
 /** Brings the quote into view on its ask's card, opening the fold it is in, if the card shows. */
@@ -75,29 +83,24 @@ function revealOnShownAsk(citation: AssistantCitation): boolean {
     card.scrollIntoView({ block: "start" });
     return true;
   }
-  const quoted = range.startContainer.parentElement;
-  quoted
+  range.startContainer.parentElement
     ?.closest("[data-ask-clamp]")
     ?.querySelector<HTMLElement>(':scope > button[aria-expanded="false"]')
     ?.click();
-  quoted?.scrollIntoView({ block: "center" });
-  const stop = observeAssistantCitationCommentSource({
-    anchor: { source: card, range, viewport: card },
-    citation,
-    onUnavailable: () => {},
-  });
-  setTimeout(stop, CITED_TEXT_SHOWN_MS);
+  showCitedRange(card, range, citation);
   return true;
 }
 
 /**
  * Goes to the ask a clicked quote is from: on its card where that shows, else through the Inbox,
- * or its item on the Board outside Inbox mode. False for a quote of a message.
+ * or its item on the Board outside Inbox mode; or to the artifact's version. False for a quote of a
+ * message.
  */
-export function openCitedAsk(
+export function openForkCitation(
   navigate: ReturnType<typeof useNavigate>,
   citation: AssistantCitation,
 ): boolean {
+  if (openCitedArtifact(navigate, citation)) return true;
   const ask = citedAsk(citation);
   if (ask === null) return false;
   if (revealOnShownAsk(citation)) return true;

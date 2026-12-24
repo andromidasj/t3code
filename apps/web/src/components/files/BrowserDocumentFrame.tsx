@@ -358,6 +358,11 @@ export function HtmlRenderDocument(props: {
   readonly threadRef?: ScopedThreadRef | undefined;
   readonly onContentHeight?: (height: number) => void;
   readonly onUnhandledEscape?: () => void;
+  /**
+   * Fork: takes every link the page asks for instead of opening it. The browser counts a click or
+   * key in the app for the page too, so a request doesn't show that the reader clicked a link.
+   */
+  readonly onLinkRequest?: (url: string) => void;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
   readonly containScroll?: boolean | undefined;
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
@@ -485,7 +490,8 @@ export function HtmlRenderDocument(props: {
     if (view.navigator.userActivation?.isActive === false) return;
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
-      open(linkRequest.url, linkRequest);
+      if (props.onLinkRequest) props.onLinkRequest(linkRequest.url);
+      else open(linkRequest.url, linkRequest);
       frame.contentWindow?.postMessage(htmlRenderResult(linkRequest.id), "*");
       return;
     }

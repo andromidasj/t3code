@@ -33,6 +33,7 @@ import { boardForSpace, findBoardItem, type BoardItemRow } from "./board.logic";
 import {
   boardDestinationKey,
   boardItemRouting,
+  boardThreadLinkRef,
   resolveBoardAnswerTarget,
   type BoardAnswerDestination,
   type BoardAnswerTarget,
@@ -581,6 +582,14 @@ export const heldThreadShell: HeldThread = (ref) =>
       scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId)),
     ),
   ) !== null;
+
+/** The thread a Board's thread link names, as this client holds it. */
+export const scopedLinkRef = (href: string | null): ScopedThreadRef | null => {
+  const ref = boardThreadLinkRef(href, heldThreadShell);
+  return ref === null
+    ? null
+    : scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId));
+};
 
 /** Opens a thread as a plain chat, with no ask over it. */
 export function useOpenThread() {

@@ -58,8 +58,11 @@ export const useInboxUiStore = create<InboxUiState>(() => ({
 export const countSplitOpen = (): void =>
   useInboxUiStore.setState((state) => ({ splitOpens: state.splitOpens + 1 }));
 
+/** A list the Inbox's row, search and keys serve: one of its tabs, or the Artifacts page's. */
+export type InboxListId = InboxTab | "artifacts";
+
 /** Where a list's search is kept: per Space (its view key) and per tab. */
-export const inboxSearchKey = (spaceKey: string | null, tab: InboxTab) =>
+export const inboxSearchKey = (spaceKey: string | null, tab: InboxListId) =>
   `${spaceKey ?? ""}:${tab}`;
 
 /** Opens a list's search with `query`, or closes and clears it (null). */

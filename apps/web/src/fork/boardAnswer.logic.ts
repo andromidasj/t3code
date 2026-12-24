@@ -119,6 +119,8 @@ export function boardThreadLinkRef(href: string | null, held?: HeldThread): Boar
   const ref = href === null ? null : parseBoardThreadHref(href.trim());
   if (ref === null) return null;
   const threadId = decodedId(ref.threadId);
+  // An id's schema throws on one it can't be.
+  if (![ref.environmentId, threadId].every((id) => id !== "" && id === id.trim())) return null;
   return threadId === ref.threadId || held?.(ref) === true
     ? ref
     : { environmentId: ref.environmentId, threadId };

@@ -5,7 +5,7 @@ import { useSidebarProjectGroups } from "~/hooks/useSidebarProjectGroups";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { useProjects } from "~/state/entities";
 
-import { boardForSpace, parseBoardItemKey } from "./board.logic";
+import { boardForSpace } from "./board.logic";
 import type { BoardData } from "./boardData";
 import { useForkSettings } from "./forkSettings";
 import { sharedResult, sharedValue } from "./sharedResult";
@@ -58,12 +58,14 @@ export function useSpaceScope(threads: readonly EnvironmentThreadShell[]): Space
   );
 }
 
-/** The Space to show for the ask `key` names when only another one lists its desk, else null. */
-export function useSpaceOfAsk(data: BoardData | null, key: string | null): string | null {
+/** The Space to show for a desk when only another one lists it, else null. */
+export function useSpaceOfDesk(
+  data: BoardData | null,
+  deskSlug: string | undefined,
+): string | null {
   const { spacesEnabled, spaces, defaultSpaceId, activeSpaceId } = useForkSettings();
   const groups = useSidebarProjectGroups();
   const projects = useProjects();
-  const deskSlug = key === null ? undefined : parseBoardItemKey(key)?.deskSlug;
   if (!spacesEnabled || deskSlug === undefined) return null;
   const lists = (spaceId: string | null) =>
     boardForSpace(

@@ -362,10 +362,10 @@ export function HtmlRenderDocument(props: {
   readonly onContentHeight?: (height: number) => void;
   readonly onUnhandledEscape?: () => void;
   /**
-   * Fork: takes a link the page asks for while the click that opened the page still counts as the
-   * reader's own, so the page could have asked by itself.
+   * Fork: takes a link the page asks for soon after a click or key in the app, the one that opened
+   * the page among them: the browser counts it for the page too, so no one may have clicked a link.
    */
-  readonly onEarlyLink?: (url: string) => void;
+  readonly onUnsureLink?: (url: string) => void;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
   readonly containScroll?: boolean | undefined;
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
@@ -379,7 +379,7 @@ export function HtmlRenderDocument(props: {
       `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
   );
   const [loaded, setLoaded] = useState(false);
-  const [openedAt] = useState(() => performance.now());
+  const lastAppInput = useRef(0);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const [followHeight] = useState(htmlRenderHeightFollower);
   const postTheme = () => {
@@ -495,10 +495,10 @@ export function HtmlRenderDocument(props: {
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
       if (
-        props.onEarlyLink !== undefined &&
-        performance.now() - openedAt < TRANSIENT_ACTIVATION_MS
+        props.onUnsureLink !== undefined &&
+        performance.now() - lastAppInput.current < TRANSIENT_ACTIVATION_MS
       ) {
-        props.onEarlyLink(linkRequest.url);
+        props.onUnsureLink(linkRequest.url);
       } else {
         open(linkRequest.url, linkRequest);
       }
@@ -529,7 +529,20 @@ export function HtmlRenderDocument(props: {
     // A frame in a thread pop-out posts to the pop-out's window.
     const view = frame.ownerDocument.defaultView ?? window;
     view.addEventListener("message", onMessage);
-    return () => view.removeEventListener("message", onMessage);
+    // What the reader does inside the page never reaches these.
+    const onAppInput = () => {
+      lastAppInput.current = performance.now();
+    };
+    onAppInput();
+    view.addEventListener("pointerdown", onAppInput, { capture: true });
+    view.addEventListener("pointerup", onAppInput, { capture: true });
+    view.addEventListener("keydown", onAppInput, { capture: true });
+    return () => {
+      view.removeEventListener("message", onMessage);
+      view.removeEventListener("pointerdown", onAppInput, { capture: true });
+      view.removeEventListener("pointerup", onAppInput, { capture: true });
+      view.removeEventListener("keydown", onAppInput, { capture: true });
+    };
   }, [frameRef]);
   return (
     <>

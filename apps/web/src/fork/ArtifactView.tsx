@@ -55,6 +55,7 @@ import { ARTIFACTS_PATH } from "./artifactsView";
 import { BoardItemCardsAllowed, InboxFileOwner } from "./boardLinks";
 import { InboxSequenceSteps, useInboxSequenceKeys } from "./InboxClosedAsk";
 import { InboxDetailBar, InboxPanelNotice } from "./InboxDetailToolbar";
+import { InboxReadFailed } from "./InboxListShell";
 import { scopedLinkRef, useOpenThread } from "./useInbox";
 
 const FileMarkdownPreview = lazy(() =>
@@ -164,6 +165,10 @@ export function ArtifactView(props: {
   readonly sequence: ReadonlyArray<Artifact>;
   /** The page's right panel, where a document's links open. */
   readonly panelRef: ScopedThreadRef | null;
+  /** Its machine's last read failed, so a newer version may not be listed. */
+  readonly failed: boolean;
+  readonly refreshing: boolean;
+  readonly onRetry: () => void;
   readonly onOpen: (artifact: Artifact) => void;
   readonly onBack: () => void;
 }) {
@@ -355,7 +360,19 @@ export function ArtifactView(props: {
                 <VersionsMenu artifact={artifact} shown={n} onShow={show} />
               </div>
             </div>
-            {version === null || n < latest.n ? (
+            {props.failed ? (
+              <InboxReadFailed
+                message={
+                  version === null
+                    ? gt`Couldn't read this artifact's versions, so v${{ version: n }} doesn't show here yet.`
+                    : gt`Couldn't read this artifact's versions. A newer one may not show here yet.`
+                }
+                error={gt`The machine didn't answer, or its list of artifacts can't be read.`}
+                refreshing={props.refreshing}
+                onRetry={props.onRetry}
+              />
+            ) : null}
+            {version === null && props.failed ? null : version === null || n < latest.n ? (
               <OlderVersion
                 n={n}
                 latest={latest.n}
@@ -657,7 +674,7 @@ function ArtifactHtml(props: ContentProps & { readonly src: string }) {
       title={props.artifact.title}
       className="block min-h-0 w-full flex-1"
       onUnhandledEscape={props.onEscape}
-      onEarlyLink={askToOpen}
+      onUnsureLink={askToOpen}
     />
   );
 }

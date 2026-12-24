@@ -256,6 +256,9 @@ function ShownArtifactsPage() {
               artifact={shown}
               version={version ?? null}
               sequence={listed}
+              failed={failed.includes(shown.environmentId)}
+              refreshing={board.loading}
+              onRetry={refresh}
               panelRef={panelRef}
               onOpen={(entry) => open(entry, true)}
               onBack={back}

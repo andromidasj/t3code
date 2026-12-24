@@ -26,7 +26,10 @@ export function parseArtifactKey(key: string): ArtifactRef | null {
   if (parts.length !== 3) return null;
   try {
     const [environmentId = "", deskSlug = "", slug = ""] = parts.map(decodeURIComponent);
-    return environmentId === "" || deskSlug === "" || slug === ""
+    return environmentId === "" ||
+      environmentId !== environmentId.trim() ||
+      deskSlug === "" ||
+      slug === ""
       ? null
       : { environmentId, deskSlug, slug };
   } catch {

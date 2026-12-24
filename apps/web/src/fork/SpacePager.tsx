@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { isMomentumTail } from "~/components/HistorySwipeNavigation";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
@@ -80,13 +81,22 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
   const copies = useRef(new Map<string, PageCopy>());
   /** The copies taken since the pager last rested, which still look as their Space does. */
   const fresh = useRef(new Set<string>());
-  /** The swipe that left the resting Space has ended, and then another one began. */
-  const gesture = useRef({ down: false, ended: false, again: false });
   /**
-   * How far that second swipe has gone, from the Space the first one reached once `id` names it.
-   * Until the pages beyond that Space are in, the pager can't follow, and the browser drops the rest.
+   * The trackpad's scroll, which the desktop app brackets, momentum included. `ended`: the last
+   * one is over but the pager still glides, `outward` to another Space; `again`: a new one began
+   * meanwhile. `offset` is how far the pager last was from where it rested.
    */
-  const carry = useRef<{ id: string | null; distance: number } | null>(null);
+  const gesture = useRef({ down: false, ended: false, again: false, outward: false, offset: 0 });
+  /**
+   * How far that second swipe has gone, and the Space the first one reached once it has. Until the
+   * pages beyond that Space are in, the pager can't follow, and the browser drops the movement.
+   */
+  const carry = useRef<{
+    id: string | null;
+    distance: number;
+    deltas: ReadonlyArray<number>;
+    lifted: boolean;
+  } | null>(null);
   /** The Space the live page last showed. */
   const placed = useRef<string | null>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -110,13 +120,27 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
   const carryOn = useStableCallback(() => {
     const element = scroller.current;
     const from = carry.current;
-    if (element === null || from === null || from.id !== anchorId || gesture.current.down) return;
-    if (restingPage(readPosition(element)) !== restingAt) return;
-    if (Math.abs(from.distance) < element.clientWidth / 2) return;
+    if (element === null || from === null || from.id !== anchorId) return false;
+    if (gesture.current.down && !from.lifted) return false;
+    if (restingPage(readPosition(element)) !== restingAt) return false;
+    const direction = Math.sign(from.distance);
+    const rtl = getComputedStyle(element).direction === "rtl";
+    const turns =
+      !dragging &&
+      !searching &&
+      Math.abs(from.distance) >= element.clientWidth / 2 &&
+      pages[restingAt + (rtl ? -direction : direction)] !== undefined;
+    // Momentum still adds to the distance and may stop the turn, so the scroll's end decides anew.
+    if (!gesture.current.down) carry.current = null;
+    if (!turns) return false;
+    clearTimeout(openTimer.current);
+    gesture.current.ended = true;
+    gesture.current.outward = true;
     element.scrollTo({
-      left: element.scrollLeft + Math.sign(from.distance) * element.clientWidth,
+      left: element.scrollLeft + direction * element.clientWidth,
       behavior: "smooth",
     });
+    return true;
   });
   const settle = useStableCallback(() => {
     const element = scroller.current;
@@ -125,11 +149,15 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
     if (id === undefined) return;
     gesture.current.ended = false;
     gesture.current.again = false;
+    gesture.current.offset = 0;
     if (carry.current?.id !== id) carry.current = null;
     // Back where it began, the page still has its own copy's scroll to take.
     if (id !== anchorId) fresh.current.clear();
     clearTimeout(openTimer.current);
-    if (spaces.rest(id)) openTimer.current = setTimeout(openResting, OPEN_AFTER_REST_MS);
+    const opens = spaces.rest(id);
+    // The second swipe may go on from here, so this Space's chat waits for its end.
+    if (gesture.current.down && carry.current !== null) return;
+    if (opens) openTimer.current = setTimeout(openResting, OPEN_AFTER_REST_MS);
   });
 
   const onScroll = useStableCallback(() => {
@@ -138,12 +166,14 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
     const position = readPosition(element);
     const at = restingPage(position);
     if (at !== restingAt) clearTimeout(openTimer.current);
+    const offset = Math.abs(position - restingAt);
+    if (offset !== gesture.current.offset) {
+      gesture.current.outward = offset > gesture.current.offset;
+      gesture.current.offset = offset;
+    }
     // A second swipe while the first still glides goes on from the page that one reaches.
     if (gesture.current.again && at !== null && at !== restingAt) {
-      if (carry.current !== null) {
-        carry.current.id = pages[at] ?? null;
-        carry.current.distance -= element.scrollLeft;
-      }
+      if (carry.current !== null) carry.current.id = pages[at] ?? null;
       return settle();
     }
     const next = pages[livePageAt(position, liveAt, (page) => fresh.current.has(pages[page]!))];
@@ -204,31 +234,39 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
     if (bridge === undefined) return;
     const stops = [
       bridge.onTrackpadScrollEnd(() => {
-        const element = scroller.current;
         gesture.current.down = false;
-        carryOn();
+        const held = carry.current !== null;
+        if (carryOn()) return;
+        if (held) settle();
+        const element = scroller.current;
         gesture.current.ended = element !== null && restingPage(readPosition(element)) === null;
       }),
       bridge.onTrackpadScrollBegin(() => {
-        const element = scroller.current;
+        const { ended, outward } = gesture.current;
         gesture.current.down = true;
-        carry.current = null;
-        if (!gesture.current.ended || element === null) return;
-        gesture.current.again = true;
-        carry.current = { id: null, distance: element.scrollLeft };
+        // A swipe that falls short glides home, and the next one starts over from there.
+        gesture.current.again = ended && outward;
+        gesture.current.ended = false;
+        carry.current =
+          ended && outward ? { id: null, distance: 0, deltas: [], lifted: false } : null;
       }),
     ];
     const element = scroller.current;
     const count = (event: WheelEvent) => {
-      if (carry.current === null || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
-      carry.current.distance += event.deltaX;
+      const second = carry.current;
+      if (second === null || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+      second.distance += event.deltaX;
+      second.deltas = [...second.deltas.slice(-4), event.deltaX];
+      const direction = Math.sign(second.distance);
+      second.lifted ||= isMomentumTail(second.deltas.map((delta) => delta * direction));
+      if (second.lifted) carryOn();
     };
     element?.addEventListener("wheel", count, { passive: true });
     return () => {
       for (const stop of stops) stop();
       element?.removeEventListener("wheel", count);
     };
-  }, [carryOn]);
+  }, [carryOn, settle]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- while search lists threads a sideways swipe does nothing; the pager stays a scroller, so it doesn't go Back either
   useEffect(() => {

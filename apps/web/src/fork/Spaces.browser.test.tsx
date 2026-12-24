@@ -246,22 +246,31 @@ function farthest() {
   return () => most;
 }
 
+/** The desktop app's brackets around each trackpad scroll, which synthetic swipes don't send. */
+function stubTrackpad(stack: DisposableStack) {
+  const begins = new Set<() => void>();
+  const ends = new Set<() => void>();
+  const listen = (listeners: Set<() => void>) => (listener: () => void) => {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  };
+  stack.use(
+    stubGlobal("desktopBridge", {
+      onTrackpadScrollBegin: listen(begins),
+      onTrackpadScrollEnd: listen(ends),
+    }),
+  );
+  return {
+    begin: () => begins.forEach((begin) => begin()),
+    end: () => ends.forEach((end) => end()),
+  };
+}
+
 describe("Spaces sidebar", () => {
   it("goes on to the next Space for a swipe that starts while the last one still glides", async () => {
     using stack = new DisposableStack();
     await setup(stack);
-    const begins = new Set<() => void>();
-    const ends = new Set<() => void>();
-    const listen = (listeners: Set<() => void>) => (listener: () => void) => {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    };
-    stack.use(
-      stubGlobal("desktopBridge", {
-        onTrackpadScrollBegin: listen(begins),
-        onTrackpadScrollEnd: listen(ends),
-      }),
-    );
+    const trackpad = stubTrackpad(stack);
     await using _screen = await renderSidebar();
     await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
     const pager = pagerElement();
@@ -272,14 +281,14 @@ describe("Spaces sidebar", () => {
     const at = pager.scrollLeft / pager.clientWidth;
     expect(at).toBeGreaterThan(0.02);
     expect(at).toBeLessThan(0.98);
-    for (const end of ends) end();
-    for (const begin of begins) begin();
+    trackpad.end();
+    trackpad.begin();
     stored.push(readForkSettings().activeSpaceId);
     // Busy enough that the pager is still held at Eagle Eye for part of the swipe.
     await cdp().send("Emulation.setCPUThrottlingRate", { rate: 4 });
     stack.defer(() => void cdp().send("Emulation.setCPUThrottlingRate", { rate: 1 }));
     await swipe(pager, -330, { speed: 1500 });
-    for (const end of ends) end();
+    trackpad.end();
     await settledOn("work");
     // Eagle Eye was only passed through.
     expect(stored).toEqual(["home"]);
@@ -351,6 +360,58 @@ describe("Spaces sidebar", () => {
     // No search down there.
     expect(dots.querySelector("input, [role=searchbox]")).toBeNull();
     expect(page.getByTestId("space-tint").element().dataset.tint).toBe("indigo");
+  });
+
+  it("turns a flicked second page while its momentum runs, and never opens the one passed", async () => {
+    using stack = new DisposableStack();
+    await setup(stack);
+    const trackpad = stubTrackpad(stack);
+    await using _screen = await renderSidebar();
+    await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
+    const pager = pagerElement();
+    const stored = new Set<string | null>();
+    const watch = setInterval(() => stored.add(readForkSettings().activeSpaceId), 5);
+    stack.defer(() => clearInterval(watch));
+
+    await swipe(row(chiefBrief)!, -170, { speed: 4000 });
+    trackpad.end();
+    trackpad.begin();
+    // Too short to turn the page by itself; the momentum after it makes the rest.
+    await swipe(pager, -120, { speed: 1500 });
+    let last = Number.NaN;
+    await vi.waitFor(() => {
+      const was = last;
+      last = pager.scrollLeft / pager.clientWidth;
+      expect([was, last]).toEqual([1, 1]);
+    });
+    for (const deltaX of [40, 34, 29, 24.6, 21, 17.8, 15.1, 12.9, 10.9]) {
+      pager.dispatchEvent(new WheelEvent("wheel", { deltaX, bubbles: true }));
+    }
+    await vi.waitFor(() => expect(pager.scrollLeft / pager.clientWidth).toBeGreaterThan(1.1));
+    trackpad.end();
+    await settledOn("work");
+    expect([...stored]).not.toContain("eye");
+  });
+
+  it("moves one Space for a swipe that follows one gliding back home", async () => {
+    using stack = new DisposableStack();
+    await setup(stack);
+    const trackpad = stubTrackpad(stack);
+    await using _screen = await renderSidebar();
+    await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
+    const pager = pagerElement();
+
+    await swipe(row(chiefBrief)!, -100, { speed: 4000 });
+    const from = pager.scrollLeft;
+    await vi.waitFor(() => expect(pager.scrollLeft).toBeLessThan(from), { interval: 5 });
+    expect(pager.scrollLeft).toBeGreaterThan(3);
+    trackpad.end();
+    trackpad.begin();
+    await swipe(pager, -500, { speed: 3000 });
+    trackpad.end();
+    // Its chat only opens once the page has rested, so by then no further turn is due.
+    await settledOn("eye");
+    expect(shownSpace()).toContain("Eagle Eye");
   });
 
   it("switches from the dots, Ctrl+digit and a swipe, without moving the open chat", async () => {

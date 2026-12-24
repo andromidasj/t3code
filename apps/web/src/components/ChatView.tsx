@@ -70,7 +70,11 @@ import {
   useForkInboxRoute,
   withInboxAskTimeline,
 } from "~/fork/InboxItemView";
-import { InboxRequestBar, useInboxRequestComposerRequests } from "~/fork/InboxRequestBar";
+import { InboxRequestBar } from "~/fork/InboxRequestBar";
+import { errorHasOwnAction, errorRowId, useErrorOutOfView } from "~/fork/errorRow";
+import { StatusPill, StatusPillChip } from "~/fork/StatusPill";
+import { openPillRequest, useStatusPillStore } from "~/fork/statusPill";
+import { useStatusPill } from "~/fork/useStatusPill";
 import { useInboxMode, useRouteInboxRequest } from "~/fork/inboxView";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
 import {
@@ -90,7 +94,10 @@ import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
-import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
+import {
+  HELD_COMPOSER_SEND_BANNER_ID,
+  heldComposerSendBannerItem,
+} from "./chat/ComposerHeldSendBanner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
 import {
   cancelHeldComposerSend,
@@ -189,6 +196,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -220,6 +228,7 @@ import {
   deriveCanInterruptRunningThread,
   findLatestTaskList,
   isLatestRunSettled,
+  type PendingUserInput,
   type TimelineEntry,
 } from "../session-logic";
 import { type LegendListRef } from "@legendapp/list/react";
@@ -423,16 +432,20 @@ import {
   useProviderStatusBannerDismissed,
 } from "./chat/ProviderStatusBanner";
 import {
+  dismissThreadErrorBannerForSession,
   getThreadErrorBannerKey,
   isThreadErrorBannerDismissedForSession,
   shouldShowThreadErrorBanner,
+  ThreadErrorBanner,
+  threadErrorVariant,
 } from "./chat/ThreadErrorBanner";
+import { fillPendingSecretRequest } from "./chat/SecretRequestCard";
 import { QueuedRunsControl, type QueuedRunsControlHandle } from "./chat/QueuedRunsControl";
 import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullRequest";
 import { useProactivePanels } from "../hooks/useProactivePanels";
 import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
-import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
+import type { ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
@@ -520,6 +533,13 @@ const EMPTY_TURN_ITEMS: ThreadStructure["turnItems"] = [];
 const EMPTY_RUNS: ThreadStructure["runs"] = [];
 const EMPTY_AUTO_UPDATE_ENVIRONMENTS: ReadonlyArray<EnvironmentPresentation> = [];
 const EMPTY_COMPOSER_BANNER_ITEMS: ReadonlyArray<ComposerBannerStackItem> = [];
+const EMPTY_PENDING_USER_INPUTS: PendingUserInput[] = [];
+/** Fork: about what the message box sends next, so they stay on it. */
+const DOCKED_NOTICE_IDS: ReadonlySet<string> = new Set([
+  "fork-inbox-answer",
+  "fresh-session",
+  HELD_COMPOSER_SEND_BANNER_ID,
+]);
 const EMPTY_THREAD_CONTEXTS: ReadonlyArray<ThreadContextRecord> = [];
 const EMPTY_DEADLINES: ReadonlyArray<number> = [];
 
@@ -1821,12 +1841,6 @@ export default function ChatView(props: ChatViewProps) {
     composerRef,
     setThreadError,
   });
-  // Fork: on a thread request the Inbox opened, the composer acts only on the request shown.
-  const forkComposerRequests = useInboxRequestComposerRequests(forkInboxRequest, {
-    approvals: pendingApprovals,
-    activeApproval: activePendingApproval,
-    inputs: pendingUserInputs,
-  });
   const [heldApprovalRequestIds, setHeldApprovalRequestIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -1841,7 +1855,7 @@ export default function ChatView(props: ChatViewProps) {
           routeThreadKey,
           activeProviderInstanceId,
           activeThread?.latestRun?.runId ?? "",
-          activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? "",
+          activePendingApproval?.requestId ?? pendingUserInputs[0]?.requestId ?? "",
         ].join(":");
   const {
     banner: usageLimitsBanner,
@@ -2232,7 +2246,7 @@ export default function ChatView(props: ChatViewProps) {
   )
     ? activeProviderStatus
     : null;
-  const hasTimelineTopBanner = Boolean(timelineThreadError) || visibleProviderStatus !== null;
+  const hasTimelineTopBanner = visibleProviderStatus !== null;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const activeThreadWorktreePath = activeThread?.worktreePath ?? null;
   const activeWorkspaceRoot = activeThreadWorktreePath ?? activeProjectCwd ?? undefined;
@@ -2916,7 +2930,7 @@ export default function ChatView(props: ChatViewProps) {
             button: button.getBoundingClientRect(),
             attachments: Array.from(
               composerOverlayElement.querySelectorAll<HTMLElement>(
-                '[data-composer-banner-surface="attached"]',
+                '[data-composer-banner-surface="attached"], [data-status-pill]',
               ),
               (element) => element.getBoundingClientRect(),
             ),
@@ -3358,6 +3372,129 @@ export default function ChatView(props: ChatViewProps) {
       ),
     ];
   })() as ComposerBannerStackItem[];
+
+  // Fork: the one status above the message box (fork/StatusPill). Notices about the next send stay
+  // docked on it, and over an Inbox ask all of them do, where the ask's own layers win.
+  const pillError =
+    timelineThreadError === null || (workspaceError && threadErrorIsServerRuntimeError)
+      ? null
+      : timelineThreadError;
+  const errorRuntime = threadErrorIsServerRuntimeError ? serverRuntime : null;
+  const pillErrorClass = errorRuntime?.lastErrorClass ?? null;
+  const pillErrorCode = errorRuntime?.lastErrorCode ?? null;
+  const pillErrorOutOfView = useErrorOutOfView(
+    errorRowId(serverVisibleTurnItems, errorRuntime?.lastErrorSource ?? null),
+    composerTimelineInset,
+  );
+  const dismissThreadErrorStable = useStableCallback(() => {
+    setThreadError(activeThread?.id ?? null, null);
+    dismissThreadErrorBannerForSession(threadErrorBannerKey);
+    setThreadErrorBannerDismissTick((tick) => tick + 1);
+  });
+  const providerStartingLabel = providerStartingRun?.providerStartingLabelMsg
+    ? messages(providerStartingRun.providerStartingLabelMsg)
+    : null;
+  const docksNotice = (item: ComposerBannerStackItem) =>
+    !isDraftHeroState && (forkInbox !== null || DOCKED_NOTICE_IDS.has(item.id));
+  const pill = useStatusPill({
+    threadKey: routeThreadKey,
+    threadRef: routeThreadRef,
+    overAsk: forkInbox !== null,
+    projection: serverProjection,
+    visibleTurnItems: serverVisibleTurnItems,
+    namedRequestId: activeThreadShell?.source.pendingRuntimeRequest?.id ?? null,
+    movedOnAt: activeThreadShell?.latestUserAuthoredMessageAt ?? null,
+    pendingApprovals,
+    // Without a message box there is nowhere to type an answer.
+    pendingUserInputs: composerMounted ? pendingUserInputs : EMPTY_PENDING_USER_INPUTS,
+    activeUserInput: activePendingUserInput,
+    heldRequestIds: heldApprovalRequestIds,
+    respondingRequestIds,
+    answeringInput: activePendingIsResponding,
+    canOperateThread,
+    supportsQuestionAttachments,
+    cwd: gitCwd ?? undefined,
+    workspaceRoot: activeWorkspaceRoot,
+    onRespondToApproval: onRespondToApprovalStable,
+    onToggleOption: onSelectActivePendingUserInputOptionStable,
+    onAdvance: onAdvanceActivePendingUserInputStable,
+    onDismissInput: onDismissUserInputStable,
+    error:
+      pillError !== null
+        ? {
+            id: threadErrorBannerKey ?? pillError,
+            text: pillError,
+            variant: threadErrorVariant(pillErrorClass, pillErrorCode),
+            code: pillErrorCode,
+            inRow: !pillErrorOutOfView && !errorHasOwnAction(pillErrorCode),
+            body: (
+              <ThreadErrorBanner
+                error={pillError}
+                errorClass={pillErrorClass}
+                errorCode={pillErrorCode}
+                onDismiss={dismissThreadErrorStable}
+              />
+            ),
+          }
+        : null,
+    notices: composerBannerItems.filter((item) => !docksNotice(item)),
+    working: isWorking
+      ? {
+          since: activeWorkStartedAt,
+          startingLabel: isCompacting
+            ? gt`Compacting context`
+            : isPreparingWorktree
+              ? gt`Preparing worktree`
+              : providerStartingLabel,
+        }
+      : null,
+  });
+  // The Answering banner carries the folded pill, unless the message box answers a question first.
+  const answeredInput = pill.composer.inputs[0];
+  const pillFoldsAway =
+    forkInboxAnswerBanner !== null &&
+    (answeredInput === undefined || heldApprovalRequestIds.has(answeredInput.requestId));
+  const statusPillChip = pillFoldsAway ? (
+    <StatusPillChip threadKey={routeThreadKey} items={pill.items} shown={pill.shown} />
+  ) : null;
+  const dockedBannerItems = composerBannerItems
+    .filter(docksNotice)
+    .map((item) =>
+      statusPillChip !== null && item.id === forkInboxAnswerBanner?.id
+        ? { ...item, actions: statusPillChip }
+        : item,
+    );
+  const statusPill = (
+    <StatusPill
+      key={routeThreadKey}
+      threadKey={routeThreadKey}
+      environmentId={environmentId}
+      items={pill.items}
+      shown={pill.shown}
+      announcements={pill.announcements}
+      foldsAway={pillFoldsAway}
+    />
+  );
+  const fillPendingSecretStable = useStableCallback((value: string) => {
+    const fill = () =>
+      fillPendingSecretRequest(environmentId, activeThreadId ?? routeThreadRef.threadId, value);
+    if (fill()) return true;
+    // The pill mounts one card at a time: the shown one first, then as the cards themselves would,
+    // the newest first.
+    const secrets = serverVisibleTurnItems
+      .flatMap(({ item }) =>
+        item.type === "secret_request" && pill.requests.ids.has(item.id) ? [item.id] : [],
+      )
+      .toReversed()
+      .toSorted((a, b) => Number(b === pill.shown?.id) - Number(a === pill.shown?.id));
+    const { shown, open } = useStatusPillStore.getState();
+    for (const id of secrets) {
+      flushSync(() => openPillRequest(routeThreadKey, id));
+      if (fill()) return true;
+    }
+    if (secrets.length > 0) useStatusPillStore.setState({ shown, open });
+    return false;
+  });
 
   if (
     terminalUiLaunchContext !== null &&
@@ -4329,19 +4466,6 @@ export default function ChatView(props: ChatViewProps) {
               providerStatus={visibleProviderStatus}
               providerStatusDismissalKey={providerStatusDismissalKey}
               onOpenProviderSetup={openProviderSetupStable}
-              threadId={activeThread.id}
-              threadError={
-                workspaceError && threadErrorIsServerRuntimeError ? null : timelineThreadError
-              }
-              threadErrorClass={
-                threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorClass ?? null) : null
-              }
-              threadErrorCode={
-                threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorCode ?? null) : null
-              }
-              threadErrorBannerKey={threadErrorBannerKey}
-              setThreadError={setThreadError}
-              setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
             />
             {forkInbox === null ? null : (
               <InboxAskToolbar itemKey={forkInbox.itemKey} threadRef={routeThreadRef} />
@@ -4360,6 +4484,7 @@ export default function ChatView(props: ChatViewProps) {
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
+                  pillRequests={pill.requests}
                   turnNavigationRef={turnNavigationRef}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
@@ -4396,14 +4521,10 @@ export default function ChatView(props: ChatViewProps) {
                         : null
                   }
                   awaitingRequestId={
-                    activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? null
+                    activePendingApproval?.requestId ?? pendingUserInputs[0]?.requestId ?? null
                   }
                   activeTurnStartedAt={activeWorkStartedAt}
-                  providerStartingLabel={
-                    providerStartingRun?.providerStartingLabelMsg
-                      ? messages(providerStartingRun.providerStartingLabelMsg)
-                      : null
-                  }
+                  providerStartingLabel={providerStartingLabel}
                   providerStarting={
                     providerStartingRun?.providerStartingLabelMsg
                       ? (providerStartingRun.providerStarting ?? null)
@@ -4582,6 +4703,7 @@ export default function ChatView(props: ChatViewProps) {
                       />
                     )}
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    {isDraftHeroState ? null : statusPill}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
@@ -4683,11 +4805,13 @@ export default function ChatView(props: ChatViewProps) {
                                                 : projectCloneSendBlockReason))
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
-                                scrollToEndShown={showScrollToBottom && !isThreadFindActive}
+                                statusPillThreadKey={isDraftHeroState ? null : routeThreadKey}
+                                onFillPendingSecret={fillPendingSecretStable}
+                                hiddenRequestIds={pill.composer.hidden}
                                 bannerItems={
-                                  isDraftHeroState || composerBannerItems.length === 0
+                                  dockedBannerItems.length === 0
                                     ? EMPTY_COMPOSER_BANNER_ITEMS
-                                    : composerBannerItems
+                                    : dockedBannerItems
                                 }
                                 resumeCompactionTokens={resumeCompactionTokens}
                                 keepFullHistory={keepFullHistory}
@@ -4704,12 +4828,13 @@ export default function ChatView(props: ChatViewProps) {
                                     : undefined
                                 }
                                 environmentUnavailable={activeEnvironmentUnavailableState}
-                                activePendingApproval={forkComposerRequests.activeApproval}
-                                pendingApprovals={forkComposerRequests.approvals}
+                                activePendingApproval={pill.composer.approvals[0] ?? null}
+                                pendingApprovals={pill.composer.approvals}
                                 onHeldRequestIdsChange={onHeldRequestIdsChange}
-                                pendingUserInputs={forkComposerRequests.inputs}
-                                activePendingIsResponding={activePendingIsResponding}
-                                respondingRequestIds={respondingRequestIds}
+                                pendingUserInputs={pill.composer.inputs}
+                                activePendingIsResponding={
+                                  activePendingIsResponding && pill.composer.inputs.length > 0
+                                }
                                 runtimeMode={runtimeMode}
                                 defaultRuntimeMode={defaultRuntimeMode}
                                 lockedProvider={modelPickerLockedProvider}
@@ -4756,13 +4881,6 @@ export default function ChatView(props: ChatViewProps) {
                                 pinForkInboxSend={pinForkInboxSend}
                                 onResume={onComposerResumeStable}
                                 onInterrupt={onInterruptStable}
-                                onSelectActivePendingUserInputOption={
-                                  onSelectActivePendingUserInputOptionStable
-                                }
-                                onAdvanceActivePendingUserInput={
-                                  onAdvanceActivePendingUserInputStable
-                                }
-                                onDismissActivePendingUserInput={onDismissUserInputStable}
                                 onPreviousActivePendingUserInputQuestion={
                                   onPreviousActivePendingUserInputQuestionStable
                                 }
@@ -4871,11 +4989,11 @@ export default function ChatView(props: ChatViewProps) {
                           </div>
                         </div>
                       </ComposerSurface.Shell>
-                      {isDraftHeroState && composerBannerItems.length > 0 ? (
+                      {isDraftHeroState && pill.items.length > 0 ? (
                         // Out of flow, like the headline, so a notice never moves the centered composer.
                         // Short windows keep the notice in flow so it can use the space above.
                         <div className="absolute inset-x-0 top-full flex flex-col gap-1 pt-4 [@media(max-height:34rem)]:static">
-                          <ComposerBannerStack items={composerBannerItems} detached />
+                          {statusPill}
                         </div>
                       ) : null}
                     </div>

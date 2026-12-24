@@ -35,6 +35,7 @@ import {
 import { boardProjectEntries } from "./homeProjects.logic";
 import { inboxMoveFingerprint, type InboxMoveRecords } from "./inboxMoves.logic";
 import { inboxRuns } from "./inboxRuns.logic";
+import { shownPillItem } from "./statusPill";
 
 const NOW = Date.parse("2026-12-18T20:00:00Z");
 /** Every Board answered. */
@@ -882,5 +883,27 @@ describe("buildInbox", () => {
     const [beacon] = model.projects;
     expect(beacon!.asks.map((entry) => entry.key)).toEqual(["studio/logo"]);
     expect(beacon!.runs.map((entry) => entry.key)).toEqual([model.runs[0]!.key]);
+  });
+});
+
+describe("the status pill's item in front", () => {
+  const item = (id: string, waits = false) => ({ id, waits });
+  const working = item("working");
+  const stepped = { id: "working", among: ["mismatch", "working"] };
+
+  it("stays on what the user stepped to until something newer ranks above it", () => {
+    const mismatch = item("mismatch");
+    expect(shownPillItem([mismatch, working], stepped)).toBe(working);
+    const error = item("error");
+    expect(shownPillItem([error, mismatch, working], stepped)).toBe(error);
+    const request = item("request", true);
+    expect(shownPillItem([request, error, mismatch, working], stepped)).toBe(request);
+  });
+
+  it("never leaves a request they chose, and falls back to the first once it is gone", () => {
+    const [older, chosen] = [item("older", true), item("chosen", true)];
+    const choice = { id: "chosen", among: [] };
+    expect(shownPillItem([older, chosen], choice)).toBe(chosen);
+    expect(shownPillItem([older], choice)).toBe(older);
   });
 });

@@ -29,6 +29,7 @@ import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Switch } from "../ui/switch";
 import { WorkLogButton } from "./WorkLog";
+import { useKeptField } from "~/fork/keptFields";
 
 const TITLE = msg("Feedback for the T3 team");
 
@@ -87,7 +88,11 @@ function PendingFeedbackRequest(props: {
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [includeConversation, setIncludeConversation] = useState(false);
+  // Fork: kept while the status pill folds or shows another request.
+  const [includeConversation, setIncludeConversation] = useKeptField(
+    `${props.item.id}:conversation`,
+    false,
+  );
   // Two clicks can land before a render.
   const inFlight = useRef(false);
 
@@ -121,7 +126,9 @@ function PendingFeedbackRequest(props: {
     <section
       data-v2-item-type={props.item.type}
       aria-label={m(TITLE)}
-      className="flex min-w-0 flex-col rounded-xl border border-border/60 bg-card p-1"
+      data-request-id={props.item.id}
+      tabIndex={-1}
+      className="flex min-w-0 flex-col rounded-xl border border-border/60 bg-card p-1 outline-none"
     >
       <div className="flex min-h-9 min-w-0 items-center gap-2 px-2.5 pb-1">
         <MessageSquareIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />

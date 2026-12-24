@@ -36,6 +36,8 @@ interface PendingUserInputPanelProps {
   respondingRequestIds: RuntimeRequestId[];
   answers: Record<string, PendingUserInputDraftAnswer>;
   questionIndex: number;
+  /** Fork: the status pill folds the question, so the question itself doesn't. */
+  inPill?: boolean;
   /** False when the option could not be taken; the panel then neither selects nor advances. */
   onToggleOption: (questionId: string, optionValue: string) => boolean;
   onAdvance: () => void;
@@ -50,6 +52,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   respondingRequestIds,
   answers,
   questionIndex,
+  inPill = false,
   onToggleOption,
   onAdvance,
   onDismiss,
@@ -68,6 +71,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
       isResponding={respondingRequestIds.includes(activePrompt.requestId)}
       answers={answers}
       questionIndex={questionIndex}
+      inPill={inPill}
       onToggleOption={onToggleOption}
       onAdvance={onAdvance}
       onDismiss={onDismiss}
@@ -83,6 +87,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   isResponding,
   answers,
   questionIndex,
+  inPill,
   onToggleOption,
   onAdvance,
   onDismiss,
@@ -94,6 +99,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   isResponding: boolean;
   answers: Record<string, PendingUserInputDraftAnswer>;
   questionIndex: number;
+  inPill: boolean;
   onToggleOption: (questionId: string, optionValue: string) => boolean;
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
@@ -224,6 +230,61 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   );
   const questionTextAlign = promptDirection === "rtl" ? "text-right" : "text-left";
 
+  const header = (
+    <>
+      <ComposerBanner.Content>
+        <span
+          className={cn(
+            "min-w-0 text-muted-foreground",
+            isCollapsed ? "max-w-1/2 truncate" : "wrap-anywhere",
+          )}
+          dir={textDirection(activeQuestion.header)}
+        >
+          {activeQuestion.header}
+        </span>
+        {isCollapsed ? (
+          <>
+            <ComposerBanner.Separator />
+            <span
+              className={cn("min-w-0 flex-1 truncate text-secondary-label", questionTextAlign)}
+              dir={markdownProseDirection(activeQuestion.question)}
+            >
+              {activeQuestion.question}
+            </span>
+          </>
+        ) : null}
+      </ComposerBanner.Content>
+      <ComposerBanner.Actions className="gap-0">
+        {prompt.questions.length > 1 ? (
+          <ComposerBanner.Count>
+            {questionIndex + 1}/{prompt.questions.length}
+          </ComposerBanner.Count>
+        ) : null}
+        {inPill ? null : <ComposerBanner.ToggleIcon expanded={!isCollapsed} />}
+        {prompt.dismissible ? (
+          <ComposerBanner.Dismiss
+            render={<span role="button" tabIndex={0} />}
+            aria-label={gt`Dismiss question without answering`}
+            title={gt`Dismiss question without answering`}
+            disabled={isResponding}
+            data-pending-user-input-dismiss
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onDismiss(prompt.requestId);
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" && event.key !== " ") return;
+              event.preventDefault();
+              event.stopPropagation();
+              onDismiss(prompt.requestId);
+            }}
+          />
+        ) : null}
+      </ComposerBanner.Actions>
+    </>
+  );
+
   return (
     <Collapsible
       dir={promptDirection}
@@ -233,69 +294,32 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         setCollapsedQuestionId(open ? null : activeQuestion.id);
       }}
     >
-      <CollapsibleTrigger
-        render={<ComposerBanner.Row render={<button type="button" />} />}
-        title={
-          isCollapsed
-            ? gt`Show the question and its options`
-            : gt`Hide the question and its options`
-        }
-        data-pending-user-input-toggle={isCollapsed ? "collapsed" : "expanded"}
-        // Fork: the Inbox puts this request's question in front by its id.
-        data-request-id={prompt.requestId}
-        className="px-4 py-1.5"
-      >
-        <ComposerBanner.Content>
-          <span
-            className={cn(
-              "min-w-0 text-muted-foreground",
-              isCollapsed ? "max-w-1/2 truncate" : "wrap-anywhere",
-            )}
-            dir={textDirection(activeQuestion.header)}
-          >
-            {activeQuestion.header}
-          </span>
-          {isCollapsed ? (
-            <>
-              <ComposerBanner.Separator />
-              <span
-                className={cn("min-w-0 flex-1 truncate text-secondary-label", questionTextAlign)}
-                dir={markdownProseDirection(activeQuestion.question)}
-              >
-                {activeQuestion.question}
-              </span>
-            </>
-          ) : null}
-        </ComposerBanner.Content>
-        <ComposerBanner.Actions className="gap-0">
-          {prompt.questions.length > 1 ? (
-            <ComposerBanner.Count>
-              {questionIndex + 1}/{prompt.questions.length}
-            </ComposerBanner.Count>
-          ) : null}
-          <ComposerBanner.ToggleIcon expanded={!isCollapsed} />
-          {prompt.dismissible ? (
-            <ComposerBanner.Dismiss
-              render={<span role="button" tabIndex={0} />}
-              aria-label={gt`Dismiss question without answering`}
-              title={gt`Dismiss question without answering`}
-              disabled={isResponding}
-              data-pending-user-input-dismiss
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                onDismiss(prompt.requestId);
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" && event.key !== " ") return;
-                event.preventDefault();
-                event.stopPropagation();
-                onDismiss(prompt.requestId);
-              }}
-            />
-          ) : null}
-        </ComposerBanner.Actions>
-      </CollapsibleTrigger>
+      {inPill ? (
+        // Fork: the status pill's own line folds the question; this row takes focus from the Inbox.
+        <ComposerBanner.Row
+          tabIndex={-1}
+          data-pending-user-input-toggle="expanded"
+          data-request-id={prompt.requestId}
+          className="px-4 py-1.5 outline-none"
+        >
+          {header}
+        </ComposerBanner.Row>
+      ) : (
+        <CollapsibleTrigger
+          render={<ComposerBanner.Row render={<button type="button" />} />}
+          title={
+            isCollapsed
+              ? gt`Show the question and its options`
+              : gt`Hide the question and its options`
+          }
+          data-pending-user-input-toggle={isCollapsed ? "collapsed" : "expanded"}
+          // Fork: the Inbox puts this request's question in front by its id.
+          data-request-id={prompt.requestId}
+          className="px-4 py-1.5"
+        >
+          {header}
+        </CollapsibleTrigger>
+      )}
       <CollapsiblePanel>
         {/* A new question starts at the top, not at the previous question's scroll offset. */}
         <ComposerBanner.Scroll key={activeQuestion.id}>

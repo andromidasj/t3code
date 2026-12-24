@@ -10,8 +10,7 @@ import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
-import { CircleAlertIcon, XIcon } from "lucide-react";
-import { OpenAI } from "../Icons";
+import { XIcon } from "lucide-react";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
 import { ExpandableText } from "../settings/ExpandableText";
 
@@ -84,6 +83,17 @@ export function isThreadErrorBannerDismissedForSession(bannerKey: string | null)
   return bannerKey !== null && sessionDismissedThreadErrorBannerKeys.has(bannerKey);
 }
 
+export const threadErrorVariant = (
+  errorClass: string | null | undefined,
+  errorCode: string | null | undefined,
+) =>
+  errorClass === "usage_limit" ||
+  errorCode === CHATGPT_USAGE_LIMIT_CODE ||
+  errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE
+    ? ("warning" as const)
+    : ("error" as const);
+
+/** Fork: without a frame or icon, which the status pill around it has. */
 export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   error,
   onDismiss,
@@ -99,53 +109,53 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   if (!error) return null;
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
-  const variant = errorClass === "usage_limit" || chatGptLimit ? "warning" : "error";
+  const variant = threadErrorVariant(errorClass, errorCode);
   return (
-    <div className="pointer-events-auto mx-auto w-fit max-w-[min(48rem,calc(100%-2rem))] pt-3">
-      <Alert variant={variant} surface="glass" controlAlignment="first-line" data-variant={variant}>
+    <Alert
+      // The pill speaks for it, once.
+      role={undefined}
+      variant={variant}
+      surface="plain"
+      controlAlignment="first-line"
+      data-variant={variant}
+    >
+      <AlertDescription>
         {chatGptLimit ? (
-          <OpenAI className="size-4 text-foreground!" aria-hidden="true" />
-        ) : (
-          <CircleAlertIcon />
-        )}
-        <AlertDescription>
-          {chatGptLimit ? (
-            <div className="space-y-1">
-              <p className="font-medium">
-                <T>ChatGPT usage limit reached</T>
-              </p>
-              {workspaceLimit ? (
-                <p>
-                  {gt`You've reached your workspace's limit for using your ChatGPT plan in other apps. Copy a request to ask your workspace admin for increased usage limits.`}
-                </p>
-              ) : null}
-            </div>
-          ) : (
-            <ExpandableText text={error} collapsedText={getThreadErrorBannerMessage(error)} />
-          )}
-        </AlertDescription>
-        {(chatGptLimit || onDismiss) && (
-          <AlertAction>
+          <div className="space-y-1">
+            <p className="font-medium">
+              <T>ChatGPT usage limit reached</T>
+            </p>
             {workspaceLimit ? (
-              <Button variant="default" size="sm" onClick={copyAdminRequest}>
-                <T>Copy request for admin</T>
-              </Button>
-            ) : chatGptLimit ? (
-              <ChatGptUsageButton variant="default" size="sm" />
+              <p>
+                {gt`You've reached your workspace's limit for using your ChatGPT plan in other apps. Copy a request to ask your workspace admin for increased usage limits.`}
+              </p>
             ) : null}
-            {onDismiss ? (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={gt`Dismiss error`}
-                onClick={onDismiss}
-              >
-                <XIcon />
-              </Button>
-            ) : null}
-          </AlertAction>
+          </div>
+        ) : (
+          <ExpandableText text={error} collapsedText={getThreadErrorBannerMessage(error)} />
         )}
-      </Alert>
-    </div>
+      </AlertDescription>
+      {(chatGptLimit || onDismiss) && (
+        <AlertAction>
+          {workspaceLimit ? (
+            <Button variant="default" size="sm" onClick={copyAdminRequest}>
+              <T>Copy request for admin</T>
+            </Button>
+          ) : chatGptLimit ? (
+            <ChatGptUsageButton variant="default" size="sm" />
+          ) : null}
+          {onDismiss ? (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={gt`Dismiss error`}
+              onClick={onDismiss}
+            >
+              <XIcon />
+            </Button>
+          ) : null}
+        </AlertAction>
+      )}
+    </Alert>
   );
 });

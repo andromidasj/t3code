@@ -28,6 +28,14 @@ export interface ComposerBannerStackItem {
 
 const GROUPS = ["environment", "attention"] as const;
 
+/** Whether screen readers hear the notice as it comes. */
+export const isUrgentNotice = (item: ComposerBannerStackItem) =>
+  item.variant === "error" || item.variant === "warning";
+
+/** The stack's order, for a place that shows its notices one at a time. */
+export const inBannerOrder = (items: ReadonlyArray<ComposerBannerStackItem>) =>
+  GROUPS.flatMap((group) => items.filter((item) => (item.group ?? "attention") === group));
+
 const FADE_IN =
   "transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none";
 
@@ -39,17 +47,18 @@ const FADE_IN =
 export function ComposerBannerStack({
   items,
   detached = false,
+  quiet = false,
 }: {
   readonly items: ReadonlyArray<ComposerBannerStackItem>;
   readonly detached?: boolean;
+  /** Fork: whoever shows it speaks for it, so mounting it again doesn't. */
+  readonly quiet?: boolean;
 }) {
-  const ordered = GROUPS.flatMap((group) =>
-    items.filter((item) => (item.group ?? "attention") === group),
-  );
+  const ordered = inBannerOrder(items);
   if (detached) {
     return ordered.map((item) => (
       <div key={item.id} data-composer-banner-stack="true" className={FADE_IN}>
-        <NoticeCard item={item} detached />
+        <NoticeCard item={item} detached quiet={quiet} />
       </div>
     ));
   }
@@ -169,14 +178,16 @@ function NoticeText({
 function NoticeCard({
   item,
   detached = false,
+  quiet = false,
 }: {
   readonly item: ComposerBannerStackItem;
   readonly detached?: boolean;
+  readonly quiet?: boolean;
 }) {
   const gt = useGT();
   return (
     <ComposerBanner.Root
-      role={item.variant === "error" || item.variant === "warning" ? "alert" : undefined}
+      role={!quiet && isUrgentNotice(item) ? "alert" : undefined}
       variant={item.variant}
       detached={detached}
       density="comfortable"

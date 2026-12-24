@@ -21,7 +21,6 @@ import {
 import * as Result from "effect/Result";
 import { T, msg, useGT, useMessages } from "gt-react";
 import { CheckIcon, LockIcon, MinusIcon, MonitorUpIcon } from "lucide-react";
-import { useRef, useState } from "react";
 
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
 import { peerLinkEnvironment, useLinkableMachines } from "~/state/peerLinks";
@@ -34,6 +33,8 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { LinkAccessPicker } from "../settings/LinkAccessPicker";
 import { useHandoffProject } from "./useHandoffProject";
 import { WorkLogRow } from "./WorkLog";
+import { useKeptField } from "~/fork/keptFields";
+import { useMoveAttempt } from "~/fork/moveAttempt";
 
 const TITLE = msg("Move this thread");
 
@@ -84,12 +85,13 @@ function PendingHandoffRequest(props: {
     reportFailure: false,
     reportDefect: false,
   });
-  const [picked, setPicked] = useState<EnvironmentId | null>(null);
-  const [access, setAccess] = useState<AuthMcpClientAccess>(HANDOFF_LINK_DEFAULT_ACCESS);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Two clicks can land before a render.
-  const inFlight = useRef(false);
+  // Fork: kept while the status pill folds or shows another request.
+  const [picked, setPicked] = useKeptField<EnvironmentId | null>(`${item.id}:machine`, null);
+  const [access, setAccess] = useKeptField<AuthMcpClientAccess>(
+    `${item.id}:access`,
+    HANDOFF_LINK_DEFAULT_ACCESS,
+  );
+  const { sending: submitting, error, begin, end } = useMoveAttempt(props.environmentId, item);
   const options = targets.data?.options ?? [];
   // Machines this client is connected to and may link the thread's environment to itself.
   const candidates = handoffLinkCandidates(useLinkableMachines(props.environmentId, true));
@@ -123,17 +125,11 @@ function PendingHandoffRequest(props: {
   );
 
   const answer = async (send: () => ReturnType<typeof start> | ReturnType<typeof cancel>) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setSubmitting(true);
-    setError(null);
-    const result = await send().finally(() => {
-      inFlight.current = false;
-      setSubmitting(false);
-    });
-    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+    if (!begin()) return;
+    const result = await send();
+    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return end(null);
     const failure = squashAtomCommandFailure(result);
-    setError(failure instanceof Error ? failure.message : gt`The thread could not be moved.`);
+    end(failure instanceof Error ? failure.message : gt`The thread could not be moved.`);
   };
   const disabled = submitting || !canMove;
 
@@ -171,17 +167,12 @@ function PendingHandoffRequest(props: {
 
   /** Links to a machine this client is connected to, then moves the thread there. */
   const linkAndMove = async (machine: (typeof linkable)[number], projectId?: ProjectId) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setSubmitting(true);
-    setError(null);
+    if (!begin()) return;
     const failure = await linkTo(machine);
-    inFlight.current = false;
-    setSubmitting(false);
-    if (failure !== null) {
-      if (failure !== "interrupted") setError(linkRequestFailureMessage(failure, m));
-      return;
-    }
+    end(
+      failure === null || failure === "interrupted" ? null : linkRequestFailureMessage(failure, m),
+    );
+    if (failure !== null) return;
     targets.refresh();
     await answer(() => move(machine.environmentId, projectId));
   };
@@ -195,7 +186,9 @@ function PendingHandoffRequest(props: {
     <section
       data-v2-item-type={item.type}
       aria-label={m(TITLE)}
-      className="flex min-w-0 flex-col rounded-xl border border-border/60 bg-card p-1"
+      data-request-id={item.id}
+      tabIndex={-1}
+      className="flex min-w-0 flex-col rounded-xl border border-border/60 bg-card p-1 outline-none"
     >
       <div className="flex min-h-9 min-w-0 items-center gap-2 px-2.5 pb-1">
         <MonitorUpIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />

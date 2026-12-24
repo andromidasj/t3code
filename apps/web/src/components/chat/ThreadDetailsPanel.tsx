@@ -250,24 +250,21 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           // Workspace modes follow the composer's rule, not this folder's own status.
           showGitControls: props.offersWorkspaceModes,
         } satisfies ComponentProps<typeof BranchToolbar>;
+        const machineRow = (
+          <BranchToolbar
+            {...runContextProps}
+            panelSection="machine"
+            badgeWorkspaceMode={!show.workspace}
+          />
+        );
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
           environment: !show.environment ? null : openInOnMachineRow ? (
             <div className="flex items-center pe-1">
-              <div className="min-w-0 flex-1">
-                <BranchToolbar
-                  {...runContextProps}
-                  panelSection="machine"
-                  badgeWorkspaceMode={!show.workspace}
-                />
-              </div>
+              <div className="min-w-0 flex-1">{machineRow}</div>
               {openIn}
             </div>
           ) : (
-            <BranchToolbar
-              {...runContextProps}
-              panelSection="machine"
-              badgeWorkspaceMode={!show.workspace}
-            />
+            machineRow
           ),
           workspace: show.workspace ? (
             <BranchToolbar

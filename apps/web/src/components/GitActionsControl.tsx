@@ -1640,11 +1640,11 @@ function CheckoutGitActionsControl({
   if (!gitCwd) return null;
 
   // With the row off, an action started from the branch menu still shows its progress and result.
-  const actionsInMenu = !showActions && menuSlot !== null;
+  const actionsInMenu = isRepo && !showActions && menuSlot !== null;
 
   return (
     <>
-      {actionsInMenu && isRepo && !quietEmptyDraft
+      {actionsInMenu && !quietEmptyDraft
         ? createPortal(
             <Menu
               onOpenChange={(open) => {
@@ -1655,7 +1655,10 @@ function CheckoutGitActionsControl({
                 render={
                   <MenuTrigger
                     render={<ThreadDetailsControl part="icon" aria-label={gt`Git actions`} />}
-                    disabled={isGitActionRunning}
+                    // Empty until Git's status is read.
+                    disabled={
+                      isGitActionRunning || (gitStatusForActions === null && !gitStatusError)
+                    }
                   />
                 }
                 label={gt`Git actions`}
@@ -1683,7 +1686,7 @@ function CheckoutGitActionsControl({
             menuSlot,
           )
         : null}
-      {!showActions && !(actionsInMenu && isRepo) ? null : !isRepo ? (
+      {!showActions && !actionsInMenu ? null : !isRepo ? (
         <ThreadDetailsControl
           size="xs"
           variant="ghost"

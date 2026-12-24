@@ -10,14 +10,13 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { proposedPlanTitle } from "@t3tools/shared/proposedPlanText";
-import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { Atom } from "effect/reactivity";
 import { useEffect } from "react";
 import { create } from "zustand";
 
-import { environmentCatalog } from "~/connection/catalog";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentPresentations } from "~/state/presentation";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -332,16 +331,6 @@ export function threadRequestKey(thread: EnvironmentThreadShell): string | null 
     : inboxRequestKey(thread, request.id);
 }
 
-/** True while the thread's environment answers; a read before that fails and is not tried again. */
-const connectedAtom = Atom.family((environmentId: EnvironmentThreadShell["environmentId"]) =>
-  Atom.make((get) =>
-    Option.exists(
-      AsyncResult.value(get(environmentCatalog.stateAtom(environmentId))),
-      (connection) => connection.phase === "connected",
-    ),
-  ).pipe(Atom.setIdleTTL(0), Atom.withLabel(`fork:inbox:request-connected:${environmentId}`)),
-);
-
 /**
  * One waiting thread's card, for its sidebar row, from the store the Inbox reads into: read as the
  * row first shows it, and a card still missing again as the thread moves or its environment
@@ -350,23 +339,23 @@ const connectedAtom = Atom.family((environmentId: EnvironmentThreadShell["enviro
 export function useThreadRequestCard(thread: EnvironmentThreadShell): InboxRequestCard | null {
   const key = threadRequestKey(thread);
   const card = useInboxRequestCard(key);
-  const connected = useAtomValue(connectedAtom(thread.environmentId));
-  const missing = card === null && connected ? key : null;
-  const read = useStableCallback((live: EnvironmentThreadShell) => {
-    const request = inboxThreadRequest(live);
-    if (request !== null && threadRequestKey(live) === key) void readRequestCard(live, request);
-  });
+  // A read before its environment connects fails and is not tried again.
+  const phase = useAtomValue(environmentPresentations.connectionPhaseAtom(thread.environmentId));
+  const missing = card === null && phase === "connected" ? key : null;
   const { environmentId, id } = thread;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the request's card from its environment as the row shows it, and a missing card again as the thread's live state moves
   useEffect(() => {
     if (missing === null) return;
     tried.delete(missing);
-    const live = shellAtom({ environmentId, id });
-    const current = appAtomRegistry.get(live);
-    if (current !== null) read(current);
-    return appAtomRegistry.subscribe(live, (next) => {
-      if (next !== null) read(next);
-    });
-  }, [environmentId, id, missing, read]);
+    return appAtomRegistry.subscribe(
+      shellAtom({ environmentId, id }),
+      (live) => {
+        const request = live === null ? null : inboxThreadRequest(live);
+        if (live !== null && request !== null && threadRequestKey(live) === missing)
+          void readRequestCard(live, request);
+      },
+      { immediate: true },
+    );
+  }, [environmentId, id, missing]);
   return card;
 }

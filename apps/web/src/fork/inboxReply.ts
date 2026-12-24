@@ -1,3 +1,4 @@
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import {
   collectComposerContextReferences,
@@ -16,7 +17,9 @@ import {
 } from "~/composerDraftStore";
 import { readLocalStorageValue, writeLocalStorageValue } from "~/hooks/useLocalStorage";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readThreadShell } from "~/state/entities";
+import { environmentThreadShells } from "~/state/threads";
 
 /** Where the Board's reply field, and an ask's card alone, keep what is typed for an item. */
 export const REPLY_DRAFT_KEY = "t3code:fork:board-reply:";
@@ -30,38 +33,41 @@ const hasWords = (prompt: string) =>
 
 /** A prompt as the reply field takes it, a chip read as its label, and the chips on their own. */
 function splitPrompt(prompt: string) {
-  const chips: string[] = [];
-  const text = replaceComposerContextReferences(prompt, (reference) => {
-    chips.push(reference.source);
-    return reference.kind === "image" ? "" : reference.label;
-  }).trim();
+  const chips = collectComposerContextReferences(prompt).map(({ source }) => source);
+  const text = replaceComposerContextReferences(prompt, ({ label }) => label).trim();
   return { text, chips: chips.join(" ") };
-}
-
-/** Where `label` stands in `text` as words of its own, else -1. */
-function findLabel(text: string, label: string) {
-  for (let at = text.indexOf(label); at >= 0; at = text.indexOf(label, at + 1)) {
-    const around = [text.slice(0, at).at(-1), text[at + label.length]];
-    if (!around.some((char) => char !== undefined && /[\p{L}\p{N}_]/u.test(char))) return at;
-  }
-  return -1;
 }
 
 /** Undoes splitPrompt: each chip back over its label, in front when the text no longer has it. */
 function joinPrompt(text: string, chips: string) {
-  const loose: string[] = [];
-  let joined = "";
-  let rest = text;
-  for (const { kind, label, source } of collectComposerContextReferences(chips)) {
-    const at = kind === "image" || label === "" ? -1 : findLabel(rest, label);
-    if (at < 0) {
-      loose.push(source);
-      continue;
+  const references = collectComposerContextReferences(chips);
+  const placed: Array<{ source: string; start: number; end: number }> = [];
+  const find = (label: string, asWord: boolean) => {
+    for (let start = text.indexOf(label); start >= 0; start = text.indexOf(label, start + 1)) {
+      const end = start + label.length;
+      if (placed.some((other) => start < other.end && other.start < end)) continue;
+      const around = `${text.slice(0, start).at(-1) ?? ""}${text[end] ?? ""}`;
+      if (!asWord || !/[\p{L}\p{N}_]/u.test(around)) return { start, end };
     }
-    joined += rest.slice(0, at) + source;
-    rest = rest.slice(at + label.length);
+    return null;
+  };
+  // Longest first, so a label that is part of another can't take its place.
+  const byLength = references.toSorted((a, b) => b.label.length - a.label.length);
+  const loose = new Set(references);
+  for (const reference of byLength) {
+    const { label, source } = reference;
+    const at = find(label, true) ?? find(label, false);
+    if (at === null) continue;
+    placed.push({ source, ...at });
+    loose.delete(reference);
   }
-  return [...loose, joined + rest].join(" ");
+  let joined = "";
+  let from = 0;
+  for (const { source, start, end } of placed.toSorted((a, b) => a.start - b.start)) {
+    joined += text.slice(from, start) + source;
+    from = end;
+  }
+  return [...[...loose].map(({ source }) => source), joined + text.slice(from)].join(" ");
 }
 
 /**
@@ -70,7 +76,16 @@ function joinPrompt(text: string, chips: string) {
  * view. It stays put when the new place has text of its own or isn't a thread this client holds.
  * The card's field takes only text: attachments wait (`left`) until it is over a thread again.
  */
-function bringInboxReply(itemKey: string, thread: ScopedThreadRef | null) {
+function bringInboxReply(itemKey: string, target: ScopedThreadRef | null) {
+  const nothing = { moved: false, left: false };
+  const shell = target === null ? null : readThreadShell(target);
+  if (target !== null && shell === null) return nothing;
+  // An ask over a thread that is deleted, or that the app hides, shows as its card alone.
+  const gone =
+    target === null ||
+    shell?.deletedAt != null ||
+    appAtomRegistry.get(environmentThreadShells.hiddenThreadKeysAtom).has(threadKey(target));
+  const thread = gone ? null : target;
   const store = useComposerDraftStore.getState();
   const drafts = store.draftsByThreadKey;
   const saved = readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft);
@@ -81,7 +96,6 @@ function bringInboxReply(itemKey: string, thread: ScopedThreadRef | null) {
   ) as DraftId[];
   const elsewhere = others.find((key) => hasWords(drafts[key]!.prompt)) ?? others[0];
   const typed = elsewhere === undefined ? "" : drafts[elsewhere]!.prompt;
-  const nothing = { moved: false, left: false };
   if (thread === null || here === null) {
     if (saved !== null || elsewhere === undefined) return nothing;
     const moved = hasWords(typed);
@@ -92,8 +106,7 @@ function bringInboxReply(itemKey: string, thread: ScopedThreadRef | null) {
     }
     return { moved, left: composerDraftHasNonPromptContent(drafts[elsewhere]) };
   }
-  const shell = readThreadShell(thread);
-  if (!shell || shell.deletedAt || hasWords(drafts[here]?.prompt ?? "")) return nothing;
+  if (hasWords(drafts[here]?.prompt ?? "")) return nothing;
   if (elsewhere !== undefined && !composerDraftHasUserContent(drafts[here])) {
     store.moveComposerContent(elsewhere, here);
     if (hasWords(typed)) return nothing;

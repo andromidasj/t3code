@@ -3871,29 +3871,89 @@ it("leaves a typed reply's attachments with its thread at Change to a new one, w
   await using _env = await mountInbox({ view: "inbox", board: RENDER_DESK_BOARD });
   await mainRow(/Send the launch note\?/).click();
   await userEvent.click(itemEditor());
-  const clipboardData = new DataTransfer();
-  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
-  clipboardData.items.add(new File(["Notes"], "notes.md", { type: "text/markdown" }));
-  itemEditor()
-    .element()
-    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-  const image = page.getByRole("img", { name: "shot.png" });
-  await expect.element(image).toBeVisible();
-  await expect.element(itemEditor()).toMatchTextContent("notes.md");
-  await insertText("Use this one");
-  const typed = () => itemEditor().element().textContent;
-  await vi.waitFor(() => expect(typed()).toContain("Use this one"));
-  const before = typed();
-
-  const reply = page.getByRole("textbox", { name: "Reply" });
-  for (const { id } of [DESK_THREAD, OTHER_THREAD]) {
-    await changeDestination(/^New thread in render/);
-    await expect.element(reply).toHaveValue("notes.md Use this one");
-    await expect.element(page.getByText(/^Attachments stay with the thread/).first()).toBeVisible();
-    await changeDestination(new RegExp(`Thread ${id}`));
-    await expect.element(image).toBeVisible();
-    await vi.waitFor(() => expect(typed()).toBe(before));
+  await insertText("Use ");
+  const promptOver = (threadId: ThreadId) =>
+    readComposerDraftPrompt(
+      queuedRunEditDraftId({ environmentId: ENVIRONMENT_ID, threadId }, "inbox:studio/copy"),
+    );
+  for (const file of [
+    new File([PNG], "shot.png", { type: "image/png" }),
+    new File(["Notes"], "notes.md", { type: "text/markdown" }),
+  ]) {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(file);
+    itemEditor()
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    await vi.waitFor(() => expect(promptOver(DESK_THREAD.id)).toContain(`[${file.name}](`));
   }
+  const image = page.getByRole("img", { name: "shot.png" }).first();
+  await expect.element(image).toBeVisible();
+  await insertText("for the header");
+  await vi.waitFor(() => expect(promptOver(DESK_THREAD.id)).toMatch(/for the header$/));
+  const typed = promptOver(DESK_THREAD.id);
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  const toNewThread = async () => {
+    await changeDestination(/^New thread in render/);
+    await vi.waitFor(() =>
+      expect((reply.element() as HTMLTextAreaElement).value).toMatch(
+        /^Use shot\.png\s+notes\.md\s+for the header$/,
+      ),
+    );
+    await expect.element(page.getByText(/^Attachments stay with the thread/).first()).toBeVisible();
+  };
+
+  await toNewThread();
+  await changeDestination(new RegExp(`Thread ${DESK_THREAD.id}`));
+  await expect.element(image).toBeVisible();
+  await vi.waitFor(() => expect(promptOver(DESK_THREAD.id)).toBe(typed));
+
+  // Named in another order in the field: each still comes back once, where its name now stands.
+  await toNewThread();
+  await reply.fill("Read notes.md, then shot.png");
+  await changeDestination(new RegExp(`Thread ${OTHER_THREAD.id}`));
+  await expect.element(image).toBeVisible();
+  await vi.waitFor(() =>
+    expect(promptOver(OTHER_THREAD.id)).toMatch(
+      /^Read \[notes\.md\]\([^)]+\), then !\[shot\.png\]\([^)]+\)$/,
+    ),
+  );
+});
+
+it("keeps a typed reply in its field in Split as the Board changes, for an ask whose thread is hidden", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  const board = structuredClone(BOARD);
+  const items: Array<{ id: string; ask: string; thread?: string }> = board.desks[0]!.items;
+  items.find(({ id }) => id === "copy")!.thread = `t3-thread://v2/${ENVIRONMENT_ID}/quiet`;
+  await using _env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    board,
+    // Hidden as a delegated thread whose parent isn't here, while tagged threads are hidden.
+    settings: { hideTaggedThreads: true, hiddenThreadTags: ["quiet"] },
+    threads: [
+      {
+        ...threadWithHistory("quiet", 1),
+        delegatedFrom: {
+          environmentId: ENVIRONMENT_ID,
+          threadId: ThreadId.make("elsewhere"),
+          title: "Elsewhere",
+        },
+      },
+    ],
+  });
+  await mainRow(/Send the launch note\?/).click();
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await reply.fill("Hold it until");
+  items.find(({ id }) => id === "budget")!.ask = "How much should each request hold?";
+  await refreshBoard();
+  await expect.element(mainRow(/How much should each request hold\?/)).toBeVisible();
+  await expect.element(reply).toHaveValue("Hold it until");
+  // Nor does opening it again put it where it can't be seen.
+  await mainRow(/Send the launch note\?/).click();
+  await expect.element(reply).toHaveValue("Hold it until");
 });
 
 it.each(["full", "split"] as const)(

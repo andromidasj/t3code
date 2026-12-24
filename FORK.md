@@ -554,7 +554,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the `Board <id>:` prefix and the thread's model, and the provider's predicted next prompt stays off there. An ask
      without answer buttons says to type the answer. What is typed on an ask follows it when its answers go
      elsewhere, to a thread's composer or a new thread's reply field; that field takes only text, so attachments
-     stay with the thread, and a notice says so. Under the full conversation the card sits
+     leave their names in it and stay with the thread, and a notice says so. Under the full conversation the card sits
      on its own tinted surface labelled **Your ask**. A `## Your questions` section in the ask's
      details (one `### <question> · <time>` per follow-up its bot answered, the answer under it)
      shows as a section of its own just above the answers, long answers clamped with Show all; one

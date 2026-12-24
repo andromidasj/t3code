@@ -1,11 +1,19 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { WorkspaceBreadcrumbText } from "~/components/WorkspaceBreadcrumb";
 import { type DraftId, queuedRunEditDraftId } from "~/composerDraftStore";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { inboxAskPanelRef } from "~/rightPanelStore";
-import { useProjects, useThreadShell } from "~/state/entities";
+import {
+  useHiddenThreadKeys,
+  useProjects,
+  useQuietThreadShellSelector,
+  useThreadShell,
+} from "~/state/entities";
 import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 import { useGT } from "gt-react";
 
@@ -72,6 +80,9 @@ function useAskThread(row: BoardItemRow | null): ScopedThreadRef | null {
   return thread;
 }
 
+const shellState = (shell: EnvironmentThreadShell | null) =>
+  shell === null ? "unknown" : shell.deletedAt == null ? "held" : "deleted";
+
 /** The Split layout's panel for `selection`: which thread it sits over, its tabs' host, its title. */
 export function InboxSplit(props: {
   readonly selection: InboxSplitSelection;
@@ -99,15 +110,22 @@ export function InboxSplit(props: {
     });
   }, [itemKey, key, place]);
   const row = kind === "ask" ? selection.row : null;
+  const askThreadState = useQuietThreadShellSelector(askThread, shellState);
+  const askThreadHidden = useHiddenThreadKeys().has(askThread === null ? "" : threadKey(askThread));
+  // The card alone shows for a thread the app hides or that is gone (InboxSplitChat).
+  const replyThread = askThreadHidden || askThreadState === "deleted" ? null : askThread;
+  const waiting = askThread !== null && askThreadState === "unknown";
   const bringReply = useBringInboxReply();
-  const askThreadHeld = useThreadShell(askThread) !== null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a reload, a link or a Space's return shows the ask without useOpenInboxItem, which else brings along what was typed before it moved
-  useEffect(() => {
-    if (row === null || (askThread !== null && !askThreadHeld)) return;
+  const bringOnce = useStableCallback((thread: ScopedThreadRef | null) => {
+    if (row === null) return;
     if (findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item) === null) {
-      bringReply(row.key, askThread);
+      bringReply(row.key, thread);
     }
-  }, [askThread, askThreadHeld, bringReply, row]);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a reload, a link or a Space's return shows the ask without useOpenInboxItem, which else brings along what was typed before it moved. Once per opening: a Board change must not move what is being typed
+  useEffect(() => {
+    if (itemKey !== null && !waiting) bringOnce(replyThread);
+  }, [bringOnce, itemKey, replyThread, waiting]);
 
   const threadRef = kind === "ask" ? askThread : kind === "request" ? selection.threadRef : null;
   const owner =

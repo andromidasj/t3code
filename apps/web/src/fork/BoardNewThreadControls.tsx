@@ -1,4 +1,5 @@
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId, RuntimeMode } from "@t3tools/contracts";
 import {
   createModelSelection,
@@ -62,14 +63,12 @@ export function BoardNewThreadControls(props: {
   );
   const isGitRepo = status.data?.isRepo ?? recallCheckoutIsRepo(environmentId, cwd) ?? true;
   const { tracksGitRepositories } = useWorktreeRepositoryChoices(project);
-  const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
-  // A worktree carried over from another project keeps its control, to be turned off again.
   const workspaceOffered =
     project !== null &&
     offersWorkspaceModes({
       isScratchProject: isScratchProject(project, scratchWorkspaceRoot),
       isGitRepo,
-      tracksGitRepositories: newThread?.worktree ? tracksFolders : tracksGitRepositories,
+      tracksGitRepositories,
     });
   const worktree = workspaceOffered ? (newThread?.worktree ?? null) : null;
   const branches = usePaginatedBranches(
@@ -96,8 +95,6 @@ export function BoardNewThreadControls(props: {
           getProviderModelCapabilities(entry.models, model, entry.driverKind),
           modelSelection.options,
         ),
-        promptUltrathink: "none",
-        onPromptEdit: () => {},
         // That effort is a word in the prompt, which an answer button doesn't have.
         allowPromptInjectedEffort: false,
         onModelOptionsChange: (options) =>
@@ -107,6 +104,7 @@ export function BoardNewThreadControls(props: {
   const effort = describeComposerEffort(traits, settings.effortDisplay, "xs", messages);
   const supportedModes = entry?.snapshot.supportedRuntimeModes;
   const { mode, modes } = resolveCompatibleRuntimeMode(runtimeMode, supportedModes);
+  const projectKey = scopedProjectKey(scopeProjectRef(environmentId, projectId));
   const setRuntimeMode = (next: RuntimeMode) => pick({ runtimeMode: next });
 
   return (
@@ -173,12 +171,12 @@ export function BoardNewThreadControls(props: {
         ) : null}
         {worktree !== null && isGitRepo ? (
           <WorktreeBaseBranchPicker
-            key={`${environmentId}:${projectId}`}
+            key={projectKey}
             composer
             environmentId={environmentId}
             cwd={cwd}
             value={worktree.baseBranch ?? resolveDefaultWorktreeBaseBranch(branches.refs) ?? ""}
-            onValueChange={(baseBranch) => pick({ baseBranch })}
+            onValueChange={(branch) => pick({ base: { project: projectKey, branch } })}
             startFromOrigin={worktree.startFromOrigin}
             onStartFromOriginChange={(startFromOrigin) => pick({ startFromOrigin })}
           />

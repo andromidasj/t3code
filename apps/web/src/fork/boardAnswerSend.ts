@@ -3,6 +3,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
+  type AtomCommandResult,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -46,42 +47,6 @@ export function releaseBoardAnswer(itemKey: string): void {
 
 export const boardAnswerSending = (itemKey: string): boolean => sendingItems.has(itemKey);
 
-/** The worktree a new thread starts in, or the server's reason it can't have one yet. */
-async function newThreadWorktree(
-  project: EnvironmentProject,
-  worktree: NonNullable<BoardNewThread["worktree"]>,
-) {
-  const { environmentId, workspaceRoot } = project;
-  const read = await runAtomCommand(
-    appAtomRegistry,
-    vcsEnvironment.readRefs,
-    { environmentId, input: { cwd: workspaceRoot, limit: 2 } },
-    { reportFailure: false },
-  );
-  const refs = read._tag === "Success" ? read.value : null;
-  // A plain folder has a worktree only for the repositories it tracks, as in the chat composer.
-  if (refs?.isRepo === false && (project.trackedFolders?.length ?? 0) === 0) return null;
-  const approval = await ensureWorktreeLayoutApproved({
-    environmentId,
-    projectId: project.id,
-    projectTitle: project.title,
-  });
-  if (approval.status !== "proceed") return approval;
-  const baseBranch =
-    refs?.isRepo === false
-      ? readWorktreeBaseBranch(project) || "HEAD"
-      : (worktree.baseBranch ?? (refs && resolveDefaultWorktreeBaseBranch(refs.refs)));
-  return {
-    status: "proceed" as const,
-    prepareWorktree: {
-      projectCwd: workspaceRoot,
-      // Without one, the server starts from the default branch itself.
-      ...(baseBranch ? { baseBranch } : {}),
-      ...(worktree.startFromOrigin ? { startFromOrigin: true } : {}),
-    },
-  };
-}
-
 export type BoardAnswerSendResult =
   | {
       readonly kind: "sent";
@@ -96,6 +61,67 @@ export type BoardAnswerSendResult =
   | { readonly kind: "no-model"; readonly projectTitle: string }
   /** `message` is the server's reason, if it gave one. */
   | { readonly kind: "failed"; readonly interrupted: boolean; readonly message: string | null };
+
+type BoardAnswerSendFailure = Extract<BoardAnswerSendResult, { readonly kind: "failed" }>;
+
+const sendFailure = (message: string | null): BoardAnswerSendFailure => ({
+  kind: "failed",
+  interrupted: false,
+  message,
+});
+const INTERRUPTED: BoardAnswerSendFailure = { kind: "failed", interrupted: true, message: null };
+
+const commandFailure = (
+  result: Extract<AtomCommandResult<unknown, unknown>, { readonly _tag: "Failure" }>,
+  messages: ReturnType<typeof useMessages>,
+): BoardAnswerSendFailure =>
+  isAtomCommandInterrupted(result)
+    ? INTERRUPTED
+    : sendFailure(thrownErrorMessage(squashAtomCommandFailure(result), messages) ?? null);
+
+/** The worktree a new thread starts in, null for the project folder, or why it can't have one. */
+async function newThreadWorktree(
+  project: EnvironmentProject | null,
+  worktree: NonNullable<BoardNewThread["worktree"]>,
+  messages: ReturnType<typeof useMessages>,
+) {
+  // Its machine is connected but hasn't listed its projects yet.
+  if (project === null) return sendFailure(null);
+  const { environmentId, workspaceRoot } = project;
+  const read = await runAtomCommand(
+    appAtomRegistry,
+    vcsEnvironment.readRefs,
+    { environmentId, input: { cwd: workspaceRoot, limit: 2 } },
+    { reportFailure: false },
+  );
+  // The server refuses a Git project's worktree without a base.
+  if (read._tag === "Failure" && worktree.baseBranch === null) {
+    return commandFailure(read, messages);
+  }
+  const refs = read._tag === "Success" ? read.value : null;
+  // A plain folder has a worktree only for the repositories it tracks, as in the chat composer.
+  if (refs?.isRepo === false && (project.trackedFolders?.length ?? 0) === 0) return null;
+  const approval = await ensureWorktreeLayoutApproved({
+    environmentId,
+    projectId: project.id,
+    projectTitle: project.title,
+  });
+  if (approval.status === "blocked") return sendFailure(approval.message);
+  // The question about the worktree's setup was closed, so there is nothing to tell.
+  if (approval.status === "cancelled") return INTERRUPTED;
+  const baseBranch =
+    refs?.isRepo === false
+      ? readWorktreeBaseBranch(project) || "HEAD"
+      : (worktree.baseBranch ?? (refs && resolveDefaultWorktreeBaseBranch(refs.refs)));
+  return {
+    kind: "worktree" as const,
+    prepareWorktree: {
+      projectCwd: workspaceRoot,
+      ...(baseBranch ? { baseBranch } : {}),
+      ...(worktree.startFromOrigin ? { startFromOrigin: true } : {}),
+    },
+  };
+}
 
 /** Says why an answer didn't go out, unless it was interrupted (the app left mid-send). */
 export function toastBoardSendFailure(
@@ -144,14 +170,16 @@ export function useSendBoardAnswer() {
     // Nothing was awaited since the check above, so this always takes the hold.
     reserveBoardAnswer(itemKey);
     input.onStart?.();
-    const send = async () => {
-      const project =
-        projectId === null ? null : readProject(scopeProjectRef(environmentId, projectId));
+    const send = async (): Promise<BoardAnswerSendResult> => {
       const worktree =
-        newThread?.worktree && project
-          ? await newThreadWorktree(project, newThread.worktree)
+        newThread?.worktree && projectId !== null
+          ? await newThreadWorktree(
+              readProject(scopeProjectRef(environmentId, projectId)),
+              newThread.worktree,
+              messages,
+            )
           : null;
-      if (worktree !== null && worktree.status !== "proceed") return worktree;
+      if (worktree?.kind === "failed") return worktree;
       const threadId = target.kind === "thread" ? ThreadId.make(target.threadId) : newThreadId();
       const createdAt = new Date().toISOString();
       const message = {
@@ -160,73 +188,53 @@ export function useSendBoardAnswer() {
         text: boardAnswerMessage(item.id, text),
         attachments: [],
       };
-      const shell =
-        newThread === null ? readThreadShell(scopeThreadRef(environmentId, threadId)) : null;
-      const turn: Parameters<typeof startTurn>[0]["input"] =
-        newThread === null || projectId === null
-          ? {
-              threadId,
-              message,
-              // The server keeps the thread's own model; these only matter to a thread it must
-              // restart. A busy thread takes the answer after its current turn, not steered.
-              runtimeMode: shell?.runtimeMode ?? DEFAULT_RUNTIME_MODE,
-              interactionMode: shell?.interactionMode ?? DEFAULT_INTERACTION_MODE,
+      const shared = { threadId, message, createdAt, resendUntilAnswered: true as const };
+      let turn: Parameters<typeof startTurn>[0]["input"];
+      if (newThread === null || projectId === null) {
+        const shell = readThreadShell(scopeThreadRef(environmentId, threadId));
+        turn = {
+          ...shared,
+          // The server keeps the thread's own model; these only matter to a thread it must
+          // restart. A busy thread takes the answer after its current turn, not steered.
+          runtimeMode: shell?.runtimeMode ?? DEFAULT_RUNTIME_MODE,
+          interactionMode: shell?.interactionMode ?? DEFAULT_INTERACTION_MODE,
+          dispatchMode: "queue",
+        };
+      } else {
+        const start = {
+          modelSelection: newThread.modelSelection,
+          runtimeMode: newThread.runtimeMode,
+          interactionMode: DEFAULT_INTERACTION_MODE,
+        };
+        turn = {
+          ...shared,
+          ...start,
+          bootstrap: {
+            createThread: {
+              projectId,
+              title: plainBoardText(item.ask),
+              ...start,
+              branch: null,
+              worktreePath: null,
               createdAt,
-              dispatchMode: "queue",
-              resendUntilAnswered: true,
-            }
-          : {
-              threadId,
-              message,
-              modelSelection: newThread.modelSelection,
-              runtimeMode: newThread.runtimeMode,
-              interactionMode: DEFAULT_INTERACTION_MODE,
-              bootstrap: {
-                createThread: {
-                  projectId,
-                  title: plainBoardText(item.ask),
-                  modelSelection: newThread.modelSelection,
-                  runtimeMode: newThread.runtimeMode,
-                  interactionMode: DEFAULT_INTERACTION_MODE,
-                  branch: null,
-                  worktreePath: null,
-                  createdAt,
-                },
-                ...(worktree
-                  ? { prepareWorktree: worktree.prepareWorktree, runSetupScript: true }
-                  : {}),
-              },
-              createdAt,
-              resendUntilAnswered: true,
-            };
+            },
+            ...(worktree
+              ? { prepareWorktree: worktree.prepareWorktree, runSetupScript: true }
+              : {}),
+          },
+        };
+      }
       const result = await startTurn({ environmentId, input: turn });
-      return { status: "answered" as const, result, threadId, createdAt, message };
-    };
-    const outcome = await send().finally(() => releaseBoardAnswer(itemKey));
-    if (outcome.status !== "answered") {
-      return outcome.status === "blocked"
-        ? { kind: "failed", interrupted: false, message: outcome.message }
-        : // The question about the worktree's setup was closed, so there is nothing to tell.
-          { kind: "failed", interrupted: true, message: null };
-    }
-    const { result, threadId, createdAt, message } = outcome;
-    if (result._tag === "Failure") {
-      const interrupted = isAtomCommandInterrupted(result);
+      if (result._tag === "Failure") return commandFailure(result, messages);
+      clearBoardNewThreadChoice(itemKey);
       return {
-        kind: "failed",
-        interrupted,
-        message: interrupted
-          ? null
-          : (thrownErrorMessage(squashAtomCommandFailure(result), messages) ?? null),
+        kind: "sent",
+        environmentId,
+        threadId,
+        sentAt: createdAt,
+        messageId: message.messageId,
       };
-    }
-    clearBoardNewThreadChoice(itemKey);
-    return {
-      kind: "sent",
-      environmentId,
-      threadId,
-      sentAt: createdAt,
-      messageId: message.messageId,
     };
+    return send().finally(() => releaseBoardAnswer(itemKey));
   };
 }

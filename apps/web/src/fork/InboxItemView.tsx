@@ -125,6 +125,7 @@ import {
   reviseBoardSentAnswer,
   useAnsweredBoardData,
 } from "./boardSentAnswers";
+import { clearBoardNewThreadChoice } from "./boardNewThread";
 import {
   inboxScrollPlace,
   rememberInboxFocus,
@@ -1402,6 +1403,7 @@ export function InboxItemComposerBar(props: {
               threadId: answer.threadId,
               messageId: answer.messageId,
             });
+            clearBoardNewThreadChoice(row.key);
             // Through the mounted item view, so a send that lands after it closed opens nothing.
             // A follow-up's ask stays, showing what went out.
             if (!followUp) props.inbox.advanceRef.current?.(row.key);

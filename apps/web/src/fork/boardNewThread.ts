@@ -1,37 +1,34 @@
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   clampManagedRuntimeMode,
-  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ModelSelection,
   ProjectId,
   RuntimeMode,
   type ManagedPolicySummary,
   type ServerProvider,
-  type ServerSettings,
 } from "@t3tools/contracts";
-import type { ClientSettings } from "@t3tools/contracts/settings";
+import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { normalizeSelectionOptions } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as Schema from "effect/Schema";
 
+import { resolveCompatibleRuntimeMode } from "~/components/chat/runtimeModeConfig";
 import { useNowAfterDeadlines } from "~/hooks/useDeadline";
 import {
   readLocalStorageValue,
   useLocalStorage,
   writeLocalStorageValue,
 } from "~/hooks/useLocalStorage";
-import {
-  getClientSettings,
-  mergeEnvironmentSettings,
-  useClientSettings,
-} from "~/hooks/useSettings";
-import { getCustomModelOptionsByInstance } from "~/modelSelection";
+import { readEnvironmentSettings, useEnvironmentSettings } from "~/hooks/useSettings";
+import { getAppModelOptionsForInstance } from "~/modelSelection";
 import {
   providerInstanceEntriesFor,
   resolveProjectDefaultProviderModelSelection,
 } from "~/providerInstances";
+import { getProviderModelCapabilities } from "~/providerModels";
 import { readProject, useProject } from "~/state/entities";
 import {
   readEnvironment,
@@ -75,8 +72,7 @@ interface NewThreadFacts {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly project: EnvironmentProject | null;
-  readonly settings: ServerSettings;
-  readonly clientSettings: ClientSettings;
+  readonly settings: UnifiedSettings;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly managedPolicy: ManagedPolicySummary | undefined;
   readonly now: number;
@@ -84,8 +80,8 @@ interface NewThreadFacts {
 
 /**
  * What an ask's new thread starts with: the project's defaults, as the New thread button picks
- * them, under the ask's own choice. A picked model or permission the project's machine doesn't
- * offer gives way to the default. Null when there is no model to start with.
+ * them, under the ask's own choice. A picked model, option or permission the project's machine
+ * doesn't offer gives way to the default. Null when there is no model to start with.
  */
 function resolveBoardNewThread(
   facts: NewThreadFacts,
@@ -94,36 +90,42 @@ function resolveBoardNewThread(
   const { environmentId, projectId, providers, settings } = facts;
   const resolved = resolveProjectSettings(settings, projectId, facts.project ?? undefined).settings;
   const entries = providerInstanceEntriesFor(providers, settings, projectId);
-  const picked = choice?.modelSelection;
-  const pickedEntry = entries.find((entry) => entry.instanceId === picked?.instanceId);
-  const pickedOffered =
-    pickedEntry?.enabled === true &&
-    pickedEntry.isAvailable &&
-    getCustomModelOptionsByInstance(
-      mergeEnvironmentSettings(settings, facts.clientSettings),
-      providers,
-    )
-      .get(pickedEntry.instanceId)
-      ?.some((option) => option.slug === picked?.model && !option.isUnavailable) === true;
-  const defaultSelection =
-    resolved.defaultModelSelection ??
-    resolveProjectDefaultProviderModelSelection(providers, settings, projectId);
-  const { selection: modelSelection } = resolveNewThreadModelSelection({
-    defaultSelection,
-    explicitSelection: (pickedOffered && picked) || null,
+  const { selection: defaultSelection } = resolveNewThreadModelSelection({
+    defaultSelection:
+      resolved.defaultModelSelection ??
+      resolveProjectDefaultProviderModelSelection(providers, settings, projectId),
     fallbackSelection: settings.fallbackModelSelection ?? null,
     providers,
     settings,
     projectId,
     now: facts.now,
   });
+  const picked = choice?.modelSelection;
+  const pickedEntry = entries.find((entry) => entry.instanceId === picked?.instanceId);
+  // The default model may be hidden or an alias, which the list of models leaves out.
+  const pickedOffered =
+    pickedEntry?.enabled === true &&
+    pickedEntry.isAvailable &&
+    ((picked?.instanceId === defaultSelection?.instanceId &&
+      picked?.model === defaultSelection?.model) ||
+      getAppModelOptionsForInstance(settings, pickedEntry).some(
+        (option) => option.slug === picked?.model,
+      ));
+  const modelSelection =
+    picked && pickedOffered
+      ? normalizeSelectionOptions(
+          picked,
+          pickedEntry.driverKind,
+          getProviderModelCapabilities(pickedEntry.models, picked.model, pickedEntry.driverKind),
+        )
+      : defaultSelection;
   if (!modelSelection) return null;
   const modes = entries.find((entry) => entry.instanceId === modelSelection.instanceId)?.snapshot
     .supportedRuntimeModes;
   const mode = choice?.runtimeMode;
   const modeOffered =
     mode !== undefined &&
-    (modes === undefined || modes.length === 0 || modes.includes(mode)) &&
+    resolveCompatibleRuntimeMode(mode, modes).mode === mode &&
     clampManagedRuntimeMode(facts.managedPolicy, mode) === mode;
   const base =
     choice?.base?.project === scopedProjectKey(scopeProjectRef(environmentId, projectId))
@@ -155,8 +157,7 @@ export function readBoardNewThread(
       environmentId,
       projectId,
       project: readProject(scopeProjectRef(environmentId, projectId)),
-      settings: config.settings,
-      clientSettings: getClientSettings(),
+      settings: readEnvironmentSettings(environmentId),
       providers: readEnvironmentProviders(environmentId) ?? [],
       managedPolicy: config.managedPolicy,
       now: Date.now(),
@@ -176,7 +177,7 @@ export function useBoardNewThread(
   const config = useEnvironment(environmentId)?.serverConfig;
   const providers = useEnvironmentProvidersIgnoringCheckedAt().get(environmentId) ?? NO_PROVIDERS;
   const project = useProject(scopeProjectRef(environmentId, projectId));
-  const clientSettings = useClientSettings();
+  const settings = useEnvironmentSettings(environmentId);
   const [choice, setChoice] = useLocalStorage(CHOICE_KEY + itemKey, null, NewThreadChoice);
   // The fallback model gives way to the default once a used-up limit resets.
   const now = useNowAfterDeadlines(
@@ -186,20 +187,12 @@ export function useBoardNewThread(
       ),
     ),
   );
-  const settings = config?.settings ?? DEFAULT_SERVER_SETTINGS;
-  const pick = (picked: Omit<BoardNewThreadChoice, "base"> & { readonly baseBranch?: string }) => {
-    const { baseBranch, ...rest } = picked;
-    const project = scopedProjectKey(scopeProjectRef(environmentId, projectId));
-    setChoice((current) => ({
-      ...current,
-      ...rest,
-      ...(baseBranch === undefined ? {} : { base: { project, branch: baseBranch } }),
-    }));
-  };
+  const pick = (picked: BoardNewThreadChoice) =>
+    setChoice((current) => ({ ...current, ...picked }));
   return {
     project,
     providers,
-    settings: mergeEnvironmentSettings(settings, clientSettings),
+    settings,
     managedPolicy: config?.managedPolicy,
     scratchWorkspaceRoot: config?.scratchWorkspaceRoot ?? null,
     newThread: config
@@ -209,7 +202,6 @@ export function useBoardNewThread(
             projectId,
             project,
             settings,
-            clientSettings,
             providers,
             managedPolicy: config.managedPolicy,
             now,

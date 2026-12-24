@@ -275,7 +275,11 @@ describe("Spaces sidebar", () => {
     for (const end of ends) end();
     for (const begin of begins) begin();
     stored.push(readForkSettings().activeSpaceId);
+    // Busy enough that the pager is still held at Eagle Eye for part of the swipe.
+    await cdp().send("Emulation.setCPUThrottlingRate", { rate: 4 });
+    stack.defer(() => void cdp().send("Emulation.setCPUThrottlingRate", { rate: 1 }));
     await swipe(pager, -330, { speed: 1500 });
+    for (const end of ends) end();
     await settledOn("work");
     // Eagle Eye was only passed through.
     expect(stored).toEqual(["home"]);

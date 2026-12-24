@@ -81,7 +81,12 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
   /** The copies taken since the pager last rested, which still look as their Space does. */
   const fresh = useRef(new Set<string>());
   /** The swipe that left the resting Space has ended, and then another one began. */
-  const gesture = useRef({ ended: false, again: false });
+  const gesture = useRef({ down: false, ended: false, again: false });
+  /**
+   * How far that second swipe has gone, from the Space the first one reached once `id` names it.
+   * Until the pages beyond that Space are in, the pager can't follow, and the browser drops the rest.
+   */
+  const carry = useRef<{ id: string | null; distance: number } | null>(null);
   /** The Space the live page last showed. */
   const placed = useRef<string | null>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -101,12 +106,26 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
   const start = (page: number) => `${(page * 100) / pages.length}%`;
 
   const openResting = useStableCallback(() => spaces.openResting());
+  /** Turns the page the second swipe asked for, if the pager was still held at the one before. */
+  const carryOn = useStableCallback(() => {
+    const element = scroller.current;
+    const from = carry.current;
+    if (element === null || from === null || from.id !== anchorId || gesture.current.down) return;
+    if (restingPage(readPosition(element)) !== restingAt) return;
+    if (Math.abs(from.distance) < element.clientWidth / 2) return;
+    element.scrollTo({
+      left: element.scrollLeft + Math.sign(from.distance) * element.clientWidth,
+      behavior: "smooth",
+    });
+  });
   const settle = useStableCallback(() => {
     const element = scroller.current;
     const page = element === null ? null : restingPage(readPosition(element));
     const id = page === null ? undefined : pages[page];
     if (id === undefined) return;
-    gesture.current = { ended: false, again: false };
+    gesture.current.ended = false;
+    gesture.current.again = false;
+    if (carry.current?.id !== id) carry.current = null;
     // Back where it began, the page still has its own copy's scroll to take.
     if (id !== anchorId) fresh.current.clear();
     clearTimeout(openTimer.current);
@@ -120,7 +139,13 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
     const at = restingPage(position);
     if (at !== restingAt) clearTimeout(openTimer.current);
     // A second swipe while the first still glides goes on from the page that one reaches.
-    if (gesture.current.again && at !== null && at !== restingAt) return settle();
+    if (gesture.current.again && at !== null && at !== restingAt) {
+      if (carry.current !== null) {
+        carry.current.id = pages[at] ?? null;
+        carry.current.distance -= element.scrollLeft;
+      }
+      return settle();
+    }
     const next = pages[livePageAt(position, liveAt, (page) => fresh.current.has(pages[page]!))];
     if (next === undefined || next === shownId) return;
     if (live.current !== null) {
@@ -163,13 +188,15 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
       element.scrollTo({ left: sign * page * element.clientWidth, behavior: "instant" });
     };
     place();
+    if (carry.current !== null && carry.current.id !== anchorId) carry.current = null;
+    carryOn();
     // The closed narrow sheet keeps the sidebar mounted without a width to scroll by.
     let hidden = element.clientWidth === 0;
     return observeResize(element, () => {
       if (hidden && element.clientWidth > 0) place();
       hidden = element.clientWidth === 0;
     });
-  }, [anchorId, pagesKey]);
+  }, [anchorId, carryOn, pagesKey]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the desktop app's trackpad gesture bracket tells a second swipe from the first one's momentum
   useEffect(() => {
@@ -178,16 +205,30 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
     const stops = [
       bridge.onTrackpadScrollEnd(() => {
         const element = scroller.current;
+        gesture.current.down = false;
+        carryOn();
         gesture.current.ended = element !== null && restingPage(readPosition(element)) === null;
       }),
       bridge.onTrackpadScrollBegin(() => {
-        if (gesture.current.ended) gesture.current.again = true;
+        const element = scroller.current;
+        gesture.current.down = true;
+        carry.current = null;
+        if (!gesture.current.ended || element === null) return;
+        gesture.current.again = true;
+        carry.current = { id: null, distance: element.scrollLeft };
       }),
     ];
+    const element = scroller.current;
+    const count = (event: WheelEvent) => {
+      if (carry.current === null || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+      carry.current.distance += event.deltaX;
+    };
+    element?.addEventListener("wheel", count, { passive: true });
     return () => {
       for (const stop of stops) stop();
+      element?.removeEventListener("wheel", count);
     };
-  }, []);
+  }, [carryOn]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- while search lists threads a sideways swipe does nothing; the pager stays a scroller, so it doesn't go Back either
   useEffect(() => {
@@ -203,12 +244,16 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- React has no scrollend prop typing here, and a timer must not outlive the sidebar
   useEffect(() => {
     const element = scroller.current;
-    element?.addEventListener("scrollend", settle);
+    const ended = () => {
+      settle();
+      carryOn();
+    };
+    element?.addEventListener("scrollend", ended);
     return () => {
-      element?.removeEventListener("scrollend", settle);
+      element?.removeEventListener("scrollend", ended);
       clearTimeout(openTimer.current);
     };
-  }, [settle]);
+  }, [carryOn, settle]);
 
   return (
     <div

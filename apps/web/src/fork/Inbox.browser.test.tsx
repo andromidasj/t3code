@@ -11781,6 +11781,46 @@ it("shows a thread's error once: in its row while on screen, else in the status 
   await vi.waitFor(() => expect(statusPill()).toBeNull());
 });
 
+it("says an error once when the agent's last message has its words, as Claude's does", async () => {
+  const message = "API Error: 400 unknown model";
+  const thread = threadWithError("failed-told", message);
+  const told = thread.items.findLast((item) => item.type === "assistant_message")!;
+  const failed: FakeThread = {
+    ...thread,
+    items: thread.items.map((item) =>
+      item.id === told.id && item.type === "assistant_message" ? { ...item, text: message } : item,
+    ),
+  };
+  await using env = await mountInbox({ threads: [failed], spacesOff: true });
+  await openThread(env.router, failed);
+  await vi.waitFor(() => expect(errorRow()?.textContent).toContain("Provider error"));
+  const seen = () =>
+    page
+      .getByText(message)
+      .elements()
+      .filter((element) => element.closest("[aria-live]") === null);
+  await vi.waitFor(() => expect(seen()).toHaveLength(1));
+  expect(errorRow()!.textContent).not.toContain(message);
+
+  // A later message in the run would fold that one away, so the row says it again.
+  updateFakeThread(
+    {
+      ...failed,
+      items: [
+        ...failed.items,
+        {
+          ...told,
+          id: TurnItemId.make("failed-told-later"),
+          messageId: MessageId.make("failed-told-later"),
+          ordinal: 9,
+        } as typeof told,
+      ],
+    },
+    { detail: true },
+  );
+  await vi.waitFor(() => expect(errorRow()?.textContent).toContain(message));
+});
+
 it("shows a newer error in the status pill though an older one's row is on screen", async () => {
   const failed: FakeThread = {
     ...threadWithError("failed-twice", "stream disconnected before completion"),

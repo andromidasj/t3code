@@ -10,6 +10,7 @@ import {
   timelineHasEphemeralPreviewUrls,
 } from "../ChatView.logic";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { RepeatedErrorsContext, repeatedErrorIds } from "~/fork/errorRow";
 import { PillRequestsContext, type PillRequests } from "~/fork/statusPill";
 
 /**
@@ -65,7 +66,9 @@ export function ThreadTimeline({
   }, [activeThreadKey, detailLoading, entries]);
   return (
     <PillRequestsContext value={pillRequests}>
-      <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
+      <RepeatedErrorsContext value={repeatedErrorIds(visibleTurnItems)}>
+        <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
+      </RepeatedErrorsContext>
     </PillRequestsContext>
   );
 }

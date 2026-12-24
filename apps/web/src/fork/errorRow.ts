@@ -1,9 +1,10 @@
 import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
+import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
 } from "@t3tools/shared/usageLimits";
-import { useEffect, useState } from "react";
+import { createContext, useEffect, useState } from "react";
 import { create } from "zustand";
 
 /** The error rows the chat has mounted, by turn item. */
@@ -33,6 +34,34 @@ export function errorRowId(
       item.type === "error" && item.status === "failed" && source.startsWith(`${item.id}@`),
   );
   return row?.item.id ?? null;
+}
+
+/** The error rows whose words the message above them has, one id per line. */
+export const RepeatedErrorsContext = createContext("");
+
+/**
+ * Claude ends a failed turn with a message of the error's own words. Only a run's last message
+ * counts, since a finished turn folds the others away.
+ */
+export function repeatedErrorIds(
+  items: ReadonlyArray<Pick<OrchestrationV2ProjectedTurnItem, "item">>,
+): string {
+  return items
+    .flatMap(({ item }, index) => {
+      if (item.type !== "error" || item.status !== "failed") return [];
+      const above = items[index - 1]?.item;
+      return above?.type === "assistant_message" &&
+        above.runId === item.runId &&
+        above.text.trim() === item.failure.message.trim() &&
+        !items
+          .slice(index + 1)
+          .some(
+            (later) => later.item.type === "assistant_message" && later.item.runId === item.runId,
+          )
+        ? [item.id]
+        : [];
+    })
+    .join("\n");
 }
 
 /** The errors whose notice offers a button the chat's row has not. */

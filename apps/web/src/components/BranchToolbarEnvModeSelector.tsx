@@ -36,6 +36,8 @@ interface BranchToolbarEnvModeSelectorProps {
   previousWorktreeLabel?: string | null;
   previousWorktreeBranch?: string | null;
   onUsePreviousWorktree?: () => void;
+  /** Off where the chat composer's key opens another control. */
+  showShortcut?: boolean;
 }
 
 export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSelector({
@@ -47,6 +49,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   previousWorktreeLabel,
   previousWorktreeBranch = null,
   onUsePreviousWorktree,
+  showShortcut = true,
 }: BranchToolbarEnvModeSelectorProps) {
   const gt = useGT();
   const m = useMessages();
@@ -136,7 +139,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
             {effectiveEnvMode === "worktree"
               ? resolveEnvModeLabel("worktree", m)
               : resolveCurrentWorkspaceLabel(activeWorktreePath, m)}
-            {shortcutLabel ? ` · ${shortcutLabel}` : null}
+            {shortcutLabel && showShortcut ? ` · ${shortcutLabel}` : null}
           </>
         }
       >

@@ -33,6 +33,8 @@ export function ComposerContextPermissions(props: {
   instanceId: ProviderInstanceId | undefined;
   cwd: string | null;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
+  /** Off where the chat composer's key opens another control. */
+  showShortcut?: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -73,7 +75,7 @@ export function ComposerContextPermissions(props: {
         label={
           <>
             <T>Permissions</T>
-            {shortcutLabel ? ` · ${shortcutLabel}` : null}
+            {shortcutLabel && props.showShortcut !== false ? ` · ${shortcutLabel}` : null}
           </>
         }
       >

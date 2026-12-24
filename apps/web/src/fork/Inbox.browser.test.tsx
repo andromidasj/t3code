@@ -69,6 +69,8 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadShells } from "~/state/threads";
 import { useThreadPopoutStore, type ThreadPopout } from "~/threadPopoutStore";
 import {
+  CLAUDE_PROVIDER,
+  CODEX_PROVIDER,
   ENVIRONMENT_ID,
   PROJECT_ID,
   acceptPendingCommand,
@@ -373,6 +375,7 @@ async function mountInbox(
     readonly threadFind?: boolean;
     /** The server's settings, over the fixtures' defaults. */
     readonly settings?: Record<string, unknown>;
+    readonly providers?: ReadonlyArray<unknown>;
     /** The other project is a GitHub checkout, so a pull request link resolves without a thread. */
     readonly otherOnGitHub?: boolean;
     /** The other project last changed before any thread moved, so render is the one used last. */
@@ -434,6 +437,7 @@ async function mountInbox(
         ...(options.holdCommand ? { holdCommand: options.holdCommand } : {}),
         ...(options.threadFind ? { threadFind: true } : {}),
         ...(options.settings ? { settings: options.settings } : {}),
+        ...(options.providers ? { providers: options.providers } : {}),
         ...(options.keybindings
           ? {
               keybindings: [
@@ -4354,6 +4358,161 @@ it("keeps a new-thread ask's unsent reply when one of its answer buttons goes ou
     ).toHaveProperty(["studio/copy"]),
   );
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null")).toBe("Check first");
+});
+
+const REASONING_CODEX = {
+  ...CODEX_PROVIDER,
+  models: CODEX_PROVIDER.models.map((model) => ({
+    ...model,
+    capabilities: {
+      optionDescriptors: [
+        {
+          id: "reasoningEffort",
+          label: "Reasoning",
+          type: "select",
+          options: [
+            { id: "medium", label: "Medium", isDefault: true },
+            { id: "high", label: "High" },
+          ],
+        },
+      ],
+    },
+  })),
+};
+
+/** An ask's new thread's own controls, by what each one says. */
+const newThreadControls = () => ({
+  model: page.getByRole("button", { name: /^(GPT|Claude)/ }),
+  permissions: page.getByRole("button", { name: /^Permissions/ }),
+  workspace: page.getByRole("combobox", { name: "Workspace" }),
+  branch: page.getByRole("combobox", { name: /^Branch/ }),
+});
+
+const answerRefs = () =>
+  answerRpc(WS_METHODS.vcsListRefs, () =>
+    Effect.succeed({
+      refs: ["main", "release"].map((name) => ({
+        name,
+        current: name === "main",
+        isDefault: name === "main",
+        worktreePath: null,
+      })),
+      isRepo: true,
+      hasPrimaryRemote: false,
+      nextCursor: null,
+      totalCount: 2,
+    }),
+  );
+
+it("starts an ask's new thread as its project does, or as picked for that ask alone", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  await using env = await mountInbox({
+    view: "inbox",
+    providers: [REASONING_CODEX, CLAUDE_PROVIDER],
+  });
+  const launches: OrchestrationV2ThreadLaunchInput[] = [];
+  using _launch = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    (input: OrchestrationV2ThreadLaunchInput) => {
+      launches.push(input);
+      const threadId = input.threadId ?? ThreadId.make("launched");
+      return Effect.succeed({
+        threadId,
+        projection: projectionOf({ id: threadId, title: input.title, runs: [], items: [] }),
+        resumed: false,
+      });
+    },
+  );
+  using _refs = answerRefs();
+  using _layout = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
+    Effect.succeed({ commands: [] }),
+  );
+  routeToNewThread("studio/copy", "studio/budget");
+  const controls = newThreadControls();
+  await mainRow(/Send the launch note\?/).click();
+  await expect.element(controls.model).toHaveAccessibleName(/GPT-5.4.*Medium/);
+
+  await controls.model.click();
+  await page.getByRole("option", { name: /GPT-5.5/ }).click();
+  await page.getByRole("radio", { name: /High/ }).click();
+  // The answer keys are the picker's while it is open.
+  await userEvent.keyboard("2");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(controls.model).toHaveFocus();
+  await controls.permissions.click();
+  await page.getByRole("menuitemradio", { name: /^Supervised/ }).click();
+  await controls.workspace.click();
+  await page.getByRole("option", { name: "New worktree" }).click();
+  await expect.element(controls.branch).toHaveAccessibleName(/From main/);
+  await controls.branch.click();
+  await page.getByRole("option", { name: /release/ }).click();
+  await expect.element(controls.branch).toHaveAccessibleName(/From release/);
+  expect(launches).toEqual([]);
+
+  // Another ask still starts as the project does.
+  await openFromList(env.router, /How much budget/);
+  await expect.element(controls.model).toHaveAccessibleName(/GPT-5.4.*Medium/);
+  await expect.element(controls.branch).not.toBeInTheDocument();
+  await page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: /^Add a safety margin/ })
+    .click();
+  await vi.waitFor(() => expect(launches).toHaveLength(1));
+  expect(launches[0]).toMatchObject({
+    modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    workspaceStrategy: { type: "root" },
+  });
+  expect(launches[0]!.modelSelection.options).toBeUndefined();
+
+  await openFromList(env.router, /Send the launch note/);
+  await expect.element(controls.model).toHaveAccessibleName(/GPT-5.5.*High/);
+  await expect.element(controls.permissions).toHaveAccessibleName(/Supervised/);
+  await page.getByRole("article", { name: "Ask" }).getByRole("button", { name: /^Hold/ }).click();
+  await vi.waitFor(() => expect(launches).toHaveLength(2));
+  expect(launches[1]).toMatchObject({
+    modelSelection: {
+      instanceId: "codex",
+      model: "gpt-5.5",
+      options: [{ id: "reasoningEffort", value: "high" }],
+    },
+    runtimeMode: "approval-required",
+    workspaceStrategy: { type: "worktree", baseRef: "release" },
+  });
+  await vi.waitFor(() =>
+    expect(localStorage.getItem("t3code:fork:board-new-thread:studio/copy")).toBeNull(),
+  );
+});
+
+it("drops an ask's picked model where the next project doesn't offer it, and shows none over a thread", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-new-thread:studio/copy"));
+  await using _env = await mountInbox({
+    view: "inbox",
+    providers: [CODEX_PROVIDER, CLAUDE_PROVIDER],
+    board: RENDER_DESK_BOARD,
+    settings: {
+      projectSettingsOverrides: {
+        [OTHER_PROJECT]: { providerInstances: { claudeAgent: { enabled: false } } },
+      },
+    },
+  });
+  await mainRow(/Send the launch note\?/).click();
+  const { model } = newThreadControls();
+  await changeDestination(/^New thread in render/);
+  await model.click();
+  await page.getByRole("option", { name: /Claude Opus 4.6/ }).click();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(model).toHaveAccessibleName(/Claude Opus 4.6/);
+
+  const routes = "t3code:fork:board-answer-routes";
+  const route = localStorage.getItem(routes)!;
+  localStorage.setItem(routes, route.replaceAll(PROJECT_ID, OTHER_PROJECT));
+  window.dispatchEvent(new StorageEvent("storage", { key: routes }));
+  await expect.element(model).toHaveAccessibleName(/GPT-5.4/);
+  await changeDestination(new RegExp(`Thread ${DESK_THREAD.id}`));
+  await expect.element(itemEditor()).toBeVisible();
+  expect(document.querySelector("[data-board-new-thread]")).toBeNull();
 });
 
 it("grows a new-thread reply with its lines up to eight, and sends them as typed", async () => {

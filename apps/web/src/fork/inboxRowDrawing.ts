@@ -22,12 +22,9 @@ let held: {
 
 const topInList = (list: Element, row: Element) => row.getBoundingClientRect().top + list.scrollTop;
 
-/** Behind a maximized panel the list has no width, so its rows are none of their heights. */
-const hidden = (list: Element) => list.clientWidth === 0;
-
 /** Before rows are drawn: holds the one in focus, else the open one, else the first in sight. */
 function holdPlace(list: Element, time: number): void {
-  if (held?.time === time || hidden(list)) return;
+  if (held?.time === time) return;
   const edges = list.getBoundingClientRect();
   const inSight = (row: Element | null | undefined) => {
     const box = row?.getBoundingClientRect();
@@ -46,7 +43,7 @@ function keepPlace(): void {
   if (held === null) return;
   const { list, row, top } = held;
   held = null;
-  if (!row.isConnected || hidden(list)) return;
+  if (!row.isConnected) return;
   // A jump may have scrolled the list elsewhere since.
   const edges = list.getBoundingClientRect();
   const place = top - list.scrollTop;
@@ -65,9 +62,7 @@ export function useInboxRowDrawn(index: number) {
     drawn: index >= 0 && index <= Math.ceil(window.innerHeight / INBOX_ROW_HEIGHT),
   }));
   const cross = useStableCallback((list: Element, entry: IntersectionObserverEntry) => {
-    const { isIntersecting, boundingClientRect, rootBounds, target, time } = entry;
-    // It was hidden as this was measured.
-    if (rootBounds?.width === 0) return;
+    const { isIntersecting, boundingClientRect, target, time } = entry;
     if (isIntersecting && !state.drawn) holdPlace(list, time);
     setState((current) =>
       isIntersecting

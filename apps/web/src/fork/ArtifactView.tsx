@@ -678,7 +678,7 @@ function ArtifactHtml(props: ContentProps & { readonly src: string }) {
       title={props.artifact.title}
       className="block min-h-0 w-full flex-1"
       onUnhandledEscape={props.onEscape}
-      onUnsureLink={askToOpen}
+      onLinkRequest={askToOpen}
     />
   );
 }

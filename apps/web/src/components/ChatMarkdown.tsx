@@ -1462,6 +1462,7 @@ function useChatMarkdownState(
     cwd,
     diffThemeName,
     environmentId,
+    fileEnvironmentId,
     expandMedia,
     fileLinkChip,
     sourceControlMedia,
@@ -1554,7 +1555,7 @@ function MarkdownCode({
 }: ComponentProps<"code"> & { node?: HastElement | undefined }) {
   const {
     cwd,
-    environmentId,
+    fileEnvironmentId,
     homeDirectory,
     imageBaseDir,
     inlineCodeFileLinkMetaByText,
@@ -1571,7 +1572,7 @@ function MarkdownCode({
           target={boardLink}
           label={null}
           threadRef={threadRef}
-          environmentId={environmentId}
+          environmentId={fileEnvironmentId}
         />
       );
     }
@@ -1619,7 +1620,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
     return <div {...props}>{children}</div>;
   },
   p: function MarkdownParagraph({ node, children, ...props }) {
-    const { skills, threadRef, environmentId, boardItemCards } = use(ChatMarkdownRendererContext);
+    const { skills, threadRef, environmentId, fileEnvironmentId, boardItemCards } = use(
+      ChatMarkdownRendererContext,
+    );
     const boardLink = boardItemCards ? standaloneBoardLink(node) : null;
     if (boardLink) {
       return (
@@ -1628,14 +1631,14 @@ const CHAT_MARKDOWN_COMPONENTS = {
           label={boardLink.label}
           markdown={`[${boardLink.label}](${boardLink.href})`}
           threadRef={threadRef}
-          environmentId={environmentId}
+          environmentId={fileEnvironmentId}
         />
       );
     }
     return (
       <p {...props}>
         {renderSkillInlineMarkdownChildren(
-          renderBoardInlineMarkdownChildren(children, threadRef, environmentId),
+          renderBoardInlineMarkdownChildren(children, threadRef, fileEnvironmentId),
           skills,
           threadRef,
           environmentId,
@@ -1680,11 +1683,13 @@ const CHAT_MARKDOWN_COMPONENTS = {
     );
   },
   li: function MarkdownListItem({ node: _node, children, ...props }) {
-    const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
+    const { skills, threadRef, environmentId, fileEnvironmentId } = use(
+      ChatMarkdownRendererContext,
+    );
     return (
       <li {...props}>
         {renderSkillInlineMarkdownChildren(
-          renderBoardInlineMarkdownChildren(children, threadRef, environmentId),
+          renderBoardInlineMarkdownChildren(children, threadRef, fileEnvironmentId),
           skills,
           threadRef,
           environmentId,
@@ -1744,6 +1749,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       canOperatePreview,
       cwd,
       environmentId,
+      fileEnvironmentId,
       homeDirectory,
       imageBaseDir,
       markdownFileLinkMetaByHref,
@@ -1784,7 +1790,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
           target={boardLink}
           label={hastPlainTextDeep(node) || boardLink.itemId}
           threadRef={threadRef}
-          environmentId={environmentId}
+          environmentId={fileEnvironmentId}
         />
       );
     }

@@ -259,7 +259,11 @@ function stubTrackpad(stack: DisposableStack) {
   const begin = () => begins.forEach((listener) => listener());
   const end = () => ends.forEach((listener) => listener());
   /** Ends this scroll and begins another as soon as the pager moves to where `ready` says. */
-  const nextScrollOnce = (pager: HTMLElement, ready: (at: number, last: number) => boolean) =>
+  const nextScrollOnce = (
+    pager: HTMLElement,
+    ready: (at: number, last: number) => boolean,
+    first: WheelEventInit = { deltaX: 1 },
+  ) =>
     new Promise<void>((resolve) => {
       let last = 0;
       const onScroll = (event: Event) => {
@@ -271,6 +275,8 @@ function stubTrackpad(stack: DisposableStack) {
         pager.removeEventListener("scroll", onScroll);
         end();
         begin();
+        // The fingers move from the start, before the synthetic swipe gets going.
+        pager.dispatchEvent(new WheelEvent("wheel", { ...first, bubbles: true }));
         resolve();
       };
       pager.addEventListener("scroll", onScroll);
@@ -288,8 +294,8 @@ describe("Spaces sidebar", () => {
     const pager = pagerElement();
     const stored: Array<string | null> = [];
 
-    // Lifted, and down again, before the page is home.
-    const again = trackpad.nextScrollOnce(pager, (at) => at > 0.3 && at < 0.98);
+    // Lifted, and down again, before the sidebar has settled on the page.
+    const again = trackpad.nextScrollOnce(pager, (at) => at >= 0.5);
     await swipe(row(chiefBrief)!, -170, { speed: 4000 });
     await again;
     stored.push(readForkSettings().activeSpaceId);
@@ -382,7 +388,7 @@ describe("Spaces sidebar", () => {
     const watch = setInterval(() => stored.add(readForkSettings().activeSpaceId), 5);
     stack.defer(() => clearInterval(watch));
 
-    const again = trackpad.nextScrollOnce(pager, (at) => at > 0.3 && at < 0.98);
+    const again = trackpad.nextScrollOnce(pager, (at) => at >= 0.5);
     await swipe(row(chiefBrief)!, -170, { speed: 4000 });
     await again;
     // Too short to turn the page by itself; the momentum after it makes the rest.
@@ -418,6 +424,38 @@ describe("Spaces sidebar", () => {
     // Its chat only opens once the page has rested, so by then no further turn is due.
     await settledOn("eye");
     expect(shownSpace()).toContain("Eagle Eye");
+  });
+
+  it("moves one Space for a swipe that follows a drag let go before the middle", async () => {
+    using stack = new DisposableStack();
+    await setup(stack);
+    const trackpad = stubTrackpad(stack);
+    await using _screen = await renderSidebar();
+    await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
+    const pager = pagerElement();
+
+    // The drag still counts as moving away from Home when the next swipe begins.
+    const again = trackpad.nextScrollOnce(pager, (at) => at > 0.02 && at < 0.5);
+    await swipe(row(chiefBrief)!, -80, { speed: 400 });
+    await again;
+    await swipe(pager, -500, { speed: 3000 });
+    trackpad.end();
+    await settledOn("eye");
+    expect(shownSpace()).toContain("Eagle Eye");
+  });
+
+  it("opens the chat of the Space a swipe reached while the list scrolls up and down", async () => {
+    using stack = new DisposableStack();
+    await setup(stack);
+    const trackpad = stubTrackpad(stack);
+    await using _screen = await renderSidebar();
+    await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
+
+    const again = trackpad.nextScrollOnce(pagerElement(), (at) => at >= 0.5, { deltaY: 8 });
+    await swipe(row(chiefBrief)!, -170, { speed: 4000 });
+    await again;
+    // The up and down scroll has not ended.
+    await settledOn("eye");
   });
 
   it("switches from the dots, Ctrl+digit and a swipe, without moving the open chat", async () => {

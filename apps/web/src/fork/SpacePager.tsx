@@ -17,6 +17,8 @@ import type { ForkSidebarSpaces, ForkSpacesView } from "./useSidebarSpaces";
 
 /** Rest on a Space this long opens its chat, so a swipe straight on to the next one skips it. */
 const OPEN_AFTER_REST_MS = 80;
+/** Page widths a second swipe goes before it holds back the chat of the Space it may pass. */
+const HOLD_AFTER = 0.1;
 const LIST = "[data-slot=scroll-area-viewport]";
 /** What finds or names the live rows, which a copy of them must not answer to. */
 const IDENTITY = [
@@ -144,6 +146,10 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
     });
     return true;
   });
+  /** A second swipe is under way, not just the drift of one up or down. */
+  const holds = () =>
+    carry.current !== null &&
+    Math.abs(carry.current.distance) >= HOLD_AFTER * (scroller.current?.clientWidth ?? 0);
   const settle = useStableCallback(() => {
     const element = scroller.current;
     const page = element === null ? null : restingPage(readPosition(element));
@@ -159,7 +165,7 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
     clearTimeout(openTimer.current);
     const opens = spaces.rest(id);
     // The second swipe may go on from here, so this Space's chat waits for its end.
-    if (gesture.current.down && carry.current !== null && carry.current.distance !== 0) return;
+    if (gesture.current.down && holds()) return;
     if (opens) openTimer.current = setTimeout(openResting, OPEN_AFTER_REST_MS);
   });
 
@@ -219,7 +225,7 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
     }
     if (carry.current === null) return;
     carry.current.distance += deltaX;
-    clearTimeout(openTimer.current);
+    if (holds()) clearTimeout(openTimer.current);
     if (gesture.current.lifted) carryOn();
   });
 

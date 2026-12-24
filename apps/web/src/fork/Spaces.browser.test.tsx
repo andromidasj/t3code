@@ -262,7 +262,7 @@ function stubTrackpad(stack: DisposableStack) {
   const nextScrollOnce = (
     pager: HTMLElement,
     ready: (at: number, last: number) => boolean,
-    first: WheelEventInit = { deltaX: 1 },
+    first: WheelEventInit = { deltaX: 30 },
   ) =>
     new Promise<void>((resolve) => {
       let last = 0;
@@ -452,7 +452,8 @@ describe("Spaces sidebar", () => {
     await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
 
     const again = trackpad.nextScrollOnce(pagerElement(), (at) => at >= 0.5, { deltaY: 8 });
-    await swipe(row(chiefBrief)!, -170, { speed: 4000 });
+    // Barely past the middle, so little of it is left to count as the next one's.
+    await swipe(row(chiefBrief)!, -145, { speed: 4000 });
     await again;
     // The up and down scroll has not ended.
     await settledOn("eye");

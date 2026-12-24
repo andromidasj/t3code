@@ -1,36 +1,23 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { WorkspaceBreadcrumbText } from "~/components/WorkspaceBreadcrumb";
 import { type DraftId, queuedRunEditDraftId } from "~/composerDraftStore";
-import { useStableCallback } from "~/hooks/useStableCallback";
 import { inboxAskPanelRef } from "~/rightPanelStore";
-import {
-  useHiddenThreadKeys,
-  useProjects,
-  useQuietThreadShellSelector,
-  useThreadShell,
-} from "~/state/entities";
+import { useProjects, useThreadShell } from "~/state/entities";
 import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 import { useGT } from "gt-react";
 
 import { plainBoardText, type BoardItemRow } from "./board.logic";
 import { boardItemRouting, resolveBoardAnswerTarget } from "./boardAnswer.logic";
-import {
-  findBoardSentAnswer,
-  readBoardSentAnswers,
-  useAnsweredBoardData,
-  useBoardAnswerRoute,
-} from "./boardSentAnswers";
+import { findBoardSentAnswer, useAnsweredBoardData, useBoardAnswerRoute } from "./boardSentAnswers";
 import { InboxHeaderPathSegment } from "./InboxHeaderPath";
 import { InboxAskPanel, useAnswerableAskKey } from "./InboxItemView";
 import { useInboxRequestLabels } from "./InboxRequestBar";
 import { inboxThreadRequest } from "./inbox.logic";
 import { useInboxRequestThread } from "./inboxRequests";
-import { useBringInboxReply } from "./inboxReply";
+import { useInboxReplyHere } from "./inboxReply";
 import { inboxThreadTitle } from "./InboxSidebar";
 import { InboxSplitChat } from "./InboxSplitChat";
 import { InboxSplitPanel, type InboxSplitOpen } from "./InboxSplitPanel";
@@ -80,9 +67,6 @@ function useAskThread(row: BoardItemRow | null): ScopedThreadRef | null {
   return thread;
 }
 
-const shellState = (shell: EnvironmentThreadShell | null) =>
-  shell === null ? "unknown" : shell.deletedAt == null ? "held" : "deleted";
-
 /** The Split layout's panel for `selection`: which thread it sits over, its tabs' host, its title. */
 export function InboxSplit(props: {
   readonly selection: InboxSplitSelection;
@@ -109,23 +93,7 @@ export function InboxSplit(props: {
         : { splitItems: new Set([...splitItems, itemKey]) }),
     });
   }, [itemKey, key, place]);
-  const row = kind === "ask" ? selection.row : null;
-  const askThreadState = useQuietThreadShellSelector(askThread, shellState);
-  const askThreadHidden = useHiddenThreadKeys().has(askThread === null ? "" : threadKey(askThread));
-  // The card alone shows for a thread the app hides or that is gone (InboxSplitChat).
-  const replyThread = askThreadHidden || askThreadState === "deleted" ? null : askThread;
-  const waiting = askThread !== null && askThreadState === "unknown";
-  const bringReply = useBringInboxReply();
-  const bringOnce = useStableCallback((thread: ScopedThreadRef | null) => {
-    if (row === null) return;
-    if (findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item) === null) {
-      bringReply(row.key, thread);
-    }
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a reload, a link or a Space's return shows the ask without useOpenInboxItem, which else brings along what was typed before it moved. Once per opening: a Board change must not move what is being typed
-  useEffect(() => {
-    if (itemKey !== null && !waiting) bringOnce(replyThread);
-  }, [bringOnce, itemKey, replyThread, waiting]);
+  useInboxReplyHere(kind === "ask" ? selection.row : null, askThread);
 
   const threadRef = kind === "ask" ? askThread : kind === "request" ? selection.threadRef : null;
   const owner =

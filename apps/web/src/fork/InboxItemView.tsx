@@ -138,6 +138,7 @@ import {
   useRouteInboxTab,
 } from "./inboxView";
 import { useInboxOpened } from "./inboxOpened";
+import { useInboxReplyHere } from "./inboxReply";
 import { ASK_LINK_CLASS, SentAnswerLink, SentTime } from "./SentAnswerLink";
 import { useInboxUiStore } from "./inboxUiStore";
 import { askFileFolder, openInboxFile } from "./InboxFileTab";
@@ -408,6 +409,7 @@ export function InboxItemCard(props: {
   const { itemKey } = props.inbox;
   const { row, sentAnswers, loaded } = useInboxItem(itemKey);
   useMarkInboxAskRead(row);
+  useInboxReplyHere(row, props.threadRef);
   const messageBlock = useInboxMessageBlock(row, props.threadRef, sentAnswers);
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
   const { bottomInset = 0 } = props;

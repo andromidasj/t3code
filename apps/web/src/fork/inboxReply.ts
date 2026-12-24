@@ -1,4 +1,5 @@
 import { threadKey } from "@t3tools/client-runtime/state/entities";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import {
   collectComposerContextReferences,
@@ -6,6 +7,7 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
+import { useEffect } from "react";
 
 import { toastManager } from "~/components/ui/toast";
 import {
@@ -18,8 +20,15 @@ import {
 import { readLocalStorageValue, writeLocalStorageValue } from "~/hooks/useLocalStorage";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { readThreadShell } from "~/state/entities";
+import {
+  readThreadShell,
+  useHiddenThreadKeys,
+  useQuietThreadShellSelector,
+} from "~/state/entities";
 import { environmentThreadShells } from "~/state/threads";
+
+import type { BoardItemRow } from "./board.logic";
+import { findBoardSentAnswer, readBoardSentAnswers } from "./boardSentAnswers";
 
 /** Where the Board's reply field, and an ask's card alone, keep what is typed for an item. */
 export const REPLY_DRAFT_KEY = "t3code:fork:board-reply:";
@@ -132,4 +141,31 @@ export function useBringInboxReply() {
       });
     },
   );
+}
+
+const shellState = (shell: EnvironmentThreadShell | null) =>
+  shell === null ? "unknown" : shell.deletedAt == null ? "held" : "deleted";
+
+/**
+ * Brings `row`'s typed reply to where it shows, over `thread` or its card alone (null), once the
+ * thread is loaded: useOpenInboxItem can't for an older one, nor for a reload or a link. Once per
+ * opening, as a Board change must not move what is being typed.
+ */
+export function useInboxReplyHere(row: BoardItemRow | null, thread: ScopedThreadRef | null) {
+  const state = useQuietThreadShellSelector(thread, shellState);
+  const key = thread === null ? "" : threadKey(thread);
+  const alone = useHiddenThreadKeys().has(key) || state === "deleted";
+  const waiting = thread !== null && state === "unknown";
+  const place = row === null || waiting ? null : `${row.key} ${alone ? "" : key}`;
+  const bringReply = useBringInboxReply();
+  const bringHere = useStableCallback(() => {
+    if (row === null) return;
+    if (findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item) === null) {
+      bringReply(row.key, thread);
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves a stored draft once its thread loads, which no handler sees
+  useEffect(() => {
+    if (place !== null) bringHere();
+  }, [bringHere, place]);
 }

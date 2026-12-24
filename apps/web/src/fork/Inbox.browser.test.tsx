@@ -3970,7 +3970,8 @@ it.each(["full", "split"] as const)(
     };
     const row = mainRow(/Send the launch note\?/);
     const composerHolds = () => expect.element(itemEditor()).toMatchTextContent("Send it Friday");
-    await using env = await mountInbox({ view: "inbox", layout, board });
+    const older = { ...threadWithHistory("older", 1), olderSettled: true as const };
+    await using env = await mountInbox({ view: "inbox", layout, board, threads: [older] });
     const toList = () => act(() => env.router.navigate({ to: "/inbox", search: {} }));
 
     // Typed on its card alone, then given a thread.
@@ -3992,6 +3993,11 @@ it.each(["full", "split"] as const)(
     await toList();
     await moveTo(DESK_THREAD);
     await act(() => env.router.navigate({ to: "/inbox", search: { inboxItem: "studio/copy" } }));
+    await composerHolds();
+    // Moved to a thread settled long ago, which loads only once open.
+    await toList();
+    await moveTo(older);
+    await row.click();
     await composerHolds();
   },
 );

@@ -53,6 +53,7 @@ import {
   THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
 } from "./threadDetailsPanelStyles";
 import {
+  limitHasReset,
   mainLimitWindows,
   nextPoolReset,
   poolSources,
@@ -149,10 +150,9 @@ export function ThreadDetailsUsage({
       accountLabel === undefined ? driver : undefined,
       model,
     );
-    const main = mainWindows.flatMap((window) =>
+    const shown = mainWindows.flatMap((window) =>
       readings.filter(({ reading }) => reading.window === window),
     );
-    const shown = main.length > 0 ? main : readings.slice(0, 2);
     const others = readings.filter((entry) => !shown.includes(entry));
     const pool = "members" in first ? first : null;
     const name =
@@ -358,7 +358,7 @@ function limitReading(
   }
   const displayed = usageLimitDisplayPercent(left, showUsed);
   // A reading from before the reset says nothing about what is left now.
-  const reset = "resetsAt" in window && Date.parse(window.resetsAt ?? "") <= now;
+  const reset = limitHasReset(window, now);
   const pace = reset ? null : pool ? pool.pace : paceOf(window, now);
   const timeLeft = pool ? pool.paceRemainingPercent : paceRemainingPercent(window, now);
   const next = pool && nextPoolReset(pool, now);

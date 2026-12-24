@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  limitHasReset,
   mainLimitWindows,
   poolSources,
   resolveThreadDetailsLimits,
@@ -132,7 +133,14 @@ describe("resolveThreadDetailsLimits", () => {
 
 describe("mainLimitWindows", () => {
   const antigravity = ProviderDriverKind.make("antigravity");
-  const window = (id: string, kind: "session" | "weekly") => ({ id, kind, label: id });
+  const cursor = ProviderDriverKind.make("cursor");
+  const opencode = ProviderDriverKind.make("opencode");
+  const window = (id: string, kind: "session" | "weekly" | "monthly") => ({
+    id,
+    kind,
+    label: id,
+    usedPercent: 0,
+  });
   const families = [
     window("gemini-5h", "session"),
     window("gemini-weekly", "weekly"),
@@ -144,34 +152,52 @@ describe("mainLimitWindows", () => {
     window("seven_day_sonnet", "weekly"),
     window("seven_day", "weekly"),
   ];
+  const cursorWindows = ["totalPercentUsed", "autoPercentUsed", "apiPercentUsed"].map((id) =>
+    window(id, "monthly"),
+  );
+  const openCodeWindows = [
+    window("go_5h", "session"),
+    window("go_weekly", "weekly"),
+    { ...window("budget", "monthly"), providerIds: ["opencode"] },
+  ];
 
   it.each([
-    {
-      driver: antigravity,
-      model: "gemini-3-pro",
-      windows: families,
-      main: ["gemini-5h", "gemini-weekly"],
-    },
-    {
-      driver: antigravity,
-      model: "claude-opus-5-6",
-      windows: families,
-      main: ["3p-5h", "3p-weekly"],
-    },
-    {
-      driver: antigravity,
-      model: "default",
-      windows: families,
-      main: families.map(({ id }) => id),
-    },
-    {
-      driver: claude,
-      model: "claude-sonnet-5-6",
-      windows: claudeWindows,
-      main: ["five_hour", "seven_day"],
-    },
-  ])("picks what $driver spends on $model", ({ driver, model, windows, main }) => {
+    [antigravity, "gemini-3-pro", families, ["gemini-5h", "gemini-weekly"]],
+    [antigravity, "claude-opus-5-6", families, ["3p-5h", "3p-weekly"]],
+    [antigravity, "default", families, families.map(({ id }) => id)],
+    [claude, "claude-sonnet-5-6", claudeWindows, ["five_hour", "seven_day"]],
+    [cursor, "claude-opus-5-6", cursorWindows, ["totalPercentUsed", "apiPercentUsed"]],
+    [cursor, "composer-2", cursorWindows, ["totalPercentUsed", "autoPercentUsed"]],
+    [opencode, "opencode/big-pickle", openCodeWindows, ["budget"]],
+    [opencode, "opencode-go/glm-5", openCodeWindows, ["go_5h", "go_weekly"]],
+  ])("picks what %s spends on %s", (driver, model, windows, main) => {
     const provider = { ...claudeInstance(limitsAt(0)), driver };
     expect(mainLimitWindows(windows, provider, driver, model).map(({ id }) => id)).toEqual(main);
+  });
+});
+
+describe("limitHasReset", () => {
+  it("holds for a login's own reading and the same reading through a hub", () => {
+    const afterReset = Date.parse("2026-10-30T13:18:00.000Z");
+    const sources = [hub("Hub", [{ id: "a.json", models: [], limits: limitsAt(96) }])];
+    const own = resolveThreadDetailsLimits(
+      instanceId,
+      null,
+      [claudeInstance(limitsAt(96))],
+      [],
+      afterReset,
+    );
+    const pooled = resolveThreadDetailsLimits(
+      instanceId,
+      null,
+      [claudeInstance(unsupported)],
+      sources,
+      afterReset,
+    );
+    if (own?.kind !== "instance" || pooled?.kind !== "pool") throw new Error("wrong kinds");
+    for (const limit of [own.limits.windows[0]!, pooled.windows[0]!]) {
+      expect(limitHasReset(limit, now)).toBe(false);
+      expect(limitHasReset(limit, afterReset)).toBe(true);
+    }
   });
 });

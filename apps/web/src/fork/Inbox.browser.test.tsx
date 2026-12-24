@@ -4409,9 +4409,12 @@ const answerRefs = () =>
 
 it("starts an ask's new thread as its project does, or as picked for that ask alone", async () => {
   onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  const board = structuredClone(BOARD);
+  board.desks[0]!.items.push({ id: "berth", type: "do", ask: "Book the berth", when: "now" });
   await using env = await mountInbox({
     view: "inbox",
     providers: [REASONING_CODEX, CLAUDE_PROVIDER],
+    board,
   });
   const launches: OrchestrationV2ThreadLaunchInput[] = [];
   using _launch = recordLaunches(launches);
@@ -4419,7 +4422,7 @@ it("starts an ask's new thread as its project does, or as picked for that ask al
   using _layout = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
     Effect.succeed({ commands: [] }),
   );
-  routeToNewThread("studio/copy", "studio/budget", "studio/invoice");
+  routeToNewThread("studio/copy", "studio/budget", "studio/berth");
   const controls = newThreadControls();
   await mainRow(/Send the launch note\?/).click();
   await expect.element(controls.model).toHaveAccessibleName(/GPT-5.4.*Medium/);
@@ -4478,7 +4481,7 @@ it("starts an ask's new thread as its project does, or as picked for that ask al
 
   // Picked where the model has more to offer; what goes out is what the control shows.
   localStorage.setItem(
-    "t3code:fork:board-new-thread:studio/invoice",
+    "t3code:fork:board-new-thread:studio/berth",
     JSON.stringify({
       modelSelection: {
         instanceId: "codex",
@@ -4490,9 +4493,9 @@ it("starts an ask's new thread as its project does, or as picked for that ask al
       },
     }),
   );
-  await openFromList(env.router, /Pay the invoice/);
+  await openFromList(env.router, /Book the berth/);
   await expect.element(controls.model).toHaveAccessibleName(/GPT-5.5.*Medium/);
-  await page.getByRole("textbox", { name: "Reply" }).fill("Paid");
+  await page.getByRole("textbox", { name: "Reply" }).fill("Booked");
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(launches).toHaveLength(3));
   expect(launches[2]!.modelSelection.options).toEqual([{ id: "reasoningEffort", value: "medium" }]);

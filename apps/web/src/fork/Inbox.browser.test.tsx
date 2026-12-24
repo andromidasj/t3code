@@ -5221,8 +5221,9 @@ it.each([
     sendButton().dispatchEvent(new MouseEvent("click", { ...init, detail: 2 }));
   }
 
-  // Still open to an answer, so the second press sent none.
-  await hold.click();
+  // Still open to an answer, so the second press sent none. Any other key counts at once.
+  if (press === "answer key") await userEvent.keyboard("2");
+  else await hold.click();
   await expect
     .poll(() => sentBoardAnswers().map((answer) => answer.text))
     .toEqual([sends, "Board copy: Hold"]);
@@ -8109,6 +8110,38 @@ it("names the older of two pending questions in its row, bar and composer, and a
   await expect.element(waitingBar()).toMatchTextContent(/Has a question\s*Which region last\?/);
   expect(waitingBar().element().textContent).not.toMatch(/more/);
   await vi.waitFor(() => expect(composerQuestion()).toBe("asking-later"));
+});
+
+it("drops a second answer key made as the same thread's next question opens", async () => {
+  const asking = threadAskingTwice();
+  await using env = await mountInbox({ view: "inbox", threads: [asking] });
+  void env;
+  await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
+  requestRow(asking)!.click();
+  await vi.waitFor(() => expect(revealedRequest()).toBe("asking-question"));
+  await userEvent.keyboard("1");
+  await vi.waitFor(() =>
+    expect(runtimeResponses().map((command) => command.requestId)).toEqual(["asking-question"]),
+  );
+
+  updateFakeThread(answeredFirst(asking), { detail: true });
+  await vi.waitFor(() => expect(revealedRequest()).toBe("asking-later"), { interval: 10 });
+  document.activeElement!.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "1", code: "Digit1", bubbles: true, cancelable: true }),
+  );
+  // It picked nothing, so this pick is the one sent.
+  await page.getByRole("button", { name: /West/ }).first().click();
+  await expect
+    .poll(() =>
+      runtimeResponses().map((command) => [
+        command.requestId,
+        /west/i.test(JSON.stringify(command)) ? "West" : "East",
+      ]),
+    )
+    .toEqual([
+      ["asking-question", "East"],
+      ["asking-later", "West"],
+    ]);
 });
 
 it("opens a thread's oldest pending question and answers it, though an official server's shell names only the newer (closing xc#1)", async () => {

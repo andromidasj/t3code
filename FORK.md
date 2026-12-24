@@ -615,9 +615,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      thread, or have nowhere to go, opens as its card in the Inbox's main panel instead of over a
      thread: the Board's answer form (its reply, "Answers go to a new thread in <project>" and
      Change, where a thread picked reopens the ask over it), with the same checks, keys 1–9,
-     Escape back to the list and the next ask once answered. For half a second as that one opens,
-     a double-click's second click, Enter and the digits do nothing, so a press meant for the ask
-     just answered never answers the next. Every other change of ask (an answer's
+     Escape back to the list and the next ask once answered. For half a second as that one opens
+     (or the row after a thread's request), a double-click's second click and the same key pressed
+     again do nothing, so a press meant for what was just answered never answers the next. Every other change of ask (an answer's
      advance, ↑/↓, the step keys, Open Ask 1–9, a row) opens the new one at its top. Closing the last ask
      of Needs you any way (an answer, a move, or the ask leaving the Board while open) lands on its
      empty list, inbox zero (the `InboxZero` piece): a mountain valley at first light (an hour

@@ -179,7 +179,7 @@ describe("mainLimitWindows", () => {
 describe("limitHasReset", () => {
   it("holds for a login's own reading and the same reading through a hub", () => {
     const afterReset = Date.parse("2026-10-30T13:18:00.000Z");
-    const sources = [hub("Hub", [{ id: "a.json", models: [], limits: limitsAt(96) }])];
+    const sources = [hub("Hub", [{ id: "a.json", limits: limitsAt(96) }])];
     const own = resolveThreadDetailsLimits(
       instanceId,
       null,

@@ -655,6 +655,20 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      ask to ask. In a closed ask, a job or a project only the step keys move, not ↑/↓. In a narrow window the
      panel lies over the list and one Escape closes it. With no project open, a Projects card's pull request opens in the page's
      own right panel in both; from an open project in Split it is one of that project's tabs.
+   - Artifacts: the pages, plans and images your bots make, with every version of each. Its row is
+     under Projects in the Inbox's places, or under Board with Spaces off, and its number is how
+     many changed since you last looked on this device (what a machine had when the page first
+     listed it counts as seen). The list follows the active Space and takes the Inbox list's
+     search, filter by bot and keys. Each machine lists its own in
+     `.artifacts/index.json` beside its `.board` folder, read as the page opens and whenever the
+     Board is; an entry the app can't read whole is left out. An open artifact shows the version it
+     opened on until you pick another; an older one offers **Show the latest** and **Restore this
+     version**, which asks its machine to add that version again as the newest (hidden without
+     write access). HTML runs in the app's isolated page frame, so text selected in it can't be
+     quoted: **Ask about this version** puts a link to it in its thread's message box instead,
+     while text selected in a Markdown one can be cited there. **Copy link** gives
+     `t3-artifact://<environment>/<desk>/<slug>/<n>` (the latest without `<n>`), which opens in the
+     app from a thread or an ask.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a
      trailing `[t3-delivery: <mode>]` line on its prompt, which the agent reads and the app hides.
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;
@@ -749,6 +763,7 @@ before showing its settings, the fork's included.
 | Inbox mode: flat places over Threads, no Home or Board      | none (fork-only)           | the Board patch is dropped              |
 | Needs you lists threads waiting on you, from thread state   | none (fork-only)           | the Board patch is dropped              |
 | Space dots, one Space per swipe, Inbox Filter menu          | none (fork-only)           | the Spaces patch is dropped             |
+| Artifacts page: bots' pages and plans, with their versions  | none (fork-only)           | the Board patch is dropped              |
 | `check:changed` compares with josh/patches by default       | none (fork-only)           | the fork's main tracks upstream         |
 | Fork checks on GitHub for pull requests into josh/patches   | none (fork-only)           | upstream's CI covers the fork           |
 | Shorter details card; Usage limits and Context start on     | none (fork-only)           | upstream ships a card this short        |

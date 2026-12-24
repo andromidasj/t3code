@@ -9980,7 +9980,7 @@ it("draws the Space, the Inbox's places, projects and the Board's pages as one k
       threads: [BEACON_THREAD],
     });
     await vi.waitFor(() => expect(widgetKeys()).toHaveLength(3));
-    const names = ["Studio", "Needs you", "Running", "Snoozed", "Projects"];
+    const names = ["Studio", "Needs you", "Running", "Snoozed", "Projects", "Artifacts"];
     expect(sidebarRowMeasures()).toEqual(
       Object.fromEntries(
         [...names, "Beacon", "Cobalt", "Atlas launch"].map((name) => [name, SIDEBAR_ROW]),
@@ -9989,7 +9989,9 @@ it("draws the Space, the Inbox's places, projects and the Board's pages as one k
   }
   await using _env = await mountInbox({ spacesOff: true });
   await expect.element(boardRow()).toBeVisible();
-  expect(sidebarRowMeasures()).toEqual({ Home: SIDEBAR_ROW, Board: SIDEBAR_ROW });
+  expect(sidebarRowMeasures()).toEqual(
+    Object.fromEntries(["Home", "Board", "Artifacts"].map((name) => [name, SIDEBAR_ROW])),
+  );
 });
 
 // Last: turning Spaces off leaves the Board's shared reads in a state later mounts trip on.

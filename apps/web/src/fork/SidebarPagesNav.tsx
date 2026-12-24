@@ -16,11 +16,12 @@ import { useAnsweredBoardData } from "./boardSentAnswers";
 import { FORK_SIDEBAR_ICON, FORK_SIDEBAR_TEXT, ForkSidebarMenu } from "./ForkSidebarMenu";
 import { InboxCountChip } from "./InboxCountChip";
 import { useBoardPagesMode } from "./inboxView";
+import { SidebarArtifactsRow } from "./SidebarArtifactsRow";
 import { filterSpaceThreads } from "./spacesView.logic";
 import { useSpaceScope } from "./useSpaceScope";
 
 /**
- * Home and the Board's rows at the top of the sidebar, while this Mac shows the Board; none in
+ * Home, the Board's and Artifacts' rows at the top of the sidebar, while this Mac shows the Board; none in
  * Inbox mode, where the Inbox stands in for both. Pull requests, Issues and Usage stay in
  * upstream's footer, under its Navigation entries setting.
  */
@@ -56,6 +57,7 @@ export function SidebarPagesNav() {
         </Tooltip>
       </SidebarMenuItem>
       <SidebarBoardRow />
+      <SidebarArtifactsRow />
     </ForkSidebarMenu>
   );
 }

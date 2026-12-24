@@ -256,10 +256,26 @@ function stubTrackpad(stack: DisposableStack) {
       onTrackpadScrollEnd: listen(ends),
     }),
   );
-  return {
-    begin: () => begins.forEach((begin) => begin()),
-    end: () => ends.forEach((end) => end()),
-  };
+  const begin = () => begins.forEach((listener) => listener());
+  const end = () => ends.forEach((listener) => listener());
+  /** Ends this scroll and begins another as soon as the pager moves to where `ready` says. */
+  const nextScrollOnce = (pager: HTMLElement, ready: (at: number, last: number) => boolean) =>
+    new Promise<void>((resolve) => {
+      let last = 0;
+      const onScroll = (event: Event) => {
+        if (event.target !== pager) return;
+        const at = pager.scrollLeft / pager.clientWidth;
+        const now = ready(at, last);
+        last = at;
+        if (!now) return;
+        pager.removeEventListener("scroll", onScroll);
+        end();
+        begin();
+        resolve();
+      };
+      pager.addEventListener("scroll", onScroll);
+    });
+  return { end, nextScrollOnce };
 }
 
 describe("Spaces sidebar", () => {
@@ -272,13 +288,10 @@ describe("Spaces sidebar", () => {
     const pager = pagerElement();
     const stored: Array<string | null> = [];
 
-    await swipe(row(chiefBrief)!, -170, { speed: 4000 });
     // Lifted, and down again, before the page is home.
-    const at = pager.scrollLeft / pager.clientWidth;
-    expect(at).toBeGreaterThan(0.02);
-    expect(at).toBeLessThan(0.98);
-    trackpad.end();
-    trackpad.begin();
+    const again = trackpad.nextScrollOnce(pager, (at) => at > 0.3 && at < 0.98);
+    await swipe(row(chiefBrief)!, -170, { speed: 4000 });
+    await again;
     stored.push(readForkSettings().activeSpaceId);
     // Busy enough that the pager is still held at Eagle Eye for part of the swipe.
     await cdp().send("Emulation.setCPUThrottlingRate", { rate: 4 });
@@ -369,9 +382,9 @@ describe("Spaces sidebar", () => {
     const watch = setInterval(() => stored.add(readForkSettings().activeSpaceId), 5);
     stack.defer(() => clearInterval(watch));
 
+    const again = trackpad.nextScrollOnce(pager, (at) => at > 0.3 && at < 0.98);
     await swipe(row(chiefBrief)!, -170, { speed: 4000 });
-    trackpad.end();
-    trackpad.begin();
+    await again;
     // Too short to turn the page by itself; the momentum after it makes the rest.
     await swipe(pager, -120, { speed: 1500 });
     let last = Number.NaN;
@@ -397,12 +410,9 @@ describe("Spaces sidebar", () => {
     await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
     const pager = pagerElement();
 
+    const again = trackpad.nextScrollOnce(pager, (at, last) => at < last && at > 0.02);
     await swipe(row(chiefBrief)!, -100, { speed: 4000 });
-    const from = pager.scrollLeft;
-    await vi.waitFor(() => expect(pager.scrollLeft).toBeLessThan(from), { interval: 5 });
-    expect(pager.scrollLeft).toBeGreaterThan(3);
-    trackpad.end();
-    trackpad.begin();
+    await again;
     await swipe(pager, -500, { speed: 3000 });
     trackpad.end();
     // Its chat only opens once the page has rested, so by then no further turn is due.

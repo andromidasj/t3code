@@ -258,7 +258,7 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
       second.distance += event.deltaX;
       second.deltas = [...second.deltas.slice(-4), event.deltaX];
       const direction = Math.sign(second.distance);
-      second.lifted ||= isMomentumTail(second.deltas.map((delta) => delta * direction));
+      if (isMomentumTail(second.deltas.map((delta) => delta * direction))) second.lifted = true;
       if (second.lifted) carryOn();
     };
     element?.addEventListener("wheel", count, { passive: true });

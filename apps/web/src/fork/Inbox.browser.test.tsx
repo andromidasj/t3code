@@ -5211,7 +5211,12 @@ it("follows remapped Inbox keys, in its hints too, and leaves the old ones alone
   expect(
     card.getByRole("button", { name: /^Hold/ }).element().getAttribute("aria-keyshortcuts"),
   ).toMatch(/Shift\+(Meta\+)?2$/);
-  await expect.element(toggle).toMatchTextContent(/⇧⌘Y|Ctrl\+Shift\+Y/);
+  await toggle.hover();
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toMatch(
+      /⇧⌘Y|Ctrl\+Shift\+Y/,
+    ),
+  );
 
   // The old keys no longer act.
   (document.activeElement as HTMLElement | null)?.blur();

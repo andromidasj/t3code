@@ -4,6 +4,7 @@ import type { EnvironmentId, ProjectId, RuntimeMode } from "@t3tools/contracts";
 import {
   createModelSelection,
   pickModelSelection,
+  resolveSelectableModel,
   withImplicitFastModeDefault,
 } from "@t3tools/shared/model";
 import { useNavigate } from "@tanstack/react-router";
@@ -30,9 +31,9 @@ import { ComposerContextPermissions } from "~/components/ComposerContextPermissi
 import { WorktreeBaseBranchPicker } from "~/components/WorktreeBaseBranchPicker";
 import { ComposerHandleContext } from "~/composerHandleContext";
 import { useWorktreeRepositoryChoices } from "~/hooks/useWorktreeRepositoryChoices";
-import { getCustomModelOptionsByInstance } from "~/modelSelection";
+import { getAppModelOptionsForInstance, getCustomModelOptionsByInstance } from "~/modelSelection";
 import { providerInstanceEntriesFor } from "~/providerInstances";
-import { getProviderModelCapabilities } from "~/providerModels";
+import { getProviderModelCapabilities, isRuntimeModelDefaultAlias } from "~/providerModels";
 import { usePaginatedBranches } from "~/state/queries";
 import { useEnvironmentQuery } from "~/state/query";
 import { runtimeModeLimitsTarget, useProviderRuntimeModeLimits } from "~/state/runtimeModeLimits";
@@ -85,6 +86,28 @@ export function BoardNewThreadControls(props: {
   const { instanceId, model } = modelSelection;
   const entries = providerInstanceEntriesFor(providers, settings, projectId);
   const entry = entries.find((candidate) => candidate.instanceId === instanceId);
+  // The picker names its first model for one it doesn't list, so the model that is sent is always
+  // listed: hidden, saved under an alias, or gone from the catalog.
+  const listedModel =
+    (entry && resolveSelectableModel(entry.driverKind, model, entry.models)) ?? model;
+  const modelOptions = new Map(getCustomModelOptionsByInstance(settings, providers));
+  if (entry) {
+    const options = getAppModelOptionsForInstance(settings, entry, listedModel, {
+      keepHiddenSelection: true,
+    });
+    const listed =
+      isRuntimeModelDefaultAlias(entry.driverKind, listedModel) ||
+      options.some((option) => option.slug === listedModel);
+    modelOptions.set(
+      instanceId,
+      listed
+        ? options
+        : [
+            ...options,
+            { slug: listedModel, name: listedModel, isCustom: false, isUnavailable: true },
+          ],
+    );
+  }
   const traits: TraitsSelectionInput | null = entry
     ? {
         provider: entry.driverKind,
@@ -118,15 +141,10 @@ export function BoardNewThreadControls(props: {
           environmentId={environmentId}
           workspaceCwd={cwd}
           activeInstanceId={instanceId}
-          model={model}
+          model={listedModel}
           lockedProvider={null}
           instanceEntries={entries}
-          modelOptionsByInstance={getCustomModelOptionsByInstance(
-            settings,
-            providers,
-            instanceId,
-            model,
-          )}
+          modelOptionsByInstance={modelOptions}
           size="xs"
           popupAlign="start"
           triggerClassName="group/model-trigger min-w-13 data-popup-open:bg-accent data-popup-open:text-foreground"

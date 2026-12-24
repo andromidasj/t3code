@@ -5173,6 +5173,61 @@ it("answers with a plain 1 while focus is outside a text field, and types it ins
   );
 });
 
+it.each([
+  { press: "click on Send", sends: "Board budget: Reserve more" },
+  { press: "answer key", sends: "Board budget: Use the maximum" },
+])("drops a second $press made as the next ask opens", async ({ press, sends }) => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  const opened = (key: string) =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: key });
+  // The next ask holds a draft, which a second Send would send.
+  await mainRow(/Send the launch note/).click();
+  await vi.waitFor(() => opened("studio/copy"));
+  await userEvent.click(itemEditor());
+  await insertText("Not yet");
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard("{Escape}");
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() => opened("studio/budget"));
+
+  const card = page.getByRole("article", { name: "Ask" });
+  const sendButton = () =>
+    itemEditor().element().closest("form")!.querySelector<HTMLElement>("button[type=submit]")!;
+  if (press === "answer key") {
+    await expect.element(card.getByRole("button", { name: /^Use the maximum/ })).toBeVisible();
+    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.keyboard("1");
+  } else {
+    await userEvent.click(itemEditor());
+    await insertText("Reserve more");
+    await userEvent.click(sendButton());
+  }
+  const hold = card.getByRole("button", { name: /^Hold/ });
+  await vi.waitFor(
+    () => {
+      opened("studio/copy");
+      expect(hold.query()).not.toBeNull();
+      expect(itemEditor().element().textContent).toContain("Not yet");
+    },
+    { interval: 10 },
+  );
+  const init = { bubbles: true, cancelable: true };
+  if (press === "answer key") {
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { ...init, key: "1", code: "Digit1" }),
+    );
+  } else {
+    sendButton().dispatchEvent(new MouseEvent("click", { ...init, detail: 2 }));
+  }
+
+  // Still open to an answer, so the second press sent none.
+  await hold.click();
+  await expect
+    .poll(() => sentBoardAnswers().map((answer) => answer.text))
+    .toEqual([sends, "Board copy: Hold"]);
+});
+
 it("leaves ⌘1 to the composer's stash drawer while it is open", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;

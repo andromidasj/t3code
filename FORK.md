@@ -248,19 +248,19 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Set a domain, edit success criteria or exclude a match. Device edits stay local.
      Use **Copy milestone for bot** to share one.
    - Board (not in Inbox mode): lists and item details follow the chat width setting. Choose a view beside Back and a
-     grouping beside the Board filters. Needs me counts live threads
+     grouping beside the Board filters. Needs you counts live threads
      waiting on you plus ready bot-desk items, the same number as the sidebar's Board button and
      the bot chips until a domain or label is picked (the sidebar keeps the whole board's count);
      items not ready yet and later ones fold below it. Group (kept on this Mac)
      sorts ready items by priority, type, bot, domain or not at all. A desk that tags its items
      with `domains` and `labels` adds domain chips (with each one's ready count) and label chips
-     above Needs me, on the page and in the Board tab: picks in a row add up, the two rows
+     above Needs you, on the page and in the Board tab: picks in a row add up, the two rows
      narrow each other, All clears a row, and the picks are kept on this Mac. They filter the
      desk's items, not live threads. Untagged desks show neither row nor the Domain grouping.
      On a thread, the sidebar's Board button and ⌥⇧⌘B open or close a Board tab beside the chat
      instead (also in the right panel's + menu); elsewhere they open the Board page. The tab shows
      the thread's bot's items (a lane delegated from a bot counts as that bot's) with a
-     `<bot> | All` switch, or every bot with a Bot picker; its View menu picks Needs me, All,
+     `<bot> | All` switch, or every bot with a Bot picker; its View menu picks Needs you, All,
      Today or Jobs, and ⤢ opens the full Board. Click an item for its details in the tab
      (← Board goes back, pull request links open as tabs beside it); another bot's item has
      Open in <bot>, which opens that bot's thread with the item's details beside it.
@@ -326,7 +326,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      In a chat (and its queue), a sent message's `Board <id>:` shows as a link with the ask's title; copy, edit and send
      keep the text as sent, and an id the Board doesn't list stays as written.
      An open item shows "3 of 12" with previous/next buttons, in the list's order and filter,
-     in views that list items (Needs me, All); they stop at either end. Keys, on the Board
+     in views that list items (Needs you, All); they stop at either end. Keys, on the Board
      page and in the tab while focus is on the Board (never in a field): ↓/↑ move down
      the list, Enter opens, ⌘Enter opens the thread (an item's bot thread) full screen, Esc
      closes the item. While an item is open on the Board page, ↓/↑ from the list go to the
@@ -615,7 +615,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      thread, or have nowhere to go, opens as its card in the Inbox's main panel instead of over a
      thread: the Board's answer form (its reply, "Answers go to a new thread in <project>" and
      Change, where a thread picked reopens the ask over it), with the same checks, keys 1–9,
-     Escape back to the list and the next ask once answered. Every other change of ask (an answer's
+     Escape back to the list and the next ask once answered. For half a second as that one opens,
+     a double-click's second click, Enter and the digits do nothing, so a press meant for the ask
+     just answered never answers the next. Every other change of ask (an answer's
      advance, ↑/↓, the step keys, Open Ask 1–9, a row) opens the new one at its top. Closing the last ask
      of Needs you any way (an answer, a move, or the ask leaving the Board while open) lands on its
      empty list, inbox zero (the `InboxZero` piece): a mountain valley at first light (an hour

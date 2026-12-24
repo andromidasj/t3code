@@ -859,16 +859,28 @@ export function installFakeEnvironment(
     readonly scratchWorkspaceRoot?: string;
     /** Advertises Find in thread, as a server that serves it does. */
     readonly threadFind?: boolean;
+    /** Advertises links to other machines, which a thread can move to. */
+    readonly peerLinks?: boolean;
   },
 ): Disposable {
   threads = fixtures;
+  const config = makeServerConfig(
+    options?.providers ?? [CODEX_PROVIDER],
+    fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
+    options?.settings,
+    options?.scratchWorkspaceRoot,
+  );
+  const { capabilities } = config.environment;
   baseServerConfig = {
-    ...makeServerConfig(
-      options?.providers ?? [CODEX_PROVIDER],
-      fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
-      options?.settings,
-      options?.scratchWorkspaceRoot,
-    ),
+    ...config,
+    ...(options?.peerLinks === true
+      ? {
+          environment: {
+            ...config.environment,
+            capabilities: { ...capabilities, peerLinks: true },
+          },
+        }
+      : {}),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
     ...(options?.threadFind === true ? { threadFind: true } : {}),
   };

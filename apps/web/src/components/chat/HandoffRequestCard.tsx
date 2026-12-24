@@ -21,7 +21,6 @@ import {
 import * as Result from "effect/Result";
 import { T, msg, useGT, useMessages } from "gt-react";
 import { CheckIcon, LockIcon, MinusIcon, MonitorUpIcon } from "lucide-react";
-import { useRef, useState } from "react";
 
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
 import { peerLinkEnvironment, useLinkableMachines } from "~/state/peerLinks";
@@ -35,6 +34,7 @@ import { LinkAccessPicker } from "../settings/LinkAccessPicker";
 import { useHandoffProject } from "./useHandoffProject";
 import { WorkLogRow } from "./WorkLog";
 import { useKeptField } from "~/fork/keptFields";
+import { useMoveAttempt } from "~/fork/moveAttempt";
 
 const TITLE = msg("Move this thread");
 
@@ -91,10 +91,7 @@ function PendingHandoffRequest(props: {
     `${item.id}:access`,
     HANDOFF_LINK_DEFAULT_ACCESS,
   );
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Two clicks can land before a render.
-  const inFlight = useRef(false);
+  const { sending: submitting, error, begin, end } = useMoveAttempt(props.environmentId, item);
   const options = targets.data?.options ?? [];
   // Machines this client is connected to and may link the thread's environment to itself.
   const candidates = handoffLinkCandidates(useLinkableMachines(props.environmentId, true));
@@ -128,17 +125,11 @@ function PendingHandoffRequest(props: {
   );
 
   const answer = async (send: () => ReturnType<typeof start> | ReturnType<typeof cancel>) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setSubmitting(true);
-    setError(null);
-    const result = await send().finally(() => {
-      inFlight.current = false;
-      setSubmitting(false);
-    });
-    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+    if (!begin()) return;
+    const result = await send();
+    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return end(null);
     const failure = squashAtomCommandFailure(result);
-    setError(failure instanceof Error ? failure.message : gt`The thread could not be moved.`);
+    end(failure instanceof Error ? failure.message : gt`The thread could not be moved.`);
   };
   const disabled = submitting || !canMove;
 
@@ -176,17 +167,12 @@ function PendingHandoffRequest(props: {
 
   /** Links to a machine this client is connected to, then moves the thread there. */
   const linkAndMove = async (machine: (typeof linkable)[number], projectId?: ProjectId) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setSubmitting(true);
-    setError(null);
+    if (!begin()) return;
     const failure = await linkTo(machine);
-    inFlight.current = false;
-    setSubmitting(false);
-    if (failure !== null) {
-      if (failure !== "interrupted") setError(linkRequestFailureMessage(failure, m));
-      return;
-    }
+    end(
+      failure === null || failure === "interrupted" ? null : linkRequestFailureMessage(failure, m),
+    );
+    if (failure !== null) return;
     targets.refresh();
     await answer(() => move(machine.environmentId, projectId));
   };

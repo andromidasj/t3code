@@ -15,6 +15,7 @@ import {
   ScheduledTaskId,
   SourceControlProviderKind,
   THREAD_JUMP_KEYBINDING_COMMANDS,
+  ThreadHandoffError,
   ThreadId,
   RunId,
   TurnItemId,
@@ -371,6 +372,8 @@ async function mountInbox(
     /** This device's answers sent from the Board, by ask key. */
     readonly sentAnswers?: Readonly<Record<string, unknown>>;
     readonly threadFind?: boolean;
+    /** The machine links to others, which a thread can move to. */
+    readonly peerLinks?: boolean;
     /** The server's settings, over the fixtures' defaults. */
     readonly settings?: Record<string, unknown>;
     /** The other project is a GitHub checkout, so a pull request link resolves without a thread. */
@@ -433,6 +436,7 @@ async function mountInbox(
         ],
         ...(options.holdCommand ? { holdCommand: options.holdCommand } : {}),
         ...(options.threadFind ? { threadFind: true } : {}),
+        ...(options.peerLinks ? { peerLinks: true } : {}),
         ...(options.settings ? { settings: options.settings } : {}),
         ...(options.keybindings
           ? {
@@ -11833,6 +11837,61 @@ it("shows one request at a time in the status pill, keeping a typed secret throu
   // Folded as it was left.
   await page.getByRole("button", { name: /^Asking for a secret/, expanded: false }).click();
   await vi.waitFor(() => expect(field()?.value).toBe("half-typed"));
+});
+
+it("opens a folded request to move the thread again when the move fails", async () => {
+  const secret = threadAskingForSecret("pill-move", "", { title: "Finish on the laptop" });
+  const laptop = EnvironmentId.make("laptop");
+  const asked: FakeThread = {
+    ...secret,
+    items: secret.items.map((item) => {
+      if (item.type !== "secret_request") return item;
+      const { label: _, reason: __, secretStatus: ___, ...rest } = item;
+      return {
+        ...rest,
+        type: "handoff_request",
+        environmentId: laptop,
+        label: "Laptop",
+        handoffStatus: "pending",
+      };
+    }),
+  };
+  using _options = answerRpc(WS_METHODS.threadHandoffOptions, () =>
+    Effect.succeed({
+      options: [{ environmentId: laptop, label: "Laptop", projectId: null, reason: null }],
+    }),
+  );
+  let starts = 0;
+  const { promise: refused, resolve: refuse } = Promise.withResolvers<void>();
+  using _start = answerRpc(WS_METHODS.threadHandoffStart, () => {
+    starts += 1;
+    return Effect.promise(() => refused).pipe(
+      Effect.andThen(
+        Effect.fail(
+          new ThreadHandoffError({ reason: "failed", message: "Laptop is out of disk space." }),
+        ),
+      ),
+    );
+  });
+  await using env = await mountInbox({ threads: [asked], spacesOff: true, peerLinks: true });
+  await openThread(env.router, asked);
+  const move = page.getByRole("button", { name: "Move", exact: true });
+  await expect.element(move).toBeEnabled();
+  await move.click();
+  await vi.waitFor(() => expect(starts).toBe(1));
+  const toggle = (expanded: boolean) =>
+    page.getByRole("button", { name: /^Asking to move this thread/, expanded });
+  await toggle(true).click();
+  // Opened while the move is under way, it can't be sent twice.
+  await toggle(false).click();
+  await expect.element(move).toBeDisabled();
+  await toggle(true).click();
+  await expect.element(toggle(false)).toBeVisible();
+
+  refuse();
+  await expect.element(page.getByText("Laptop is out of disk space.")).toBeVisible();
+  await expect.element(move).toBeEnabled();
+  expect(starts).toBe(1);
 });
 
 it("leaves what's typed after a clicked approval to the message box, not to the pill's next state", async () => {

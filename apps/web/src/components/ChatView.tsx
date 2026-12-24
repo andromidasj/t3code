@@ -3384,7 +3384,7 @@ export default function ChatView(props: ChatViewProps) {
   const pillErrorCode = errorRuntime?.lastErrorCode ?? null;
   const pillErrorOutOfView = useErrorOutOfView(
     errorRowId(serverVisibleTurnItems, errorRuntime?.lastErrorSource ?? null),
-    composerReservedHeight,
+    composerTimelineInset,
   );
   const dismissThreadErrorStable = useStableCallback(() => {
     setThreadError(activeThread?.id ?? null, null);

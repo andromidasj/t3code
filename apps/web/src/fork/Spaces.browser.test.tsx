@@ -23,7 +23,8 @@ import { useProjects, useQuietThreadShells } from "~/state/entities";
 import { makeThreadFixture } from "~/test-fixtures";
 import type { Project } from "~/types";
 
-import { act, render } from "../../test/render";
+import { act, render, stubGlobal } from "../../test/render";
+import { ForkHistorySwipeNavigation } from "./ForkHistorySwipeNavigation";
 import {
   DEFAULT_FORK_SETTINGS,
   FORK_SETTINGS_STORAGE_KEY,
@@ -233,7 +234,79 @@ const settledOn = (id: string) =>
     expect(readForkSettings().activeSpaceId).toBe(id);
   });
 
+const pagerElement = () => document.querySelector<HTMLElement>('[data-testid="space-pager"]')!;
+/** How far, in pixels, the pager strays from where it is now. */
+function farthest() {
+  const pager = pagerElement();
+  const from = pager.scrollLeft;
+  let most = 0;
+  pager.addEventListener("scroll", () => {
+    most = Math.max(most, Math.abs(pager.scrollLeft - from));
+  });
+  return () => most;
+}
+
 describe("Spaces sidebar", () => {
+  it("goes on to the next Space for a swipe that starts while the last one still glides", async () => {
+    using stack = new DisposableStack();
+    await setup(stack);
+    const begins = new Set<() => void>();
+    const ends = new Set<() => void>();
+    const listen = (listeners: Set<() => void>) => (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    };
+    stack.use(
+      stubGlobal("desktopBridge", {
+        onTrackpadScrollBegin: listen(begins),
+        onTrackpadScrollEnd: listen(ends),
+      }),
+    );
+    await using _screen = await renderSidebar();
+    await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
+    const pager = pagerElement();
+    const stored: Array<string | null> = [];
+
+    await swipe(row(chiefBrief)!, -170, { speed: 4000 });
+    // Lifted, and down again, before the page is home.
+    const at = pager.scrollLeft / pager.clientWidth;
+    expect(at).toBeGreaterThan(0.02);
+    expect(at).toBeLessThan(0.98);
+    for (const end of ends) end();
+    for (const begin of begins) begin();
+    stored.push(readForkSettings().activeSpaceId);
+    await swipe(pager, -330, { speed: 1500 });
+    await settledOn("work");
+    // Eagle Eye was only passed through.
+    expect(stored).toEqual(["home"]);
+    expect(shownSpace()).toContain("Work");
+  });
+
+  it("neither moves nor goes Back for a sideways swipe over search results", async () => {
+    using stack = new DisposableStack();
+    await setup(stack, { spaces: [HOME, EYE, WORK], activeSpaceId: "eye" });
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    stack.defer(() => platform.mockRestore());
+    updateForkSettings({ disableHistorySwipeNavigation: false });
+    window.history.pushState(null, "", window.location.href);
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    stack.defer(() => back.mockRestore());
+    await using _history = await render(<ForkHistorySwipeNavigation />);
+    await using _screen = await renderSidebar();
+    await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
+    await userEvent.type(page.getByRole("combobox", { name: "Search threads" }), "Eagle");
+    await vi.waitFor(() =>
+      expect(document.querySelector("#sidebar-thread-search-results")).not.toBeNull(),
+    );
+    const moved = farthest();
+    await swipe(document.querySelector<HTMLElement>("#sidebar-thread-search-results")!, 300, {
+      speed: 2000,
+    });
+    await settledOn("eye");
+    expect(moved()).toBe(0);
+    expect(back).not.toHaveBeenCalled();
+  });
+
   it("replaces the project menu and saved views with the Space, its grid and the dots", async () => {
     using stack = new DisposableStack();
     await setup(stack);
@@ -310,8 +383,10 @@ describe("Spaces sidebar", () => {
     expect(shownSpace()).toContain("Eagle Eye");
     expect(row(eagleMain)).not.toBeNull();
     // Too short to switch: it comes back, and nothing was opened or stored.
+    const moved = farthest();
     await swipe(row(eagleMain)!, 60, { speed: 200 });
     await settledOn("eye");
+    expect(moved()).toBeGreaterThan(20);
     expect(row(eagleMain)).not.toBeNull();
     // Past the first Space there is nowhere to go.
     await swipe(row(eagleMain)!, 700, { speed: 6000 });

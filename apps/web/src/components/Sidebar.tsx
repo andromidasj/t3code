@@ -389,6 +389,7 @@ export const sidebarProviderEntriesAtom = Atom.make((get) => {
 
 // Most sidebar renders, such as each environment's reconnect, leave a row's props unchanged.
 const MemoSortableThreadRow = memo(SortableThreadRow);
+const skipReveal = () => undefined;
 
 // Rows call the strategy only while dragging, so between drags one fixed strategy keeps them still.
 const IDLE_SORTING_STRATEGY = () => null;
@@ -551,6 +552,8 @@ function routeThreadOnly(
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
 function useSidebarThreads(input: {
   readonly projectScopeKey: string | null;
+  /** Fork: a swipe shows another Space for now, so this one's settled rows stay as they were. */
+  readonly forkSwiping: boolean;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly forkLineageScope: ReadonlySet<string> | null;
   readonly forkShownAboveThreadKeys: ReadonlySet<string>;
@@ -574,6 +577,7 @@ function useSidebarThreads(input: {
 }) {
   const {
     projectScopeKey,
+    forkSwiping,
     scopedProjectKeys,
     forkLineageScope,
     forkShownAboveThreadKeys,
@@ -623,7 +627,7 @@ function useSidebarThreads(input: {
     scopeKey: projectScopeKey,
     count: THREAD_LIST_SETTLED_INITIAL_COUNT,
   });
-  if (settledTail.scopeKey !== projectScopeKey) {
+  if (!forkSwiping && settledTail.scopeKey !== projectScopeKey) {
     setSettledTail({ scopeKey: projectScopeKey, count: THREAD_LIST_SETTLED_INITIAL_COUNT });
   }
   const settledVisibleCount =
@@ -1432,6 +1436,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setPersistedProjectScopeKeys([]);
   }, [clearSelection, revealWidensScope, setPersistedProjectScopeKeys]);
   const revealActiveRow = useActiveRowReveal(routeReveal, routeRevealKey, routeKeyInPlace);
+  // Fork: scrolling to a row a swipe is bringing in would pull its whole Space into view.
+  const forkRevealActiveRow = forkSpaces.restingId === null ? revealActiveRow : skipReveal;
   const [departingThreadKey, setDepartingThreadKey] = useState<string | null>(null);
   if (departingThreadKey !== null && departingThreadKey !== routeThreadKey) {
     setDepartingThreadKey(null);
@@ -1597,6 +1603,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     forkHierarchy,
   } = useSidebarThreads({
     projectScopeKey,
+    forkSwiping: forkSpaces.restingId !== null,
     scopedProjectKeys,
     forkLineageScope: revealWidensScope ? null : forkLineageScope,
     forkShownAboveThreadKeys,
@@ -3918,7 +3925,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeThreadKey,
     routeRowThreadKey,
     rowToggleHidden: rowLayout.hidden.some((token) => token.id === "subagents"),
-    revealActiveRow,
+    revealActiveRow: forkRevealActiveRow,
     projectByKey,
     environmentLabelById,
     showEnvironments: showProjectEnvironments,
@@ -3981,7 +3988,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       {/* Fork: with Spaces on, the search stays put above the pages a swipe moves. */}
       <SpacePager
         spaces={forkSpaces}
-        paused={dragState !== null || !showThreadList}
+        dragging={dragState !== null}
+        searching={!showThreadList}
         top={
           forkSpaces.enabled ? (
             <div
@@ -4381,7 +4389,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             wokeAt={threadWokeAt(thread, { now: snoozeNow })}
                             isActive={routeRowThreadKey === threadKey}
                             revealRef={
-                              routeRowThreadKey === threadKey ? revealActiveRow : undefined
+                              routeRowThreadKey === threadKey ? forkRevealActiveRow : undefined
                             }
                             isRouteThread={routeThreadKey === threadKey}
                             readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}

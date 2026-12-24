@@ -200,9 +200,11 @@ export function useSidebarSpaces(input: {
   const clearSelection = useThreadSelectionStore((store) => store.clearSelection);
   const [editorOpen, setEditorOpen] = useState(false);
   // A swipe's page, ahead of the stored Space: what it shows, and where the pager last rested.
-  // It is over once the stored Space is no longer the one it left, whoever changed that.
+  // It is over once another Space is stored or another thread opens, whoever did that.
   const [storedSwipe, setSwipe] = useState<{
     readonly from: string;
+    readonly route: string | null;
+    readonly href: string;
     readonly shown: string;
     readonly resting: string;
   } | null>(null);
@@ -221,11 +223,15 @@ export function useSidebarSpaces(input: {
     activeSpaceId: settings.activeSpaceId,
   };
   const storedSpaceId = resolveSpaces(state).activeSpace.id;
-  const swipe = storedSwipe?.from === storedSpaceId ? storedSwipe : null;
   const routeThreadKey =
     input.routeThreadRef === null
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(input.routeThreadRef, threads));
+  const swipe =
+    storedSwipe?.from === storedSpaceId && storedSwipe.route === routeThreadKey
+      ? storedSwipe
+      : null;
+  if (storedSwipe !== null && swipe === null) setSwipe(null);
   const routeKept =
     input.routeThreadRef !== null && keptRouteKeys.has(scopedThreadKey(input.routeThreadRef));
   // Inbox mode has no Pinned Grid: its threads list as any other, and its pins wait for it.
@@ -362,7 +368,8 @@ export function useSidebarSpaces(input: {
     else pendingRouteKeys.delete(routeReveal);
     clearSelection();
     // A swipe already brought the page in.
-    pendingSlideRef.current = swiped ? null : { targetId: id, direction: to > from ? 1 : -1 };
+    pendingSlideRef.current =
+      swiped || id === shownSpaceId ? null : { targetId: id, direction: to > from ? 1 : -1 };
     if (inboxReturn) useInboxUiStore.setState({ spaceReturn: { spaceId: id, waitingFor: null } });
     save(setActiveSpace(state, id));
     if (inboxReturn) return;
@@ -376,11 +383,18 @@ export function useSidebarSpaces(input: {
       recordSidebarPlace(router);
     }
   };
-  const peek = (id: string) =>
-    setSwipe({ from: activeSpaceId, shown: id, resting: swipe?.resting ?? activeSpaceId });
+  const setSwiped = (shown: string, resting: string) =>
+    setSwipe({
+      from: activeSpaceId,
+      route: routeThreadKey,
+      href: swipe?.href ?? router.state.location.href,
+      shown,
+      resting,
+    });
+  const peek = (id: string) => setSwiped(id, swipe?.resting ?? activeSpaceId);
   const rest = (id: string) => {
     if (id === activeSpaceId) setSwipe(null);
-    else setSwipe({ from: activeSpaceId, shown: id, resting: id });
+    else setSwiped(id, id);
     return id !== activeSpaceId;
   };
   const openThreadInSpace = (ref: ScopedThreadRef, id: string) => {
@@ -460,7 +474,11 @@ export function useSidebarSpaces(input: {
     peek,
     rest,
     openResting: () => {
-      if (swipe !== null) switchTo(swipe.resting, true);
+      if (swipe === null) return;
+      if (swipe.href === router.state.location.href) return switchTo(swipe.resting, true);
+      // A new thread or page opened meanwhile: the Space changes under it, and it stays.
+      setSwipe(null);
+      save(setActiveSpace(state, swipe.resting));
     },
     openThreadInSpace,
     addSpace,

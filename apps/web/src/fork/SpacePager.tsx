@@ -7,6 +7,7 @@ import {
 } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 
 import { SidebarSpaceContext } from "./sidebarSpace";
@@ -25,6 +26,10 @@ const IDENTITY = [
   "data-fork-space-slide",
 ];
 
+/** How many page widths in; right to left, scrollLeft counts down from 0. */
+const readPosition = (element: HTMLElement) =>
+  Math.abs(element.scrollLeft) / Math.max(1, element.clientWidth);
+
 interface PageCopy {
   readonly node: HTMLElement;
   readonly scrollTop: number;
@@ -41,7 +46,8 @@ function copyPage(page: HTMLElement): PageCopy {
 interface SpacePagerProps {
   readonly spaces: ForkSidebarSpaces;
   /** While a row is dragged or search lists threads, the Spaces hold still. */
-  readonly paused: boolean;
+  readonly dragging: boolean;
+  readonly searching: boolean;
   /** Above and below the Spaces' pages: they stay put, and a swipe on them moves the pages too. */
   readonly top: ReactNode;
   readonly bottom: ReactNode;
@@ -67,13 +73,15 @@ export function SpacePager(props: SpacePagerProps) {
  * as a neighbor comes into view the live page moves there, and a copy stands in where it was.
  */
 function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
-  const { spaces, view, paused } = props;
+  const { spaces, view, dragging, searching } = props;
   const scroller = useRef<HTMLDivElement | null>(null);
   const live = useRef<HTMLDivElement | null>(null);
   const slots = useRef(new Map<string, HTMLElement>());
   const copies = useRef(new Map<string, PageCopy>());
   /** The copies taken since the pager last rested, which still look as their Space does. */
   const fresh = useRef(new Set<string>());
+  /** The swipe that left the resting Space has ended, and then another one began. */
+  const gesture = useRef({ ended: false, again: false });
   /** The Space the live page last showed. */
   const placed = useRef<string | null>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -92,33 +100,35 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
   const width = `${100 / pages.length}%`;
   const start = (page: number) => `${(page * 100) / pages.length}%`;
 
-  // Right to left, scrollLeft counts down from 0.
-  const readPosition = (element: HTMLElement) =>
-    Math.abs(element.scrollLeft) / Math.max(1, element.clientWidth);
+  const openResting = useStableCallback(() => spaces.openResting());
+  const settle = useStableCallback(() => {
+    const element = scroller.current;
+    const page = element === null ? null : restingPage(readPosition(element));
+    const id = page === null ? undefined : pages[page];
+    if (id === undefined) return;
+    gesture.current = { ended: false, again: false };
+    // Back where it began, the page still has its own copy's scroll to take.
+    if (id !== anchorId) fresh.current.clear();
+    clearTimeout(openTimer.current);
+    if (spaces.rest(id)) openTimer.current = setTimeout(openResting, OPEN_AFTER_REST_MS);
+  });
 
   const onScroll = useStableCallback(() => {
     const element = scroller.current;
     if (element === null) return;
     const position = readPosition(element);
-    if (restingPage(position) !== restingAt) clearTimeout(openTimer.current);
+    const at = restingPage(position);
+    if (at !== restingAt) clearTimeout(openTimer.current);
+    // A second swipe while the first still glides goes on from the page that one reaches.
+    if (gesture.current.again && at !== null && at !== restingAt) return settle();
     const next = pages[livePageAt(position, liveAt, (page) => fresh.current.has(pages[page]!))];
     if (next === undefined || next === shownId) return;
     if (live.current !== null) {
+      if (restingId === null) fresh.current.clear();
       copies.current.set(shownId, copyPage(live.current));
       fresh.current.add(shownId);
     }
     spaces.peek(next);
-  });
-
-  const openResting = useStableCallback(() => spaces.openResting());
-  const onScrollEnd = useStableCallback(() => {
-    const element = scroller.current;
-    const page = element === null ? null : restingPage(readPosition(element));
-    const id = page === null ? undefined : pages[page];
-    if (id === undefined) return;
-    fresh.current.clear();
-    clearTimeout(openTimer.current);
-    if (spaces.rest(id)) openTimer.current = setTimeout(openResting, OPEN_AFTER_REST_MS);
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- places the copies where the live page is not, before the browser paints the live page's move
@@ -136,8 +146,10 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
     const moved = placed.current !== shownId;
     placed.current = shownId;
     // Resting on the page, or a switch by key or dot, scrolls nothing here.
-    if (!moved || restingId === null) return;
-    const top = fresh.current.has(shownId) ? copies.current.get(shownId)?.scrollTop : undefined;
+    if (!moved) return;
+    const returned = fresh.current.has(shownId);
+    if (!returned && restingId === null) return;
+    const top = returned ? copies.current.get(shownId)?.scrollTop : undefined;
     live.current?.querySelector(LIST)?.scrollTo({ top: top ?? 0 });
   }, [restingId, shownId]);
 
@@ -146,19 +158,57 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
     const element = scroller.current;
     const page = pagesKey.split("\n").indexOf(anchorId);
     if (element === null || page < 0) return;
-    const sign = getComputedStyle(element).direction === "rtl" ? -1 : 1;
-    element.scrollTo({ left: sign * page * element.clientWidth, behavior: "instant" });
+    const place = () => {
+      const sign = getComputedStyle(element).direction === "rtl" ? -1 : 1;
+      element.scrollTo({ left: sign * page * element.clientWidth, behavior: "instant" });
+    };
+    place();
+    // The closed narrow sheet keeps the sidebar mounted without a width to scroll by.
+    let hidden = element.clientWidth === 0;
+    return observeResize(element, () => {
+      if (hidden && element.clientWidth > 0) place();
+      hidden = element.clientWidth === 0;
+    });
   }, [anchorId, pagesKey]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the desktop app's trackpad gesture bracket tells a second swipe from the first one's momentum
+  useEffect(() => {
+    const bridge = window.desktopBridge;
+    if (bridge === undefined) return;
+    const stops = [
+      bridge.onTrackpadScrollEnd(() => {
+        const element = scroller.current;
+        gesture.current.ended = element !== null && restingPage(readPosition(element)) === null;
+      }),
+      bridge.onTrackpadScrollBegin(() => {
+        if (gesture.current.ended) gesture.current.again = true;
+      }),
+    ];
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, []);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- while search lists threads a sideways swipe does nothing; the pager stays a scroller, so it doesn't go Back either
+  useEffect(() => {
+    const element = scroller.current;
+    if (element === null || !searching) return;
+    const hold = (event: WheelEvent) => {
+      if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) event.preventDefault();
+    };
+    element.addEventListener("wheel", hold, { passive: false });
+    return () => element.removeEventListener("wheel", hold);
+  }, [searching]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- React has no scrollend prop typing here, and a timer must not outlive the sidebar
   useEffect(() => {
     const element = scroller.current;
-    element?.addEventListener("scrollend", onScrollEnd);
+    element?.addEventListener("scrollend", settle);
     return () => {
-      element?.removeEventListener("scrollend", onScrollEnd);
+      element?.removeEventListener("scrollend", settle);
       clearTimeout(openTimer.current);
     };
-  }, [onScrollEnd]);
+  }, [settle]);
 
   return (
     <div
@@ -173,7 +223,7 @@ function Pager(props: SpacePagerProps & { readonly view: ForkSpacesView }) {
         "relative min-h-0 flex-1 snap-x snap-mandatory overflow-y-hidden overscroll-x-contain [scrollbar-width:none]",
         // The list keeps its up and down to itself and hands sideways swipes on to the pager.
         "[&_[data-slot=scroll-area-viewport]]:overscroll-x-auto",
-        paused ? "overflow-x-hidden" : "overflow-x-auto",
+        dragging ? "overflow-x-hidden" : "overflow-x-auto",
       )}
     >
       <div className="relative flex h-full flex-col" style={{ width: `${pages.length * 100}%` }}>

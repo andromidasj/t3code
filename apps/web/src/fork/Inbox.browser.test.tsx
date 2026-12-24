@@ -4415,6 +4415,10 @@ it("starts an ask's new thread as its project does, or as picked for that ask al
     view: "inbox",
     providers: [REASONING_CODEX, CLAUDE_PROVIDER],
     board,
+    // Hiding the default model only takes it off the list, so the control still names it.
+    settings: {
+      providerModelPreferences: { codex: { hiddenModels: ["gpt-5.4"], modelOrder: [] } },
+    },
   });
   const launches: OrchestrationV2ThreadLaunchInput[] = [];
   using _launch = recordLaunches(launches);

@@ -8,6 +8,7 @@ import { HandoffRequestCard } from "./HandoffRequestCard";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
 import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
+import { PillRequestCardRow } from "~/fork/PillRequestLine";
 
 export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "event" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -51,38 +52,46 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   }
   if (item.type === "secret_request") {
     return (
-      <SecretRequestCard
-        environmentId={ctx.activeThreadEnvironmentId}
-        item={item}
-        visibility={visibility}
-      />
+      <PillRequestCardRow item={item}>
+        <SecretRequestCard
+          environmentId={ctx.activeThreadEnvironmentId}
+          item={item}
+          visibility={visibility}
+        />
+      </PillRequestCardRow>
     );
   }
   if (item.type === "feedback_request") {
     return (
-      <FeedbackRequestCard
-        environmentId={ctx.activeThreadEnvironmentId}
-        item={item}
-        visibility={visibility}
-      />
+      <PillRequestCardRow item={item}>
+        <FeedbackRequestCard
+          environmentId={ctx.activeThreadEnvironmentId}
+          item={item}
+          visibility={visibility}
+        />
+      </PillRequestCardRow>
     );
   }
   if (item.type === "handoff_request") {
     return (
-      <HandoffRequestCard
-        environmentId={ctx.activeThreadEnvironmentId}
-        item={item}
-        visibility={visibility}
-      />
+      <PillRequestCardRow item={item}>
+        <HandoffRequestCard
+          environmentId={ctx.activeThreadEnvironmentId}
+          item={item}
+          visibility={visibility}
+        />
+      </PillRequestCardRow>
     );
   }
   if (item.type === "link_request") {
     return (
-      <LinkRequestCard
-        environmentId={ctx.activeThreadEnvironmentId}
-        item={item}
-        visibility={visibility}
-      />
+      <PillRequestCardRow item={item}>
+        <LinkRequestCard
+          environmentId={ctx.activeThreadEnvironmentId}
+          item={item}
+          visibility={visibility}
+        />
+      </PillRequestCardRow>
     );
   }
   const lifecycleRow = (

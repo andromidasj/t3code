@@ -10493,11 +10493,11 @@ it("Split: a half-typed secret is still there after its thread's link was in fro
   await page.viewport(820, 800);
   await vi.waitFor(() => expect(splitPane()?.closest('[role="dialog"]')).not.toBeNull());
   await vi.waitFor(() => expect(field()?.value).toBe("half-typed"));
-  // Closing the request forgets it.
+  // So does closing the request: only answering it forgets what was typed.
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(splitPane()).toBeNull());
   requestRow(secret)!.click();
-  await vi.waitFor(() => expect(field()?.value).toBe(""));
+  await vi.waitFor(() => expect(field()?.value).toBe("half-typed"));
 });
 
 it("Split: an approval opens to its card, never to a decision, and is answered there (8e 2, 5)", async () => {

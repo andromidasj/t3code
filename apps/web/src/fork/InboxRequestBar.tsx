@@ -24,6 +24,7 @@ import { inboxKeyActs } from "./inboxKeys";
 import { useInboxRequestThread } from "./inboxRequests";
 import { dropSecondPress } from "./inboxSecondPress";
 import { sidebarThreadKey } from "./sidebarHierarchy";
+import { openPillRequest } from "./statusPill";
 import { matchesInboxShortcut } from "./inboxShortcuts.logic";
 import { Age } from "./InboxSidebar";
 import {
@@ -115,7 +116,8 @@ function revealRequestCard(kind: InboxRequestKind, requestId: string | null): ()
   const reveal = () => {
     const card = [...document.querySelectorAll<HTMLElement>(selector)].at(-1);
     if (card === undefined) return false;
-    card.scrollIntoView({ block: "center" });
+    // In the status pill it is on screen already, but for the pill's own scroll.
+    card.scrollIntoView({ block: card.closest("[data-status-pill]") ? "nearest" : "center" });
     if (moved) return true;
     const target = card.matches("[data-pending-user-input-toggle]")
       ? card
@@ -229,11 +231,12 @@ export function InboxRequestBar(props: {
 
   const requestId = entry?.requestId ?? null;
   const kind = entry?.request ?? null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the request's pending card in front once its thread renders it
-  useEffect(
-    () => (kind === null ? undefined : revealRequestCard(kind, requestId)),
-    [kind, requestId],
-  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the request's pending card in front, opening the status pill on it, once its thread renders it
+  useEffect(() => {
+    if (kind === null) return;
+    if (requestId !== null) openPillRequest(threadKey, requestId);
+    return revealRequestCard(kind, requestId);
+  }, [kind, requestId, threadKey]);
 
   const onEscape = useStableCallback((event: KeyboardEvent) => {
     if (event.isComposing) return;

@@ -345,6 +345,34 @@ export function inboxThreadRequest(thread: EnvironmentThreadShell): InboxThreadR
 
 const LIVE_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
 
+/** A turn item the user answers on its own card: no runtime request waits behind it. */
+export type RequestCardItem = Extract<
+  ThreadStructure["turnItems"][number],
+  { readonly type: "secret_request" | "link_request" | "handoff_request" | "feedback_request" }
+>;
+
+/**
+ * Whether a request card still waits, as the server judges a secret or link card: a secret while
+ * its run is live, the others until the user writes on or a later run completes.
+ */
+export function requestCardWaits(
+  item: RequestCardItem,
+  loaded: Pick<ThreadStructure, "runs">,
+  movedOnAt: string | null,
+): boolean {
+  if (item.status !== "waiting") return false;
+  if (item.type === "secret_request") {
+    return loaded.runs.some((run) => run.id === item.runId && LIVE_RUN_STATUSES.has(run.status));
+  }
+  const asked = item.startedAt ?? item.updatedAt;
+  return (
+    (movedOnAt === null || time(movedOnAt) <= DateTime.toEpochMillis(asked)) &&
+    !loaded.runs.some(
+      (run) => run.status === "completed" && DateTime.isGreaterThan(run.requestedAt, asked),
+    )
+  );
+}
+
 /**
  * The thread's shell with the pending set its loaded history shows, in the order the composer
  * takes it: the approvals and questions it can act on, and the secret and link cards still waiting
@@ -358,22 +386,10 @@ export function withLoadedRequests(
   const actionable = new Set([...approvals, ...userInputs].map((request) => request.requestId));
   const { source } = thread;
   const named = source.pendingRuntimeRequest;
-  const liveRuns = new Set(
-    loaded.runs.filter((run) => LIVE_RUN_STATUSES.has(run.status)).map((run) => run.id),
-  );
   const cards = loaded.turnItems.flatMap((item): PendingEntry[] => {
     if (item.type !== "secret_request" && item.type !== "link_request") return [];
-    const asked = item.startedAt ?? item.updatedAt;
-    const at = DateTime.formatIso(asked);
-    const movedOnAt = thread.latestUserAuthoredMessageAt ?? null;
-    const waits =
-      item.status === "waiting" &&
-      (item.type === "secret_request"
-        ? item.runId !== null && liveRuns.has(item.runId)
-        : (movedOnAt === null || time(movedOnAt) <= time(at)) &&
-          !loaded.runs.some(
-            (run) => run.status === "completed" && DateTime.isGreaterThan(run.requestedAt, asked),
-          ));
+    const at = DateTime.formatIso(item.startedAt ?? item.updatedAt);
+    const waits = requestCardWaits(item, loaded, thread.latestUserAuthoredMessageAt ?? null);
     const id = RuntimeRequestId.make(item.id);
     return waits || id === named?.id
       ? [

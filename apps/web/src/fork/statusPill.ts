@@ -1,3 +1,4 @@
+import { createContext, use } from "react";
 import { create } from "zustand";
 
 /** What the pill shows because it was asked to: a step, a chat line, the Inbox. */
@@ -37,6 +38,21 @@ export function showPillItem(
   }));
 }
 
+/** Puts a request in front with its controls showing, even one the pill has yet to load. */
+export function openPillRequest(threadKey: string, requestId: string): void {
+  showPillItem(threadKey, requestId);
+  setPillOpen(threadKey, requestId, true);
+}
+
+interface Asked {
+  readonly id: string;
+  readonly at: number;
+}
+
+/** The Inbox's order for a thread's requests: the oldest first, ties by id. */
+export const oldestFirst = (a: Asked, b: Asked): number =>
+  a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
 /**
  * The item in front: the one asked for while it lasts, else the first. A request that came since
  * the user stepped to a notice goes before that notice, but never before another request: what
@@ -54,4 +70,36 @@ export function shownPillItem<T extends { readonly id: string; readonly waits: b
     return chosen;
   }
   return items[0] ?? null;
+}
+
+/** The requests the chat's pill holds, whose place in the chat keeps one line; null without a pill. */
+export interface PillRequests {
+  readonly threadKey: string;
+  readonly ids: ReadonlySet<string>;
+}
+export const PillRequestsContext = createContext<PillRequests | null>(null);
+
+/** Opens the request in the pill, or null when its card belongs in the chat. */
+export function usePillRequest(requestId: string): (() => void) | null {
+  const requests = use(PillRequestsContext);
+  if (requests === null || !requests.ids.has(requestId)) return null;
+  return () => openPillRequest(requests.threadKey, requestId);
+}
+
+const keptFields = new Map<string, Map<string, unknown>>();
+
+/** What the thread's request cards had typed or picked, in memory until they are answered. */
+export function pillKeptFields(threadKey: string): Map<string, unknown> {
+  const fields = keptFields.get(threadKey) ?? new Map<string, unknown>();
+  keptFields.set(threadKey, fields);
+  return fields;
+}
+
+/** Forgets what was typed for requests answered since, a secret's value first of all. */
+export function dropAnsweredFields(threadKey: string, answered: ReadonlyArray<string>): void {
+  const fields = keptFields.get(threadKey);
+  if (fields === undefined) return;
+  for (const key of fields.keys()) {
+    if (answered.some((id) => key.startsWith(`${id}:`))) fields.delete(key);
+  }
 }

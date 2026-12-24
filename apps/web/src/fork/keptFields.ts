@@ -1,8 +1,9 @@
 import { createContext, use, useState, type SetStateAction } from "react";
 
 /**
- * What cards in the Split layout's open ask had typed, in memory while it is open: its links' tabs
- * and a narrower window take its chat off the page. Null anywhere else, where cards stay mounted.
+ * What cards had typed, in memory while they are off the page: a request's in the status pill until
+ * it is answered, and an ask's in the Split layout while it is open, whose links' tabs and a
+ * narrower window take its chat away. Null anywhere else, where cards stay mounted.
  */
 export const KeptFieldsContext = createContext<Map<string, unknown> | null>(null);
 

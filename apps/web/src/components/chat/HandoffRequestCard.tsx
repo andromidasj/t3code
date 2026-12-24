@@ -34,6 +34,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { LinkAccessPicker } from "../settings/LinkAccessPicker";
 import { useHandoffProject } from "./useHandoffProject";
 import { WorkLogRow } from "./WorkLog";
+import { useKeptField } from "~/fork/keptFields";
 
 const TITLE = msg("Move this thread");
 
@@ -84,8 +85,12 @@ function PendingHandoffRequest(props: {
     reportFailure: false,
     reportDefect: false,
   });
-  const [picked, setPicked] = useState<EnvironmentId | null>(null);
-  const [access, setAccess] = useState<AuthMcpClientAccess>(HANDOFF_LINK_DEFAULT_ACCESS);
+  // Fork: kept while the status pill folds or shows another request.
+  const [picked, setPicked] = useKeptField<EnvironmentId | null>(`${item.id}:machine`, null);
+  const [access, setAccess] = useKeptField<AuthMcpClientAccess>(
+    `${item.id}:access`,
+    HANDOFF_LINK_DEFAULT_ACCESS,
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Two clicks can land before a render.
@@ -195,7 +200,9 @@ function PendingHandoffRequest(props: {
     <section
       data-v2-item-type={item.type}
       aria-label={m(TITLE)}
-      className="flex min-w-0 flex-col rounded-xl border border-border/60 bg-card p-1"
+      data-request-id={item.id}
+      tabIndex={-1}
+      className="flex min-w-0 flex-col rounded-xl border border-border/60 bg-card p-1 outline-none"
     >
       <div className="flex min-h-9 min-w-0 items-center gap-2 px-2.5 pb-1">
         <MonitorUpIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />

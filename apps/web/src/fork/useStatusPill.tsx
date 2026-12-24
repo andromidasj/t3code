@@ -1,20 +1,70 @@
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  ThreadStructure,
+  ThreadStructureVisibleTurnItem,
+} from "@t3tools/client-runtime/state/models";
+import * as DateTime from "effect/DateTime";
 import { useGT } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
+import { FeedbackRequestCard } from "~/components/chat/FeedbackRequestCard";
+import { HandoffRequestCard } from "~/components/chat/HandoffRequestCard";
+import { LinkRequestCard } from "~/components/chat/LinkRequestCard";
+import { SecretRequestCard } from "~/components/chat/SecretRequestCard";
 import { getThreadErrorBannerMessage } from "~/components/chat/ThreadErrorBanner";
 
 import { errorHasOwnAction } from "./errorRow";
-import type { StatusPillItem } from "./StatusPill";
-import { shownPillItem, useStatusPillStore } from "./statusPill";
+import { requestCardWaits, type RequestCardItem } from "./inbox.logic";
+import {
+  CARD_KIND,
+  firstLine,
+  REQUEST_ICON,
+  requestCardDetail,
+  useRequestLabels,
+} from "./PillRequestLine";
+import type { StatusPillFoldingItem, StatusPillItem } from "./StatusPill";
+import { oldestFirst, shownPillItem, useStatusPillStore, type PillRequests } from "./statusPill";
 
-const firstLine = (text: string): string | null => text.trim().split("\n")[0]?.trim() || null;
+type VisibleTurnItem = ThreadStructureVisibleTurnItem;
+
+const isCard = (item: VisibleTurnItem["item"]): item is RequestCardItem => item.type in CARD_KIND;
+
+const isPendingCard = (item: VisibleTurnItem["item"]): item is RequestCardItem =>
+  (item.type === "secret_request" && item.secretStatus === "pending") ||
+  (item.type === "link_request" && item.linkStatus === "pending") ||
+  (item.type === "handoff_request" && item.handoffStatus === "pending") ||
+  (item.type === "feedback_request" && item.feedbackStatus === "pending");
+
+function RequestCard(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: RequestCardItem;
+}) {
+  const { environmentId, item } = props;
+  switch (item.type) {
+    case "secret_request":
+      return <SecretRequestCard environmentId={environmentId} item={item} visibility="local" />;
+    case "link_request":
+      return <LinkRequestCard environmentId={environmentId} item={item} visibility="local" />;
+    case "handoff_request":
+      return <HandoffRequestCard environmentId={environmentId} item={item} visibility="local" />;
+    case "feedback_request":
+      return <FeedbackRequestCard environmentId={environmentId} item={item} visibility="local" />;
+  }
+}
 
 export function useStatusPill(input: {
   readonly threadKey: string;
+  readonly threadRef: ScopedThreadRef;
   /** An Inbox ask is over the thread: its own layers win, so everything starts folded. */
   readonly overAsk: boolean;
+  readonly projection: ThreadStructure | null;
+  readonly visibleTurnItems: ReadonlyArray<VisibleTurnItem>;
+  /** The request the thread's shell names as waiting. */
+  readonly namedRequestId: string | null;
+  /** When the user last wrote in the thread, which ends a link's wait. */
+  readonly movedOnAt: string | null;
   readonly error: {
     readonly id: string;
     readonly text: string;
@@ -25,10 +75,49 @@ export function useStatusPill(input: {
 }): {
   readonly items: ReadonlyArray<StatusPillItem>;
   readonly shown: StatusPillItem | null;
+  readonly requests: PillRequests;
+  /** The cards answered since, whose typed fields go. */
+  readonly answered: string;
 } {
   const gt = useGT();
-  const choice = useStatusPillStore((state) => state.shown[input.threadKey]);
+  const labels = useRequestLabels();
+  const { threadKey, threadRef, projection, overAsk } = input;
+  const { environmentId } = threadRef;
+  const choice = useStatusPillStore((state) => state.shown[threadKey]);
+
+  const requests: ReadonlyArray<StatusPillFoldingItem & { readonly at: number }> =
+    input.visibleTurnItems
+      .flatMap(({ item, visibility }) => {
+        if (visibility !== "local" || projection === null || !isPendingCard(item)) return [];
+        if (
+          item.id !== input.namedRequestId &&
+          !requestCardWaits(item, projection, input.movedOnAt)
+        ) {
+          return [];
+        }
+        const asked = item.startedAt ?? item.updatedAt;
+        const kind = CARD_KIND[item.type];
+        return [
+          {
+            kind: "folding" as const,
+            id: item.id,
+            waits: true,
+            at: DateTime.toEpochMillis(asked),
+            since: DateTime.formatIso(asked),
+            icon: REQUEST_ICON[kind],
+            // The chat's own announcer speaks for what the thread's shell counts.
+            ...(kind === "handoff" || kind === "feedback" ? { announced: labels[kind] } : {}),
+            label: labels[kind],
+            detail: requestCardDetail(item),
+            startsOpen: !overAsk,
+            body: <RequestCard environmentId={environmentId} item={item} />,
+          },
+        ];
+      })
+      .toSorted(oldestFirst);
+
   const items: ReadonlyArray<StatusPillItem> = [
+    ...requests,
     ...(input.error === null
       ? []
       : [
@@ -50,7 +139,7 @@ export function useStatusPill(input: {
                   detail: firstLine(getThreadErrorBannerMessage(input.error.text)),
                 }),
             since: null,
-            startsOpen: !input.overAsk,
+            startsOpen: !overAsk,
             body: input.error.body,
           },
         ]),
@@ -61,5 +150,16 @@ export function useStatusPill(input: {
       notice,
     })),
   ];
-  return { items, shown: shownPillItem(items, choice) };
+
+  // Strings, so the chat's rows render only when a request comes or goes.
+  const ids = requests.map(({ id }) => id).join("\n");
+  const answered = input.visibleTurnItems
+    .flatMap(({ item }) => (isCard(item) && item.status !== "waiting" ? [item.id] : []))
+    .join("\n");
+  return {
+    items,
+    shown: shownPillItem(items, choice),
+    requests: { threadKey, ids: new Set(ids === "" ? [] : ids.split("\n")) },
+    answered,
+  };
 }

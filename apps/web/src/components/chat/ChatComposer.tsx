@@ -532,6 +532,8 @@ export interface ChatComposerProps {
   bannerItems: readonly ComposerBannerStackItem[];
   /** The Scroll to end button is showing just above the composer, where the level pill floats. */
   scrollToEndShown?: boolean;
+  /** Fork: puts a waiting secret's field in front, for the key pasted into the message box. */
+  onShowPendingSecret: () => void;
   resumeCompactionTokens: number | null;
   keepFullHistory: boolean;
   onToggleKeepFullHistory: () => void;
@@ -3973,6 +3975,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const paste = detectPastedSecrets(readPastedPlainText(data), clipboard.text);
     if (!paste) return false;
     const [first] = paste.secrets;
+    if (canOperateThread && first && paste.secrets.length === 1 && !paste.text) {
+      props.onShowPendingSecret();
+    }
     if (
       canOperateThread &&
       first &&

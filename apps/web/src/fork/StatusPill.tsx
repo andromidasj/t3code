@@ -23,7 +23,15 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
 import { dropSecondPress } from "./inboxSecondPress";
-import { pillOpenKey, setPillOpen, showPillItem, useStatusPillStore } from "./statusPill";
+import { KeptFieldsContext } from "./keptFields";
+import {
+  dropAnsweredFields,
+  pillKeptFields,
+  pillOpenKey,
+  setPillOpen,
+  showPillItem,
+  useStatusPillStore,
+} from "./statusPill";
 
 interface StatusPillItemBase {
   readonly id: string;
@@ -41,6 +49,8 @@ export interface StatusPillFoldingItem extends StatusPillItemBase {
   readonly detail: string | null;
   readonly since: string | null;
   readonly startsOpen: boolean;
+  /** What screen readers hear when it comes, for a request the chat's announcer doesn't cover. */
+  readonly announced?: string;
   readonly body: ReactNode;
 }
 
@@ -90,14 +100,20 @@ export function StatusPill(props: {
   readonly environmentId: EnvironmentId;
   readonly items: ReadonlyArray<StatusPillItem>;
   readonly shown: StatusPillItem | null;
+  /** The answered requests, by line. */
+  readonly answered: string;
   /** Folded, it is a StatusPillChip on another banner. */
   readonly foldsAway: boolean;
 }) {
-  const { threadKey, items } = props;
+  const { threadKey, items, answered } = props;
   const open = usePillOpen(threadKey, props.shown);
   const shown = open || !props.foldsAway ? props.shown : null;
 
   const waiting = items.flatMap((item) => (item.waits ? [item.id] : []));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears what was typed into answered requests' cards from the memory kept outside React
+  useLayoutEffect(() => {
+    if (answered !== "") dropAnsweredFields(threadKey, answered.split("\n"));
+  }, [threadKey, answered]);
 
   const frameRef = useRef<HTMLDivElement>(null);
   // What of the pill had the keyboard.
@@ -140,52 +156,61 @@ export function StatusPill(props: {
       <PillSteps position={items.indexOf(shown) + 1} count={items.length} onStep={step} />
     ) : null;
 
-  if (shown === null) return null;
+  const announced = items.find((item) => item.kind === "folding" && item.announced !== undefined);
+  const announcer = (
+    <span role="status" className="sr-only">
+      {announced?.kind === "folding" ? announced.announced : null}
+    </span>
+  );
+  if (shown === null) return <>{announcer}</>;
   return (
-    <div
-      ref={frameRef}
-      data-status-pill
-      className="mb-2 flex min-w-0 justify-center"
-      onKeyDownCapture={dropHeldKey}
-      onFocusCapture={(event: FocusEvent<HTMLElement>) => {
-        focused.current = {
-          itemId: shown?.id ?? null,
-          step: event.target.closest<HTMLElement>("[data-pill-step]")?.dataset.pillStep,
-          field: event.target.matches(PILL_FIELD),
-        };
-      }}
-      onBlurCapture={() => (focused.current = null)}
-    >
-      {shown.kind === "folding" ? (
-        <FoldingPill
-          key={shown.id}
-          threadKey={threadKey}
-          environmentId={props.environmentId}
-          item={shown}
-          open={open}
-          steps={steps}
-        />
-      ) : (
-        <div key={shown.id} ref={letPressesPass} className="w-full max-w-xl">
-          <ComposerBannerStack
-            detached
-            items={[
-              steps === null
-                ? shown.notice
-                : {
-                    ...shown.notice,
-                    actions: (
-                      <>
-                        {shown.notice.actions}
-                        {steps}
-                      </>
-                    ),
-                  },
-            ]}
+    <>
+      {announcer}
+      <div
+        ref={frameRef}
+        data-status-pill
+        className="mb-2 flex min-w-0 justify-center"
+        onKeyDownCapture={dropHeldKey}
+        onFocusCapture={(event: FocusEvent<HTMLElement>) => {
+          focused.current = {
+            itemId: shown?.id ?? null,
+            step: event.target.closest<HTMLElement>("[data-pill-step]")?.dataset.pillStep,
+            field: event.target.matches(PILL_FIELD),
+          };
+        }}
+        onBlurCapture={() => (focused.current = null)}
+      >
+        {shown.kind === "folding" ? (
+          <FoldingPill
+            key={shown.id}
+            threadKey={threadKey}
+            environmentId={props.environmentId}
+            item={shown}
+            open={open}
+            steps={steps}
           />
-        </div>
-      )}
-    </div>
+        ) : (
+          <div key={shown.id} ref={letPressesPass} className="w-full max-w-xl">
+            <ComposerBannerStack
+              detached
+              items={[
+                steps === null
+                  ? shown.notice
+                  : {
+                      ...shown.notice,
+                      actions: (
+                        <>
+                          {shown.notice.actions}
+                          {steps}
+                        </>
+                      ),
+                    },
+              ]}
+            />
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -285,9 +310,10 @@ function FoldingPill(props: {
         <div
           id={bodyId}
           ref={letPressesPass}
-          className="max-h-[min(30rem,60dvh)] overflow-y-auto overscroll-contain"
+          // The cards bring the chat's frame, which the pill's own takes the place of.
+          className="max-h-[min(30rem,60dvh)] overflow-y-auto overscroll-contain *:data-v2-item-type:my-0 *:data-v2-item-type:border-transparent *:data-v2-item-type:bg-transparent"
         >
-          {item.body}
+          <KeptFieldsContext value={pillKeptFields(props.threadKey)}>{item.body}</KeptFieldsContext>
         </div>
       ) : null}
       <div className="flex min-w-0 items-center">

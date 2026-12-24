@@ -99,6 +99,8 @@ import { Link } from "@tanstack/react-router";
 import { AssistantCitationEmbed } from "./chat/AssistantCitationChip";
 import { MarkdownThreadLink } from "./chat/MarkdownThreadLink";
 import { configuredHostedAppUrl } from "../hostedPairing";
+import { ArtifactInlineLink } from "~/fork/ArtifactLink";
+import { parseArtifactLinkHref } from "~/fork/artifactLinks";
 import {
   BoardItemCard,
   BoardItemInlineLink,
@@ -496,6 +498,7 @@ function markdownUrlTransform(href: string) {
   if (parseComposerContextHref(href)) return href;
   if (parseThreadLinkHref(href)) return href;
   if (parseBoardLinkHref(href)) return href;
+  if (parseArtifactLinkHref(href)) return href;
   if (isWindowsDrivePathHref(href)) return href;
   if (isLocalEditorFileHref(href)) return href;
   if (parseMarkdownSandboxFileLink(href)) return href;
@@ -1459,6 +1462,7 @@ function useChatMarkdownState(
     cwd,
     diffThemeName,
     environmentId,
+    fileEnvironmentId,
     expandMedia,
     fileLinkChip,
     sourceControlMedia,
@@ -1551,7 +1555,7 @@ function MarkdownCode({
 }: ComponentProps<"code"> & { node?: HastElement | undefined }) {
   const {
     cwd,
-    environmentId,
+    fileEnvironmentId,
     homeDirectory,
     imageBaseDir,
     inlineCodeFileLinkMetaByText,
@@ -1568,10 +1572,12 @@ function MarkdownCode({
           target={boardLink}
           label={null}
           threadRef={threadRef}
-          environmentId={environmentId}
+          environmentId={fileEnvironmentId}
         />
       );
     }
+    const artifactLink = parseArtifactLinkHref(codeText.trim());
+    if (artifactLink) return <ArtifactInlineLink target={artifactLink} label={null} />;
     const fileLinkMeta =
       inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
       resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd, homeDirectory);
@@ -1614,7 +1620,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
     return <div {...props}>{children}</div>;
   },
   p: function MarkdownParagraph({ node, children, ...props }) {
-    const { skills, threadRef, environmentId, boardItemCards } = use(ChatMarkdownRendererContext);
+    const { skills, threadRef, environmentId, fileEnvironmentId, boardItemCards } = use(
+      ChatMarkdownRendererContext,
+    );
     const boardLink = boardItemCards ? standaloneBoardLink(node) : null;
     if (boardLink) {
       return (
@@ -1623,14 +1631,14 @@ const CHAT_MARKDOWN_COMPONENTS = {
           label={boardLink.label}
           markdown={`[${boardLink.label}](${boardLink.href})`}
           threadRef={threadRef}
-          environmentId={environmentId}
+          environmentId={fileEnvironmentId}
         />
       );
     }
     return (
       <p {...props}>
         {renderSkillInlineMarkdownChildren(
-          renderBoardInlineMarkdownChildren(children, threadRef, environmentId),
+          renderBoardInlineMarkdownChildren(children, threadRef, fileEnvironmentId),
           skills,
           threadRef,
           environmentId,
@@ -1675,11 +1683,13 @@ const CHAT_MARKDOWN_COMPONENTS = {
     );
   },
   li: function MarkdownListItem({ node: _node, children, ...props }) {
-    const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
+    const { skills, threadRef, environmentId, fileEnvironmentId } = use(
+      ChatMarkdownRendererContext,
+    );
     return (
       <li {...props}>
         {renderSkillInlineMarkdownChildren(
-          renderBoardInlineMarkdownChildren(children, threadRef, environmentId),
+          renderBoardInlineMarkdownChildren(children, threadRef, fileEnvironmentId),
           skills,
           threadRef,
           environmentId,
@@ -1739,6 +1749,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       canOperatePreview,
       cwd,
       environmentId,
+      fileEnvironmentId,
       homeDirectory,
       imageBaseDir,
       markdownFileLinkMetaByHref,
@@ -1779,9 +1790,13 @@ const CHAT_MARKDOWN_COMPONENTS = {
           target={boardLink}
           label={hastPlainTextDeep(node) || boardLink.itemId}
           threadRef={threadRef}
-          environmentId={environmentId}
+          environmentId={fileEnvironmentId}
         />
       );
+    }
+    const artifactLink = href ? parseArtifactLinkHref(href) : null;
+    if (artifactLink) {
+      return <ArtifactInlineLink target={artifactLink} label={hastPlainTextDeep(node)} />;
     }
     const threadLink = href ? parseChatThreadLinkHref(href, environmentId) : null;
     if (threadLink) {
@@ -2606,6 +2621,7 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
           const codeText = hastPlainTextDeep(node);
           return (
             parseBoardLinkHref(codeText.trim()) !== null ||
+            parseArtifactLinkHref(codeText.trim()) !== null ||
             (inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
               resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd, homeDirectory)) !=
               null

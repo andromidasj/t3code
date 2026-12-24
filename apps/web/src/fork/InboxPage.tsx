@@ -15,18 +15,14 @@ import {
   KeyRoundIcon,
   LinkIcon,
   ListChecksIcon,
-  ListFilterIcon,
   ListTodoIcon,
   MessageCircleQuestionMarkIcon,
   MessageSquareIcon,
-  SearchIcon,
   SendIcon,
   ShieldQuestionMarkIcon,
   SplitIcon,
   SquarePenIcon,
   TriangleAlertIcon,
-  XIcon,
-  PlugIcon,
   type LucideIcon,
 } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -34,21 +30,10 @@ import { shallow } from "zustand/shallow";
 
 import { PullRequestListGhost } from "~/components/pullRequest/PullRequestGhosts";
 import { draftPenClassName } from "~/components/sidebar/SidebarThreadRow";
-import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "~/components/ui/empty";
 import { Button } from "~/components/ui/button";
 import { MenuItem, MenuSeparator } from "~/components/ui/menu";
-import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { SidebarInset } from "~/components/ui/sidebar";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
@@ -76,7 +61,7 @@ import {
   type BoardItemRow,
 } from "./board.logic";
 import { askListLine } from "./askTurns.logic";
-import { boardThreadLinkRef, readableBoardAnswer } from "./boardAnswer.logic";
+import { readableBoardAnswer } from "./boardAnswer.logic";
 import type { BoardDataSnapshot } from "./boardData";
 import { resolveBoardAsk, type BoardAskRef } from "./boardLinks";
 import { BoardRefreshStatus } from "./boardPanels";
@@ -86,9 +71,9 @@ import {
   useBoardSentAnswers,
   type BoardSentAnswers,
 } from "./boardSentAnswers";
-import { updateForkSettings, useForkSettings } from "./forkSettings";
+import { updateForkSettings } from "./forkSettings";
 import { groupProjects, type ProjectGroup } from "./homeProjects.logic";
-import { useSpaceOfAsk } from "./useSpaceScope";
+import { useSpaceOfDesk } from "./useSpaceScope";
 import {
   findInboxAsk,
   findInboxRequest,
@@ -114,7 +99,7 @@ import {
   type InboxTab,
   NO_INBOX_FILTER,
 } from "./inbox.logic";
-import { InboxFilterMenu, InboxFilterPills } from "./InboxFilterMenu";
+import { ListFilterMenu, ListFilterPills, tabFacets } from "./InboxFilterMenu";
 import { InboxLaneGroups } from "./InboxLanes";
 import {
   InboxGroup,
@@ -124,7 +109,9 @@ import {
   InboxRowMenu,
   InboxRows,
   InboxRowStatus,
+  UnreadMark,
 } from "./InboxListRow";
+import { InboxEmpty, InboxListBody, InboxReadFailed, useInboxListProps } from "./InboxListShell";
 import { useInboxOpened, type InboxOpened } from "./inboxOpened";
 import { useCoveredListPlace } from "./inboxRowDrawing";
 import { InboxZero } from "./InboxZero";
@@ -163,17 +150,13 @@ import { InboxMoveMenuItems, InboxSnoozeTimes } from "./InboxMoveMenu";
 import { inboxWakeLabel } from "./inboxMoves.logic";
 import { RUNNING_DOT_CLASS } from "./runningLook";
 import { Age, inboxThreadTitle, useInboxTabLabels } from "./InboxSidebar";
-import { onInboxListKeyDown } from "./inboxKeys";
 import {
   focusInboxList,
   INBOX_PATH,
-  INBOX_SEARCH_INPUT,
   inboxFirstRow,
   inboxScrollPlace,
   isInboxAskUnread,
-  rememberInboxRowFocus,
   rememberInboxRowInSight,
-  rememberInboxScroll,
   restoreInboxScroll,
   takeInboxScroll,
   useActiveSpaceViewKey,
@@ -183,7 +166,7 @@ import {
   inboxTabSearch,
 } from "./inboxView";
 import {
-  heldThreadShell,
+  scopedLinkRef,
   inboxAskThreadWaits,
   useInbox,
   useInboxAnswerBlock,
@@ -263,6 +246,7 @@ export function InboxPage() {
 
   // Every desk of the Space's Board, so one with only Today or jobs can be picked too.
   const desks = data?.desks ?? [];
+  const filterProps = { filter, desks, facets: tabFacets(all, tab, filter), onChange: setFilter };
   const filtered = isInboxFilterActive(filter);
   // No Board yet, and a machine still to answer: a later read with still none to show isn't this.
   const firstRead =
@@ -487,13 +471,7 @@ export function InboxPage() {
               }
               toolbar={
                 <>
-                  <InboxFilterMenu
-                    all={all}
-                    tab={tab}
-                    filter={filter}
-                    desks={desks}
-                    onChange={setFilter}
-                  />
+                  <ListFilterMenu {...filterProps} />
                   {/* The notice below says a read failed. */}
                   <BoardRefreshStatus
                     board={{ ...board, error: null }}
@@ -502,15 +480,7 @@ export function InboxPage() {
                   />
                 </>
               }
-              pills={
-                <InboxFilterPills
-                  all={all}
-                  tab={tab}
-                  filter={filter}
-                  desks={desks}
-                  onChange={setFilter}
-                />
-              }
+              pills={<ListFilterPills {...filterProps} />}
             />
           )}
         </div>
@@ -596,7 +566,10 @@ function InboxFindAsk(props: {
   const navigate = useNavigate();
   const router = useRouter();
   const key = props.gone ?? resolveBoardAsk(props.board, props.find);
-  const otherSpace = useSpaceOfAsk(props.board.data, key ?? null);
+  const otherSpace = useSpaceOfDesk(
+    props.board.data,
+    key == null ? undefined : parseBoardItemKey(key)?.deskSlug,
+  );
   const connected: ReadonlyArray<string> = useConnectedEnvironmentIds();
   // Whether its absence proves nothing: its Board didn't read, or its machine isn't connected.
   const unread = (resolved: string | null) => {
@@ -655,27 +628,16 @@ function InboxBoardFailed(props: {
   const gt = useGT();
   const machine = props.machines.length === 1 ? props.machines[0]! : "";
   return (
-    <Alert variant="warning" size="compact" data-inbox-board-failed>
-      <TriangleAlertIcon />
-      <AlertDescription>
-        <Tooltip>
-          <TooltipTrigger render={<span />}>
-            {machine === ""
-              ? gt`Couldn't load the board. Some asks may be missing.`
-              : gt`Couldn't load the board on ${{ machine }}. Some asks may be missing.`}
-          </TooltipTrigger>
-          <TooltipPopup side="bottom" className="max-w-80 whitespace-pre-wrap break-all">
-            {props.error}
-          </TooltipPopup>
-        </Tooltip>
-      </AlertDescription>
-      <AlertAction>
-        <Button size="xs" variant="outline" onClick={props.onRetry}>
-          <RefreshIcon refreshing={props.refreshing} />
-          {gt`Retry`}
-        </Button>
-      </AlertAction>
-    </Alert>
+    <InboxReadFailed
+      message={
+        machine === ""
+          ? gt`Couldn't load the board. Some asks may be missing.`
+          : gt`Couldn't load the board on ${{ machine }}. Some asks may be missing.`
+      }
+      error={props.error}
+      refreshing={props.refreshing}
+      onRetry={props.onRetry}
+    />
   );
 }
 
@@ -732,8 +694,6 @@ function InboxMainList(props: {
   const { environments } = useEnvironments();
   const [sentAnswers] = useBoardSentAnswers();
   const shells = useQuietThreadShells();
-  const { inboxShortcuts } = useForkSettings();
-  const router = useRouter();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);
   const moveAsk = useMoveInboxAsk(model);
   const openClosed = useOpenClosedAsk();
@@ -981,45 +941,13 @@ function InboxMainList(props: {
     setInboxSearch(inboxSearchKey(spaceKey, tab), null);
     leaveSearch();
   };
-  const listProps = {
+  const listProps = useInboxListProps({
     ref: listRef,
-    "data-inbox-list": true,
-    "data-inbox-tab": tab,
-    role: "region",
-    "aria-label": props.label,
-    onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
-      // Not from a row's menu or the Filter menu, whose keys React bubbles here from their portals.
-      const inside = event.target instanceof Node && event.currentTarget.contains(event.target);
-      if (inside && props.search !== null && !event.nativeEvent.isComposing) {
-        const row = event.target instanceof HTMLElement ? event.target : null;
-        const bare = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
-        if (event.key === "Escape" && bare) {
-          event.preventDefault();
-          clearSearch();
-          return;
-        }
-        // Up from the first result goes back to the search field.
-        if (
-          event.key === "ArrowUp" &&
-          bare &&
-          row?.dataset.inboxRow !== undefined &&
-          event.currentTarget.querySelector("[data-inbox-row]") === row
-        ) {
-          event.preventDefault();
-          event.currentTarget.querySelector<HTMLElement>(INBOX_SEARCH_INPUT)?.focus();
-          return;
-        }
-      }
-      onInboxListKeyDown(event, inboxShortcuts, { router });
-    },
-    onFocus: (event: React.FocusEvent<HTMLDivElement>) => {
-      if (event.target instanceof HTMLElement && event.target.dataset.inboxRow !== undefined) {
-        rememberInboxRowFocus(event.currentTarget, event.target);
-      }
-    },
-    onScroll: (event: React.UIEvent<HTMLDivElement>) =>
-      rememberInboxScroll(inboxScrollPlace({ tab }), event.currentTarget.scrollTop),
-  };
+    tab,
+    label: props.label,
+    search: props.search,
+    clearSearch,
+  });
   if (props.zero) {
     return (
       // Inbox zero's scene runs edge to edge, with no scrollbar gutters beside it.
@@ -1048,91 +976,82 @@ function InboxMainList(props: {
   // Until a Board first answers, or while an empty list may still fill, its rows' places stand in.
   const waiting = !props.boardRead || (empty && props.pending);
   return (
-    <div
-      {...listProps}
-      // Rows keep the list's place as they are drawn (useInboxRowDrawn), which the browser's
-      // anchoring would do again. The scroll padding keeps a row the keys reach clear of the fade.
-      className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 scroll-pt-(--workspace-titlebar-scroll-fade-height) scroll-pb-2 overflow-y-auto [overflow-anchor:none]"
+    <InboxListBody
+      listProps={listProps}
+      field={
+        <InboxSearchField
+          tab={tab}
+          query={props.search ?? ""}
+          results={results}
+          onLeave={leaveSearch}
+        />
+      }
+      toolbar={props.toolbar}
+      pills={props.pills}
+      notice={props.notice}
     >
-      <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex min-w-0 basis-full @lg/inbox:flex-1 @lg/inbox:basis-0">
-              <InboxSearchField
-                tab={tab}
-                query={props.search ?? ""}
-                results={results}
-                onLeave={leaveSearch}
+      {waiting ? <PullRequestListGhost rows={5} caption={gt`Loading the board…`} /> : null}
+      {empty ? (
+        waiting ? null : (
+          <InboxTabEmpty
+            tab={tab}
+            filtered={props.filtered}
+            query={searching ? (props.search ?? "").trim() : ""}
+            unreadAsks={props.unreadAsks}
+            refreshing={props.refreshing}
+            onConnect={props.onConnect}
+            onRefresh={props.onRefresh}
+            onClearFilter={props.onClearFilter}
+            onClearSearch={clearSearch}
+          />
+        )
+      ) : (
+        <InboxSearchQuery query={searching ? (props.search ?? "") : ""}>
+          <div className="flex flex-col gap-4">
+            {tab === "needs" && lists.length > 0 ? (
+              <div role="group" aria-label={gt`Asks`} className="flex flex-col gap-4">
+                {lists}
+              </div>
+            ) : (
+              lists
+            )}
+            {lanes.length === 0 ? null : (
+              <InboxLaneGroups
+                lanes={model.lanes}
+                from={listed}
+                machineOf={machineOf}
+                searching={searching}
+                onOpen={({ thread }) =>
+                  void openThread({ environmentId: thread.environmentId, threadId: thread.id })
+                }
               />
-            </div>
-            {props.toolbar}
+            )}
+            {replies.length === 0 ? null : (
+              <InboxGroup
+                label={gt({
+                  context: "inbox group of the user's threads with an unseen reply",
+                })`Replies`}
+                rows={replies.map((entry, index) => (
+                  <InboxThreadRow
+                    key={entry.key}
+                    index={listed + index}
+                    entry={entry}
+                    source={machineOf(entry.thread.environmentId)}
+                    onOpen={onOpenThread}
+                  />
+                ))}
+              />
+            )}
           </div>
-          {props.pills}
-          {props.notice}
+        </InboxSearchQuery>
+      )}
+      {/* What closed is asks and jobs, so the projects' list doesn't lead there. */}
+      {tab === "closed" || tab === "projects" ? null : (
+        <div className="flex px-1.5">
+          <InboxRecentlyClosedLink count={model.closed.length} />
         </div>
-        {waiting ? <PullRequestListGhost rows={5} caption={gt`Loading the board…`} /> : null}
-        {empty ? (
-          waiting ? null : (
-            <InboxEmpty
-              tab={tab}
-              filtered={props.filtered}
-              query={searching ? (props.search ?? "").trim() : ""}
-              unreadAsks={props.unreadAsks}
-              refreshing={props.refreshing}
-              onConnect={props.onConnect}
-              onRefresh={props.onRefresh}
-              onClearFilter={props.onClearFilter}
-              onClearSearch={clearSearch}
-            />
-          )
-        ) : (
-          <InboxSearchQuery query={searching ? (props.search ?? "") : ""}>
-            <div className="flex flex-col gap-4">
-              {tab === "needs" && lists.length > 0 ? (
-                <div role="group" aria-label={gt`Asks`} className="flex flex-col gap-4">
-                  {lists}
-                </div>
-              ) : (
-                lists
-              )}
-              {lanes.length === 0 ? null : (
-                <InboxLaneGroups
-                  lanes={model.lanes}
-                  from={listed}
-                  machineOf={machineOf}
-                  searching={searching}
-                  onOpen={({ thread }) =>
-                    void openThread({ environmentId: thread.environmentId, threadId: thread.id })
-                  }
-                />
-              )}
-              {replies.length === 0 ? null : (
-                <InboxGroup
-                  label={gt({
-                    context: "inbox group of the user's threads with an unseen reply",
-                  })`Replies`}
-                  rows={replies.map((entry, index) => (
-                    <InboxThreadRow
-                      key={entry.key}
-                      index={listed + index}
-                      entry={entry}
-                      source={machineOf(entry.thread.environmentId)}
-                      onOpen={onOpenThread}
-                    />
-                  ))}
-                />
-              )}
-            </div>
-          </InboxSearchQuery>
-        )}
-        {/* What closed is asks and jobs, so the projects' list doesn't lead there. */}
-        {tab === "closed" || tab === "projects" ? null : (
-          <div className="flex px-1.5">
-            <InboxRecentlyClosedLink count={model.closed.length} />
-          </div>
-        )}
-      </WorkspacePageContainer>
-    </div>
+      )}
+    </InboxListBody>
   );
 }
 
@@ -1154,8 +1073,8 @@ function InboxRecentlyClosedLink(props: { count: number }) {
   );
 }
 
-/** A list with no rows: what that means, and the one thing to do about it. */
-function InboxEmpty(props: {
+/** A tab with no rows: what that means, and the one thing to do about it. */
+function InboxTabEmpty(props: {
   readonly tab: InboxTab;
   readonly filtered: boolean;
   /** The list's search, or empty while none. */
@@ -1168,116 +1087,56 @@ function InboxEmpty(props: {
   readonly onClearSearch: () => void;
 }) {
   const gt = useGT();
-  const { tab, unreadAsks, onConnect } = props;
-  // Not disabled as it reads, which would drop the keyboard's focus; a read under way takes no other.
-  const refresh = (label: string) => (
-    <Button size="sm" variant="outline" onClick={props.onRefresh}>
-      <RefreshIcon size="sm" refreshing={props.refreshing} />
-      {label}
-    </Button>
-  );
-  const shown: {
-    readonly icon: LucideIcon;
-    readonly title: string;
-    readonly detail: string;
-    readonly action: ReactNode;
-  } =
-    props.query !== ""
-      ? {
-          icon: SearchIcon,
-          title: gt`Nothing matches your search`,
-          detail: gt`Try fewer words, or the name of a desk or a thread.`,
-          action: (
-            <Button size="sm" variant="outline" onClick={props.onClearSearch}>
-              <XIcon />
-              {gt`Clear search`}
-            </Button>
-          ),
-        }
-      : props.filtered
-        ? {
-            icon: ListFilterIcon,
-            title: gt`Nothing here matches this filter`,
-            detail: gt`Clear it to see the whole list.`,
-            action: (
-              <Button size="sm" variant="outline" onClick={props.onClearFilter}>
-                <XIcon />
-                {gt`Clear filter`}
-              </Button>
-            ),
-          }
-        : onConnect !== null
-          ? {
-              icon: PlugIcon,
-              title: gt`No board is connected`,
-              detail: gt`Connect one to see what your bots need, run and plan.`,
-              action: (
-                <Button size="sm" onClick={onConnect}>
-                  <PlugIcon />
-                  {gt`Connect board`}
-                </Button>
-              ),
-            }
-          : tab === "needs" && unreadAsks !== null
-            ? {
-                icon: TriangleAlertIcon,
-                title:
-                  unreadAsks.desk === null
-                    ? gt`Some asks couldn't be read`
-                    : gt`Some ${{ desk: unreadAsks.desk }} asks couldn't be read`,
-                detail: gt`Something may still need you.`,
-                action: refresh(gt`Try again`),
-              }
-            : {
-                ...{
-                  needs: {
-                    icon: InboxIcon,
-                    title: gt`Nothing needs you`,
-                    detail: gt`Asks from your bots show up here.`,
-                  },
-                  running: {
-                    icon: BotIcon,
-                    title: gt`Nothing is running`,
-                    detail: gt`Jobs, and the asks a bot is working on, show up here.`,
-                  },
-                  projects: {
-                    icon: FolderKanbanIcon,
-                    title: gt`No projects`,
-                    detail: gt`Projects your bots keep on the board show up here.`,
-                  },
-                  closed: {
-                    icon: ArchiveIcon,
-                    title: gt`Nothing closed in the last 7 days`,
-                    detail: gt`Asks you answer and jobs that end are kept here for a week.`,
-                  },
-                  snoozed: {
-                    icon: AlarmClockIcon,
-                    title: gt`Nothing is snoozed`,
-                    detail: gt`Snooze an ask from its row, and it waits here until it wakes.`,
-                  },
-                }[tab],
-                action: refresh(gt`Check again`),
-              };
+  const { tab, unreadAsks } = props;
   return (
-    <Empty size="compact">
-      <EmptyMedia variant="icon">
-        <shown.icon />
-      </EmptyMedia>
-      <EmptyHeader>
-        <EmptyTitle>{shown.title}</EmptyTitle>
-        <EmptyDescription>{shown.detail}</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>{shown.action}</EmptyContent>
-    </Empty>
+    <InboxEmpty
+      {...props}
+      searchHint={gt`Try fewer words, or the name of a desk or a thread.`}
+      otherwise={
+        tab === "needs" && unreadAsks !== null
+          ? {
+              icon: TriangleAlertIcon,
+              title:
+                unreadAsks.desk === null
+                  ? gt`Some asks couldn't be read`
+                  : gt`Some ${{ desk: unreadAsks.desk }} asks couldn't be read`,
+              detail: gt`Something may still need you.`,
+              refresh: gt`Try again`,
+            }
+          : {
+              ...{
+                needs: {
+                  icon: InboxIcon,
+                  title: gt`Nothing needs you`,
+                  detail: gt`Asks from your bots show up here.`,
+                },
+                running: {
+                  icon: BotIcon,
+                  title: gt`Nothing is running`,
+                  detail: gt`Jobs, and the asks a bot is working on, show up here.`,
+                },
+                projects: {
+                  icon: FolderKanbanIcon,
+                  title: gt`No projects`,
+                  detail: gt`Projects your bots keep on the board show up here.`,
+                },
+                closed: {
+                  icon: ArchiveIcon,
+                  title: gt`Nothing closed in the last 7 days`,
+                  detail: gt`Asks you answer and jobs that end are kept here for a week.`,
+                },
+                snoozed: {
+                  icon: AlarmClockIcon,
+                  title: gt`Nothing is snoozed`,
+                  detail: gt`Snooze an ask from its row, and it waits here until it wakes.`,
+                },
+              }[tab],
+              refresh: gt`Check again`,
+            }
+      }
+    />
   );
 }
-
-const scopedLinkRef = (href: string | null): ScopedThreadRef | null => {
-  const ref = boardThreadLinkRef(href, heldThreadShell);
-  return ref === null
-    ? null
-    : scopeThreadRef(EnvironmentId.make(ref.environmentId), ThreadId.make(ref.threadId));
-};
 
 /** The thread an ask names as its own, the one its source shows; its desk's name stands in. */
 const askThreadRef = (row: BoardItemRow) => scopedLinkRef(row.item.thread);
@@ -1545,18 +1404,6 @@ function StuckMark() {
       role="img"
       aria-label={gt({ context: "an inbox row nothing has moved in a while" })`Stuck`}
       className="size-1.5 rounded-full bg-destructive"
-    />
-  );
-}
-
-function UnreadMark() {
-  const gt = useGT();
-  return (
-    <span
-      data-inbox-unread
-      role="img"
-      aria-label={gt`Unread`}
-      className="size-1.5 rounded-full bg-primary"
     />
   );
 }

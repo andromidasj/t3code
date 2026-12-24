@@ -85,8 +85,11 @@ export async function readBoardDeclaration(
   return result.value.exists === false ? [] : parseBoardDeclaration(result.value.contents);
 }
 
-/** Reads and writes files beside the Board's data.json, through the same environment. */
-export function boardSiblingIo(file: BoardFile): MetricsIo {
+/**
+ * Reads and writes files beside the Board's data.json, through the same environment; `what` names
+ * them in traces.
+ */
+export function boardSiblingIo(file: BoardFile, what = "Home metrics"): MetricsIo {
   const locate = async (name: string) => {
     const { environmentId, cwd, relativePath } = await resolveBoardFile(file);
     const slash = relativePath.lastIndexOf("/");
@@ -104,7 +107,7 @@ export function boardSiblingIo(file: BoardFile): MetricsIo {
           environmentId,
           input: { cwd, relativePath, allowMissing: true },
         }),
-        { label: "Read Home metrics", reportFailure: false, refresh: true },
+        { label: `Read ${what}`, reportFailure: false, refresh: true },
       );
       if (result._tag === "Failure" || result.value.truncated) {
         throw new Error("Couldn't read " + relativePath);
@@ -120,7 +123,7 @@ export function boardSiblingIo(file: BoardFile): MetricsIo {
         appAtomRegistry,
         projectEnvironment.writeFile,
         { environmentId, input: { cwd, relativePath, contents: text } },
-        { label: "Save Home metrics", reportFailure: false },
+        { label: `Save ${what}`, reportFailure: false },
       );
       if (result._tag === "Failure") throw new Error("Couldn't write " + relativePath);
     },

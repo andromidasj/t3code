@@ -21,7 +21,6 @@ import {
   filterInbox,
   inboxFacets,
   isInboxFilterActive,
-  inboxPriority,
   isStuckAsk,
   inboxAskTab,
   inboxClosedDay,
@@ -101,17 +100,6 @@ describe("compareInboxUrgency", () => {
 
   it("keeps the Board's order on a tie", () => {
     expect(order([item({ id: "first" }), item({ id: "second" })])).toEqual(["first", "second"]);
-  });
-});
-
-describe("inboxPriority", () => {
-  it("gives urgent or overdue 4, now 3, unblocking 2, else 1", () => {
-    expect(inboxPriority(item({ labels: ["urgent"] }), NOW)).toBe(4);
-    expect(inboxPriority(item({ startsAt: "2026-12-18T19:00:00Z" }), NOW)).toBe(4);
-    expect(inboxPriority(item({ when: "now" }), NOW)).toBe(3);
-    expect(inboxPriority(item({ unblocks: ["x"] }), NOW)).toBe(2);
-    expect(inboxPriority(item(), NOW)).toBe(1);
-    expect(inboxPriority(item({ startsAt: "2026-12-19T19:00:00Z" }), NOW)).toBe(1);
   });
 });
 

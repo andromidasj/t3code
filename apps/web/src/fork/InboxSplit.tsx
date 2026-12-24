@@ -83,16 +83,10 @@ export function InboxSplit(props: {
   const replyTo = useAnswerableAskKey(kind === "ask" && askThread === null ? key : null);
   const requestThread = useInboxRequestThread();
   const itemKey = kind === "ask" ? key : null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- notes what shows for outside this panel's life: the closed panel's toggle opens it again, and picking Full puts an ask over its thread
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- notes what shows for outside this panel's life: the closed panel's toggle opens it again
   useEffect(() => {
-    const { splitItems } = useInboxUiStore.getState();
-    useInboxUiStore.setState({
-      splitLast: { place, key },
-      ...(itemKey === null || splitItems.has(itemKey)
-        ? {}
-        : { splitItems: new Set([...splitItems, itemKey]) }),
-    });
-  }, [itemKey, key, place]);
+    useInboxUiStore.setState({ splitLast: { place, key } });
+  }, [key, place]);
   useInboxReplyHere(kind === "ask" ? selection.row : null, askThread);
 
   const threadRef = kind === "ask" ? askThread : kind === "request" ? selection.threadRef : null;

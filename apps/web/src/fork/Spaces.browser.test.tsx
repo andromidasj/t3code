@@ -23,7 +23,7 @@ import { useProjects, useQuietThreadShells } from "~/state/entities";
 import { makeThreadFixture } from "~/test-fixtures";
 import type { Project } from "~/types";
 
-import { act, render, stubGlobal } from "../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { ForkHistorySwipeNavigation } from "./ForkHistorySwipeNavigation";
 import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./forkSettings";
 import { FORK_SETTINGS_STORAGE_KEY } from "./forkSettingsKey";
@@ -223,12 +223,16 @@ async function swipe(target: HTMLElement, distance: number, options: { readonly 
   });
 }
 const settledOn = (id: string) =>
-  vi.waitFor(() => {
-    const pager = document.querySelector<HTMLElement>('[data-testid="space-pager"]')!;
-    const at = pager.scrollLeft / pager.clientWidth;
-    expect(Math.abs(at - Math.round(at))).toBeLessThan(0.01);
-    expect(readForkSettings().activeSpaceId).toBe(id);
-  });
+  vi.waitFor(
+    () => {
+      const pager = document.querySelector<HTMLElement>('[data-testid="space-pager"]')!;
+      const at = pager.scrollLeft / pager.clientWidth;
+      expect(Math.abs(at - Math.round(at))).toBeLessThan(0.01);
+      expect(readForkSettings().activeSpaceId).toBe(id);
+    },
+    // A throttled page on a busy machine takes up to two seconds to turn and open.
+    { timeout: 5000 },
+  );
 
 const pagerElement = () => document.querySelector<HTMLElement>('[data-testid="space-pager"]')!;
 /** How far, in pixels, the pager strays from where it is now. */
@@ -307,6 +311,60 @@ describe("Spaces sidebar", () => {
     await settledOn("work");
     // Eagle Eye was only passed through.
     expect(stored).toEqual(["home"]);
+    expect(shownSpace()).toContain("Work");
+  });
+
+  /** A second swipe the pager never followed: it still rests at Eagle Eye when this resolves. */
+  async function heldAtEagleEye(trackpad: ReturnType<typeof stubTrackpad>) {
+    const pager = pagerElement();
+    const again = trackpad.nextScrollOnce(pager, (at) => at >= 0.5);
+    await swipe(row(chiefBrief)!, -170, { speed: 4000 });
+    await again;
+    await vi.waitFor(() => {
+      expect(pager.scrollLeft).toBe(pager.clientWidth);
+      expect(pager.scrollWidth).toBe(3 * pager.clientWidth);
+    });
+    // Wheels from a script count as the fingers' movement and scroll nothing.
+    pager.dispatchEvent(new WheelEvent("wheel", { deltaX: 200, bubbles: true }));
+    return pager;
+  }
+
+  it("still turns to the next Space when the browser drops the turn as its own glide ends", async () => {
+    using stack = new DisposableStack();
+    await setup(stack);
+    const trackpad = stubTrackpad(stack);
+    await using _screen = await renderSidebar();
+    await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
+    const pager = await heldAtEagleEye(trackpad);
+
+    trackpad.end();
+    pager.scrollTo({ left: pager.scrollLeft, behavior: "instant" });
+    pager.dispatchEvent(new Event("scrollend"));
+    await settledOn("work");
+    expect(shownSpace()).toContain("Work");
+  });
+
+  it("opens the Space it rests on, not the one before, when that is due before it is drawn", async () => {
+    using stack = new DisposableStack();
+    await setup(stack);
+    const trackpad = stubTrackpad(stack);
+    await using _screen = await renderSidebar();
+    await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
+    const pager = await heldAtEagleEye(trackpad);
+
+    stack.use(fakeTimers());
+    // After the pager's own listener, and before React renders what it asked for.
+    const due = new Promise<void>((resolve) => {
+      pager.addEventListener("scrollend", () => {
+        if (pager.scrollLeft !== 2 * pager.clientWidth) return;
+        vi.advanceTimersByTime(100);
+        resolve();
+      });
+    });
+    trackpad.end();
+    await due;
+    expect(readForkSettings().activeSpaceId).toBe("work");
+    await settledOn("work");
     expect(shownSpace()).toContain("Work");
   });
 

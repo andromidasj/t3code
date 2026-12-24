@@ -22,6 +22,7 @@ import { InboxDetailToolbar } from "./InboxDetailToolbar";
 import { InboxAskSteps } from "./InboxItemView";
 import { inboxKeyActs } from "./inboxKeys";
 import { useInboxRequestThread } from "./inboxRequests";
+import { dropSecondPress } from "./inboxSecondPress";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import { matchesInboxShortcut } from "./inboxShortcuts.logic";
 import { Age } from "./InboxSidebar";
@@ -201,6 +202,7 @@ export function InboxRequestBar(props: {
       sameThread !== undefined &&
       (listed === null || listed.spaceId === readActiveSpaceViewKey())
     ) {
+      dropSecondPress();
       void openEntry(sameThread, "needs", { replace: true });
       return;
     }
@@ -215,6 +217,7 @@ export function InboxRequestBar(props: {
     if (open === undefined) {
       void navigate({ to: INBOX_PATH, search: inboxTabSearch("needs"), replace: true });
     } else {
+      dropSecondPress();
       void openEntry(open, "needs", { replace: true });
     }
   });

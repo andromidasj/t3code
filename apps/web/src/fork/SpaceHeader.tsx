@@ -16,8 +16,8 @@ export function SpaceHeader(props: {
   const space = view.shownSpace;
   return (
     <div data-fork-space-slide data-testid="space-section" className="mt-1 flex flex-col">
-      <div data-testid="space-header" className="flex h-10 items-center gap-2 pr-0.5 pl-1.5">
-        <SpaceBadge icon={space.icon} tint={space.tint} />
+      <div data-testid="space-header" className="flex h-8 items-center gap-2 ps-2 pe-1">
+        <SpaceBadge icon={space.icon} tint={space.tint} size="row" />
         <span className="min-w-0 flex-1 truncate font-semibold text-sm tracking-tight text-sidebar-foreground">
           {space.name}
         </span>

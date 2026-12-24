@@ -248,19 +248,19 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Set a domain, edit success criteria or exclude a match. Device edits stay local.
      Use **Copy milestone for bot** to share one.
    - Board (not in Inbox mode): lists and item details follow the chat width setting. Choose a view beside Back and a
-     grouping beside the Board filters. Needs me counts live threads
+     grouping beside the Board filters. Needs you counts live threads
      waiting on you plus ready bot-desk items, the same number as the sidebar's Board button and
      the bot chips until a domain or label is picked (the sidebar keeps the whole board's count);
      items not ready yet and later ones fold below it. Group (kept on this Mac)
      sorts ready items by priority, type, bot, domain or not at all. A desk that tags its items
      with `domains` and `labels` adds domain chips (with each one's ready count) and label chips
-     above Needs me, on the page and in the Board tab: picks in a row add up, the two rows
+     above Needs you, on the page and in the Board tab: picks in a row add up, the two rows
      narrow each other, All clears a row, and the picks are kept on this Mac. They filter the
      desk's items, not live threads. Untagged desks show neither row nor the Domain grouping.
      On a thread, the sidebar's Board button and ⌥⇧⌘B open or close a Board tab beside the chat
      instead (also in the right panel's + menu); elsewhere they open the Board page. The tab shows
      the thread's bot's items (a lane delegated from a bot counts as that bot's) with a
-     `<bot> | All` switch, or every bot with a Bot picker; its View menu picks Needs me, All,
+     `<bot> | All` switch, or every bot with a Bot picker; its View menu picks Needs you, All,
      Today or Jobs, and ⤢ opens the full Board. Click an item for its details in the tab
      (← Board goes back, pull request links open as tabs beside it); another bot's item has
      Open in <bot>, which opens that bot's thread with the item's details beside it.
@@ -326,7 +326,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      In a chat (and its queue), a sent message's `Board <id>:` shows as a link with the ask's title; copy, edit and send
      keep the text as sent, and an id the Board doesn't list stays as written.
      An open item shows "3 of 12" with previous/next buttons, in the list's order and filter,
-     in views that list items (Needs me, All); they stop at either end. Keys, on the Board
+     in views that list items (Needs you, All); they stop at either end. Keys, on the Board
      page and in the tab while focus is on the Board (never in a field): ↓/↑ move down
      the list, Enter opens, ⌘Enter opens the thread (an item's bot thread) full screen, Esc
      closes the item. While an item is open on the Board page, ↓/↑ from the list go to the
@@ -334,9 +334,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
    - Inbox: Inbox mode is Spaces and the Board both on, so it needs Spaces: with Spaces off there
      is no Inbox, and Home and the Board return (this Mac keeps Spaces on). Under the Space's
      header the sidebar is one flat list that never changes shape: the Inbox's places **Needs
-     you** (its count amber while it holds any), **Running** (a still green dot while it holds
+     you** (its count amber while it holds any), **Running** (a still dot while it holds
      any), **Snoozed** and **Projects**, each with its whole count (the Inbox page's picks don't
-     narrow it), up to 4 of the Space's projects right under Projects (below) or, with none, a divider, then a plain THREADS label (a heading, not a control) and the Space's thread
+     narrow it), up to 4 of the Space's projects right under Projects (below), then a plain Threads label (a heading, not a control) and the Space's thread
      list, its native rows as ever, filling the rest and scrolling; search lists threads in place
      of the places. Running was In progress; links and places kept from earlier builds open it. A place opens its list in the main panel, a thread its chat. ⌥⇧⌘I (**Inbox: Open Needs
      you**, `Ctrl+Alt+Shift+I` off macOS; the Needs you row's tooltip shows it) opens, from a
@@ -359,7 +359,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      ask comes back at its scroll (kept for the session). The Inbox reads the Space's Board items
      ("asks"), as the Board does. The main panel's Inbox list (`/inbox`) is titled after the place
      picked: **Needs you** (open, now or anytime, or past their start), **Running** or
-     **Snoozed**; each list ends in a small **Recently closed** link to the last 7 days' closed
+     **Snoozed**; each list but Projects ends in a small **Recently closed** link to the last 7 days' closed
      asks. (The Needs you tab is not upstream's Needs you thread status, a thread whose
      agent waits on something only you can finish; that status shows on thread rows.) Running
      lists, as compact cards in one order, the open runs its desks publish (`desks[i].runs`, the
@@ -428,7 +428,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      while open says so, with Back to Recently closed. A Space comes back on the closed ask it
      had open. A Board link
      to a closed ask opens it there. Snoozed lists this Mac's snoozes and start times still ahead, soonest first, each
-     "wakes Mon 9:00 AM", then the asks with "No wake time" (this Mac's parks, `when: later`, and
+     "Wakes Mon 9:00 AM", then the asks with "No wake time" (this Mac's parks, `when: later`, and
      asks not ready yet, whose banner says why), oldest first. A link or a switch back to the
      Parked tab of earlier builds opens Snoozed. **Projects** lists the desks' `projects` (the
      bots keep them, BOARD.md `open/projects.json`) as cards in three groups, each by priority, then
@@ -438,7 +438,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      to three chips, then "+N", for what its project thread's lineage (as Home's) has open: live runs
      (each opens its job view), open asks, and open pull requests, by the newest copy any of its
      threads has (in the right panel); a project without a thread has no lineage and matches nothing.
-     Under 42rem, as beside an open project, a card keeps the ring, name, pill and due date. ↑/↓,
+     Under 42rem, as beside an open project, the chips are left out; under
+     28rem the pill goes under the name. ↑/↓,
      ⌘↑/⌘↓, ⌘F (names, next steps, chunk titles; a card whose match it doesn't show says which
      milestone matched) and Escape work as in the other lists. A card, Enter or its widget opens the
      project (`inboxProject` in the route) as a job opens: next step, milestones with their notes, the
@@ -450,10 +451,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      order. The pill says it in a word, a wait as "Morgan · 2d", and On track only for a project in
      progress; one with nothing to flag has none. The sidebar's widget slot renders widgets by kind, only `project`
      so far (later kinds, from a bot-written file, render nothing here): the Space's pinned
-     projects, else its first 4, in the places' columns: a small ring where they have an icon, the
-     name with its due date (amber when due soon, red when overdue), and one line, who it waits on
-     ("Morgan · 2d", amber), else its live run with its dot, else the active chunk's note, else next.
-     Health and "10 of 13 done" are there for a screen reader. One opens its project, clearing a
+     projects, else its first 4, in the places' columns: a small ring where they have an icon, the name, and its due date (red when overdue). Who it waits on
+     ("Morgan · 2d"), else its live run, else the active chunk's note, else next, is in its tooltip,
+     and with its health there for a screen reader; a live run shows its dot. One opens its project, clearing a
      Projects search or bot pick that would hide its card, and is the selected row while it is open,
      in place of Projects. Needs you lists `urgent` first, then now before
      anytime, then what unblocks the most, then the oldest; that order also drives stepping and
@@ -505,15 +505,19 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      back to them; Escape clears the search, and in an empty search field goes back to the list. ⌘F acts only while an Inbox
      list or ask is in front: over a thread, an ask's ⌘F opens its Inbox list's search, not Find
      in thread, until Show full conversation puts the thread in front; a plain thread keeps its
-     own Find. Refresh rereads the bot
-     board, and warns while it fails. An ask's row has the icon of its kind (decide, send, do; a
-     waiting thread's own, in amber), a blue dot, blue icon and bold title until you open the ask
-     (again once it changes), the ask with its labels and priority bars (4: urgent or past its
-     start, 3: now, 2: unblocks others), and under it its source (the ask's own `thread`, else its
-     desk's name), its summary, and at the right its kind (or "Unsent draft" with a pen, when it
-     wakes, or how it closed) and age; on hover, Snooze, Open thread and ⋯ take the
-     place of its labels and bars. Beside an open ask the title takes up to two lines and the
-     summary its own. A selected or focused row shows a plain background. Its ⋯ menu (also
+     own Find. Refresh rereads the bot board; while that fails, a line over the list says so, with Retry.
+     Until the board is read the list shows placeholder rows, and with no board connected, Connect
+     board. A link to an ask the board no longer lists says so and opens the list; while its board or
+     machine can't be read, an address keeps its ask and opens it once it can, and a link in a chat
+     says it can't be read. An ask's row has the icon of its kind (decide, send, do), a blue dot and
+     bold title until you open the ask (again once it changes), the ask with an `urgent` tag if it
+     has one and its age, and under it its source (the ask's own `thread`, else its desk's name),
+     its summary, and at the right "Unsent draft", when it wakes, or how it closed; amber there marks
+     what waits on you. On hover, Snooze, Open thread and ⋯ take the place of its age; a touch
+     screen always shows ⋯ alone, and a list under 28rem ⋯ alone on hover. There, as beside an open
+     ask, the title takes up to two lines. The open ask's row has a plain background, and keyboard focus the app's ring. Every row's
+     button is in the page, so the keys, jumps and scroll reach all of them, but its lines are drawn
+     only near the screen (`inboxRowDrawing.ts`) and its menus once opened. Its ⋯ menu (also
      right-click), like the open ask's **Snooze** button, offers (while the ask could take
      an answer: not on Running) **Snooze ▸** (Later
      today: 3 hours on; Tomorrow 9 AM; Monday 9 AM: the next Monday, a week out on a Monday; Pick
@@ -611,7 +615,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      thread, or have nowhere to go, opens as its card in the Inbox's main panel instead of over a
      thread: the Board's answer form (its reply, "Answers go to a new thread in <project>" and
      Change, where a thread picked reopens the ask over it), with the same checks, keys 1–9,
-     Escape back to the list and the next ask once answered. Every other change of ask (an answer's
+     Escape back to the list and the next ask once answered. For half a second as that one opens
+     (or the row after a thread's request), a double-click's second click and the same answer key pressed
+     again do nothing, so a press meant for what was just answered never answers the next. Every other change of ask (an answer's
      advance, ↑/↓, the step keys, Open Ask 1–9, a row) opens the new one at its top. Closing the last ask
      of Needs you any way (an answer, a move, or the ask leaving the Board while open) lands on its
      empty list, inbox zero (the `InboxZero` piece): a mountain valley at first light (an hour

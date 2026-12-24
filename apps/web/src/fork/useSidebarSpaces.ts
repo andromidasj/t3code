@@ -115,8 +115,11 @@ export interface ForkSidebarSpaces {
   readonly peek: (id: string) => void;
   /** The pager rests on `id`; true when that Space is still to be opened (openResting). */
   readonly rest: (id: string) => boolean;
-  /** Switches to the Space the pager rests on, its chat included. */
-  readonly openResting: () => void;
+  /**
+   * Switches to `id`, the Space the pager rests on, its chat included. While the app is busy that
+   * rest may not have rendered yet, and `restingId` is still the Space before it.
+   */
+  readonly openResting: (id: string) => void;
   /**
    * Shows `spaceId` and opens `ref` there, without the Space's last thread taking over and
    * without the route pulling the sidebar to another Space that also lists the thread.
@@ -473,12 +476,12 @@ export function useSidebarSpaces(input: {
     restingId: swipe?.resting ?? null,
     peek,
     rest,
-    openResting: () => {
+    openResting: (id) => {
       if (swipe === null) return;
-      if (swipe.href === router.state.location.href) return switchTo(swipe.resting, true);
+      if (swipe.href === router.state.location.href) return switchTo(id, true);
       // A new thread or page opened meanwhile: the Space changes under it, and it stays.
       setSwipe(null);
-      save(setActiveSpace(state, swipe.resting));
+      save(setActiveSpace(state, id));
     },
     openThreadInSpace,
     addSpace,

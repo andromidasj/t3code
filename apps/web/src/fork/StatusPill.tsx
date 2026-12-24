@@ -94,8 +94,8 @@ function dropHeldKey(event: KeyboardEvent) {
 }
 
 /**
- * The chat's one status, centered above its message box: what waits on the user, else an error or a
- * notice. Several show one at a time, with a count and a step between them.
+ * The chat's one status, centered above its message box: what waits on the user, else an error, a
+ * notice, or the work under way. Several show one at a time, with a count and a step between them.
  */
 export function StatusPill(props: {
   readonly threadKey: string;

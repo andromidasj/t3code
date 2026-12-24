@@ -3410,6 +3410,7 @@ export default function ChatView(props: ChatViewProps) {
     canOperateThread,
     supportsQuestionAttachments,
     cwd: gitCwd ?? undefined,
+    workspaceRoot: activeWorkspaceRoot,
     onRespondToApproval: onRespondToApprovalStable,
     onToggleOption: onSelectActivePendingUserInputOptionStable,
     onAdvance: onAdvanceActivePendingUserInputStable,
@@ -3433,6 +3434,19 @@ export default function ChatView(props: ChatViewProps) {
           }
         : null,
     notices: composerBannerItems.filter((item) => !docksNotice(item)),
+    working: isWorking
+      ? {
+          label: isCompacting
+            ? gt`Compacting context`
+            : isPreparingWorktree
+              ? gt`Preparing worktree`
+              : providerStartingRun?.providerStartingLabelMsg
+                ? messages(providerStartingRun.providerStartingLabelMsg)
+                : gt`Working`,
+          since: activeWorkStartedAt,
+          starting: isCompacting || isPreparingWorktree || providerStartingRun !== null,
+        }
+      : null,
   });
   // The Answering banner carries the folded pill, unless the message box answers a question first.
   const pillFoldsAway =

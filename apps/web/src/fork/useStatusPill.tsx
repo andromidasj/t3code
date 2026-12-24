@@ -9,20 +9,29 @@ import type {
   ThreadStructureVisibleTurnItem,
 } from "@t3tools/client-runtime/state/models";
 import * as DateTime from "effect/DateTime";
-import { useGT } from "gt-react";
-import { CircleAlertIcon } from "lucide-react";
+import { useGT, useMessages } from "gt-react";
+import { ActivityIcon, CircleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { ApprovalText } from "~/components/chat/ApprovalText";
 import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
 import { ComposerPendingUserInputPanel } from "~/components/chat/ComposerPendingUserInputPanel";
 import { FeedbackRequestCard } from "~/components/chat/FeedbackRequestCard";
 import { HandoffRequestCard } from "~/components/chat/HandoffRequestCard";
 import { LinkRequestCard } from "~/components/chat/LinkRequestCard";
+import { liveWorkEntryLabel } from "~/components/chat/MessagesTimeline.logic";
 import { SecretRequestCard } from "~/components/chat/SecretRequestCard";
 import { getThreadErrorBannerMessage } from "~/components/chat/ThreadErrorBanner";
 import { PendingApprovalCard } from "~/components/chat/TimelinePendingApprovalRow";
 import { usePendingUserInputDraft } from "~/components/chat/usePendingThreadRequests";
-import type { PendingApproval, PendingUserInput } from "~/session-logic";
+import {
+  deriveTimelineEntriesFromVisibleTurnItems,
+  findLatestTaskList,
+  type PendingApproval,
+  type PendingUserInput,
+  type TaskListPlan,
+} from "~/session-logic";
+import { useQuietThreadVisibleTurnItems } from "~/state/entities";
 
 import { errorHasOwnAction } from "./errorRow";
 import { requestCardWaits, type RequestCardItem } from "./inbox.logic";
@@ -90,6 +99,7 @@ export function useStatusPill(input: {
   readonly canOperateThread: boolean;
   readonly supportsQuestionAttachments: boolean;
   readonly cwd: string | undefined;
+  readonly workspaceRoot: string | undefined;
   readonly onRespondToApproval: (
     requestId: RuntimeRequestId,
     decision: ProviderApprovalDecision,
@@ -104,6 +114,13 @@ export function useStatusPill(input: {
     readonly body: ReactNode;
   } | null;
   readonly notices: ReadonlyArray<ComposerBannerStackItem>;
+  /** The work under way; null while there is none. */
+  readonly working: {
+    readonly label: string;
+    readonly since: string | null;
+    /** The provider has yet to begin: its label is all there is to say. */
+    readonly starting: boolean;
+  } | null;
 }): {
   readonly items: ReadonlyArray<StatusPillItem>;
   readonly shown: StatusPillItem | null;
@@ -198,6 +215,7 @@ export function useStatusPill(input: {
     }),
   ].toSorted(oldestFirst);
 
+  const taskList = input.working !== null ? findLatestTaskList(projection) : null;
   const items: ReadonlyArray<StatusPillItem> = [
     ...requests,
     ...(input.error === null
@@ -231,6 +249,29 @@ export function useStatusPill(input: {
       waits: false,
       notice,
     })),
+    // An agent that waits on the user isn't working, and an ask's bar says what its bot does.
+    ...(input.working === null || requests.length > 0 || overAsk
+      ? []
+      : [
+          {
+            kind: "folding" as const,
+            id: "working",
+            waits: false,
+            icon: <ActivityIcon />,
+            label: input.working.label,
+            detail: taskList?.steps.find((step) => step.status === "running")?.text ?? null,
+            since: input.working.since,
+            startsOpen: false,
+            body: (
+              <WorkingDetails
+                threadRef={threadRef}
+                taskList={taskList}
+                workspaceRoot={input.workspaceRoot}
+                startingLabel={input.working.starting ? input.working.label : null}
+              />
+            ),
+          },
+        ]),
   ];
 
   // Over an ask the message box answers the thread's question before the ask, so it shows first.
@@ -303,5 +344,64 @@ function PillQuestion(props: {
       onAdvance={props.onAdvance}
       onDismiss={props.onDismiss}
     />
+  );
+}
+
+type WorkingItem = Exclude<
+  VisibleTurnItem["item"],
+  { readonly type: "assistant_message" | "reasoning" }
+>;
+
+/** The task and the command under way. Mounted only while open, and still while text streams. */
+function WorkingDetails(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly taskList: TaskListPlan | null;
+  readonly workspaceRoot: string | undefined;
+  readonly startingLabel: string | null;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { taskList } = props;
+  const items = useQuietThreadVisibleTurnItems(props.threadRef);
+  const row = items.findLast(
+    (candidate): candidate is VisibleTurnItem & { readonly item: WorkingItem } =>
+      candidate.item.status === "running" &&
+      candidate.item.type !== "assistant_message" &&
+      candidate.item.type !== "reasoning",
+  );
+  const entry =
+    row === undefined
+      ? undefined
+      : deriveTimelineEntriesFromVisibleTurnItems({
+          visibleTurnItems: [row],
+          optimisticMessages: [],
+          resolve: m,
+        }).find((candidate) => candidate.kind === "work")?.entry;
+  const stepIndex = taskList?.steps.findIndex((step) => step.status === "running") ?? -1;
+  const task = taskList?.steps[stepIndex];
+  const command = entry?.command?.trim();
+  return (
+    <div className="flex min-w-0 flex-col gap-2 px-2 pt-1 pb-2 text-xs" data-pill-working>
+      {task === undefined || taskList === null ? null : (
+        <p className="flex min-w-0 items-baseline justify-between gap-3">
+          <span className="min-w-0 text-foreground wrap-anywhere">{task.text}</span>
+          <span className="shrink-0 text-muted-foreground tabular-nums">
+            {gt({ context: "a task's place in the agent's task list" })`Task ${{
+              position: stepIndex + 1,
+            }} of ${{ count: taskList.steps.length }}`}
+          </span>
+        </p>
+      )}
+      <p className="min-w-0 text-muted-foreground wrap-anywhere">
+        {entry === undefined
+          ? (props.startingLabel ?? gt`Thinking`)
+          : liveWorkEntryLabel(entry, props.workspaceRoot, true, m)}
+      </p>
+      {command ? (
+        <div className="min-w-0 rounded-lg border border-border bg-background px-2.5 py-2">
+          <ApprovalText text={command} label={gt({ context: "noun, a shell command" })`Command`} />
+        </div>
+      ) : null}
+    </div>
   );
 }

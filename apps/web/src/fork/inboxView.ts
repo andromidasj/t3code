@@ -371,10 +371,16 @@ export function restoreInboxScroll(
 export function inboxFirstRow(tab: InboxTab): number {
   const screen = Math.floor(window.innerHeight / INBOX_ROW_HEIGHT);
   const space = readActiveSpaceViewKey();
-  const pending = pendingScroll;
-  if (pending?.place === inboxScrollPlace({ tab }) && pending.space === sidebarViewKey(space)) {
+  const view = sidebarViewKey(space);
+  const place = inboxScrollPlace({ tab });
+  // A Space switch shows the list before the sidebar arms its scroll (armInboxScroll).
+  const { spaceReturn } = useInboxUiStore.getState();
+  const switched = spaceReturn?.waitingFor === null && sidebarViewKey(spaceReturn.spaceId) === view;
+  const armed = pendingScroll?.space === view && pendingScroll.place === place;
+  const top = armed ? pendingScroll?.top : switched ? scrollTops.get(view)?.get(place) : undefined;
+  if (top !== undefined) {
     const left = rowsInSight.get(rowInSightKey(space, tab));
-    return Math.max(0, (left?.index ?? Math.floor(pending.top / INBOX_ROW_HEIGHT)) - 3);
+    return Math.max(0, (left?.index ?? Math.floor(top / INBOX_ROW_HEIGHT)) - 3);
   }
   return Math.max(0, (readSidebarViewRoute(space).focuses?.[tab]?.index ?? 0) - screen + 1);
 }

@@ -44,7 +44,8 @@ function sameIdsAsBefore(ids: string[]) {
 export function ThreadDetailsBlocks(props: {
   readonly order: ReadonlyArray<ThreadDetailsBlockId>;
   readonly blocks: Readonly<Record<ThreadDetailsBlockId, ReactNode>>;
-  readonly density: "full" | "compact" | "essential";
+  /** Fork: Open in editor is drawn inside the machine's block, so it moves with that block. */
+  readonly openInOnMachineRow: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -88,10 +89,15 @@ export function ThreadDetailsBlocks(props: {
         props.order,
         event.active.id as ThreadDetailsBlockId,
         event.over.id as ThreadDetailsBlockId,
+        props.openInOnMachineRow,
       ),
     });
   };
-  const groupTitles = { workspace: gt`Workspace`, versionControl: gt`Version Control` };
+  const groupTitles = {
+    machine: gt`Environment`,
+    workspace: gt`Workspace`,
+    usage: gt`Usage limits`,
+  };
   const sortableIds = sameIdsAsBefore(
     shown.map((block) => block.id).filter((id) => !hiddenWhileDragging.has(id)),
   );
@@ -174,8 +180,7 @@ export function ThreadDetailsBlocks(props: {
                 // A unit hides when its blocks render nothing; a divider follows only a unit that shows.
                 className={cn(
                   "not-has-[[data-thread-details-block]:not(:empty)]:hidden",
-                  (group !== "versionControl" || props.density === "full") &&
-                    "border-border/65 [[data-thread-details-unit]:has([data-thread-details-block]:not(:empty))~&]:border-t",
+                  "border-border/65 [[data-thread-details-unit]:has([data-thread-details-block]:not(:empty))~&]:border-t",
                 )}
               >
                 {group === null ? (

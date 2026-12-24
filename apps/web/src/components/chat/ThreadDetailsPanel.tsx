@@ -34,6 +34,7 @@ import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
 import {
+  openInFollowsEnvironment,
   resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
   THREAD_DETAILS_ITEMS,
@@ -116,6 +117,7 @@ const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
+  const [gitMenuSlot, setGitMenuSlot] = useState<HTMLElement | null>(null);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
   const t3File = useT3ProjectFileState(
     props.environmentId,
@@ -215,10 +217,29 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             offersGit &&
             props.activeProjectName !== undefined &&
             (folderIsRepo || (!tracksFolders && taskFolder === null)) &&
-            (visible.gitActions || (visible.changes && folderIsRepo)),
+            // The branch row's menu holds the actions while their own row is off.
+            (visible.gitActions || (folderIsRepo && (visible.changes || visible.branch))),
           // Also for a project that tracks nothing: a thread can change a submodule.
           repositories: offersGit && density !== "essential" && visible.repositories,
         };
+        const hasMachineRow =
+          show.environment &&
+          (!!props.autoEnvironmentLabel ||
+            props.availableEnvironments.some((env) => env.environmentId === props.environmentId));
+        const openInOnMachineRow = hasMachineRow && show.openIn && openInFollowsEnvironment(order);
+        const openIn = show.openIn ? (
+          <OpenInPicker
+            openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
+              props.keybindings,
+              "editor.openFavorite",
+            )}
+            environmentId={props.environmentId}
+            availableEditors={props.availableEditors}
+            openInCwd={props.gitCwd}
+            enableShortcut={props.openInShortcutEnabled}
+            displayMode={openInOnMachineRow ? "inline" : "panel"}
+          />
+        ) : null;
         const runContextProps = {
           layout: "panel",
           availableEnvironments: props.availableEnvironments,
@@ -230,13 +251,24 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           showGitControls: props.offersWorkspaceModes,
         } satisfies ComponentProps<typeof BranchToolbar>;
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
-          environment: show.environment ? (
+          environment: !show.environment ? null : openInOnMachineRow ? (
+            <div className="flex items-center pe-1">
+              <div className="min-w-0 flex-1">
+                <BranchToolbar
+                  {...runContextProps}
+                  panelSection="machine"
+                  badgeWorkspaceMode={!show.workspace}
+                />
+              </div>
+              {openIn}
+            </div>
+          ) : (
             <BranchToolbar
               {...runContextProps}
               panelSection="machine"
               badgeWorkspaceMode={!show.workspace}
             />
-          ) : null,
+          ),
           workspace: show.workspace ? (
             <BranchToolbar
               {...runContextProps}
@@ -244,19 +276,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               machineRowHidden={!show.environment}
             />
           ) : null,
-          openIn: show.openIn ? (
-            <OpenInPicker
-              openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
-                props.keybindings,
-                "editor.openFavorite",
-              )}
-              environmentId={props.environmentId}
-              availableEditors={props.availableEditors}
-              openInCwd={props.gitCwd}
-              enableShortcut={props.openInShortcutEnabled}
-              displayMode="panel"
-            />
-          ) : null,
+          openIn: openInOnMachineRow ? null : openIn,
           scripts:
             show.scripts && props.activeProjectScripts ? (
               <ProjectScriptsControl
@@ -276,7 +296,12 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             show.branch || show.pullRequests ? (
               <>
                 {show.branch ? (
-                  <BranchToolbar layout="panel" panelSection="branch" {...branchToolbarProps} />
+                  <BranchToolbar
+                    layout="panel"
+                    panelSection="branch"
+                    onBranchMenuSlot={visible.gitActions ? undefined : setGitMenuSlot}
+                    {...branchToolbarProps}
+                  />
                 ) : null}
                 {show.pullRequests ? (
                   <>
@@ -296,6 +321,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 compact={density !== "full"}
                 showActions={visible.gitActions}
                 showChanges={visible.changes}
+                menuSlot={show.branch ? gitMenuSlot : null}
                 gitCwd={props.gitCwd}
                 name={props.activeProjectName ?? ""}
                 workspaceMutationId={props.workspaceMutationId}
@@ -360,7 +386,11 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         return (
           <>
             <div className="group/details-items">
-              <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
+              <ThreadDetailsBlocks
+                order={order}
+                blocks={blocks}
+                openInOnMachineRow={openInOnMachineRow}
+              />
 
               {/* Shown only when no section above has content, so an emptied card can be refilled. */}
               <div className="p-2 group-has-[[data-thread-details-block]:not(:empty)]/details-items:hidden">

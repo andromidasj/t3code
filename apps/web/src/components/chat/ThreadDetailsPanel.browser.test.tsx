@@ -366,7 +366,7 @@ function Panel({
           onAddProjectScript={scriptResult}
           onUpdateProjectScript={scriptResult}
           onDeleteProjectScript={scriptResult}
-          usage={{} as never}
+          usage={{ providerInstanceId: null, model: null, sources: [], contextWindow: null }}
           taskList={null}
         />
       </ChatCanvasContext>
@@ -442,6 +442,25 @@ it("names the Changes row's line counts in words for screen readers", async () =
 
   const changes = page.getByRole("button", { name: /^Changes/ });
   await expect.element(changes).toHaveAccessibleName(/84 additions, 2 deletions/);
+});
+
+it("offers the branch's Git actions from its own row while the Git actions row is off", async () => {
+  using fixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: "/work/repo",
+    repo: {
+      currentBranch: "feature",
+      refs: [{ name: "feature", current: true, isDefault: false, worktreePath: "/work/repo" }],
+    },
+    workingTree: { insertions: 84, deletions: 2 },
+  });
+
+  await using _screen = await render(<Panel fixture={fixture} isGitRepo />);
+
+  await expect.element(page.getByRole("combobox", { name: "Branch: feature" })).toBeVisible();
+  await page.getByRole("button", { name: "Git actions" }).click();
+  await page.getByRole("menuitem", { name: "Commit", exact: true }).click();
+  await expect.element(page.getByRole("dialog", { name: "Commit changes" })).toBeVisible();
 });
 
 it("lists a linked issue when the project root is not a repository", async () => {

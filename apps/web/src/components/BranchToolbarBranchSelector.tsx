@@ -96,6 +96,8 @@ interface BranchToolbarBranchSelectorProps {
   ref?: Ref<BranchToolbarBranchSelectorHandle>;
   className?: string;
   displayMode?: "toolbar" | "panel";
+  /** Fork: receives the spot at the end of the panel row, for the branch's Git actions. */
+  onMenuSlot?: ((slot: HTMLElement | null) => void) | undefined;
   environmentId: EnvironmentId;
   threadId: ThreadId;
   draftId?: DraftId;
@@ -126,6 +128,7 @@ export function BranchToolbarBranchSelector({
   ref,
   className,
   displayMode = "toolbar",
+  onMenuSlot,
   environmentId,
   threadId,
   draftId,
@@ -987,7 +990,12 @@ export function BranchToolbarBranchSelector({
           />
         ) : null}
         <span
-          className="flex min-w-0"
+          className={cn(
+            "flex min-w-0",
+            // The menu sits where the chevron was; the name still opens the picker.
+            displayMode === "panel" &&
+              "relative has-[[data-branch-menu-slot]>*]:[&_[data-slot=select-icon]]:invisible",
+          )}
           onMouseDownCapture={(event) => {
             if (event.button !== 0 || event.ctrlKey) {
               event.stopPropagation();
@@ -1023,6 +1031,13 @@ export function BranchToolbarBranchSelector({
               />
             </ComposerContextLabel>
           </ComboboxTrigger>
+          {displayMode === "panel" ? (
+            <span
+              ref={onMenuSlot}
+              data-branch-menu-slot
+              className="absolute inset-y-0 end-1 flex items-center"
+            />
+          ) : null}
         </span>
         {displayMode === "panel" ? (
           <ThreadDetailsThreadPrRows

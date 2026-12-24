@@ -31,12 +31,13 @@ import * as Option from "effect/Option";
 import { memo, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNowSecond } from "../hooks/useNowSecond";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import {
   CheckIcon,
   ChevronDownIcon,
   CloudDownloadIcon,
   CloudUploadIcon,
+  EllipsisIcon,
   FileDiffIcon,
   GitBranchPlusIcon,
   GitCommitIcon,
@@ -162,6 +163,8 @@ interface GitActionsViewProps {
   compact?: boolean;
   showActions?: boolean;
   showChanges?: boolean;
+  /** Fork: a spot on the branch row that holds the actions as a menu while their own row is off. */
+  menuSlot?: HTMLElement | null;
   onOpenChanges?: () => void;
   workspaceMutationId?: string | null;
 }
@@ -1012,6 +1015,7 @@ function CheckoutGitActionsControl({
   compact = false,
   showActions = true,
   showChanges = true,
+  menuSlot = null,
   onOpenChanges,
   workspaceMutationId = null,
 }: GitActionsControlProps) {
@@ -1635,9 +1639,50 @@ function CheckoutGitActionsControl({
 
   if (!gitCwd) return null;
 
+  // With the row off, an action started from the branch menu still shows its progress and result.
+  const actionsInMenu = !showActions && menuSlot !== null;
+
   return (
     <>
-      {!showActions ? null : !isRepo ? (
+      {actionsInMenu && isRepo && !quietEmptyDraft
+        ? createPortal(
+            <Menu
+              onOpenChange={(open) => {
+                if (open) refreshStatusForEmptyMenu();
+              }}
+            >
+              <SharedTooltipTrigger
+                render={
+                  <MenuTrigger
+                    render={<ThreadDetailsControl part="icon" aria-label={gt`Git actions`} />}
+                    disabled={isGitActionRunning}
+                  />
+                }
+                label={gt`Git actions`}
+              >
+                <EllipsisIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_CHEVRON_CLASS} />
+              </SharedTooltipTrigger>
+              <MenuPopup align="end" className="min-w-52">
+                {quickActionDisabledReason === null &&
+                quickAction.kind !== "open_publish" &&
+                !gitActionMenuItems.some(
+                  (item) => !item.disabled && item.label === quickAction.label,
+                ) ? (
+                  <MenuItem onClick={runQuickAction}>
+                    <GitQuickActionIcon
+                      quickAction={quickAction}
+                      SourceControlIcon={SourceControlIcon}
+                    />
+                    <MenuItemLabel>{quickAction.label}</MenuItemLabel>
+                  </MenuItem>
+                ) : null}
+                {gitItems}
+              </MenuPopup>
+            </Menu>,
+            menuSlot,
+          )
+        : null}
+      {!showActions && !(actionsInMenu && isRepo) ? null : !isRepo ? (
         <ThreadDetailsControl
           size="xs"
           variant="ghost"
@@ -1651,7 +1696,8 @@ function CheckoutGitActionsControl({
             {initAction.isPending ? <T>Initializing...</T> : <T>Initialize Git</T>}
           </span>
         </ThreadDetailsControl>
-      ) : quietEmptyDraft || (compact && !gitActionProgress && !visibleInlineSuccess) ? null : (
+      ) : quietEmptyDraft ||
+        ((compact || actionsInMenu) && !gitActionProgress && !visibleInlineSuccess) ? null : (
         <div
           role="group"
           aria-label={target ? gt`Git actions for ${{ name: target.name }}` : gt`Git actions`}
@@ -1758,7 +1804,7 @@ function CheckoutGitActionsControl({
               </Button>
             </div>
           ) : null}
-          {!gitActionProgress ? (
+          {!gitActionProgress && !actionsInMenu ? (
             <>
               <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
               <Menu
@@ -2121,8 +2167,8 @@ function CheckoutGitActionsControl({
         </DialogPopup>
       </Dialog>
 
-      {/* Its discovery query should stop when the Git actions row that opens it is hidden. */}
-      {showActions ? (
+      {/* Its discovery query should stop when nothing here can open it. */}
+      {showActions || actionsInMenu ? (
         <PublishRepositoryDialog
           open={isPublishDialogOpen}
           onOpenChange={setIsPublishDialogOpen}

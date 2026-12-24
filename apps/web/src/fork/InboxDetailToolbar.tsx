@@ -6,6 +6,7 @@ import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useRightPanelSheetLayout } from "~/hooks/useRightPanelSheetLayout";
+import { cn } from "~/lib/utils";
 
 import { useForkSettings } from "./forkSettings";
 import type { InboxTab } from "./inbox.logic";
@@ -78,6 +79,7 @@ export function InboxDetailToolbar({
   const split = useInboxSplit();
   const overList = useRightPanelSheetLayout();
   const maximized = useInboxUiStore((state) => state.splitMaximized);
+  const alone = !split || overList || maximized;
   const backTo = {
     needs: gt`Back to Needs you`,
     running: gt`Back to Running`,
@@ -86,19 +88,52 @@ export function InboxDetailToolbar({
     snoozed: gt`Back to Snoozed`,
   }[tab];
   return (
+    <InboxDetailBar
+      {...props}
+      back={alone ? { label: backTo, place: labels[tab], onBack } : null}
+      steps={steps}
+    >
+      {children}
+    </InboxDetailBar>
+  );
+}
+
+/** InboxDetailToolbar's bar, for any place an Inbox list opens something in. */
+export function InboxDetailBar({
+  back,
+  steps,
+  wide = false,
+  children,
+  ...props
+}: {
+  /** The way back to its list (`place`); null beside it. */
+  readonly back: {
+    readonly label: string;
+    readonly place: string;
+    readonly onBack: () => void;
+  } | null;
+  readonly steps: ReactNode;
+  /** Runs the page's width, over content that does. */
+  readonly wide?: boolean;
+  readonly children: ReactNode;
+} & Omit<ComponentProps<"div">, "className">) {
+  return (
     <div
       {...props}
       data-inbox-detail-toolbar
-      className="chat-composer-lane shrink-0 border-border/60 border-b bg-background py-1"
+      className={cn(
+        "shrink-0 border-border/60 border-b bg-background py-1",
+        wide ? "px-4" : "chat-composer-lane",
+      )}
     >
-      <div className="chat-content-lane @container/detail-toolbar">
+      <div className={cn("@container/detail-toolbar", !wide && "chat-content-lane")}>
         {/* The first button's label, not its edge, lines up with the text below. */}
         <div className="-mx-2 flex min-h-7 min-w-0 items-center gap-1">
-          {split && !overList && !maximized ? null : (
-            <InboxToolbarButton label={backTo} shortcut="back" size="xs" onClick={onBack}>
+          {back === null ? null : (
+            <InboxToolbarButton label={back.label} shortcut="back" size="xs" onClick={back.onBack}>
               <ArrowLeftIcon />
               {/* Its tooltip and the page's title still say where, where the actions need the room. */}
-              <span className="@max-md/detail-toolbar:sr-only">{labels[tab]}</span>
+              <span className="@max-md/detail-toolbar:sr-only">{back.place}</span>
             </InboxToolbarButton>
           )}
           {steps}

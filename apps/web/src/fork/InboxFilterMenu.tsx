@@ -25,6 +25,7 @@ import {
   inboxFacets,
   inboxTabCount,
   NO_INBOX_FILTER,
+  type InboxFacets,
   type InboxFilter,
   type InboxModel,
   type InboxTab,
@@ -43,23 +44,49 @@ function useDeskLabel(desks: ReadonlyArray<BoardDesk>) {
   return (desk: BoardDesk) => deskFilterLabel(desk, desks, machines);
 }
 
-/**
- * The Inbox's one Filter button, with how many picks are on: a menu of the Space's bots (while it
- * has more than one), its Areas (domains) and Labels as checkboxes, each with what it would list
- * in the open place, and Clear filter. It stays in place with nothing to pick, as while the Board
- * loads. Picks are kept per Space (useInboxFilter).
- */
-export function InboxFilterMenu(props: {
+/** What a list's filter offers: its bots, Areas and Labels, each with what it would list. */
+export interface InboxFilterFacets extends InboxFacets {
+  /** What every bot would list. */
+  readonly everyDesk: number;
+}
+
+const tabFacets = (all: InboxModel, tab: InboxTab, filter: InboxFilter): InboxFilterFacets => ({
+  ...inboxFacets(all, tab, filter),
+  everyDesk: inboxTabCount(filterInbox(all, { ...filter, desk: null }), tab),
+});
+
+interface InboxFilterProps {
   readonly all: InboxModel;
   readonly tab: InboxTab;
   readonly filter: InboxFilter;
   readonly desks: ReadonlyArray<BoardDesk>;
   readonly onChange: (next: InboxFilter) => void;
-}) {
+}
+
+interface ListFilterProps extends Omit<InboxFilterProps, "all" | "tab"> {
+  readonly facets: InboxFilterFacets;
+}
+
+/** The Filter button of the Inbox's tab. */
+export function InboxFilterMenu({ all, tab, ...props }: InboxFilterProps) {
+  return <ListFilterMenu {...props} facets={tabFacets(all, tab, props.filter)} />;
+}
+
+/** The picks of the Inbox's tab. */
+export function InboxFilterPills({ all, tab, ...props }: InboxFilterProps) {
+  return <ListFilterPills {...props} facets={tabFacets(all, tab, props.filter)} />;
+}
+
+/**
+ * A list's one Filter button, with how many picks are on: a menu of the Space's bots (while it
+ * has more than one), its Areas (domains) and Labels as checkboxes, each with what it would list
+ * in the open place, and Clear filter. It stays in place with nothing to pick, as while the Board
+ * loads. Picks are kept per Space (useInboxFilter).
+ */
+export function ListFilterMenu(props: ListFilterProps) {
   const gt = useGT();
-  const { all, tab, filter, desks, onChange } = props;
+  const { facets, filter, desks, onChange } = props;
   const deskLabel = useDeskLabel(desks);
-  const facets = inboxFacets(all, tab, filter);
   const picks = pickCount(filter);
   const showDesks = desks.length > 1 || filter.desk !== null;
   const nothingToPick =
@@ -103,9 +130,7 @@ export function InboxFilterMenu(props: {
               <MenuRadioItem value="" closeOnClick={false}>
                 <span className="flex items-center">
                   {gt`All bots`}
-                  <MenuItemDetail>
-                    {inboxTabCount(filterInbox(all, { ...filter, desk: null }), tab)}
-                  </MenuItemDetail>
+                  <MenuItemDetail>{facets.everyDesk}</MenuItemDetail>
                 </span>
               </MenuRadioItem>
               {desks.map((desk) => (
@@ -175,18 +200,11 @@ export function InboxFilterMenu(props: {
 }
 
 /** The filter's picks as small pills under the toolbar, each removing its pick. */
-export function InboxFilterPills(props: {
-  readonly all: InboxModel;
-  readonly tab: InboxTab;
-  readonly filter: InboxFilter;
-  readonly desks: ReadonlyArray<BoardDesk>;
-  readonly onChange: (next: InboxFilter) => void;
-}) {
+export function ListFilterPills(props: ListFilterProps) {
   const gt = useGT();
-  const { filter, onChange } = props;
+  const { facets, filter, onChange } = props;
   const deskLabel = useDeskLabel(props.desks);
   if (pickCount(filter) === 0) return null;
-  const facets = inboxFacets(props.all, props.tab, filter);
   const desk = props.desks.find((entry) => entry.slug === filter.desk);
   const pills = [
     ...(desk === undefined

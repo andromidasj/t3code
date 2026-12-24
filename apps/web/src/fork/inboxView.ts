@@ -28,7 +28,7 @@ import { writeInboxOpened, type InboxOpened } from "./inboxOpened";
 import { INBOX_LIST, OPEN_INBOX_ROW } from "./inboxRow";
 import { INBOX_ROW_HEIGHT } from "./inboxRowDrawing";
 import { isRunKey } from "./inboxRuns.logic";
-import { useInboxUiStore } from "./inboxUiStore";
+import { useInboxUiStore, type InboxListId } from "./inboxUiStore";
 import { useSidebarSpaceId } from "./sidebarSpace";
 import { resolveSpaces } from "./spaces.logic";
 
@@ -268,7 +268,7 @@ export function rememberThreadsPlace(spaceId: string | null, threadKey: string |
 }
 
 /** Remembers the row selected in `tab`'s list, or the ask open from it, for the active Space. */
-export function rememberInboxFocus(tab: InboxTab, key: string, index: number): void {
+export function rememberInboxFocus(tab: InboxListId, key: string, index: number): void {
   const space = sidebarViewKey(readActiveSpaceViewKey());
   writeLocalStorageValue(
     VIEW_ROUTES_KEY,
@@ -293,8 +293,9 @@ let pendingScroll: { readonly space: string; readonly place: string; readonly to
   null;
 
 /** The scroll place of a tab's list, or of an open ask. */
-export const inboxScrollPlace = (input: { readonly tab: InboxTab } | { readonly item: string }) =>
-  "item" in input ? `ask:${input.item}` : `list:${input.tab}`;
+export const inboxScrollPlace = (
+  input: { readonly tab: InboxListId } | { readonly item: string },
+) => ("item" in input ? `ask:${input.item}` : `list:${input.tab}`);
 
 export function rememberInboxScroll(place: string, top: number): void {
   const space = sidebarViewKey(readActiveSpaceViewKey());
@@ -330,7 +331,7 @@ const rowsInSight = new Map<
   string,
   { readonly key: string; readonly index: number; readonly offset: number }
 >();
-const rowInSightKey = (spaceId: string | null, tab: InboxTab) =>
+const rowInSightKey = (spaceId: string | null, tab: InboxListId) =>
   JSON.stringify([sidebarViewKey(spaceId), tab]);
 
 /** Remembers the row `tab`'s list is left at, for a return to its scroll (restoreInboxScroll). */
@@ -369,7 +370,7 @@ export function restoreInboxScroll(
  * The first of `tab`'s rows in sight as its list opens: where a Space
  * switch left it scrolled (takeInboxScroll), else enough above the selected row to show that last.
  */
-export function inboxFirstRow(tab: InboxTab): number {
+export function inboxFirstRow(tab: InboxListId): number {
   const screen = Math.floor(window.innerHeight / INBOX_ROW_HEIGHT);
   const space = readActiveSpaceViewKey();
   const view = sidebarViewKey(space);
@@ -618,7 +619,8 @@ const HOLDS_KEYBOARD = '[role="dialog"], [role="alertdialog"], [role="menu"], [r
 
 /** Remembers the list row taking focus as its tab's selection (rememberInboxFocus). */
 export function rememberInboxRowFocus(list: HTMLElement, row: HTMLElement): void {
-  const tab = readInboxTab(list.dataset.inboxTab);
+  const { inboxTab } = list.dataset;
+  const tab = inboxTab === "artifacts" ? inboxTab : readInboxTab(inboxTab);
   const key = row.dataset.inboxKey;
   if (tab === undefined || key === undefined) return;
   rememberInboxFocus(tab, key, Math.max(0, inboxRows(list).indexOf(row)));

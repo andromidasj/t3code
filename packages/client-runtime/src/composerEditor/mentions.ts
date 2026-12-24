@@ -15,12 +15,12 @@ type ComposerInlineTokenExtension = (
   tokens: ReadonlyArray<ComposerInlineToken>,
 ) => ReadonlyArray<ComposerInlineToken>;
 
-// Fork: the web app reads `@Project` names, board links and artifact links as mentions (apps/web/src/fork).
-// Applied in this order, so a link replaces a project mention inside it.
+// Fork: the web app reads `@Project` names and board links as mentions (apps/web/src/fork).
+// Applied in this order, so a board link replaces a project mention inside it.
 const inlineTokenExtensions: Record<
-  "projectMentions" | "boardLinks" | "artifactLinks",
+  "projectMentions" | "boardLinks",
   ComposerInlineTokenExtension | null
-> = { projectMentions: null, boardLinks: null, artifactLinks: null };
+> = { projectMentions: null, boardLinks: null };
 
 export function setComposerInlineTokenExtension(
   slot: keyof typeof inlineTokenExtensions,
@@ -31,8 +31,8 @@ export function setComposerInlineTokenExtension(
 
 function withInlineTokenExtensions(text: string, tokens: ReadonlyArray<ComposerInlineToken>) {
   let result = tokens;
-  const { projectMentions, boardLinks, artifactLinks } = inlineTokenExtensions;
-  for (const extension of [projectMentions, boardLinks, artifactLinks]) {
+  const { projectMentions, boardLinks } = inlineTokenExtensions;
+  for (const extension of [projectMentions, boardLinks]) {
     if (extension !== null) result = extension(text, result);
   }
   return result;

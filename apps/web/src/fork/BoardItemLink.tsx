@@ -19,7 +19,7 @@ import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 
 import { ArtifactInlineLink } from "./ArtifactLink";
-import { collectBareArtifactLinkUris } from "./artifactLinks";
+import { artifactLinks } from "./artifactLinks";
 import { AskNowLabel } from "./AskReturned";
 import { askBack, askReplyLine } from "./askTurns.logic";
 import { boardDeskColors, boardItemKey, findBoardItem, plainBoardText } from "./board.logic";
@@ -150,7 +150,7 @@ function splitBoardInlineText(
   environmentId: EnvironmentId | null | undefined,
 ): ReactNode {
   const board = collectBareBoardLinkUris(text);
-  const artifacts = collectBareArtifactLinkUris(text);
+  const artifacts = artifactLinks.collectBare(text);
   if (board.length + artifacts.length === 0) return text;
   const links = [
     ...board.map((match) => ({

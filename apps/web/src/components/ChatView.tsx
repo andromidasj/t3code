@@ -71,6 +71,9 @@ import {
   withInboxAskTimeline,
 } from "~/fork/InboxItemView";
 import { InboxRequestBar, useInboxRequestComposerRequests } from "~/fork/InboxRequestBar";
+import { errorHasOwnAction, errorRowId, useErrorOutOfView } from "~/fork/errorRow";
+import { StatusPill, StatusPillChip } from "~/fork/StatusPill";
+import { useStatusPill } from "~/fork/useStatusPill";
 import { useInboxMode, useRouteInboxRequest } from "~/fork/inboxView";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
 import {
@@ -423,9 +426,11 @@ import {
   useProviderStatusBannerDismissed,
 } from "./chat/ProviderStatusBanner";
 import {
+  dismissThreadErrorBannerForSession,
   getThreadErrorBannerKey,
   isThreadErrorBannerDismissedForSession,
   shouldShowThreadErrorBanner,
+  ThreadErrorBanner,
 } from "./chat/ThreadErrorBanner";
 import { QueuedRunsControl, type QueuedRunsControlHandle } from "./chat/QueuedRunsControl";
 import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullRequest";
@@ -2232,7 +2237,7 @@ export default function ChatView(props: ChatViewProps) {
   )
     ? activeProviderStatus
     : null;
-  const hasTimelineTopBanner = Boolean(timelineThreadError) || visibleProviderStatus !== null;
+  const hasTimelineTopBanner = visibleProviderStatus !== null;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const activeThreadWorktreePath = activeThread?.worktreePath ?? null;
   const activeWorkspaceRoot = activeThreadWorktreePath ?? activeProjectCwd ?? undefined;
@@ -3359,6 +3364,75 @@ export default function ChatView(props: ChatViewProps) {
     ];
   })() as ComposerBannerStackItem[];
 
+  // Fork: the one status above the message box (fork/StatusPill).
+  const pillError =
+    timelineThreadError === null || (workspaceError && threadErrorIsServerRuntimeError)
+      ? null
+      : timelineThreadError;
+  const pillErrorCode = threadErrorIsServerRuntimeError
+    ? (serverRuntime?.lastErrorCode ?? null)
+    : null;
+  const pillErrorOutOfView = useErrorOutOfView(
+    threadErrorIsServerRuntimeError
+      ? errorRowId(serverVisibleTurnItems, serverRuntime?.lastErrorSource ?? null)
+      : null,
+  );
+  const dismissThreadErrorStable = useStableCallback(() => {
+    setThreadError(activeThread?.id ?? null, null);
+    dismissThreadErrorBannerForSession(threadErrorBannerKey);
+    setThreadErrorBannerDismissTick((tick) => tick + 1);
+  });
+  const pill = useStatusPill({
+    threadKey: routeThreadKey,
+    overAsk: forkInbox !== null,
+    error:
+      pillError !== null && (pillErrorOutOfView || errorHasOwnAction(pillErrorCode))
+        ? {
+            id: threadErrorBannerKey ?? pillError,
+            text: pillError,
+            code: pillErrorCode,
+            body: (
+              <ThreadErrorBanner
+                error={pillError}
+                errorClass={
+                  threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorClass ?? null) : null
+                }
+                errorCode={pillErrorCode}
+                onDismiss={dismissThreadErrorStable}
+              />
+            ),
+          }
+        : null,
+  });
+  // The Answering banner carries the folded pill, unless the message box answers a question first.
+  const pillFoldsAway =
+    forkInboxAnswerBanner !== null &&
+    (activePendingUserInput === null ||
+      heldApprovalRequestIds.has(activePendingUserInput.requestId));
+  const dockedBannerItems = composerBannerItems.map((item) =>
+    pillFoldsAway && item.id === forkInboxAnswerBanner?.id
+      ? {
+          ...item,
+          actions: (
+            <StatusPillChip
+              threadKey={routeThreadKey}
+              item={pill.shown}
+              count={pill.items.length}
+            />
+          ),
+        }
+      : item,
+  );
+  const statusPill = (
+    <StatusPill
+      key={routeThreadKey}
+      threadKey={routeThreadKey}
+      environmentId={environmentId}
+      items={pill.items}
+      shown={pill.shown}
+      foldsAway={pillFoldsAway}
+    />
+  );
   if (
     terminalUiLaunchContext !== null &&
     (terminalUiLaunchContext.threadId !== activeThreadId ||
@@ -4329,19 +4403,6 @@ export default function ChatView(props: ChatViewProps) {
               providerStatus={visibleProviderStatus}
               providerStatusDismissalKey={providerStatusDismissalKey}
               onOpenProviderSetup={openProviderSetupStable}
-              threadId={activeThread.id}
-              threadError={
-                workspaceError && threadErrorIsServerRuntimeError ? null : timelineThreadError
-              }
-              threadErrorClass={
-                threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorClass ?? null) : null
-              }
-              threadErrorCode={
-                threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorCode ?? null) : null
-              }
-              threadErrorBannerKey={threadErrorBannerKey}
-              setThreadError={setThreadError}
-              setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
             />
             {forkInbox === null ? null : (
               <InboxAskToolbar itemKey={forkInbox.itemKey} threadRef={routeThreadRef} />
@@ -4582,6 +4643,7 @@ export default function ChatView(props: ChatViewProps) {
                       />
                     )}
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    {isDraftHeroState ? null : statusPill}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
@@ -4685,9 +4747,9 @@ export default function ChatView(props: ChatViewProps) {
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 scrollToEndShown={showScrollToBottom && !isThreadFindActive}
                                 bannerItems={
-                                  isDraftHeroState || composerBannerItems.length === 0
+                                  isDraftHeroState || dockedBannerItems.length === 0
                                     ? EMPTY_COMPOSER_BANNER_ITEMS
-                                    : composerBannerItems
+                                    : dockedBannerItems
                                 }
                                 resumeCompactionTokens={resumeCompactionTokens}
                                 keepFullHistory={keepFullHistory}
@@ -4871,10 +4933,11 @@ export default function ChatView(props: ChatViewProps) {
                           </div>
                         </div>
                       </ComposerSurface.Shell>
-                      {isDraftHeroState && composerBannerItems.length > 0 ? (
+                      {isDraftHeroState && composerBannerItems.length + pill.items.length > 0 ? (
                         // Out of flow, like the headline, so a notice never moves the centered composer.
                         // Short windows keep the notice in flow so it can use the space above.
                         <div className="absolute inset-x-0 top-full flex flex-col gap-1 pt-4 [@media(max-height:34rem)]:static">
+                          {statusPill}
                           <ComposerBannerStack items={composerBannerItems} detached />
                         </div>
                       ) : null}

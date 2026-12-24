@@ -1,3 +1,4 @@
+import { watchErrorRow } from "~/fork/errorRow";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { workEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
@@ -518,6 +519,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         : null;
     return (
       <WorkLogRow
+        // Fork: while this row is on screen, the status pill leaves its error to it.
+        ref={watchErrorRow(item.id)}
         data-v2-item-type="error"
         data-v2-item-visibility={workEntry.projectedItem?.visibility}
         wrapLabel

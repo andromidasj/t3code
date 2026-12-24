@@ -8037,6 +8037,7 @@ const composerQuestion = () =>
   document.querySelector("[data-pending-user-input-toggle]")?.getAttribute("data-request-id") ??
   null;
 const waitingBar = () => page.getByRole("region", { name: "Waiting on you" });
+const statusPill = () => document.querySelector<HTMLElement>("[data-status-pill]");
 
 it("leaves a provider question opened from Needs you its digits, with Next Ask on a plain digit (xc#6)", async () => {
   const asking = threadAskingQuestion();
@@ -11703,4 +11704,73 @@ it("keeps a bot's report in the sidebar with Inbox mode off", async () => {
   const digest = botThread("lane-digest", "Chief · inbox digest");
   await using _env = await mountInbox({ threads: [digest], spacesOff: true });
   await vi.waitFor(() => expect(threadRow(digest)).not.toBeNull());
+});
+
+/** A thread whose last run failed with `message`, which its chat shows as an error row. */
+function threadWithError(name: string, message: string, turns = 1): FakeThread {
+  const thread = threadWithHistory(name, turns);
+  const run = { ...thread.runs.at(-1)!, status: "failed" as const };
+  return {
+    ...thread,
+    runs: [...thread.runs.slice(0, -1), run],
+    items: [
+      ...thread.items,
+      {
+        id: TurnItemId.make(`${name}-error`),
+        threadId: thread.id,
+        runId: run.id,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: turns * 2,
+        status: "failed",
+        title: null,
+        startedAt: REQUEST_AT,
+        completedAt: REQUEST_AT,
+        updatedAt: REQUEST_AT,
+        type: "error",
+        failure: { class: "transport_error", message, code: null, retryable: true },
+      },
+    ],
+  };
+}
+
+const errorRow = () => document.querySelector<HTMLElement>('[data-v2-item-type="error"]');
+const openThread = (router: { navigate: (to: { to: "/" }) => unknown }, thread: FakeThread) =>
+  act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${thread.id}` as "/" }));
+
+it("shows a thread's error once: in its row while on screen, else in the status pill", async () => {
+  const message = "stream disconnected before completion";
+  const failed = threadWithError("failed", message, 12);
+  await using env = await mountInbox({ threads: [failed], spacesOff: true });
+  await openThread(env.router, failed);
+  await vi.waitFor(() => expect(errorRow()).not.toBeNull());
+  expect(statusPill()).toBeNull();
+  const scrollBy = (y: number) =>
+    userEvent.wheel(page.getByLabelText(/^Conversation/).first(), { delta: { y } });
+  await scrollBy(-4000);
+  await vi.waitFor(() => expect(statusPill()?.textContent).toContain(message));
+  await scrollBy(8000);
+  await vi.waitFor(() => expect(statusPill()).toBeNull());
+  expect(page.getByText(message).elements()).toHaveLength(1);
+
+  await scrollBy(-4000);
+  await vi.waitFor(() => expect(statusPill()).not.toBeNull());
+  await page.getByRole("button", { name: "Dismiss error" }).click();
+  await vi.waitFor(() => expect(statusPill()).toBeNull());
+});
+
+it("shows a newer error in the status pill though an older one's row is on screen", async () => {
+  const failed: FakeThread = {
+    ...threadWithError("failed-twice", "stream disconnected before completion"),
+    sessionError: "the provider process exited",
+  };
+  await using env = await mountInbox({ threads: [failed], spacesOff: true });
+  await openThread(env.router, failed);
+  await vi.waitFor(() => expect(errorRow()).not.toBeNull());
+  await vi.waitFor(() =>
+    expect(statusPill()?.textContent).toContain("the provider process exited"),
+  );
 });

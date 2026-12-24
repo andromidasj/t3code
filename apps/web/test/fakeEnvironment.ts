@@ -10,7 +10,9 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
+  ProviderSessionId,
   RunId,
   RuntimeRequestId,
   ServerConfig,
@@ -284,6 +286,8 @@ export interface FakeThread {
   /** Plan mode, whose active proposed plan (in `plans`) waits on the user's review. */
   readonly interactionMode?: OrchestrationV2ThreadShell["interactionMode"];
   readonly plans?: OrchestrationV2ThreadProjection["plans"];
+  /** The last error its provider session reports. */
+  readonly sessionError?: string;
   /** Fields its shell carries instead of the ones above give it. */
   readonly shell?: Partial<OrchestrationV2ThreadShell>;
 }
@@ -559,7 +563,25 @@ export function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjectio
     attempts: [],
     nodes: [],
     subagents: [],
-    providerSessions: [],
+    providerSessions:
+      thread.sessionError === undefined
+        ? []
+        : [
+            {
+              id: ProviderSessionId.make(`${thread.id}-session`),
+              driver: ProviderDriverKind.make("codex"),
+              providerInstanceId: shell.providerInstanceId,
+              status: "error",
+              cwd: "/workspace",
+              model: null,
+              capabilities:
+                {} as OrchestrationV2ThreadProjection["providerSessions"][number]["capabilities"],
+              extensionStatuses: [],
+              createdAt: AT,
+              updatedAt: AT,
+              lastError: thread.sessionError,
+            },
+          ],
     providerThreads: [...(thread.providerThreads ?? [])],
     providerTurns: [],
     runtimeRequests: [...(thread.runtimeRequests ?? [])],

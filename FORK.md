@@ -754,3 +754,4 @@ before showing its settings, the fork's included.
 | Shorter details card; Usage limits and Context start on     | none (fork-only)           | upstream ships a card this short        |
 | Side panel menus list only what can open                    | none (fork-only)           | upstream hides what can't open          |
 | A waiting thread's row says what it waits for               | none (fork-only)           | the Inbox patch is dropped              |
+| One status pill above the message box; an error shows once  | none (fork-only)           | upstream shows one status here          |

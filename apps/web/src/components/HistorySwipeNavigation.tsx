@@ -1,7 +1,6 @@
 import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { SWIPE_IDLE_RESET_MS } from "../fork/spaceSwipe.logic";
 import { cn, isMacPlatform } from "../lib/utils";
 import { canNavigateHistory, navigateHistory, type HistoryDirection } from "../navigationHistory";
 
@@ -110,14 +109,6 @@ export function isMomentumTail(deltas: readonly number[]): boolean {
   );
 }
 
-// Fork: lets a control that acted on the swipe (the sidebar's Space swipe) drop it.
-let claimSwipe: (() => void) | null = null;
-
-/** Fork: the swipe under way navigates nowhere when it ends; another control acted on it. */
-export function claimHistorySwipe(): void {
-  claimSwipe?.();
-}
-
 /**
  * Two-finger horizontal trackpad swipes go back and forward, like a browser.
  * macOS only: on Windows and Linux a mouse tilt wheel is indistinguishable from a trackpad swipe.
@@ -129,11 +120,6 @@ export function HistorySwipeNavigation() {
   useEffect(() => {
     if (!isMacPlatform(navigator.platform)) return;
     let gesture: SwipeGesture | null = null;
-    // Fork: a claim on a gesture's first wheels, which arrive before its scroll begin, holds
-    // through that begin ("held") until a wheel without a quiet before it confirms it.
-    let bracketOpen = false;
-    let lead: "claimed" | "held" | null = null;
-    let lastWheelAt = Number.NEGATIVE_INFINITY;
     const hideIndicator = () =>
       setSwipe((current) => (current === null ? null : { ...current, tracking: false }));
     // The fingers lifted: navigate if the swipe went far enough, then ignore its momentum.
@@ -146,29 +132,13 @@ export function HistorySwipeNavigation() {
     };
     // Chromium brackets each trackpad scroll, momentum included, with these.
     const unsubscribeScrollBegin = window.desktopBridge?.onTrackpadScrollBegin(() => {
-      bracketOpen = true;
-      lead = lead === "claimed" ? "held" : null;
-      if (gesture?.kind === "ignored" && lead === null) gesture = null;
+      if (gesture?.kind === "ignored") gesture = null;
     });
     const unsubscribeScrollEnd = window.desktopBridge?.onTrackpadScrollEnd(() => {
-      bracketOpen = false;
-      lead = null;
       if (gesture?.kind === "tracking") release();
       gesture = null;
     });
-    claimSwipe = () => {
-      if (gesture === null) return;
-      if (gesture.kind === "tracking") hideIndicator();
-      gesture = { kind: "ignored" };
-      if (!bracketOpen) lead = "claimed";
-    };
     const onWheel = (event: WheelEvent) => {
-      if (lead !== null) {
-        const quiet = event.timeStamp - lastWheelAt > SWIPE_IDLE_RESET_MS;
-        if (quiet) gesture = null;
-        if (quiet || lead === "held") lead = null;
-      }
-      lastWheelAt = event.timeStamp;
       if (event.shiftKey) {
         if (gesture?.kind === "tracking") hideIndicator();
         gesture = { kind: "ignored" };
@@ -210,7 +180,6 @@ export function HistorySwipeNavigation() {
     };
     window.addEventListener("wheel", onWheel, { capture: true, passive: true });
     return () => {
-      claimSwipe = null;
       unsubscribeScrollBegin?.();
       unsubscribeScrollEnd?.();
       window.removeEventListener("wheel", onWheel, { capture: true });

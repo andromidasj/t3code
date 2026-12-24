@@ -9,6 +9,7 @@ import { boardForSpace, parseBoardItemKey } from "./board.logic";
 import type { BoardData } from "./boardData";
 import { useForkSettings } from "./forkSettings";
 import { sharedResult, sharedValue } from "./sharedResult";
+import { useSidebarSpaceId } from "./sidebarSpace";
 import { resolveSpaceScope, type SpaceScope } from "./spacesView.logic";
 import type { LauncherEdges } from "./sidebarLineage";
 import {
@@ -36,13 +37,15 @@ const sharedSpaceScope = sharedResult((input: ReturnType<typeof scopeInput>) =>
  */
 export function useSpaceScope(threads: readonly EnvironmentThreadShell[]): SpaceScope | null {
   const settings = useForkSettings();
+  const sidebarSpaceId = useSidebarSpaceId();
   const groups = useSidebarProjectGroups();
   const senders = useForkLauncherSenders();
   const now = `${useNowMinute()}:00.000Z`;
   const unresolvedLanes = useUnresolvedLaneKeys(settings.spacesEnabled ? threads : NO_THREADS, now);
   if (!settings.spacesEnabled) return null;
   const launchers = sharedLauncherEdges(threads, senders);
-  const { spaces, defaultSpaceId, activeSpaceId } = settings;
+  const { spaces, defaultSpaceId } = settings;
+  const activeSpaceId = sidebarSpaceId ?? settings.activeSpaceId;
   return sharedSpaceScope(
     scopeInput({
       state: { spaces, defaultSpaceId, activeSpaceId },

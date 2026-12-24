@@ -146,10 +146,12 @@ export function setActiveSpace(state: SidebarSpacesState, id: string): SidebarSp
   return base.spaces.some((space) => space.id === id) ? { ...base, activeSpaceId: id } : base;
 }
 
-/** The Space `offset` places from the shown one, or null past either end. */
-export function neighborSpaceId(resolved: ResolvedSpaces, offset: -1 | 1): string | null {
-  const index = resolved.spaces.indexOf(resolved.activeSpace);
-  return resolved.spaces[index + offset]?.id ?? null;
+/** The digit of a Ctrl+1 to Ctrl+9 press with no other modifier, else null. */
+export function spaceShortcutIndex(
+  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">,
+): number | null {
+  if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return null;
+  return /^[1-9]$/u.test(event.key) ? Number(event.key) - 1 : null;
 }
 
 export function createSpace(

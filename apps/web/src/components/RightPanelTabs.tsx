@@ -342,12 +342,18 @@ function surfaceShortcutTargetsTypingContext(
   );
 }
 
+/** Fork: the menus list what can open now, and an entry whose reason says what to do first. */
+const isSurfaceListed = (action: { available: boolean; actionable?: boolean }) =>
+  action.available || action.actionable === true;
+
 function DisabledReasonTooltip(props: { reason: string; trigger: ReactElement }) {
   return <SharedTooltipTrigger render={props.trigger} label={props.reason} disabled={false} />;
 }
 
 function SurfaceMenuItem(props: {
   available: boolean;
+  /** Fork: hidden rather than unmounted, since the menu keeps its highlight by position. */
+  listed: boolean;
   disabledReason?: string;
   shortcut: string;
   onPreload?: () => void;
@@ -356,7 +362,13 @@ function SurfaceMenuItem(props: {
 }) {
   const item = (
     <MenuItem
-      className={!props.available ? "data-disabled:pointer-events-auto" : undefined}
+      className={
+        !props.listed
+          ? "hidden"
+          : !props.available
+            ? "data-disabled:pointer-events-auto"
+            : undefined
+      }
       onPointerEnter={props.available ? props.onPreload : undefined}
       onFocus={props.available ? props.onPreload : undefined}
       onClick={props.onClick}
@@ -401,7 +413,8 @@ function RightPanelEmptyState(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const [highlight, setHighlight] = useState(-1);
+  // By name, so an entry that comes or goes leaves the highlight on the same one.
+  const [highlight, setHighlight] = useState<string | null>(null);
 
   const actions = [
     {
@@ -496,6 +509,7 @@ function RightPanelEmptyState(props: {
             icon: MessagesSquare,
             shortcut: "S",
             available: props.sideChatAvailable && !props.sideChatDisabledReason,
+            actionable: props.sideChatAvailable,
             disabledReason:
               props.sideChatDisabledReason ?? messages(SURFACE_UNAVAILABLE_HINTS.sideChat),
             onClick: props.onAddSideChat,
@@ -507,8 +521,8 @@ function RightPanelEmptyState(props: {
   type SurfaceAction = (typeof actions)[number];
 
   const availableActions = actions.filter((action) => action.available);
-  const highlightIndex =
-    availableActions.length === 0 ? -1 : Math.min(highlight, availableActions.length - 1);
+  const highlightIndex = availableActions.findIndex((action) => action.label === highlight);
+  const highlightAt = (index: number) => setHighlight(availableActions[index]?.label ?? null);
 
   // The panel's own window: a thread pop-out's panel must not take the main window's keys.
   const view = useOwnerWindow();
@@ -535,12 +549,12 @@ function RightPanelEmptyState(props: {
     if (availableActions.length === 0) return;
     if (event.key === "ArrowDown" || event.key === "ArrowRight") {
       event.preventDefault();
-      setHighlight((highlightIndex + 1) % availableActions.length);
+      highlightAt((highlightIndex + 1) % availableActions.length);
       return;
     }
     if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
       event.preventDefault();
-      setHighlight(
+      highlightAt(
         highlightIndex === -1
           ? availableActions.length - 1
           : (highlightIndex - 1 + availableActions.length) % availableActions.length,
@@ -556,8 +570,7 @@ function RightPanelEmptyState(props: {
     }
   };
 
-  const isHighlighted = (action: SurfaceAction) =>
-    highlightIndex !== -1 && availableActions[highlightIndex] === action;
+  const isHighlighted = (action: SurfaceAction) => action.label === highlight;
 
   const actionIcon = (action: SurfaceAction, iconClassName = "size-4") => {
     const Icon = action.icon;
@@ -587,17 +600,20 @@ function RightPanelEmptyState(props: {
         <h3 className="mb-3 text-center font-medium text-foreground text-sm">
           <T>Open a surface</T>
         </h3>
+        {availableActions.length === 0 ? (
+          <p className="mb-2 text-center text-muted-foreground text-xs">
+            <T>Nothing can open here right now.</T>
+          </p>
+        ) : null}
         <div className="flex flex-col gap-0.5">
-          {actions.map((action) =>
+          {actions.filter(isSurfaceListed).map((action) =>
             action.available ? (
               <div
                 key={action.label}
                 className="group relative"
-                onMouseEnter={() => setHighlight(availableActions.indexOf(action))}
+                onMouseEnter={() => setHighlight(action.label)}
                 onMouseLeave={() =>
-                  setHighlight((current) =>
-                    current === availableActions.indexOf(action) ? -1 : current,
-                  )
+                  setHighlight((current) => (current === action.label ? null : current))
                 }
               >
                 <button
@@ -1513,6 +1529,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             icon: MessagesSquare,
             shortcut: "S",
             available: props.sideChatAvailable === true && !props.sideChatDisabledReason,
+            actionable: props.sideChatAvailable === true,
             disabledReason:
               props.sideChatDisabledReason ?? messages(SURFACE_DISABLED_REASONS.sideChat),
             onClick: props.onAddSideChat,
@@ -1975,6 +1992,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                         <SurfaceMenuItem
                           key={action.label}
                           available={action.available}
+                          listed={isSurfaceListed(action)}
                           disabledReason={action.disabledReason}
                           shortcut={action.shortcut}
                           {...("onPreload" in action ? { onPreload: action.onPreload } : {})}

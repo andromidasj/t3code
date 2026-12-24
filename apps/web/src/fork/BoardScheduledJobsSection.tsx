@@ -11,14 +11,14 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useLocale, useMessages } from "gt-react";
-import { ChevronRightIcon, PencilIcon, PlayIcon } from "lucide-react";
-import { Fragment, useState, type ReactNode } from "react";
+import { PencilIcon, PlayIcon } from "lucide-react";
+import { Fragment, useState } from "react";
 
 import { RelativeTime } from "~/components/RelativeTime";
 import { scheduleLabel } from "~/components/settings/scheduledTasksSettings.logic";
 import { Badge } from "~/components/ui/badge";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { environmentAtomList, environmentIdsKey } from "~/state/environmentAtomList";
@@ -35,7 +35,9 @@ import {
   type BoardJobRow,
   type BoardJobsSource,
 } from "./boardJobs";
-import { ScheduledTaskDeliverySwitch } from "./ScheduledDeliveryControl";
+import { BoardFoldButton, BoardSectionTitle, ROW_LIST_CLASS } from "./boardRows";
+import { RUNNING_DOT_CLASS } from "./runningLook";
+import { ScheduledTaskDeliverySelect } from "./ScheduledDeliveryControl";
 
 const boardScheduledTasksAtom = environmentAtomList("fork-board-scheduled-tasks", (environmentId) =>
   serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
@@ -73,81 +75,58 @@ export function BoardScheduledJobsSection(props: {
   readonly collapsible: boolean;
 }) {
   const gt = useGT();
+  const [open, setOpen] = useState<boolean | null>(null);
   const failed = countFailedBoardJobs(props.rows);
   if (props.collapsible && props.rows.length === 0) return null;
+  const title = gt`Scheduled jobs`;
+  const expanded = !props.collapsible || (open ?? failed > 0);
+  const failedBadge =
+    failed > 0 ? (
+      <Badge size="sm" variant="error">
+        {gt`${{ count: failed }} failed`}
+      </Badge>
+    ) : null;
   return (
-    <BoardFoldSection
-      title={gt`Scheduled jobs`}
-      count={props.rows.length}
-      badge={
-        failed > 0 ? (
-          <Badge size="sm" variant="error">
-            {gt`${{ count: failed }} failed`}
-          </Badge>
-        ) : null
-      }
-      collapsible={props.collapsible}
-      defaultOpen={failed > 0}
-      testId="board-jobs-section"
+    <section
+      className="@container/rows flex min-w-0 flex-col gap-2"
+      aria-label={title}
+      data-testid="board-jobs-section"
     >
-      {props.rows.length === 0 ? (
+      {props.collapsible ? (
+        <h2 className="px-1">
+          <BoardFoldButton
+            title={title}
+            count={props.rows.length}
+            expanded={expanded}
+            accessory={failedBadge}
+            onClick={() => setOpen(!expanded)}
+          />
+        </h2>
+      ) : (
+        <div className="px-3">
+          <BoardSectionTitle title={title} count={props.rows.length}>
+            {failedBadge}
+          </BoardSectionTitle>
+        </div>
+      )}
+      {!expanded ? null : props.rows.length === 0 ? (
         <p className="px-3 text-muted-foreground text-sm">
           <T>No scheduled jobs for this filter.</T>
         </p>
       ) : (
-        <div className="flex flex-col gap-0.5">
+        <div className={ROW_LIST_CLASS}>
           {props.rows.map((row) => (
             <BoardJobListRow key={row.key} row={row} />
           ))}
         </div>
       )}
-    </BoardFoldSection>
-  );
-}
-
-/** A titled section with its count; a collapsible one folds its rows under the title. */
-export function BoardFoldSection(props: {
-  readonly title: string;
-  readonly count: number;
-  readonly badge?: ReactNode;
-  readonly collapsible: boolean;
-  /** Whether a collapsible one shows its rows until the user folds or unfolds it. */
-  readonly defaultOpen: boolean;
-  readonly testId?: string;
-  readonly children: ReactNode;
-}) {
-  const [open, setOpen] = useState<boolean | null>(null);
-  const expanded = !props.collapsible || (open ?? props.defaultOpen);
-  return (
-    <section className="flex flex-col gap-2" aria-label={props.title} data-testid={props.testId}>
-      <h2 className="flex items-center gap-2 px-3 font-medium text-sm">
-        {props.collapsible ? (
-          <button
-            type="button"
-            aria-expanded={expanded}
-            className="-ml-1 flex cursor-pointer items-center gap-1.5 rounded-md px-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            onClick={() => setOpen(!expanded)}
-          >
-            <ChevronRightIcon
-              aria-hidden
-              className={cn("size-3.5 transition-transform", expanded && "rotate-90")}
-            />
-            {props.title}
-          </button>
-        ) : (
-          props.title
-        )}
-        <span className="text-muted-foreground tabular-nums">{props.count}</span>
-        {props.badge}
-      </h2>
-      {expanded ? props.children : null}
     </section>
   );
 }
 
 const DOT_CLASS: Record<BoardJobHealth, string> = {
   failed: "bg-destructive",
-  running: "bg-warning",
+  running: RUNNING_DOT_CLASS,
   succeeded: "bg-success",
   idle: "bg-muted-foreground/40",
 };
@@ -170,87 +149,78 @@ function BoardJobListRow({ row }: { row: BoardJobRow }) {
     idle: task.enabled ? gt`Never run` : gt`Paused`,
   }[health];
   const details = [
-    row.projectName === null
-      ? null
-      : { key: "project", node: <span className="truncate">{row.projectName}</span> },
+    row.projectName === null ? null : { key: "project", node: row.projectName },
     {
       key: "schedule",
-      node: (
-        <span className="truncate">
-          {scheduleLabel(
-            task.schedule,
-            timestampFormat,
-            row.timeZone,
-            task.nextRunAt,
-            messages,
-            locale,
-          )}
-        </span>
+      node: scheduleLabel(
+        task.schedule,
+        timestampFormat,
+        row.timeZone,
+        task.nextRunAt,
+        messages,
+        locale,
       ),
     },
-    task.gateScript ? { key: "gate", node: <span className="shrink-0">{gt`Gated`}</span> } : null,
+    task.gateScript ? { key: "gate", node: gt`Gated` } : null,
     task.lastRunAt === null
       ? null
       : {
           key: "ran",
           node: (
-            <span className="shrink-0">
-              <T>
-                ran <RelativeTime timestamp={task.lastRunAt} />
-              </T>
-            </span>
+            <T>
+              ran <RelativeTime timestamp={task.lastRunAt} />
+            </T>
           ),
         },
   ].filter((detail) => detail !== null);
   return (
-    <div
-      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-3 py-2 hover:bg-accent/50"
-      data-testid="board-job-row"
-    >
-      <span className="flex size-4 shrink-0 items-center justify-center">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                role="img"
-                aria-label={healthLabel}
-                className={cn("size-2 rounded-full", DOT_CLASS[health])}
-              />
-            }
-          />
-          <TooltipPopup side="bottom" className="max-w-96 whitespace-pre-wrap">
-            {healthLabel}
-          </TooltipPopup>
-        </Tooltip>
-      </span>
-      <span className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-        <span className={cn("truncate font-medium text-sm", !task.enabled && "opacity-64")}>
-          {task.title}
-        </span>
-        <span className="flex min-w-0 items-center gap-1.5 truncate text-muted-foreground text-xs">
-          {details.map((detail, index) => (
-            <Fragment key={detail.key}>
-              {index === 0 ? null : <span aria-hidden>·</span>}
-              {detail.node}
-            </Fragment>
-          ))}
-        </span>
-      </span>
-      <span className="flex shrink-0 items-center gap-1">
-        <ScheduledTaskDeliverySwitch environmentId={environmentId} task={task} />
-        <RunJobNowButton environmentId={environmentId} task={task} />
-        <IconAction
-          label={gt`Edit ${{ title: task.title }} in Settings`}
-          onClick={() =>
-            void navigate({
-              to: "/settings/scheduled-tasks",
-              search: { environmentId, taskId: task.id },
-            })
+    <div data-testid="board-job-row">
+      <div className="flex min-w-0 items-start gap-2 rounded-md px-3 py-2.5 hover:bg-accent/60">
+        <SharedTooltipTrigger
+          side="bottom"
+          className="max-w-96 whitespace-pre-wrap"
+          label={healthLabel}
+          render={
+            <span
+              role="img"
+              aria-label={healthLabel}
+              className="flex h-5 w-4 shrink-0 items-center justify-center"
+            />
           }
         >
-          <PencilIcon />
-        </IconAction>
-      </span>
+          <span className={cn("size-2 rounded-full", DOT_CLASS[health])} />
+        </SharedTooltipTrigger>
+        <span className="flex min-w-0 flex-1 flex-col gap-1 @md/rows:flex-row @md/rows:gap-2">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className={cn("line-clamp-2 text-sm leading-5", !task.enabled && "opacity-64")}>
+              {task.title}
+            </span>
+            <span className="wrap-anywhere text-2xs text-muted-foreground">
+              {details.map((detail, index) => (
+                <Fragment key={detail.key}>
+                  {index === 0 ? null : " · "}
+                  <span className="inline-block max-w-full">{detail.node}</span>
+                </Fragment>
+              ))}
+            </span>
+          </span>
+          <span className="-ms-3 flex shrink-0 items-center gap-1 @md/rows:ms-0">
+            <ScheduledTaskDeliverySelect environmentId={environmentId} task={task} />
+            <RunJobNowButton environmentId={environmentId} task={task} />
+            <IconAction
+              label={gt`Edit ${{ title: task.title }} in Settings`}
+              onClick={() =>
+                void navigate({
+                  to: "/settings/scheduled-tasks",
+                  search: { environmentId, taskId: task.id },
+                })
+              }
+            >
+              <PencilIcon />
+            </IconAction>
+          </span>
+        </span>
+      </div>
     </div>
   );
 }

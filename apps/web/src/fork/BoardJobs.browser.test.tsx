@@ -3,10 +3,12 @@ import {
   ProviderInstanceId,
   ScheduledTaskId,
   ThreadId,
+  WS_METHODS,
   type ScheduledTask,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -21,6 +23,7 @@ import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
+  answerRpc,
   installFakeEnvironment,
   threadWithHistory,
   type FakeDriver,
@@ -112,28 +115,37 @@ it("shows scheduled job health on the Board, failed jobs first, with delivery an
   await expect.element(viewMenu).toBeVisible();
 
   // A failing job opens the strip at the bottom of All on its own.
-  const strip = page.getByRole("button", { name: "Scheduled jobs" });
+  const strip = page.getByRole("button", { name: /^Scheduled jobs/ });
   await expect.element(strip).toHaveAttribute("aria-expanded", "true");
   await vi.waitFor(() =>
     expect(
       [...document.querySelectorAll('[data-testid="board-job-row"]')].map(
-        (row) => row.querySelector(".font-medium")?.textContent,
+        (row) => row.querySelector(".text-sm")?.textContent,
       ),
     ).toEqual(["Nightly backup", "Morning brief", "Old watcher"]),
   );
   await expect
     .element(page.getByRole("img", { name: "Last run failed: disk full" }))
     .toBeInTheDocument();
-  await expect.element(page.getByText("Every 60 min").first()).toBeVisible();
-  await expect.element(page.getByText("Gated")).toBeVisible();
+  await expect.element(page.getByText(/Every 60 min/).first()).toBeVisible();
+  await expect.element(page.getByText(/Gated/)).toBeVisible();
   await expect
     .element(page.getByRole("button", { name: "Run Morning brief now without checking the gate" }))
     .toBeInTheDocument();
-  const delivery = page.getByRole("group", { name: "Delivery for Nightly backup" });
-  await expect.element(delivery).toBeVisible();
-  await expect
-    .element(delivery.getByRole("button", { name: "Silent" }))
-    .toHaveAttribute("aria-pressed", "true");
+  const delivery = page.getByRole("combobox", { name: "Delivery for Nightly backup" });
+  await expect.element(delivery).toHaveTextContent("Silent");
+  const saved: string[] = [];
+  {
+    using _upsert = answerRpc(WS_METHODS.scheduledTasksUpsert, ({ prompt }: ScheduledTask) => {
+      saved.push(prompt);
+      return Effect.succeed({ task: task("Nightly backup", { prompt }) });
+    });
+    await delivery.click();
+    await page.getByRole("option", { name: "Always" }).click();
+    await vi.waitFor(() =>
+      expect(saved).toEqual([expect.stringContaining("[t3-delivery: always]")]),
+    );
+  }
   await expect
     .element(page.getByRole("button", { name: "Run Nightly backup now" }))
     .toBeInTheDocument();
@@ -168,7 +180,7 @@ it("keeps the jobs strip closed while nothing fails, and hides Jobs without task
   {
     await using _app = first.app;
     await expect
-      .element(page.getByRole("button", { name: "Scheduled jobs" }))
+      .element(page.getByRole("button", { name: /^Scheduled jobs/ }))
       .toHaveAttribute("aria-expanded", "false");
     expect(document.querySelectorAll('[data-testid="board-job-row"]')).toHaveLength(0);
   }
@@ -177,7 +189,7 @@ it("keeps the jobs strip closed while nothing fails, and hides Jobs without task
   const second = await mountBoard();
   await using _app = second.app;
   await page.getByRole("button", { name: /^View:/ }).click();
-  await expect.element(page.getByRole("menuitemradio", { name: /^Needs me/ })).toBeVisible();
+  await expect.element(page.getByRole("menuitemradio", { name: /^Needs you/ })).toBeVisible();
   expect(page.getByRole("menuitemradio", { name: /^Jobs/ }).elements()).toHaveLength(0);
   await userEvent.keyboard("{Escape}");
   expect(document.querySelector('[data-testid="board-jobs-section"]')).toBeNull();

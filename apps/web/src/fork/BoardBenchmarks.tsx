@@ -1,10 +1,11 @@
 import { part, plural, useGT } from "gt-react";
-import { ArrowUpRightIcon, ChevronRightIcon, UploadIcon } from "lucide-react";
+import { ArrowUpRightIcon, ChevronDownIcon, UploadIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
-import { BoardHeaderMenu } from "./boardRows";
+import { BoardHeaderMenu, BoardSectionTitle } from "./boardRows";
 import {
   comparisonSets,
   readBenchmarkText,
@@ -39,9 +40,9 @@ interface Metric {
 }
 
 const trendColors = [
-  "text-info-foreground dark:text-board-blocked",
-  "text-success-foreground dark:text-board-active",
-  "text-destructive-foreground dark:text-board-waiting",
+  "text-info-foreground",
+  "text-success-foreground",
+  "text-destructive-foreground",
 ];
 
 function Direction({ higherIsBetter }: { higherIsBetter: boolean }) {
@@ -104,26 +105,22 @@ function Sparkline({
   );
 
   return (
-    <svg
-      aria-hidden="true"
-      className={cn("h-11 w-full", color)}
-      viewBox="0 0 176 44"
-      preserveAspectRatio="none"
-    >
-      <defs>
-        <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
-          <stop stopColor="currentColor" stopOpacity="0.25" />
-          <stop offset="1" stopColor="currentColor" stopOpacity="0.02" />
-        </linearGradient>
-      </defs>
-      {plot.map((segment) => {
-        const first = segment[0]!;
-        const last = segment.at(-1)!;
-        const line = segment.map(({ x, y }) => `${x},${y}`).join(" ");
-        return (
-          <g key={first.row.id}>
-            {segment.length > 1 && (
-              <>
+    <span aria-hidden className={cn("relative block h-11 w-full", color)}>
+      <svg className="size-full" viewBox="0 0 176 44" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
+            <stop stopColor="currentColor" stopOpacity="0.25" />
+            <stop offset="1" stopColor="currentColor" stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+        {plot
+          .filter((segment) => segment.length > 1)
+          .map((segment) => {
+            const first = segment[0]!;
+            const last = segment.at(-1)!;
+            const line = segment.map(({ x, y }) => `${x},${y}`).join(" ");
+            return (
+              <g key={first.row.id}>
                 <polygon
                   fill={`url(#${gradient})`}
                   points={`${first.x},${baseline} ${line} ${last.x},${baseline}`}
@@ -137,26 +134,29 @@ function Sparkline({
                   strokeLinecap="round"
                   vectorEffect="non-scaling-stroke"
                 />
-              </>
-            )}
-            {segment.map(({ row, value, index, x, y }) => (
-              <circle
-                key={row.id}
-                className={cn("fill-current", index !== count - 1 && "opacity-70")}
-                cx={x}
-                cy={y}
-                r={index === count - 1 || segment.length === 1 ? 2.8 : 1.6}
-              >
-                <title>
-                  {dateFormat.format(new Date(row.createdAt))} · {row.version} ·{" "}
-                  {percentFormat.format(value)}
-                </title>
-              </circle>
-            ))}
-          </g>
-        );
-      })}
-    </svg>
+              </g>
+            );
+          })}
+      </svg>
+      {/* Outside the chart, which stretches to its box and would squash the dots. */}
+      {plot.flatMap((segment) =>
+        segment.map(({ row, value, index, x, y }) => (
+          <SharedTooltipTrigger
+            key={row.id}
+            label={`${dateFormat.format(new Date(row.createdAt))} · ${row.version} · ${percentFormat.format(value)}`}
+            render={
+              <span
+                className={cn(
+                  "absolute -translate-1/2 rounded-full bg-current",
+                  index === count - 1 || segment.length === 1 ? "size-1.5" : "size-1 opacity-70",
+                )}
+                style={{ left: `${(100 * x) / 176}%`, top: `${(100 * y) / 44}%` }}
+              />
+            }
+          />
+        )),
+      )}
+    </span>
   );
 }
 
@@ -184,7 +184,7 @@ function MetricTrend({
           <Direction higherIsBetter={metric.higherIsBetter} />
         </h3>
         <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 tabular-nums">
-          <span className="text-lg leading-tight font-semibold text-foreground">
+          <span className="text-base leading-tight font-semibold text-foreground">
             {latest === null ? (
               <>
                 <span aria-hidden="true">–</span>
@@ -201,8 +201,8 @@ function MetricTrend({
                 Math.abs(delta) < 0.0005
                   ? "text-muted-foreground"
                   : delta > 0 === metric.higherIsBetter
-                    ? "text-success-foreground dark:text-board-active"
-                    : "text-destructive-foreground dark:text-board-waiting",
+                    ? "text-success-foreground"
+                    : "text-destructive-foreground",
               )}
             >
               <span aria-hidden="true">{gt`${{ points: change }} pp`}</span>
@@ -231,10 +231,10 @@ function BenchmarkHistory({
   const count = rows.length;
   return (
     <details className="group/history min-w-0">
-      <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-sm text-xs font-medium text-foreground outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-        <ChevronRightIcon
-          aria-hidden="true"
-          className="size-3.5 shrink-0 text-muted-foreground group-open/history:rotate-90"
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-sm text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+        <ChevronDownIcon
+          aria-hidden
+          className="size-3 shrink-0 -rotate-90 text-muted-foreground transition-transform group-open/history:rotate-0"
         />
         {count === 1 ? gt`View run details` : gt`Compare all ${{ count }} runs`}
       </summary>
@@ -270,10 +270,10 @@ function BenchmarkHistory({
                   className="sticky left-0 z-10 max-w-44 border-r border-b border-border bg-card px-3 py-2 text-left align-top font-normal"
                 >
                   <details className="group/run">
-                    <summary className="flex cursor-pointer list-none items-start gap-1 rounded-sm outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-                      <ChevronRightIcon
-                        aria-hidden="true"
-                        className="mt-0.5 size-3 shrink-0 text-muted-foreground group-open/run:rotate-90"
+                    <summary className="flex cursor-pointer list-none items-start gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                      <ChevronDownIcon
+                        aria-hidden
+                        className="mt-0.5 size-3 shrink-0 -rotate-90 text-muted-foreground transition-transform group-open/run:rotate-0"
                       />
                       <span className="min-w-0">
                         <span className="block font-medium break-words">{row.version}</span>
@@ -333,11 +333,11 @@ function BenchmarkHistory({
 export function BoardBenchmarks({
   source,
   desk,
-  scores,
+  scores = empty,
 }: {
   source: string;
   desk: string;
-  scores: readonly ReaderScore[];
+  scores?: readonly ReaderScore[] | undefined;
 }) {
   const gt = useGT();
   const [saved, save] = useLocalStorage(
@@ -422,7 +422,9 @@ export function BoardBenchmarks({
   return (
     <section className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto text-base font-semibold tracking-tight">{gt`Reader benchmarks`}</h2>
+        <div className="mr-auto">
+          <BoardSectionTitle title={gt`Reader benchmarks`} />
+        </div>
         <input
           type="file"
           multiple
@@ -472,7 +474,7 @@ export function BoardBenchmarks({
               {rows.length === 1 ? gt`1 run` : gt`${{ count: rows.length }} runs`}
             </p>
           </div>
-          <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
+          <div className="divide-y divide-border overflow-hidden rounded-lg border border-border/60">
             {fields.slice(0, 3).map((metric, index) => (
               <MetricTrend
                 key={metric.key}
@@ -492,7 +494,7 @@ export function BoardBenchmarks({
               {earlier && (
                 <button
                   type="button"
-                  className="mb-3 flex w-full min-w-0 flex-col gap-2 rounded-lg border border-border px-3 py-2 text-left text-xs hover:bg-accent/60"
+                  className="mb-3 flex w-full min-w-0 flex-col gap-2 rounded-lg border border-border px-3 py-2 text-left text-xs hover:bg-accent/60 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   onClick={() => setGroup(earlier.value)}
                 >
                   <span className="flex w-full items-center justify-between gap-2 font-medium">

@@ -9,7 +9,7 @@ import {
 
 /**
  * The items prev/next steps through: ready items in the order their groups show, then the In
- * progress, Not ready and Later folds, as the Needs me list reads top to bottom.
+ * progress, Not ready and Later folds, as the Needs you list reads top to bottom.
  */
 export function boardItemSequence(
   groups: ReadonlyArray<BoardItemGroup>,

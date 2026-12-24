@@ -71,7 +71,7 @@ export function BoardHomeCustomize({ scope }: { scope: string }) {
   };
   return (
     <div className="ml-auto flex items-center gap-1">
-      <HomeProfilePicker compact />
+      <HomeProfilePicker />
       <Menu>
         <MenuTrigger render={<Button variant="ghost" size="sm" />}>
           <SlidersHorizontalIcon />

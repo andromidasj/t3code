@@ -1276,6 +1276,91 @@ it("stages Board choices in the answer thread's draft, in the background beside 
   ).toHaveLength(0);
 });
 
+it("shows a returned item's answer, then what to do now, above its buttons, and on its card in a chat", async () => {
+  const thread = threadWithHistory("board-returned", 1);
+  const card = {
+    ...thread,
+    items: thread.items.map((item) =>
+      item.type === "assistant_message"
+        ? { ...item, text: "[Set the limit](t3-board://render/limit)" }
+        : item,
+    ),
+  };
+  using _environment = installFakeEnvironment([card], { acceptCommands: true });
+  const at = (minute: number) => `2026-12-01T15:0${minute}:00.000Z`;
+  const board = {
+    desks: [
+      {
+        name: "Render scenarios",
+        slug: "render",
+        items: [
+          {
+            id: "limit",
+            ask: "Set the limit",
+            type: "do",
+            when: "now",
+            summary: "Two steps, five minutes.",
+            details: "1. Open the settings\n2. Type the limit",
+            options: ["Done*", "Can't"],
+            thread: `t3-thread://v2/${ENVIRONMENT_ID}/${thread.id}`,
+            turn: "josh",
+            turnSince: at(4),
+            turns: [
+              { at: at(1), by: "josh", kind: "message", text: "What are the steps?" },
+              { at: at(4), by: "bot", kind: "reply", text: "It takes five minutes." },
+            ],
+            changes: {
+              state: "new",
+              before: { ask: "Set the limit", summary: "Ask support.", details: "" },
+              askNew: false,
+              summaryNew: true,
+            },
+          },
+        ],
+      },
+    ],
+  };
+  updateForkSettings({ boardEnabled: true });
+  using _board = declareBoard(() => board);
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  const { app, router } = await mountBoard();
+  await using _app = app;
+  const expectOrder = (root: Element, texts: ReadonlyArray<string>) => {
+    const order = texts.map((text) => root.textContent!.indexOf(text));
+    expect(order, texts.join(" / ")).not.toContain(-1);
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+  };
+  await page.getByRole("button", { name: /Set the limit/ }).click();
+  await expect.element(page.getByText("Before your question")).toBeVisible();
+  expectOrder(document.querySelector("[data-ask-answer]")!.closest("[data-board-keys]")!, [
+    'You asked: "What are the steps?"',
+    "It takes five minutes.",
+    "What to do",
+    "New steps",
+    "Two steps, five minutes.",
+    "Type the limit",
+    "Can't",
+    "Answers go to",
+    "Before your question",
+  ]);
+
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: card.id },
+    }),
+  );
+  await page.getByRole("button", { name: "Set the limit", exact: true }).click();
+  await expect.element(page.getByText("New steps")).toBeVisible();
+  expectOrder(document.querySelector("[data-fork-board-card]")!, [
+    "It takes five minutes.",
+    "What to do",
+    "New steps",
+    "Two steps, five minutes.",
+    "Can't",
+  ]);
+});
+
 it("takes no answer for an item a bot is already working on", async () => {
   const owner = threadWithHistory("board-working-owner", 1);
   using _environment = installFakeEnvironment([owner], { acceptCommands: true });

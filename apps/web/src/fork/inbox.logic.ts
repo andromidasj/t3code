@@ -1,11 +1,18 @@
 import type { EnvironmentThreadShell, ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
-import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  RuntimeRequestId,
+  ThreadId,
+  type OrchestrationV2Run,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 
+import { askListLine, askRounds, askSentMessage } from "./askTurns.logic";
 import {
   boardAskState,
   boardItemDomain,
@@ -18,15 +25,26 @@ import {
   type BoardTagFilter,
 } from "./board.logic";
 import { boardAnswerMessage, boardThreadLinkRef, heldAmong } from "./boardAnswer.logic";
-import type { BoardData, BoardDataSnapshot, BoardDesk, BoardDomain, BoardItem } from "./boardData";
+import type {
+  BoardData,
+  BoardDataSnapshot,
+  BoardDesk,
+  BoardDomain,
+  BoardDoneItem,
+  BoardItem,
+  BoardTurnEntry,
+} from "./boardData";
 import {
   findBoardSentAnswer,
   isBoardSentAnswerFor,
   type BoardSentAnswer,
   type BoardSentAnswers,
+  type BoardSentMessage,
+  type BoardStandingAnswer,
 } from "./boardSentAnswers";
 import type { ThreadPlacementOverrides } from "./forkSettings";
-import type { BoardProjectEntry } from "./homeProjects.logic";
+import { groupProjects, type BoardProjectEntry } from "./homeProjects.logic";
+import { lastActivityMs } from "./hybridThreads.logic";
 import {
   inboxRuns,
   runOwnerRef,
@@ -37,6 +55,7 @@ import { standingInboxMove, type InboxMoveRecords } from "./inboxMoves.logic";
 import { isLiveThread } from "./liveThreads.logic";
 import {
   isHumanThread,
+  isInboxLane,
   isThreadRunning,
   isWaitingOnUser,
   sidebarThreadKey,
@@ -44,7 +63,7 @@ import {
 import { isForkListedLineage, type LauncherEdges } from "./sidebarLineage";
 
 /** The Inbox's tabs, in header order. */
-export const INBOX_TABS = ["needs", "running", "projects", "snoozed", "closed"] as const;
+export const INBOX_TABS = ["needs", "running", "snoozed", "projects", "closed"] as const;
 export type InboxTab = (typeof INBOX_TABS)[number];
 
 const isInboxTab = (value: unknown): value is InboxTab =>
@@ -65,9 +84,9 @@ export interface InboxItemEntry {
   readonly kind: "item";
   readonly key: string;
   readonly row: BoardItemRow;
-  /** The answer sent from this Mac while it still stands, for a Running card. */
-  readonly sent: BoardSentAnswer | null;
-  /** When the row last changed: the answer going out, else the bot's last check. */
+  /** The answer that stands on it, for a Running card: from any device once it has a history. */
+  readonly sent: BoardStandingAnswer | null;
+  /** When the row last changed: its turn, the answer going out, or the bot's last check. */
   readonly at: string | null;
   /** When a snoozed ask comes back: this Mac's snooze, else the Board's start time; null for
    * one with no wake time. */
@@ -107,7 +126,38 @@ export interface InboxRequestEntry {
   readonly more: number;
 }
 
-export type InboxEntry = InboxItemEntry | InboxReplyEntry | InboxRequestEntry | InboxRunEntry;
+/**
+ * Where a bot's lane stands: at work, waiting on a request another Space's Needs you lists, its
+ * last run failed, over and left with its bot, or snoozed.
+ */
+export type InboxLaneStatus = "working" | "waiting" | "failed" | "finished" | "snoozed";
+
+/** A thread a bot runs that the sidebar's Threads leaves out (isInboxLane), for Running. */
+export interface InboxLaneEntry {
+  readonly kind: "lane";
+  /** The thread's key (sidebarThreadKey). */
+  readonly key: string;
+  readonly thread: EnvironmentThreadShell;
+  readonly status: InboxLaneStatus;
+  /** When it last moved. */
+  readonly at: string | null;
+}
+
+export interface InboxLanes {
+  /** Working, newest activity first. */
+  readonly working: ReadonlyArray<InboxLaneEntry>;
+  /** Not settled and not running: failed first, snoozed last, each newest activity first. */
+  readonly finished: ReadonlyArray<InboxLaneEntry>;
+}
+
+const NO_LANES: InboxLanes = { working: [], finished: [] };
+
+export type InboxEntry =
+  | InboxItemEntry
+  | InboxReplyEntry
+  | InboxRequestEntry
+  | InboxRunEntry
+  | InboxProjectEntry;
 
 /** An ask that left the Board lately: closed by its desk, or answered here and gone since. */
 export interface InboxClosedAsk {
@@ -116,9 +166,13 @@ export interface InboxClosedAsk {
   readonly key: string;
   readonly desk: BoardDesk;
   readonly ask: string;
+  /** Its Board item type; empty when its desk doesn't list it. */
+  readonly type: string;
   readonly summary: string;
-  /** The answer sent from this Mac; null for one the bot closed without it. */
+  /** The last answer sent; null for one the bot closed without it. */
   readonly answer: InboxClosedAnswer | null;
+  /** Its history, from a desk that keeps them. */
+  readonly turns?: ReadonlyArray<BoardTurnEntry> | undefined;
   /** Its desk listed it as done, rather than it leaving the Board after an answer. */
   readonly deskClosed: boolean;
   readonly domain: string | null;
@@ -170,6 +224,8 @@ const NO_INFLIGHT: InboxInflight = { stuck: [], acting: [] };
 export interface InboxModel {
   /** Running's open runs from the desks' feeds, in inboxRuns' order. */
   readonly runs: ReadonlyArray<InboxRunEntry>;
+  /** Running's bot threads, without those its jobs and asks already stand for. */
+  readonly lanes: InboxLanes;
   /** The desks' projects, in priority, due and name order. */
   readonly projects: ReadonlyArray<InboxProjectEntry>;
   /** In compareInboxUrgency's order. */
@@ -191,6 +247,7 @@ export interface InboxModel {
 
 export const EMPTY_INBOX: InboxModel = {
   runs: [],
+  lanes: NO_LANES,
   projects: [],
   needs: [],
   requests: [],
@@ -227,7 +284,7 @@ function isUnseenReply(thread: EnvironmentThreadShell, rules: InboxThreadRules):
   if (thread.source.createdBy !== "user" && thread.latestUserAuthoredMessageAt == null)
     return false;
   if (!isLiveThread(thread, rules.now)) return false;
-  if (!isHumanThread(thread, rules.placementOverrides, rules.launchedLanes)) return false;
+  if (isInboxLane(thread, rules.placementOverrides)) return false;
   if (isThreadRunning(thread) || isWaitingOnUser(thread)) return false;
   if (thread.latestRun?.status !== "completed") return false;
   return hasUnseenCompletion({
@@ -430,9 +487,14 @@ function inboxClosed(
         key,
         desk,
         ask: done.ask,
+        type: done.type,
         summary: done.summary,
         answer:
-          answer === undefined || !isBoardSentAnswerFor(answer, done) ? null : closedAnswer(answer),
+          lastTurnAnswer(done) ??
+          (answer === undefined || !isBoardSentAnswerFor(answer, done)
+            ? null
+            : closedAnswer(answer)),
+        turns: done.turns,
         deskClosed: true,
         domain: done.domain,
         labels: done.labels,
@@ -451,6 +513,7 @@ function inboxClosed(
       key,
       desk,
       ask: answer.ask,
+      type: "",
       summary: "",
       answer: closedAnswer(answer),
       deskClosed: false,
@@ -473,7 +536,14 @@ function inboxClosed(
   return [...asks.values(), ...settled].toSorted((a, b) => time(b.at) - time(a.at));
 }
 
-const closedAnswer = (sent: BoardSentAnswer): InboxClosedAnswer => ({
+/** The last message a closed ask's history holds, from whichever device. */
+function lastTurnAnswer(done: BoardDoneItem): InboxClosedAnswer | null {
+  const messages = askRounds(done.turns ?? []).flatMap((round) => round.messages);
+  const last = messages.flatMap((entry) => askSentMessage(entry) ?? []).at(-1);
+  return last === undefined ? null : closedAnswer(last);
+}
+
+const closedAnswer = (sent: BoardSentMessage): InboxClosedAnswer => ({
   text: sent.answer,
   at: sent.sentAt,
   environmentId: sent.environmentId,
@@ -559,6 +629,38 @@ interface ClosedAskAnswer {
   readonly messageId: string | null;
 }
 
+/**
+ * What became of a sent answer while its thread queued it: the text it was edited to, null once
+ * removed or edited into something that no longer answers the ask, undefined while it stands.
+ */
+export function queuedAnswerRevision(
+  thread: {
+    readonly runs: ReadonlyArray<
+      Pick<OrchestrationV2Run, "userMessageId" | "status"> & { readonly startedAt: unknown }
+    >;
+    readonly messages: ReadonlyArray<{
+      readonly id: string;
+      readonly text: string;
+      readonly attachments: ReadonlyArray<unknown>;
+    }>;
+  },
+  itemId: string,
+  sent: Pick<BoardSentAnswer, "answer" | "messageId">,
+): string | null | undefined {
+  if (sent.messageId === undefined) return undefined;
+  const run = thread.runs.find((candidate) => candidate.userMessageId === sent.messageId);
+  // Stopping a run that started interrupts it; only a queued one is cancelled unstarted.
+  if (run?.status === "cancelled" && run.startedAt === null) return null;
+  const message = thread.messages.find((candidate) => candidate.id === sent.messageId);
+  if (message === undefined) return undefined;
+  const prefix = `Board ${itemId}:`;
+  if (!message.text.startsWith(prefix)) return null;
+  const text = message.text.slice(prefix.length).trim();
+  if (text === "") return message.attachments.length > 0 ? undefined : null;
+  if (isBoardCommand(text)) return null;
+  return text === sent.answer.trim() ? undefined : text;
+}
+
 /** What a closed ask's thread confirms of this Mac's answer to it. */
 export type ClosedAskEvidence =
   /** No answer from this Mac for this question: no receipt, or one for a rewritten ask. */
@@ -624,7 +726,7 @@ export function closedAskEvidence(
 /** An ask Running lists: an answer from this Mac still stands, or the bot works on it. */
 export const isInboxAskInProgress = (
   item: Pick<BoardItem, "status">,
-  sent: BoardSentAnswer | null,
+  sent: BoardStandingAnswer | null,
 ): boolean => sent !== null || item.status === "working";
 
 const isUrgent = (item: Pick<BoardItem, "labels">) => item.labels.includes("urgent");
@@ -690,6 +792,13 @@ export function inboxNeedsRows(
   );
 }
 
+/** Whether a Needs you row is one for now: a thread request, or an ask that is urgent or `now`. */
+export function isInboxRowNow(entry: InboxItemEntry | InboxRequestEntry, now: number): boolean {
+  if (entry.kind === "request") return true;
+  const { item } = entry.row;
+  return isUrgent(item) || item.when === "now" || hasStarted(item, now);
+}
+
 export type InboxPriority = 1 | 2 | 3 | 4;
 
 /** A row's bars: urgent or past its start 4, `now` 3, unblocking others 2, else 1. */
@@ -700,6 +809,67 @@ export function inboxPriority(
   if (isUrgent(item) || hasStarted(item, now)) return 4;
   if (item.when === "now") return 3;
   return item.unblocks.length > 0 ? 2 : 1;
+}
+
+const LANE_ORDER: Readonly<Record<InboxLaneStatus, number>> = {
+  working: 0,
+  waiting: 0,
+  failed: 1,
+  finished: 2,
+  snoozed: 3,
+};
+
+/**
+ * The Space's bot threads for Running. One that waits on the user is Needs you's (`requests`), and
+ * one that a listed job or answered ask belongs to (`shownBy`) shows as that; a finished one whose
+ * ask waits on the user (`askedBy`) isn't with its bot. A failed one always lists: neither card
+ * says so.
+ */
+function inboxLanes(input: {
+  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly rules: InboxThreadRules;
+  readonly requests: ReadonlyArray<InboxRequestEntry>;
+  readonly shownBy: ReadonlySet<string>;
+  readonly askedBy: ReadonlySet<string>;
+}): InboxLanes {
+  const { rules } = input;
+  const requested = new Set(input.requests.map((entry) => sidebarThreadKey(entry.thread)));
+  const lanes = input.threads
+    .flatMap((thread): InboxLaneEntry[] => {
+      const key = sidebarThreadKey(thread);
+      if (thread.deletedAt !== null || !isInboxLane(thread, rules.placementOverrides)) return [];
+      if (requested.has(key)) return [];
+      const snoozed = effectiveSnoozed(thread, { now: rules.now });
+      // A snoozed thread is live but for its snooze.
+      if (
+        !isLiveThread(
+          snoozed ? { ...thread, snoozedUntil: null, snoozedAt: null } : thread,
+          rules.now,
+        )
+      ) {
+        return [];
+      }
+      const status: InboxLaneStatus = snoozed
+        ? "snoozed"
+        : inboxThreadRequest(thread) !== null
+          ? "waiting"
+          : isThreadRunning(thread)
+            ? "working"
+            : thread.latestRun?.status === "failed"
+              ? "failed"
+              : "finished";
+      if (status !== "failed" && input.shownBy.has(key)) return [];
+      if ((status === "finished" || status === "snoozed") && input.askedBy.has(key)) return [];
+      const at = lastActivityMs(thread);
+      return [
+        { kind: "lane", key, thread, status, at: at === 0 ? null : new Date(at).toISOString() },
+      ];
+    })
+    .toSorted((a, b) => LANE_ORDER[a.status] - LANE_ORDER[b.status] || time(b.at) - time(a.at));
+  return {
+    working: lanes.filter((lane) => LANE_ORDER[lane.status] === 0),
+    finished: lanes.filter((lane) => LANE_ORDER[lane.status] > 0),
+  };
 }
 
 /**
@@ -734,7 +904,7 @@ export function buildInbox(input: {
       key: row.key,
       row,
       sent,
-      at: latest(row.item.checked, sent?.sentAt ?? null),
+      at: latest(latest(row.item.checked, sent?.sentAt ?? null), row.item.turnSince ?? null),
       wakeAt: null,
     };
   };
@@ -821,8 +991,23 @@ export function buildInbox(input: {
     const name = projects.find((project) => project.runs.includes(entry))?.project.name ?? "";
     return name === "" ? entry : { ...entry, project: name };
   });
+  const threadKeys = (
+    refs: ReadonlyArray<{ readonly environmentId: string; readonly threadId: string } | null>,
+  ) =>
+    new Set(refs.flatMap((ref) => (ref === null ? [] : [`${ref.environmentId}:${ref.threadId}`])));
+  const lanes = inboxLanes({
+    threads: input.threads,
+    rules: input.rules,
+    requests,
+    shownBy: threadKeys([
+      ...openRuns.map((entry) => runOwnerRef(entry.run, held)),
+      ...acting.flatMap(({ row, sent }) => [sent, boardThreadLinkRef(row.item.thread, held)]),
+    ]),
+    askedBy: threadKeys(needs.map(({ row }) => boardThreadLinkRef(row.item.thread, held))),
+  });
   return {
     runs,
+    lanes,
     projects,
     needs: sortedNeeds,
     requests,
@@ -951,7 +1136,7 @@ export const isAsleep = (place: InboxMovePlace | null): boolean =>
 
 /**
  * How many rows a tab lists; Needs you counts its asks and thread requests, not its replies, and
- * Running its runs and answered asks.
+ * Running its runs, answered asks and working lanes, not the finished ones.
  */
 export function inboxTabCount(model: InboxModel, tab: InboxTab): number {
   switch (tab) {
@@ -960,7 +1145,7 @@ export function inboxTabCount(model: InboxModel, tab: InboxTab): number {
     case "projects":
       return model.projects.length;
     case "running":
-      return inboxRunningEntries(model).length;
+      return inboxRunningEntries(model).length + model.lanes.working.length;
     case "needs":
       return inboxTabItems(model, tab).length + model.requests.length;
     case "snoozed":
@@ -970,7 +1155,8 @@ export function inboxTabCount(model: InboxModel, tab: InboxTab): number {
 
 /**
  * The rows a tab lists, top to bottom, which its steps follow: Needs you lists its thread requests
- * among its asks and its replies after them, Running its runs before its asks.
+ * among its asks and its replies after them, Running its runs before its asks (its lanes, plain
+ * threads, aren't stepped through), Projects its groups.
  */
 export function inboxSequence(
   model: InboxModel,
@@ -978,6 +1164,7 @@ export function inboxSequence(
   now: number = Date.now(),
 ): ReadonlyArray<InboxEntry> {
   if (tab === "running") return inboxRunningEntries(model);
+  if (tab === "projects") return groupProjects(model.projects).flatMap((group) => group.entries);
   const asks = inboxTabAsks(model, tab, now);
   return tab === "needs" ? [...asks, ...model.replies] : asks;
 }
@@ -1029,8 +1216,8 @@ const passesInboxFilter = (entry: InboxTaggedEntry, filter: InboxFilter) => {
 };
 
 /**
- * The model with only the rows the filter keeps; threads (replies, requests, settled) have no
- * desk, domain or labels and stay.
+ * The model with only the rows the filter keeps; threads (replies, requests, lanes, settled) have
+ * no desk, domain or labels and stay.
  */
 export function filterInbox(model: InboxModel, filter: InboxFilter): InboxModel {
   if (!isInboxFilterActive(filter)) return model;
@@ -1038,6 +1225,7 @@ export function filterInbox(model: InboxModel, filter: InboxFilter): InboxModel 
   const keep = <T extends InboxTaggedEntry>(entries: ReadonlyArray<T>) => entries.filter(passes);
   return {
     runs: keep(model.runs),
+    lanes: model.lanes,
     projects: keep(model.projects),
     needs: keep(model.needs),
     requests: model.requests,
@@ -1073,6 +1261,7 @@ export function searchInbox(
     return hit([
       plainBoardText(ask.ask),
       plainBoardText(ask.summary),
+      askListLine(ask),
       ask.details ?? ask.body,
       ask.banner,
       desk.name,
@@ -1094,6 +1283,10 @@ export function searchInbox(
         runs: model.runs.filter(({ run, desk }) =>
           hit([run.title, run.goal, run.lastEvent?.text, run.note, run.host, desk.name]),
         ),
+        lanes: {
+          working: model.lanes.working.filter((entry) => hit([entry.thread.title])),
+          finished: model.lanes.finished.filter((entry) => hit([entry.thread.title])),
+        },
         inflight: {
           stuck: model.inflight.stuck.filter(item),
           acting: model.inflight.acting.filter(item),

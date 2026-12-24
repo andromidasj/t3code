@@ -5,6 +5,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { withoutThreadsShownAbove } from "./liveThreads.logic";
 import { useForkSettings } from "./forkSettings";
 import { applyHybridThreads, selectUnlistedChildren } from "./hybridThreads.logic";
+import { isInboxMode } from "./inboxView";
 import {
   sidebarThreadKey,
   type SidebarHierarchyThread,
@@ -33,7 +34,8 @@ export interface ForkSidebarHierarchyInput<T> {
 
 /**
  * The sidebar's partition with bots' background lanes nested under the thread that spawned
- * them; upstream's when the hierarchy is off. Threads the Space's grid shows leave the list.
+ * them, or in Inbox mode left to its Running; upstream's when the hierarchy is off. Threads the
+ * Space's grid shows leave the list.
  */
 export function useForkSidebarHierarchy<
   T extends SidebarHierarchyThread,
@@ -43,10 +45,12 @@ export function useForkSidebarHierarchy<
   shownAboveThreadKeys: ReadonlySet<string>,
   input: ForkSidebarHierarchyInput<T> = {},
 ): P & { readonly forkHierarchy: SidebarHierarchyView<T> } {
-  const { sidebarHierarchyEnabled, threadPlacementOverrides } = useForkSettings();
+  const settings = useForkSettings();
+  const { sidebarHierarchyEnabled, threadPlacementOverrides } = settings;
   return withoutThreadsShownAbove(
     applyHybridThreads<T, P>(partition, {
       enabled: sidebarHierarchyEnabled,
+      inboxMode: isInboxMode(settings),
       lineageThreads: input.lineageThreads ?? NO_THREADS,
       unlistedChildren: input.unlistedChildren ?? NO_THREADS,
       tileParentKeys: input.tileParentKeys ?? NO_KEYS,
@@ -59,16 +63,16 @@ export function useForkSidebarHierarchy<
 }
 
 /**
- * Live tasks delegated from a listed thread, which the fork nests under their parent;
- * none while the hierarchy is off.
+ * Live tasks delegated from a listed thread, which the fork nests under their parent, or lists as
+ * any other thread in Inbox mode; none while both are off.
  */
 export function useForkUnlistedChildren<T extends EnvironmentThreadShell>(
   threads: readonly T[],
   delegatedUnderParent: ReadonlySet<string>,
 ): readonly T[] {
-  const { sidebarHierarchyEnabled } = useForkSettings();
+  const settings = useForkSettings();
   const nowMinute = useNowMinute();
-  if (!sidebarHierarchyEnabled) return NO_THREADS;
+  if (!settings.sidebarHierarchyEnabled && !isInboxMode(settings)) return NO_THREADS;
   return selectUnlistedChildren(threads, delegatedUnderParent, `${nowMinute}:00.000Z`);
 }
 

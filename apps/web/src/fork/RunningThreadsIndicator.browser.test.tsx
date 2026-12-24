@@ -25,8 +25,10 @@ import { render } from "../../test/render";
 import { DEFAULT_FORK_SETTINGS, updateForkSettings } from "./forkSettings";
 import { RunningThreadsIndicator } from "./RunningThreadsIndicator";
 
+/* oxlint-disable t3code/no-mock-soup-in-tests -- the Sidebar suites' harness: the pill alone, over fixed threads and machines */
 vi.mock("../state/entities", { spy: true });
 vi.mock("../state/environments", { spy: true });
+/* oxlint-enable t3code/no-mock-soup-in-tests */
 
 const dev = EnvironmentId.make("dev");
 const bots = EnvironmentId.make("bots");
@@ -179,10 +181,10 @@ describe("running threads pill", () => {
         row.querySelector(".truncate")?.textContent?.trim(),
       );
     expect(rowTitles(botsGroup)).toEqual(["Chief brief"]);
-    // The newest run is first, and a bot's lane carries a "bg" tag.
+    // The newest run is first, and a bot's lane carries a "Background" tag.
     expect(rowTitles(devGroup)).toEqual(["Eagle lane two", "Eagle lane one"]);
-    expect(devGroup.textContent).toContain("bg");
-    expect(botsGroup.textContent).not.toContain("bg");
+    expect(devGroup.textContent).toContain("Background");
+    expect(botsGroup.textContent).not.toContain("Background");
     // Per-machine counts.
     expect(devGroup.firstElementChild?.textContent).toMatch(/dev\s*2$/);
     expect(botsGroup.firstElementChild?.textContent).toMatch(/bots\s*1$/);

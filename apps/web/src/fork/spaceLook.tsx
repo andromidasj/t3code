@@ -11,9 +11,10 @@ import {
 } from "lucide-react";
 import type { CSSProperties } from "react";
 
+import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 
-import type { SpaceIconId, SpaceTintId } from "./spaces.logic";
+import type { SidebarSpace, SpaceIconId, SpaceTintId } from "./spaces.logic";
 
 const SPACE_ICONS: Readonly<Record<SpaceIconId, LucideIcon>> = {
   home: HouseIcon,
@@ -41,24 +42,18 @@ export function spaceTintColor(tint: SpaceTintId): string {
 }
 
 /**
- * A surface washed in the tint: `fill`% background, an optional `edge`% inset outline, and text
+ * A surface washed in the tint: `fill`% background, an `edge`% inset outline, and text
  * `text`% of the way to the tint. Inline, since the theme has no token per Space.
  */
 export function tintedStyle(
   tint: SpaceTintId,
-  input: { readonly fill?: number; readonly edge?: number; readonly text?: number },
+  input: { readonly fill: number; readonly edge: number; readonly text: number },
 ): CSSProperties {
   const color = spaceTintColor(tint);
   return {
-    ...(input.fill === undefined
-      ? {}
-      : { backgroundColor: `color-mix(in oklab, ${color} ${input.fill}%, transparent)` }),
-    ...(input.edge === undefined
-      ? {}
-      : { boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${color} ${input.edge}%, transparent)` }),
-    ...(input.text === undefined
-      ? {}
-      : { color: `color-mix(in oklab, ${color} ${input.text}%, var(--foreground))` }),
+    backgroundColor: `color-mix(in oklab, ${color} ${input.fill}%, transparent)`,
+    boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${color} ${input.edge}%, transparent)`,
+    color: `color-mix(in oklab, ${color} ${input.text}%, var(--foreground))`,
   };
 }
 
@@ -84,5 +79,25 @@ export function SpaceBadge(props: {
     >
       <SpaceGlyph icon={props.icon} className="size-3.75" />
     </span>
+  );
+}
+
+/** A Space's icon and name as a small tag, for a row that belongs to another Space. */
+export function SpaceTag(props: {
+  readonly space: Pick<SidebarSpace, "icon" | "name" | "tint">;
+  readonly "data-testid"?: string;
+}) {
+  const { space } = props;
+  return (
+    <Badge
+      size="sm"
+      variant="label"
+      data-testid={props["data-testid"]}
+      style={{ "--label": spaceTintColor(space.tint) } as CSSProperties}
+      className="max-w-24"
+    >
+      <SpaceGlyph icon={space.icon} className="size-2.5" />
+      <span className="truncate">{space.name}</span>
+    </Badge>
   );
 }

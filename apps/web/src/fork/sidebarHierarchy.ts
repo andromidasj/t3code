@@ -8,6 +8,7 @@ import type {
   ThreadPlacement,
   ThreadPlacementOverrides,
 } from "./forkSettings";
+import { putBack } from "./undoDelete.logic";
 
 export type SidebarHierarchyThread = Pick<
   EnvironmentThreadShell,
@@ -29,7 +30,12 @@ export type SidebarHierarchyThread = Pick<
   Partial<
     Pick<
       EnvironmentThreadShell,
-      "pendingBackgroundTasks" | "createdAt" | "unsettledAt" | "activeOrderKey" | "group"
+      | "pendingBackgroundTasks"
+      | "createdAt"
+      | "unsettledAt"
+      | "activeOrderKey"
+      | "group"
+      | "pinnedAt"
     >
   > & {
     readonly source: { readonly createdBy: string };
@@ -109,6 +115,22 @@ export function isBackgroundBotThread(
   return isBotOpened(thread) && !isPointedAtUser(thread) && isBackgroundLane(thread, launchedLanes);
 }
 
+/**
+ * Inbox mode's rule for the sidebar's Threads: a thread a bot started that the user never wrote in
+ * or pinned leaves it for Running, whoever launched it and wherever it runs, unless its title
+ * starts with 👉. The placement override (right-click: Move to main sidebar / Move to Running)
+ * beats the rule.
+ */
+export function isInboxLane(
+  thread: SidebarHierarchyThread,
+  placementOverrides?: ThreadPlacementOverrides,
+): boolean {
+  if (thread.pinnedAt != null) return false;
+  const override = placementOverrides?.[sidebarThreadKey(thread)];
+  if (override !== undefined) return override === "background";
+  return isBotOpened(thread) && !isPointedAtUser(thread);
+}
+
 /** Something waits on the user, the title points at them (👉) or the last run failed. */
 function needsAttention(thread: SidebarHierarchyThread): boolean {
   return (
@@ -116,12 +138,16 @@ function needsAttention(thread: SidebarHierarchyThread): boolean {
   );
 }
 
-/** Where the thread lands without an override. */
+/** Where the thread lands without an override, by Inbox mode's rule when `inboxMode`. */
 function autoThreadPlacement(
   thread: SidebarHierarchyThread,
-  launchedLanes?: LaunchedLaneKeys,
+  launchedLanes: LaunchedLaneKeys | undefined,
+  inboxMode: boolean,
 ): ThreadPlacement {
-  return isBackgroundBotThread(thread, undefined, launchedLanes) ? "background" : "main";
+  const background = inboxMode
+    ? isInboxLane(thread)
+    : isBackgroundBotThread(thread, undefined, launchedLanes);
+  return background ? "background" : "main";
 }
 
 /**
@@ -133,9 +159,10 @@ export function toggleThreadPlacementOverride(
   thread: SidebarHierarchyThread,
   target: ThreadPlacement,
   launchedLanes?: LaunchedLaneKeys,
+  inboxMode = false,
 ): ThreadPlacementOverrides {
   const key = sidebarThreadKey(thread);
-  if (autoThreadPlacement(thread, launchedLanes) === target) {
+  if (autoThreadPlacement(thread, launchedLanes, inboxMode) === target) {
     if (!(key in overrides)) return overrides;
     const { [key]: _dropped, ...rest } = overrides;
     return rest;
@@ -202,6 +229,8 @@ export interface SidebarPartitionLists<T> {
   readonly workingThreads: readonly T[];
   readonly snoozedThreads: readonly T[];
   readonly settledThreads: readonly T[];
+  /** What the sidebar's search covers. */
+  readonly searchableThreads?: readonly T[];
 }
 
 /** What keeps a background child in sight under its parent. */
@@ -310,6 +339,18 @@ export function removeSidebarFilterPreset(
   id: string,
 ): ReadonlyArray<SidebarFilterPreset> {
   return presets.filter((preset) => preset.id !== id);
+}
+
+/** Undoes removing `id` from `before`; a view saved since for the same projects gives way to it. */
+export function restoreSidebarFilterPreset(
+  presets: ReadonlyArray<SidebarFilterPreset>,
+  before: ReadonlyArray<SidebarFilterPreset>,
+  id: string,
+): ReadonlyArray<SidebarFilterPreset> {
+  const preset = before.find((entry) => entry.id === id);
+  if (preset === undefined || presets.some((entry) => entry.id === id)) return presets;
+  const others = presets.filter((entry) => !sameProjectKeys(entry.projectKeys, preset.projectKeys));
+  return putBack(others, before, preset);
 }
 
 export function renameSidebarFilterPreset(

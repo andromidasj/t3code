@@ -139,7 +139,7 @@ function useSidebarSection(
       });
       return { tab, key };
     }
-    // A closed ask or job stays the place while it lists, or while its Board may still list it.
+    // A closed ask, job or project stays the place while it lists, or while its Board may list it.
     const closed = tab === "closed" ? (left.inbox?.closed ?? null) : null;
     const keepClosed =
       closed !== null &&
@@ -147,12 +147,18 @@ function useSidebarSection(
         boardAskState(board, closed) === "unknown");
     const run = tab === "running" ? (left.inbox?.run ?? null) : null;
     const keepRun = run !== null && boardRunState(board, run) !== "gone";
+    const project = tab === "projects" ? (left.inbox?.project ?? null) : null;
+    const keepProject =
+      project !== null &&
+      (model.projects.some((entry) => entry.key === project) ||
+        boardAskState(board, project) === "unknown");
     void navigate({
       to: INBOX_PATH,
       search: {
         ...inboxTabSearch(tab),
         ...(keepClosed ? { inboxClosed: closed } : {}),
         ...(keepRun ? { inboxRun: run } : {}),
+        ...(keepProject ? { inboxProject: project } : {}),
       },
       replace,
     });
@@ -254,8 +260,8 @@ function useSidebarSection(
 
 /**
  * Inbox mode's sidebar under the Space's header, one flat list always shown: the Inbox's places
- * with their counts (the main panel's lists), a divider, then the Threads label over the list
- * below. Owns Open Needs you's key: from a thread the Space's last Inbox place, from another tab
+ * with their counts (the main panel's lists), a divider unless projects end them, then the Threads
+ * label over the list below. Owns Open Needs you's key: from a thread the Space's last Inbox place, from another tab
  * of the Inbox Needs you, and from Needs you back to the last thread.
  */
 export function InboxSections(props: {
@@ -296,8 +302,10 @@ export function InboxSections(props: {
   return (
     <div data-fork-space-slide className="flex flex-col gap-px px-1 pt-1 not-pointer-fine:pt-4">
       <InboxSectionRows all={all} />
-      <InboxWidgetSlot widgets={inboxWidgets(all.projects)} />
-      <div role="separator" className="mx-2 my-1 border-sidebar-border border-t" />
+      {/* The projects end the places by themselves. */}
+      {inboxWidgets(all.projects).length > 0 ? null : (
+        <div role="separator" className="mx-2 my-1 border-sidebar-border border-t" />
+      )}
       <h2 className="px-2 pt-1.5 pb-1 font-medium text-2xs text-sidebar-muted-foreground uppercase tracking-wide">
         <T context="sidebar section that lists threads">Threads</T>
       </h2>
@@ -317,8 +325,9 @@ const PLACE_ICONS: Readonly<Record<SidebarTab, React.ReactNode>> = {
 
 /**
  * The Inbox's places, each with its whole count (the main list's picks narrow only that list):
- * Needs you, amber while it holds any, Running, with a green dot while it does, and Snoozed. They
- * open the main panel's list.
+ * Needs you, amber while it holds any, Running, with a green dot while it does, Snoozed, and
+ * Projects over the Space's project widgets. They open the main panel's list; the row of a project
+ * open there stands in for Projects as the selected one.
  */
 function InboxSectionRows(props: { readonly all: InboxModel }) {
   const gt = useGT();
@@ -328,6 +337,10 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
   const labels = useInboxTabLabels();
   const { isMobile, setOpenMobile } = useSidebar();
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
+  const openProject = useLocation({ select: (location) => location.search.inboxProject ?? null });
+  const openKey = shown && tab === "projects" ? openProject : null;
+  const widgets = inboxWidgets(props.all.projects);
+  const openHasRow = widgets.some((widget) => widget.key === `project:${openKey}`);
   const { inboxShortcuts } = useForkSettings();
   const openInboxLabel = inboxShortcutLabel(inboxShortcuts, "openInbox", navigator.platform);
   const openInboxAria = inboxAriaKeyShortcut(inboxShortcuts, "openInbox", navigator.platform);
@@ -344,7 +357,7 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
       <ul className="flex flex-col gap-px">
         {SIDEBAR_TABS.map((id) => {
           const count = inboxTabCount(props.all, id);
-          const active = shown && tab === id;
+          const active = shown && tab === id && !(id === "projects" && openHasRow);
           // Needs you names Open Needs you's key, which opens the Space's last Inbox place.
           const keyLabel = id === "needs" ? openInboxLabel : null;
           const rowProps = {
@@ -397,6 +410,7 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
                   </TooltipPopup>
                 </Tooltip>
               )}
+              {id === "projects" ? <InboxWidgetSlot widgets={widgets} openKey={openKey} /> : null}
             </li>
           );
         })}

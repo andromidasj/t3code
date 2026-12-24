@@ -18,6 +18,8 @@ import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 
+import { AskNowLabel } from "./AskReturned";
+import { askBack, askReplyLine } from "./askTurns.logic";
 import { boardDeskColors, boardItemKey, findBoardItem, plainBoardText } from "./board.logic";
 import { DeskBadge, ItemTypeBadge, NotReadyBadge, WhenBadge } from "./boardBadges";
 import { BoardItemAnswer, hasBoardReplyDraft } from "./BoardItemAnswer";
@@ -61,7 +63,7 @@ function linkItemKey(
  * Inbox mode, where the Inbox lists it instead (its ask, else its tab), by the
  * link as written and its machine, which the Inbox resolves once that machine's Board is read.
  */
-function useOpenBoardItem(
+export function useOpenBoardItem(
   threadRef: ScopedThreadRef | undefined,
   target: BoardLinkTarget,
   environmentId: string | null | undefined,
@@ -240,6 +242,8 @@ export function BoardItemCard(props: {
   }
 
   const { item, desk } = row;
+  const returned = askBack(item);
+  const line = returned?.entry.kind === "reply" ? askReplyLine(returned.entry.text) : "";
   const toggle = () => setExpanded((value) => !value);
   return (
     <div
@@ -281,12 +285,21 @@ export function BoardItemCard(props: {
         >
           {plainBoardText(item.ask)}
         </button>
+        {/* Folded too: the bot posts only this card, not its reply. */}
+        {line === "" ? null : (
+          <p data-ask-reply-line className="text-sm leading-relaxed">
+            {line}
+          </p>
+        )}
       </div>
       {expanded ? (
         <>
-          {item.summary === "" ? null : (
-            <div className="text-muted-foreground text-sm leading-relaxed">
-              {plainBoardText(item.summary)}
+          {item.summary === "" || item.changes?.state === "same" ? null : (
+            <div className="flex flex-col gap-1 text-sm">
+              {returned === null ? null : <AskNowLabel item={item} />}
+              <div className="text-muted-foreground leading-relaxed">
+                {plainBoardText(item.summary)}
+              </div>
             </div>
           )}
           <BoardItemAnswer

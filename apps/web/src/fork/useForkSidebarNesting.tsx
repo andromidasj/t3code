@@ -4,7 +4,9 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
-import type { ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
+
+import { useStableCallback } from "~/hooks/useStableCallback";
 
 import { ActionNeededStrip } from "./ActionNeededStrip";
 import {
@@ -51,6 +53,30 @@ export interface ForkSidebarNesting {
   readonly grid: SpaceGridNesting;
   /** The Action needed strip above the list; null while nothing waits or search is open. */
   readonly strip: ReactNode;
+}
+
+type PillProps = Parameters<typeof NestedChildrenPill>[0];
+
+/**
+ * The parent row's toggle, the same element until it shows something new: the official row is
+ * memoized on it, and a new one for each thread change would render every parent row again.
+ */
+function reusedPill(pills: Map<string, ReactElement<PillProps>>, props: PillProps) {
+  const { nested, expanded, onToggle } = props;
+  const last = pills.get(nested.parentKey);
+  if (
+    last !== undefined &&
+    last.props.expanded === expanded &&
+    last.props.onToggle === onToggle &&
+    last.props.nested.status === nested.status &&
+    last.props.nested.threads.length === nested.threads.length &&
+    last.props.nested.finished.length === nested.finished.length
+  ) {
+    return last;
+  }
+  const pill = <NestedChildrenPill {...props} />;
+  pills.set(nested.parentKey, pill);
+  return pill;
 }
 
 /**
@@ -114,15 +140,20 @@ export function useForkSidebarNesting(input: {
     thread === null
       ? null
       : (input.projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null);
+  const toggleRow = useStableCallback(nested.toggleRow);
+  const toggleFinished = useStableCallback(nested.toggleFinished);
+  const { openThreadKeys, openOnClick, canOpen, open } = input.sidePanel.rows;
+  const openInSidePanel = useStableCallback(open);
+  const [pills] = useState(() => new Map<string, ReactElement<PillProps>>());
   const listProps: SpaceGridNesting["listProps"] = {
     routeThreadKey,
     showEnvironments: input.showEnvironments,
     environmentLabelById: input.environmentLabelById,
     onOpen: input.onOpenThread,
     onContextMenu: input.onThreadContextMenu,
-    onToggleFinished: nested.toggleFinished,
+    onToggleFinished: toggleFinished,
     revealRef: routeThreadKey === input.routeRowThreadKey ? input.revealActiveRow : undefined,
-    sidePanel: input.sidePanel.rows,
+    sidePanel: { openThreadKeys, openOnClick, canOpen, open: openInSidePanel },
   };
   const hiddenParentKeys = new Set(hierarchy.hiddenParents.map((row) => row.key));
   // A hidden parent's children sit under its dimmed row, not under its own row on a shelf.
@@ -131,13 +162,12 @@ export function useForkSidebarNesting(input: {
     return entry?.placement === "row" && !hiddenParentKeys.has(threadKey) ? entry : null;
   };
 
-  const pill = (entry: NestedChildThreads<Thread>) => (
-    <NestedChildrenPill
-      nested={entry}
-      expanded={nested.isRowExpanded(entry.parentKey)}
-      onToggle={() => nested.toggleRow(entry.parentKey)}
-    />
-  );
+  const pill = (entry: NestedChildThreads<Thread>) =>
+    reusedPill(pills, {
+      nested: entry,
+      expanded: nested.isRowExpanded(entry.parentKey),
+      onToggle: toggleRow,
+    });
   const children = (entry: NestedChildThreads<Thread>, parentTitle: string, rowKey: string) =>
     nested.isRowExpanded(entry.parentKey) ? (
       <NestedChildrenItem
@@ -147,6 +177,12 @@ export function useForkSidebarNesting(input: {
         finishedExpanded={nested.isFinishedExpanded(entry.parentKey)}
         navigationParent={rowKey}
         parentTitle={parentTitle}
+        panelChildKeys={[...entry.threads, ...entry.finished]
+          .filter((thread) =>
+            canOpen(scopeThreadRef(thread.environmentId, thread.id), entry.parentRef),
+          )
+          .map(sidebarThreadKey)
+          .join()}
       />
     ) : null;
 

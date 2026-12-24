@@ -2,10 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   DEFAULT_FORK_SETTINGS,
-  FORK_SETTINGS_STORAGE_KEY,
   normalizeThreadPlacementOverrides,
   readForkSettings,
 } from "./forkSettings";
+import { FORK_SETTINGS_STORAGE_KEY } from "./forkSettingsKey";
 
 const storage = (value: unknown) => ({
   getItem: (key: string) => (key === FORK_SETTINGS_STORAGE_KEY ? JSON.stringify(value) : null),

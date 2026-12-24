@@ -2,6 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { createMemoryHistory, type AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  MessageId,
   EnvironmentId,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
@@ -15,6 +16,7 @@ import {
   SourceControlProviderKind,
   THREAD_JUMP_KEYBINDING_COMMANDS,
   ThreadId,
+  RunId,
   TurnItemId,
   WS_METHODS,
   type OrchestrationV2Command,
@@ -30,6 +32,11 @@ import {
   DEFAULT_RESOLVED_KEYBINDINGS,
   compileResolvedKeybindingRule,
 } from "@t3tools/shared/keybindings";
+import {
+  collectAssistantCitations,
+  serializeAssistantCitation,
+} from "@t3tools/shared/assistantCitations";
+import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -50,7 +57,7 @@ import {
 } from "~/composerDraftStore";
 import { openCommandPalette } from "~/commandPaletteBus";
 import { useDiffPanelStore } from "~/diffPanelStore";
-import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import {
   inboxAskPanelRef,
   selectThreadRightPanelState,
@@ -372,6 +379,7 @@ async function mountInbox(
         | "thread.next"
         | "rightPanel.close"
         | "rightPanel.toggleMaximized"
+        | "chat.citeSelection"
         | ThreadJumpKeybindingCommand;
     }>;
     /** Files the machine serves, by absolute path. */
@@ -492,6 +500,7 @@ async function mountInbox(
   });
   stack.defer(() => {
     updateForkSettings({ ...DEFAULT_FORK_SETTINGS, spacesEnabled: false });
+    useRightPanelStore.setState({ byThreadKey: {} });
   });
   await page.viewport(1400, 900);
   // On its Inbox, the Space's home is the Inbox's main list.
@@ -501,6 +510,8 @@ async function mountInbox(
     }),
   );
   await router.load();
+  // Leaving the page ends what waits on it, such as a sent message a chat has yet to show.
+  stack.defer(() => router.history.push("/"));
   stack.use(await render(<AppRoot router={router} />, { router: false }));
   // A Board read the environment leaves unanswered holds the app's shared query, so the next
   // mount's Board never loads: let the read land before the environment goes.
@@ -512,9 +523,9 @@ async function mountInbox(
 
 /** The main panel's list of the place the sidebar's Inbox opened. */
 const mainList = () =>
-  page.getByRole("region", { name: /^(Needs you|Running|Snoozed|Recently closed)$/ });
+  page.getByRole("region", { name: /^(Needs you|Running|Projects|Snoozed|Recently closed)$/ });
 /** The shown tab's asks, without the Replies that Needs you lists under them. */
-const mainAsks = () => mainList().getByRole("list", { name: "Asks" });
+const mainAsks = () => mainList().getByLabelText("Asks", { exact: true });
 /** Running's cards: asks a bot acts on after an answer. */
 const acting = () => mainAsks();
 /** Opens an ask from its tab's list in the main panel, from wherever an ask is open. */
@@ -734,6 +745,9 @@ it("keeps one flat list under the Space, the Inbox's places then Threads' list, 
 });
 
 it("switches Spaces from their dots, flags a Space whose asks wait, and keeps Ctrl+1–9", async () => {
+  // On a Mac, where Ctrl+digit isn't a thread jump.
+  const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  onTestFinished(() => platform.mockRestore());
   await using _env = await mountInbox({ view: "inbox" });
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
   // Studio's desk has asks waiting; Elsewhere has none.
@@ -745,9 +759,7 @@ it("switches Spaces from their dots, flags a Space whose asks wait, and keeps Ct
   await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
   await expect.element(spaceDot(/^Elsewhere$/)).toHaveAttribute("aria-current", "true");
   await expect.element(page.getByTestId("space-dots-name")).toHaveTextContent("Elsewhere");
-  // Ctrl+1–9 still pick the Nth Space (on a Mac, where Ctrl+digit isn't a thread jump).
-  const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
-  onTestFinished(() => platform.mockRestore());
+  // Ctrl+1–9 still pick the Nth Space.
   await userEvent.keyboard("{Control>}1{/Control}");
   await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("studio"));
   await expect.element(spaceDot(/^Studio/)).toHaveAttribute("aria-current", "true");
@@ -1693,6 +1705,33 @@ it("leaves ⌘1–9 to the Inbox's filter menu while it has the keyboard (r1 #10
   expect(router.state.location.pathname).toBe("/inbox");
 });
 
+it("groups Needs you under Now and When you can over its toolbar, and keeps Refresh on inbox zero", async () => {
+  const secret = threadAskingForSecret("grouped", "Deploy token", { title: "Ship the fix" });
+  {
+    await using _env = await mountInbox({ view: "inbox", threads: [secret], replySeen: true });
+    const group = (name: string) => mainList().getByRole("region", { name, exact: true });
+    await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(3));
+    await vi.waitFor(() =>
+      expect(rowKeys(group("Now")).toSorted()).toEqual(
+        ["studio/budget", requestKey(secret)].toSorted(),
+      ),
+    );
+    expect(rowKeys(group("When you can"))).toEqual(["studio/copy"]);
+    await expect.element(mainList().getByRole("button", { name: /^Refresh/ })).toBeVisible();
+    // A group with nothing in it goes.
+    await pickFilter(/^Ops/, "menuitemcheckbox");
+    await vi.waitFor(() => expect(group("When you can").query()).toBeNull());
+  }
+  await using _zero = await mountInbox({
+    view: "inbox",
+    board: { ...BOARD, desks: [{ ...BOARD.desks[0]!, items: [] }] },
+    replySeen: true,
+  });
+  await expect.element(page.getByRole("heading", { name: "Inbox zero" })).toBeVisible();
+  expect(searchField().query()).toBeNull();
+  await expect.element(page.getByRole("button", { name: /^Refresh/ })).toBeVisible();
+});
+
 it("names an ask's own thread as its source, else its desk, never the thread answers go to", async () => {
   const otherLink = `t3-thread://v2/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
   const desk = BOARD.desks[0]!;
@@ -1706,8 +1745,8 @@ it("names an ask's own thread as its source, else its desk, never the thread ans
   const { router } = env;
   await expect
     .element(mainRow(/Send the launch note/))
-    .toMatchTextContent(new RegExp(`^Thread ${OTHER_THREAD.id}`));
-  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/^Studio/);
+    .toMatchTextContent(new RegExp(`Send the launch note\\?.*Thread ${OTHER_THREAD.id}`));
+  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/hold\?Studio/);
 
   const header = () => document.querySelector("[data-fork-inbox-header]")?.textContent ?? "";
   await mainRow(/How much budget/).click();
@@ -1726,7 +1765,7 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   // The Space's home is the list, not a new chat.
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
-  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/^Studio/);
+  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/hold\?Studio.*Decide/);
   await expect.element(mainRow(/How much budget/)).toMatchTextContent("Reserve enough");
   await expect
     .element(mainRow(/How much budget/).getByRole("img", { name: "Priority 3 of 4" }))
@@ -1896,7 +1935,7 @@ it("marks an ask read once opened, and shows its unsent answer until it is sent"
     await using env = await mountInbox({ view: "inbox" });
     const { router } = env;
     const unread = (name: RegExp) => mainRow(name).getByRole("img", { name: "Unread" });
-    const draft = (name: RegExp) => mainRow(name).getByRole("img", { name: "Unsent draft" });
+    const draft = (name: RegExp) => mainRow(name).getByText("Unsent draft");
     await expect.element(unread(/How much budget/)).toBeVisible();
     await expect.element(unread(/Send the launch note/)).toBeVisible();
     expect(draft(/How much budget/).query()).toBeNull();
@@ -1919,7 +1958,7 @@ it("marks an ask read once opened, and shows its unsent answer until it is sent"
   await using env = await mountInbox({ view: "inbox", keepDevice: true });
   const { router } = env;
   const budget = () => mainRow(/How much budget/);
-  await expect.element(budget().getByRole("img", { name: "Unsent draft" })).toBeVisible();
+  await expect.element(budget().getByText("Unsent draft")).toBeVisible();
   expect(budget().getByRole("img", { name: "Unread" }).query()).toBeNull();
   await budget().click();
   await vi.waitFor(() =>
@@ -1935,7 +1974,7 @@ it("marks an ask read once opened, and shows its unsent answer until it is sent"
   await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
   await tab(/^Running/).click();
   await vi.waitFor(() => expect(rowKeys(acting())).toContain("studio/budget"));
-  expect(budget().getByRole("img", { name: "Unsent draft" }).query()).toBeNull();
+  expect(budget().getByText("Unsent draft").query()).toBeNull();
 });
 
 /** Shows a row highlighted by its background alone: no ring, inset border, left bar or outline. */
@@ -2077,7 +2116,6 @@ it("keeps a snoozed row's ask readable at phone width, its labels, wake time and
     .filter({ hasText: /Send the launch note/ });
   await expect.element(item.getByRole("button", { name: "Wake now" })).toBeVisible();
   await expect.element(item).toMatchTextContent(/wakes Tomorrow 9:00\sAM/);
-  // The widest copy: a wide row shows the source in a column of its own instead.
   const width = (text: string) =>
     Math.max(
       ...item
@@ -2144,8 +2182,14 @@ it("answers by button into the item's thread, moves it to In flight and opens th
       .element()
       .getAttribute("aria-keyshortcuts"),
   ).toBe("2");
-  // The thread's model stays its own: the route chip names the thread.
-  await expect.element(page.getByText(`↳ Thread ${DESK_THREAD.id}`)).toBeVisible();
+  // Nothing lies over the ask's text: the banner names the thread, its tooltip the model.
+  expect(document.querySelector("[data-fork-inbox-composer-bar]")!.textContent).toBe("");
+  await vi.waitFor(() =>
+    expect(answerBanner()?.textContent).toContain(`in Thread ${DESK_THREAD.id}`),
+  );
+  await userEvent.hover(answerBanner()!);
+  await expect.element(page.getByText("Model: gpt-5.4")).toBeVisible();
+  await userEvent.unhover(answerBanner()!);
 
   await recommended.click();
   await vi.waitFor(() =>
@@ -2275,6 +2319,34 @@ it("says what the composer's send does in a banner, with the ask's prefix only i
   expect(destination.getBoundingClientRect().width).toBeGreaterThan(20);
 });
 
+/** On the open ask's card, why it is back after an answer. */
+const returnedNote = () =>
+  page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("paragraph")
+    .filter({ has: page.getByRole("link", { name: /^you answered/ }) });
+
+/** BOARD with the budget ask's answers going to this thread. */
+const budgetIn = (threadId: ThreadId) => {
+  const board = structuredClone(BOARD);
+  const budget = board.desks[0]!.items.find((item) => item.id === "budget")!;
+  Object.assign(budget, { thread: `t3-thread://v2/${ENVIRONMENT_ID}/${threadId}` });
+  return board;
+};
+
+/** Answers Budget from the list, which opens the next ask under its bar; the bar's thread link. */
+async function answerBudgetForBar(router: Awaited<ReturnType<typeof mountInbox>>["router"]) {
+  await mainRow(/How much budget/).click();
+  await page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: /^Use the maximum/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  return page.getByRole("status").filter({ hasText: "Sent to" }).getByRole("link");
+}
+
 const answerBanner = () => document.querySelector<HTMLElement>("[data-fork-inbox-answer-banner]");
 
 it("says where a button's answer went above the next ask, and opens that thread from it", async () => {
@@ -2287,24 +2359,26 @@ it("says where a button's answer went above the next ask, and opens that thread 
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
   );
   const notice = page.getByRole("status").filter({ hasText: "Sent to" });
-  await expect.element(notice).toMatchTextContent(`Sent to Thread ${DESK_THREAD.id}`);
+  await expect.element(notice).toMatchTextContent("Sent to");
   await expect.element(notice).toMatchTextContent("How much budget should each request hold?");
-  // Its buttons' corners and Open's keycap are concentric with it, evenly inset top and bottom.
+  // Dismiss's corners are concentric with it, evenly inset top and bottom.
   const radius = (element: Element) => Number.parseFloat(getComputedStyle(element).borderRadius);
   const bar = notice.element();
-  const open = notice.getByRole("button", { name: /^Open/ }).element();
-  const inset = 1 + Number.parseFloat(getComputedStyle(bar).paddingTop);
-  expect(radius(open)).toBe(radius(bar) - inset);
-  expect(radius(notice.getByRole("button", { name: "Dismiss" }).element())).toBe(radius(open));
-  const keycap = open.querySelector("[data-slot=kbd]")!;
-  expect(radius(keycap)).toBe(
-    radius(open) -
-      (open.getBoundingClientRect().height - keycap.getBoundingClientRect().height) / 2,
+  const dismiss = notice.getByRole("button", { name: "Dismiss" }).element();
+  expect(radius(dismiss)).toBe(
+    radius(bar) - 1 - Number.parseFloat(getComputedStyle(bar).paddingTop),
   );
-  const [barBox, openBox] = [bar.getBoundingClientRect(), open.getBoundingClientRect()];
-  expect(openBox.top - barBox.top).toBeCloseTo(barBox.bottom - openBox.bottom, 1);
+  const [barBox, dismissBox] = [bar.getBoundingClientRect(), dismiss.getBoundingClientRect()];
+  expect(dismissBox.top - barBox.top).toBeCloseTo(barBox.bottom - dismissBox.bottom, 1);
 
-  await notice.getByRole("button", { name: /^Open/ }).click();
+  // The thread's name, with the key after it, is the one way there; the ask's text isn't a link.
+  const link = notice.getByRole("link");
+  await expect.element(link).toHaveAccessibleName(`Thread ${DESK_THREAD.id}`);
+  expect(link.element().querySelector("[data-slot=kbd]")).not.toBeNull();
+  expect(notice.getByRole("button").elements()).toEqual([dismiss]);
+  await link.hover();
+  await expect.element(page.getByText(`Open Thread ${DESK_THREAD.id}`)).toBeVisible();
+  await link.click();
   await vi.waitFor(() => {
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`);
     expect(router.state.location.search).not.toHaveProperty("inboxItem");
@@ -2312,6 +2386,151 @@ it("says where a button's answer went above the next ask, and opens that thread 
   // In Threads, where the thread can be stopped.
   await vi.waitFor(() => expect(onThreads(router)).toBe(true));
 });
+
+it("cuts a long thread name in the Sent to bar before the ask's text, and links a thread it can't name", async () => {
+  const title =
+    "A thread whose name runs on well past anything the bar could ever show whole ".repeat(4);
+  const long: FakeThread = { ...threadWithHistory("long-name", 1), title };
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [long],
+    board: budgetIn(long.id),
+  });
+  const link = await answerBudgetForBar(env.router);
+  await expect.element(link).toHaveAccessibleName(title.trim());
+  const label = link.element().querySelector("[data-slot=context-chip-label]")!;
+  expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
+  const ask = page
+    .getByRole("status")
+    .filter({ hasText: "Sent to" })
+    .getByText("How much budget should each request hold?");
+  expect(ask.element().getBoundingClientRect().width).toBeGreaterThan(80);
+
+  updateFakeThread({ ...long, title: "" });
+  await expect.element(link).not.toHaveAccessibleName(title.trim());
+  await expect.element(link).toBeVisible();
+});
+
+it.each([
+  { how: "the link", queued: false },
+  { how: "the key", queued: false },
+  { how: "the link", queued: true },
+])(
+  "opens the chat at the message just sent by $how, not where it was last read (queued: $queued)",
+  async ({ how, queued }) => {
+    // A name of its own: read positions outlive a mount.
+    const name = `long-${how.replace(" ", "-")}-${queued}`;
+    const thread: FakeThread = { ...threadWithHistory(name, 14), projectId: OTHER_PROJECT };
+    // Another Space's thread, left scrolled up.
+    await using env = await mountInbox({
+      view: "threads",
+      threads: [thread],
+      board: budgetIn(thread.id),
+    });
+    const { router } = env;
+    const scroller = () => document.querySelector<HTMLElement>(".messages-timeline-scroll");
+    const atEnd = () => {
+      const node = scroller()!;
+      return node.scrollHeight - node.clientHeight - node.scrollTop <= 1;
+    };
+    const openLong = () =>
+      act(() =>
+        router.navigate({
+          to: "/$environmentId/$threadId",
+          params: { environmentId: ENVIRONMENT_ID, threadId: thread.id },
+        }),
+      );
+    await openLong();
+    await expect.element(page.getByText(`${name}: question 13`)).toBeVisible();
+    await userEvent.wheel(page.elementLocator(scroller()!), { delta: { y: -8_000 } });
+    await expect.element(page.getByText(`${name}: question 0`, { exact: true })).toBeVisible();
+    await act(() => router.navigate({ to: "/inbox" }));
+    await openLong();
+    await expect.element(page.getByText(`${name}: question 0`, { exact: true })).toBeVisible();
+    expect(atEnd()).toBe(false);
+    await spaceDot(/^Studio/).click();
+    await act(() => router.navigate({ to: "/inbox" }));
+
+    const link = await answerBudgetForBar(router);
+    if (!queued) {
+      // The bot took it, and replied at length since.
+      const [sent] = messageDispatches();
+      const [user, reply] = threadWithHistory("long-new", 1).items;
+      updateFakeThread(
+        {
+          ...thread,
+          items: [
+            ...thread.items,
+            {
+              ...user!,
+              threadId: thread.id,
+              ordinal: 100,
+              runId: thread.runs.at(-1)!.id,
+              messageId: sent!.messageId,
+              text: sent!.text,
+            } as (typeof thread.items)[number],
+            {
+              ...reply!,
+              threadId: thread.id,
+              ordinal: 101,
+              runId: thread.runs.at(-1)!.id,
+              text: "On it.\n\n".repeat(80),
+            } as (typeof thread.items)[number],
+          ],
+        },
+        { detail: true },
+      );
+    }
+    if (how === "the link") await link.click();
+    else await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
+    await vi.waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${thread.id}`),
+    );
+    if (queued) {
+      await vi.waitFor(() => expect(atEnd()).toBe(true));
+      expect(page.getByText("The cited response is unavailable").query()).toBeNull();
+      return;
+    }
+    // The reveal scrolls smoothly, for a second or two over a long chat.
+    const landed = async () => {
+      await expect.element(page.getByText("Use the maximum")).toBeInViewport();
+      await vi.waitFor(
+        () => {
+          const message = document.querySelector("[data-citation-highlighted]");
+          expect(message).not.toBeNull();
+          expect(message!.textContent).toContain("Use the maximum");
+          const [box, view] = [
+            message!.getBoundingClientRect(),
+            scroller()!.getBoundingClientRect(),
+          ];
+          expect(box.top).toBeGreaterThanOrEqual(view.top);
+          expect(box.bottom).toBeLessThanOrEqual(view.bottom);
+        },
+        { timeout: 5_000 },
+      );
+    };
+    await landed();
+    // Back returns to the ask the bar was on.
+    await act(() => router.history.back());
+    await vi.waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+    );
+
+    // The answered ask, open over that same chat and scrolled up: the key goes to the message there.
+    await act(() => router.navigate({ to: "/inbox", search: { inboxTab: "running" } }));
+    await mainRow(/How much budget/).click();
+    await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
+    await vi.waitFor(() => expect(scroller()).not.toBeNull());
+    // The chat may still be settling at its remembered place, which a scroll doesn't move.
+    await vi.waitFor(async () => {
+      await userEvent.wheel(page.elementLocator(scroller()!), { delta: { y: -8_000 } });
+      expect(scroller()!.scrollTop).toBeLessThan(100);
+    });
+    await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
+    await vi.waitFor(() => expect(router.state.location.search).not.toHaveProperty("inboxItem"));
+    await landed();
+  },
+);
 
 it("shows the Sent to bar only right after its send: never on another ask, nor again on any", async () => {
   await using env = await mountInbox({ view: "inbox" });
@@ -2348,7 +2567,7 @@ it("shows the Sent to bar only right after its send: never on another ask, nor a
   await act(() => router.navigate({ to: "/inbox", search: { inboxTab: "running" } }));
   await mainRow(/Send the launch note\?/).click();
   await open("studio/copy");
-  await expect.element(card).toMatchTextContent(/Sent "Ship it" to/);
+  await expect.element(card).toMatchTextContent(/Ship it\s*Sent .+ to/);
   expect(bar()).toBeNull();
   // The last-answer key opens that ask's own answer there.
   await userEvent.click(itemEditor());
@@ -2431,7 +2650,7 @@ it("opens an answered ask's own answer by key, not a later answer's", async () =
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
   );
-  await expect.element(card).toMatchTextContent(/Sent "Use the maximum" to/);
+  await expect.element(card).toMatchTextContent(/Use the maximum\s*Sent .+ to/);
   expect(document.querySelector("[data-fork-inbox-sent]")).toBeNull();
   await userEvent.click(itemEditor());
   await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
@@ -2713,13 +2932,14 @@ it("shows inbox zero's scene for the time of day, today's closes and a snoozed p
       },
     ],
   });
-  await using env = await mountInbox({ view: "inbox", board, replySeen: true });
-  const { router } = env;
-  await openLastAsk(router);
-  // Without fake timers this pins only the date, a minute after the close, for the screen's pick.
+  // Without fake timers this pins only the date, a minute after the close, for the screen's pick
+  // and its count; before the app loads, which keeps the day it opened on.
   const now = "2026-12-21T12:07:00.000Z";
   using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
   vi.setSystemTime(new Date(now));
+  await using env = await mountInbox({ view: "inbox", board, replySeen: true });
+  const { router } = env;
+  await openLastAsk(router);
   await page
     .getByRole("article", { name: "Ask" })
     .getByRole("button", { name: /^Use the maximum/ })
@@ -2875,9 +3095,9 @@ it("keeps an open ask whose desk reads with errors, never landing on a false inb
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
   );
-  // Its list says asks couldn't be read rather than inbox zero.
+  // Its list says whose asks couldn't be read rather than inbox zero.
   await expect
-    .element(page.getByText("Some asks couldn't be read. Refresh the board to try again."))
+    .element(page.getByText("Some Studio asks couldn't be read. Refresh the board to try again."))
     .toBeVisible();
   expect(document.querySelector("[data-inbox-zero]")).toBeNull();
 
@@ -2888,6 +3108,21 @@ it("keeps an open ask whose desk reads with errors, never landing on a false inb
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${DESK_THREAD.id}`),
   );
   await expect.element(page.getByRole("article", { name: "Ask" })).toBeVisible();
+});
+
+// Dec 22: board.py's reminders for the bot came as errors, and a cleared inbox said asks were unread.
+it("reaches inbox zero on a desk whose Board has reminders for its bot, or trouble with its jobs", async () => {
+  const board = lastAskBoard();
+  await using env = await mountInbox({ view: "inbox", board, replySeen: true });
+  const { router } = env;
+  await openLastAsk(router);
+  Object.assign(board.desks[0]!, {
+    items: board.desks[0]!.items.filter((item) => item.id !== "budget"),
+    errors: ["runs.json: Expecting value: line 1 column 1 (char 0)"],
+    warnings: ["deploy.md: status: working for 30 hours"],
+  });
+  await refreshBoard();
+  await expectInboxZero(router);
 });
 
 it("keeps an open ask whose Board's read fails, and opens it once the read goes through", async () => {
@@ -2994,7 +3229,7 @@ it("shows an ask without answer buttons cleanly and takes its answer from the co
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   await tab(/^Running/).click();
   await mainRow(/Pick a venue\?/).click();
-  await expect.element(card.getByText(/^Sent "The park" to/)).toBeVisible();
+  await expect.element(card).toMatchTextContent(/The park\s*Sent .+ to/);
   expect(card.getByText("Type your answer below.", { exact: false }).query()).toBeNull();
 });
 
@@ -3203,7 +3438,7 @@ it.each([
   },
 );
 
-it("locks an item the bot is working on: no answer buttons, no composer send, no answer key", async () => {
+it("stops a working item's answer buttons and keys, and sends what's typed on it", async () => {
   await using env = await mountInbox({ view: "inbox" });
   const { router } = env;
   await tab(/^Running/).click();
@@ -3215,14 +3450,98 @@ it("locks an item the bot is working on: no answer buttons, no composer send, no
   await expect.element(card.getByText("The bot is working on your answer.")).toBeVisible();
   expect(card.getByRole("button", { name: /^Ship/ }).query()).toBeNull();
 
-  // The composer says why instead of sending.
+  await vi.waitFor(() =>
+    expect(answerBanner()?.textContent).toMatch(/^Following up on: Deploy the fix\?/),
+  );
   await userEvent.click(itemEditor());
-  await insertText("again");
+  await insertText("Wait for the tests");
   await userEvent.keyboard("{Enter}");
-  await expect.element(page.getByText("The bot is working on your answer.").nth(1)).toBeVisible();
+  await vi.waitFor(() =>
+    expect(messageDispatches()).toMatchObject([{ text: "Board deploy: Wait for the tests" }]),
+  );
+  await expect.element(card).toMatchTextContent(/Wait for the tests\s*Sent .+ to/);
+  expect(router.state.location.search).toMatchObject({ inboxItem: "studio/deploy" });
   (document.activeElement as HTMLElement | null)?.blur();
   await userEvent.keyboard("1");
-  expect(messageDispatches()).toEqual([]);
+  expect(card.getByRole("button", { name: /^Snooze/ }).query()).toBeNull();
+  expect(messageDispatches()).toHaveLength(1);
+});
+
+// Dec 22: a change request answered the ask, and the question typed after it wouldn't go out.
+it("sends a follow-up on an answered ask, keeps the ask open with both shown, and brings it back once its bot hands it back", async () => {
+  const board = structuredClone(BOARD);
+  const ask: { status?: string } = board.desks[0]!.items[0]!;
+  await using env = await mountInbox({ view: "inbox", board, deskRunning: true });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  const submit = page.getByRole("button", { name: /^(Queue|Steer|Submit) message$/ });
+  const type = async (text: string) => {
+    await userEvent.click(itemEditor());
+    await insertText(text);
+  };
+  const shown = () =>
+    [...card.element().querySelectorAll("[data-board-sent-answer]")].map((entry) =>
+      entry.textContent?.replace(/Sent .*/, "").trim(),
+    );
+  await mainRow(/How much budget/).click();
+  await type("Use dashes in the drafts");
+  await expect.element(submit).toHaveAccessibleName("Queue message");
+  await submit.click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+
+  await tab(/^Running/).click();
+  await mainRow(/How much budget/).click();
+  await vi.waitFor(() =>
+    expect(answerBanner()?.textContent).toMatch(/^Following up on: How much budget/),
+  );
+  expect(shown()).toEqual(["Use dashes in the drafts"]);
+  await type("Which drafts did you change?");
+  // It steers the running turn as a plain message does, where the answer waited for it.
+  await expect.element(submit).toHaveAccessibleName("Steer message");
+  await submit.click();
+  await vi.waitFor(() =>
+    expect(shown()).toEqual(["Use dashes in the drafts", "Which drafts did you change?"]),
+  );
+  await expect.element(itemEditor()).toHaveTextContent("");
+  expect(answerBanner()?.textContent).toMatch(/^Following up on: How much budget/);
+  expect(
+    dispatchedCommands().flatMap((command) =>
+      command.type === "message.dispatch" ? [[command.text, command.dispatchMode?.type]] : [],
+    ),
+  ).toEqual([
+    ["Board budget: Use dashes in the drafts", "queue_after_active"],
+    ["Board budget: Which drafts did you change?", "start_immediately"],
+  ]);
+  expect(router.state.location.search).toEqual({
+    inboxItem: "studio/budget",
+    inboxTab: "running",
+  });
+  expect(card.getByRole("group", { name: "Answers" }).query()).toBeNull();
+  expect(card.getByRole("button", { name: /^Snooze/ }).query()).toBeNull();
+
+  // Its bot redoes the draft and leaves the ask's words as they were.
+  await tab(/^Needs you/).click();
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
+  ask.status = "working";
+  await refreshBoard();
+  await vi.waitFor(() => expect(readBoardSentAnswers()["studio/budget"]?.seenWorking).toBe(true));
+  delete ask.status;
+  await refreshBoard();
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
+  await vi.waitFor(() => expect(unreadRows()).toContain("studio/budget"));
+  await mainRow(/How much budget/).click();
+  await expect.element(card.getByRole("group", { name: "Answers" })).toBeInTheDocument();
+  // Of the two sent, the note previews the last.
+  await expect
+    .element(returnedNote())
+    .toMatchTextContent(
+      /^Bot worked on it after you answered .*\d.*: "Which drafts did you change\?"$/,
+    );
+  await tab(/^Needs you/).click();
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toContain("studio/budget"));
+  expect(unreadRows()).not.toContain("studio/budget");
 });
 
 it("opens an Running ask over its thread unfolded, with its answer and the bot's status in place of answers, stepping in the list's order", async () => {
@@ -3253,7 +3572,7 @@ it("opens an Running ask over its thread unfolded, with its answer and the bot's
   const toggle = card.getByRole("button", { name: /(Hide|Show full) conversation/ });
   await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
   // What went out and the bot's status stand in for its answers, which take nothing more.
-  await expect.element(card).toMatchTextContent(/Sent "Use the maximum" to/);
+  await expect.element(card).toMatchTextContent(/Use the maximum\s*Sent .+ to/);
   await expect.element(card.getByText("The bot is working on your answer.")).toBeVisible();
   expect(card.getByRole("group", { name: "Answers" }).query()).toBeNull();
   expect(card.getByRole("button", { name: /^Snooze/ }).query()).toBeNull();
@@ -3497,8 +3816,17 @@ it("opens a new-thread ask's own answer by key once answered, not a later answer
   expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`);
   await expect
     .element(page.getByRole("article", { name: "Ask" }))
-    .toMatchTextContent(/Sent "Yes" to/);
+    .toMatchTextContent(/Yes\s*Sent .+ to/);
   expect(document.querySelector("[data-fork-inbox-sent]")).toBeNull();
+  // Its follow-ups go there too.
+  await userEvent.click(itemEditor());
+  await insertText("How long will it take?");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(messageDispatches()).toMatchObject([
+      { threadId: OTHER_THREAD.id, text: "Board copy: How long will it take?" },
+    ]),
+  );
   (document.activeElement as HTMLElement | null)?.blur();
   await userEvent.keyboard("{ControlOrMeta>}{Alt>}o{/Alt}{/ControlOrMeta}");
   await vi.waitFor(() => expect(onThreads(router)).toBe(true));
@@ -3765,23 +4093,24 @@ it("keeps a new-thread reply typed after reopening its ask while the first one w
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null")).toBe("Second thoughts");
 });
 
+/** Lets new threads start, adding each one's first message to `launches`. */
+const recordLaunches = (launches: string[]) =>
+  answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, (input: OrchestrationV2ThreadLaunchInput) => {
+    launches.push(input.initialMessage?.text ?? "");
+    const threadId = input.threadId ?? ThreadId.make("launched");
+    return Effect.succeed({
+      threadId,
+      projection: projectionOf({ id: threadId, title: input.title, runs: [], items: [] }),
+      resumed: false,
+    });
+  });
+
 it("keeps a new-thread ask's unsent reply when one of its answer buttons goes out instead", async () => {
   const draftKey = "t3code:fork:board-reply:studio/copy";
   onTestFinished(() => localStorage.removeItem(draftKey));
   await using env = await mountInbox({ view: "inbox" });
   const launches: string[] = [];
-  using _launch = answerRpc(
-    ORCHESTRATION_V2_WS_METHODS.launchThread,
-    (input: OrchestrationV2ThreadLaunchInput) => {
-      launches.push(input.initialMessage?.text ?? "");
-      const threadId = input.threadId ?? ThreadId.make("launched");
-      return Effect.succeed({
-        threadId,
-        projection: projectionOf({ id: threadId, title: input.title, runs: [], items: [] }),
-        resumed: false,
-      });
-    },
-  );
+  using _launch = recordLaunches(launches);
   routeToNewThread("studio/copy");
   await mainRow(/Send the launch note\?/).click();
   await vi.waitFor(() =>
@@ -3797,6 +4126,74 @@ it("keeps a new-thread ask's unsent reply when one of its answer buttons goes ou
     ).toHaveProperty(["studio/copy"]),
   );
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null")).toBe("Check first");
+});
+
+it("grows a new-thread reply with its lines up to eight, and sends them as typed", async () => {
+  const draftKey = "t3code:fork:board-reply:studio/copy";
+  onTestFinished(() => localStorage.removeItem(draftKey));
+  await using env = await mountInbox({ view: "inbox" });
+  const launches: string[] = [];
+  using _launch = recordLaunches(launches);
+  routeToNewThread("studio/copy");
+  const open = async (row: RegExp, key: string) => {
+    await openFromList(env.router, row);
+    await vi.waitFor(() =>
+      expect(env.router.state.location.search).toMatchObject({ inboxItem: key }),
+    );
+  };
+  await mainRow(/Send the launch note\?/).click();
+  const card = page.getByRole("article", { name: "Ask" });
+  const reply = card.getByRole("textbox", { name: "Reply" });
+  await expect.element(reply).toBeVisible();
+  const field = () => reply.element() as HTMLTextAreaElement;
+  const box = () => field().parentElement!.getBoundingClientRect();
+  const send = () =>
+    card.getByRole("button", { name: "Send", exact: true }).element().getBoundingClientRect();
+  const line = Number.parseFloat(getComputedStyle(field()).lineHeight);
+  const oneLine = box().height;
+  const sendHeight = send().height;
+  expect(oneLine).toBe(sendHeight);
+
+  await reply.click();
+  await userEvent.keyboard("Hold it{Shift>}{Enter}{Enter}{/Shift}Then ask Sam");
+  await expect.element(reply).toHaveValue("Hold it\n\nThen ask Sam");
+  expect(launches).toEqual([]);
+  expect(box().height).toBeCloseTo(oneLine + 2 * line, 0);
+  expect(send().height).toBe(sendHeight);
+  expect(send().bottom).toBeCloseTo(box().bottom, 0);
+
+  const long = Array.from({ length: 12 }, (_, index) => `Line ${index + 1}`).join("\n");
+  await reply.fill(long);
+  expect(box().height).toBeCloseTo(oneLine + 7 * line, 0);
+  expect(field().scrollHeight).toBeGreaterThan(field().clientHeight);
+
+  // A saved draft opens at its full height.
+  await reply.fill("One\nTwo\nThree");
+  await open(/How much budget/, "studio/budget");
+  await open(/Send the launch note/, "studio/copy");
+  await expect.element(reply).toHaveValue("One\nTwo\nThree");
+  expect(box().height).toBeCloseTo(oneLine + 2 * line, 0);
+
+  await reply.click();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launches).toEqual(["Board copy: One\nTwo\nThree"]));
+});
+
+it("needs ⌘/Ctrl+Enter for a reply where the chat's Send shortcut asks for it", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  await using _env = await mountInbox({ view: "inbox" });
+  __setClientSettingsForTests({ ...getClientSettings(), sendShortcut: "mod-enter-multiline" });
+  const launches: string[] = [];
+  using _launch = recordLaunches(launches);
+  routeToNewThread("studio/copy");
+  await mainRow(/Send the launch note\?/).click();
+  const reply = page.getByRole("article", { name: "Ask" }).getByRole("textbox", { name: "Reply" });
+  await reply.click();
+  await userEvent.keyboard("One{Shift>}{Enter}{/Shift}Two{Enter}Three");
+  await expect.element(reply).toHaveValue("One\nTwo\nThree");
+  expect(launches).toEqual([]);
+  await userEvent.keyboard("{ControlOrMeta>}{Enter}{/ControlOrMeta}");
+  await vi.waitFor(() => expect(launches).toEqual(["Board copy: One\nTwo\nThree"]));
 });
 
 it("puts a failed chat message back in its thread's draft, never in an ask opened over it", async () => {
@@ -3841,7 +4238,7 @@ it("puts a failed chat message back in its thread's draft, never in an ask opene
   );
 });
 
-it("sends nothing when the ask goes to the bot while its answer's image uploads", async () => {
+it("still sends when the ask's bot starts working while the answer's image uploads", async () => {
   const board = structuredClone(BOARD);
   await using env = await mountInbox({ view: "inbox", board });
   const { router } = env;
@@ -3869,11 +4266,9 @@ it("sends nothing when the ask goes to the bot while its answer's image uploads"
   const card = page.getByRole("article", { name: "Ask" });
   await expect.element(card.getByText("The bot is working on your answer.")).toBeVisible();
   upload!.dispatchEvent(new ProgressEvent("load"));
-  // Settled either way: sent, or stopped with the reason beside the card's own.
-  const saidWhy = () => page.getByText("The bot is working on your answer.").elements().length > 1;
-  await vi.waitFor(() => expect(messageDispatches().length > 0 || saidWhy()).toBe(true));
-  expect(messageDispatches()).toEqual([]);
-  await expect.element(itemEditor()).toHaveTextContent("Launch approved");
+  await vi.waitFor(() =>
+    expect(messageDispatches()).toMatchObject([{ text: "Board copy: Launch approved" }]),
+  );
 });
 
 it("sends nothing when the ask is rewritten while its spoken answer transcribes", async () => {
@@ -3947,6 +4342,505 @@ it("keeps an answer standing when its bot checks the ask while the answer's imag
       "Launch approved",
     ),
   );
+});
+
+it("keeps his pick, marked sent, where an answered ask's choices were when its bot adds a note, and asks again only once its words change", async () => {
+  const board = structuredClone(BOARD);
+  const ask = board.desks[0]!.items[0]!;
+  await using env = await mountInbox({ view: "inbox", board });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  const choices = () => card.getByRole("group", { name: "Answers" });
+  await mainRow(/How much budget/).click();
+  await card.getByRole("button", { name: /^Use the maximum/ }).click();
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+
+  // Its bot appends a note while he is on another ask.
+  ask.details = `${ask.details}\n\nNote: ${Array.from({ length: 80 }, (_, line) => `line ${line}`).join("\n\n")}`;
+  ask.checked = "2098-12-31T23:00:00.000Z";
+  await refreshBoard();
+  await vi.waitFor(() =>
+    expect(readLatestBoardSnapshot().data!.desks[0]!.items[0]!.details).toContain("Note:"),
+  );
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
+  await tab(/^Running/).click();
+  await mainRow(/How much budget/).click();
+  await expect.element(card).toMatchTextContent(/Use the maximum\s*Sent .*\d.* to/);
+  expect(choices().query()).toBeNull();
+  // The bar over the composer says the same while the card's end is out of sight.
+  const bar = page.getByRole("region", { name: "Latest ask" });
+  await expect.element(bar).toMatchTextContent(/Use the maximum\s*Sent .*\d/);
+  expect(bar.getByRole("button", { name: /^Add a safety margin/ }).query()).toBeNull();
+
+  ask.summary = "The largest request doubled.";
+  await refreshBoard();
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
+  await tab(/^Needs you/).click();
+  await mainRow(/How much budget/).click();
+  await expect.element(choices()).toBeInTheDocument();
+  await expect
+    .element(returnedNote())
+    .toMatchTextContent(/^Changed since you answered .*\d.*: "Use the maximum"$/);
+});
+
+/** A typed answer as the composer sends it: many lines, pasted images, a file. */
+const LONG_ANSWER = [
+  "short flow: when i click on sign in, nothing happens ![image.png](t3-context://v1/image/image_1)",
+  "",
+  ...Array.from(
+    { length: 8 },
+    (_, point) =>
+      `${point + 1}. The step after this one loses what was typed, so it has to be entered again.`,
+  ),
+  "![image.png](t3-context://v1/image/image_2) ![image.png](t3-context://v1/image/image_3)",
+  "and [notes.md](t3-context://v1/file/file_1)",
+].join("\n");
+
+/** Mounts with the long answer sent on Budget, into a chat that holds it early in a long history. */
+async function mountLongAnswer(
+  sent: Record<string, unknown> = {},
+  withBoard: (
+    board: typeof BOARD,
+    sentAs: { readonly messageId: string; readonly threadId: ThreadId },
+  ) => void = () => {},
+) {
+  const name = `long-answer-${"messageId" in sent ? "old" : "new"}`;
+  const history = threadWithHistory(name, 12);
+  const messageId = `${name}-user-2`;
+  const thread: FakeThread = {
+    ...history,
+    items: history.items.map((item) =>
+      item.type === "user_message" && item.messageId === messageId
+        ? { ...item, text: `Board budget: ${LONG_ANSWER}` }
+        : item,
+    ),
+  };
+  const board = budgetIn(thread.id);
+  const ask = board.desks[0]!.items[0]!;
+  withBoard(board, { messageId, threadId: thread.id });
+  const env = await mountInbox({
+    view: "inbox",
+    board,
+    threads: [thread],
+    sentAnswers: {
+      "studio/budget": {
+        ...sentAnswer(ask.ask, LONG_ANSWER, "2099-01-01T08:00:00.000Z"),
+        fingerprint: boardAnswerFingerprint({
+          ask: ask.ask,
+          summary: ask.summary ?? "",
+          options: [
+            { label: "Use the maximum", recommended: true },
+            { label: "Add a safety margin", recommended: false },
+          ],
+        }),
+        threadId: thread.id,
+        messageId,
+        ...sent,
+      },
+    },
+  });
+  return { env, thread, messageId, ask };
+}
+
+// Dec 22: a returned ask printed the whole message above its buttons, image links and all.
+it("names a returned ask's reason and long answer on one line, whose link lands on the message", async () => {
+  const { env: mounted, thread, messageId, ask } = await mountLongAnswer();
+  await using env = mounted;
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  // While it stands, its card reads the images as words, and its row leaves the answer out.
+  await tab(/^Running/).click();
+  await expect.element(mainRow(/How much budget/)).toBeVisible();
+  expect(mainList().element().textContent).not.toContain("t3-context");
+  await mainRow(/How much budget/).click();
+  await expect
+    .element(card.getByRole("list", { name: "What you sent" }))
+    .toMatchTextContent(/nothing happens \[image\]/);
+  expect(document.querySelector("[data-fork-inbox-card]")!.textContent).not.toContain("t3-context");
+
+  ask.summary = "The largest request doubled.";
+  await refreshBoard();
+  await tab(/^Needs you/).click();
+  await mainRow(/How much budget/).click();
+  const note = returnedNote();
+  await expect
+    .element(note)
+    .toMatchTextContent(
+      /^Changed since you answered .*\d.*: "short flow: .* \[image\] 1\. The step/,
+    );
+  for (const width of [1400, 390]) {
+    await page.viewport(width, 900);
+    await vi.waitFor(() => {
+      const [reason, preview] = [...note.element().children] as HTMLElement[];
+      const box = note.element().getBoundingClientRect();
+      expect(box.height).toBeLessThan(20);
+      expect(reason!.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
+      expect(reason!.scrollWidth).toBeLessThanOrEqual(reason!.clientWidth);
+      expect(preview!.scrollWidth).toBeGreaterThan(preview!.clientWidth);
+      // A phone's width can go to the reason alone.
+      if (width > 390) expect(preview!.clientWidth).toBeGreaterThan(200);
+    });
+  }
+  expect(card.element().textContent).not.toMatch(/t3-context|image\.png/);
+
+  await page.viewport(1400, 900);
+  await note.getByRole("link", { name: /^you answered/ }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${thread.id}`),
+  );
+  await vi.waitFor(
+    () => {
+      const message = document.querySelector<HTMLElement>("[data-citation-highlighted]");
+      expect(message?.dataset.assistantCitationSource).toBe(messageId);
+      const view = document.querySelector(".messages-timeline-scroll")!.getBoundingClientRect();
+      const { top } = message!.getBoundingClientRect();
+      expect(top).toBeGreaterThanOrEqual(view.top);
+      expect(top).toBeLessThan(view.bottom);
+    },
+    { timeout: 5_000 },
+  );
+  expect(page.getByText("The quoted text has changed").query()).toBeNull();
+});
+
+it("opens a returned ask's thread from an answer an older build sent, without its message", async () => {
+  const { env: mounted, thread, ask } = await mountLongAnswer({ messageId: undefined });
+  await using env = mounted;
+  ask.summary = "The largest request doubled.";
+  await refreshBoard();
+  await mainRow(/How much budget/).click();
+  await returnedNote().getByRole("link").click();
+  await vi.waitFor(() =>
+    expect(env.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${thread.id}`),
+  );
+  expect(env.router.state.location.search).not.toHaveProperty("inboxItem");
+});
+
+it("moves an answered ask to Snoozed when its desk gives it a start, and asks again even once that start is cleared", async () => {
+  const board = structuredClone(BOARD);
+  const ask: { startsAt?: string | null } = board.desks[0]!.items[0]!;
+  await using env = await mountInbox({ view: "inbox", board });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  const choices = () => card.getByRole("group", { name: "Answers" });
+  const returned = /^Snoozed after you answered .*\d.*: "Use the maximum"$/;
+  await mainRow(/How much budget/).click();
+  await card.getByRole("button", { name: /^Use the maximum/ }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
+
+  ask.startsAt = "2098-12-31T15:00:00.000Z";
+  await refreshBoard();
+  await tab(/^Snoozed/).click();
+  await mainRow(/How much budget/).click();
+  await expect.element(returnedNote()).toMatchTextContent(returned);
+  await expect.element(choices()).toBeInTheDocument();
+
+  ask.startsAt = null;
+  await refreshBoard();
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
+  await tab(/^Needs you/).click();
+  await mainRow(/How much budget/).click();
+  await expect.element(returnedNote()).toMatchTextContent(returned);
+  await expect.element(choices()).toBeInTheDocument();
+});
+
+it("shows the questions a bot answered in their own section, and a new one brings the ask back unread with its choices, naming no answer", async () => {
+  const board = structuredClone(BOARD);
+  const ask = board.desks[0]!.items[0]!;
+  const details = ask.details;
+  await using env = await mountInbox({ view: "inbox", board });
+  const card = page.getByRole("article", { name: "Ask" });
+  const choices = () => card.getByRole("group", { name: "Answers" });
+  const section = card.getByRole("region", { name: "Your questions" });
+  await mainRow(/How much budget/).click();
+  await expect.element(choices()).toBeInTheDocument();
+  expect(section.query()).toBeNull();
+  await userEvent.click(itemEditor());
+  await insertText("What counts as a request?");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(messageDispatches()).toMatchObject([
+      { text: "Board budget: What counts as a request?" },
+    ]),
+  );
+  await vi.waitFor(() =>
+    expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(1));
+
+  const long = Array.from({ length: 30 }, (_, line) => `Step ${line}.`).join("\n\n");
+  ask.details = `${details}\n\n## Your questions\n### What counts as a request? · 10:24 PM\nEach render call. See [the guide](https://example.com/guide).\n\n${long}\n\n## Limits\nTen a minute.`;
+  await refreshBoard();
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
+  await tab(/^Needs you/).click();
+  await vi.waitFor(() => expect(unreadRows()).toContain("studio/budget"));
+  await mainRow(/How much budget/).click();
+  await expect
+    .element(section)
+    .toMatchTextContent(/^Your questions1What counts as a request\?10:24 PMEach render call/);
+  await expect.element(section.getByRole("link", { name: "the guide" })).toBeVisible();
+  await expect.element(card.getByRole("heading", { name: "Limits" })).toBeVisible();
+  expect(card.element().textContent).not.toMatch(/Your questions.*Limits/);
+  await expect.element(choices()).toBeInTheDocument();
+  expect(returnedNote().query()).toBeNull();
+
+  // Long answers open in place, and close again.
+  const last = section.getByText("Step 29.");
+  await expect.element(last).not.toBeInViewport();
+  await section.getByRole("button", { name: "Show all" }).click();
+  await section.getByRole("button", { name: "Show less" }).click();
+  await expect.element(section.getByRole("button", { name: "Show all" })).toBeVisible();
+});
+
+/** The text node holding `text` inside `root`, and where it starts there. */
+function textAt(root: Element, text: string): [Text, number] {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const at = (node as Text).data.indexOf(text);
+    if (at >= 0) return [node as Text, at];
+  }
+  throw new Error(`No text: ${text}`);
+}
+
+/** Drags a selection inside `root` from the start of `from` to the end of `to`. */
+function dragSelect(root: Element, from: string, to: string) {
+  const [start, startAt] = textAt(root, from);
+  const [end, endAt] = textAt(root, to);
+  const pointer = { bubbles: true, button: 0, isPrimary: true };
+  start.parentElement!.dispatchEvent(new PointerEvent("pointerdown", pointer));
+  document.getSelection()!.setBaseAndExtent(start, startAt, end, endAt + to.length);
+  end.parentElement!.dispatchEvent(new PointerEvent("pointerup", pointer));
+  end.parentElement!.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, detail: 1 }));
+}
+
+const CITE_KEY = [{ key: "mod+l", command: "chat.citeSelection" as const }];
+const citeKey = "{ControlOrMeta>}l{/ControlOrMeta}";
+const citeToolbar = () => page.getByRole("toolbar", { name: "Selection actions" });
+const citeButton = () => page.getByRole("button", { name: "Cite selection in composer" });
+const citeComment = () => page.getByRole("textbox", { name: "Comment on selected text" });
+
+it("cites across an ask's summary and details with the shortcut, and the quote goes out as its answer, readable wherever the pick shows", async () => {
+  await using env = await mountInbox({ view: "inbox", keybindings: CITE_KEY });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  await mainRow(/How much budget/).click();
+  await expect.element(card).toBeVisible();
+  // A drag that runs on into the answers stops at the ask's own text; its closed fold stays out.
+  dragSelect(card.element(), "expected request", "Add a safety margin");
+  await expect.element(citeButton()).toBeVisible();
+  await userEvent.keyboard(citeKey);
+  await expect.element(citeComment()).toHaveFocus();
+  // The answer's digit is text here, and Escape is the comment's.
+  await userEvent.keyboard("1 or 2?");
+  expect(messageDispatches()).toHaveLength(0);
+  await expect.element(citeComment()).toHaveValue("1 or 2?");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(citeComment().query()).toBeNull());
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{End}");
+  await insertText("Use the maximum");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+
+  const [sent] = messageDispatches() as ReadonlyArray<{ readonly text: string }>;
+  expect(sent!.text).toMatch(/^Board budget: \[Assistant quote\]/);
+  const [quote] = collectAssistantCitations(sent!.text);
+  expect(quote?.citation).toMatchObject({
+    threadId: DESK_THREAD.id,
+    messageId: `board-ask:${ENVIRONMENT_ID}/studio/budget`,
+    text: "expected request.\nRequests above the limit fail. See the fix.",
+    comment: "1 or 2?",
+  });
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  const pick = "“expected request. Requests above the limit fail. See the fix.” (1 or 2?)";
+  await tab(/^Running/).click();
+  await mainRow(/How much budget/).click();
+  await expect.element(card).toMatchTextContent(pick);
+  expect(card.element().textContent).not.toContain("t3-citation");
+  // Its bot has it now, and a follow-up can still quote it.
+  dragSelect(card.element(), "How much budget", "largest expected");
+  await citeButton().click();
+  await userEvent.keyboard("{Enter}");
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{End}");
+  await insertText("Why this much?");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(2));
+  const [, followUp] = messageDispatches() as ReadonlyArray<{ readonly text: string }>;
+  expect(followUp!.text).toMatch(/^Board budget: \[Assistant quote\].*Why this much\?$/s);
+});
+
+it.each(["full", "split"] as const)(
+  "%s: one toolbar follows the selection between a reply and the ask under it, and Escape closes it, not the ask",
+  async (layout) => {
+    await using env = await mountInbox({ view: "inbox", layout, keybindings: CITE_KEY });
+    const card = page.getByRole("article", { name: "Ask" });
+    await mainRow(/How much budget/).click();
+    await card.getByRole("button", { name: /^Show full conversation/ }).click();
+    await expect.element(card.getByText("Your ask")).toBeInTheDocument();
+    const reply = await vi.waitFor(() => {
+      const node = document.querySelector('[data-assistant-citation-source^="desk-assistant"]');
+      expect(node).not.toBeNull();
+      return node!;
+    });
+    reply.scrollIntoView({ block: "center" });
+    const words = reply.textContent!.trim().slice(0, 6);
+    dragSelect(reply, words, words);
+    await expect.element(citeButton()).toBeVisible();
+    dragSelect(card.element(), "How much budget", "largest expected");
+    await expect.element(citeButton()).toBeVisible();
+    expect(citeToolbar().elements()).toHaveLength(1);
+    const { search } = env.router.state.location;
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(citeToolbar().query()).toBeNull());
+    expect(env.router.state.location.search).toEqual(search);
+    dragSelect(card.element(), "How much budget", "largest expected");
+    await citeButton().click();
+    await expect.element(citeComment()).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    // Its chip shows the text on the card that is already open.
+    const chip = page.getByRole("link", { name: /^View cited assistant text: How much budget/ });
+    await chip.click();
+    await vi.waitFor(() => expect(document.activeElement).toBe(card.element()));
+    expect(env.router.state.location.search).toEqual(search);
+  },
+);
+
+/** A quote of an ask, as a message holds it. */
+const askQuote = (askId: string, text: string) =>
+  serializeAssistantCitation({
+    version: 1,
+    environmentId: ENVIRONMENT_ID,
+    threadId: DESK_THREAD.id,
+    messageId: MessageId.make(`board-ask:${ENVIRONMENT_ID}/studio/${askId}`),
+    text,
+    start: 0,
+    end: text.length,
+    prefix: "",
+    suffix: "",
+  });
+
+it.each([
+  { name: "opens the ask", askId: "copy", space: "studio", lands: { inboxItem: "studio/copy" } },
+  {
+    name: "opens the ask in the Space that lists it",
+    askId: "copy",
+    space: "elsewhere",
+    lands: { inboxItem: "studio/copy" },
+  },
+  {
+    name: "opens the closed ask",
+    askId: "logo",
+    space: "studio",
+    lands: { inboxTab: "closed", inboxClosed: "studio/logo" },
+  },
+  { name: "says the ask is gone", askId: "nope", space: "studio", lands: {}, gone: true },
+])("a sent quote of an ask, clicked, $name", async ({ askId, space, lands, gone }) => {
+  const history = threadWithHistory("quoter", 1);
+  const quoter: FakeThread = {
+    ...history,
+    ...(space === "elsewhere" ? { projectId: OTHER_PROJECT } : {}),
+    items: history.items.map((item) =>
+      item.type === "user_message"
+        ? { ...item, text: `See ${askQuote(askId, "the draft")}` }
+        : item,
+    ),
+  };
+  const desk = BOARD.desks[0]!;
+  const done = [
+    { id: "logo", ask: "Pick the logo", type: "decide", closedAt: "2099-01-02T10:00:00-06:00" },
+  ];
+  await using env = await mountInbox({
+    view: "threads",
+    threads: [quoter],
+    board: { ...BOARD, desks: [{ ...desk, done }] },
+  });
+  const { router } = env;
+  await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${quoter.id}` }));
+  await expect
+    .element(spaceDot(space === "studio" ? /^Studio/ : /^Elsewhere/))
+    .toHaveAttribute("aria-current", "true");
+  await page.getByRole("link", { name: /^Go to quoted response: the draft/ }).click();
+  await vi.waitFor(() => expect(router.state.location.search).toEqual(lands));
+  await expect.element(spaceDot(/^Studio/)).toHaveAttribute("aria-current", "true");
+  if (gone) await expect.element(page.getByText("The cited ask is unavailable")).toBeVisible();
+  else expect(page.getByText("The cited ask is unavailable").query()).toBeNull();
+});
+
+it("offers an answered ask's choices again once its queued answer is removed from the thread", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  const card = page.getByRole("article", { name: "Ask" });
+  await mainRow(/How much budget/).click();
+  await card.getByRole("button", { name: /^Use the maximum/ }).click();
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  await tab(/^Running/).click();
+  await mainRow(/How much budget/).click();
+  await expect.element(card).toMatchTextContent(/Use the maximum\s*Sent .+ to/);
+  const { messageId } = readBoardSentAnswers()["studio/budget"]!;
+  const run = DESK_THREAD.runs[0]!;
+  updateFakeThread(
+    {
+      ...DESK_THREAD,
+      runs: [
+        run,
+        {
+          ...run,
+          id: RunId.make("run:removed"),
+          ordinal: 2,
+          userMessageId: MessageId.make(messageId!),
+          status: "cancelled",
+          startedAt: null,
+        },
+      ],
+    },
+    { detail: true },
+  );
+  await expect.element(card.getByRole("group", { name: "Answers" })).toBeInTheDocument();
+  expect(readBoardSentAnswers()["studio/budget"]).toBeUndefined();
+});
+
+it("puts an ask back in Needs you, unopened, once its queued answer is removed in the chat (Deep Review r1 #2)", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  await page
+    .getByRole("article", { name: "Ask" })
+    .getByRole("button", { name: /^Use the maximum/ })
+    .click();
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  const { messageId } = readBoardSentAnswers()["studio/budget"]!;
+  const run = DESK_THREAD.runs[0]!;
+  const queued = {
+    ...run,
+    id: RunId.make("run:queued"),
+    ordinal: 2,
+    userMessageId: MessageId.make(messageId!),
+    status: "queued" as const,
+    startedAt: null,
+    completedAt: null,
+  };
+  await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${DESK_THREAD.id}` }));
+  updateFakeThread({ ...DESK_THREAD, runs: [run, queued] }, { detail: true });
+  await page.getByRole("button", { name: "Remove queued message" }).click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "queued-run.cancel", runId: queued.id }),
+    ),
+  );
+  await tab(/^Needs you/).click();
+  await expect.element(mainRow(/How much budget/)).toBeVisible();
+  expect(readBoardSentAnswers()["studio/budget"]).toBeUndefined();
 });
 
 let clockAhead = 0;
@@ -4086,7 +4980,9 @@ it("follows remapped Inbox keys, in its hints too, and leaves the old ones alone
   const card = page.getByRole("article", { name: "Ask" });
   const toggle = card.getByRole("button", { name: /Show full conversation/ });
   await expect.element(toggle).toBeVisible();
-  expect(toggle.element().getAttribute("aria-keyshortcuts")).toMatch(/^Shift\+(Meta|Control)\+Y$/);
+  expect(toggle.element().getAttribute("aria-keyshortcuts")).toMatch(
+    /^(Shift\+Meta|Control\+Shift)\+Y$/,
+  );
   expect(
     card.getByRole("button", { name: /^Hold/ }).element().getAttribute("aria-keyshortcuts"),
   ).toMatch(/Shift\+(Meta\+)?2$/);
@@ -5673,7 +6569,7 @@ const BOARD_AT_WORK = {
   ],
 };
 
-it("lists only answered asks on Running, stuck first, with no threads, work rows, Today or jobs", async () => {
+it("lists answered asks on Running, stuck first, then bots' working threads, with no work rows, Today or jobs", async () => {
   scheduledJobs.tasks = [
     {
       id: ScheduledTaskId.make("nightly"),
@@ -5728,17 +6624,21 @@ it("lists only answered asks on Running, stuck first, with no threads, work rows
   expect(
     getComputedStyle(acting().element().querySelector("[data-inbox-row]")!).borderTopWidth,
   ).toBe("1px");
-  // Nothing else: no running threads or lanes, no work waiting on others, no Today or jobs.
-  expect(rowKeys(mainList())).toEqual(["studio/migrate", "studio/deploy"]);
-  expect(mainList().element().querySelector("section")).toBeNull();
+  // Then the bots' lanes at work, and nothing else: not the user's own running threads, no work
+  // waiting on others, no Today or jobs.
+  expect(rowKeys(mainList())).toEqual([
+    "studio/migrate",
+    "studio/deploy",
+    ...BUILD_LANES.map(threadKey),
+  ]);
   expect(page.getByText("Shipped the fix").query()).toBeNull();
   expect(page.getByText("Ship the render fix").query()).toBeNull();
   expect(page.getByText("Nightly backup").query()).toBeNull();
   expect(page.getByRole("region", { name: "Scheduled jobs" }).query()).toBeNull();
-  // Its count and its still dot are the answered asks alone, whatever the threads do.
-  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(2));
+  // Its count is the answered asks and the lanes, whatever the picks.
+  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(4));
   await pickFilter(/^Ops/, "menuitemcheckbox");
-  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(2));
+  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(4));
   await clearFilter();
   // The Recently closed link still ends it.
   await expect.element(mainList().getByRole("button", { name: /^Recently closed/ })).toBeVisible();
@@ -5909,8 +6809,7 @@ it("opens a result with Enter, counts and steps it within the results, and Escap
   await vi.waitFor(() =>
     expect(rowKeys(mainAsks())).toEqual(["studio/renewal", "studio/offsite", "studio/invoice"]),
   );
-  await page.getByRole("button", { name: "Search the list" }).click();
-  await expect.element(searchField()).toHaveFocus();
+  await userEvent.click(searchField());
   await userEvent.keyboard("in");
   await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/renewal", "studio/invoice"]));
   await userEvent.keyboard("{Enter}");
@@ -5930,14 +6829,22 @@ it("opens a result with Enter, counts and steps it within the results, and Escap
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/renewal", "studio/invoice"]));
   await expect.element(searchField()).toHaveValue("in");
-  // Escape in the list: the query clears and the field closes.
+  // Escape in the list: the query clears.
   await vi.waitFor(() =>
     expect(document.activeElement?.closest("[data-inbox-row]")).not.toBeNull(),
   );
   await userEvent.keyboard("{Escape}");
-  await vi.waitFor(() => expect(searchField().query()).toBeNull());
   await vi.waitFor(() =>
     expect(rowKeys(mainAsks())).toEqual(["studio/renewal", "studio/offsite", "studio/invoice"]),
+  );
+  // Escape in the field: the query clears first, then the list takes focus back.
+  await userEvent.click(searchField());
+  await userEvent.keyboard("in{Escape}");
+  await expect.element(searchField()).toHaveValue("");
+  await expect.element(searchField()).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() =>
+    expect(document.activeElement?.closest("[data-inbox-row]")).not.toBeNull(),
   );
 });
 
@@ -6040,7 +6947,7 @@ it("keeps each list's search for the session, per Space and per list", async () 
   // Another list has its own.
   await tab(/^Snoozed/).click();
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(3));
-  expect(searchField().query()).toBeNull();
+  await expect.element(searchField()).toHaveValue("");
   await userEvent.keyboard(searchKey);
   await userEvent.keyboard("pay");
   await vi.waitFor(() => expect(rowKeys(mainList())).toEqual(["studio/invoice"]));
@@ -6202,6 +7109,28 @@ it("shows a queued answer as edited in its thread, on the card and its row (r2 #
   await vi.waitFor(() => expect(readBoardSentAnswers()["lab/rotate"]?.answer).toBe("Not yet"));
   await userEvent.keyboard("{Escape}");
   await expect.element(mainRow(/Rotate the keys/)).toMatchTextContent("You answered: Not yet");
+});
+
+it("keeps a closed ask's long answer whole, line by line, with its images as words", async () => {
+  const long: FakeThread = {
+    ...ANSWERED_THREAD,
+    items: ANSWERED_THREAD.items.map((item) =>
+      item.type === "user_message" && item.messageId === "answered-user-1"
+        ? { ...item, text: `Board rotate: ${LONG_ANSWER}` }
+        : item,
+    ),
+  };
+  await using env = await mountClosed([long]);
+  await openClosedAsk(env.router, /Rotate the keys/);
+  const answer = closedCard().getByRole("region", { name: "Your answer" });
+  await expect.element(answer).toMatchTextContent(/nothing happens \[image\].*8\. The step/s);
+  const text = (answer.element() as HTMLElement).innerText;
+  expect(text).toContain("nothing happens [image]\n\n1. The step");
+  expect(text).toContain("[image] [image]\nand notes.md");
+  await userEvent.keyboard("{Escape}");
+  const row = mainRow(/Rotate the keys/);
+  await expect.element(row).toMatchTextContent(/You answered: short flow: .*\[image\]/);
+  expect(row.element().textContent).not.toContain("t3-context");
 });
 
 it("shows a closed ask's answer in its thread, scrolled to that message and highlighted", async () => {
@@ -6583,7 +7512,7 @@ it("lists a plan by its heading and opens it to the plan's card, past an older a
   await vi.waitFor(() => expect(requestRow(plan)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(plan)!))
-    .toMatchTextContent(/Billing move Has a plan to review: Move billing/);
+    .toMatchTextContent(/Billing move.*Move billing.*Has a plan to review/);
   await userEvent.keyboard(searchKey);
   await insertText("move invoices");
   await vi.waitFor(() =>
@@ -6693,7 +7622,7 @@ it("names a thread's oldest pending request, never a later one its shell names, 
   await vi.waitFor(() => expect(requestRow(secretAfterQuestion)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(secretAfterQuestion)!))
-    .toMatchTextContent(/Has a question: Which region first\? \+1 more/);
+    .toMatchTextContent(/\+1 more.*Which region first\?.*Has a question/);
   requestRow(secretAfterQuestion)!.click();
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({
@@ -6752,7 +7681,7 @@ it("names the older of two pending questions in its row, bar and composer, and a
   await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(asking)!))
-    .toMatchTextContent(/Pick regions Has a question: Which region first\? \+1 more/);
+    .toMatchTextContent(/Pick regions.*\+1 more.*Which region first\?.*Has a question/);
   requestRow(asking)!.click();
   await expect
     .element(waitingBar())
@@ -6931,7 +7860,7 @@ it("moves a thread's row to its next request once the oldest resolves elsewhere,
   await vi.waitFor(() => expect(requestRow(both)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(both)!))
-    .toMatchTextContent(/Needs approval: Run the migration \+1 more/);
+    .toMatchTextContent(/\+1 more.*Run the migration.*Needs approval/);
   // Allowed on another client: the card and request resolve in place, the shell still names the second.
   updateFakeThread({
     ...both,
@@ -6950,7 +7879,7 @@ it("moves a thread's row to its next request once the oldest resolves elsewhere,
   );
   await expect
     .element(page.elementLocator(requestRow(both)!))
-    .toMatchTextContent(/Needs approval: Install the tool/);
+    .toMatchTextContent(/Install the tool.*Needs approval/);
   expect(requestRow(both)!.textContent).not.toMatch(/more/);
   expect(historyReads).toBe(0);
 });
@@ -7170,7 +8099,7 @@ it("titles a provider question by its own words whatever id its provider gave th
   await vi.waitFor(() => expect(requestRow(asking)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(asking)!))
-    .toMatchTextContent(/Pick regions Has a question: Which region first\?/);
+    .toMatchTextContent(/Pick regions.*Which region first\?.*Has a question/);
   await userEvent.keyboard(searchKey);
   await insertText("which region first");
   await vi.waitFor(() =>
@@ -7202,7 +8131,7 @@ it("reads a request's card again when its first read found none, on the next vis
   await vi.waitFor(() => expect(requestRow(secret)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(secret)!))
-    .toMatchTextContent(/Ship the API Asking for a secret: Deploy API key/);
+    .toMatchTextContent(/Ship the API.*Deploy API key.*Asking for a secret/);
 });
 
 it("shows a request's card title as soon as its item lands mid-run, searchable without revisiting Needs you (xc#5)", async () => {
@@ -7217,7 +8146,7 @@ it("shows a request's card title as soon as its item lands mid-run, searchable w
   updateFakeThread(full);
   await expect
     .element(page.elementLocator(requestRow(full)!))
-    .toMatchTextContent(/Thread arrives Needs approval: Run the migration/);
+    .toMatchTextContent(/Thread arrives.*Run the migration.*Needs approval/);
   await userEvent.keyboard(searchKey);
   await insertText("run the migration");
   await vi.waitFor(() => expect(rowKeys(mainList())).toEqual([requestKey(full)]));
@@ -7231,7 +8160,7 @@ it("lists a thread waiting on a secret in Needs you without an ask, opens it to 
   await vi.waitFor(() => expect(requestRow(secret)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(secret)!))
-    .toMatchTextContent(/Ship the fix Asking for a secret: Deploy token/);
+    .toMatchTextContent(/Ship the fix.*Deploy token.*Asking for a secret/);
   await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(3));
   // Search finds it by the card's title as well as the thread's.
   await userEvent.keyboard(searchKey);
@@ -7300,6 +8229,12 @@ it("never brings back a resolved request on Back, nor opens the next row it once
   // Left open, then resolved elsewhere: Back to it shows Needs you's list, opening nothing.
   requestRow(second)!.click();
   await expect.element(bar).toMatchTextContent(/Second token/);
+  // Its field takes focus once it shows, and an Escape typed there stays there.
+  await vi.waitFor(() =>
+    expect(
+      document.activeElement?.closest('form[data-v2-item-type="secret_request"]'),
+    ).toBeTruthy(),
+  );
   (document.activeElement as HTMLElement | null)?.blur();
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(onList);
@@ -7337,7 +8272,7 @@ it("reads Waiting on you on a Running ask whose thread waits on the user, listin
   await vi.waitFor(() => expect(requestRow(waiting)).not.toBeNull());
   await expect
     .element(page.elementLocator(requestRow(waiting)!))
-    .toMatchTextContent(/Deploy lane Needs approval/);
+    .toMatchTextContent(/Deploy lane.*Needs approval/);
   expect(document.querySelectorAll(`[data-inbox-key^="${threadKey(waiting)}"]`)).toHaveLength(1);
   await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(3));
 
@@ -8075,7 +9010,12 @@ const BEACON_THREAD: FakeThread = {
 const BEACON_LINK = `t3-thread://v2/${ENVIRONMENT_ID}/${BEACON_THREAD.id}`;
 /** Five projects, three pinned; one has no thread and waits on a person, due in five weeks. */
 const PROJECTS = (pinned = true) => [
-  fakeBoardProject("Ember", { priority: "3", next: "Pick a printer" }),
+  fakeBoardProject("Ember", {
+    priority: "3",
+    next: "Pick a printer",
+    chunks: [{ title: "Print run", state: "todo", note: "" }],
+    updatedAt: new Date(PROJECTS_NOW).toISOString(),
+  }),
   fakeBoardProject("Atlas launch", {
     priority: "1",
     due: dueIn(35),
@@ -8131,6 +9071,16 @@ const boardWithProjects = (pinned = true) => ({
   ],
 });
 const projectsList = () => page.getByRole("region", { name: "Projects" });
+/** The cards' order: in progress, then waiting on others, then up next. */
+const PROJECT_ORDER = [
+  "studio/Beacon",
+  "studio/Cobalt",
+  "studio/Dune",
+  "studio/Atlas launch",
+  "studio/Ember",
+];
+const projectView = () => page.getByRole("article", { name: "Project" });
+const projectTitle = (name: string) => projectView().getByRole("heading", { level: 2, name });
 const projectCard = (name: string) =>
   projectsList()
     .getByRole("listitem")
@@ -8145,7 +9095,7 @@ const widgetKeys = () =>
     (widget) => widget.dataset.projectWidget,
   );
 
-it("lists the Space's projects in Projects by priority, due date and name, each card with its health, chunks, asks, runs and PRs (8d 3, 5)", async () => {
+it("lists the Space's projects in groups, by priority, due date and name, each card with its ring, pill, next step and links (8d 3, 5)", async () => {
   using _clock = pinProjectsClock();
   await using env = await mountInbox({
     view: "inbox",
@@ -8153,38 +9103,50 @@ it("lists the Space's projects in Projects by priority, due date and name, each 
     threads: [BEACON_THREAD],
   });
   const { router } = env;
-  // Its place sits between Running and Snoozed.
-  const places = [...(sections().query()?.querySelectorAll("button") ?? [])].map((button) =>
-    button.textContent?.replace(/\d+$/, ""),
+  // Its place is the last, over the Space's pinned projects.
+  const names = (selector: string) =>
+    [...(sections().query()?.querySelectorAll(selector) ?? [])].map((button) =>
+      button.textContent?.replace(/\d+$/, ""),
+    );
+  expect(names(":scope > ul > li > button")).toEqual([
+    "Needs you",
+    "Running",
+    "Snoozed",
+    "Projects",
+  ]);
+  await vi.waitFor(() => expect(names("ul ul button")).toHaveLength(3));
+  expect(sections().element().querySelector(":scope > ul > li:last-child ul")).toBe(
+    widgets().element(),
   );
-  expect(places).toEqual(["Needs you", "Running", "Projects", "Snoozed"]);
+  expect(sections().element().parentElement!.querySelector('[role="separator"]')).toBeNull();
   await expect.element(tab(/^Projects/)).toMatchTextContent(chipCount(5));
   await tab(/^Projects/).click();
   await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "projects" }));
-  await vi.waitFor(() =>
-    expect(rowKeys(projectsList())).toEqual([
-      "studio/Beacon",
-      "studio/Atlas launch",
-      "studio/Cobalt",
-      "studio/Dune",
-      "studio/Ember",
-    ]),
-  );
+  await vi.waitFor(() => expect(rowKeys(projectsList())).toEqual(PROJECT_ORDER));
+  const group = (name: string) => rowKeys(projectsList().getByRole("list", { name }));
+  expect(group("In progress")).toEqual(PROJECT_ORDER.slice(0, 3));
+  expect(group("Waiting on others")).toEqual(["studio/Atlas launch"]);
+  expect(group("Up next")).toEqual(["studio/Ember"]);
+  await expect.element(searchField()).toHaveAttribute("placeholder", "Search projects");
+
   const health = (name: string) =>
     projectCard(name).query()?.querySelector<HTMLElement>("[data-project-health]")?.dataset;
   expect(health("Beacon")?.projectHealth).toBe("overdue");
-  expect(health("Atlas launch")).toMatchObject({ projectHealth: "waiting", projectAmber: "true" });
+  expect(health("Atlas launch")?.projectHealth).toBe("waiting");
   expect(health("Cobalt")?.projectHealth).toBe("onTrack");
   expect(health("Dune")?.projectHealth).toBe("stale");
+  // Up next with nothing to flag.
+  expect(health("Ember")).toBeUndefined();
   await expect.element(projectCard("Beacon")).toMatchTextContent(/Overdue/);
   await expect.element(projectCard("Atlas launch")).toMatchTextContent(/Waiting on Morgan · 2d/);
-  await expect
-    .element(projectCard("Atlas launch"))
-    .toMatchTextContent(/Contract · With MorganWaiting/);
-  await expect
-    .element(projectCard("Atlas launch").getByRole("link", { name: "Linear project" }))
-    .toHaveAttribute("href", "https://linear.app/acme/project/atlas-launch");
   await expect.element(projectCard("Cobalt")).toMatchTextContent(/Next: Book the venue/);
+  const atlas = projectCard("Atlas launch");
+  await expect.element(atlas.getByRole("img", { name: "1 of 3 done" })).toBeVisible();
+  expect(
+    [...(atlas.query()?.querySelectorAll<SVGElement>("[data-milestone-state]") ?? [])].map(
+      (segment) => segment.dataset.milestoneState,
+    ),
+  ).toEqual(["done", "waiting", "todo"]);
 
   // Beacon's thread reaches its ask, its run and its PR; Atlas, with no thread, reaches none.
   const beacon = projectCard("Beacon");
@@ -8193,13 +9155,8 @@ it("lists the Space's projects in Projects by priority, due date and name, each 
       (run) => run.dataset.projectRun,
     ),
   ).toEqual([runKey("render/logo")]);
-  await expect.element(beacon.getByRole("button", { name: /Logo refresh/ })).toBeVisible();
   for (const name of ["Atlas launch", "Cobalt"]) {
-    expect(
-      projectCard(name)
-        .query()
-        ?.querySelector("[data-project-ask], [data-project-run], [data-project-pr]"),
-    ).toBeNull();
+    expect(projectCard(name).query()?.querySelector("[data-project-chips]")).toBeNull();
   }
   await beacon.getByRole("button", { name: /Logo refresh/ }).click();
   await vi.waitFor(() =>
@@ -8209,6 +9166,10 @@ it("lists the Space's projects in Projects by priority, due date and name, each 
       ),
     ).toBe(true),
   );
+  expect(router.state.location.search).toEqual({ inboxTab: "projects" });
+  // The panel beside it leaves the list the narrow cards, whose links are in the open project.
+  await expect.element(beacon.getByRole("button", { name: /Logo export/ })).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Close panel" }).click();
   await beacon.getByRole("button", { name: /Logo export/ }).click();
   await vi.waitFor(() =>
     expect(router.state.location.search).toEqual({
@@ -8225,7 +9186,7 @@ it("lists the Space's projects in Projects by priority, due date and name, each 
   );
 });
 
-it("steps through Projects with ↑↓, opens a project's thread with Enter, and searches names, next steps and chunks (8d 3)", async () => {
+it("steps through Projects with ↑↓ in the order shown, and searches names, next steps and milestones, saying which one matched (8d 3)", async () => {
   using _clock = pinProjectsClock();
   await using env = await mountInbox({
     view: "inbox",
@@ -8236,7 +9197,7 @@ it("steps through Projects with ↑↓, opens a project's thread with Enter, and
   await tab(/^Projects/).click();
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/Beacon"));
   await userEvent.keyboard("{ArrowDown}");
-  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Atlas launch"));
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Cobalt"));
   await userEvent.keyboard("{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}");
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/Ember"));
   await userEvent.keyboard("{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}");
@@ -8248,21 +9209,79 @@ it("steps through Projects with ↑↓, opens a project's thread with Enter, and
   await userEvent.clear(page.getByRole("searchbox"));
   await userEvent.keyboard("contract");
   await vi.waitFor(() => expect(rowKeys(projectsList())).toEqual(["studio/Atlas launch"]));
+  await expect
+    .element(projectCard("Atlas launch").getByText("Contract", { exact: true }))
+    .toBeVisible();
+  await expect.element(projectCard("Atlas launch")).toMatchTextContent(/Milestone: Contract/);
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(rowKeys(projectsList())).toHaveLength(5));
 
   // Open Needs you treats Projects as away from Needs you.
   await userEvent.keyboard(openInboxKey);
   await vi.waitFor(() => expect(router.state.location.search).toEqual({}));
+});
+
+it("opens a project from its card and Enter in the list's place, with its milestones, wait, thread and links, and steps and goes back as an ask does", async () => {
+  using _clock = pinProjectsClock();
+  await using env = await mountInbox({
+    view: "inbox",
+    board: boardWithProjects(),
+    threads: [BEACON_THREAD],
+  });
+  const { router } = env;
   await tab(/^Projects/).click();
-  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Beacon"));
+  await projectCard("Atlas launch").getByRole("button").click();
+  await expect.element(projectTitle("Atlas launch")).toBeVisible();
+  expect(router.state.location.search).toEqual({
+    inboxTab: "projects",
+    inboxProject: "studio/Atlas launch",
+  });
+  expect(projectsList().query()).toBeNull();
+  const view = projectView();
+  await expect.element(view.getByText("Studio", { exact: true })).toBeVisible();
+  await expect.element(view.getByRole("img", { name: "1 of 3 done" })).toBeVisible();
+  await expect
+    .element(view.getByRole("region", { name: "Next" }))
+    .toMatchTextContent(/Draft the next step/);
+  // Open milestones with their notes; the finished one is folded.
+  const milestones = view.getByRole("region", { name: "Milestones" });
+  await expect.element(milestones).toMatchTextContent(/Contract · WaitingWith Morgan/);
+  await expect.element(milestones.getByText("Launch")).toBeVisible();
+  await expect.element(milestones.getByText("Outline")).not.toBeVisible();
+  await milestones.getByText("1 done").click();
+  await expect.element(milestones.getByText("Outline")).toBeVisible();
+  await expect
+    .element(view.getByRole("region", { name: "Waiting on" }))
+    .toMatchTextContent(/Morgansince Dec 19 · 2d/);
+  await expect
+    .element(view.getByRole("link", { name: "Linear project" }))
+    .toHaveAttribute("href", "https://linear.app/acme/project/atlas-launch");
+  // It has no thread, so nothing to open.
+  expect(view.getByRole("button", { name: "Open thread" }).query()).toBeNull();
+  await expect.element(view.getByText("4 of 5")).toBeVisible();
+
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(projectTitle("Ember")).toBeVisible();
+  await expect.element(view.getByRole("button", { name: "Next project" })).toBeDisabled();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "projects" }));
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Ember"));
+
+  await userEvent.keyboard("{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}");
   await userEvent.keyboard("{Enter}");
+  await expect.element(projectTitle("Beacon")).toBeVisible();
+  const linked = view.getByRole("region", { name: "Linked" });
+  await expect.element(linked.getByRole("button", { name: /Logo export/ })).toBeVisible();
+  await expect.element(linked.getByRole("button", { name: /Approve the logo/ })).toBeVisible();
+  await linked.getByRole("button", { name: /Logo refresh.*#7/ }).click();
+  await expect.element(page.getByRole("button", { name: "Close panel" })).toBeVisible();
+  await view.getByRole("button", { name: "Open thread" }).click();
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${BEACON_THREAD.id}`),
   );
 });
 
-it("shows the pinned projects as sidebar widgets, else the first four, and a widget opens its card (8d 4)", async () => {
+it("shows the pinned projects as sidebar widgets, else the first four, and a widget opens its project (8d 4)", async () => {
   using _clock = pinProjectsClock();
   {
     await using _env = await mountInbox({
@@ -8274,17 +9293,30 @@ it("shows the pinned projects as sidebar widgets, else the first four, and a wid
       expect(widgetKeys()).toEqual(["studio/Beacon", "studio/Atlas launch", "studio/Cobalt"]),
     );
     const widget = (key: string) => widgetButton(key.replace("studio/", ""));
-    // The active chunk's note, else the wait, else what's next; and the due date when set.
-    await expect.element(widget("studio/Beacon")).toMatchTextContent(/Final logo pass/);
+    // Who it waits on, else its live run, else what's next; its health and ring for a screen reader.
+    await expect
+      .element(widget("studio/Beacon"))
+      .toMatchTextContent(/^BeaconOverdueDue Dec 20Dec 20Logo export$/);
     await expect
       .element(widget("studio/Atlas launch"))
-      .toMatchTextContent(/Waiting on Morgan · 2d/);
-    await expect.element(widget("studio/Atlas launch")).toMatchTextContent(/Due /);
-    await expect.element(widget("studio/Cobalt")).toMatchTextContent(/Book the venue/);
-    expect(
-      widget("studio/Beacon").query()?.querySelector<HTMLElement>("[data-project-health]")?.dataset
-        .projectHealth,
-    ).toBe("overdue");
+      .toMatchTextContent(/^Atlas launchWaitingDue Jan 25Jan 25Waiting on Morgan · 2d$/);
+    await expect.element(widget("studio/Cobalt")).toMatchTextContent(/Book the venue$/);
+    await expect
+      .element(widget("studio/Atlas launch").getByRole("img", { name: "1 of 3 done" }))
+      .toBeVisible();
+    // Its name lines up with the places' labels, its ring with their icons.
+    const middle = (element: Element) => {
+      const { left, width } = element.getBoundingClientRect();
+      return Math.round(left + width / 2);
+    };
+    const place = tab(/^Projects/).element();
+    const beacon = widget("studio/Beacon").element();
+    expect(middle(beacon.querySelector("[data-project-ring]")!)).toBe(
+      middle(place.querySelector("svg")!),
+    );
+    expect(Math.round(beacon.querySelector(".truncate")!.getBoundingClientRect().left)).toBe(
+      Math.round(place.querySelector(".truncate")!.getBoundingClientRect().left),
+    );
   }
   await using env = await mountInbox({
     view: "inbox",
@@ -8301,16 +9333,35 @@ it("shows the pinned projects as sidebar widgets, else the first four, and a wid
     ]),
   );
   await widgetButton("Cobalt").click();
-  await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "projects" }));
-  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Cobalt"));
-  // From Projects itself, another widget moves the selection.
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      inboxTab: "projects",
+      inboxProject: "studio/Cobalt",
+    }),
+  );
+  await expect.element(projectTitle("Cobalt")).toBeVisible();
+  // Its row is the selected one, not Projects.
+  const selected = () =>
+    [...sections().element().querySelectorAll<HTMLElement>('[aria-current="page"]')].map(
+      (row) => row.dataset.projectWidget ?? row.textContent,
+    );
+  expect(selected()).toEqual(["studio/Cobalt"]);
+  // From an open project, another widget opens its own.
   await widgetButton("Dune").click();
-  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Dune"));
+  await expect.element(projectTitle("Dune")).toBeVisible();
+  expect(selected()).toEqual(["studio/Dune"]);
+  // One with no row leaves Projects selected, as its list does.
+  await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+  await expect.element(projectTitle("Ember")).toBeVisible();
+  expect(selected()).toEqual(["Projects5"]);
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Ember"));
+  expect(selected()).toEqual(["Projects5"]);
 });
 
-it("opens a widget's own card through a Projects search that hides it, clearing the search (r1 #10)", async () => {
+it("opens a widget's own project through a Projects search that hides it, clearing the search (r1 #10)", async () => {
   using _clock = pinProjectsClock();
-  await using env = await mountInbox({
+  await using _env = await mountInbox({
     view: "inbox",
     board: boardWithProjects(),
     threads: [BEACON_THREAD],
@@ -8322,40 +9373,61 @@ it("opens a widget's own card through a Projects search that hides it, clearing 
   await vi.waitFor(() => expect(rowKeys(projectsList())).toEqual(["studio/Cobalt"]));
   await tab(/^Needs you/).click();
   await widgetButton("Beacon").click();
-  await vi.waitFor(() =>
-    expect(env.router.state.location.search).toEqual({ inboxTab: "projects" }),
-  );
+  await expect.element(projectTitle("Beacon")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/Beacon"));
   expect(rowKeys(projectsList())).toHaveLength(5);
-  expect(page.getByRole("searchbox").query()).toBeNull();
+  await expect.element(searchField()).toHaveValue("");
   // A search that keeps the card stays.
   await userEvent.keyboard(searchKey);
   await insertText("logo");
   await vi.waitFor(() => expect(rowKeys(projectsList())).toEqual(["studio/Beacon"]));
   await widgetButton("Beacon").click();
-  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Beacon"));
+  await expect.element(projectTitle("Beacon")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("searchbox")).toHaveValue("logo");
 });
 
-it("shows a project with no thread as a card and a widget that opens it, matching no asks or runs (8d data note)", async () => {
+it("says so, with a way back, when an open project leaves the Board, and a Space comes back on the one it had open", async () => {
   using _clock = pinProjectsClock();
-  await using env = await mountInbox({ view: "inbox", board: boardWithProjects() });
+  const board = structuredClone(boardWithProjects());
+  await using env = await mountInbox({ view: "inbox", board, threads: [BEACON_THREAD] });
   const { router } = env;
-  const atlas = widgetButton("Atlas launch");
-  await expect.element(atlas).toBeVisible();
-  await atlas.click();
+  await widgetButton("Cobalt").click();
+  await expect.element(projectTitle("Cobalt")).toBeVisible();
+  await spaceDot(/^Elsewhere/).click();
+  await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
+  await expect.element(projectView()).not.toBeInTheDocument();
+  await spaceDot(/^Studio/).click();
+  await expect.element(projectTitle("Cobalt")).toBeVisible();
+
+  const desk = board.desks[0]!;
+  desk.projects = desk.projects.filter((project) => project.name !== "Cobalt");
+  await refreshBoard();
+  await expect.element(page.getByText("This project is no longer listed here.")).toBeVisible();
+  await page.getByRole("button", { name: "Back to Projects" }).click();
   await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "projects" }));
-  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Atlas launch"));
-  const card = projectCard("Atlas launch");
-  await expect.element(card).toMatchTextContent(/Outline/);
-  await expect.element(card).toMatchTextContent(/Next: Draft the next step/);
-  await expect.element(card).toMatchTextContent(/Waiting on Morgan/);
-  expect(
-    card.query()?.querySelector("[data-project-ask], [data-project-run], [data-project-pr]"),
-  ).toBeNull();
-  // Enter on it opens nothing: it has no thread.
-  await userEvent.keyboard("{Enter}");
-  expect(router.state.location.pathname).toBe("/inbox");
+  await vi.waitFor(() => expect(rowKeys(projectsList())).toHaveLength(4));
+});
+
+it("caps a card's links at three and opens the project for the rest", async () => {
+  using _clock = pinProjectsClock();
+  const board = boardWithProjects();
+  const desk = board.desks[0]!;
+  desk.runs.push(fakeBoardRun("render/print", BEACON_THREAD.id, { title: "Print proof" }));
+  await using _env = await mountInbox({ view: "inbox", board, threads: [BEACON_THREAD] });
+  await tab(/^Projects/).click();
+  const chips = projectCard("Beacon").getByRole("button");
+  // Its own button, three links and "+1".
+  await vi.waitFor(() => expect(chips.elements()).toHaveLength(5));
+  await projectCard("Beacon").getByRole("button", { name: "Show 1 more" }).click();
+  await expect
+    .element(
+      projectView()
+        .getByRole("region", { name: "Linked" })
+        .getByRole("button", { name: /Logo refresh/ }),
+    )
+    .toBeVisible();
 });
 
 it("lists another Space's projects only in that Space (8d 3)", async () => {
@@ -8386,7 +9458,7 @@ it("lists another Space's projects only in that Space (8d 3)", async () => {
 
 it("draws only the widget kinds it knows (8d 4)", async () => {
   await using screen = await render(
-    <InboxWidgetSlot widgets={[{ kind: "stat", key: "stat:open-prs" }]} />,
+    <InboxWidgetSlot widgets={[{ kind: "stat", key: "stat:open-prs" }]} openKey={null} />,
   );
   expect(screen.container.querySelector("ul")).toBeNull();
 });
@@ -8423,7 +9495,9 @@ const splitTabs = () =>
       `${node.textContent?.trim()}${node.getAttribute("aria-pressed") === "true" ? "*" : ""}`,
   );
 const panelTab = (name: string | RegExp) =>
-  page.elementLocator(document.body).getByRole("button", { name, pressed: false });
+  page
+    .elementLocator(document.querySelector("[data-right-panel-tab-list]")!)
+    .getByRole("button", { name, pressed: false });
 const openRows = () =>
   rowKeys(mainList()).filter(
     (key) => document.querySelector(`[data-inbox-key="${key}"][aria-current="true"]`) !== null,
@@ -9057,6 +10131,61 @@ it("Split: answers from the ask's own composer draft, folds its conversation, an
   expect(readComposerDraftPrompt(DESK_REF)).toBe("my own note");
 });
 
+it("Split: a project opens beside its card, steps, keeps its pull request in its own panel, and closes and comes back as an ask does", async () => {
+  using _clock = pinProjectsClock();
+  await using env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    threads: [BEACON_THREAD],
+    board: boardWithProjects(),
+  });
+  const { router } = env;
+  const toggleKey = "{ControlOrMeta>}{Alt>}b{/Alt}{/ControlOrMeta}";
+  await tab(/^Projects/).click();
+  await projectCard("Beacon")
+    .getByRole("button", { name: /^Beacon/ })
+    .click();
+  await expect.element(projectTitle("Beacon")).toBeVisible();
+  expect(openRows()).toEqual(["studio/Beacon"]);
+  await expect.element(projectCard("Beacon")).toBeVisible();
+  // Beside it the cards keep the ring, name and pill.
+  await expect
+    .element(projectCard("Beacon").getByRole("button", { name: /Logo export/ }))
+    .not.toBeInTheDocument();
+  await expect.element(projectCard("Beacon").getByText("Overdue")).toBeVisible();
+
+  await projectView()
+    .getByRole("button", { name: /Logo refresh/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(
+      useRightPanelStore
+        .getState()
+        .byThreadKey[
+          scopedThreadKey(inboxAskPanelRef(ENVIRONMENT_ID, "project", "studio/Beacon"))
+        ]?.surfaces.map((surface) => surface.kind),
+    ).toEqual(["inbox", "pull-request"]),
+  );
+
+  await userEvent.keyboard(stepNextKey);
+  await expect.element(projectTitle("Cobalt")).toBeVisible();
+  expect(openRows()).toEqual(["studio/Cobalt"]);
+  // Escape goes to its card, then closes it.
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(focusedKey()).toBe("studio/Cobalt"));
+  await expect.element(projectTitle("Cobalt")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(projectView()).not.toBeInTheDocument();
+  expect(router.state.location.search).toEqual({ inboxTab: "projects" });
+  await userEvent.keyboard(toggleKey);
+  await expect.element(projectTitle("Cobalt")).toBeVisible();
+  await userEvent.keyboard(toggleKey);
+  await expect.element(projectView()).not.toBeInTheDocument();
+  await widgetButton("Atlas launch").click();
+  await expect.element(projectTitle("Atlas launch")).toBeVisible();
+  expect(openRows()).toEqual(["studio/Atlas launch"]);
+});
+
 it("Split: Back, Forward and a Space's return bring back the open ask, and a project's ask opens beside the list it is in (8e 2)", async () => {
   using _clock = pinProjectsClock();
   await using env = await mountInbox({
@@ -9089,4 +10218,930 @@ it("Split: Back, Forward and a Space's return bring back the open ask, and a pro
   await spaceDot(/^Studio/).click();
   await expect.element(askCard().getByRole("heading", { name: /Send the launch/ })).toBeVisible();
   expect(openRows()).toEqual(["studio/copy"]);
+});
+
+/** One entry of an ask's history as a desk's Board publishes it. */
+const turnEntry = (
+  by: "josh" | "bot",
+  kind: string,
+  text: string,
+  minute: number,
+  sentAs?: { readonly messageId: string; readonly threadId?: ThreadId },
+) => ({
+  at: `2026-12-01T15:${String(minute).padStart(2, "0")}:00.000Z`,
+  by,
+  kind,
+  text,
+  ...(sentAs === undefined
+    ? {}
+    : {
+        thread: `${ENVIRONMENT_ID}/${sentAs.threadId ?? DESK_THREAD.id}`,
+        messageId: sentAs.messageId,
+      }),
+});
+
+/** Gives an ask of the board a history, as its bots' machine has it now. */
+function setTurns(
+  board: typeof BOARD,
+  id: string,
+  turn: "josh" | "bot",
+  turns: ReadonlyArray<ReturnType<typeof turnEntry>>,
+) {
+  Object.assign(
+    board.desks[0]!.items.find((item) => item.id === id)!,
+    {
+      turn,
+      turnSince: turns.at(-1)?.at ?? null,
+      turns,
+      status: turn === "bot" ? "working" : null,
+    },
+  );
+}
+
+const POINTS_REPLY = [
+  "6 of your 8 points are done. One needs a pick from you, and I left one out.",
+  "- [x] The subtitle says what it does. [See it](https://example.com/subtitle)",
+  "- [-] The method paragraph stays, for legal.",
+  "- [x] The card example shows the math",
+  "- [?] Two versions are ready, and I'd use the photo cards. [See both](https://example.com/both)",
+  "- [x] The pay buttons read better",
+  "- [x] The footer lines up",
+  "- [x] The form keeps what was typed",
+  "- [x] The images load at once",
+].join("\n");
+
+const askCardRegion = () => page.getByRole("article", { name: "Ask" });
+const botTurnLine = () => askCardRegion().getByText("Studio's turn");
+
+it("keeps an ask's turn as its history has it: sent, caught up, answered, and a second round", async () => {
+  const board = structuredClone(BOARD);
+  setTurns(board, "budget", "josh", []);
+  await using env = await mountInbox({ view: "inbox", board });
+  const { router } = env;
+  // Nothing sent yet: the ask reads and answers in one tap, as without a history.
+  await mainRow(/How much budget/).click();
+  await expect
+    .element(askCardRegion().getByText("Reserve enough for the largest expected request."))
+    .toBeVisible();
+  expect(document.querySelector("[data-ask-now], [data-ask-answer]")).toBeNull();
+  await askCardRegion()
+    .getByRole("button", { name: /^Use the maximum/ })
+    .click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  const [dispatched] = messageDispatches();
+  const first = turnEntry("josh", "message", "Use the maximum", 0, {
+    messageId: dispatched!.messageId,
+  });
+  // Until the bots' machine has it, this Mac's own record holds it, whatever else changes.
+  Object.assign(board.desks[0]!.items[0]!, { summary: "The largest request doubled." });
+  await refreshBoard();
+  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(2));
+  setTurns(board, "budget", "bot", [first]);
+  await refreshBoard();
+  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(2));
+
+  // From then on only the history counts: the words are the same, and it's back, unread.
+  const reply = turnEntry("bot", "reply", "The limit is set. **Watch** it for a day.", 5);
+  setTurns(board, "budget", "josh", [first, reply]);
+  await refreshBoard();
+  await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
+  await tab(/^Needs you/).click();
+  await expect
+    .element(mainRow(/How much budget/))
+    .toMatchTextContent("The limit is set. Watch it for a day.");
+  await expect.element(mainRow(/How much budget/)).not.toMatchTextContent("The largest request");
+  await vi.waitFor(() =>
+    expect(
+      document.querySelector('[data-inbox-key="studio/budget"] [data-inbox-unread]'),
+    ).not.toBeNull(),
+  );
+  await mainRow(/How much budget/).click();
+  await expect.element(askCardRegion().getByText("Your turn")).toBeVisible();
+
+  // A second round, typed.
+  await itemEditor().click();
+  await insertText("Watch it for a week");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(2));
+  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(2));
+  const second = turnEntry("josh", "message", "Watch it for a week", 9, {
+    messageId: messageDispatches()[1]!.messageId,
+  });
+  setTurns(board, "budget", "josh", [
+    first,
+    reply,
+    second,
+    turnEntry("bot", "reply", "Nothing failed all week.", 12),
+  ]);
+  await refreshBoard();
+  await tab(/^Needs you/).click();
+  await mainRow(/How much budget/).click();
+  await expect.element(askCardRegion().getByText("Nothing failed all week.")).toBeVisible();
+  await askCardRegion().getByText("Earlier rounds (1)").click();
+  await expect
+    .element(askCardRegion().getByText("The limit is set.", { exact: false }))
+    .toBeVisible();
+});
+
+it("opens a returned ask with its bot's reply, what needs the user first, then one tap answers it", async () => {
+  const {
+    env: mounted,
+    thread,
+    messageId,
+  } = await mountLongAnswer({}, (board, sentAs) =>
+    setTurns(board, "budget", "josh", [
+      turnEntry("josh", "message", LONG_ANSWER, 0, sentAs),
+      turnEntry("bot", "reply", POINTS_REPLY, 22),
+    ]),
+  );
+  await using env = mounted;
+  const { router } = env;
+  await tab(/^Needs you/).click();
+  await expect.element(mainRow(/How much budget/)).toMatchTextContent("6 of your 8 points");
+  await mainRow(/How much budget/).click();
+  const card = askCardRegion();
+  await expect.element(card.getByText("6 of your 8 points", { exact: false })).toBeVisible();
+  const text = card.element().textContent!;
+  expect(text).not.toMatch(/t3-context|\[\?\]|\[x\]|Changed since/);
+  const order = [
+    "Your turn",
+    "back ",
+    "Your message, ",
+    "6 of your 8 points",
+    "Two versions are ready",
+    "The method paragraph stays",
+    "The subtitle says",
+    "The pay buttons",
+    "3 more done",
+    "The ask",
+    "Requests above the limit fail.",
+    "Use the maximum",
+    "History",
+  ].map((part) => text.indexOf(part));
+  expect(order).not.toContain(-1);
+  expect(order).toEqual(order.toSorted((a, b) => a - b));
+  expect(card.getByText("The footer lines up").query()).toBeNull();
+  await card.getByRole("button", { name: "Show", exact: true }).click();
+  await expect.element(card.getByText("The images load at once")).toBeVisible();
+  await card.getByRole("button", { name: "Show less" }).click();
+  expect(card.getByText("The images load at once").query()).toBeNull();
+  // Its desk doesn't say what changed, so the ask shows open and unmarked.
+  await expect
+    .element(card.getByText("Requests above the limit fail.", { exact: false }))
+    .toBeVisible();
+  expect(document.querySelector("[data-ask-now] [data-slot=badge]")).toBeNull();
+  expect(card.getByText(/^Before your/).query()).toBeNull();
+  // A phone's width scrolls nothing sideways.
+  await page.viewport(390, 900);
+  await vi.waitFor(() =>
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth),
+  );
+  await page.viewport(1400, 900);
+
+  await card.getByRole("link", { name: /^Your message/ }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${thread.id}`),
+  );
+  await vi.waitFor(
+    () =>
+      expect(
+        document.querySelector<HTMLElement>("[data-citation-highlighted]")?.dataset
+          .assistantCitationSource,
+      ).toBe(messageId),
+    { timeout: 5_000 },
+  );
+  expect(page.getByText("The quoted text has changed").query()).toBeNull();
+  await act(() => router.navigate({ to: "/inbox" }));
+  await mainRow(/How much budget/).click();
+  await card.getByRole("button", { name: /^Use the maximum/ }).click();
+  await vi.waitFor(() =>
+    expect(messageDispatches().map((sent) => sent.text)).toEqual(["Board budget: Use the maximum"]),
+  );
+});
+
+/** Where each text is on the ask's card, top to bottom; fails for one that isn't there. */
+function expectOrder(texts: ReadonlyArray<string>) {
+  const shown = askCardRegion().element().textContent!;
+  const order = texts.map((text) => shown.indexOf(text));
+  expect(order, texts.join(" / ")).not.toContain(-1);
+  expect(order).toEqual(order.toSorted((a, b) => a - b));
+}
+const newTexts = () =>
+  askCardRegion()
+    .getByRole("group", { name: "New since your message" })
+    .elements()
+    .map((element) => element.textContent!.trim());
+
+/** Opens the budget ask back with a reply to `message`, as `item` and its `changes` have it. */
+async function mountReturned(message: string, item: object, reply: string | null = "It's done.") {
+  const board = structuredClone(BOARD);
+  setTurns(board, "budget", "josh", [
+    turnEntry("josh", "message", "Use the maximum", 0, { messageId: "m0" }),
+    turnEntry("bot", "reply", "Set to the maximum.", 2),
+    turnEntry("josh", "message", "And soon", 4, { messageId: "m1" }),
+    turnEntry("josh", "message", message, 5, { messageId: "m2" }),
+    reply === null ? turnEntry("bot", "changed", "", 9) : turnEntry("bot", "reply", reply, 9),
+  ]);
+  Object.assign(board.desks[0]!.items[0]!, item);
+  const env = await mountInbox({ view: "inbox", board });
+  await mainRow(/How much budget/).click();
+  await expect.element(askCardRegion().getByText("Earlier rounds (1)")).toBeVisible();
+  return { env, board };
+}
+const BEFORE = {
+  ask: "How much budget should each request hold?",
+  summary: "Reserve enough for the largest expected request.",
+  details: "Ask support to raise the limit.",
+};
+
+it("opens a mostly rewritten ask under its bot's answer, above the buttons its keys press", async () => {
+  const { env: mounted } = await mountReturned("Can you write me the steps?", {
+    type: "do",
+    summary: "Two steps, five minutes.",
+    details: "1. Open the settings\n2. Set the limit",
+    changes: { state: "new", before: BEFORE, askNew: false, summaryNew: true },
+  });
+  await using env = mounted;
+  void env;
+  expectOrder([
+    'You asked: "Can you write me the steps?"',
+    "It's done.",
+    "What to do",
+    "New steps",
+    "Two steps, five minutes.",
+    "Set the limit",
+    "Use the maximum",
+    "Before your question",
+    "History",
+    "Earlier rounds (1)",
+  ]);
+  expect(newTexts()).toEqual([]);
+  expect(askCardRegion().getByText("Original ask").query()).toBeNull();
+  const old = askCardRegion().getByText("Ask support to raise the limit.");
+  await expect.element(old).not.toBeVisible();
+  await askCardRegion().getByText("Before your question").click();
+  await expect.element(old).toBeVisible();
+  await userEvent.keyboard("2");
+  await vi.waitFor(() =>
+    expect(messageDispatches().map((sent) => sent.text)).toEqual([
+      "Board budget: Add a safety margin",
+    ]),
+  );
+});
+
+const NEW_PARTS = [
+  { text: "Open times:\n\n1. Thursday 9 AM\n2. Thursday noon\n", new: false, count: 3 },
+  { text: "3. Thursday 4 PM\n   - ring twice\n", new: true, count: 1 },
+  { text: "4. Friday 9 AM\n\nSomeone has to be home.\n\n", new: false, count: 2 },
+  { text: "See [the list](https://example.com/list).\n\nBring a key.", new: true, count: 2 },
+];
+const PARTLY_NEW = {
+  details: NEW_PARTS.map((part) => part.text).join(""),
+  changes: { state: "some", before: BEFORE, askNew: false, summaryNew: true, parts: NEW_PARTS },
+};
+
+it("marks the new parts of a returned ask, keeping its numbers, and shows it whole when they can't stand alone", async () => {
+  const { env: mounted, board } = await mountReturned("Any later times.", PARTLY_NEW);
+  await using env = mounted;
+  void env;
+  expectOrder(['You wrote: "Any later times."', "It's done.", "The ask", "4 changes", "Use the"]);
+  expect(newTexts()).toEqual([
+    "Reserve enough for the largest expected request.",
+    expect.stringMatching(/^Thursday 4 PM\s*ring twice$/),
+    expect.stringMatching(/^See the list\.\s*Bring a key\.$/),
+  ]);
+  expect(
+    [...document.querySelectorAll<HTMLOListElement>("[data-ask-now] ol")].map((list) => list.start),
+  ).toEqual([1, 3, 4]);
+  await expect
+    .element(askCardRegion().getByRole("link", { name: "the list" }))
+    .toHaveAttribute("href", "https://example.com/list");
+  await expect.element(askCardRegion().getByText("Before your message")).toBeVisible();
+
+  // The link's address is in another part, so the details render as one and unmarked.
+  const tied = [
+    { text: "See [the list][1].\n\n", new: true, count: 1 },
+    { text: "Bring a key.\n\n[1]: https://example.com/list", new: false, count: 2 },
+  ];
+  const changes = { ...PARTLY_NEW.changes, summaryNew: false };
+  const budget = board.desks[0]!.items[0]!;
+  Object.assign(budget, {
+    details: tied.map((part) => part.text).join(""),
+    changes: { ...changes, parts: tied },
+  });
+  await refreshBoard();
+  await expect.element(askCardRegion().getByText("1 change", { exact: true })).toBeVisible();
+  await expect
+    .element(askCardRegion().getByRole("link", { name: "the list" }))
+    .toHaveAttribute("href", "https://example.com/list");
+  expect(newTexts()).toEqual([]);
+
+  // Nothing new to mark: text only came out, or only the title changed.
+  const kept = [{ text: "Bring a key.", new: false, count: 1 }];
+  Object.assign(budget, { details: "Bring a key.", changes: { ...changes, parts: kept } });
+  await refreshBoard();
+  await expect.element(askCardRegion().getByText("Shortened")).toBeVisible();
+  Object.assign(budget, { changes: { ...changes, askNew: true, parts: kept } });
+  await refreshBoard();
+  await expect.element(askCardRegion().getByText("New title")).toBeVisible();
+});
+
+it("cites across the new and old parts of a returned ask", async () => {
+  const { env: mounted } = await mountReturned("Any later times.", PARTLY_NEW);
+  await using env = mounted;
+  void env;
+  dragSelect(askCardRegion().element(), "Thursday noon", "Friday");
+  await citeButton().click();
+  await userEvent.keyboard("{Enter}");
+  await userEvent.click(itemEditor());
+  await userEvent.keyboard("{End}{Enter}");
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  const [sent] = messageDispatches() as ReadonlyArray<{ readonly text: string }>;
+  const [quote] = collectAssistantCitations(sent!.text);
+  expect(quote?.citation.text.split(/\s*\n\s*/)).toEqual([
+    "Thursday noon",
+    "Thursday 4 PM",
+    "ring twice",
+    "Friday",
+  ]);
+});
+
+it("folds a returned ask that reads the same under its buttons, with a reply or without", async () => {
+  const { env: mounted, board } = await mountReturned("Is that all?", {
+    changes: { state: "same" },
+  });
+  await using env = mounted;
+  void env;
+  expectOrder([
+    'You asked: "Is that all?"',
+    "It's done.",
+    "Use the maximum",
+    "The ask (unchanged)",
+    "History",
+    "Earlier rounds (1)",
+  ]);
+  expect(document.querySelector("[data-ask-now]")).toBeNull();
+  const summary = askCardRegion().getByText("Reserve enough for the largest expected request.");
+  await expect.element(summary).not.toBeVisible();
+  await askCardRegion().getByText("The ask (unchanged)").click();
+  await expect.element(summary).toBeVisible();
+
+  setTurns(board, "budget", "josh", [
+    turnEntry("josh", "message", "Is that all?", 5, { messageId: "m2" }),
+    turnEntry("bot", "changed", "", 9),
+  ]);
+  await refreshBoard();
+  await expect.element(returnedNote()).toMatchTextContent(/^Bot worked on it after you answered/);
+  expect(document.querySelector("[data-ask-answer], [data-ask-now]")).toBeNull();
+});
+
+it("shows an answer from another device while its bot has it, over what this Mac last sent", async () => {
+  const board = structuredClone(BOARD);
+  setTurns(board, "budget", "bot", [
+    turnEntry("josh", "message", "Add a safety margin", 0, { messageId: "mac" }),
+    turnEntry("bot", "changed", "", 2),
+    turnEntry("josh", "message", LONG_ANSWER, 4, { messageId: "phone-1" }),
+    turnEntry("bot", "working", "Measuring the **largest** requests", 5),
+    turnEntry("josh", "message", "and one more thing", 6, { messageId: "phone-2" }),
+  ]);
+  await using env = await mountInbox({
+    view: "inbox",
+    board,
+    sentAnswers: {
+      "studio/budget": {
+        ...sentAnswer(
+          "How much budget should each request hold?",
+          "Add a safety margin",
+          "2026-12-01T15:00:00.000Z",
+        ),
+        messageId: "mac",
+      },
+    },
+  });
+  await tab(/^Running/).click();
+  await mainRow(/How much budget/).click();
+  await expect.element(botTurnLine()).toBeVisible();
+  const card = document.querySelector("[data-fork-inbox-card]")!;
+  await vi.waitFor(() => expect(card.textContent).toContain("Measuring the largest requests"));
+  const sent = askCardRegion().getByRole("list", { name: "What you sent" }).first();
+  await vi.waitFor(() => expect(sent.getByRole("listitem").elements()).toHaveLength(2));
+  await expect
+    .element(sent.getByRole("listitem").first())
+    .toMatchTextContent(/^You, .*\d.*: short flow: .* \[image\] 1\. The step/);
+  for (const line of sent.getByRole("listitem").elements()) {
+    expect(line.getBoundingClientRect().height).toBeLessThan(20);
+  }
+  expect(card.textContent).not.toContain("t3-context");
+  expect(askCardRegion().getByRole("group", { name: "Answers" }).query()).toBeNull();
+  // The composer still takes a follow-up.
+  await vi.waitFor(() => expect(answerBanner()?.textContent).toMatch(/^Following up on:/));
+
+  // Handed back with no reply: the one-line note, from the history.
+  setTurns(board, "budget", "josh", [
+    turnEntry("josh", "message", LONG_ANSWER, 4, { messageId: "phone-1" }),
+    turnEntry("bot", "changed", "", 9),
+  ]);
+  await refreshBoard();
+  await tab(/^Needs you/).click();
+  await mainRow(/How much budget/).click();
+  await expect
+    .element(returnedNote())
+    .toMatchTextContent(/^Changed since you answered .*\d.*: "short flow/);
+  await expect
+    .element(askCardRegion().getByText("Reserve enough for the largest expected request."))
+    .toBeVisible();
+  expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+});
+
+it("shows a closed ask's rounds from its history, whichever device answered it", async () => {
+  const closed = {
+    id: "logo",
+    ask: "Pick the logo",
+    type: "decide",
+    thread: DESK_LINK,
+    closedAt: "2099-01-02T10:00:00-06:00",
+    turns: [
+      turnEntry("josh", "message", "Make it rounder", 0, { messageId: "phone-1" }),
+      turnEntry("bot", "reply", "It's rounder.\n- [x] Corners\n- [?] Pick a color", 4),
+      turnEntry("josh", "message", "Blue", 6, { messageId: "phone-2" }),
+    ],
+  };
+  const board = { ...BOARD, desks: [{ ...BOARD.desks[0]!, done: [closed] }] };
+  await using env = await mountInbox({ view: "inbox", board });
+  await openClosedAsk(env.router, /Pick the logo/);
+  const rounds = closedCard().getByRole("region", { name: "Rounds" });
+  await expect
+    .element(rounds)
+    .toMatchTextContent(/Make it rounder.*It's rounder\..*Pick a color.*Corners.*Blue/s);
+  await expect.element(closedCard().getByRole("button", { name: "Show in thread" })).toBeVisible();
+  expect(closedCard().getByRole("region", { name: "Your answer" }).query()).toBeNull();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(mainRow(/Pick the logo/)).toMatchTextContent("You answered: Blue");
+});
+
+it("names each ask a sent message answers in the chat, and copies the message as sent", async () => {
+  const text = "Board budget: Use the maximum\nfor a week\n\nBoard copy: Hold\n\nBoard gone: No";
+  const history = threadWithHistory("named", 2);
+  const thread: FakeThread = {
+    ...history,
+    items: history.items.map((item) =>
+      item.type === "user_message"
+        ? { ...item, text: item.messageId === "named-user-0" ? text : "Board gone: Yes" }
+        : item.type === "assistant_message" && item.messageId === "named-assistant-1"
+          ? { ...item, text: "[Budget](t3-board://studio/budget)" }
+          : item,
+    ),
+  };
+  const board = structuredClone(BOARD);
+  setTurns(board, "budget", "josh", [
+    turnEntry("josh", "message", "Use the maximum", 0, {
+      messageId: "named-user-0",
+      threadId: thread.id,
+    }),
+    turnEntry("bot", "reply", "Set for a week.\n- [x] The limit", 5),
+  ]);
+  await using env = await mountInbox({ view: "threads", board, threads: [thread] });
+  const { router } = env;
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: thread.id },
+    }),
+  );
+  const link = page.getByRole("link", { name: /^Open the ask How much budget/ });
+  await expect.element(link).toBeVisible();
+  const bubble = link.element().closest<HTMLElement>("[data-user-message-body]")!;
+  expect(bubble.innerText.replace(/\s+/g, " ")).toBe(
+    "How much budget should each request hold? Use the maximum for a week Send the launch note? Hold Board gone: No",
+  );
+  // An ask the Board doesn't list keeps the text as sent.
+  await expect.element(page.getByText("Board gone: Yes")).toBeVisible();
+  document.getSelection()!.selectAllChildren(bubble);
+  expect(
+    chatMarkdownClipboardPayload(document.getSelection()!)?.text.replace(/\n+/g, "\n"),
+  ).toMatch(/^Board budget:\s*Use the maximum\nfor a week\nBoard copy:\s*Hold\nBoard gone: No$/);
+  // The live card says what its bot answered, folded or not.
+  const card = page.elementLocator(document.querySelector("[data-fork-board-card]")!);
+  await expect.element(card).toMatchTextContent("Set for a week.");
+  await link.click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ inboxItem: "studio/budget" }),
+  );
+});
+
+const LONG_LABELS = [
+  "Use the maximum the largest request has ever needed and warn at ninety percent of it",
+  "Add a safety margin on top of the average and look again after a week of real traffic",
+  "Leave it alone",
+];
+
+/** The budget ask with enough text to reach the composer, its answers long ones. */
+const longAskBoard = () => {
+  const board = structuredClone(BOARD);
+  Object.assign(board.desks[0]!.items[0]!, {
+    details: Array.from({ length: 22 }, (_, line) => `Point ${line} of the long ask.`).join("\n\n"),
+    options: LONG_LABELS,
+  });
+  return board;
+};
+const latestAskBar = () => page.getByRole("region", { name: "Latest ask" });
+const askPane = () => document.querySelector<HTMLElement>("[data-fork-inbox-pane]")!;
+const cardAnswers = () =>
+  document.querySelector<HTMLElement>("[data-fork-inbox-card] [data-ask-answers]")!;
+const composerTop = () =>
+  document.querySelector("[data-chat-composer-overlay]")!.getBoundingClientRect().top;
+const cardAnswersShown = () => {
+  const box = cardAnswers().getBoundingClientRect();
+  return box.bottom <= composerTop() + 1 && box.top >= askPane().getBoundingClientRect().top - 1;
+};
+
+it("shows the Latest ask bar while any of the answers sit behind the composer, and none once they clear it", async () => {
+  await page.viewport(1400, 900);
+  await using env = await mountInbox({ view: "inbox", board: longAskBoard() });
+  await mainRow(/How much budget/).click();
+  await expect.element(latestAskBar()).toBeVisible();
+  expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/budget" });
+  /** Scrolls until `edge` of the answers is `by` pixels under the composer's top. */
+  const place = (edge: "top" | "bottom", by: number) => {
+    askPane().scrollTop += cardAnswers().getBoundingClientRect()[edge] - composerTop() - by;
+    expect(cardAnswers().getBoundingClientRect()[edge] - composerTop()).toBeCloseTo(by, -1);
+  };
+  place("bottom", -2);
+  await vi.waitFor(() => expect(latestAskBar().query()).toBeNull());
+  // Behind the composer but on the screen, all of them, then only their last line.
+  place("top", 4);
+  expect(cardAnswers().getBoundingClientRect().bottom).toBeLessThan(window.innerHeight);
+  await expect.element(latestAskBar()).toBeVisible();
+  place("bottom", -2);
+  await vi.waitFor(() => expect(latestAskBar().query()).toBeNull());
+  place("bottom", 12);
+  await expect.element(latestAskBar()).toBeVisible();
+});
+
+it("keeps the Latest ask bar to one line: cut answers where they fit, else a button to the card's", async () => {
+  await page.viewport(1400, 900);
+  await using env = await mountInbox({ view: "inbox", board: longAskBoard() });
+  const { router } = env;
+  await mainRow(/How much budget/).click();
+  const bar = latestAskBar();
+  await expect.element(bar).toBeVisible();
+  const height = () => bar.element().getBoundingClientRect().height;
+  const answers = bar.getByRole("button", { name: /^Answers$/ });
+  const first = bar.getByRole("button", { name: /^Use the maximum/ });
+  await expect.element(first).toBeVisible();
+  // Hidden by its display, so not there by its role.
+  expect(answers.query()).toBeNull();
+  expect(height()).toBeLessThan(48);
+  const label = first.element().querySelector("span")!;
+  expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
+  // The long ones give way before a short one does.
+  const short = bar.getByRole("button", { name: /^Leave it alone/ }).element();
+  expect(short.querySelector("span")!.scrollWidth).toBe(short.querySelector("span")!.clientWidth);
+  await userEvent.hover(first);
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toBe(LONG_LABELS[0]),
+  );
+  await userEvent.unhover(first);
+
+  await page.viewport(420, 900);
+  await expect.element(answers).toBeVisible();
+  expect(first.query()).toBeNull();
+  expect(height()).toBeLessThan(48);
+  expect(bar.element().scrollWidth).toBeLessThanOrEqual(bar.element().clientWidth);
+  await answers.click();
+  await vi.waitFor(() => expect(cardAnswersShown()).toBe(true));
+  // Focus on the group, so a second Space or a held Enter answers nothing (Deep Review r1 #3).
+  expect(document.activeElement).toBe(cardAnswers());
+  await userEvent.keyboard(" ");
+  expect(messageDispatches()).toEqual([]);
+  cardAnswers().focus();
+  await userEvent.keyboard("{Tab}");
+  expect(document.activeElement?.getAttribute("data-board-option")).toBe("1");
+  await vi.waitFor(() => expect(latestAskBar().query()).toBeNull());
+  // On the card a long answer starts at its button's left, beside a menu half as tall as it is.
+  const [button, menu] = [...cardAnswers().querySelectorAll("button")].map((node) => node);
+  const [wide, tall] = [button!, menu!].map((node) => node.getBoundingClientRect());
+  expect(wide!.height).toBeGreaterThan(40);
+  expect(tall!.height).toBe(wide!.height);
+  expect(getComputedStyle(button!.querySelector("span")!).textAlign).toBe("start");
+
+  // Under its thread's conversation too, and the answer keys act while the bar stands in.
+  await userEvent.keyboard("{ControlOrMeta>}g{/ControlOrMeta}");
+  await vi.waitFor(() => expect(askPane()).toBeNull());
+  await expect.element(answers).toBeVisible();
+  await answers.click();
+  await vi.waitFor(() =>
+    expect(cardAnswers().getBoundingClientRect().bottom).toBeLessThanOrEqual(composerTop() + 1),
+  );
+  expect(document.activeElement).toBe(cardAnswers());
+  await userEvent.keyboard("3");
+  await vi.waitFor(() =>
+    expect(messageDispatches()).toMatchObject([{ text: "Board budget: Leave it alone" }]),
+  );
+  expect(router.state.location.search).not.toMatchObject({ inboxItem: "studio/budget" });
+});
+
+it("keeps the timeline under a folded ask out of reach, but not the composer or the Latest ask bar", async () => {
+  await page.viewport(1400, 900);
+  await using _env = await mountInbox({ view: "inbox", board: longAskBoard() });
+  await mainRow(/How much budget/).click();
+  const timeline = () => document.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+  const composer = () => document.querySelector<HTMLElement>("[data-chat-composer-overlay]")!;
+  await vi.waitFor(() =>
+    expect(timeline().textContent).toContain(`Answer 0 for ${DESK_THREAD.id}.`),
+  );
+  await expect.element(latestAskBar()).toBeVisible();
+  await expect.element(itemEditor()).toBeVisible();
+  const spoken = document.querySelector('[data-workspace-area="conversation"] > [aria-live]')!;
+  expect(getComputedStyle(spoken).visibility).toBe("visible");
+  const reach = async () => {
+    document.querySelector<HTMLElement>('[data-workspace-area="conversation"]')!.focus();
+    let tabbed = false;
+    for (let presses = 0; presses < 60 && !composer().contains(document.activeElement); presses++) {
+      await userEvent.keyboard("{Tab}");
+      tabbed ||= timeline().contains(document.activeElement);
+    }
+    return {
+      visibility: getComputedStyle(timeline()).visibility,
+      buttonsByRole: page.elementLocator(timeline()).getByRole("button").elements().length > 0,
+      tabbed,
+      tabGetsToComposer: composer().contains(document.activeElement),
+    };
+  };
+  expect(await reach()).toEqual({
+    visibility: "hidden",
+    buttonsByRole: false,
+    tabbed: false,
+    tabGetsToComposer: true,
+  });
+
+  await userEvent.keyboard("{ControlOrMeta>}g{/ControlOrMeta}");
+  await vi.waitFor(() => expect(askPane()).toBeNull());
+  expect(await reach()).toEqual({
+    visibility: "visible",
+    buttonsByRole: true,
+    tabbed: true,
+    tabGetsToComposer: true,
+  });
+});
+
+it("says no board is connected, not inbox zero, when there is none to have read", async () => {
+  await using env = await mountInbox({ view: "inbox", board: null, replySeen: true });
+  await expect.element(page.getByText("No board is connected.")).toBeVisible();
+  expect(page.getByRole("heading", { name: "Inbox zero" }).query()).toBeNull();
+  await page.getByText("Connect Board").click();
+  await vi.waitFor(() => expect(env.router.state.location.pathname).toBe("/settings/labs"));
+});
+
+it.each([
+  { name: "says so for an ask that's gone", askId: "nope", lands: {}, gone: true },
+  {
+    name: "opens a lately closed one with no notice",
+    askId: "logo",
+    lands: { inboxTab: "closed", inboxClosed: "studio/logo" },
+    gone: false,
+  },
+])("a chat's link to an ask $name", async ({ askId, lands, gone }) => {
+  const history = threadWithHistory("ask-linker", 1);
+  const linker: FakeThread = {
+    ...history,
+    items: history.items.map((item) =>
+      item.type === "assistant_message"
+        ? { ...item, text: `See [that ask](t3-board://studio/${askId}).` }
+        : item,
+    ),
+  };
+  const desk = BOARD.desks[0]!;
+  const done = [
+    { id: "logo", ask: "Pick the logo", type: "decide", closedAt: "2099-01-02T10:00:00-06:00" },
+  ];
+  await using env = await mountInbox({
+    view: "threads",
+    threads: [linker],
+    board: { ...BOARD, desks: [{ ...desk, done }] },
+  });
+  const { router } = env;
+  await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${linker.id}` }));
+  await page.getByText("that ask").click();
+  await vi.waitFor(() => expect(router.state.location.search).toEqual(lands));
+  const notice = page.getByText("This ask is unavailable");
+  if (gone) await expect.element(notice).toBeVisible();
+  else expect(notice.query()).toBeNull();
+});
+
+/** A thread a bot started that the user never wrote in, from a machine this one doesn't know. */
+const botThread = (
+  name: string,
+  title: string,
+  { shell, ...extra }: Partial<FakeThread> = {},
+): FakeThread => ({
+  ...threadWithHistory(name, 1),
+  ...extra,
+  title,
+  shell: { createdBy: "agent", creationSource: "mcp", ...shell },
+});
+const at = (iso: string) => DateTime.makeUnsafe(iso);
+const threadRow = (thread: FakeThread) =>
+  document.querySelector(`[data-sidebar-row="${threadKey(thread)}"]`);
+const lanesWorking = () => runningList().getByRole("region", { name: "Lanes working" });
+const lanesFinished = () => runningList().getByRole("region", { name: "Finished, with the bot" });
+const keysOf = (threads: ReadonlyArray<FakeThread>) => threads.map(threadKey);
+
+it("lists bots' threads in Running, not Threads, unless the user pinned, moved, wrote in or is pointed at one", async () => {
+  const working = botThread("lane-working", "Fix the export", {
+    working: "running",
+    launchedBy: DESK_THREAD.id,
+  });
+  const failed = botThread("lane-failed", "Retry the upload", { shell: { status: "failed" } });
+  const digest = botThread("lane-digest", "Chief · inbox digest", {
+    activeAt: "2026-03-17T19:50:00.000Z",
+  });
+  const older = botThread("lane-older", "Desk · wake", { activeAt: "2026-03-17T19:10:00.000Z" });
+  const snoozed = botThread("lane-snoozed", "Check the invoice", {
+    activeAt: "2026-03-17T19:55:00.000Z",
+    shell: {
+      snoozedAt: at("2026-03-17T19:00:00.000Z"),
+      snoozedUntil: at("2099-01-01T00:00:00.000Z"),
+    },
+  });
+  const pinned = botThread("lane-pinned", "Pinned report", {
+    shell: { pinnedAt: at("2026-03-17T19:00:00.000Z") },
+  });
+  const pointed = botThread("lane-pointed", "👉 Pick a logo");
+  const wrote = botThread("lane-wrote", "Joined lane", {
+    shell: { latestUserAuthoredMessageAt: at("2026-03-17T19:00:00.000Z") },
+  });
+  const lanes = [working, failed, digest, older, snoozed];
+  const kept = [pinned, pointed, wrote];
+  await using env = await mountInbox({ threads: [...lanes, ...kept] });
+  const { router } = env;
+  await vi.waitFor(() => expect(threadRow(DESK_THREAD)).not.toBeNull());
+  expect(kept.map((thread) => threadRow(thread) !== null)).toEqual([true, true, true]);
+  expect(lanes.map((thread) => threadRow(thread) !== null)).toEqual(lanes.map(() => false));
+
+  // The answered ask and the working lane count; the finished ones don't.
+  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(2));
+  await tab(/^Running/).click();
+  await vi.waitFor(() =>
+    expect(rowKeys(runningList())).toEqual([
+      "studio/deploy",
+      ...keysOf([working, failed, digest, older, snoozed]),
+    ]),
+  );
+  expect(rowKeys(lanesWorking())).toEqual(keysOf([working]));
+  await expect.element(mainRow(/Fix the export/)).toMatchTextContent(/Working/);
+  await expect.element(mainRow(/Retry the upload/)).toMatchTextContent(/Failed/);
+  await expect.element(mainRow(/inbox digest/)).toMatchTextContent(/Finished/);
+  await expect.element(mainRow(/Check the invoice/)).toMatchTextContent(/Snoozed/);
+
+  // Settling one from elsewhere takes it off Running.
+  updateFakeThread({ ...older, settledAt: "2026-03-17T19:30:00.000Z" });
+  await vi.waitFor(() => expect(rowKeys(lanesFinished())).toHaveLength(3));
+
+  // A row opens its thread, which works with no row: back returns to Running.
+  await mainRow(/Fix the export/).click();
+  const path = `/${ENVIRONMENT_ID}/${working.id}`;
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(path));
+  await expect.element(page.getByText("Fix the export").first()).toBeVisible();
+  expect(threadRow(working)).toBeNull();
+  await act(() => router.history.back());
+  await expect.element(page.getByRole("heading", { level: 1, name: "Running" })).toBeVisible();
+
+  // Moved to the main sidebar, one has a row there and none here.
+  await mainRow(/inbox digest/).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to main sidebar" }).click();
+  await vi.waitFor(() => expect(threadRow(digest)).not.toBeNull());
+  await vi.waitFor(() => expect(rowKeys(lanesFinished())).toEqual(keysOf([failed, snoozed])));
+
+  // Search finds the ones with no row.
+  await userEvent.click(page.getByRole("combobox", { name: "Search threads" }));
+  await insertText("Retry the upload");
+  await expect.element(page.getByRole("option", { name: /Retry the upload/ })).toBeVisible();
+});
+
+it("steps to the next thread and back from an open lane that has no row", async () => {
+  const lane = botThread("lane-open", "Fix the export", { working: "running" });
+  await using env = await mountInbox({
+    threads: [lane],
+    keybindings: [{ key: "mod+shift+]", command: "thread.next" }],
+  });
+  const { router } = env;
+  await vi.waitFor(() => expect(threadRow(DESK_THREAD)).not.toBeNull());
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: lane.id },
+    }),
+  );
+  await expect.element(page.getByText("Fix the export").first()).toBeVisible();
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}]{/Shift}{/ControlOrMeta}");
+  const first = document.querySelector<HTMLElement>("[data-sidebar-row]")!.dataset.sidebarRow!;
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${first.replace(":", "/")}`),
+  );
+});
+
+it("lists a lane once: a waiting one under Needs you, a job's owner and an answered ask's thread as those", async () => {
+  const owner = botThread("lane-owner", "Nightly lane", { working: "running" });
+  const asked = botThread("lane-asked", "Deploy lane", { working: "running" });
+  const between = botThread("lane-between", "Banner lane");
+  const waiting: FakeThread = {
+    ...botThread("lane-waiting", "Approve the push", { working: "waiting" }),
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make("lane-waiting-approval"),
+      kind: "command",
+      createdAt: REQUEST_AT,
+    },
+  };
+  const link = (thread: FakeThread) => `t3-thread://v2/${ENVIRONMENT_ID}/${thread.id}`;
+  const desk = BOARD.desks[0]!;
+  const threads: Readonly<Record<string, FakeThread>> = { deploy: asked, budget: between };
+  await using _env = await mountInbox({
+    view: "inbox",
+    threads: [owner, asked, between, waiting],
+    board: {
+      ...BOARD,
+      desks: [
+        {
+          ...desk,
+          items: desk.items.map((item) =>
+            threads[item.id] ? { ...item, thread: link(threads[item.id]!) } : item,
+          ),
+          runs: [fakeBoardRun("render/nightly", owner.id)],
+        },
+      ],
+    },
+  });
+  await vi.waitFor(() => expect(requestRow(waiting)).not.toBeNull());
+  // The job and the ask; their threads aren't counted again.
+  await expect.element(tab(/^Running/)).toMatchTextContent(chipCount(2));
+  await tab(/^Running/).click();
+  await vi.waitFor(() =>
+    expect(rowKeys(runningList())).toEqual([runKey("render/nightly"), "studio/deploy"]),
+  );
+});
+
+it("lists a failed lane beside the job, answered ask or open ask it belongs to (Deep Review r1 #5, #6)", async () => {
+  const failed = (name: string, title: string) =>
+    botThread(name, title, { shell: { status: "failed" } });
+  const owner = failed("lane-owner", "Nightly lane");
+  const asked = failed("lane-asked", "Deploy lane");
+  const waited = failed("lane-between", "Budget lane");
+  const link = (thread: FakeThread) => `t3-thread://v2/${ENVIRONMENT_ID}/${thread.id}`;
+  const desk = BOARD.desks[0]!;
+  const threads: Readonly<Record<string, FakeThread>> = { deploy: asked, budget: waited };
+  await using _env = await mountInbox({
+    view: "inbox",
+    threads: [owner, asked, waited],
+    board: {
+      ...BOARD,
+      desks: [
+        {
+          ...desk,
+          items: desk.items.map((item) =>
+            threads[item.id] ? { ...item, thread: link(threads[item.id]!) } : item,
+          ),
+          runs: [fakeBoardRun("render/nightly", owner.id)],
+        },
+      ],
+    },
+  });
+  await expect.element(mainRow(/How much budget/)).toBeVisible();
+  await tab(/^Running/).click();
+  await vi.waitFor(() =>
+    expect(rowKeys(lanesFinished()).toSorted()).toEqual(keysOf([asked, waited, owner])),
+  );
+  await expect.element(mainRow(/Budget lane/)).toMatchTextContent(/Failed/);
+  expect(rowKeys(runningList()).slice(0, 2)).toEqual([runKey("render/nightly"), "studio/deploy"]);
+});
+
+it("folds a long lane group behind N more, and searches all of it", async () => {
+  const lanes = Array.from({ length: 8 }, (_, index) =>
+    botThread(`lane-${index}`, `Report ${index}`, {
+      activeAt: `2026-03-17T19:${50 - index}:00.000Z`,
+    }),
+  );
+  await using _env = await mountInbox({ view: "inbox", threads: lanes });
+  await tab(/^Running/).click();
+  await vi.waitFor(() => expect(rowKeys(lanesFinished())).toEqual(keysOf(lanes.slice(0, 5))));
+  expect(lanesFinished().query()?.textContent).toMatch(/^Finished, with the bot8/);
+  await runningList()
+    .getByRole("button", { name: /^3 more/ })
+    .click();
+  await vi.waitFor(() => expect(rowKeys(lanesFinished())).toEqual(keysOf(lanes)));
+  await runningList()
+    .getByRole("button", { name: /^Show fewer/ })
+    .click();
+  await vi.waitFor(() => expect(rowKeys(lanesFinished())).toHaveLength(5));
+  await userEvent.click(searchField());
+  await insertText("Report 7");
+  await vi.waitFor(() => expect(rowKeys(runningList())).toEqual(keysOf(lanes.slice(7))));
+});
+
+it("keeps a bot's report in the sidebar with Inbox mode off", async () => {
+  const digest = botThread("lane-digest", "Chief · inbox digest");
+  await using _env = await mountInbox({ threads: [digest], spacesOff: true });
+  await vi.waitFor(() => expect(threadRow(digest)).not.toBeNull());
 });

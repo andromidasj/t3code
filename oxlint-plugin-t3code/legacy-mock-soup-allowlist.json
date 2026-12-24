@@ -336,6 +336,8 @@
   "apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx",
   "apps/web/src/editorPreferences.test.ts",
   "apps/web/src/fileContextMenu.test.ts",
+  "apps/web/src/fork/crossEnvSideThreads.test.ts",
+  "apps/web/src/fork/settleCascade.undo.test.ts",
   "apps/web/src/hooks/showThreadUndoNotice.test.ts",
   "apps/web/src/hooks/useDefaultTheme.test.ts",
   "apps/web/src/hooks/useEnvironmentTheme.test.ts",

@@ -137,8 +137,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      environment this client is connected to (a `dev` lane beside a `bots` coordinator) as live,
      writable tabs named with that machine's label; a plain click on a chat link to such a thread
      opens it beside the thread too, and ⌘/Ctrl or a middle click full screen (links to this
-     machine's threads open as before). Settings → Labs → Customizations → "Open lanes and other
-     machines' threads in the side panel" (on by default) turns the plain click back to full
+     machine's threads open as before). Settings → Labs → Customizations → "Open
+     background and other machines' threads in the side panel" (on by default) turns the plain click back to full
      screen for both, with ⌘/Ctrl, middle click and the panel button opening the side panel.
      Such a tab keeps the lane's own right panel, since the coordinator's file, diff and terminal
      tabs are another machine's: its tool diffs, file links and its own lanes open there, with
@@ -185,16 +185,17 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      takes no room while nothing waits. While any thread is
      running on any connected machine, a small pill with a spinner and the count appears in the
      footer beside Settings and Usage; click it for the running threads grouped by machine
-     (bots' background lanes tagged `bg`), and click a row to open that thread. It hides when
+     (bots' background lanes tagged Background), and click a row to open that thread. It hides when
      nothing runs. Right-click a thread in the list: "Nest
      under parent" or "Move to main sidebar" overrides that rule for the one thread (kept on
-     this Mac). Shift-,
+     this Mac). In Inbox mode (below) nothing nests: bots' threads list in its Running instead,
+     and the strip lists only other Spaces' threads. Shift-,
      ⌘- or Ctrl-click in the sidebar's project menu picks several projects; with projects
-     picked, "Save view" keeps that set as a chip; rename or delete views here. A project scope
+     picked, "Save view" keeps that set as a chip; delete one there (its toast has Undo). A project scope
      (menu, view or Space) also lists threads delegated, spawned or launched from its threads,
      across environments (`delegatedFrom`, `lineage.parentThreadId`, the launch message's sender),
      while "Nest background threads" or Spaces is on.
-     "Arc-style Spaces sidebar" (on by default) shows one Space at a time: its own projects
+     "Spaces" (on by default) shows one Space at a time: its own projects
      (each project is in exactly one; new and unassigned ones land in the default Space),
      the threads delegated from them, and a grid of threads you pinned there (right-click a
      thread: Pin to top grid; not in Inbox mode, which lists them with the rest and keeps the pins
@@ -211,8 +212,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Ctrl+1 to Ctrl+9. Switching opens the thread last open in that Space (kept on this
      Mac) while it is still live and still in it, else keeps the open chat; opening a thread from
      elsewhere shows its Space and becomes that Space's last thread. The ••• next to the Space's
-     name edits its name, icon, tint, projects, order and default, deletes it, and has New Space
-     (so does Settings, Labs, Customizations).
+     name edits its name, icon, tint, projects, order and default, deletes it (its toast has
+     Undo), and has New Space (so does Settings, Labs, Customizations).
      ⌘1–9 jump to the grid's tiles first (holding ⌘ numbers them), then on down
      the list. While on, it replaces the project menu and saved views.
      Spaces are saved on this Mac only.
@@ -267,7 +268,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Open in <bot>, which opens that bot's thread with the item's details beside it.
      An item's details open with its summary; its History, Background and For … sections sit
      folded below the rest. Under the summary, one button per answer (the bot's recommended one
-     filled; a `do` item with none gets Done, Snooze and Can't) and a one-line reply each post
+     filled; a `do` item with none gets Done, Snooze and Can't) and a reply box that grows with
+     its text (Enter and Shift+Enter work as in the chat composer) each post
      `Board <id>: <answer>` through the normal send, queued behind a running turn rather than
      steering it. Sending closes the item and puts focus back on its row in the list (the
      Board's panel closes; a thread's Board tab goes back to its list). Answers go to the item's
@@ -279,16 +281,52 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      thread, its project's pinned or latest thread, a new thread in its project, any pinned
      thread, one of the 12 latest threads or a pasted thread link) until the bot moves the item. The list is read when the menu opens and
      holds still while it's open. A button's text is the answer, sent word for word. An item
-     takes one answer and then sits under In progress, out of every count, until the bot checks it again or changes it in any way (a new start time, say): a bot that
-     sets `status: working` keeps it there, one that clears it hands it back, and an item the bot
-     is working on takes no answer. Answers kept on this Mac stop counting on the Board after 2
-     hours with no check; the Inbox keeps them under Running, where they turn Stuck. Tab and Enter work the buttons; Enter
+     takes one answer and then sits under In progress, out of every count, until its own words
+     change: its question, summary or option labels (link changes aside), or its desk snoozes or
+     parks it after the answer: a start that differs from the one it had when answered and falls
+     after the answer, or `when: later`. A snoozed one waits in Snoozed for that start, then asks
+     again, even if the start is cleared. A note in its body, a recheck, new labels, thread or
+     recommendation, the start it already had passing and
+     time passing all leave it there, so a bot that needs another answer rewords the ask; an answer
+     from a build that kept no start holds through a new one. A follow-up question lets go once its
+     bot answers it: the bot adds the exchange to the ask's `## Your questions`, and one more entry
+     there than the ask had when he wrote brings it back unread, with its choices and no "You
+     answered" line. Editing an entry does nothing. Answers from builds that kept no count take the
+     one their ask has as this build first reads it. A bot that worked on the ask (`status:
+     working` in a read from after the answer) and then cleared it hands the ask back: it returns
+     unread with its choices, even when nothing in it reads differently, and stays let go if the bot
+     works on it again. One never seen working holds. A Reopen,
+     its queued message removed on this Mac, or edited away or removed elsewhere (read when the ask is open), or its desk closing the ask (seen in the desk's
+     `done` and kept on this Mac, for when the same id opens again) lets go of it too. An item the
+     bot is working on takes no answer. A bot that never acts leaves it under the Inbox's Running,
+     where it turns Stuck. Reworded, snoozed or handed back, the ask offers its answers again under one line,
+     whatever was sent: which of the three happened, when you answered (a link that opens the chat at
+     the last message sent), and as much of that message as fits. Tab and Enter work the buttons; Enter
      sends the reply, Escape leaves it for the arrows. **Add to my message** beside an answer or Send
      appends to the current chat draft without sending. From the standalone Board it opens the
      draft in the existing answer thread instead. Holding ⌘ (Ctrl off macOS) turns Send into
      **Add**: ⌘-click or ⌘Enter in the reply adds it, and ⌘-click on an answer adds that answer.
      **Explain this** on a supported
      item opens a separate Side chat draft; it never submits an answer.
+     A desk that keeps ask histories (`turns: true` in its `open/board.json`; bot-desk BOARD.md, "Ask
+     histories") says whose turn each ask is, and none of the rules above run for its asks: `turn`
+     alone puts one in Needs you or Running, on every Mac, wherever the answer was sent from. This
+     Mac's record of a sent answer only bridges until the history has its message id (one with no id,
+     any message of his at or after it; a reply its bot wrote after it also ends it, and so does the
+     ask reading differently while it waits on him). A returned ask
+     opens with the bot's reply: its first line, then the points that need him (`- [?]`), the ones
+     left out (`- [-]`) and the ones done (`- [x]`, three before "N more done"), under one line of
+     the message it answers. The ask as it reads now follows, open, then the answer buttons, then
+     folds: how it read before the message, its own folds and "Earlier rounds". board.py's `changes`
+     says how it differs from what he read: `same` folds the ask under the buttons as "The ask
+     (unchanged)", `some` tints the new parts and counts them on a badge, `new` (mostly rewritten)
+     only gets the badge, and with none it shows unmarked. Parts that Markdown ties together render
+     whole and unmarked. Its row and its live card show the reply's first line, and the open card the
+     ask's summary now. One handed back with no reply keeps the one-line note. On the bot's
+     turn it shows the bot's latest `working` line and what he sent since it last asked. A closed ask
+     lists its rounds. An ask with no `turn` behaves as it did before.
+     In a chat (and its queue), a sent message's `Board <id>:` shows as a link with the ask's title; copy, edit and send
+     keep the text as sent, and an id the Board doesn't list stays as written.
      An open item shows "3 of 12" with previous/next buttons, in the list's order and filter,
      in views that list items (Needs me, All); they stop at either end. Keys, on the Board
      page and in the tab while focus is on the Board (never in a field): ↓/↑ move down
@@ -299,20 +337,20 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      is no Inbox, and Home and the Board return (this Mac keeps Spaces on). Under the Space's
      header the sidebar is one flat list that never changes shape: the Inbox's places **Needs
      you** (its count amber while it holds any), **Running** (a still green dot while it holds
-     any), **Projects** and **Snoozed**, each with its whole count (the Inbox page's picks don't
-     narrow it), then up to 4 project widgets for the Space (below), a divider, then a plain THREADS label (a heading, not a control) and the Space's thread
+     any), **Snoozed** and **Projects**, each with its whole count (the Inbox page's picks don't
+     narrow it), up to 4 of the Space's projects right under Projects (below) or, with none, a divider, then a plain THREADS label (a heading, not a control) and the Space's thread
      list, its native rows as ever, filling the rest and scrolling; search lists threads in place
      of the places. Running was In progress; links and places kept from earlier builds open it. A place opens its list in the main panel, a thread its chat. ⌥⇧⌘I (**Inbox: Open Needs
      you**, `Ctrl+Alt+Shift+I` off macOS; the Needs you row's tooltip shows it) opens, from a
      thread, the Space's last Inbox place (its list, or its open ask while still listed; else
-     Needs you); from Running, Projects, Snoozed or Recently closed (their lists, or an ask opened from
+     Needs you); from Running, Snoozed, Projects or Recently closed (their lists, or an ask opened from
      them), the Needs you list on its own selected row and scroll (else its first row); and from
      Needs you (its list, an ask or a thread request opened from it), the Space's last thread, as
      the route last showed them on this Mac; "/" opens on whichever it showed last. Threads has no Pinned
      Grid. Inbox mode has no Home and no
      Board, in either section: no rows, Board list tab (nor one in the right panel's + menu), ⌥⇧⌘H or
      ⌥⇧⌘B, launch page or palette entry; only a Board item an ask's link opens shows beside it. A Board link (or a link card's **Open in the Inbox**)
-     opens its ask where the Inbox lists it, else the closed ask in Recently closed, else the list; any way onto the Board
+     opens its ask where the Inbox lists it, else the closed ask in Recently closed, else the list with a notice that it's unavailable; any way onto the Board
      page, Home included, lands on the matching Inbox place (an item open in its panel as its
      ask, Running, Today and Jobs on Running, the rest on Needs you).
      Switching back returns each where it was left: Threads on its thread (while it exists and the
@@ -343,9 +381,22 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      row, a summary that lists things (one per line or `; `-separated, as Scope's) showing 5 and
      "N more", and the current step's last 4 events with Show N earlier. An ask's card reads
      "Working on your answer: <ask> · <thread>" with its age ("Waiting on you" while its thread
-     waits on a request of yours in any Space, which Needs you lists). Running threads, the
-     Board's work and what waits on others, Today and Scheduled jobs stay on the Board, off the
-     Inbox; Running's count holds its runs and asks. Recently closed lists
+     waits on a request of yours in any Space, which Needs you lists). Under the cards come the
+     Space's bot threads: "Lanes working", then "Finished, with the bot" (not settled and not
+     running: failed first, snoozed last), each newest first with its machine and status, 5 and
+     "N more". These are the threads Inbox mode keeps out of Threads: a bot started them, and you
+     neither wrote in them, pinned them nor moved them, and the title has no leading 👉. That holds
+     whatever launched them, wherever they run, and for the Working and Snoozed shelves too
+     (Settled still lists them, search finds them, and nothing nests under a parent). A bot's
+     thread with an answer of yours to its ask counts as written in: the shell holds only when you
+     last wrote. A row opens its thread; its ⋯ menu's Move to main sidebar, and the thread menu's
+     Move to Running, override the rule (the same saved choice as Nest under parent). A thread that
+     is a listed job's owner or belongs to a card's ask shows only as that, unless it failed, which
+     always lists; one waiting on you is
+     in Needs you (in Running too, as Waiting on you, only when another Space's lists it); and a
+     finished one whose ask is in Needs you is left to it. The Board's work and what waits on
+     others, Today and Scheduled jobs stay on the Board, off the Inbox; Running's count holds its
+     runs, asks and working lanes, not the finished ones. Recently closed lists
      the last 7 days under Today, Yesterday and This week (this Mac's days): each desk's
      `done` list, asks answered from this Mac that have left the Board since (for a desk whose
      board.py has no `done` yet, and only once that desk's read came back whole; an ask in both
@@ -382,23 +433,34 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      "wakes Mon 9:00 AM", then the asks with "No wake time" (this Mac's parks, `when: later`, and
      asks not ready yet, whose banner says why), oldest first. A link or a switch back to the
      Parked tab of earlier builds opens Snoozed. **Projects** lists the desks' `projects` (the
-     bots keep them, BOARD.md `open/projects.json`) by priority, then due date, then name, as
-     cards: name, health, due date, the chunks as a bar and a list, next, what it waits on and for
-     how long, the Linear link, and, through its project thread's lineage (as Home's), its open
-     asks, live runs (each opens its job view) and open pull requests, by the newest copy any of its
-     threads has (in the right panel); a project
-     without a thread has no lineage and matches nothing. ↑/↓, ⌘↑/⌘↓, Enter (its thread), ⌘F
-     (names, next steps, chunk titles) and Escape work as in the other lists. Health comes from
+     bots keep them, BOARD.md `open/projects.json`) as cards in three groups, each by priority, then
+     due date, then name: **In progress** (a chunk is active), **Waiting on others** (`waiting` is
+     set, whatever its chunks say) and **Up next** (the rest). A card has a ring with a segment per
+     chunk, else per checkpoint, its name and one pill, the next step on a line, the due date, and up
+     to three chips, then "+N", for what its project thread's lineage (as Home's) has open: live runs
+     (each opens its job view), open asks, and open pull requests, by the newest copy any of its
+     threads has (in the right panel); a project without a thread has no lineage and matches nothing.
+     Under 42rem, as beside an open project, a card keeps the ring, name, pill and due date. ↑/↓,
+     ⌘↑/⌘↓, ⌘F (names, next steps, chunk titles; a card whose match it doesn't show says which
+     milestone matched) and Escape work as in the other lists. A card, Enter or its widget opens the
+     project (`inboxProject` in the route) as a job opens: next step, milestones with their notes, the
+     finished ones folded, what it waits on and since when, its links and Linear project, and **Open
+     thread**. Health comes from
      the entry's facts only, by this Mac's calendar: Overdue (past due), Due soon (due within 3
-     days with chunks open), Waiting (amber after a day, or an hour on its due date), Stale
+     days with chunks open), Waiting, Stale
      (unchanged 7 days by board.py's `updatedAt`; never without it), else On track, in that
-     order, as a dot and word. The sidebar's widget slot renders widgets by kind, only `project`
+     order. The pill says it in a word, a wait as "Morgan · 2d", and On track only for a project in
+     progress; one with nothing to flag has none. The sidebar's widget slot renders widgets by kind, only `project`
      so far (later kinds, from a bot-written file, render nothing here): the Space's pinned
-     projects, else its first 4, each with its health dot, chunk bar, one line (the active
-     chunk's note, else "Waiting on X · 2d", else next) and due date; one opens its card in
-     Projects, selected, clearing a Projects search or bot pick that would hide it. Needs you lists `urgent` first, then now before
+     projects, else its first 4, in the places' columns: a small ring where they have an icon, the
+     name with its due date (amber when due soon, red when overdue), and one line, who it waits on
+     ("Morgan · 2d", amber), else its live run with its dot, else the active chunk's note, else next.
+     Health and "10 of 13 done" are there for a screen reader. One opens its project, clearing a
+     Projects search or bot pick that would hide its card, and is the selected row while it is open,
+     in place of Projects. Needs you lists `urgent` first, then now before
      anytime, then what unblocks the most, then the oldest; that order also drives stepping and
-     auto-advance. It also lists **Replies** (threads you started or wrote in whose finished
+     auto-advance, and its rows sit under two headings: **Now** (urgent, started and now asks, and
+     threads waiting on you) and **When you can** (the rest), an empty one hidden. It also lists **Replies** (threads you started or wrote in whose finished
      reply you haven't opened) under its asks; a reply opens its thread as usual. Among its asks it lists the Space's
      threads waiting on you, live from the thread itself (whatever gives a sidebar row its Input or
      Approval badge: a secret or machine-link card, an approval, a provider question, a plan to
@@ -431,24 +493,29 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      button, with how many picks are on, opens a menu: a bot picker (All bots or one desk, while
      the Space has more than one), **Area** (each domain, with its dot) and **Labels** as
      checkboxes, each with what it would list in the open place, and **Clear filter**; the picks
-     show as small pills beside the title, each removing its pick. They filter every list and
+     show as small pills under the toolbar, each removing its pick. They filter every list and
      count on the page except threads (replies and waiting threads), which have none of them,
      and runs and projects, which only the bot picker filters, kept per Space on this Mac; the
-     sidebar's counts stay whole. ⌘F (**Inbox: Search the List**) or the header's search button
-     opens a search field at the top of the list, kept per Space and per list for the session:
-     it narrows the list as you type, any case, on the ask, summary, details, desk and source
+     sidebar's counts stay whole. The page looks like the pull request list (`WorkspacePageContainer`,
+     its toolbar, headings and rows; `InboxListRow` copies that row's classes): the place's name
+     alone in the header, then a toolbar with the search, Filter and refresh, which Inbox zero
+     hides, keeping refresh in the header. ⌘F (**Inbox: Search the List**) focuses the search,
+     kept per Space and per list for the session: it narrows the list as you type, any case, on the ask, summary, details, desk and source
      thread title (a waiting thread on its title and its request's), marks the matches, says how many rows match, and stacks with the picks (the
      sidebar's counts stay whole). ↓ goes to the first result and Enter opens it; an ask opened
      while it searches counts and steps within the results ("1 of 2"), and Escape from it comes
-     back to them; Escape in the list clears and closes the search. ⌘F acts only while an Inbox
+     back to them; Escape clears the search, and in an empty search field goes back to the list. ⌘F acts only while an Inbox
      list or ask is in front: over a thread, an ask's ⌘F opens its Inbox list's search, not Find
      in thread, until Show full conversation puts the thread in front; a plain thread keeps its
-     own Find. The header's refresh rereads the bot
-     board, and warns while it fails. An ask's row shows a
-     dot until you open the ask (again once it changes), a pen while it has an unsent answer, its
-     source (the ask's own `thread`, else its desk's name), the ask and its summary, its labels, priority bars (4: urgent or past its
-     start, 3: now, 2: unblocks others) and age; on hover, Snooze, Open thread and ⋯ take the
-     place of its labels and age. A selected or focused row shows a plain background. Its ⋯ menu (also
+     own Find. Refresh rereads the bot
+     board, and warns while it fails. An ask's row has the icon of its kind (decide, send, do; a
+     waiting thread's own, in amber), a blue dot, blue icon and bold title until you open the ask
+     (again once it changes), the ask with its labels and priority bars (4: urgent or past its
+     start, 3: now, 2: unblocks others), and under it its source (the ask's own `thread`, else its
+     desk's name), its summary, and at the right its kind (or "Unsent draft" with a pen, when it
+     wakes, or how it closed) and age; on hover, Snooze, Open thread and ⋯ take the
+     place of its labels and bars. Beside an open ask the title takes up to two lines and the
+     summary its own. A selected or focused row shows a plain background. Its ⋯ menu (also
      right-click), like the open ask's **Snooze** button, offers (while the ask could take
      an answer: not on Running) **Snooze ▸** (Later
      today: 3 hours on; Tomorrow 9 AM; Monday 9 AM: the next Monday, a week out on a Monday; Pick
@@ -472,25 +539,45 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      as the step keys go, with their keys, off where they open nothing), then its card with its summary, details,
      folded History/Background/For sections and its answers, the recommended one filled, each
      with its key 1–9. **Show full conversation** or ⌘G unfolds the thread's real history above the
-     card, in place; ⌘G folds it again. While the card's answers are scrolled away, a **Latest
-     ask** bar with them sits above the composer. The composer is the thread's own, on a draft of
+     card, in place; ⌘G folds it again. While any of the card's answers are out of sight or behind the
+     composer, a one-line **Latest ask** bar sits above it: the ask's name and up to four answers, each
+     cut to fit with its full text in a tooltip, or, where the bar is narrow or there are more, an **Answers**
+     button that goes to the card's. The composer is the thread's own, on a draft of
      the ask's own, and sends `Board <id>: <text>` the way the buttons do, queued behind a running
-     turn, attachments included; the thread keeps its model (the `↳ thread · model` line names
-     it). A banner on the composer reads "Answering: <ask> · in <thread>"; only its tooltip shows
-     the `Board <id>:` prefix, and the provider's predicted next prompt stays off there. An ask
+     turn, attachments included; the thread keeps its model. A message typed on an ask already answered, or one its bot is working on, always goes out
+     too, with the same prefix: it steers or queues as in a plain thread (it queues into an approval),
+     to the thread the answer went to, and the ask stays open. A banner on the composer reads "Answering: <ask> · in <thread>", or
+     "Following up on: <ask> · …"; only its tooltip shows
+     the `Board <id>:` prefix and the thread's model, and the provider's predicted next prompt stays off there. An ask
      without answer buttons says to type the answer. Under the full conversation the card sits
-     on its own tinted surface labelled **Your ask**. Right after an answer, a "Sent to <thread> ·
-     Open" bar floats just above the composer of the ask the Inbox advanced to (for a card-alone
-     ask, at the main panel's foot in the same spot), out of the page's flow so neither the ask,
-     the thread nor the composer moves as it comes and goes (it fades in, never slides), for 8 seconds (held while hovered or
-     focused) or until anything else opens, another Space included, or another answer or move goes out, and never again; Open, or ⌘⌥O on the Inbox list or an open ask, opens that thread in
-     Threads, where a wrong answer can be stopped. The key opens the bar's answer, else the open
+     on its own tinted surface labelled **Your ask**. A `## Your questions` section in the ask's
+     details (one `### <question> · <time>` per follow-up its bot answered, the answer under it)
+     shows as a section of its own just above the answers, long answers clamped with Show all; one
+     that reads any other way stays in the details. Text selected in an open ask's card (question,
+     summary, not-ready note, details, open folds; never its status lines or answers) takes the
+     same **Cite** button and `chat.citeSelection` key as a reply, and **Ask in side chat** where
+     the thread offers it, while the composer below takes a message on the ask, a follow-up too. The quote lands there
+     with its comment field open and goes out in the answer. It is an ordinary citation of the
+     answer's thread whose message id names the ask (`board-ask:<machine>/<desk>/<item>`), so the
+     server and other clients need nothing for it. Clicking it, in the composer or a sent message,
+     shows the text on the open card, else opens the ask in its Space and tab, or its closed view,
+     else says it's gone. Wherever your answer shows, a quote in it reads as “its words” (your
+     comment), an image as [image], and any other attachment, file or thread by its name. An ask with no composer (a card alone, the Board) offers no Cite. Right after an answer, a "Sent to
+     <thread>" bar, the thread's name its link, floats just above the composer of the ask the Inbox
+     advanced to (for a card-alone ask, at the main panel's foot in the same spot), out of the
+     page's flow so neither the ask, the thread nor the composer moves as it comes and goes (it
+     fades in, never slides), for 8 seconds (held while hovered or focused) or until anything else
+     opens, another Space included, or another answer or move goes out, and never again. The link,
+     or ⌘⌥O on the Inbox list or an open ask, opens that thread in Threads, where a wrong answer can
+     be stopped, at the message sent, marked once the thread has caught
+     up, wherever it was last read; one still queued leaves it at its end. The key opens the bar's answer, else the open
      ask's own, else the last answer's thread. An answered ask moves to Running and the next one in its tab
      opens, as it does when a snooze or wake moves the open ask out of its tab; one whose answers
      now go elsewhere takes no answer there. A Running ask opens over the thread its answer
      went to (or alone in the main panel with none), conversation unfolded so the bot's work
-     shows (fold it with ⌘G as usual), with `Sent "<answer>" to <thread>` and "The bot is working
-     on your answer." in place of its answers, which take nothing while that answer stands. Keys: ↑/↓ and Enter
+     shows (fold it with ⌘G as usual), with everything you sent since it last asked, oldest first, each with when and to which thread, and
+     "The bot is working on your answer." in place of its answers, in the Latest ask bar too, which
+     take nothing while that answer stands (above). Keys: ↑/↓ and Enter
      in the lists (the main list takes focus whenever it opens, on its last focused row, else its
      first, unless a field, dialog or menu has it), ⌘↑ and ⌘↓ (**Inbox: Top of List**, **Bottom of
      List**) select and show a list's first or last row without opening it, over a search's
@@ -529,7 +616,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      (still with reduced motion) and the app's theme picking its palette; "Inbox zero", how many
      closed today, "N snoozed" with **View** (Snoozed) while any are, and Recently closed. A desk
      that reports files it couldn't read, or a Board whose read failed or hasn't answered yet,
-     keeps Needs you from inbox zero. No Sent bar shows
+     keeps Needs you from inbox zero; with no Board connected it says so, with **Connect Board**. No Sent bar shows
      there; ⌘⌥O still opens that answer's thread. An ask's links open beside it in the right
      panel, over a thread in the thread's own and alone in the Inbox page's (the Board's links
      entry), which ⌥⌘B and the size keys work and which stays open from ask to ask: files from
@@ -539,7 +626,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      relative links board.py writes (`<id>-<slug>.md` for an open item, `done/<id>-<slug>.md` for
      a done one): a done item opens read-only, an open one with **Open as ask**, and a relative
      `.md` link to no item stays plain text.
-     **Labs → Inbox layout** picks how an ask, a thread request, a closed ask or a job opens:
+     **Labs → Inbox layout** picks how an ask, a thread request, a closed ask, a job or a project opens:
      **Split** (the default) in the right panel beside its list, as pull requests and issues do, or
      **Full** (all of the above) in the list's place; it switches at once, with the same ask open.
      In Split the list stays, the open row tinted, and the route stays `/inbox`; the panel has the
@@ -554,8 +641,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the highlight, and answer keys, an ask's or a question's, do nothing while another row or its
      buttons have focus. Escape goes from the ask to its row, then closes it. Closing its own tab,
      or ⌥⌘B, closes it too, and ⌥⌘B opens the last one again; maximize hides the list and holds from
-     ask to ask. In a closed ask or a job only the step keys move, not ↑/↓. In a narrow window the
-     panel lies over the list and one Escape closes it. Projects itself is the same in both.
+     ask to ask. In a closed ask, a job or a project only the step keys move, not ↑/↓. In a narrow window the
+     panel lies over the list and one Escape closes it. With no project open, a Projects card's pull request opens in the page's
+     own right panel in both; from an open project in Split it is one of that project's tabs.
    - Settings → Scheduled tasks: each task's Delivery (Silent, Updates only, Always) is stored as a
      trailing `[t3-delivery: <mode>]` line on its prompt, which the agent reads and the app hides.
      Silent and Updates only skip the "Thread completed" notice for that task's runs on this Mac;
@@ -578,6 +666,10 @@ certificate (once per Mac), and `--resign` re-signs the currently installed app 
 - Patches stay small and client-only. Anything needing server or protocol changes is not carried.
 - Larger fork-only features live in `apps/web/src/fork/` and `apps/desktop/src/fork/`; upstream
   files get only short glue edits, so a rebase conflicts in a few lines at most.
+- Checks: every pull request into `josh/patches` gets types, lint, format and all web tests from
+  `.github/workflows/fork-checks.yml`, on GitHub's free runners. For a branch without a pull request,
+  or only some tests: `gh workflow run fork-checks.yml -R andromidasj/t3code -f ref=<branch>
+  [-f tests='src/fork/Inbox.browser.test.tsx -t "typed reply"']`.
 - Builds: push tag `fork-<version>-<n>` (e.g. `fork-0.1.9-1`); `.github/workflows/fork-desktop-mac.yml`
   attaches an unsigned Apple Silicon DMG to a release. The app has no update feed.
 - Install or update on the Mac: `fork/t3-fork-update` (quits T3 Code, installs the latest fork release,
@@ -611,7 +703,7 @@ before showing its settings, the fork's included.
 | Background threads nest under their parent                  | none (fork-only)           | upstream separates bot threads          |
 | Scheduled jobs health on the Board (Jobs)                   | none (fork-only)           | the Board patch is dropped              |
 | Project scope follows delegated threads                     | none (fork-only)           | upstream scopes lanes with their parent |
-| Arc-style Spaces sidebar with pinned thread grids           | none (fork-only)           | upstream ships sidebar spaces           |
+| Spaces sidebar with pinned thread grids                     | none (fork-only)           | upstream ships sidebar spaces           |
 | Spaces swipe-back and slide polish                          | none (fork-only)           | the Spaces patch is dropped             |
 | Keep bot turns with questions or new handoffs open          | none (fork-only)           | the folding patch is dropped            |
 | Projects & bots in `@` mentions; hide files                 | none (fork-only)           | upstream mentions projects with `@`     |
@@ -647,3 +739,4 @@ before showing its settings, the fork's included.
 | Needs you lists threads waiting on you, from thread state   | none (fork-only)           | the Board patch is dropped              |
 | Space dots, one Space per swipe, Inbox Filter menu          | none (fork-only)           | the Spaces patch is dropped             |
 | `check:changed` compares with josh/patches by default       | none (fork-only)           | the fork's main tracks upstream         |
+| Fork checks on GitHub for pull requests into josh/patches   | none (fork-only)           | upstream's CI covers the fork           |

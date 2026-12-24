@@ -1,7 +1,7 @@
 import { beforeEach } from "vite-plus/test";
 import { commands } from "vite-plus/test/browser";
 
-import { FORK_SETTINGS_STORAGE_KEY } from "../src/fork/forkSettings";
+import { FORK_SETTINGS_STORAGE_KEY } from "../src/fork/forkSettingsKey";
 
 declare module "vite-plus/test/browser" {
   interface BrowserCommands {
@@ -49,6 +49,8 @@ beforeEach(async () => {
       disableHistorySwipeNavigation: false,
     }),
   );
+  // The settings are kept in memory, so tell them storage changed, as another window's write does.
+  window.dispatchEvent(new StorageEvent("storage", { key: FORK_SETTINGS_STORAGE_KEY }));
 });
 
 // The app initializes GT at startup; components using its hooks need the same here.

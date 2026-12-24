@@ -102,6 +102,10 @@ export function inboxKeyActs(
   if (shortcut.key === "escape" && document.querySelector("[data-thread-find-bar]") !== null) {
     return false;
   }
+  // The Cite toolbar over a selection closes on Escape first.
+  if (shortcut.key === "escape" && document.querySelector("[data-assistant-cite-action]")) {
+    return false;
+  }
   const { surface } = scope;
   const surfaceActive =
     !scope.router.state.matches.some((match) => isAppModalPage(match.pathname)) &&

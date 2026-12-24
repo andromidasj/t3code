@@ -20,6 +20,9 @@ import { Kbd } from "~/components/ui/kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 
+import { AskReturnedFolds, AskReturnedText } from "./AskReturned";
+import { AskTurnLine } from "./AskTurns";
+import { askBack } from "./askTurns.logic";
 import {
   boardItemDomain,
   findBoardDoneItem,
@@ -35,6 +38,8 @@ import {
   NotReadyBadge,
   WhenBadge,
 } from "./boardBadges";
+import { AskQuestions } from "./AskQuestions";
+import { askDetails, splitAskQuestions } from "./askQuestions.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import type { BoardData, BoardDesk, BoardDoneItem } from "./boardData";
 import type { BoardItemStep } from "./boardKeys.logic";
@@ -271,48 +276,40 @@ function BoardItemDetails(props: {
   readOnly: boolean;
 }) {
   const { item, desk } = props.row;
+  const returned = askBack(item);
   const domain = boardItemDomain(desk, item);
   const environmentId = props.markdownEnvironmentId ?? undefined;
   const filesEnvironmentId = props.readOnly ? deskFilesEnvironment(desk) : undefined;
   const mediaThreadRef = props.mediaThreadRef ?? undefined;
   const pullRequestPanelRef = props.panelRef ?? undefined;
   const onOpenFileInPanel = props.onOpenFile ?? undefined;
-  // A board.py from before the details/folds split sends only the whole body.
-  const details = item.details ?? item.body;
+  const { details, questions } = splitAskQuestions(askDetails(item));
   const folds = item.details === null ? [] : item.folds;
+  const render = (text: string, inline: boolean, boardItemCards: boolean) => (
+    <ChatMarkdown
+      inline={inline}
+      text={rewriteBoardThreadLinks(text)}
+      cwd={undefined}
+      environmentId={environmentId}
+      filesEnvironmentId={filesEnvironmentId}
+      mediaThreadRef={mediaThreadRef}
+      pullRequestPanelRef={pullRequestPanelRef}
+      onOpenFileInPanel={onOpenFileInPanel}
+      boardItemCards={boardItemCards}
+    />
+  );
+  const markdown = (text: string, inline = false) => render(text, inline, !props.readOnly);
+  /** For a reply and an ask's past: a link to an item stays one, with no answers beside this ask's. */
+  const linkMarkdown = (text: string, inline = false) => render(text, inline, false);
   return (
     <div className="h-full overflow-y-auto px-4">
       <div className="chat-content-lane flex flex-col gap-4 py-4">
         {item.banner === null ? null : (
-          <BoardNotReadyNote>
-            <ChatMarkdown
-              inline
-              text={rewriteBoardThreadLinks(item.banner)}
-              cwd={undefined}
-              environmentId={environmentId}
-              filesEnvironmentId={filesEnvironmentId}
-              mediaThreadRef={mediaThreadRef}
-              pullRequestPanelRef={pullRequestPanelRef}
-              onOpenFileInPanel={onOpenFileInPanel}
-              boardItemCards={!props.readOnly}
-            />
-          </BoardNotReadyNote>
+          <BoardNotReadyNote>{markdown(item.banner, true)}</BoardNotReadyNote>
         )}
 
         <div className="flex flex-col gap-2">
-          <div className="font-medium text-base leading-snug">
-            <ChatMarkdown
-              inline
-              text={rewriteBoardThreadLinks(item.ask)}
-              cwd={undefined}
-              environmentId={environmentId}
-              filesEnvironmentId={filesEnvironmentId}
-              mediaThreadRef={mediaThreadRef}
-              pullRequestPanelRef={pullRequestPanelRef}
-              onOpenFileInPanel={onOpenFileInPanel}
-              boardItemCards={!props.readOnly}
-            />
-          </div>
+          <div className="font-medium text-base leading-snug">{markdown(item.ask, true)}</div>
           <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
             {domain === null ? null : <DomainBadge domain={domain} />}
             <ItemTypeBadge type={item.type} />
@@ -330,20 +327,16 @@ function BoardItemDetails(props: {
           </div>
         </div>
 
-        {item.summary === "" ? null : (
-          <div className="text-sm leading-relaxed">
-            <ChatMarkdown
-              inline
-              text={rewriteBoardThreadLinks(item.summary)}
-              cwd={undefined}
-              environmentId={environmentId}
-              filesEnvironmentId={filesEnvironmentId}
-              mediaThreadRef={mediaThreadRef}
-              pullRequestPanelRef={pullRequestPanelRef}
-              onOpenFileInPanel={onOpenFileInPanel}
-              boardItemCards={!props.readOnly}
-            />
-          </div>
+        <AskTurnLine item={item} desk={desk} />
+        {returned !== null ? (
+          <AskReturnedText
+            item={item}
+            returned={returned}
+            renderMarkdown={markdown}
+            renderReply={linkMarkdown}
+          />
+        ) : item.summary === "" ? null : (
+          <div className="text-sm leading-relaxed">{markdown(item.summary, true)}</div>
         )}
 
         {props.readOnly ? null : (
@@ -393,41 +386,32 @@ function BoardItemDetails(props: {
           </div>
         )}
 
-        {details.trim() === "" ? null : (
-          <div className="border-border border-t pt-4">
-            <ChatMarkdown
-              text={rewriteBoardThreadLinks(details)}
-              cwd={undefined}
-              environmentId={environmentId}
-              filesEnvironmentId={filesEnvironmentId}
-              mediaThreadRef={mediaThreadRef}
-              pullRequestPanelRef={pullRequestPanelRef}
-              onOpenFileInPanel={onOpenFileInPanel}
-              boardItemCards={!props.readOnly}
-            />
-          </div>
-        )}
+        {returned !== null ? (
+          <AskReturnedFolds
+            item={item}
+            desk={desk}
+            returned={returned}
+            renderMarkdown={linkMarkdown}
+          />
+        ) : (
+          <>
+            {details.trim() === "" ? null : (
+              <div className="border-border border-t pt-4">{markdown(details)}</div>
+            )}
 
-        {folds.map((fold) => (
-          <details key={fold.title} className="group/fold rounded-lg border border-border">
-            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
-              <ChevronRightIcon className="size-3.5 shrink-0 group-open/fold:rotate-90" />
-              {fold.title}
-            </summary>
-            <div className="border-border border-t px-3 py-3">
-              <ChatMarkdown
-                text={rewriteBoardThreadLinks(fold.text)}
-                cwd={undefined}
-                environmentId={environmentId}
-                filesEnvironmentId={filesEnvironmentId}
-                mediaThreadRef={mediaThreadRef}
-                pullRequestPanelRef={pullRequestPanelRef}
-                onOpenFileInPanel={onOpenFileInPanel}
-                boardItemCards={!props.readOnly}
-              />
-            </div>
-          </details>
-        ))}
+            {folds.map((fold) => (
+              <details key={fold.title} className="group/fold rounded-lg border border-border">
+                <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
+                  <ChevronRightIcon className="size-3.5 shrink-0 group-open/fold:rotate-90" />
+                  {fold.title}
+                </summary>
+                <div className="border-border border-t px-3 py-3">{markdown(fold.text)}</div>
+              </details>
+            ))}
+
+            <AskQuestions questions={questions} renderMarkdown={markdown} />
+          </>
+        )}
 
         {item.path === "" ? null : (
           <p className="break-all font-mono text-2xs text-muted-foreground">{item.path}</p>

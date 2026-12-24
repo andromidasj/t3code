@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId, type OrchestrationV2Run } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -26,6 +26,7 @@ import {
   inboxAskTab,
   inboxClosedDay,
   inboxClosedState,
+  queuedAnswerRevision,
   readInboxTab,
   type InboxBoardReads,
   type InboxClosedAsk,
@@ -271,6 +272,37 @@ describe("inboxClosedDay", () => {
   });
 });
 
+describe("queuedAnswerRevision", () => {
+  const messageId = MessageId.make("u1");
+  const now = (
+    text: string,
+    status: OrchestrationV2Run["status"] = "queued",
+    startedAt: string | null = null,
+    attachments: ReadonlyArray<unknown> = [],
+  ) =>
+    queuedAnswerRevision(
+      {
+        runs: [{ userMessageId: messageId, status, startedAt }],
+        messages: [{ id: messageId, text, attachments }],
+      },
+      "rotate",
+      { answer: "Rotate now", messageId },
+    );
+
+  it("follows a queued answer's edits, and lets go of one removed or edited into something else", () => {
+    expect(now("Board rotate: Rotate now")).toBeUndefined();
+    expect(now("Board rotate: Not yet")).toBe("Not yet");
+    expect(now("Board rotate: Rotate now", "cancelled")).toBeNull();
+    // Stopped once it ran, the bot still has it.
+    expect(
+      now("Board rotate: Rotate now", "cancelled", "2026-12-18T15:02:20.000Z"),
+    ).toBeUndefined();
+    expect(now("Never mind")).toBeNull();
+    expect(now("Board rotate: Park")).toBeNull();
+    expect(now("Board rotate:", "queued", null, ["shot.png"])).toBeUndefined();
+  });
+});
+
 describe("closedAskEvidence", () => {
   const user = (messageId: string, text: string, at?: string, runId?: string) => ({
     item: {
@@ -444,6 +476,7 @@ describe("Recently closed", () => {
         {
           id: "rotate",
           ask: "Delete the old keys?",
+          type: "decide",
           summary: "",
           domain: null,
           labels: [],
@@ -472,6 +505,7 @@ describe("Recently closed", () => {
         {
           id: "budget",
           ask: "Approve the budget?",
+          type: "decide",
           summary,
           domain: null,
           labels: [],
@@ -493,7 +527,7 @@ describe("Recently closed", () => {
   };
 
   it("keeps an answer only for the summary it answered, in either build's record (r2 #3)", () => {
-    const modern = { ...budget, ask: "Approve the budget?", revision: "r", messageId: "u1" };
+    const modern = { ...budget, ask: "Approve the budget?", messageId: "u1" };
     for (const receipt of [modern, budget]) {
       const answers: BoardSentAnswers = { "lab/budget": receipt };
       const [same] = closed(budgetDone("$500 for A", "t3code://threads/mac/chosen"), answers);
@@ -522,6 +556,7 @@ describe("Recently closed", () => {
         {
           id: "merge",
           ask: "Merge `b` first?",
+          type: "decide",
           summary: "After `b` lands.",
           domain: null,
           labels: [],
@@ -549,6 +584,7 @@ describe("Recently closed", () => {
         {
           id: "rotate",
           ask: "Rotate?",
+          type: "decide",
           summary: "",
           domain: null,
           labels: [],
@@ -637,7 +673,7 @@ describe("buildInbox", () => {
   };
   const tabAt = (now: string, moves: InboxMoveRecords, sent: typeof answered | {} = {}) => {
     const model = buildInbox({
-      data: withAnswersFromHere(data, sent, Date.parse(now)),
+      data: withAnswersFromHere(data, sent),
       reads: READ,
       sent,
       moves,
@@ -728,40 +764,78 @@ describe("buildInbox", () => {
     expect(tabAt("2026-12-18T18:05:00.000Z", {}, answered)).toEqual({ tab: "running", stuck: 1 });
   });
 
-  it("lets go of an answer once the desk applies it, even with a check stamped in the answer's minute", () => {
-    // Snoozed at 9:02:12 CT; the desk sets tomorrow's start and writes its check as 9:02.
-    const errand = { ...copy, type: "do", when: "anytime", options: [] };
-    const applied = {
-      ...errand,
-      startsAt: "2026-12-19T09:00:00-06:00",
-      checked: "2026-12-18T09:02:00-06:00",
-    };
-    const tabOn = (item: BoardItem, sent: BoardSentAnswers) => {
-      const now = "2026-12-18T15:05:00.000Z";
+  describe("an answered ask's start", () => {
+    const errand: BoardItem = { ...copy, type: "do", when: "anytime", options: [] };
+    const MONDAY = "2026-12-21T09:00:00-06:00";
+    const BEFORE = "2026-12-20T15:00:00.000Z";
+    const AFTER = "2026-12-21T15:05:00.000Z";
+    const answerTo = (item: BoardItem) => ({
+      ...boardSentAsk(item),
+      answer: "snooze until Monday",
+      sentAt: "2026-12-18T15:02:12.000Z",
+      environmentId: "env",
+      threadId: "desk",
+    });
+    const place = (item: BoardItem, entry: BoardSentAnswers[string], now: string) => {
+      const sent = { "studio/copy": entry };
       const board = { ...data, desks: [{ ...data.desks[0]!, items: [item] }] };
-      return inboxAskTab(
+      const model = buildInbox({
+        data: withAnswersFromHere(board, sent),
+        reads: READ,
+        sent,
+        moves: {},
+        threads: [],
+        rules: { now, localLastVisitedAt: {} },
+      });
+      return [inboxAskTab(model, "studio/copy"), model.snoozed[0]?.wakeAt ?? null];
+    };
+
+    it("snoozes the ask until the start its desk set for the answer, then needs him again", () => {
+      const answer = answerTo(errand);
+      const snoozed = { ...errand, startsAt: MONDAY, checked: "2026-12-18T09:03:00-06:00" };
+      expect(place(errand, answer, BEFORE)).toEqual(["running", null]);
+      expect(place(snoozed, answer, BEFORE)).toEqual(["snoozed", MONDAY]);
+      expect(place({ ...snoozed, when: "now" }, answer, AFTER)).toEqual(["needs", null]);
+      expect(place({ ...errand, when: "later" }, answer, BEFORE)).toEqual(["snoozed", null]);
+    });
+
+    it("keeps an ask answered before its existing start in Running once that start passes", () => {
+      const dated = { ...errand, startsAt: MONDAY };
+      expect(place(dated, answerTo(dated), BEFORE)).toEqual(["running", null]);
+      expect(place({ ...dated, when: "now" }, answerTo(dated), AFTER)).toEqual(["running", null]);
+    });
+  });
+
+  it("lists a reworded ask with a history under Needs you, whatever an older build sent on it (Deep Review r1 #1)", () => {
+    const asked: BoardItem = { ...copy, when: "now", turn: "josh", turns: [] };
+    // As the base build wrote it: no `closed`, though its desk may have closed that ask since.
+    const sent: BoardSentAnswers = {
+      "studio/copy": {
+        ask: asked.ask,
+        domain: asked.domain,
+        labels: asked.labels,
+        ...answered["studio/copy"],
+        messageId: "m1",
+      },
+    };
+    const place = (item: BoardItem) =>
+      inboxAskTab(
         buildInbox({
-          data: withAnswersFromHere(board, sent, Date.parse(now)),
+          data: withAnswersFromHere(
+            { ...data, desks: [{ ...data.desks[0]!, items: [item] }] },
+            sent,
+          ),
           reads: READ,
           sent,
           moves: {},
           threads: [],
-          rules: { now, localLastVisitedAt: {} },
+          rules: { now: "2026-12-18T15:03:00.000Z", localLastVisitedAt: {} },
         }),
         "studio/copy",
       );
-    };
-    const snooze = {
-      ...answered["studio/copy"],
-      answer: "Snooze",
-      sentAt: "2026-12-18T15:02:12.000Z",
-      fingerprint: boardAnswerFingerprint(errand),
-    };
-    const fromThisBuild = { "studio/copy": { ...snooze, ...boardSentAsk(errand) } };
-    expect(tabOn(errand, fromThisBuild)).toBe("running");
-    expect(tabOn(applied, fromThisBuild)).toBe("snoozed");
-    // An older build's receipt keeps its own rule: it holds until a check after the answer.
-    expect(tabOn(applied, { "studio/copy": snooze })).toBe("running");
+    expect(place(asked)).toBe("running");
+    expect(place({ ...asked, ask: "Send the second launch note?" })).toBe("needs");
+    expect(place({ ...asked, options: [] })).toBe("needs");
   });
 
   it("lets a Reopen free the ask its answer closed, even with a check in the answer's minute (r1 #11)", () => {
@@ -778,7 +852,7 @@ describe("buildInbox", () => {
       const sentAnswers = { "studio/copy": entry };
       const board = { ...data, desks: [{ ...data.desks[0]!, items: [rotate] }] };
       const model = buildInbox({
-        data: withAnswersFromHere(board, sentAnswers, Date.parse(now)),
+        data: withAnswersFromHere(board, sentAnswers),
         reads: READ,
         sent: sentAnswers,
         moves: {},

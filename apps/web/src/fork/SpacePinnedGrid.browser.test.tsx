@@ -127,7 +127,7 @@ function expectCutoutOnBadge(masked: HTMLElement, badge: HTMLElement) {
 
 describe("SpacePinnedGrid provider badge", () => {
   it.each(["13px", "16px", "18px"])(
-    "cuts the avatar and ring around the badge at a %s root font size",
+    "aligns the provider badge and keeps tiles as tall at a %s root font size",
     async (fontSize) => {
       using stack = new DisposableStack();
       const style = document.createElement("style");
@@ -143,7 +143,10 @@ describe("SpacePinnedGrid provider badge", () => {
         <SidebarProvider>
           <div style={{ width: 268 }}>
             <SpacePinnedGrid
-              spaces={gridSpaces([tile("working", "working"), tile("idle", "idle")])}
+              spaces={gridSpaces([
+                tile("working", "working"),
+                { ...tile("long", "idle"), label: "Reader survey: shorten the onboarding copy" },
+              ])}
               providerEntriesByEnvironment={new Map([[env, new Map([[codex, entry]])]])}
               environmentLabelById={new Map()}
               showEnvironments={false}
@@ -162,6 +165,15 @@ describe("SpacePinnedGrid provider badge", () => {
       expectCutoutOnBadge(avatar, badge);
       const ring = working.querySelector<HTMLElement>('[data-testid="space-grid-ring-working"]')!;
       expectCutoutOnBadge(ring, badge);
+
+      // A two-line name shows whole lines and leaves its tile as tall as a one-line one's.
+      const long = document.querySelector<HTMLElement>(
+        `[data-testid="space-grid-tile-${env}:long"]`,
+      )!;
+      const lines = (tileElement: HTMLElement) =>
+        tileElement.querySelector(".line-clamp-2")!.getBoundingClientRect().height;
+      expect(lines(long)).toBeCloseTo(lines(working) * 2, 0);
+      expect(long.getBoundingClientRect().height).toBe(working.getBoundingClientRect().height);
     },
   );
 });

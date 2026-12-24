@@ -2,6 +2,7 @@ import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { HouseIcon, LayoutGridIcon } from "lucide-react";
 
+import { Badge } from "~/components/ui/badge";
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -10,7 +11,6 @@ import {
 } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
-import { cn } from "~/lib/utils";
 import { selectActiveRightPanel, useRightPanelStore } from "~/rightPanelStore";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 
@@ -104,17 +104,9 @@ function SidebarBoardRow() {
               <LayoutGridIcon />
               <span className="min-w-0 flex-1 truncate">{name}</span>
               {count > 0 ? (
-                <span
-                  aria-hidden
-                  className={cn(
-                    "flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full px-1 font-semibold text-2xs tabular-nums leading-none",
-                    liveCount > 0
-                      ? "bg-warning/16 text-warning-foreground ring-1 ring-warning/40"
-                      : "bg-sidebar-control-surface text-sidebar-muted-foreground ring-1 ring-sidebar-border",
-                  )}
-                >
+                <Badge aria-hidden size="sm" variant={liveCount > 0 ? "warning" : "outline"}>
                   {count > 99 ? "99+" : count}
-                </span>
+                </Badge>
               ) : null}
             </SidebarMenuButton>
           }

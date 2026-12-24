@@ -8,8 +8,10 @@ import {
   type ThreadPlacement,
   type ThreadPlacementOverrides,
 } from "./forkSettings";
+import { isInboxMode } from "./inboxView";
 import {
   isBackgroundBotThread,
+  isInboxLane,
   toggleThreadPlacementOverride,
   type LaunchedLaneKeys,
   type SidebarHierarchyThread,
@@ -19,18 +21,25 @@ import { readForkLauncherEdges } from "./useLaunchedLanes";
 const MENU_ID = "fork-thread-placement";
 export type ThreadPlacementMenuId = typeof MENU_ID;
 
-/** The thread menu's Move to main sidebar / Nest under parent entry, handled by the fork. */
+/**
+ * The thread menu's Move to main sidebar / Nest under parent entry (Move to Running in Inbox mode,
+ * which nests nothing), handled by the fork.
+ */
 export function isThreadPlacementMenuId(value: string): value is typeof MENU_ID {
   return value === MENU_ID;
 }
 
-/** Where the entry would send the thread: out from under its parent if nested, else under it. */
+/** Where the entry would send the thread: to the sidebar's own rows if out of them, else away. */
 function threadPlacementTarget(
   thread: SidebarHierarchyThread,
   overrides: ThreadPlacementOverrides,
   launchedLanes: LaunchedLaneKeys,
+  inboxMode: boolean,
 ): ThreadPlacement {
-  return isBackgroundBotThread(thread, overrides, launchedLanes) ? "main" : "background";
+  const background = inboxMode
+    ? isInboxLane(thread, overrides)
+    : isBackgroundBotThread(thread, overrides, launchedLanes);
+  return background ? "main" : "background";
 }
 
 export interface ThreadPlacementMenuInput {
@@ -46,19 +55,26 @@ export interface ThreadPlacementMenuInput {
 export function withThreadPlacementItem<T extends string>(
   items: readonly ContextMenuItem<T>[],
   input: ThreadPlacementMenuInput,
-  labels: { readonly toMain: string; readonly toBackground: string },
+  labels: {
+    readonly toMain: string;
+    readonly toBackground: string;
+    readonly toRunning: string;
+  },
 ): readonly ContextMenuItem<T | typeof MENU_ID>[] {
-  if (!input.eligible || input.thread.group != null) return items;
+  const settings = readForkSettings();
+  const inboxMode = isInboxMode(settings);
+  if (!input.eligible || (input.thread.group != null && !inboxMode)) return items;
   const target = threadPlacementTarget(
     input.thread,
-    readForkSettings().threadPlacementOverrides,
+    settings.threadPlacementOverrides,
     readForkLauncherEdges(readThreadShells()),
+    inboxMode,
   );
   return [
     ...items,
     {
       id: MENU_ID,
-      label: target === "main" ? labels.toMain : labels.toBackground,
+      label: target === "main" ? labels.toMain : inboxMode ? labels.toRunning : labels.toBackground,
       separatorBefore: true,
     },
   ];
@@ -66,14 +82,17 @@ export function withThreadPlacementItem<T extends string>(
 
 /** Applies the entry: flips the thread to the other side, keeping the saved map minimal. */
 export function applyThreadPlacement(thread: SidebarHierarchyThread): void {
-  const { threadPlacementOverrides } = readForkSettings();
+  const settings = readForkSettings();
+  const { threadPlacementOverrides } = settings;
+  const inboxMode = isInboxMode(settings);
   const launcherEdges = readForkLauncherEdges(readThreadShells());
   updateForkSettings({
     threadPlacementOverrides: toggleThreadPlacementOverride(
       threadPlacementOverrides,
       thread,
-      threadPlacementTarget(thread, threadPlacementOverrides, launcherEdges),
+      threadPlacementTarget(thread, threadPlacementOverrides, launcherEdges, inboxMode),
       launcherEdges,
+      inboxMode,
     ),
   });
 }

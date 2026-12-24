@@ -14,6 +14,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import Sidebar from "~/components/Sidebar";
 import type { SidebarRouteReveal } from "~/components/sidebar/routeReveal";
 import { SidebarProvider } from "~/components/ui/sidebar";
+import { ToastProvider, toastManager } from "~/components/ui/toast";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
@@ -24,6 +25,7 @@ import type { Project } from "~/types";
 
 import { act, render } from "../../test/render";
 import { DEFAULT_FORK_SETTINGS, readForkSettings, updateForkSettings } from "./forkSettings";
+import { FORK_SETTINGS_STORAGE_KEY } from "./forkSettingsKey";
 import { ForkSettingsSection } from "./ForkSettingsSection";
 import type { SidebarSpace } from "./spaces.logic";
 import { SWIPE_IDLE_RESET_MS } from "./spaceSwipe.logic";
@@ -153,6 +155,8 @@ async function setup(
     sidebarFilterPresets: [{ id: "view", name: "Saved view", projectKeys: [projectKey(chief)] }],
   });
   stack.defer(() => updateForkSettings({ ...DEFAULT_FORK_SETTINGS, spacesEnabled: false }));
+  // A toast raised while no provider was mounted waits for the next one, in a later test.
+  stack.defer(() => toastManager.close());
   localStorage.removeItem("t3code:fork:space-last-threads");
   stack.defer(() => localStorage.removeItem("t3code:fork:space-last-threads"));
   vi.mocked(useProjects).mockReturnValue([chief, penny, eagle, repo]);
@@ -200,7 +204,7 @@ const tiles = () =>
   );
 const tileLabel = (entry: { readonly id: ThreadId }) =>
   document
-    .querySelector(`[data-testid="space-grid-tile-${threadKey(entry)}"] .truncate`)
+    .querySelector(`[data-testid="space-grid-tile-${threadKey(entry)}"] .line-clamp-2`)
     ?.textContent?.trim() ?? null;
 const contextMenu = (element: Element) =>
   element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 }));
@@ -487,6 +491,34 @@ describe("Spaces sidebar", () => {
     await vi.waitFor(() => expect(row(chiefBrief)).not.toBeNull());
   });
 
+  it("shows a change made in another window, and reads storage only then", async () => {
+    using stack = new DisposableStack();
+    await setup(stack);
+    await using _screen = await renderSidebar();
+    await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
+
+    using reads = vi.spyOn(Storage.prototype, "getItem");
+    readForkSettings();
+    expect(reads.mock.calls.filter(([key]) => key === FORK_SETTINGS_STORAGE_KEY)).toEqual([]);
+
+    // Another window saves, and this one hears of it through the storage event.
+    localStorage.setItem(
+      FORK_SETTINGS_STORAGE_KEY,
+      JSON.stringify({ ...readForkSettings(), activeSpaceId: "eye" }),
+    );
+    // A save here before the event arrives keeps the other window's change.
+    updateForkSettings({ boardUrl: "https://board.test/" });
+    await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
+
+    localStorage.setItem(
+      FORK_SETTINGS_STORAGE_KEY,
+      JSON.stringify({ ...readForkSettings(), activeSpaceId: "work" }),
+    );
+    window.dispatchEvent(new StorageEvent("storage", { key: FORK_SETTINGS_STORAGE_KEY }));
+    await vi.waitFor(() => expect(shownSpace()).toContain("Work"));
+    expect(readForkSettings().boardUrl).toBe("https://board.test/");
+  });
+
   it("marks grid tiles that need the user", async () => {
     using stack = new DisposableStack();
     await setup(stack, {
@@ -561,6 +593,58 @@ describe("Spaces sidebar", () => {
     await expect
       .element(page.getByTestId("space-editor").getByRole("button", { name: "Delete Space" }))
       .toBeDisabled();
+  });
+
+  it("puts a deleted Space back as it was from the toast's Undo", async () => {
+    using stack = new DisposableStack();
+    const eye = {
+      ...EYE,
+      gridThreadKeys: [threadKey(eagleMain)],
+      gridLabels: { [threadKey(eagleMain)]: "Main" },
+    };
+    // The default and the shown Space, first of three.
+    await setup(stack, { spaces: [eye, HOME, WORK] });
+    stack.defer(() => vi.mocked(useThreadRouteTarget).mockRestore());
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(bots, eagleMain.id),
+    });
+    const LAST_THREADS = "t3code:fork:space-last-threads";
+    const lastThreads = () => JSON.parse(localStorage.getItem(LAST_THREADS)!) as unknown;
+    const remembered = { eye: threadKey(eagleMain), home: threadKey(chiefBrief) };
+    localStorage.setItem(LAST_THREADS, JSON.stringify(remembered));
+    await using _toasts = await render(<ToastProvider>{null}</ToastProvider>);
+    await using _screen = await renderSidebar();
+    await vi.waitFor(() => expect(tileLabel(eagleMain)).toBe("Main"));
+    const before = readForkSettings();
+
+    const deleteShown = async () => {
+      await userEvent.click(page.getByTestId("space-editor-trigger"));
+      await userEvent.click(page.getByRole("button", { name: "Delete Space" }));
+      await vi.waitFor(() => expect(shownSpace()).toContain("Home"));
+      expect(readForkSettings().defaultSpaceId).toBe("home");
+      // The open chat stays, so Home remembers it now.
+      await vi.waitFor(() => expect(lastThreads()).toEqual({ home: threadKey(eagleMain) }));
+      await expect.element(page.getByText("Deleted the Eagle Eye Space")).toBeInTheDocument();
+    };
+    const undo = async () => {
+      // Clicked directly: the toast is still sliding in.
+      (page.getByRole("button", { name: "Undo" }).element() as HTMLElement).click();
+      await vi.waitFor(() => expect(shownSpace()).toContain("Eagle Eye"));
+      expect(readForkSettings()).toEqual(before);
+      expect(tileLabel(eagleMain)).toBe("Main");
+    };
+
+    await deleteShown();
+    await undo();
+    expect(lastThreads()).toEqual(remembered);
+    await vi.waitFor(() => expect(text()).not.toContain("Deleted the Eagle Eye Space"));
+
+    // A thread opened in Home before Undo stays the one Home returns to.
+    await deleteShown();
+    localStorage.setItem(LAST_THREADS, JSON.stringify({ home: threadKey(pennyClose) }));
+    await undo();
+    expect(lastThreads()).toEqual({ ...remembered, home: threadKey(pennyClose) });
   });
 
   it("jumps with ⌘1–9 through the Pinned Grid tiles first, then the list below", async () => {
@@ -654,6 +738,21 @@ describe("Spaces sidebar", () => {
     await vi.waitFor(() => expect(readForkSettings().spaces).toHaveLength(1));
     await vi.waitFor(() => expect(document.querySelector('[data-testid="space-dots"]')).toBeNull());
     expect(shownSpace()).toContain("New Space");
+  });
+
+  it("offers Undo for a saved view deleted in Settings, where Spaces leave the only button", async () => {
+    using stack = new DisposableStack();
+    await setup(stack);
+    const before = readForkSettings().sidebarFilterPresets;
+    await using _toasts = await render(<ToastProvider>{null}</ToastProvider>);
+    await using screen = await render(<ForkSettingsSection />, { router: false });
+    const remove = screen.getByRole("button", { name: "Delete view Saved view" });
+    await userEvent.click(remove);
+    await expect.element(remove).not.toBeInTheDocument();
+    await expect.element(page.getByText("Deleted the Saved view view")).toBeInTheDocument();
+    (page.getByRole("button", { name: "Undo" }).element() as HTMLElement).click();
+    await expect.element(remove).toBeInTheDocument();
+    expect(readForkSettings().sidebarFilterPresets).toEqual(before);
   });
 
   it("adds a Space from Settings, Labs, Customizations", async () => {

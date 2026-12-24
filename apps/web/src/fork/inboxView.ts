@@ -13,6 +13,8 @@ import { isContextMenuOpen } from "~/contextMenuFallback";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { resolveThreadRouteRef } from "~/threadRoutes";
 
+import { askQuestionCount } from "./askQuestions.logic";
+import { askReturnMark } from "./askTurns.logic";
 import { boardAnswerFingerprint } from "./boardSentAnswers";
 import type { BoardItem } from "./boardData";
 import {
@@ -22,6 +24,7 @@ import {
   type ForkSettings,
 } from "./forkSettings";
 import { NO_INBOX_FILTER, readInboxTab, type InboxFilter, type InboxTab } from "./inbox.logic";
+import { writeInboxOpened, type InboxOpened } from "./inboxOpened";
 import { INBOX_LIST, OPEN_INBOX_ROW } from "./inboxRow";
 import { isRunKey } from "./inboxRuns.logic";
 import { useInboxUiStore } from "./inboxUiStore";
@@ -77,6 +80,8 @@ export interface InboxPageSearch extends InboxSearch {
   readonly inboxClosed?: string | undefined;
   /** The run Running's job view shows, by its Board, desk and run id (inboxRunKey). */
   readonly inboxRun?: string | undefined;
+  /** The project Projects shows, by its desk and name (BoardProjectEntry's key). */
+  readonly inboxProject?: string | undefined;
 }
 
 export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPageSearch {
@@ -88,6 +93,7 @@ export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPa
   const askedRun = askKeyFromUrl(search.inboxRun);
   // One an older build kept names no Board, so it could be any desk's of that name.
   const run = askedRun !== null && isRunKey(askedRun) ? askedRun : null;
+  const project = askKeyFromUrl(search.inboxProject);
   return {
     ...inboxTabSearchFromUrl(search),
     ...(item === null ? {} : { inboxItem: item }),
@@ -96,6 +102,7 @@ export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPa
     ...(findIn === null ? {} : { inboxFindIn: findIn }),
     ...(closed === null ? {} : { inboxClosed: closed }),
     ...(run === null ? {} : { inboxRun: run }),
+    ...(project === null ? {} : { inboxProject: project }),
   };
 }
 
@@ -144,13 +151,14 @@ const VIEW_ROUTES_KEY = "t3code:fork:sidebar-view-routes";
 const ViewRouteSchema = Schema.Struct({
   /** The thread Threads showed, as a scoped thread key; null when it showed none. */
   thread: Schema.optional(Schema.NullOr(Schema.String)),
-  /** The Inbox's tab and the ask it had open, on Recently closed what it had open, on Running the job. */
+  /** The Inbox's tab and what it had open there: an ask, a closed ask, a job or a project. */
   inbox: Schema.optional(
     Schema.Struct({
       tab: Schema.String,
       item: Schema.NullOr(Schema.String),
       closed: Schema.optional(Schema.String),
       run: Schema.optional(Schema.String),
+      project: Schema.optional(Schema.String),
     }),
   ),
   /** By tab, the row last selected in its list (or the ask open from it) and where it sat. */
@@ -190,6 +198,10 @@ function routePlace(router: Pick<AnyRouter, "state">): {
       tab === "running" && item === null && typeof search.inboxRun === "string"
         ? search.inboxRun
         : null;
+    const project =
+      tab === "projects" && item === null && typeof search.inboxProject === "string"
+        ? search.inboxProject
+        : null;
     return {
       view: "inbox",
       route: {
@@ -198,6 +210,7 @@ function routePlace(router: Pick<AnyRouter, "state">): {
           item,
           ...(closed === null ? {} : { closed }),
           ...(run === null ? {} : { run }),
+          ...(project === null ? {} : { project }),
         },
       },
     };
@@ -461,32 +474,25 @@ export function useInboxFilter(spaceId: string | null) {
   return [filter, setFilter] as const;
 }
 
-const OPENED_KEY = "t3code:fork:inbox-opened";
-const OpenedSchema = Schema.Record(Schema.String, Schema.String);
-const NOTHING_OPENED: Readonly<Record<string, string>> = {};
+type ReadItem = Pick<BoardItem, "ask" | "summary" | "options" | "details" | "body" | "turns">;
 
-/** Each ask as it read when last opened on this device, by its fingerprint. */
-export function useInboxOpened(): Readonly<Record<string, string>> {
-  return useLocalStorage(OPENED_KEY, NOTHING_OPENED, OpenedSchema)[0];
-}
+/**
+ * How an ask reads: its words, how many of the user's questions its bot has answered, and when its
+ * bot last gave it back.
+ */
+export const inboxReadMark = (item: ReadItem): string => {
+  const questions = askQuestionCount(item);
+  return (
+    boardAnswerFingerprint(item) + (questions === 0 ? "" : `#${questions}`) + askReturnMark(item)
+  );
+};
 
 /** Whether the ask changed, or was never opened here, since it was last opened. */
-export const isInboxAskUnread = (
-  opened: Readonly<Record<string, string>>,
-  key: string,
-  item: Pick<BoardItem, "ask" | "summary" | "options">,
-) => opened[key] !== boardAnswerFingerprint(item);
+export const isInboxAskUnread = (opened: InboxOpened, key: string, item: ReadItem) =>
+  opened[key] !== inboxReadMark(item);
 
-export function rememberInboxOpened(
-  key: string,
-  item: Pick<BoardItem, "ask" | "summary" | "options">,
-): void {
-  writeLocalStorageValue(
-    OPENED_KEY,
-    (current) => ({ ...current, [key]: boardAnswerFingerprint(item) }),
-    NOTHING_OPENED,
-    OpenedSchema,
-  );
+export function rememberInboxOpened(key: string, item: ReadItem): void {
+  writeInboxOpened((current) => ({ ...current, [key]: inboxReadMark(item) }));
 }
 
 /** The container's Inbox rows that take focus; a row with nothing to open is skipped. */
@@ -518,7 +524,7 @@ export function moveInboxFocus(container: HTMLElement, step: 1 | -1): boolean {
 
 /**
  * Moves focus to the container's first or last Inbox row and shows it, without opening it; false
- * when it has none. The top is the list's own top, so the row clears the sticky search field.
+ * when it has none. The top is the list's own top, so its toolbar shows too.
  */
 export function focusInboxEdge(container: HTMLElement, edge: "top" | "bottom"): boolean {
   const rows = inboxRows(container);
@@ -530,7 +536,7 @@ export function focusInboxEdge(container: HTMLElement, edge: "top" | "bottom"): 
   return true;
 }
 
-/** A list's search field (InboxSearchBar). */
+/** A list's search field (InboxSearchField). */
 export const INBOX_SEARCH_INPUT = "[data-inbox-search-input]";
 
 /** The Split layout's panel content, whichever of its tabs shows. */

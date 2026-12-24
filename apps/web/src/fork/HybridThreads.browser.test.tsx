@@ -31,6 +31,7 @@ import {
 } from "~/state/entities";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { makeThreadFixture } from "~/test-fixtures";
+import { useThreadPopoutStore, type ThreadPopout } from "~/threadPopoutStore";
 import type { Project } from "~/types";
 
 import { render } from "../../test/render";
@@ -1087,6 +1088,30 @@ describe("Opening nested lanes in the side panel", () => {
     await userEvent.click(sideButton(laneA)!);
     expect(panelIds(parent.id)).toEqual(["thread:Lane A"]);
     expect(navigatedTo(navigate)).toEqual(["Parent thread"]);
+  });
+
+  it("offers the side panel again once the parent's own window closes", async () => {
+    using stack = new DisposableStack();
+    const parent = shell("Parent thread");
+    const other = shell("Other thread");
+    const lane = shell("Lane A", { from: "Parent thread", bot: true, status: "running" });
+    const world = setup(stack, [parent, other, lane]);
+    stack.defer(() => useThreadPopoutStore.setState({ popouts: [] }));
+    const threadRef = scopeThreadRef(env, parent.id);
+    // One object for the route, as the app keeps it between renders.
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
+    await using _screen = await renderSidebar();
+    await vi.waitFor(() => expect(sideButton(lane)).not.toBeNull());
+
+    useThreadPopoutStore.setState({
+      popouts: [{ key: key(parent), threadRef } as ThreadPopout],
+    });
+    world.setThreads([parent, { ...other, title: "Renamed" }, lane]);
+    await vi.waitFor(() => expect(sideButton(lane)).toBeNull());
+
+    useThreadPopoutStore.setState({ popouts: [] });
+    world.setThreads([parent, { ...other, title: "Renamed again" }, lane]);
+    await vi.waitFor(() => expect(sideButton(lane)).not.toBeNull());
   });
 
   it("offers no side panel for the parent row's own menu, only for lanes", async () => {

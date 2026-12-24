@@ -1,8 +1,9 @@
 import { BoardExplain } from "./BoardExplain";
+import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { CheckIcon, ChevronDownIcon, PlusIcon, SendHorizontalIcon } from "lucide-react";
 import {
   Fragment,
@@ -11,10 +12,12 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ReactElement,
+  type RefCallback,
 } from "react";
 
 import { MarkdownThreadLink } from "~/components/chat/MarkdownThreadLink";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { Button } from "~/components/ui/button";
 import { Group, GroupSeparator } from "~/components/ui/group";
 import { Input } from "~/components/ui/input";
@@ -30,6 +33,7 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
+import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { useComposerHandleContext } from "~/composerHandleContext";
@@ -38,7 +42,9 @@ import {
   useLocalStorage,
   writeLocalStorageValue,
 } from "~/hooks/useLocalStorage";
-import { isMacPlatform } from "~/lib/utils";
+import { useClientSettings } from "~/hooks/useSettings";
+import { useHasSoftwareKeyboard, useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
+import { cn, isMacPlatform } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useShortcutModifierState } from "~/shortcutModifierState";
 import {
@@ -55,9 +61,11 @@ import {
   BOARD_FALLBACK_ENVIRONMENT,
   boardAnswerChoices,
   boardAnswerMessage,
+  boardAnswerPreview,
   boardDestinationKey,
   boardItemAnswers,
   boardItemRouting,
+  readableBoardAnswer,
   resolveBoardAnswerTarget,
   threadLinkDestination,
   type BoardAnswerChoice,
@@ -67,10 +75,14 @@ import { useSendBoardAnswer } from "./boardAnswerSend";
 import type { BoardDesk, BoardItem, BoardItemOption } from "./boardData";
 import {
   boardSentAsk,
+  boardSentMessages,
   findBoardSentAnswer,
+  findRevisedBoardAnswer,
   recordBoardSentAnswer,
   useBoardAnswerRoute,
   useBoardSentAnswers,
+  type BoardAnswerRelease,
+  type BoardSentMessage,
 } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
 import {
@@ -80,11 +92,20 @@ import {
   questionTakesInboxAnswerKey,
 } from "./inboxShortcuts.logic";
 import { inboxComposerItem } from "./inboxView";
+import { SentAnswerLink, SentTime } from "./SentAnswerLink";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
 
 const REPLY_DRAFT_KEY = "t3code:fork:board-reply:";
 const ReplyDraft = Schema.NullOr(Schema.String);
+
+/** Eight lines and the small textarea's padding; a longer reply scrolls inside. */
+const REPLY_FIELD_STYLE = {
+  maxHeight: "calc(8lh + 2 * (var(--spacing) - 1px))",
+  resize: "none",
+  // Keeps the line being typed clear of the focus ring once the field scrolls.
+  scrollPaddingBlock: "calc(var(--spacing) - 1px)",
+} as const;
 
 /** Whether a typed reply for this item is saved on this device. */
 export function hasBoardReplyDraft(itemKey: string): boolean {
@@ -107,10 +128,14 @@ export function useHasBoardReplyDraft(itemKey: string): boolean {
 }
 
 /**
- * One button per answer and a one-line reply. Either posts `Board <id>: <answer>` once to where
- * the item's answers go (see resolveBoardAnswerTarget), which this Mac can change per item.
+ * One button per answer and a reply field that grows with its text. Either posts
+ * `Board <id>: <answer>` once to where the item's answers go (see resolveBoardAnswerTarget), which
+ * this Mac can change per item.
  */
-export function BoardItemAnswer(props: {
+export function BoardItemAnswer({
+  answersRef,
+  ...props
+}: {
   itemKey: string;
   item: BoardItem;
   desk: BoardDesk;
@@ -122,11 +147,13 @@ export function BoardItemAnswer(props: {
   onSent?: () => void;
   /** The standalone Board has no live composer. Open the answer thread after staging its draft. */
   onOpenDraft?: ((ref: ScopedThreadRef) => void) | undefined;
-  /** Hides the buttons and reply field once an answer is on its way, leaving the status line. */
+  /** Once an answer is on its way, its pick and when it went stand in for the choices and reply. */
   collapseWhenSent?: boolean;
   optionsOnly?: boolean;
-  /** Just the answer buttons, for the Inbox's Latest ask bar. */
-  buttonsOnly?: boolean;
+  /** Just the answer buttons, on one line that cuts them to fit, for the Inbox's Latest ask bar. */
+  oneLine?: boolean;
+  /** The answer buttons' own element, which the Inbox watches. */
+  answersRef?: RefCallback<HTMLElement> | undefined;
   /** Labels the first nine buttons with their answer key, as the Inbox's item view binds them. */
   numbered?: boolean;
   /** The thread shows a provider question, which may take the answer key from the buttons. */
@@ -158,9 +185,13 @@ export function BoardItemAnswer(props: {
   const isMac = isMacPlatform(navigator.platform);
   const modifierHeld = isMac ? modifiers.metaKey : modifiers.ctrlKey;
   const { inboxShortcuts } = useForkSettings();
+  const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
+  const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
+  const hasSoftwareKeyboard = useHasSoftwareKeyboard();
 
   const answers = boardItemAnswers(item);
   const sent = findBoardSentAnswer(sentAnswers, itemKey, item);
+  const revised = findRevisedBoardAnswer(sentAnswers, itemKey, item);
   const routing = boardItemRouting({ item, desk: props.desk }, override, {
     environments,
     projects,
@@ -238,12 +269,23 @@ export function BoardItemAnswer(props: {
     event.preventDefault();
     void send(reply, true);
   };
-  // Escape leaves the field for the item, where J/K and Escape work again.
-  const onReplyKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
-    if (event.key === "Enter" && canDraft && (isMac ? event.metaKey : event.ctrlKey)) {
+  // Enter sends or adds a line as in the chat composer (composerSubmissionIntentForKey). Escape
+  // leaves the field for the item, where J/K and Escape work again.
+  const onReplyKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter") {
+      if (canDraft && (isMac ? event.metaKey : event.ctrlKey)) {
+        event.preventDefault();
+        addReply();
+        return;
+      }
+      if (event.shiftKey || event.altKey) return;
+      const onSoftwareKeyboard =
+        isSoftwareKeyboardOpen || (hasSoftwareKeyboard && event.code === "");
+      const plain = !event.metaKey && !event.ctrlKey;
+      if (plain && (onSoftwareKeyboard || composerRequiresModifier(sendShortcut, reply))) return;
       event.preventDefault();
-      addReply();
+      if (!event.repeat) void send(reply, true);
       return;
     }
     if (event.key !== "Escape") return;
@@ -279,8 +321,11 @@ export function BoardItemAnswer(props: {
       return (
         <>
           <CheckIcon className="size-3.5 shrink-0 text-success" />
-          <span>{gt`Sent "${{ answer: sent.answer }}" to`}</span>
+          <span>{gt`Sent "${{ answer: readableBoardAnswer(sent.answer) }}" to`}</span>
           {threadLink(sent.environmentId, sent.threadId)}
+          <span>
+            · <SentTime at={sent.sentAt} />
+          </span>
         </>
       );
     }
@@ -288,7 +333,7 @@ export function BoardItemAnswer(props: {
       return (
         <>
           <Spinner className="size-3.5" />
-          <span>{gt`Sending "${{ answer: pending }}"…`}</span>
+          <span>{gt`Sending "${{ answer: readableBoardAnswer(pending) }}"…`}</span>
         </>
       );
     }
@@ -447,7 +492,7 @@ export function BoardItemAnswer(props: {
     if (!canDraft) return button;
     const disabled = option ? locked : replyDisabled;
     return (
-      <Group key={option?.label} className="max-w-full">
+      <Group key={option?.label} className={cn("max-w-full", props.oneLine && "min-w-0")}>
         {button}
         <GroupSeparator />
         <Menu>
@@ -459,7 +504,13 @@ export function BoardItemAnswer(props: {
                 ? gt`More ways to answer "${{ answer: option.label }}"`
                 : gt`More actions for ${{ label: gt`Reply` }}`
             }
-            render={<Button size="icon-sm" variant={option?.recommended ? "default" : "outline"} />}
+            render={
+              <Button
+                size="icon-sm"
+                className={option && !props.oneLine ? "h-auto sm:h-auto" : undefined}
+                variant={option?.recommended ? "default" : "outline"}
+              />
+            }
           >
             <ChevronDownIcon aria-hidden />
           </MenuTrigger>
@@ -480,6 +531,10 @@ export function BoardItemAnswer(props: {
     );
   };
   const collapsed = props.collapseWhenSent === true && (sent !== null || pending !== null);
+  // Where the choices were, so an answered ask never looks unanswered.
+  const pick = collapsed ? sent : null;
+  const isPicked = (label: string) =>
+    sent !== null && boardSentMessages(sent).some((message) => message.answer === label);
   const bareDigitAnswers =
     props.numbered === true && !locked && inboxTakesBareDigits(inboxShortcuts);
   // The Inbox key gate yields these chords to the question, so the buttons don't advertise them.
@@ -490,7 +545,7 @@ export function BoardItemAnswer(props: {
   return (
     <section aria-label={gt`Answer`} className="flex flex-col gap-2">
       {!props.optionsOnly &&
-      !props.buttonsOnly &&
+      !props.oneLine &&
       connected &&
       target.kind === "thread" &&
       !collapsed ? (
@@ -503,15 +558,53 @@ export function BoardItemAnswer(props: {
           />
         </div>
       ) : null}
-      {answers.length === 0 || collapsed ? null : (
+      {revised === null || working || props.oneLine ? null : (
+        <ReturnedNote sent={revised.sent} release={revised.release} />
+      )}
+      {pick === null ? null : (
+        <ul aria-label={gt`What you sent`} className="flex min-w-0 flex-col gap-1.5">
+          {boardSentMessages(pick).map((message) => (
+            <li
+              key={message.sentAt}
+              data-board-sent-answer
+              className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs"
+            >
+              <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-success/24 bg-success/8 px-2.5 py-1 font-medium text-foreground text-sm dark:bg-success/16">
+                <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
+                <span className="line-clamp-3 whitespace-pre-line wrap-anywhere">
+                  {readableBoardAnswer(message.answer).replace(/\n\s*\n/g, "\n")}
+                </span>
+              </span>
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <span className="shrink-0">
+                  <T context="when an answer was sent, followed by the thread it went to">
+                    Sent <SentTime at={message.sentAt} /> to
+                  </T>
+                </span>
+                {threadLink(message.environmentId, message.threadId)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {answers.length === 0 || collapsed || pick !== null ? null : (
         <div
+          ref={answersRef}
+          data-ask-answers={props.oneLine ? undefined : ""}
           role="group"
           aria-label={gt`Answers`}
+          tabIndex={props.oneLine ? undefined : -1}
           // The chat's type-to-focus leaves these digits to the answers, as for a pending question.
           data-pending-user-input-options={
             bareDigitAnswers ? Math.min(answers.length, 9) : undefined
           }
-          className="flex flex-wrap gap-1.5"
+          className={cn(
+            "gap-1.5",
+            // Equal shares of the line, less for an answer that needs less, so a short one stays whole.
+            props.oneLine
+              ? "grid min-w-0 auto-cols-[minmax(0,max-content)] grid-flow-col"
+              : "-my-1 flex flex-wrap rounded-md py-1 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+          )}
         >
           {answers.map((option, index) => {
             const variant = option.recommended ? "default" : "outline";
@@ -524,7 +617,7 @@ export function BoardItemAnswer(props: {
             const button = (
               <Button
                 key={option.label}
-                size="sm-multiline"
+                size={props.oneLine ? "sm" : "sm-multiline"}
                 className="min-w-0 shrink wrap-anywhere"
                 variant={variant}
                 data-board-option={shortcut ?? undefined}
@@ -535,7 +628,7 @@ export function BoardItemAnswer(props: {
                 }
                 // Not `disabled`: focus stays on the button that sent, so the Board's keys still work.
                 aria-disabled={locked || undefined}
-                aria-pressed={sent === null ? undefined : sent.answer === option.label}
+                aria-pressed={sent === null ? undefined : isPicked(option.label)}
                 onClick={(event) => {
                   if (canDraft && (isMac ? event.metaKey : event.ctrlKey)) {
                     if (!locked) addToMessage(option.label);
@@ -544,23 +637,37 @@ export function BoardItemAnswer(props: {
                   void send(option.label);
                 }}
               >
-                {sent?.answer === option.label ? <CheckIcon /> : null}
-                {option.label}
+                {isPicked(option.label) ? <CheckIcon /> : null}
+                <span className={props.oneLine ? "min-w-0 truncate" : "min-w-0 text-start"}>
+                  {option.label}
+                </span>
                 {option.recommended ? <span className="sr-only">{gt`(recommended)`}</span> : null}
                 {keyLabel === null ? null : (
                   <AnswerKeyHint filled={variant === "default"}>{keyLabel}</AnswerKeyHint>
                 )}
               </Button>
             );
-            return withDraftMenu(button, option);
+            return withDraftMenu(
+              props.oneLine ? (
+                <Tooltip>
+                  <TooltipTrigger render={button} />
+                  <TooltipPopup>{option.label}</TooltipPopup>
+                </Tooltip>
+              ) : (
+                button
+              ),
+              option,
+            );
           })}
         </div>
       )}
-      {collapsed || props.optionsOnly || props.buttonsOnly ? null : (
-        <form ref={formRef} className="flex gap-1.5" onSubmit={onSubmit}>
-          <Input
+      {collapsed || props.optionsOnly || props.oneLine ? null : (
+        <form ref={formRef} className="flex items-end gap-1.5" onSubmit={onSubmit}>
+          <Textarea
             size="sm"
+            rows={1}
             className="min-w-0 flex-1"
+            style={REPLY_FIELD_STYLE}
             value={reply}
             placeholder={gt`Reply…`}
             aria-label={gt`Reply`}
@@ -587,12 +694,60 @@ export function BoardItemAnswer(props: {
           )}
         </form>
       )}
-      {props.buttonsOnly ? null : (
+      {props.oneLine || pick !== null ? null : (
         <p className="flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground text-xs">
           {status}
         </p>
       )}
     </section>
+  );
+}
+
+/** "you answered 3:42 PM", which opens the chat at that message. */
+function AnsweredLink(props: { readonly sent: BoardSentMessage }) {
+  return (
+    <SentAnswerLink
+      sent={props.sent}
+      className="rounded-sm underline decoration-muted-foreground/40 underline-offset-2 outline-none hover:text-foreground hover:decoration-current focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+    >
+      <T context="when an answer was sent; follows why its ask is back, as in: Changed since">
+        you answered <SentTime at={props.sent.sentAt} />
+      </T>
+    </SentAnswerLink>
+  );
+}
+
+/**
+ * Why an answered ask is back, on one line: the reason and a link to the message always show, and
+ * a preview of the message takes what room is left.
+ */
+function ReturnedNote(props: {
+  readonly sent: BoardSentMessage;
+  readonly release: BoardAnswerRelease;
+}) {
+  const { sent, release } = props;
+  return (
+    <p
+      data-board-revised-answer={release}
+      className="flex min-w-0 gap-1 whitespace-nowrap text-muted-foreground text-xs"
+    >
+      <span className="max-w-full shrink-0 truncate">
+        {release === "reworded" ? (
+          <T context="an answered ask reads differently now">
+            Changed since <AnsweredLink sent={sent} />:
+          </T>
+        ) : release === "rescheduled" ? (
+          <T context="an answered ask was snoozed later">
+            Snoozed after <AnsweredLink sent={sent} />:
+          </T>
+        ) : (
+          <T context="a bot worked on an answered ask and is asking again">
+            Bot worked on it after <AnsweredLink sent={sent} />:
+          </T>
+        )}
+      </span>{" "}
+      <span className="min-w-0 truncate">"{boardAnswerPreview(sent.answer)}"</span>
+    </p>
   );
 }
 

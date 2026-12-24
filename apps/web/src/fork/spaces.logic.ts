@@ -2,6 +2,8 @@ import type { ScopedProjectRef } from "@t3tools/contracts";
 
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 
+import { putBack } from "./undoDelete.logic";
+
 // The repo's lint bans sparkles icons, so the fourth icon is a star.
 export const SPACE_ICON_IDS = [
   "home",
@@ -203,6 +205,30 @@ export function deleteSpace(state: SidebarSpacesState, id: string): SidebarSpace
     spaces,
     defaultSpaceId,
     activeSpaceId: base.activeSpaceId === id ? defaultSpaceId : base.activeSpaceId,
+  };
+}
+
+/**
+ * Undoes `deleteSpace(before, id)`, keeping what changed since: the Space returns to its place
+ * with its look, projects and grid, and is again the default or the shown one if it was.
+ */
+export function restoreSpace(
+  state: SidebarSpacesState,
+  before: SidebarSpacesState,
+  id: string,
+): SidebarSpacesState {
+  const base = written(state);
+  const was = written(before);
+  const space = was.spaces.find((entry) => entry.id === id);
+  if (space === undefined || base.spaces.some((entry) => entry.id === id)) return base;
+  const others = base.spaces.map((entry) => ({
+    ...entry,
+    projectKeys: entry.projectKeys.filter((key) => !space.projectKeys.includes(key)),
+  }));
+  return {
+    spaces: putBack(others, was.spaces, space),
+    defaultSpaceId: was.defaultSpaceId === id ? id : base.defaultSpaceId,
+    activeSpaceId: was.activeSpaceId === id ? id : base.activeSpaceId,
   };
 }
 

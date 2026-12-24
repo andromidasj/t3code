@@ -14,11 +14,15 @@ export interface ArtifactsSearch {
 
 export function artifactsSearchFromUrl(search: Record<string, unknown>): ArtifactsSearch {
   const { artifact, version } = search;
-  if (typeof artifact !== "string" || parseArtifactKey(artifact) === null) return {};
+  // Left out, the router would keep what the address wrote.
+  if (typeof artifact !== "string" || parseArtifactKey(artifact) === null) {
+    return { artifact: undefined, version: undefined };
+  }
   const n = typeof version === "string" ? Number(version) : version;
-  return typeof n === "number" && Number.isSafeInteger(n) && n > 0
-    ? { artifact, version: n }
-    : { artifact };
+  return {
+    artifact,
+    version: typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : undefined,
+  };
 }
 
 /** The page's search a link opens. */

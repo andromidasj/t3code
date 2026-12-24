@@ -651,10 +651,15 @@ function ContentNote(props: { readonly text: string; readonly children?: ReactNo
 function ArtifactHtml(props: ContentProps & { readonly src: string }) {
   const gt = useGT();
   const openLink = useOpenLink(null);
-  const asked = useRef<ReturnType<typeof toastManager.add> | null>(null);
+  const asking = useRef(false);
+  // One at a time, so the page can't change the address under the reader's click.
   const askToOpen = (url: string) => {
-    if (asked.current !== null) toastManager.close(asked.current);
+    if (asking.current) return;
+    asking.current = true;
     const id = toastManager.add({
+      onRemove: () => {
+        asking.current = false;
+      },
       type: "info",
       title: gt`This page wants to open a link`,
       description: url,
@@ -666,7 +671,6 @@ function ArtifactHtml(props: ContentProps & { readonly src: string }) {
         },
       },
     });
-    asked.current = id;
   };
   return (
     <HtmlRenderDocument

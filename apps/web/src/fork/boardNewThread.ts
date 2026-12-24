@@ -10,11 +10,12 @@ import {
 } from "@t3tools/contracts";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { normalizeSelectionOptions } from "@t3tools/shared/model";
+import { createModelSelection } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as Schema from "effect/Schema";
 
+import { getComposerProviderState } from "~/components/chat/composerProviderState";
 import { resolveCompatibleRuntimeMode } from "~/components/chat/runtimeModeConfig";
 import { useNowAfterDeadlines } from "~/hooks/useDeadline";
 import {
@@ -28,7 +29,6 @@ import {
   providerInstanceEntriesFor,
   resolveProjectDefaultProviderModelSelection,
 } from "~/providerInstances";
-import { getProviderModelCapabilities } from "~/providerModels";
 import { readProject, useProject } from "~/state/entities";
 import {
   readEnvironment,
@@ -113,10 +113,15 @@ function resolveBoardNewThread(
       ));
   const modelSelection =
     picked && pickedOffered
-      ? normalizeSelectionOptions(
-          picked,
-          pickedEntry.driverKind,
-          getProviderModelCapabilities(pickedEntry.models, picked.model, pickedEntry.driverKind),
+      ? createModelSelection(
+          picked.instanceId,
+          picked.model,
+          getComposerProviderState({
+            provider: pickedEntry.driverKind,
+            model: picked.model,
+            models: pickedEntry.models,
+            modelOptions: picked.options,
+          }).modelOptionsForDispatch,
         )
       : defaultSelection;
   if (!modelSelection) return null;

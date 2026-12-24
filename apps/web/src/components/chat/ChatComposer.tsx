@@ -162,6 +162,7 @@ import {
   reconcileAttachmentContextReferences,
   useRetainedContextPayloads,
 } from "./composerContextUndo";
+import { setPillVoice } from "~/fork/statusPill";
 import { ComposerBanner } from "./ComposerBanner";
 import { ReadAloudBar } from "./ReadAloudBar";
 import { composerMainSurfaceClassName } from "./ComposerSurface";
@@ -529,8 +530,8 @@ export interface ChatComposerProps {
   isPreparingWorktree: boolean;
   canSteer: boolean;
   bannerItems: readonly ComposerBannerStackItem[];
-  /** The Scroll to end button is showing just above the composer, where the level pill floats. */
-  scrollToEndShown?: boolean;
+  /** Fork: the thread whose status pill shows the dictation level; null without one. */
+  statusPillThreadKey: string | null;
   /** Fork: puts a waiting secret's field in front, for the key pasted into the message box. */
   onShowPendingSecret: () => void;
   resumeCompactionTokens: number | null;
@@ -2466,6 +2467,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const dictationLevelFloats =
     speechInput.state.phase === "recording" || speechInput.state.phase === "transcribing";
+  // Fork: the status pill takes the meter, except while the suggestions list covers it.
+  const pillVoiceKey =
+    dictationLevelFloats && !composerSuggestionsVisible ? props.statusPillThreadKey : null;
+  const pillVoiceOwner = questionAttachmentTarget ?? composerDraftTargetKey;
+  const pillVoiceLive = speechInput.state.phase === "recording";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the recording this composer owns to the pill, which the chat view renders outside it
+  useLayoutEffect(() => {
+    if (pillVoiceKey === null) return;
+    setPillVoice(pillVoiceKey, { ownerKey: pillVoiceOwner, live: pillVoiceLive });
+    return () => setPillVoice(pillVoiceKey, null);
+  }, [pillVoiceKey, pillVoiceOwner, pillVoiceLive]);
   // The stack holds this form and the cards a parent renders above it, so the meter clears them all.
   const [dictationPillHost, setDictationPillHost] = useState<HTMLElement | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- finds the composer stack a parent renders, in the DOM
@@ -2480,11 +2492,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const dictationPill = dictationLevelFloats ? (
     <div
       data-chat-composer-dictation-pill="true"
-      className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-full z-20 flex justify-center",
-        // Both sit centered above the composer, so the pill moves above the button.
-        props.scrollToEndShown && !composerSuggestionsVisible ? "mb-12" : "mb-2",
-      )}
+      className="pointer-events-none absolute inset-x-0 bottom-full z-20 mb-2 flex justify-center"
     >
       <ComposerDictationLevelPill
         ownerKey={questionAttachmentTarget ?? composerDraftTargetKey}
@@ -4929,7 +4937,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       data-chat-composer-form="true"
       {...threadContextDropTargetProps()}
     >
-      {dictationPill === null || composerSuggestionsVisible ? null : dictationPillHost ? (
+      {dictationPill === null ||
+      composerSuggestionsVisible ||
+      props.statusPillThreadKey !== null ? null : dictationPillHost ? (
         createPortal(dictationPill, dictationPillHost)
       ) : (
         // Zero height, so the composer and its banners keep their place under the floating meter.

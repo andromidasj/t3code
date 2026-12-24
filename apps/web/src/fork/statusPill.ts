@@ -8,16 +8,24 @@ interface PillChoice {
   readonly waiting: ReadonlyArray<string>;
 }
 
+interface PillVoice {
+  readonly ownerKey: string;
+  readonly live: boolean;
+}
+
 interface StatusPillState {
   readonly shown: Readonly<Record<string, PillChoice>>;
   /** What the user folded or opened, by thread and item. */
   readonly open: Readonly<Record<string, boolean>>;
+  /** The chat's dictation, by thread, while its message box records. */
+  readonly voice: Readonly<Record<string, PillVoice>>;
 }
 
 /** Outside the chat, so a fold or a step survives a switch of thread and back. */
 export const useStatusPillStore = create<StatusPillState>(() => ({
   shown: {},
   open: {},
+  voice: {},
 }));
 
 export const pillOpenKey = (threadKey: string, id: string) => `${threadKey}\n${id}`;
@@ -42,6 +50,15 @@ export function showPillItem(
 export function openPillRequest(threadKey: string, requestId: string): void {
   showPillItem(threadKey, requestId);
   setPillOpen(threadKey, requestId, true);
+}
+
+export function setPillVoice(threadKey: string, voice: PillVoice | null): void {
+  useStatusPillStore.setState((state) => {
+    if (voice !== null) return { voice: { ...state.voice, [threadKey]: voice } };
+    if (state.voice[threadKey] === undefined) return state;
+    const { [threadKey]: _, ...rest } = state.voice;
+    return { voice: rest };
+  });
 }
 
 interface Asked {

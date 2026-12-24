@@ -15,6 +15,10 @@ import {
   ComposerBannerStack,
   type ComposerBannerStackItem,
 } from "~/components/chat/ComposerBannerStack";
+import {
+  ComposerDictationLevel,
+  ComposerDictationLevelPill,
+} from "~/components/chat/ComposerSpeechButton";
 import { formatWorkingTimerNow } from "~/components/chat/TimelineWorkGroupRows.logic";
 import { Button } from "~/components/ui/button";
 import { isEditableFocused } from "~/lib/editableFocus";
@@ -108,6 +112,7 @@ export function StatusPill(props: {
   readonly foldsAway: boolean;
 }) {
   const { threadKey, items, answered } = props;
+  const voice = useStatusPillStore((state) => state.voice[threadKey] ?? null);
   const open = usePillOpen(threadKey, props.shown);
   const shown = open || !props.foldsAway ? props.shown : null;
 
@@ -164,7 +169,13 @@ export function StatusPill(props: {
       {announced?.kind === "folding" ? announced.announced : null}
     </span>
   );
-  if (shown === null) return <>{announcer}</>;
+  const meter =
+    voice === null ? null : (
+      <span className="flex w-20 shrink-0 items-center" data-pill-voice>
+        <ComposerDictationLevel size="compact" ownerKey={voice.ownerKey} live={voice.live} />
+      </span>
+    );
+  if (shown === null && voice === null) return <>{announcer}</>;
   return (
     <>
       {announcer}
@@ -182,7 +193,7 @@ export function StatusPill(props: {
         }}
         onBlurCapture={() => (focused.current = null)}
       >
-        {shown.kind === "folding" ? (
+        {shown?.kind === "folding" ? (
           <FoldingPill
             key={shown.id}
             threadKey={threadKey}
@@ -190,19 +201,21 @@ export function StatusPill(props: {
             item={shown}
             open={open}
             steps={steps}
+            meter={meter}
           />
-        ) : (
+        ) : shown?.kind === "notice" ? (
           <div key={shown.id} ref={letPressesPass} className="w-full max-w-xl">
             <ComposerBannerStack
               detached
               items={[
-                steps === null
+                steps === null && meter === null
                   ? shown.notice
                   : {
                       ...shown.notice,
                       actions: (
                         <>
                           {shown.notice.actions}
+                          {meter}
                           {steps}
                         </>
                       ),
@@ -210,7 +223,9 @@ export function StatusPill(props: {
               ]}
             />
           </div>
-        )}
+        ) : voice !== null ? (
+          <ComposerDictationLevelPill ownerKey={voice.ownerKey} live={voice.live} />
+        ) : null}
       </div>
     </>
   );
@@ -297,6 +312,7 @@ function FoldingPill(props: {
   readonly item: StatusPillFoldingItem;
   readonly open: boolean;
   readonly steps: ReactNode;
+  readonly meter: ReactNode;
 }) {
   const { item, open } = props;
   const m = useMessages();
@@ -348,6 +364,7 @@ function FoldingPill(props: {
             <ComposerBanner.ToggleIcon expanded={open} />
           </ComposerBanner.Actions>
         </ComposerBanner.Row>
+        {props.meter}
         {props.steps}
       </div>
     </ComposerBanner.Root>

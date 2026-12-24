@@ -4800,7 +4800,7 @@ export default function ChatView(props: ChatViewProps) {
                                                 : projectCloneSendBlockReason))
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
-                                scrollToEndShown={showScrollToBottom && !isThreadFindActive}
+                                statusPillThreadKey={isDraftHeroState ? null : routeThreadKey}
                                 onShowPendingSecret={showPendingSecretStable}
                                 bannerItems={
                                   dockedBannerItems.length === 0

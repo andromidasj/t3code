@@ -7180,6 +7180,36 @@ it("Split: the list a maximized ask covers comes back on the row it was at", asy
   await vi.waitFor(() => expect(firstRowInSight()).toEqual(left));
 });
 
+it("Split: stepping far behind a maximized panel comes back to the open row, with every row drawn", async () => {
+  await using _env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    board: boardWithTwoLineAsks(),
+    replySeen: true,
+  });
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(60));
+  mainList().element().querySelector<HTMLElement>("[data-inbox-row]")!.click();
+  await expect.element(askCard()).toBeVisible();
+  await act(() => useInboxUiStore.setState({ splitMaximized: true }));
+  for (let step = 0; step < 25; step += 1) {
+    await page.getByRole("button", { name: "Next ask", exact: true }).click();
+  }
+  const keys = rowKeys(mainList());
+  const openRow = () =>
+    mainList().element().querySelector('[data-inbox-row][aria-current="true"]')!;
+  await vi.waitFor(() => expect(openRow().getAttribute("data-inbox-key")).toBe(keys[25]));
+  await act(() => useInboxUiStore.setState({ splitMaximized: false }));
+  await vi.waitFor(() => {
+    const list = mainList().element().getBoundingClientRect();
+    const inSight = [...mainList().element().querySelectorAll("[data-inbox-row]")].filter((row) => {
+      const { top, bottom } = row.getBoundingClientRect();
+      return bottom > list.top && top < list.bottom;
+    });
+    expect(inSight).toContain(openRow());
+    expect(inSight.filter((row) => row.childElementCount === 0)).toEqual([]);
+  });
+});
+
 it("keeps the row ⌘↓ reaches in sight in a narrow list as the taller rows above it are drawn", async () => {
   await using _env = await mountInbox({
     view: "inbox",

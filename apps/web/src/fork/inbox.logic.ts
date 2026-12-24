@@ -345,6 +345,9 @@ export function inboxThreadRequest(thread: EnvironmentThreadShell): InboxThreadR
 
 const LIVE_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
 
+export const firstLine = (text: string | null | undefined): string | null =>
+  text?.trim().split("\n")[0]?.trim() || null;
+
 /** A turn item the user answers on its own card: no runtime request waits behind it. */
 export type RequestCardItem = Extract<
   ThreadStructure["turnItems"][number],

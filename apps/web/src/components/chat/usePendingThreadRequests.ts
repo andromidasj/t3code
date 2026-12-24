@@ -1,6 +1,6 @@
 import { useMessages, msg } from "gt-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { activePillQuestion, useStatusPillStore } from "~/fork/statusPill";
+import { useStatusPillStore } from "~/fork/statusPill";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
@@ -348,11 +348,14 @@ export function usePendingThreadRequests(input: {
     pendingRequests.userInputs.length === 0
       ? NO_PENDING_USER_INPUTS
       : derivePendingUserInputs(pendingRequests.userInputs);
-  // Fork: the question the status pill shows.
+  // Fork: the question the status pill was asked to show, else the oldest.
   const pillThreadKey =
     activeThreadId === null ? "" : scopedThreadKey({ environmentId, threadId: activeThreadId });
   const pillChoice = useStatusPillStore((state) => state.shown[pillThreadKey]);
-  const activePendingUserInput = activePillQuestion(pendingUserInputs, pillChoice);
+  const activePendingUserInput =
+    pendingUserInputs.find(({ requestId }) => requestId === pillChoice?.id) ??
+    pendingUserInputs[0] ??
+    null;
   const activePendingRequestKey = userInputDraftKey(
     environmentId,
     activeThreadId,

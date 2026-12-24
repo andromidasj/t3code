@@ -1,5 +1,4 @@
 import {
-  type EnvironmentId,
   type ProviderApprovalDecision,
   type RuntimeRequestId,
   type ScopedThreadRef,
@@ -11,16 +10,12 @@ import type {
 import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react";
 import { ActivityIcon, CircleAlertIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 
 import { ApprovalText } from "~/components/chat/ApprovalText";
-import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
+import { inBannerOrder, type ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
 import { ComposerPendingUserInputPanel } from "~/components/chat/ComposerPendingUserInputPanel";
-import { FeedbackRequestCard } from "~/components/chat/FeedbackRequestCard";
-import { HandoffRequestCard } from "~/components/chat/HandoffRequestCard";
-import { LinkRequestCard } from "~/components/chat/LinkRequestCard";
 import { liveWorkEntryLabel } from "~/components/chat/MessagesTimeline.logic";
-import { SecretRequestCard } from "~/components/chat/SecretRequestCard";
 import { getThreadErrorBannerMessage } from "~/components/chat/ThreadErrorBanner";
 import { PendingApprovalCard } from "~/components/chat/TimelinePendingApprovalRow";
 import { usePendingUserInputDraft } from "~/components/chat/usePendingThreadRequests";
@@ -34,48 +29,31 @@ import {
 import { useQuietThreadVisibleTurnItems } from "~/state/entities";
 
 import { errorHasOwnAction } from "./errorRow";
-import { requestCardWaits, type RequestCardItem } from "./inbox.logic";
+import { firstLine, requestCardWaits } from "./inbox.logic";
 import {
   CARD_KIND,
-  firstLine,
+  isRequestCard,
   REQUEST_ICON,
+  RequestCard,
   requestCardDetail,
   useRequestLabels,
 } from "./PillRequestLine";
-import type { StatusPillFoldingItem, StatusPillItem } from "./StatusPill";
-import { oldestFirst, shownPillItem, useStatusPillStore, type PillRequests } from "./statusPill";
+import type { PillAnnouncement, StatusPillFoldingItem, StatusPillItem } from "./StatusPill";
+import {
+  dropAnsweredFields,
+  oldestFirst,
+  shownPillItem,
+  useStatusPillStore,
+  type PillRequests,
+} from "./statusPill";
 
 type VisibleTurnItem = ThreadStructureVisibleTurnItem;
 
-const isCard = (item: VisibleTurnItem["item"]): item is RequestCardItem => item.type in CARD_KIND;
-
-const isPendingCard = (item: VisibleTurnItem["item"]): item is RequestCardItem =>
-  (item.type === "secret_request" && item.secretStatus === "pending") ||
-  (item.type === "link_request" && item.linkStatus === "pending") ||
-  (item.type === "handoff_request" && item.handoffStatus === "pending") ||
-  (item.type === "feedback_request" && item.feedbackStatus === "pending");
-
-function RequestCard(props: {
-  readonly environmentId: EnvironmentId;
-  readonly item: RequestCardItem;
-}) {
-  const { environmentId, item } = props;
-  switch (item.type) {
-    case "secret_request":
-      return <SecretRequestCard environmentId={environmentId} item={item} visibility="local" />;
-    case "link_request":
-      return <LinkRequestCard environmentId={environmentId} item={item} visibility="local" />;
-    case "handoff_request":
-      return <HandoffRequestCard environmentId={environmentId} item={item} visibility="local" />;
-    case "feedback_request":
-      return <FeedbackRequestCard environmentId={environmentId} item={item} visibility="local" />;
-  }
-}
-
 interface PillThreadRequests {
   readonly approvals: PendingApproval[];
-  readonly activeApproval: PendingApproval | null;
   readonly inputs: PendingUserInput[];
+  /** Those waiting behind it, one id per line. */
+  readonly hidden: string;
 }
 
 export function useStatusPill(input: {
@@ -110,16 +88,18 @@ export function useStatusPill(input: {
   readonly error: {
     readonly id: string;
     readonly text: string;
+    readonly variant: "error" | "warning";
     readonly code: string | null;
+    /** The chat's own row shows it, so the pill needn't. */
+    readonly inRow: boolean;
     readonly body: ReactNode;
   } | null;
   readonly notices: ReadonlyArray<ComposerBannerStackItem>;
   /** The work under way; null while there is none. */
   readonly working: {
-    readonly label: string;
     readonly since: string | null;
-    /** The provider has yet to begin: its label is all there is to say. */
-    readonly starting: boolean;
+    /** What it does before the provider begins; null once it has. */
+    readonly startingLabel: string | null;
   } | null;
 }): {
   readonly items: ReadonlyArray<StatusPillItem>;
@@ -127,8 +107,8 @@ export function useStatusPill(input: {
   /** The requests the message box acts on: only the one the pill shows. */
   readonly composer: PillThreadRequests;
   readonly requests: PillRequests;
-  /** The cards answered since, whose typed fields go. */
-  readonly answered: string;
+  /** What screen readers hear once as it comes, for what the chat's announcer doesn't cover. */
+  readonly announcements: ReadonlyArray<PillAnnouncement>;
 } {
   const gt = useGT();
   const labels = useRequestLabels();
@@ -137,7 +117,9 @@ export function useStatusPill(input: {
   const choice = useStatusPillStore((state) => state.shown[threadKey]);
   const held = (requestId: string) => input.heldRequestIds.has(requestId);
 
-  const requests: ReadonlyArray<StatusPillFoldingItem & { readonly at: number }> = [
+  const requests: ReadonlyArray<
+    StatusPillFoldingItem & { readonly at: number; readonly announced?: boolean }
+  > = [
     ...input.pendingApprovals.map((approval) => ({
       kind: "folding" as const,
       id: approval.requestId,
@@ -187,7 +169,14 @@ export function useStatusPill(input: {
       ),
     })),
     ...input.visibleTurnItems.flatMap(({ item, visibility }) => {
-      if (visibility !== "local" || projection === null || !isPendingCard(item)) return [];
+      if (
+        visibility !== "local" ||
+        projection === null ||
+        !isRequestCard(item) ||
+        item.status !== "waiting"
+      ) {
+        return [];
+      }
       if (
         item.id !== input.namedRequestId &&
         !requestCardWaits(item, projection, input.movedOnAt)
@@ -205,11 +194,11 @@ export function useStatusPill(input: {
           since: DateTime.formatIso(asked),
           icon: REQUEST_ICON[kind],
           // The chat's own announcer speaks for what the thread's shell counts.
-          ...(kind === "handoff" || kind === "feedback" ? { announced: labels[kind] } : {}),
+          announced: kind === "handoff" || kind === "feedback",
           label: labels[kind],
           detail: requestCardDetail(item),
           startsOpen: !overAsk,
-          body: <RequestCard environmentId={environmentId} item={item} />,
+          body: <RequestCard environmentId={environmentId} item={item} visibility={visibility} />,
         },
       ];
     }),
@@ -218,23 +207,22 @@ export function useStatusPill(input: {
   const taskList = input.working !== null ? findLatestTaskList(projection) : null;
   const items: ReadonlyArray<StatusPillItem> = [
     ...requests,
-    ...(input.error === null
+    ...(input.error === null || input.error.inRow
       ? []
       : [
           {
             kind: "folding" as const,
             id: `error:${input.error.id}`,
             waits: false,
+            variant: input.error.variant,
+            icon: (
+              <CircleAlertIcon
+                className={input.error.variant === "error" ? "text-error" : "text-warning"}
+              />
+            ),
             ...(errorHasOwnAction(input.error.code)
-              ? {
-                  variant: "warning" as const,
-                  icon: <CircleAlertIcon className="text-warning" />,
-                  label: gt`Usage limit reached`,
-                  detail: null,
-                }
+              ? { label: gt`Usage limit reached`, detail: null }
               : {
-                  variant: "error" as const,
-                  icon: <CircleAlertIcon className="text-error" />,
                   label: gt({ context: "noun, the thread's last error" })`Error`,
                   detail: firstLine(getThreadErrorBannerMessage(input.error.text)),
                 }),
@@ -243,7 +231,7 @@ export function useStatusPill(input: {
             body: input.error.body,
           },
         ]),
-    ...input.notices.map((notice) => ({
+    ...inBannerOrder(input.notices).map((notice) => ({
       kind: "notice" as const,
       id: `notice:${notice.id}`,
       waits: false,
@@ -258,7 +246,7 @@ export function useStatusPill(input: {
             id: "working",
             waits: false,
             icon: <ActivityIcon />,
-            label: input.working.label,
+            label: input.working.startingLabel ?? gt`Working`,
             detail: taskList?.steps.find((step) => step.status === "running")?.text ?? null,
             since: input.working.since,
             startsOpen: false,
@@ -267,47 +255,72 @@ export function useStatusPill(input: {
                 threadRef={threadRef}
                 taskList={taskList}
                 workspaceRoot={input.workspaceRoot}
-                startingLabel={input.working.starting ? input.working.label : null}
+                startingLabel={input.working.startingLabel}
               />
             ),
           },
         ]),
   ];
 
-  // Over an ask the message box answers the thread's question before the ask, so it shows first.
+  // Over an ask the thread's question comes first: the message box answers it before the ask.
   const preferred =
     choice ??
     (overAsk && input.activeUserInput !== null
-      ? { id: input.activeUserInput.requestId, waiting: [] }
+      ? { id: input.activeUserInput.requestId, among: [] }
       : undefined);
   const shown = shownPillItem(items, preferred);
-  const shownId = shown?.id ?? null;
-  const isShown = (request: { readonly requestId: string }) => request.requestId === shownId;
-  const shownApprovals = input.pendingApprovals.filter(isShown);
-  // Strings, so the chat's rows render only when a request comes or goes.
-  const ids = requests.map(({ id }) => id).join("\n");
-  const answered = input.visibleTurnItems
-    .flatMap(({ item }) => (isCard(item) && item.status !== "waiting" ? [item.id] : []))
-    .join("\n");
+  // Strings, so what the message box and the chat's rows take changes only with the requests.
+  const place = usePillPlaces({
+    threadKey,
+    shownId: shown?.id ?? null,
+    ids: requests.map(({ id }) => id).join("\n"),
+    answered: input.visibleTurnItems
+      .flatMap(({ item }) => (isRequestCard(item) && item.status !== "waiting" ? [item.id] : []))
+      .join("\n"),
+    approvals: input.pendingApprovals,
+    inputs: input.pendingUserInputs,
+  });
   return {
     items,
     shown,
-    composer: overAsk
-      ? {
-          approvals: input.pendingApprovals,
-          activeApproval: input.pendingApprovals[0] ?? null,
-          // First the one the pill's options answer.
-          inputs: input.pendingUserInputs.toSorted(
-            (a, b) => Number(b === input.activeUserInput) - Number(a === input.activeUserInput),
-          ),
-        }
-      : {
-          approvals: shownApprovals,
-          activeApproval: shownApprovals[0] ?? null,
-          inputs: input.pendingUserInputs.filter(isShown),
-        },
+    ...place,
+    announcements: [
+      ...requests.flatMap(({ id, label, announced }) => (announced ? [{ id, text: label }] : [])),
+      ...(input.error === null
+        ? []
+        : [{ id: input.error.id, text: getThreadErrorBannerMessage(input.error.text) }]),
+    ],
+  };
+}
+
+/**
+ * What the message box acts on and the chat's rows leave to the pill. Apart from the hook above,
+ * whose items are new each time, so a render of the chat view alone reaches neither.
+ */
+function usePillPlaces(input: {
+  readonly threadKey: string;
+  readonly shownId: string | null;
+  readonly ids: string;
+  /** The cards answered since, whose typed fields go. */
+  readonly answered: string;
+  readonly approvals: PendingApproval[];
+  readonly inputs: PendingUserInput[];
+}): { readonly composer: PillThreadRequests; readonly requests: PillRequests } {
+  const { threadKey, shownId, ids, answered, approvals, inputs } = input;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears what was typed into answered requests' cards from the memory kept outside React
+  useLayoutEffect(() => {
+    if (answered !== "") dropAnsweredFields(threadKey, answered.split("\n"));
+  }, [threadKey, answered]);
+  const isShown = (request: { readonly requestId: string }) => request.requestId === shownId;
+  return {
+    composer: {
+      approvals: approvals.length === 0 ? approvals : approvals.filter(isShown),
+      inputs: inputs.length === 0 ? inputs : inputs.filter(isShown),
+      hidden: [...approvals, ...inputs]
+        .flatMap((request) => (isShown(request) ? [] : [request.requestId]))
+        .join("\n"),
+    },
     requests: { threadKey, ids: new Set(ids === "" ? [] : ids.split("\n")) },
-    answered,
   };
 }
 

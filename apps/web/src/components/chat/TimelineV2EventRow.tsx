@@ -3,12 +3,8 @@ import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { WorkLogBlock } from "./WorkLog";
 import { use } from "react";
 import { V2LifecycleRow } from "./V2LifecycleRow";
-import { FeedbackRequestCard } from "./FeedbackRequestCard";
-import { HandoffRequestCard } from "./HandoffRequestCard";
-import { LinkRequestCard } from "./LinkRequestCard";
-import { SecretRequestCard } from "./SecretRequestCard";
 import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
-import { PillRequestCardRow } from "~/fork/PillRequestLine";
+import { isRequestCard, PillRequestCardRow } from "~/fork/PillRequestLine";
 
 export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "event" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -50,48 +46,13 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       </WorkLogBlock>
     );
   }
-  if (item.type === "secret_request") {
+  if (isRequestCard(item)) {
     return (
-      <PillRequestCardRow item={item}>
-        <SecretRequestCard
-          environmentId={ctx.activeThreadEnvironmentId}
-          item={item}
-          visibility={visibility}
-        />
-      </PillRequestCardRow>
-    );
-  }
-  if (item.type === "feedback_request") {
-    return (
-      <PillRequestCardRow item={item}>
-        <FeedbackRequestCard
-          environmentId={ctx.activeThreadEnvironmentId}
-          item={item}
-          visibility={visibility}
-        />
-      </PillRequestCardRow>
-    );
-  }
-  if (item.type === "handoff_request") {
-    return (
-      <PillRequestCardRow item={item}>
-        <HandoffRequestCard
-          environmentId={ctx.activeThreadEnvironmentId}
-          item={item}
-          visibility={visibility}
-        />
-      </PillRequestCardRow>
-    );
-  }
-  if (item.type === "link_request") {
-    return (
-      <PillRequestCardRow item={item}>
-        <LinkRequestCard
-          environmentId={ctx.activeThreadEnvironmentId}
-          item={item}
-          visibility={visibility}
-        />
-      </PillRequestCardRow>
+      <PillRequestCardRow
+        environmentId={ctx.activeThreadEnvironmentId}
+        item={item}
+        visibility={visibility}
+      />
     );
   }
   const lifecycleRow = (

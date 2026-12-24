@@ -6,30 +6,16 @@ import {
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 
-/** The error rows of the chat the user can see now, by turn item. */
-const useSeenErrorRows = create<{ readonly ids: ReadonlySet<string> }>(() => ({ ids: new Set() }));
+/** The error rows the chat has mounted, by turn item. */
+const useErrorRows = create<Readonly<Record<string, HTMLElement>>>(() => ({}));
 
-function setSeen(id: string, seen: boolean): void {
-  useSeenErrorRows.setState((state) => {
-    if (state.ids.has(id) === seen) return state;
-    const ids = new Set(state.ids);
-    if (seen) ids.add(id);
-    else ids.delete(id);
-    return { ids };
-  });
-}
-
-/** Ref of an error row: whether it is on screen, above the message box that floats over the chat. */
+/** Ref of an error row, for useErrorOutOfView. */
 export const watchErrorRow = (id: string) => (row: HTMLElement | null) => {
   if (row === null) return;
-  const observer = new IntersectionObserver(
-    (entries) => setSeen(id, entries.at(-1)?.isIntersecting === true),
-    { rootMargin: "0px 0px -120px 0px" },
-  );
-  observer.observe(row);
+  useErrorRows.setState({ [id]: row });
   return () => {
-    observer.disconnect();
-    setSeen(id, false);
+    const { [id]: mounted, ...rest } = useErrorRows.getState();
+    if (mounted === row) useErrorRows.setState(rest, true);
   };
 };
 
@@ -55,16 +41,34 @@ export const errorHasOwnAction = (code: string | null) =>
 
 const OUT_OF_VIEW_MS = 400;
 
-/** Whether the error's row can't tell the user: there is none, or it has been off screen a moment. */
-export function useErrorOutOfView(rowId: string | null): boolean {
-  const seen = useSeenErrorRows((state) => rowId !== null && state.ids.has(rowId));
+/**
+ * Whether the error's row can't tell the user: there is none, or it has been off screen a moment.
+ * The message box floats over the chat, so its height in `coveredBelow` counts as off screen.
+ */
+export function useErrorOutOfView(rowId: string | null, coveredBelow: number): boolean {
+  const row = useErrorRows((rows) => (rowId === null ? undefined : rows[rowId]));
   const [unseen, setUnseen] = useState<string | null>(null);
-  if (seen && unseen === rowId) setUnseen(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer lets a row that is just mounting, or passing by in a scroll, report itself first
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- watches whether the row is on screen; the timer lets one just mounting, or passing by in a scroll, report itself first
   useEffect(() => {
-    if (rowId === null || seen) return;
-    const timer = window.setTimeout(() => setUnseen(rowId), OUT_OF_VIEW_MS);
-    return () => window.clearTimeout(timer);
-  }, [rowId, seen]);
-  return rowId === null || (!seen && unseen === rowId);
+    if (rowId === null) return;
+    let timer = window.setTimeout(() => setUnseen(rowId), OUT_OF_VIEW_MS);
+    if (row === undefined) return () => window.clearTimeout(timer);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        window.clearTimeout(timer);
+        if (entries.at(-1)?.isIntersecting) setUnseen(null);
+        else timer = window.setTimeout(() => setUnseen(rowId), OUT_OF_VIEW_MS);
+      },
+      {
+        root: row.closest(".messages-timeline-scroll"),
+        rootMargin: `0px 0px -${coveredBelow}px 0px`,
+      },
+    );
+    observer.observe(row);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [rowId, row, coveredBelow]);
+  return rowId === null || unseen === rowId;
 }

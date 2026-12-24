@@ -10,7 +10,13 @@ export function createComposerTypingGuardState() {
 }
 
 type TypingGuardEvent =
-  | { type: "requests"; requestIds: readonly string[]; now: number }
+  | {
+      type: "requests";
+      requestIds: readonly string[];
+      /** Fork: still pending but not in the message box, so coming back to it is new to the user. */
+      hiddenIds?: readonly string[];
+      now: number;
+    }
   | { type: "type"; now: number }
   | { type: "focus" | "blur" | "send" | "idle" };
 
@@ -21,6 +27,7 @@ export function updateComposerTypingGuard(
   switch (event.type) {
     case "requests": {
       const seen = new Set(state.seen);
+      for (const id of event.hiddenIds ?? []) seen.delete(id);
       const held = new Set([...state.held].filter((id) => event.requestIds.includes(id)));
       for (const id of event.requestIds) {
         if (

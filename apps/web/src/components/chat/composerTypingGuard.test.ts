@@ -30,4 +30,26 @@ describe("composer typing guard", () => {
     });
     expect([...state.held]).toEqual(["new-question"]);
   });
+
+  it("holds a request seen before when it comes back from behind another while typing", () => {
+    let state = updateComposerTypingGuard(createComposerTypingGuardState(), {
+      type: "requests",
+      requestIds: ["question"],
+      now: 0,
+    });
+    state = updateComposerTypingGuard(state, {
+      type: "requests",
+      requestIds: ["approval"],
+      hiddenIds: ["question"],
+      now: 500,
+    });
+    state = updateComposerTypingGuard(state, { type: "focus" });
+    state = updateComposerTypingGuard(state, { type: "type", now: 1000 });
+    state = updateComposerTypingGuard(state, {
+      type: "requests",
+      requestIds: ["question"],
+      now: 1200,
+    });
+    expect([...state.held]).toEqual(["question"]);
+  });
 });

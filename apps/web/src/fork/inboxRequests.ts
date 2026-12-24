@@ -23,6 +23,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 
 import {
+  firstLine,
   inboxRequestKey,
   inboxThreadRequest,
   withLoadedRequests,
@@ -63,10 +64,9 @@ function requestCardItemId(pending: CardRequest): TurnItemId {
 }
 
 const asked = (text: string | null | undefined): Pick<InboxRequestCard, "title" | "text"> => {
-  const whole = text?.trim() ?? "";
-  const line = whole.split("\n")[0]!.trim();
-  if (line === "") return { title: null };
-  return line === whole ? { title: line } : { title: line, text: whole };
+  const whole = text?.trim() || null;
+  const title = firstLine(whole);
+  return whole === null || title === whole ? { title } : { title, text: whole };
 };
 
 /** What a request's card asks, by the card's own words; null for an item that is no card. */

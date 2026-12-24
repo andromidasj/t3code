@@ -1,7 +1,8 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, CircleAlertIcon } from "lucide-react";
 import {
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -9,10 +10,12 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { ComposerBanner, type ComposerBannerVariant } from "~/components/chat/ComposerBanner";
 import {
   ComposerBannerStack,
+  isUrgentNotice,
   type ComposerBannerStackItem,
 } from "~/components/chat/ComposerBannerStack";
 import {
@@ -21,6 +24,7 @@ import {
 } from "~/components/chat/ComposerSpeechButton";
 import { formatWorkingTimerNow } from "~/components/chat/TimelineWorkGroupRows.logic";
 import { Button } from "~/components/ui/button";
+import { useLiveRegion } from "~/hooks/useLiveRegion";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
@@ -29,7 +33,6 @@ import { textDirection } from "~/textDirection";
 import { dropSecondPress } from "./inboxSecondPress";
 import { KeptFieldsContext } from "./keptFields";
 import {
-  dropAnsweredFields,
   pillKeptFields,
   pillOpenKey,
   setPillOpen,
@@ -55,8 +58,6 @@ export interface StatusPillFoldingItem extends StatusPillItemBase {
   readonly startsOpen: boolean;
   /** The provider's question: Space and Inbox keys leave its digits alone, folded too. */
   readonly question?: boolean;
-  /** What screen readers hear when it comes, for a request the chat's announcer doesn't cover. */
-  readonly announced?: string;
   readonly body: ReactNode;
 }
 
@@ -68,11 +69,22 @@ interface StatusPillNoticeItem extends StatusPillItemBase {
 
 export type StatusPillItem = StatusPillFoldingItem | StatusPillNoticeItem;
 
+export interface PillAnnouncement {
+  readonly id: string;
+  readonly text: string;
+}
+
 interface PillFocus {
   readonly itemId: string | null;
   readonly step: string | undefined;
   readonly field: boolean;
+  /** The keyboard put it there. After a click, what's typed next is for the message box. */
+  keyboard: boolean;
+  /** Around the pill and the message box, whose banner may hold the folded pill. */
+  readonly place: HTMLElement | null;
 }
+
+const PLACE = "[data-chat-composer-overlay]";
 
 const PILL_FIELD = "input:not([type=hidden]), textarea";
 
@@ -106,69 +118,97 @@ export function StatusPill(props: {
   readonly environmentId: EnvironmentId;
   readonly items: ReadonlyArray<StatusPillItem>;
   readonly shown: StatusPillItem | null;
-  /** The answered requests, by line. */
-  readonly answered: string;
+  readonly announcements: ReadonlyArray<PillAnnouncement>;
   /** Folded, it is a StatusPillChip on another banner. */
   readonly foldsAway: boolean;
 }) {
-  const { threadKey, items, answered } = props;
+  const { threadKey, items, announcements } = props;
   const voice = useStatusPillStore((state) => state.voice[threadKey] ?? null);
   const open = usePillOpen(threadKey, props.shown);
   const shown = open || !props.foldsAway ? props.shown : null;
 
-  const waiting = items.flatMap((item) => (item.waits ? [item.id] : []));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears what was typed into answered requests' cards from the memory kept outside React
-  useLayoutEffect(() => {
-    if (answered !== "") dropAnsweredFields(threadKey, answered.split("\n"));
-  }, [threadKey, answered]);
-
   const frameRef = useRef<HTMLDivElement>(null);
-  // What of the pill had the keyboard.
+  const { regionRef, announce } = useLiveRegion();
+  const announced = useRef<ReadonlySet<string>>(new Set());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes each new state once to the live region: the pill mounts and unmounts what it shows, so a role on that would repeat it
+  useEffect(() => {
+    const before = announced.current;
+    const texts = announcements.flatMap(({ id, text }) => (before.has(id) ? [] : [text]));
+    const now = new Set(announcements.map(({ id }) => id));
+    for (const item of items) {
+      if (before.has(item.id)) now.add(item.id);
+      else if (item === shown && item.kind === "notice" && isUrgentNotice(item.notice)) {
+        now.add(item.id);
+        texts.push(
+          frameRef.current?.querySelector("[data-composer-banner-stack]")?.textContent ?? "",
+        );
+      }
+    }
+    announced.current = now;
+    if (texts.length > 0) announce(texts.join(". "));
+  });
+
+  // What of the pill had focus.
   const focused = useRef<PillFocus | null>(null);
+  const stepped = useRef(false);
   const shownRequest = shown?.waits ? shown.id : null;
   const lastRequest = useRef(shownRequest);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- after a commit that swaps the shown item or folds it, drops the press that answered the last one and returns focus the swap took from the page
   useLayoutEffect(() => {
-    if (lastRequest.current !== null && shownRequest !== null) {
-      if (lastRequest.current !== shownRequest) dropSecondPress();
+    if (
+      lastRequest.current !== null &&
+      shownRequest !== null &&
+      lastRequest.current !== shownRequest &&
+      !stepped.current
+    ) {
+      dropSecondPress();
     }
     lastRequest.current = shownRequest;
-    const frame = frameRef.current;
-    const page = frame?.ownerDocument;
+    stepped.current = false;
     const last = focused.current;
-    if (frame === null || page === undefined || last === null) return;
+    if (last === null || last.place === null || props.shown === null) return;
+    const page = last.place.ownerDocument;
     if (page.activeElement !== null && page.activeElement !== page.body) {
-      if (!frame.contains(page.activeElement)) focused.current = null;
+      if (!frameRef.current?.contains(page.activeElement)) focused.current = null;
       return;
     }
+    const same = last.itemId === props.shown.id;
+    const find = (selector: string) => last.place?.querySelector<HTMLElement>(selector);
     // A reload can take the request off the page for a moment: its field gets the keyboard back.
-    const sameField = last.field && last.itemId === shown?.id;
     const next =
-      (last.step === undefined
-        ? null
-        : frame.querySelector<HTMLElement>(`[data-pill-step="${last.step}"]`)) ??
-      (sameField ? frame.querySelector<HTMLElement>(PILL_FIELD) : null) ??
-      frame.querySelector<HTMLElement>("[data-pill-toggle]");
-    if (next === null) focused.current = null;
-    else next.focus({ preventScroll: true });
+      last.field && same
+        ? (find(`[data-status-pill] :is(${PILL_FIELD})`) ?? find("[data-pill-toggle]"))
+        : last.keyboard && (last.step !== undefined || same || props.shown.waits)
+          ? ((last.step === undefined ? null : find(`[data-pill-step="${last.step}"]`)) ??
+            find("[data-pill-toggle]"))
+          : null;
+    if (next) next.focus({ preventScroll: true });
+    else focused.current = null;
   });
 
   const step = (delta: number) => {
     const index = items.findIndex((item) => item.id === shown?.id);
     const next = items[(index + delta + items.length) % items.length];
-    if (next !== undefined) showPillItem(threadKey, next.id, waiting);
+    if (next === undefined) return;
+    stepped.current = true;
+    showPillItem(
+      threadKey,
+      next.id,
+      items.map(({ id }) => id),
+    );
   };
   const steps =
     items.length > 1 && shown !== null ? (
-      <PillSteps position={items.indexOf(shown) + 1} count={items.length} onStep={step} />
+      <PillSteps
+        position={items.indexOf(shown) + 1}
+        count={items.length}
+        errorWaits={errorWaitsBehind(items, shown)}
+        onStep={step}
+      />
     ) : null;
 
-  const announced = items.find((item) => item.kind === "folding" && item.announced !== undefined);
-  const announcer = (
-    <span role="status" className="sr-only">
-      {announced?.kind === "folding" ? announced.announced : null}
-    </span>
-  );
+  // No role="status", which some readers drop in Chromium; see ThreadActivityAnnouncer.
+  const announcer = <div ref={regionRef} aria-live="polite" className="sr-only" />;
   const meter =
     voice === null ? null : (
       <span className="flex w-20 shrink-0 items-center" data-pill-voice>
@@ -183,12 +223,20 @@ export function StatusPill(props: {
         ref={frameRef}
         data-status-pill
         className="mb-2 flex min-w-0 justify-center"
-        onKeyDownCapture={dropHeldKey}
+        onKeyDownCapture={(event) => {
+          if (focused.current !== null) focused.current.keyboard = true;
+          dropHeldKey(event);
+        }}
+        onPointerDownCapture={() => {
+          if (focused.current !== null) focused.current.keyboard = false;
+        }}
         onFocusCapture={(event: FocusEvent<HTMLElement>) => {
           focused.current = {
             itemId: shown?.id ?? null,
             step: event.target.closest<HTMLElement>("[data-pill-step]")?.dataset.pillStep,
             field: event.target.matches(PILL_FIELD),
+            keyboard: event.target.matches(":focus-visible"),
+            place: event.currentTarget.closest<HTMLElement>(PLACE),
           };
         }}
         onBlurCapture={() => (focused.current = null)}
@@ -207,19 +255,20 @@ export function StatusPill(props: {
           <div key={shown.id} ref={letPressesPass} className="w-full max-w-xl">
             <ComposerBannerStack
               detached
+              quiet
               items={[
-                steps === null && meter === null
-                  ? shown.notice
-                  : {
-                      ...shown.notice,
-                      actions: (
-                        <>
-                          {shown.notice.actions}
-                          {meter}
-                          {steps}
-                        </>
-                      ),
-                    },
+                {
+                  ...shown.notice,
+                  // Always one fragment, so its buttons stay the same elements as the rest comes.
+                  actions:
+                    shown.notice.actions || meter || steps ? (
+                      <>
+                        {shown.notice.actions}
+                        {meter}
+                        {steps}
+                      </>
+                    ) : undefined,
+                },
               ]}
             />
           </div>
@@ -238,15 +287,19 @@ function usePillOpen(threadKey: string, item: StatusPillItem | null): boolean {
   return item?.kind === "folding" && (chosen ?? item.startsOpen);
 }
 
+/** An error the pill doesn't show now, such as an answer that failed to send. */
+const errorWaitsBehind = (items: ReadonlyArray<StatusPillItem>, shown: StatusPillItem) =>
+  items.some((item) => item !== shown && item.kind === "folding" && item.variant === "error");
+
 /** The folded pill as a button on another banner, so an Inbox ask's own layers stay the only ones. */
 export function StatusPillChip(props: {
   readonly threadKey: string;
-  readonly item: StatusPillItem | null;
-  readonly count: number;
+  readonly items: ReadonlyArray<StatusPillItem>;
+  readonly shown: StatusPillItem | null;
 }) {
-  const { threadKey, item, count } = props;
-  const open = usePillOpen(threadKey, item);
-  if (item?.kind !== "folding" || open) return null;
+  const { threadKey, items, shown } = props;
+  const open = usePillOpen(threadKey, shown);
+  if (shown?.kind !== "folding" || open) return null;
   return (
     <Button
       ref={letPressesPass}
@@ -254,23 +307,55 @@ export function StatusPillChip(props: {
       variant="outline"
       data-pill-toggle
       aria-expanded={false}
-      onClick={() => setPillOpen(threadKey, item.id, true)}
+      onKeyDown={dropHeldKey}
+      onClick={(event) => {
+        const place = event.currentTarget.closest(PLACE);
+        // Chosen too, so a request that comes later doesn't take its place.
+        flushSync(() => {
+          showPillItem(
+            threadKey,
+            shown.id,
+            items.map(({ id }) => id),
+          );
+          setPillOpen(threadKey, shown.id, true);
+        });
+        // The pill takes this button's place: a keyboard's focus goes to it, never to an answer.
+        if (event.detail === 0) {
+          place?.querySelector<HTMLElement>("[data-pill-toggle]")?.focus({ preventScroll: true });
+        }
+      }}
     >
-      <span aria-hidden className={cn(item.waits && "text-warning")}>
-        {item.icon}
+      <span aria-hidden className={cn(shown.waits && "text-warning")}>
+        {shown.icon}
       </span>
       <span className="max-w-48 truncate">
         {/* A folded error says what went wrong; a request's banner has no room for what it asks. */}
-        {item.waits ? item.label : (item.detail ?? item.label)}
+        {shown.waits ? shown.label : (shown.detail ?? shown.label)}
       </span>
-      {count > 1 ? <span className="tabular-nums">{`1/${count}`}</span> : null}
+      {errorWaitsBehind(items, shown) ? <ErrorWaitsIcon /> : null}
+      {items.length > 1 ? (
+        <span className="tabular-nums">{`${items.indexOf(shown) + 1}/${items.length}`}</span>
+      ) : null}
     </Button>
+  );
+}
+
+function ErrorWaitsIcon() {
+  const gt = useGT();
+  return (
+    <CircleAlertIcon
+      role="img"
+      aria-label={gt({ context: "noun, the thread's last error" })`Error`}
+      className="size-3.5 shrink-0 text-error"
+      data-pill-error-waits
+    />
   );
 }
 
 function PillSteps(props: {
   readonly position: number;
   readonly count: number;
+  readonly errorWaits: boolean;
   readonly onStep: (delta: number) => void;
 }) {
   const gt = useGT();
@@ -292,6 +377,7 @@ function PillSteps(props: {
       >
         <ChevronLeftIcon />
       </Button>
+      {props.errorWaits ? <ErrorWaitsIcon /> : null}
       <ComposerBanner.Count data-pill-count>{`${position}/${count}`}</ComposerBanner.Count>
       <Button
         size="icon-xs"
@@ -315,7 +401,6 @@ function FoldingPill(props: {
   readonly meter: ReactNode;
 }) {
   const { item, open } = props;
-  const m = useMessages();
   const bodyId = useId();
   return (
     <ComposerBanner.Root
@@ -357,7 +442,7 @@ function FoldingPill(props: {
               </span>
             )}
             {item.since === null ? null : (
-              <PillTime environmentId={props.environmentId} since={item.since} m={m} />
+              <PillTime environmentId={props.environmentId} since={item.since} />
             )}
           </ComposerBanner.Content>
           <ComposerBanner.Actions>
@@ -372,12 +457,9 @@ function FoldingPill(props: {
 }
 
 /** Rewrites its own text each second; nothing around it renders for the time. */
-function PillTime(props: {
-  readonly environmentId: EnvironmentId;
-  readonly since: string;
-  readonly m: ReturnType<typeof useMessages>;
-}) {
-  const { environmentId, since, m } = props;
+function PillTime(props: { readonly environmentId: EnvironmentId; readonly since: string }) {
+  const { environmentId, since } = props;
+  const m = useMessages();
   return (
     <span
       ref={tickTextContent(() => formatWorkingTimerNow(since, environmentId, m), true)}

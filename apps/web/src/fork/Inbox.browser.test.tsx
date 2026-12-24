@@ -11768,7 +11768,8 @@ it("shows a thread's error once: in its row while on screen, else in the status 
   await vi.waitFor(() => expect(statusPill()?.textContent).toContain(message));
   await scrollBy(8000);
   await vi.waitFor(() => expect(statusPill()).toBeNull());
-  expect(page.getByText(message).elements()).toHaveLength(1);
+  const seen = page.getByText(message).elements();
+  expect(seen.filter((element) => element.closest("[aria-live]") === null)).toHaveLength(1);
 
   await scrollBy(-4000);
   await vi.waitFor(() => expect(statusPill()).not.toBeNull());
@@ -11832,4 +11833,128 @@ it("shows one request at a time in the status pill, keeping a typed secret throu
   // Folded as it was left.
   await page.getByRole("button", { name: /^Asking for a secret/, expanded: false }).click();
   await vi.waitFor(() => expect(field()?.value).toBe("half-typed"));
+});
+
+it("leaves what's typed after a clicked approval to the message box, not to the pill's next state", async () => {
+  const asked = threadWithApprovalCard("pill-approve");
+  await using env = await mountInbox({ threads: [asked], spacesOff: true });
+  await openThread(env.router, asked);
+  await page.getByRole("button", { name: "Allow once" }).click();
+  await vi.waitFor(() => expect(runtimeResponses()).toHaveLength(1));
+  updateFakeThread(
+    {
+      ...asked,
+      working: "running",
+      runs: [{ ...asked.runs[0]!, status: "running", completedAt: null }],
+      items: asked.items.map((item) =>
+        item.type === "approval_request"
+          ? { ...item, status: "completed", completedAt: LATER_AT }
+          : item,
+      ),
+      runtimeRequests: [
+        { ...asked.runtimeRequests![0]!, status: "resolved", resolvedAt: LATER_AT },
+      ],
+      pendingRuntimeRequest: null,
+    },
+    { detail: true },
+  );
+  await vi.waitFor(() => expect(statusPill()?.textContent).toMatch(/^Starting/));
+  await userEvent.keyboard("next");
+  await expect.element(itemEditor()).toMatchTextContent("next");
+});
+
+it("pastes each key into its own secret: the one the pill shows, then the one still empty", async () => {
+  const asked = threadAskingForSecret("pill-keys", "Deploy token");
+  const run = { ...asked.runs[0]!, status: "waiting" as const, completedAt: null };
+  const first = { ...asked.items.at(-1)!, runId: run.id };
+  const thread = {
+    ...asked,
+    runs: [run],
+    working: "waiting",
+    items: [
+      ...asked.items.slice(0, -1),
+      first,
+      {
+        ...first,
+        id: TurnItemId.make("pill-keys-second"),
+        ordinal: 3,
+        label: "Registry token",
+        startedAt: LATER_AT,
+        updatedAt: LATER_AT,
+      } as OrchestrationV2TurnItem,
+    ],
+    runtimeRequests: [],
+  } satisfies FakeThread;
+  await using env = await mountInbox({ threads: [thread], spacesOff: true });
+  await openThread(env.router, thread);
+  const field = () =>
+    document.querySelector<HTMLInputElement>('form[data-v2-item-type="secret_request"] input');
+  const shownSecret = () => field()?.closest("form")?.getAttribute("data-request-id");
+  await vi.waitFor(() => expect(pillCount()).toBe("1/2"));
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await vi.waitFor(() => expect(shownSecret()).toBe("pill-keys-second"));
+  const paste = (key: string) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", key);
+    itemEditor()
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+  };
+  const registryKey = `npm_${"aBC1".repeat(9)}`;
+  const deployKey = `npm_${"zYX2".repeat(9)}`;
+  await userEvent.click(itemEditor());
+  paste(registryKey);
+  await vi.waitFor(() => expect(field()?.value).toBe(registryKey));
+  expect(shownSecret()).toBe("pill-keys-second");
+  paste(deployKey);
+  await vi.waitFor(() => expect(shownSecret()).toBe("pill-keys-secret"));
+  expect(field()?.value).toBe(deployKey);
+  await expect.element(itemEditor()).not.toMatchTextContent("npm_");
+});
+
+it("over an ask, keeps the secret being typed when a question comes, and sends to the ask while it shows", async () => {
+  const secret = threadAskingForSecret("asking", "Deploy token");
+  await using env = await mountInbox({
+    view: "inbox",
+    threads: [secret],
+    board: {
+      ...BOARD,
+      desks: [{ ...BOARD.desks[0]!, thread: `t3-thread://v2/${ENVIRONMENT_ID}/${secret.id}` }],
+    },
+  });
+  await mainRow(/Send the launch note\?/).click();
+  await vi.waitFor(() =>
+    expect(env.router.state.location.search).toMatchObject({ inboxItem: "studio/copy" }),
+  );
+  const folded = page.getByRole("button", { name: "Asking for a secret", expanded: false });
+  await expect.element(folded).toBeVisible();
+  // By keyboard the pill that takes the button's place takes its focus.
+  folded.element().focus();
+  await userEvent.keyboard("{Enter}");
+  const field = () =>
+    document.querySelector<HTMLInputElement>('form[data-v2-item-type="secret_request"] input');
+  await vi.waitFor(() => expect(field()).not.toBeNull());
+  expect(document.activeElement).toBe(statusPill()?.querySelector("[data-pill-toggle]"));
+  await userEvent.click(page.elementLocator(field()!));
+  await userEvent.keyboard("12");
+
+  const question = ASKING_THREAD.items.find((item) => item.type === "user_input_request")!;
+  updateFakeThread(
+    {
+      ...secret,
+      items: [...secret.items, { ...question, ordinal: 3 }],
+      runtimeRequests: ASKING_THREAD.runtimeRequests!,
+    },
+    { detail: true },
+  );
+  await vi.waitFor(() => expect(pillCount()).toMatch(/^\d\/2$/));
+  await userEvent.keyboard("1");
+  expect(field()?.value).toBe("121");
+  await userEvent.click(itemEditor());
+  await insertText("Do not publish");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(1));
+  expect(runtimeResponses()).toEqual([]);
 });

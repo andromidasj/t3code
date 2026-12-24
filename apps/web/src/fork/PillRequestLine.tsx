@@ -1,3 +1,5 @@
+import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import {
   KeyRoundIcon,
@@ -7,13 +9,18 @@ import {
   MonitorUpIcon,
   ShieldIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { use, type ReactNode } from "react";
 
+import { FeedbackRequestCard } from "~/components/chat/FeedbackRequestCard";
+import { HandoffRequestCard } from "~/components/chat/HandoffRequestCard";
+import { LinkRequestCard } from "~/components/chat/LinkRequestCard";
+import { SecretRequestCard } from "~/components/chat/SecretRequestCard";
 import { WorkLogButton } from "~/components/chat/WorkLog";
 
-import type { InboxRequestKind, RequestCardItem } from "./inbox.logic";
+import { firstLine, type InboxRequestKind, type RequestCardItem } from "./inbox.logic";
 import { useInboxRequestLabels } from "./InboxRequestBar";
-import { usePillRequest } from "./statusPill";
+import { KeptFieldsContext } from "./keptFields";
+import { pillKeptFields, PillRequestsContext, usePillRequest } from "./statusPill";
 
 export type RequestCardKind = InboxRequestKind | "handoff" | "feedback";
 
@@ -46,8 +53,27 @@ export const CARD_KIND = {
   feedback_request: "feedback",
 } as const satisfies Record<RequestCardItem["type"], RequestCardKind>;
 
-export const firstLine = (text: string | null | undefined): string | null =>
-  text?.trim().split("\n")[0]?.trim() || null;
+export const isRequestCard = (item: { readonly type: string }): item is RequestCardItem =>
+  item.type in CARD_KIND;
+
+/** The controls of a request the user answers on its card, in the pill or the chat. */
+export function RequestCard(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: RequestCardItem;
+  readonly visibility: ThreadStructureVisibleTurnItem["visibility"];
+}) {
+  const { item, ...place } = props;
+  switch (item.type) {
+    case "secret_request":
+      return <SecretRequestCard {...place} item={item} />;
+    case "link_request":
+      return <LinkRequestCard {...place} item={item} />;
+    case "handoff_request":
+      return <HandoffRequestCard {...place} item={item} />;
+    case "feedback_request":
+      return <FeedbackRequestCard {...place} item={item} />;
+  }
+}
 
 /** What a request card asks, for the pill's folded line and the chat's. */
 export function requestCardDetail(item: RequestCardItem): string | null {
@@ -85,13 +111,22 @@ export function PillRequestLine(props: {
   );
 }
 
-/** A request card's line in the chat, or its card where no pill holds it. */
+/**
+ * A request card's line in the chat, or its card where no pill holds it. One the pill let go still
+ * pending, as when the user writes on, keeps what was picked in it there.
+ */
 export function PillRequestCardRow(props: {
+  readonly environmentId: EnvironmentId;
   readonly item: RequestCardItem;
-  readonly children: ReactNode;
+  readonly visibility: ThreadStructureVisibleTurnItem["visibility"];
 }) {
   const open = usePillRequest(props.item.id);
-  if (open === null) return props.children;
+  const threadKey = use(PillRequestsContext)?.threadKey;
+  if (open === null) {
+    const card = <RequestCard {...props} />;
+    if (threadKey === undefined) return card;
+    return <KeptFieldsContext value={pillKeptFields(threadKey)}>{card}</KeptFieldsContext>;
+  }
   return (
     <PillRequestLine
       kind={CARD_KIND[props.item.type]}

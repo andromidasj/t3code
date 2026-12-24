@@ -340,7 +340,6 @@ import {
 } from "@t3tools/client-runtime/providerSkills";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Kbd } from "../ui/kbd";
-import { fillPendingSecretRequest } from "./SecretRequestCard";
 import { appendPendingKeys, hasPendingKeys, isPendingKey, usePendingKeys } from "./pendingKeys";
 import { PastedSecretChips } from "./PastedSecretChips";
 import { useAtomValue } from "@effect/atom-react";
@@ -532,8 +531,10 @@ export interface ChatComposerProps {
   bannerItems: readonly ComposerBannerStackItem[];
   /** Fork: the thread whose status pill shows the dictation level; null without one. */
   statusPillThreadKey: string | null;
-  /** Fork: puts a waiting secret's field in front, for the key pasted into the message box. */
-  onShowPendingSecret: () => void;
+  /** Fork: puts a key pasted into the message box in a waiting secret's field, if one takes it. */
+  onFillPendingSecret: (value: string) => boolean;
+  /** Fork: the requests waiting behind the one the status pill shows, one per line. */
+  hiddenRequestIds: string;
   resumeCompactionTokens: number | null;
   keepFullHistory: boolean;
   onToggleKeepFullHistory: () => void;
@@ -833,10 +834,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onFocus: onTypingGuardFocus,
     onBlur: onTypingGuardBlur,
     onSend: onTypingGuardSend,
-  } = useComposerTypingGuard(composerDraftTargetKey, [
-    ...pendingApprovals.map((request) => request.requestId),
-    ...incomingPendingUserInputs.map((request) => request.requestId),
-  ]);
+  } = useComposerTypingGuard(
+    composerDraftTargetKey,
+    [
+      ...pendingApprovals.map((request) => request.requestId),
+      ...incomingPendingUserInputs.map((request) => request.requestId),
+    ],
+    props.hiddenRequestIds.split("\n"),
+  );
   // A layout effect so the timeline never paints a held approval as answerable.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes held requests to the timeline without lifting per-keystroke typing state
   useLayoutEffect(() => {
@@ -3969,19 +3974,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const paste = detectPastedSecrets(readPastedPlainText(data), clipboard.text);
     if (!paste) return false;
     const [first] = paste.secrets;
-    if (canOperateThread && first && paste.secrets.length === 1 && !paste.text) {
-      props.onShowPendingSecret();
-    }
     if (
       canOperateThread &&
       first &&
       paste.secrets.length === 1 &&
       !paste.text &&
-      fillPendingSecretRequest(
-        environmentId,
-        activeThreadId ?? routeThreadRef.threadId,
-        first.value,
-      )
+      props.onFillPendingSecret(first.value)
     ) {
       return true;
     }

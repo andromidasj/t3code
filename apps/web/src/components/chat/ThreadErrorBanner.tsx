@@ -83,6 +83,16 @@ export function isThreadErrorBannerDismissedForSession(bannerKey: string | null)
   return bannerKey !== null && sessionDismissedThreadErrorBannerKeys.has(bannerKey);
 }
 
+export const threadErrorVariant = (
+  errorClass: string | null | undefined,
+  errorCode: string | null | undefined,
+) =>
+  errorClass === "usage_limit" ||
+  errorCode === CHATGPT_USAGE_LIMIT_CODE ||
+  errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE
+    ? ("warning" as const)
+    : ("error" as const);
+
 /** Fork: without a frame or icon, which the status pill around it has. */
 export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   error,
@@ -99,9 +109,16 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   if (!error) return null;
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
-  const variant = errorClass === "usage_limit" || chatGptLimit ? "warning" : "error";
+  const variant = threadErrorVariant(errorClass, errorCode);
   return (
-    <Alert variant={variant} surface="plain" controlAlignment="first-line" data-variant={variant}>
+    <Alert
+      // The pill speaks for it, once.
+      role={undefined}
+      variant={variant}
+      surface="plain"
+      controlAlignment="first-line"
+      data-variant={variant}
+    >
       <AlertDescription>
         {chatGptLimit ? (
           <div className="space-y-1">

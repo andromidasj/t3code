@@ -73,7 +73,7 @@ import {
 import { InboxRequestBar } from "~/fork/InboxRequestBar";
 import { errorHasOwnAction, errorRowId, useErrorOutOfView } from "~/fork/errorRow";
 import { StatusPill, StatusPillChip } from "~/fork/StatusPill";
-import { openPillRequest, PillRequestsContext } from "~/fork/statusPill";
+import { openPillRequest, useStatusPillStore } from "~/fork/statusPill";
 import { useStatusPill } from "~/fork/useStatusPill";
 import { useInboxMode, useRouteInboxRequest } from "~/fork/inboxView";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
@@ -437,7 +437,9 @@ import {
   isThreadErrorBannerDismissedForSession,
   shouldShowThreadErrorBanner,
   ThreadErrorBanner,
+  threadErrorVariant,
 } from "./chat/ThreadErrorBanner";
+import { fillPendingSecretRequest } from "./chat/SecretRequestCard";
 import { QueuedRunsControl, type QueuedRunsControlHandle } from "./chat/QueuedRunsControl";
 import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullRequest";
 import { useProactivePanels } from "../hooks/useProactivePanels";
@@ -2928,7 +2930,7 @@ export default function ChatView(props: ChatViewProps) {
             button: button.getBoundingClientRect(),
             attachments: Array.from(
               composerOverlayElement.querySelectorAll<HTMLElement>(
-                '[data-composer-banner-surface="attached"]',
+                '[data-composer-banner-surface="attached"], [data-status-pill]',
               ),
               (element) => element.getBoundingClientRect(),
             ),
@@ -3377,19 +3379,21 @@ export default function ChatView(props: ChatViewProps) {
     timelineThreadError === null || (workspaceError && threadErrorIsServerRuntimeError)
       ? null
       : timelineThreadError;
-  const pillErrorCode = threadErrorIsServerRuntimeError
-    ? (serverRuntime?.lastErrorCode ?? null)
-    : null;
+  const errorRuntime = threadErrorIsServerRuntimeError ? serverRuntime : null;
+  const pillErrorClass = errorRuntime?.lastErrorClass ?? null;
+  const pillErrorCode = errorRuntime?.lastErrorCode ?? null;
   const pillErrorOutOfView = useErrorOutOfView(
-    threadErrorIsServerRuntimeError
-      ? errorRowId(serverVisibleTurnItems, serverRuntime?.lastErrorSource ?? null)
-      : null,
+    errorRowId(serverVisibleTurnItems, errorRuntime?.lastErrorSource ?? null),
+    composerReservedHeight,
   );
   const dismissThreadErrorStable = useStableCallback(() => {
     setThreadError(activeThread?.id ?? null, null);
     dismissThreadErrorBannerForSession(threadErrorBannerKey);
     setThreadErrorBannerDismissTick((tick) => tick + 1);
   });
+  const providerStartingLabel = providerStartingRun?.providerStartingLabelMsg
+    ? messages(providerStartingRun.providerStartingLabelMsg)
+    : null;
   const docksNotice = (item: ComposerBannerStackItem) =>
     !isDraftHeroState && (forkInbox !== null || DOCKED_NOTICE_IDS.has(item.id));
   const pill = useStatusPill({
@@ -3416,17 +3420,17 @@ export default function ChatView(props: ChatViewProps) {
     onAdvance: onAdvanceActivePendingUserInputStable,
     onDismissInput: onDismissUserInputStable,
     error:
-      pillError !== null && (pillErrorOutOfView || errorHasOwnAction(pillErrorCode))
+      pillError !== null
         ? {
             id: threadErrorBannerKey ?? pillError,
             text: pillError,
+            variant: threadErrorVariant(pillErrorClass, pillErrorCode),
             code: pillErrorCode,
+            inRow: !pillErrorOutOfView && !errorHasOwnAction(pillErrorCode),
             body: (
               <ThreadErrorBanner
                 error={pillError}
-                errorClass={
-                  threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorClass ?? null) : null
-                }
+                errorClass={pillErrorClass}
                 errorCode={pillErrorCode}
                 onDismiss={dismissThreadErrorStable}
               />
@@ -3436,37 +3440,30 @@ export default function ChatView(props: ChatViewProps) {
     notices: composerBannerItems.filter((item) => !docksNotice(item)),
     working: isWorking
       ? {
-          label: isCompacting
+          since: activeWorkStartedAt,
+          startingLabel: isCompacting
             ? gt`Compacting context`
             : isPreparingWorktree
               ? gt`Preparing worktree`
-              : providerStartingRun?.providerStartingLabelMsg
-                ? messages(providerStartingRun.providerStartingLabelMsg)
-                : gt`Working`,
-          since: activeWorkStartedAt,
-          starting: isCompacting || isPreparingWorktree || providerStartingRun !== null,
+              : providerStartingLabel,
         }
       : null,
   });
   // The Answering banner carries the folded pill, unless the message box answers a question first.
+  const answeredInput = pill.composer.inputs[0];
   const pillFoldsAway =
     forkInboxAnswerBanner !== null &&
-    (activePendingUserInput === null ||
-      heldApprovalRequestIds.has(activePendingUserInput.requestId));
-  const dockedBannerItems = composerBannerItems.filter(docksNotice).map((item) =>
-    pillFoldsAway && item.id === forkInboxAnswerBanner?.id
-      ? {
-          ...item,
-          actions: (
-            <StatusPillChip
-              threadKey={routeThreadKey}
-              item={pill.shown}
-              count={pill.items.length}
-            />
-          ),
-        }
-      : item,
-  );
+    (answeredInput === undefined || heldApprovalRequestIds.has(answeredInput.requestId));
+  const statusPillChip = pillFoldsAway ? (
+    <StatusPillChip threadKey={routeThreadKey} items={pill.items} shown={pill.shown} />
+  ) : null;
+  const dockedBannerItems = composerBannerItems
+    .filter(docksNotice)
+    .map((item) =>
+      statusPillChip !== null && item.id === forkInboxAnswerBanner?.id
+        ? { ...item, actions: statusPillChip }
+        : item,
+    );
   const statusPill = (
     <StatusPill
       key={routeThreadKey}
@@ -3474,16 +3471,29 @@ export default function ChatView(props: ChatViewProps) {
       environmentId={environmentId}
       items={pill.items}
       shown={pill.shown}
-      answered={pill.answered}
+      announcements={pill.announcements}
       foldsAway={pillFoldsAway}
     />
   );
-  const showPendingSecretStable = useStableCallback(() => {
-    const secret = serverVisibleTurnItems.find(
-      ({ item }) => item.type === "secret_request" && pill.requests.ids.has(item.id),
-    );
-    // Mounted before the paste goes on to fill it.
-    if (secret) flushSync(() => openPillRequest(routeThreadKey, secret.item.id));
+  const fillPendingSecretStable = useStableCallback((value: string) => {
+    const fill = () =>
+      fillPendingSecretRequest(environmentId, activeThreadId ?? routeThreadRef.threadId, value);
+    if (fill()) return true;
+    // The pill mounts one card at a time: the shown one first, then as the cards themselves would,
+    // the newest first.
+    const secrets = serverVisibleTurnItems
+      .flatMap(({ item }) =>
+        item.type === "secret_request" && pill.requests.ids.has(item.id) ? [item.id] : [],
+      )
+      .toReversed()
+      .toSorted((a, b) => Number(b === pill.shown?.id) - Number(a === pill.shown?.id));
+    const { shown, open } = useStatusPillStore.getState();
+    for (const id of secrets) {
+      flushSync(() => openPillRequest(routeThreadKey, id));
+      if (fill()) return true;
+    }
+    if (secrets.length > 0) useStatusPillStore.setState({ shown, open });
+    return false;
   });
 
   if (
@@ -4473,142 +4483,137 @@ export default function ChatView(props: ChatViewProps) {
               className="relative flex min-h-0 flex-1 flex-col bg-background"
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
-                <PillRequestsContext value={pill.requests}>
-                  <ThreadTimeline
-                    turnNavigationRef={turnNavigationRef}
-                    pendingApprovals={pendingApprovals}
-                    heldApprovalRequestIds={heldApprovalRequestIds}
-                    respondingRequestIds={respondingRequestIds}
-                    onRespondToApproval={onRespondToApprovalStable}
-                    canOperateThread={canOperateThread}
-                    threadDetailRef={routeThreadDetailRef}
-                    entriesInput={timelineEntriesInput}
-                    draftEntries={isServerThread ? null : draftTimelineEntries}
-                    activeThreadKey={activeThreadKey}
-                    syncing={threadSyncPhase !== null}
-                    detailLoading={threadDetailLoading}
-                    citationRequest={citationRequest}
-                    citationHistory={citationHistory}
-                    onCiteAssistantText={citeAssistantTextStable}
-                    getShortcutContext={getShortcutContextStable}
-                    {...(sideChat.available && sideChatDisabledReason === null
-                      ? { onAskAssistantTextInSideChat: askInSideChatStable }
-                      : {})}
-                    onReplyToResponse={replyToResponseStable}
-                    {...(activeProject && !runsOutsideHostCheckout
-                      ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
-                      : {})}
-                    isWorking={isWorking}
-                    runlessWorkActive={runlessWorkStartedAt !== null}
-                    isCompacting={isCompacting}
-                    awaitingUser={
-                      activePendingApproval !== null
-                        ? "approval"
-                        : activePendingUserInput !== null ||
-                            // A secret request has no runtime request; the shell carries it.
-                            activeThreadShell?.hasPendingUserInput === true
-                          ? "input"
-                          : null
-                    }
-                    awaitingRequestId={
-                      activePendingApproval?.requestId ?? pendingUserInputs[0]?.requestId ?? null
-                    }
-                    activeTurnStartedAt={activeWorkStartedAt}
-                    providerStartingLabel={
-                      providerStartingRun?.providerStartingLabelMsg
-                        ? messages(providerStartingRun.providerStartingLabelMsg)
+                <ThreadTimeline
+                  pillRequests={pill.requests}
+                  turnNavigationRef={turnNavigationRef}
+                  pendingApprovals={pendingApprovals}
+                  heldApprovalRequestIds={heldApprovalRequestIds}
+                  respondingRequestIds={respondingRequestIds}
+                  onRespondToApproval={onRespondToApprovalStable}
+                  canOperateThread={canOperateThread}
+                  threadDetailRef={routeThreadDetailRef}
+                  entriesInput={timelineEntriesInput}
+                  draftEntries={isServerThread ? null : draftTimelineEntries}
+                  activeThreadKey={activeThreadKey}
+                  syncing={threadSyncPhase !== null}
+                  detailLoading={threadDetailLoading}
+                  citationRequest={citationRequest}
+                  citationHistory={citationHistory}
+                  onCiteAssistantText={citeAssistantTextStable}
+                  getShortcutContext={getShortcutContextStable}
+                  {...(sideChat.available && sideChatDisabledReason === null
+                    ? { onAskAssistantTextInSideChat: askInSideChatStable }
+                    : {})}
+                  onReplyToResponse={replyToResponseStable}
+                  {...(activeProject && !runsOutsideHostCheckout
+                    ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
+                    : {})}
+                  isWorking={isWorking}
+                  runlessWorkActive={runlessWorkStartedAt !== null}
+                  isCompacting={isCompacting}
+                  awaitingUser={
+                    activePendingApproval !== null
+                      ? "approval"
+                      : activePendingUserInput !== null ||
+                          // A secret request has no runtime request; the shell carries it.
+                          activeThreadShell?.hasPendingUserInput === true
+                        ? "input"
                         : null
-                    }
-                    providerStarting={
-                      providerStartingRun?.providerStartingLabelMsg
-                        ? (providerStartingRun.providerStarting ?? null)
-                        : null
-                    }
-                    worktreeSetup={worktreeSetup}
-                    onCancelWorktreeSetup={onCancelWorktreeSetupStable}
-                    retryableWorkspacePreparationRunIds={retryableWorkspacePreparationRunIds}
-                    onRetryWorkspacePreparation={onRetryWorkspacePreparationStable}
-                    {...(draftId
-                      ? { onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocallyStable }
-                      : {})}
-                    {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
-                    isPreparingWorktree={isPreparingWorktree}
-                    footer={
-                      forkInbox?.expanded ? (
-                        <>
-                          {timelineFooter}
-                          <InboxItemCard
-                            inbox={forkInbox}
-                            threadRef={routeThreadRef}
-                            composerRef={composerRef}
-                            bottomInset={composerReservedHeight}
-                            pendingQuestion={pendingUserInputs.length > 0}
-                          />
-                        </>
-                      ) : (
-                        timelineFooter
-                      )
-                    }
-                    footerStatus={
-                      shownThreadSyncPhase === null ? null : (
-                        <ThreadSyncStatus phase={shownThreadSyncPhase} />
-                      )
-                    }
-                    listRef={legendListRef}
-                    runs={serverProjection?.runs ?? []}
-                    latestRun={activeActivityRun}
-                    announcedRun={announcedRun(activeActivityRun, serverProjection?.runs ?? [])}
-                    detailBehindShell={isDetailBehindShell(
-                      activeLatestRun,
-                      activeThreadShell?.latestRun ?? null,
-                    )}
-                    runningRunId={activeRunningTurnId}
-                    turnDiffSummaries={turnDiffSummaries}
-                    activeThreadEnvironmentId={
-                      displayedThreadRef?.environmentId ?? activeThread.environmentId
-                    }
-                    routeThreadKey={displayedTimelineKey}
-                    displayThreadKey={displayedTimelineKey}
-                    announceTurnStatus={!isProviderSubagent}
-                    onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
-                    // A fork would promote the side chat.
-                    {...(embedded ? {} : { onForkFromRun: onForkFromRunStable })}
-                    onOpenThread={onOpenRelatedThreadStable}
-                    subagentRequests={subagentRequests}
-                    parentThreadLink={parentThreadLink}
-                    workflowOpening={workflowOpening}
-                    supportsConversationRollback={supportsConversationRollback}
-                    threadStartCheckpointAvailable={threadStartCheckpointAvailable}
-                    availableRevertTurnCounts={availableRevertTurnCounts}
-                    onRevertToTurnCount={onRevertTimelineTurnStable}
-                    onUseArtifactTemplate={insertArtifactTemplateStable}
-                    onSendAppMessage={sendAppMessageStable}
-                    isRevertingCheckpoint={isRevertingCheckpoint}
-                    onImageExpand={onExpandTimelineImageStable}
-                    onFileOpen={openFileAttachmentStable}
-                    onFileDownload={downloadFileAttachmentStable}
-                    markdownCwd={gitCwd ?? undefined}
-                    resolvedTheme={resolvedTheme}
-                    timestampFormat={timestampFormat}
-                    workspaceRoot={activeWorkspaceRoot}
-                    skills={timelineSkills}
-                    anchorMessageId={timelineAnchorMessageId}
-                    onAnchorReady={onTimelineAnchorReadyStable}
-                    onAnchorSizeChanged={onTimelineAnchorSizeChangedStable}
-                    contentInsetEndAdjustment={composerTimelineInset}
-                    liveFollowEnabled={timelineLiveFollowEnabled}
-                    onIsAtEndChange={onIsAtEndChangeStable}
-                    // Fork: an unfolded Inbox ask opens at its start through the timeline.
-                    onViewportAttach={withInboxAskTimeline(attachTimelineViewport)}
-                    onFooterGrow={onTimelineFooterGrowStable}
-                    hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
-                    emptyPlaceholderInset={composerReservedHeight}
-                    topFadeEnabled={!hasTimelineTopBanner}
-                    {...(threadHistoryControls === undefined
-                      ? {}
-                      : { historyControls: threadHistoryControls })}
-                  />
-                </PillRequestsContext>
+                  }
+                  awaitingRequestId={
+                    activePendingApproval?.requestId ?? pendingUserInputs[0]?.requestId ?? null
+                  }
+                  activeTurnStartedAt={activeWorkStartedAt}
+                  providerStartingLabel={providerStartingLabel}
+                  providerStarting={
+                    providerStartingRun?.providerStartingLabelMsg
+                      ? (providerStartingRun.providerStarting ?? null)
+                      : null
+                  }
+                  worktreeSetup={worktreeSetup}
+                  onCancelWorktreeSetup={onCancelWorktreeSetupStable}
+                  retryableWorkspacePreparationRunIds={retryableWorkspacePreparationRunIds}
+                  onRetryWorkspacePreparation={onRetryWorkspacePreparationStable}
+                  {...(draftId
+                    ? { onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocallyStable }
+                    : {})}
+                  {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
+                  isPreparingWorktree={isPreparingWorktree}
+                  footer={
+                    forkInbox?.expanded ? (
+                      <>
+                        {timelineFooter}
+                        <InboxItemCard
+                          inbox={forkInbox}
+                          threadRef={routeThreadRef}
+                          composerRef={composerRef}
+                          bottomInset={composerReservedHeight}
+                          pendingQuestion={pendingUserInputs.length > 0}
+                        />
+                      </>
+                    ) : (
+                      timelineFooter
+                    )
+                  }
+                  footerStatus={
+                    shownThreadSyncPhase === null ? null : (
+                      <ThreadSyncStatus phase={shownThreadSyncPhase} />
+                    )
+                  }
+                  listRef={legendListRef}
+                  runs={serverProjection?.runs ?? []}
+                  latestRun={activeActivityRun}
+                  announcedRun={announcedRun(activeActivityRun, serverProjection?.runs ?? [])}
+                  detailBehindShell={isDetailBehindShell(
+                    activeLatestRun,
+                    activeThreadShell?.latestRun ?? null,
+                  )}
+                  runningRunId={activeRunningTurnId}
+                  turnDiffSummaries={turnDiffSummaries}
+                  activeThreadEnvironmentId={
+                    displayedThreadRef?.environmentId ?? activeThread.environmentId
+                  }
+                  routeThreadKey={displayedTimelineKey}
+                  displayThreadKey={displayedTimelineKey}
+                  announceTurnStatus={!isProviderSubagent}
+                  onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
+                  // A fork would promote the side chat.
+                  {...(embedded ? {} : { onForkFromRun: onForkFromRunStable })}
+                  onOpenThread={onOpenRelatedThreadStable}
+                  subagentRequests={subagentRequests}
+                  parentThreadLink={parentThreadLink}
+                  workflowOpening={workflowOpening}
+                  supportsConversationRollback={supportsConversationRollback}
+                  threadStartCheckpointAvailable={threadStartCheckpointAvailable}
+                  availableRevertTurnCounts={availableRevertTurnCounts}
+                  onRevertToTurnCount={onRevertTimelineTurnStable}
+                  onUseArtifactTemplate={insertArtifactTemplateStable}
+                  onSendAppMessage={sendAppMessageStable}
+                  isRevertingCheckpoint={isRevertingCheckpoint}
+                  onImageExpand={onExpandTimelineImageStable}
+                  onFileOpen={openFileAttachmentStable}
+                  onFileDownload={downloadFileAttachmentStable}
+                  markdownCwd={gitCwd ?? undefined}
+                  resolvedTheme={resolvedTheme}
+                  timestampFormat={timestampFormat}
+                  workspaceRoot={activeWorkspaceRoot}
+                  skills={timelineSkills}
+                  anchorMessageId={timelineAnchorMessageId}
+                  onAnchorReady={onTimelineAnchorReadyStable}
+                  onAnchorSizeChanged={onTimelineAnchorSizeChangedStable}
+                  contentInsetEndAdjustment={composerTimelineInset}
+                  liveFollowEnabled={timelineLiveFollowEnabled}
+                  onIsAtEndChange={onIsAtEndChangeStable}
+                  // Fork: an unfolded Inbox ask opens at its start through the timeline.
+                  onViewportAttach={withInboxAskTimeline(attachTimelineViewport)}
+                  onFooterGrow={onTimelineFooterGrowStable}
+                  hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                  emptyPlaceholderInset={composerReservedHeight}
+                  topFadeEnabled={!hasTimelineTopBanner}
+                  {...(threadHistoryControls === undefined
+                    ? {}
+                    : { historyControls: threadHistoryControls })}
+                />
               </WorkspaceMutationIdContext>
 
               {forkInbox !== null && !forkInbox.expanded ? (
@@ -4801,7 +4806,8 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 statusPillThreadKey={isDraftHeroState ? null : routeThreadKey}
-                                onShowPendingSecret={showPendingSecretStable}
+                                onFillPendingSecret={fillPendingSecretStable}
+                                hiddenRequestIds={pill.composer.hidden}
                                 bannerItems={
                                   dockedBannerItems.length === 0
                                     ? EMPTY_COMPOSER_BANNER_ITEMS
@@ -4822,11 +4828,13 @@ export default function ChatView(props: ChatViewProps) {
                                     : undefined
                                 }
                                 environmentUnavailable={activeEnvironmentUnavailableState}
-                                activePendingApproval={pill.composer.activeApproval}
+                                activePendingApproval={pill.composer.approvals[0] ?? null}
                                 pendingApprovals={pill.composer.approvals}
                                 onHeldRequestIdsChange={onHeldRequestIdsChange}
                                 pendingUserInputs={pill.composer.inputs}
-                                activePendingIsResponding={activePendingIsResponding}
+                                activePendingIsResponding={
+                                  activePendingIsResponding && pill.composer.inputs.length > 0
+                                }
                                 runtimeMode={runtimeMode}
                                 defaultRuntimeMode={defaultRuntimeMode}
                                 lockedProvider={modelPickerLockedProvider}

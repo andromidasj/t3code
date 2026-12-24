@@ -6,6 +6,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
 import type { FileSurfaceOwner } from "~/rightPanelStore";
 
+import { collectBareArtifactLinkUris } from "./artifactLinks";
 import {
   boardItemKey,
   findBoardItem,
@@ -294,11 +295,12 @@ export function collectBareBoardLinkUris(text: string): BareBoardLinkMatch[] {
   return matches;
 }
 
-/** True when a HAST block holds a bare `t3-board://` URI outside links and code spans. */
+/** True when a HAST block holds a bare Board or artifact URI outside links and code spans. */
 export function hastTextHasBoardLink(node: HastElement): boolean {
   return node.children.some((child) =>
     child.type === "text"
-      ? collectBareBoardLinkUris(child.value).length > 0
+      ? collectBareBoardLinkUris(child.value).length > 0 ||
+        collectBareArtifactLinkUris(child.value).length > 0
       : child.type === "element" &&
         child.tagName !== "code" &&
         child.tagName !== "a" &&

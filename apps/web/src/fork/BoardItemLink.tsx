@@ -18,6 +18,8 @@ import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 
+import { ArtifactInlineLink } from "./ArtifactLink";
+import { collectBareArtifactLinkUris } from "./artifactLinks";
 import { AskNowLabel } from "./AskReturned";
 import { askBack, askReplyLine } from "./askTurns.logic";
 import { boardDeskColors, boardItemKey, findBoardItem, plainBoardText } from "./board.logic";
@@ -147,29 +149,46 @@ function splitBoardInlineText(
   threadRef: ScopedThreadRef | undefined,
   environmentId: EnvironmentId | null | undefined,
 ): ReactNode {
-  const matches = collectBareBoardLinkUris(text);
-  if (matches.length === 0) return text;
+  const board = collectBareBoardLinkUris(text);
+  const artifacts = collectBareArtifactLinkUris(text);
+  if (board.length + artifacts.length === 0) return text;
+  const links = [
+    ...board.map((match) => ({
+      ...match,
+      link: (
+        <BoardItemInlineLink
+          key={`${match.start}:${match.href}`}
+          target={match.target}
+          label={null}
+          threadRef={threadRef}
+          environmentId={environmentId}
+        />
+      ),
+    })),
+    ...artifacts.map((match) => ({
+      ...match,
+      link: (
+        <ArtifactInlineLink
+          key={`${match.start}:${match.href}`}
+          target={match.target}
+          label={null}
+        />
+      ),
+    })),
+  ].sort((a, b) => a.start - b.start);
   const nodes: ReactNode[] = [];
   let cursor = 0;
-  for (const match of matches) {
+  for (const match of links) {
     if (match.start < cursor) continue;
     if (match.start > cursor) nodes.push(text.slice(cursor, match.start));
-    nodes.push(
-      <BoardItemInlineLink
-        key={`${match.start}:${match.href}`}
-        target={match.target}
-        label={null}
-        threadRef={threadRef}
-        environmentId={environmentId}
-      />,
-    );
+    nodes.push(match.link);
     cursor = match.end;
   }
   if (cursor < text.length) nodes.push(text.slice(cursor));
   return nodes;
 }
 
-/** Turns bare `t3-board://` URIs in Markdown text children into clickable board links. */
+/** Turns bare `t3-board://` and `t3-artifact://` URIs in Markdown text children into links. */
 export function renderBoardInlineMarkdownChildren(
   children: ReactNode,
   threadRef: ScopedThreadRef | undefined,

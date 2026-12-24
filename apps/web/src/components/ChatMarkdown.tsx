@@ -99,6 +99,8 @@ import { Link } from "@tanstack/react-router";
 import { AssistantCitationEmbed } from "./chat/AssistantCitationChip";
 import { MarkdownThreadLink } from "./chat/MarkdownThreadLink";
 import { configuredHostedAppUrl } from "../hostedPairing";
+import { ArtifactInlineLink } from "~/fork/ArtifactLink";
+import { parseArtifactLinkHref } from "~/fork/artifactLinks";
 import {
   BoardItemCard,
   BoardItemInlineLink,
@@ -496,6 +498,7 @@ function markdownUrlTransform(href: string) {
   if (parseComposerContextHref(href)) return href;
   if (parseThreadLinkHref(href)) return href;
   if (parseBoardLinkHref(href)) return href;
+  if (parseArtifactLinkHref(href)) return href;
   if (isWindowsDrivePathHref(href)) return href;
   if (isLocalEditorFileHref(href)) return href;
   if (parseMarkdownSandboxFileLink(href)) return href;
@@ -1572,6 +1575,8 @@ function MarkdownCode({
         />
       );
     }
+    const artifactLink = parseArtifactLinkHref(codeText.trim());
+    if (artifactLink) return <ArtifactInlineLink target={artifactLink} label={null} />;
     const fileLinkMeta =
       inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
       resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd, homeDirectory);
@@ -1782,6 +1787,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
           environmentId={environmentId}
         />
       );
+    }
+    const artifactLink = href ? parseArtifactLinkHref(href) : null;
+    if (artifactLink) {
+      return <ArtifactInlineLink target={artifactLink} label={hastPlainTextDeep(node)} />;
     }
     const threadLink = href ? parseChatThreadLinkHref(href, environmentId) : null;
     if (threadLink) {
@@ -2606,6 +2615,7 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
           const codeText = hastPlainTextDeep(node);
           return (
             parseBoardLinkHref(codeText.trim()) !== null ||
+            parseArtifactLinkHref(codeText.trim()) !== null ||
             (inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
               resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd, homeDirectory)) !=
               null

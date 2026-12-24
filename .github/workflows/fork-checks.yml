@@ -1,0 +1,91 @@
+name: Fork checks
+
+# The fork's checks on GitHub's free runners, so lanes don't wait for a machine of their own.
+# Every pull request into josh/patches runs them all. For any pushed branch:
+#   gh workflow run fork-checks.yml -R andromidasj/t3code -f ref=<branch>
+# or only some tests, as arguments to `vp test run` in apps/web:
+#   ... -f ref=<branch> -f tests='src/fork/Inbox.browser.test.tsx -t "typed reply"'
+on:
+  pull_request:
+    branches: [josh/patches]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Pushed branch or commit to test
+        default: josh/patches
+      tests:
+        description: Only these tests (arguments to `vp test run` in apps/web); empty runs everything
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-checks-${{ github.event.pull_request.number || format('{0}-{1}', inputs.ref, inputs.tests) }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.repository == 'andromidasj/t3code' && !inputs.tests
+    name: Types, lint and format
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-ci-deps
+      - run: vp run check --continue-on-error
+
+  test:
+    if: github.repository == 'andromidasj/t3code'
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Inbox's tests are one long file, which sharding can't split.
+        include: >-
+          ${{ fromJSON(inputs.tests && '[{"name":"Picked tests"}]' || '[
+            {"name":"Inbox","tests":"src/fork/Inbox.browser.test.tsx"},
+            {"name":"Web 1 of 4","tests":"--exclude src/fork/Inbox.browser.test.tsx --shard 1/4"},
+            {"name":"Web 2 of 4","tests":"--exclude src/fork/Inbox.browser.test.tsx --shard 2/4"},
+            {"name":"Web 3 of 4","tests":"--exclude src/fork/Inbox.browser.test.tsx --shard 3/4"},
+            {"name":"Web 4 of 4","tests":"--exclude src/fork/Inbox.browser.test.tsx --shard 4/4"}
+          ]') }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-ci-deps
+      - run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+      # The runner's default font is far wider than the ones people read the app in, so text that
+      # fits everywhere else is cut off. Liberation Sans is as wide as Helvetica.
+      - name: Use a font of normal width
+        run: |
+          mkdir -p ~/.config/fontconfig
+          cat > ~/.config/fontconfig/fonts.conf <<'XML'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <alias binding="strong"><family>sans-serif</family><prefer><family>Liberation Sans</family></prefer></alias>
+            <alias binding="strong"><family>system-ui</family><prefer><family>Liberation Sans</family></prefer></alias>
+          </fontconfig>
+          XML
+          fc-match sans-serif && fc-match system-ui
+      - name: Test
+        # A test file that never loads has no timeout of its own.
+        timeout-minutes: 12
+        working-directory: apps/web
+        env:
+          TESTS: ${{ inputs.tests || matrix.tests }}
+        # eval keeps the quotes of a -t pattern; only people who can push here can set it.
+        run: eval "vp test run --project unit --project browser $TESTS"
+      # Pictures a test saved in a folder named *-shots.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && inputs.tests }}
+        with:
+          name: shots
+          path: apps/web/**/*-shots/**
+          if-no-files-found: ignore
+          retention-days: 7

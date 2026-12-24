@@ -12,6 +12,13 @@ import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { Label } from "~/components/ui/label";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { serverEnvironment } from "~/state/server";
@@ -87,13 +94,14 @@ function ScheduledDeliveryModePicker(props: {
   );
 }
 
-/** The picker on a task's row, saving the change at once. */
-export function ScheduledTaskDeliverySwitch(props: {
+interface TaskDeliveryProps {
   environmentId: EnvironmentId;
   task: ScheduledTask;
-}) {
+}
+
+/** A task's mode and a save that takes effect at once, for the pickers on its row. */
+function useTaskDelivery({ environmentId, task }: TaskDeliveryProps) {
   const gt = useGT();
-  const { environmentId, task } = props;
   const canOperate = useAtomValue(
     serverEnvironment.upsertScheduledTask.permissionAtom(environmentId),
   );
@@ -122,13 +130,51 @@ export function ScheduledTaskDeliverySwitch(props: {
       );
     }
   };
+  return { value: pending ?? saved, disabled: !canOperate || pending !== null, save };
+}
+
+/** The picker on a task's row in Settings. */
+export function ScheduledTaskDeliverySwitch(props: TaskDeliveryProps) {
+  const { value, disabled, save } = useTaskDelivery(props);
   return (
     <ScheduledDeliveryModePicker
-      value={pending ?? saved}
+      value={value}
       onChange={(mode) => void save(mode)}
-      disabled={!canOperate || pending !== null}
-      taskTitle={task.title}
+      disabled={disabled}
+      taskTitle={props.task.title}
     />
+  );
+}
+
+/** The same choice on a Board job's row, where the job's name leads. */
+export function ScheduledTaskDeliverySelect(props: TaskDeliveryProps) {
+  const gt = useGT();
+  const labels = useDeliveryModeLabels();
+  const { value, disabled, save } = useTaskDelivery(props);
+  return (
+    <Select
+      value={value}
+      items={SCHEDULED_DELIVERY_MODES.map((mode) => ({ value: mode, label: labels[mode] }))}
+      disabled={disabled}
+      onValueChange={(mode) => {
+        if (mode !== null && mode !== value) void save(mode);
+      }}
+    >
+      <SelectTrigger
+        size="xs"
+        variant="ghost"
+        aria-label={gt`Delivery for ${{ title: props.task.title }}`}
+      >
+        <SelectValue placeholder={gt`Not set`} />
+      </SelectTrigger>
+      <SelectPopup align="end" alignItemWithTrigger={false}>
+        {SCHEDULED_DELIVERY_MODES.map((mode) => (
+          <SelectItem key={mode} hideIndicator value={mode}>
+            {labels[mode]}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
   );
 }
 

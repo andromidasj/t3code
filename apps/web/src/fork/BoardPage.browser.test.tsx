@@ -55,11 +55,13 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
 // One environment for the file: the app keeps its connection between tests.
 const THREAD = threadWithHistory("thread-b", 1);
 const DESK_THREAD = threadWithHistory("thread-desk", 1);
-// A user binding on ⌘Enter while the panel is open, which Board rows must leave alone.
+// A user binding on ⌘Enter while the panel is open, which Board rows must leave alone, and the
+// desktop app's next-tab key, whose default binds only there.
 const BASE_KEYBINDINGS = [
   ...DEFAULT_RESOLVED_KEYBINDINGS,
   ...compileResolvedKeybindingsConfig([
     { key: "mod+enter", command: "rightPanel.toggle", when: "rightPanelOpen" },
+    { key: "mod+alt+arrowright", command: "rightPanel.nextTab", when: "rightPanelOpen" },
   ]),
 ];
 installFakeEnvironment([THREAD, DESK_THREAD], {
@@ -383,7 +385,7 @@ it("opens a Board item's details beside the board and its desk's thread in one c
   );
 });
 
-it("groups ready items under Needs me and keeps every count in step", async () => {
+it("groups ready items under Needs you and keeps every count in step", async () => {
   const item = (id: string, type: string, when: string, banner?: string) => ({
     id,
     type,
@@ -431,12 +433,12 @@ it("groups ready items under Needs me and keeps every count in step", async () =
     );
   // Labels and counts sit in separate elements with no text between them.
   const text = (element: Element | null | undefined) => element?.textContent?.replace(/\s+/g, "");
-  // Needs me lists exactly its count; Not ready and Later stay folded below it.
+  // Needs you lists exactly its count; Not ready and Later stay folded below it.
   await vi.waitFor(() => expect(itemRows()).toHaveLength(4));
   const heading = [...document.querySelectorAll("h2")].find((h2) =>
-    h2.textContent?.startsWith("Needs me"),
+    h2.textContent?.startsWith("Needs you"),
   );
-  expect(text(heading)).toBe("Needsme4");
+  expect(text(heading)).toBe("Needsyou4");
   await expect.element(page.getByRole("button", { name: "Board, 4 need you" })).toBeVisible();
   await page.getByRole("button", { name: /^Filter by bot:/ }).click();
   expect(page.getByRole("menuitemradio").elements().slice(1).map(text)).toEqual([
@@ -449,12 +451,12 @@ it("groups ready items under Needs me and keeps every count in step", async () =
   await expect.element(notReady).toHaveAttribute("aria-expanded", "false");
   await expect.element(page.getByRole("button", { name: /^Later/ })).toBeVisible();
 
-  // Priority by default: Do now, then Anytime, with the priority beside the item's type.
+  // Priority by default: Do now, then Anytime, which their rows don't say again.
   const groups = () =>
     [...document.querySelectorAll('[role="group"] > h3')].map((header) => text(header));
   await vi.waitFor(() => expect(groups()).toEqual(["Donow3", "Anytime1"]));
   const renew = itemRows().find((row) => row.textContent?.includes("renewDomain"))!;
-  expect(text(renew)).toBe("AskaboutrenewDomainChiefDoDonowrenewDomain");
+  expect(text(renew)).toBe("AskaboutrenewDomainChief·Do");
 
   // Desks that don't tag their items get no domain or label menus and no Domain grouping.
   expect(page.getByRole("button", { name: /^Filter by domain:/ }).elements()).toHaveLength(0);
@@ -475,15 +477,16 @@ it("groups ready items under Needs me and keeps every count in step", async () =
   await pickGrouping("Flat");
   await vi.waitFor(() => expect(groups()).toEqual([]));
   expect(itemRows()).toHaveLength(4);
+  expect(itemRows().map(text)).toContain("AskaboutrenewDomainChief·Do·Donow");
 
   await notReady.click();
   await vi.waitFor(() => expect(itemRows()).toHaveLength(6));
 
   await page.getByRole("button", { name: /^View:/ }).click();
-  const needsMe = page.getByRole("menuitemradio", { name: /^Needs me/ });
-  await vi.waitFor(() => expect(text(needsMe.element())).toBe("Needsme4"));
+  const needsMe = page.getByRole("menuitemradio", { name: /^Needs you/ });
+  await vi.waitFor(() => expect(text(needsMe.element())).toBe("Needsyou4"));
   await needsMe.click();
-  await expect.element(page.getByRole("button", { name: /^View:\s*Needs me/ })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^View:\s*Needs you/ })).toBeVisible();
 });
 
 it("opens the Board tab beside a thread from the sidebar, ⌥⇧⌘B and the panel's + menu", async () => {
@@ -630,7 +633,9 @@ it("filters by domain and label, groups by domain and shows each item's tags", a
     await userEvent.keyboard("{Escape}");
   };
   const needsMeHeading = () =>
-    text([...document.querySelectorAll("h2")].find((h2) => h2.textContent?.startsWith("Needs me")));
+    text(
+      [...document.querySelectorAll("h2")].find((h2) => h2.textContent?.startsWith("Needs you")),
+    );
 
   // One desk: no bot menus, but domain and label menus counting what's ready.
   expect(page.getByRole("button", { name: /^Filter by bot:/ }).elements()).toHaveLength(0);
@@ -644,16 +649,16 @@ it("filters by domain and label, groups by domain and shows each item's tags", a
   ]);
   await vi.waitFor(() =>
     expect(itemRows()).toEqual([
-      "AskaboutheroWorkWebappDoDonow#look#reviewhero",
-      "AskaboutcopyWorkWebappDoDonow#reviewcopy",
-      "AskaboutdeployWorkOpsDoDonow#productiondeploy",
-      "AskaboutlooseWorkDoDonowloose",
+      "AskaboutheroWork·Webapp·Do·Donow·#look·#review",
+      "AskaboutcopyWork·Webapp·Do·Donow·#review",
+      "AskaboutdeployWork·Ops·Do·Donow·#production",
+      "AskaboutlooseWork·Do·Donow",
     ]),
   );
 
   await filter("domain", /^Web app/);
   await vi.waitFor(() => expect(itemRows()).toHaveLength(2));
-  expect(needsMeHeading()).toBe("Needsme2");
+  expect(needsMeHeading()).toBe("Needsyou2");
   await expect
     .element(page.getByRole("button", { name: "Filter by domain: Web app" }))
     .toBeVisible();
@@ -680,15 +685,15 @@ it("filters by domain and label, groups by domain and shows each item's tags", a
   const groups = () =>
     [...document.querySelectorAll('[role="group"] > h3')].map((header) => text(header));
   await vi.waitFor(() => expect(groups()).toEqual(["Webapp2", "Ops1", "Other1"]));
-  expect(itemRows()[0]).toBe("AskaboutheroWorkDoDonow#look#reviewhero");
+  expect(itemRows()[0]).toBe("AskaboutheroWork·Do·Donow·#look·#review");
   // Rows outside a domain heading keep their domain: a fold, and one domain's unheaded list.
   await page.getByRole("button", { name: /^Later/ }).click();
   await vi.waitFor(() =>
-    expect(itemRows().find((row) => row?.endsWith("retro"))).toContain("WorkOps"),
+    expect(itemRows().find((row) => row?.startsWith("Askaboutretro"))).toContain("Work·Ops"),
   );
   await filter("domain", /^Web app/);
   await vi.waitFor(() => expect(groups()).toEqual([]));
-  expect(itemRows()[0]).toBe("AskaboutheroWorkWebappDoDonow#look#reviewhero");
+  expect(itemRows()[0]).toBe("AskaboutheroWork·Webapp·Do·Donow·#look·#review");
   await filter("domain", "All domains");
   await vi.waitFor(() => expect(groups()).toEqual(["Webapp2", "Ops1", "Other1"]));
 
@@ -765,7 +770,7 @@ it("steps through the list and open items from the keyboard, in the view's order
   await vi.waitFor(() => expect(openKey()).toBe("render/second"));
   await vi.waitFor(() => expect(position()).toMatch(/2\s*of\s*5/));
 
-  // Open: the arrows step through Needs me as listed (Do now, Anytime, then Not ready), focus
+  // Open: the arrows step through Needs you as listed (Do now, Anytime, then Not ready), focus
   // following.
   await userEvent.keyboard("{ArrowDown}");
   await vi.waitFor(() => expect(openKey()).toBe("chief/third"));
@@ -821,7 +826,7 @@ it("steps through the list and open items from the keyboard, in the view's order
   expect(prevented).toEqual([false]);
   expect(openKey()).toBe("chief/fifth");
 
-  // A view without Needs me has no items to step through.
+  // A view without Needs you has no items to step through.
   const pickView = async (name: RegExp) => {
     await page.getByRole("button", { name: /^View:/ }).click();
     await page.getByRole("menuitemradio", { name }).click();
@@ -912,10 +917,18 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
     built: "2026-12-01T10:00:00-06:00",
     desks: [
       {
-        name: "Chief",
-        slug: "chief",
+        // Named after the fake environment's project, so its thread is the desk's bot chat.
+        name: "Render scenarios",
+        slug: "render",
         items: [item("first"), item("second")],
-        rows: [],
+        rows: [
+          {
+            id: "second",
+            section: "Waiting",
+            cols: ["id", "what", "who"],
+            cells: ["second", "Handoff second", "Studio"],
+          },
+        ],
         today: [],
         errors: [],
       },
@@ -923,7 +936,7 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
   };
   using _board = declareBoard(() => board);
   useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
-  const { app } = await mountBoard();
+  const { app, router } = await mountBoard();
   await using _app = app;
   // Under 768px the sidebar is a sheet Base UI keeps mounted, closed, with role="dialog".
   await page.viewport(720, 900);
@@ -935,8 +948,149 @@ it("moves row focus at a narrow width, where the closed mobile sidebar stays mou
   await expect.element(first).toBeVisible();
   first.element().focus();
   await userEvent.keyboard("{ArrowDown}");
-  expect(document.activeElement?.getAttribute("data-board-row")).toBe("chief/second");
+  expect(document.activeElement?.getAttribute("data-board-row")).toBe("render/second");
+
+  // An open item covers the list, as a thread's panel does here, instead of squeezing it.
+  const row = page.getByRole("button", { name: /Ask second/ }).element();
+  const width = row.getBoundingClientRect().width;
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(tabs()).toContain("Details"));
+  const sheet = document.querySelector('[data-slot="sheet-popup"]:has([data-preview-panel-mode])')!;
+  const panel = sheet.querySelector("[data-preview-panel-mode]")!;
+  expect(panel.getBoundingClientRect().width).toBeCloseTo(sheet.clientWidth, 0);
+  expect(row.getBoundingClientRect().width).toBe(width);
+  const sheetFocused = () =>
+    vi.waitFor(() =>
+      expect(document.activeElement?.querySelector("[data-preview-panel-mode]")).not.toBeNull(),
+    );
+  const openKey = () => {
+    const { selection } = useBoardPanelStore.getState();
+    return selection?.kind === "item" ? selection.key : null;
+  };
+  await sheetFocused();
+  await userEvent.keyboard("{ArrowUp}");
+  expect(openKey()).toBe("render/first");
+  // The button goes with the item it left, and the keys keep working.
+  await page.getByRole("button", { name: "Next item" }).click();
+  await vi.waitFor(() => expect(openKey()).toBe("render/second"));
+  await sheetFocused();
+  await userEvent.keyboard("{ArrowUp}");
+  expect(openKey()).toBe("render/first");
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(document.activeElement).toBe(first.element()));
+  expect(useBoardPanelStore.getState().open).toBe(false);
+
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(tabs()).toContain("Bot chat"));
+  await sheetFocused();
+  const nextTab = "{ControlOrMeta>}{Alt>}{ArrowRight}{/Alt}{/ControlOrMeta}";
+  await userEvent.keyboard(nextTab);
+  await vi.waitFor(() => expect(activeTab()).toBe("Bot chat"));
+  // Typing in the bot's chat keeps the caret keys, and the item stays put.
+  const editor = page.getByTestId("composer-editor");
+  await editor.click();
+  await userEvent.keyboard("bd{ArrowLeft}c{Home}a{End}e{ArrowUp}{ArrowDown}");
+  await expect.element(editor).toHaveTextContent("abcde");
+  expect(openKey()).toBe("render/first");
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}");
+  await userEvent.keyboard(nextTab);
+  await vi.waitFor(() => expect(activeTab()).toBe("Details"));
+  await sheetFocused();
+  const fullThreadShown = () =>
+    vi.waitFor(() =>
+      expect([THREAD.id, DESK_THREAD.id].map((id) => `/${ENVIRONMENT_ID}/${id}`)).toContain(
+        router.state.location.pathname,
+      ),
+    );
+  await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+  await fullThreadShown();
+
+  // A double-click opens it too, though the sheet its first click opens takes the second.
+  await act(() => router.navigate({ to: "/board" }));
+  useBoardPanelStore.setState({ open: false });
+  await first.dblClick({ position: { x: 30, y: 12 } });
+  await fullThreadShown();
+
+  // Home's rows have no double-click action, so there the panel just stays open.
+  useBoardPanelStore.setState({ open: false });
+  await act(() => router.navigate({ to: "/board", search: { boardView: "home" } }));
+  await page.getByRole("button", { name: /^Handoffs/, expanded: false }).click();
+  await page
+    .getByRole("button", { name: /Handoff second/ })
+    .dblClick({ position: { x: 30, y: 12 } });
+  await vi.waitFor(() => expect(openKey()).toBe("render/second"));
+  await sheetFocused();
+  expect(useBoardPanelStore.getState().open).toBe(true);
+  expect(router.state.location.pathname).toBe("/board");
 });
+
+it.each([
+  { on: "the second ask", shows: `/${ENVIRONMENT_ID}/home-second`, sends: [] },
+  { on: "the second ask beside the panel", shows: `/${ENVIRONMENT_ID}/home-second`, sends: [] },
+  // Its answer brings the second ask's buttons under the pointer.
+  { on: "the first ask's answer", shows: "/board", sends: ["home-first: Board ask: Send it"] },
+])(
+  "double-clicking $on on Home in a narrow window never answers another ask",
+  async ({ on, shows, sends }) => {
+    // Only the second desk's slug is the fake project's title, so its bot is that project's latest
+    // thread.
+    const bots = [
+      threadWithHistory("home-first", 1),
+      { ...threadWithHistory("home-second", 1), activeAt: "2026-03-18T19:12:28.000Z" },
+    ];
+    using _environment = installFakeEnvironment(bots, { acceptCommands: true });
+    const board = {
+      desks: bots.map(({ id }, index) => ({
+        name: id,
+        slug: ["chief", "render"][index],
+        thread: `t3-thread://v2/${ENVIRONMENT_ID}/${id}`,
+        items: [
+          {
+            id: "ask",
+            type: "decide",
+            ask: `Question ${index + 1}?`,
+            summary: "The draft is ready to go out.",
+            when: "now",
+            options: ["Send it*", "Hold until Friday"],
+          },
+        ],
+      })),
+    };
+    updateForkSettings({ boardEnabled: true });
+    using _board = declareBoard(() => board);
+    useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+    const { app, router } = await mountBoard();
+    await using _app = app;
+    await page.viewport(900, 900);
+    await act(() => router.navigate({ to: "/board", search: { boardView: "home" } }));
+    await expect.element(page.getByRole("button", { name: /^Send it/ })).toBeVisible();
+    const second = page.getByRole("button", { name: /^Question 2/ });
+    if (on === "the first ask's answer") {
+      await page.getByRole("button", { name: /^Send it/ }).dblClick({ delay: 100 });
+      await expect
+        .element(page.getByRole("button", { name: /^Question 1/ }))
+        .not.toBeInTheDocument();
+    } else if (on === "the second ask beside the panel") {
+      const row = second.element();
+      await page.getByRole("button", { name: /^Question 1/ }).click();
+      await vi.waitFor(() => expect(tabs()).toContain("Details"));
+      const { left, top } = row.getBoundingClientRect();
+      await page
+        .elementLocator(document.querySelector('[data-slot="sheet-viewport"]')!)
+        .dblClick({ position: { x: left + 60, y: top + 20 } });
+    } else {
+      await second.dblClick({ position: { x: 60, y: 20 } });
+    }
+    await expect
+      .poll(() => [
+        router.state.location.pathname,
+        ...dispatchedCommands().flatMap((command) =>
+          command.type === "message.dispatch" ? [`${command.threadId}: ${command.text}`] : [],
+        ),
+      ])
+      .toEqual([shows, ...sends]);
+  },
+);
 
 it("lets a user plain-Escape binding win before closing the Board panel", async () => {
   installFakeEnvironment([THREAD, DESK_THREAD], {
@@ -1038,7 +1192,7 @@ it("opens a clarification draft from Home without answering or leaving the Board
   expect(page.getByRole("button", { name: "Expand map" }).query()).toBeNull();
   expect(page.getByPlaceholder("Add a reminder on this device").query()).toBeNull();
   await page.getByText("Handoffs", { exact: false }).last().click();
-  await expect.element(page.getByRole("heading", { name: "Shared with you" })).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: /^Shared with you/ })).toBeVisible();
   await expect.element(page.getByRole("button", { name: /Review the draft/ })).toBeVisible();
   // Home's row opens the item beside the Board.
   await page.getByRole("button", { name: /^Use a separate workspace/ }).click();
@@ -1481,6 +1635,7 @@ it("keeps the Work stage across profile and environment changes without showing 
             thread: `t3-thread://v2/${ENVIRONMENT_ID}/${DESK_THREAD.id}`,
           },
         ],
+        today: [{ t: "", text: "Shipped the pilot" }],
         benchmarks: [
           {
             id: "run__raw-filename__1",
@@ -1529,11 +1684,11 @@ it("keeps the Work stage across profile and environment changes without showing 
   await expect.element(page.getByText(/One run on this set/)).toBeVisible();
   const decision = page.getByRole("button", { name: /^Roll out offline mode/ });
   await decision.hover();
-  const highlight = decision.element().parentElement!;
+  const highlight = decision.element();
   expect(parseFloat(getComputedStyle(highlight).borderRadius)).toBeGreaterThan(0);
-  const answers = page.getByRole("group", { name: "Answers", exact: true }).element();
+  const answer = page.getByRole("button", { name: /^Start rollout/ }).element();
   expect(
-    answers.getBoundingClientRect().top - highlight.getBoundingClientRect().bottom,
+    answer.getBoundingClientRect().top - highlight.getBoundingClientRect().bottom,
   ).toBeGreaterThanOrEqual(8);
 
   const earlier = page.getByRole("button", { name: /Earlier trend.*74 readings.*2 runs/ });
@@ -1541,6 +1696,9 @@ it("keeps the Work stage across profile and environment changes without showing 
   expect(earlier.element().querySelectorAll("polyline")).toHaveLength(3);
   await earlier.click();
   await expect.element(page.getByText("Compare all 2 runs")).toBeVisible();
+  const today = page.getByRole("button", { name: /^Today/, expanded: false });
+  await today.click();
+  await expect.element(page.getByText("Shipped the pilot")).toBeVisible();
   const back = page.getByRole("button", { name: "Back", exact: true });
   const picker = page.getByRole("button", { name: /^View:/ });
   const homeX = picker.element().getBoundingClientRect().x;
@@ -1580,10 +1738,10 @@ it("keeps the Work stage across profile and environment changes without showing 
   );
   await page.viewport(390, 880);
   await page
-    .getByRole("button", { name: /^Needs me \d/ })
+    .getByRole("button", { name: /^Needs you \d/ })
     .first()
     .click();
-  await expect.element(picker).toHaveAccessibleName("View: Needs me");
+  await expect.element(picker).toHaveAccessibleName("View: Needs you");
   const group = page.getByRole("button", { name: /^Group:/ });
   await expect.element(group).toBeVisible();
   expect(group.element().getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);

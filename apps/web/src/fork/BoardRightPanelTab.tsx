@@ -11,27 +11,26 @@ import {
   Maximize2Icon,
 } from "lucide-react";
 import * as Schema from "effect/Schema";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 
 import { Button } from "~/components/ui/button";
-import { Spinner } from "~/components/ui/spinner";
 
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { usePrimarySettings } from "~/hooks/useSettings";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useRightPanelStore, type BoardSurface, type BoardSurfacePatch } from "~/rightPanelStore";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { resolveShortcutCommand } from "~/keybindings";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { primaryServerKeybindingsAtom } from "~/state/server";
-import { formatShortTimestamp } from "~/timestampFormat";
 
 import {
   boardDeskColors,
+  boardItemDomain,
   boardItemView,
   boardProjectKey,
-  boardRunningSince,
   boardThreadKey,
   buildBoardModel,
   collectBoardToday,
@@ -44,7 +43,10 @@ import {
   resolveBoardTabDesk,
   boardTodayContext,
   findBoardDoneItem,
+  type BoardGrouping,
   type BoardItemRow,
+  type BoardRow,
+  type BoardThreadInput,
   type BoardThreadRef,
 } from "./board.logic";
 import { sidebarBoardRules } from "./runningThreads.logic";
@@ -71,11 +73,11 @@ import {
   BoardTagMenus,
   BoardThreadRow,
   TodayRow,
-  UrgencyBadge,
-  UrgencyDot,
   boardGroupColor,
   boardGroupLabel,
-  boardNeedsMeEmpty,
+  boardNeedsYouEmpty,
+  needsYouLabel,
+  boardTodayTimes,
   useBoardGrouping,
   useBoardTagFilter,
 } from "./boardRows";
@@ -144,7 +146,7 @@ export function BoardRightPanelTab(props: {
     savedGrouping,
     savedTagFilter,
   );
-  // Only the views that show Needs me have items to step through.
+  // Only the views that show Needs you have items to step through.
   const itemSequence =
     view === "needs-me" || view === "all" ? boardItemSequence(itemGroups, items) : [];
   const openItemKey = surface.itemKey ?? null;
@@ -168,10 +170,13 @@ export function BoardRightPanelTab(props: {
     if (itemKey !== null) openBoardPanel({ kind: "item", key: itemKey });
     void navigate({ to: BOARD_PATH, search: deskSlug === null ? {} : { boardDesk: deskSlug } });
   };
+  const deskThreads = new Map(
+    data?.desks.map((entry) => [entry.slug, findDeskThreadRef(entry, projects, threads)]),
+  );
   // Another bot's item opens beside that bot's thread, on the same item.
   const handoffFor = (row: BoardItemRow): (() => void) | null => {
     if (row.desk.slug === threadDesk?.slug) return null;
-    const found = findDeskThreadRef(row.desk, projects, threads);
+    const found = deskThreads.get(row.desk.slug) ?? null;
     if (found === null) return null;
     const target = toThreadRef(found);
     if (scopedThreadKey(target) === scopedThreadKey(threadRef)) return null;
@@ -218,10 +223,20 @@ export function BoardRightPanelTab(props: {
     const container = containerRef.current;
     if (container !== null && !container.contains(document.activeElement)) container.focus();
   };
-  const showItem = (key: string) => {
+  const showItem = useStableCallback((key: string) => {
     flushSync(() => update({ itemKey: key }));
     keepFocusInTab();
-  };
+  });
+  const openDeskOf = useStableCallback((key: string) => {
+    const row = findBoardItem(data, key);
+    if (row !== null) handoffFor(row)?.();
+  });
+  const openRowThread = useStableCallback((thread: BoardThreadInput) =>
+    openThread({ environmentId: thread.environmentId, threadId: thread.id }),
+  );
+  const openDeskFile = useStableCallback((slug: string, path: string, line: number | undefined) =>
+    openFileIn(deskThreads.get(slug) ?? null, null)(path, line),
+  );
   const backToList = () => {
     const key = openItemKey;
     const inProgress = key !== null && items.inProgress.some((row) => row.key === key);
@@ -355,56 +370,67 @@ export function BoardRightPanelTab(props: {
     );
   }
 
-  const itemRowProps = (row: BoardItemRow) => ({
-    row,
-    color: deskColors.get(row.desk.slug),
-    showDesk: deskSlug === null,
-    showDomain: true,
-    selected: false,
-    onOpen: () => showItem(row.key),
-    onOpenDesk: handoffFor(row),
+  const itemRow = ({ key, desk: owner, item }: BoardItemRow, heading?: BoardGrouping) => (
+    <BoardItemListRow
+      key={key}
+      itemKey={key}
+      item={item}
+      deskName={owner.name}
+      color={deskColors.get(owner.slug)}
+      domainLabel={boardItemDomain(owner, item)?.label ?? null}
+      showDesk={deskSlug === null}
+      heading={heading}
+      selected={false}
+      hasDeskThread={handoffFor({ key, desk: owner, item }) !== null}
+      onOpen={showItem}
+      onOpenDesk={openDeskOf}
+    />
+  );
+  const ownThreadKey = boardThreadKey({
+    environmentId: threadRef.environmentId,
+    id: threadRef.threadId,
   });
-  const rowProps = {
-    showEnvironment: false,
-    environmentLabels: new Map<string, string>(),
-    selectedKey: boardThreadKey({ environmentId: threadRef.environmentId, id: threadRef.threadId }),
-    onOpen: (thread: { environmentId: EnvironmentId; id: ThreadId }) =>
-      openThread({ environmentId: thread.environmentId, threadId: thread.id }),
+  const threadRow = (
+    { thread, projectName }: BoardRow,
+    state: ComponentProps<typeof BoardThreadRow>["state"],
+  ) => {
+    const key = boardThreadKey(thread);
+    return (
+      <BoardThreadRow
+        key={key}
+        thread={thread}
+        projectName={projectName}
+        selected={key === ownThreadKey}
+        state={state}
+        onOpen={openRowThread}
+      />
+    );
   };
   const headedGroups = itemGroups.some((group) => group.id !== null);
-  const liveRows = model.needsMe.map((row) => (
-    <BoardThreadRow
-      key={boardThreadKey(row.thread)}
-      row={row}
-      {...rowProps}
-      leading={<UrgencyDot urgency={row.urgency} />}
-      status={<UrgencyBadge urgency={row.urgency} />}
-      timestamp={row.thread.updatedAt}
-    />
-  ));
+  const liveRows = model.needsMe.map((row) => threadRow(row, row.urgency));
   const folds =
     items.inProgress.length + items.notReady.length + items.later.length === 0 ? null : (
       <>
         {items.inProgress.length === 0 ? null : (
           <BoardItemFold
             label={gt({ context: "board fold of answered items a bot is working on" })`In progress`}
-            icon={<HourglassIcon className="size-3.5 text-info" />}
+            icon={<HourglassIcon />}
             rows={items.inProgress}
             selectedKey={null}
             open={openFolds.inProgress}
             onOpenChange={(open) => setOpenFolds((current) => ({ ...current, inProgress: open }))}
-            rowProps={itemRowProps}
+            renderRow={itemRow}
           />
         )}
         {items.notReady.length === 0 ? null : (
           <BoardItemFold
             label={gt({ context: "board fold of items with nothing to do yet" })`Not ready`}
-            icon={<CircleAlertIcon className="size-3.5 text-warning" />}
+            icon={<CircleAlertIcon />}
             rows={items.notReady}
             selectedKey={null}
             open={openFolds.notReady}
             onOpenChange={(open) => setOpenFolds((current) => ({ ...current, notReady: open }))}
-            rowProps={itemRowProps}
+            renderRow={itemRow}
           />
         )}
         {items.later.length === 0 ? null : (
@@ -414,16 +440,17 @@ export function BoardRightPanelTab(props: {
             selectedKey={null}
             open={openFolds.later}
             onOpenChange={(open) => setOpenFolds((current) => ({ ...current, later: open }))}
-            rowProps={itemRowProps}
+            renderRow={itemRow}
           />
         )}
       </>
     );
   const needsMeSection = (
     <BoardSection
-      title={gt`Needs me`}
+      title={needsYouLabel(gt)}
       count={needsMeCount}
-      empty={boardNeedsMeEmpty(gt, needsMeCount, tagFilter, folds !== null)}
+      empty={boardNeedsYouEmpty(gt, needsMeCount, tagFilter, folds !== null)}
+      grouped={headedGroups}
       footer={folds}
     >
       {liveRows.length > 0 && headedGroups ? (
@@ -435,7 +462,7 @@ export function BoardRightPanelTab(props: {
       )}
       {itemGroups.map((group) =>
         group.id === null ? (
-          group.rows.map((row) => <BoardItemListRow key={row.key} {...itemRowProps(row)} />)
+          group.rows.map((row) => itemRow(row))
         ) : (
           <BoardGroupHeader
             key={group.id}
@@ -443,13 +470,7 @@ export function BoardRightPanelTab(props: {
             color={boardGroupColor(group, deskColors)}
             count={group.rows.length}
           >
-            {group.rows.map((row) => (
-              <BoardItemListRow
-                key={row.key}
-                {...itemRowProps(row)}
-                showDomain={grouping !== "domain"}
-              />
-            ))}
+            {group.rows.map((row) => itemRow(row, grouping))}
           </BoardGroupHeader>
         ),
       )}
@@ -461,17 +482,10 @@ export function BoardRightPanelTab(props: {
       count={model.running.length}
       empty={model.running.length === 0 ? gt`No threads are running.` : null}
     >
-      {model.running.map((row) => (
-        <BoardThreadRow
-          key={boardThreadKey(row.thread)}
-          row={row}
-          {...rowProps}
-          leading={<Spinner size="sm" tone="muted" />}
-          timestamp={boardRunningSince(row.thread)}
-        />
-      ))}
+      {model.running.map((row) => threadRow(row, "running"))}
     </BoardSection>
   );
+  const todayTimes = boardTodayTimes(today, timestampFormat);
   const todaySection =
     board.source === null ? null : (
       <BoardSection
@@ -479,20 +493,21 @@ export function BoardRightPanelTab(props: {
         count={today.length}
         empty={today.length === 0 ? gt`Nothing logged today.` : null}
       >
-        {today.map((row) => {
-          const found = findDeskThreadRef(row.desk, projects, threads);
+        {today.map((row, index) => {
+          const found = deskThreads.get(row.desk.slug) ?? null;
           const deskThread = found === null ? threadRef : toThreadRef(found);
           return (
             <TodayRow
               key={row.key}
-              row={row}
+              text={row.event.text}
+              desk={row.desk.slug}
+              deskName={deskSlug === null ? row.desk.name : null}
               color={deskColors.get(row.desk.slug)}
-              showDesk={deskSlug === null}
-              time={formatShortTimestamp(row.event.t, timestampFormat)}
+              time={todayTimes?.[index] ?? null}
               environmentId={deskThread.environmentId}
-              mediaThreadRef={deskThread}
-              panelRef={threadRef}
-              onOpenFile={openFileIn(found, null)}
+              mediaThreadKey={scopedThreadKey(deskThread)}
+              panelKey={scopedThreadKey(threadRef)}
+              onOpenFile={openDeskFile}
             />
           );
         })}
@@ -536,7 +551,7 @@ export function BoardRightPanelTab(props: {
           options={[
             {
               value: "needs-me",
-              label: gt`Needs me`,
+              label: needsYouLabel(gt),
               detail: needsMeCount,
               warn: model.needsMe.length > 0,
             },

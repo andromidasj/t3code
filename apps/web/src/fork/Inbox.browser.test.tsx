@@ -4501,6 +4501,7 @@ it("drops an ask's picked model where the next project doesn't offer it, and sho
   const { model } = newThreadControls();
   await changeDestination(/^New thread in render/);
   await model.click();
+  await page.getByPlaceholder("Search models...").fill("Opus");
   await page.getByRole("option", { name: /Claude Opus 4.6/ }).click();
   await userEvent.keyboard("{Escape}");
   await expect.element(model).toHaveAccessibleName(/Claude Opus 4.6/);

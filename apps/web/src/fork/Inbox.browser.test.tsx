@@ -11802,16 +11802,21 @@ it("says an error once when the agent's last message has its words, as Claude's 
   await vi.waitFor(() => expect(seen()).toHaveLength(1));
   expect(errorRow()!.textContent).not.toContain(message);
 
-  // A later message in the run would fold that one away, so the row says it again.
+  // A later reply folds that message away, so the row says it again: here in a run of its own, as
+  // when a delegate the failed turn started finishes and wakes the thread.
+  const woken = { ...failed.runs.at(-1)!, id: RunId.make("failed-told-woken"), ordinal: 2 };
   updateFakeThread(
     {
       ...failed,
+      runs: [...failed.runs, { ...woken, status: "completed" }],
       items: [
         ...failed.items,
         {
           ...told,
           id: TurnItemId.make("failed-told-later"),
           messageId: MessageId.make("failed-told-later"),
+          runId: woken.id,
+          text: "The delegate is done.",
           ordinal: 9,
         } as typeof told,
       ],
@@ -11879,10 +11884,11 @@ it("shows one request at a time in the status pill, keeping a typed secret throu
   await vi.waitFor(() => expect(field()?.value).toBe("half-typed"));
 });
 
-it("opens a folded request to move the thread again when the move fails", async () => {
-  const secret = threadAskingForSecret("pill-move", "", { title: "Finish on the laptop" });
-  const laptop = EnvironmentId.make("laptop");
-  const asked: FakeThread = {
+const LAPTOP = EnvironmentId.make("laptop");
+
+function threadAskingToMove(name: string): FakeThread {
+  const secret = threadAskingForSecret(name, "", { title: "Finish on the laptop" });
+  return {
     ...secret,
     items: secret.items.map((item) => {
       if (item.type !== "secret_request") return item;
@@ -11890,35 +11896,45 @@ it("opens a folded request to move the thread again when the move fails", async 
       return {
         ...rest,
         type: "handoff_request",
-        environmentId: laptop,
+        environmentId: LAPTOP,
         label: "Laptop",
         handoffStatus: "pending",
       };
     }),
   };
-  using _options = answerRpc(WS_METHODS.threadHandoffOptions, () =>
-    Effect.succeed({
-      options: [{ environmentId: laptop, label: "Laptop", projectId: null, reason: null }],
-    }),
-  );
-  let starts = 0;
+}
+
+const NO_SPACE = "Laptop is out of disk space.";
+
+/** Moves to the laptop that wait until `refuse`, then fail. */
+function refusedMoves() {
+  const stack = new DisposableStack();
   const { promise: refused, resolve: refuse } = Promise.withResolvers<void>();
-  using _start = answerRpc(WS_METHODS.threadHandoffStart, () => {
-    starts += 1;
-    return Effect.promise(() => refused).pipe(
-      Effect.andThen(
-        Effect.fail(
-          new ThreadHandoffError({ reason: "failed", message: "Laptop is out of disk space." }),
-        ),
-      ),
-    );
-  });
+  const start = vi.fn(() =>
+    Effect.promise(() => refused).pipe(
+      Effect.andThen(Effect.fail(new ThreadHandoffError({ reason: "failed", message: NO_SPACE }))),
+    ),
+  );
+  stack.use(
+    answerRpc(WS_METHODS.threadHandoffOptions, () =>
+      Effect.succeed({
+        options: [{ environmentId: LAPTOP, label: "Laptop", projectId: null, reason: null }],
+      }),
+    ),
+  );
+  stack.use(answerRpc(WS_METHODS.threadHandoffStart, start));
+  return { start, refuse, [Symbol.dispose]: () => stack.dispose() };
+}
+
+it("opens a folded request to move the thread again when the move fails", async () => {
+  const asked = threadAskingToMove("pill-move");
+  using moves = refusedMoves();
   await using env = await mountInbox({ threads: [asked], spacesOff: true, peerLinks: true });
   await openThread(env.router, asked);
   const move = page.getByRole("button", { name: "Move", exact: true });
   await expect.element(move).toBeEnabled();
   await move.click();
-  await vi.waitFor(() => expect(starts).toBe(1));
+  await vi.waitFor(() => expect(moves.start).toHaveBeenCalledTimes(1));
   const toggle = (expanded: boolean) =>
     page.getByRole("button", { name: /^Asking to move this thread/, expanded });
   await toggle(true).click();
@@ -11928,10 +11944,41 @@ it("opens a folded request to move the thread again when the move fails", async 
   await toggle(true).click();
   await expect.element(toggle(false)).toBeVisible();
 
-  refuse();
-  await expect.element(page.getByText("Laptop is out of disk space.")).toBeVisible();
+  moves.refuse();
+  await expect.element(page.getByText(NO_SPACE)).toBeVisible();
   await expect.element(move).toBeEnabled();
-  expect(starts).toBe(1);
+  expect(moves.start).toHaveBeenCalledTimes(1);
+});
+
+it("leaves the request the user stepped to in front when a move behind it fails", async () => {
+  const asked = threadAskingToMove("pill-move-behind");
+  const approving = threadWithApprovalCard("pill-move-behind");
+  const both: FakeThread = {
+    ...asked,
+    items: [
+      ...asked.items,
+      { ...approving.items.at(-1)!, ordinal: 3, startedAt: LATER_AT, updatedAt: LATER_AT },
+    ],
+    runtimeRequests: [{ ...approving.runtimeRequests![0]!, createdAt: LATER_AT }],
+  };
+  using moves = refusedMoves();
+  await using env = await mountInbox({ threads: [both], spacesOff: true, peerLinks: true });
+  await openThread(env.router, both);
+  const move = page.getByRole("button", { name: "Move", exact: true });
+  await expect.element(move).toBeEnabled();
+  await move.click();
+  await vi.waitFor(() => expect(moves.start).toHaveBeenCalledTimes(1));
+  const next = page.getByRole("button", { name: "Next", exact: true });
+  await next.click();
+  await expect.element(page.getByRole("button", { name: "Allow once" })).toBeVisible();
+
+  moves.refuse();
+  await vi.waitFor(() =>
+    expect(statusPill()?.querySelector("[data-pill-error-waits]")).not.toBeNull(),
+  );
+  await expect.element(page.getByRole("button", { name: "Allow once" })).toBeVisible();
+  await next.click();
+  await expect.element(page.getByText(NO_SPACE)).toBeVisible();
 });
 
 it("leaves what's typed after a clicked approval to the message box, not to the pill's next state", async () => {

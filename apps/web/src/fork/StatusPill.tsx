@@ -58,6 +58,8 @@ export interface StatusPillFoldingItem extends StatusPillItemBase {
   readonly startsOpen: boolean;
   /** The provider's question: Space and Inbox keys leave its digits alone, folded too. */
   readonly question?: boolean;
+  /** The user's answer to it failed, which it says when shown. */
+  readonly failed?: boolean;
   readonly body: ReactNode;
 }
 
@@ -289,7 +291,10 @@ function usePillOpen(threadKey: string, item: StatusPillItem | null): boolean {
 
 /** An error the pill doesn't show now, such as an answer that failed to send. */
 const errorWaitsBehind = (items: ReadonlyArray<StatusPillItem>, shown: StatusPillItem) =>
-  items.some((item) => item !== shown && item.kind === "folding" && item.variant === "error");
+  items.some(
+    (item) =>
+      item !== shown && item.kind === "folding" && (item.variant === "error" || item.failed),
+  );
 
 /** The folded pill as a button on another banner, so an Inbox ask's own layers stay the only ones. */
 export function StatusPillChip(props: {

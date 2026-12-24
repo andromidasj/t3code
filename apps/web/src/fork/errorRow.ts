@@ -39,29 +39,33 @@ export function errorRowId(
 /** The error rows whose words the message above them has, one id per line. */
 export const RepeatedErrorsContext = createContext("");
 
+/** Markdown shows none of an unknown tag or a link definition, so the message may lack the words. */
+const MARKDOWN_MAY_HIDE = /[<[]/;
+
 /**
- * Claude ends a failed turn with a message of the error's own words. Only a run's last message
- * counts, since a finished turn folds the others away.
+ * Claude ends a failed turn with a message of the error's own words. A later reply folds that
+ * message away, in the same run or in one a finished delegate woke, which joins the turn.
  */
 export function repeatedErrorIds(
   items: ReadonlyArray<Pick<OrchestrationV2ProjectedTurnItem, "item">>,
 ): string {
-  return items
-    .flatMap(({ item }, index) => {
-      if (item.type !== "error" || item.status !== "failed") return [];
-      const above = items[index - 1]?.item;
-      return above?.type === "assistant_message" &&
-        above.runId === item.runId &&
-        above.text.trim() === item.failure.message.trim() &&
-        !items
-          .slice(index + 1)
-          .some(
-            (later) => later.item.type === "assistant_message" && later.item.runId === item.runId,
-          )
-        ? [item.id]
-        : [];
-    })
-    .join("\n");
+  const ids: string[] = [];
+  for (const [index, { item }] of items.entries()) {
+    if (item.type !== "error" || item.status !== "failed") continue;
+    const above = items[index - 1]?.item;
+    const message = item.failure.message.trim();
+    if (above?.type !== "assistant_message" || above.runId !== item.runId) continue;
+    if (above.text.trim() !== message || MARKDOWN_MAY_HIDE.test(message)) continue;
+    const next = items
+      .slice(index + 1)
+      .find(
+        (later) =>
+          later.item.type === "assistant_message" ||
+          (later.item.type === "user_message" && later.item.runId !== item.runId),
+      );
+    if (next?.item.type !== "assistant_message") ids.push(item.id);
+  }
+  return ids.join("\n");
 }
 
 /** The errors whose notice offers a button the chat's row has not. */

@@ -30,6 +30,7 @@ import { useQuietThreadVisibleTurnItems } from "~/state/entities";
 
 import { errorHasOwnAction } from "./errorRow";
 import { firstLine, requestCardWaits } from "./inbox.logic";
+import { useFailedMoves } from "./moveAttempt";
 import {
   CARD_KIND,
   isRequestCard,
@@ -116,6 +117,7 @@ export function useStatusPill(input: {
   const { environmentId } = threadRef;
   const choice = useStatusPillStore((state) => state.shown[threadKey]);
   const held = (requestId: string) => input.heldRequestIds.has(requestId);
+  const moveFailed = useFailedMoves(threadKey);
 
   const requests: ReadonlyArray<
     StatusPillFoldingItem & { readonly at: number; readonly announced?: boolean }
@@ -197,6 +199,7 @@ export function useStatusPill(input: {
           announced: kind === "handoff" || kind === "feedback",
           label: labels[kind],
           detail: requestCardDetail(item),
+          failed: moveFailed(item.id),
           startsOpen: !overAsk,
           body: <RequestCard environmentId={environmentId} item={item} visibility={visibility} />,
         },

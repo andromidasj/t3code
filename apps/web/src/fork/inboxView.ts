@@ -29,6 +29,7 @@ import { INBOX_LIST, OPEN_INBOX_ROW } from "./inboxRow";
 import { INBOX_ROW_HEIGHT } from "./inboxRowDrawing";
 import { isRunKey } from "./inboxRuns.logic";
 import { useInboxUiStore } from "./inboxUiStore";
+import { useSidebarSpaceId } from "./sidebarSpace";
 import { resolveSpaces } from "./spaces.logic";
 
 export type SidebarView = "inbox" | "threads";
@@ -407,8 +408,17 @@ const activeSpaceViewKey = (settings: ForkSettings): string | null =>
       }).activeSpace.id
     : null;
 
-/** The active Space's id, the key its sidebar view is kept under; null while Spaces are off. */
-export const useActiveSpaceViewKey = (): string | null => activeSpaceViewKey(useForkSettings());
+/** The active Space's id (in the sidebar, its page's), its view's key; null while Spaces are off. */
+export const useActiveSpaceViewKey = (): string | null => {
+  const active = activeSpaceViewKey(useForkSettings());
+  return useSidebarSpaceId() ?? active;
+};
+
+/** The sidebar's page shows a Space a swipe is bringing in, whose place isn't open yet. */
+export const useSpacePeeked = (): boolean => {
+  const active = activeSpaceViewKey(useForkSettings());
+  return (useSidebarSpaceId() ?? active) !== active;
+};
 
 /** The active Space's id, read now, for a check outside React. */
 export const readActiveSpaceViewKey = (): string | null => activeSpaceViewKey(readForkSettings());

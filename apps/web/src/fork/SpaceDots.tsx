@@ -67,7 +67,8 @@ export function SpaceDots(props: { readonly spaces: ForkSidebarSpaces }) {
   // A lone Space shows no dots, so it reads no Board for them.
   const dotsView = view !== null && view.resolved.spaces.length > 1 ? view : null;
   const waiting = useSpacesWaiting(dotsView);
-  const shownId = view?.shownSpace.id ?? null;
+  // Where the sidebar rests: a swipe under way hasn't switched yet.
+  const shownId = spaces.restingId ?? view?.shownSpace.id ?? null;
   // The Space last shown, so a change (from anywhere: dots, keys, swipe, a route) flashes its name.
   const [seenId, setSeenId] = useState(shownId);
   const [flashId, setFlashId] = useState<string | null>(null);
@@ -94,7 +95,8 @@ export function SpaceDots(props: { readonly spaces: ForkSidebarSpaces }) {
   });
   const switchTo = useStableCallback((id: string) => spaces.switchTo(id));
   if (dotsView === null) return null;
-  const { resolved, shownSpace } = dotsView;
+  const { resolved } = dotsView;
+  const shownSpace = resolved.spaces.find((space) => space.id === shownId) ?? dotsView.shownSpace;
   const showShortcuts = isMacPlatform(navigator.platform);
   return (
     <div

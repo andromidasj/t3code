@@ -22,6 +22,7 @@ import {
 } from "./launchedLanes";
 import { createLauncherCache, type LauncherCache } from "./launcherCache";
 import { readFirstTurnItem } from "./launcherLookup";
+import { sharedResult } from "./sharedResult";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
 
@@ -108,6 +109,14 @@ function unansweredLaunchers(
   return launcherLookupTargets(waiting, threads, senders);
 }
 
+const sharedUnanswered = sharedResult(unansweredLaunchers);
+
+/** resolveLauncherEdges over the loaded threads, worked out once for everything that nests by it. */
+export const sharedLauncherEdges = sharedResult(
+  (threads: readonly EnvironmentThreadShell[], senders: LauncherSenders): LauncherEdges =>
+    resolveLauncherEdges(threads, senders),
+);
+
 /**
  * The launcher edges of same-environment launched lanes. Looks up each lane's launcher
  * (unansweredLaunchers) once (a lane
@@ -124,7 +133,7 @@ export function useForkLauncherEdges(): LauncherEdges {
   const senders = useForkLauncherSenders();
   const previousConnectedRef = useRef<ReadonlySet<EnvironmentId>>(new Set());
   const connectedSet = new Set(connectedEnvironmentIds);
-  const targets = unansweredLaunchers(threads, senders, `${nowMinute}:00.000Z`).filter((ref) =>
+  const targets = sharedUnanswered(threads, senders, `${nowMinute}:00.000Z`).filter((ref) =>
     connectedSet.has(ref.environmentId),
   );
 
@@ -158,12 +167,12 @@ export function useForkLauncherEdges(): LauncherEdges {
   }, [connectedEnvironmentIds, registry, targets]);
 
   if (!settings.sidebarHierarchyEnabled) return NO_EDGES;
-  return resolveLauncherEdges(threads, senders);
+  return sharedLauncherEdges(threads, senders);
 }
 
 /** The launcher edges the session has learned so far, for code outside React. */
 export function readForkLauncherEdges(threads: readonly EnvironmentThreadShell[]): LauncherEdges {
-  return resolveLauncherEdges(threads, cache.snapshot());
+  return sharedLauncherEdges(threads, cache.snapshot());
 }
 
 /** The session's launcher answers so far, re-rendering as each arrives. */
@@ -190,7 +199,7 @@ export function useUnresolvedLaneKeys(
   );
   const connected = useConnectedEnvironmentIds();
   return new Set(
-    unansweredLaunchers(threads, senders, now)
+    sharedUnanswered(threads, senders, now)
       .filter((ref) => connected.includes(ref.environmentId))
       .map((ref) => sidebarThreadKey({ environmentId: ref.environmentId, id: ref.threadId }))
       .filter((key) => !unanswered.has(key)),

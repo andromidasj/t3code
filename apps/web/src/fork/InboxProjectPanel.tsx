@@ -2,7 +2,6 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import {
   ArrowLeftIcon,
-  ArrowUpRightIcon,
   CheckIcon,
   ChevronRightIcon,
   ExternalLinkIcon,
@@ -21,6 +20,12 @@ import { projectMilestones, waitedFor } from "./homeProjects.logic";
 import type { InboxProjectEntry } from "./inbox.logic";
 import { InboxSequenceSteps, useInboxSequenceKeys } from "./InboxClosedAsk";
 import {
+  InboxDetailToolbar,
+  InboxDetailView,
+  InboxOpenThreadButton,
+  InboxPanelNotice,
+} from "./InboxDetailToolbar";
+import {
   nowMs,
   ProjectDueDate,
   ProjectPill,
@@ -28,14 +33,12 @@ import {
   useProjectLinks,
   useProjectName,
 } from "./InboxProjects";
-import { InboxPanelNotice } from "./InboxRuns";
 import { systemTimeZone } from "./inboxZero.logic";
 import { ProjectRing } from "./ProjectRing";
-import { useOpenThread } from "./useInbox";
 
 const SECTION_TITLE = "font-semibold text-xs";
 const LINK_ROW =
-  "flex min-w-0 cursor-pointer items-center gap-2.5 border-border border-t py-2 text-left text-sm outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent";
+  "flex min-w-0 cursor-pointer items-center gap-2.5 border-border border-t py-2 text-left text-sm outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 // Its keys act from the main column, and a sidebar widget that opened it would keep focus.
 const focusOnOpen = (view: HTMLElement | null) => view?.focus({ preventScroll: true });
@@ -59,7 +62,6 @@ export function InboxProjectPanel(props: {
   const gt = useGT();
   const { entry, sequence } = props;
   const openProject = useOpenInboxProject();
-  const openThread = useOpenThread();
   const ref = useRef<HTMLDivElement>(null);
   const name = useProjectName(entry);
   const links = useProjectLinks(entry, props.panelRef);
@@ -99,9 +101,28 @@ export function InboxProjectPanel(props: {
   }
   const { plan, thread, desk } = entry.project;
   const milestones = projectMilestones(plan);
-  const position = index + 1;
   return (
-    <div ref={ref} className="min-h-0 flex-1 overflow-y-auto px-4">
+    <InboxDetailView
+      ref={ref}
+      toolbar={
+        <InboxDetailToolbar
+          tab="projects"
+          onBack={() => void openProject(null)}
+          steps={
+            <InboxSequenceSteps
+              index={index}
+              step={step}
+              open={open}
+              count={sequence.length}
+              previousLabel={gt`Previous project`}
+              nextLabel={gt`Next project`}
+            />
+          }
+        >
+          <InboxOpenThreadButton thread={thread} />
+        </InboxDetailToolbar>
+      }
+    >
       <article
         ref={focusOnOpen}
         data-inbox-project-view
@@ -123,24 +144,6 @@ export function InboxProjectPanel(props: {
             <ProjectPill plan={plan} />
           </span>
           <ProjectDueDate due={plan.due} />
-          <span className="ms-auto flex shrink-0 items-center gap-1">
-            <InboxSequenceSteps
-              index={index}
-              step={step}
-              open={open}
-              positionLabel={gt({
-                context: "an open project's place in its list",
-              })`${{ position }} of ${{ count: sequence.length }}`}
-              previousLabel={gt`Previous project`}
-              nextLabel={gt`Next project`}
-            />
-            {thread === null ? null : (
-              <Button size="xs" variant="outline" onClick={() => void openThread(thread)}>
-                <ArrowUpRightIcon />
-                {gt`Open thread`}
-              </Button>
-            )}
-          </span>
         </div>
         {plan.next === "" ? null : (
           <section
@@ -192,7 +195,7 @@ export function InboxProjectPanel(props: {
           </section>
         )}
       </article>
-    </div>
+    </InboxDetailView>
   );
 }
 

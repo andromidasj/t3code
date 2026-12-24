@@ -370,13 +370,14 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      then running, then the asks a bot acts on (`status: working`, or answered from this Mac),
      Stuck ones first (red dot: nothing touched it for 3 hours), newest activity first. A run's
      card shows its title and project (the Projects entry whose thread lineage holds its owner
-     thread, else its id's prefix), its state (Running, Slow amber, Stalled red, Offline muted),
+     thread, else its id's prefix), its state (Running blue, as in the
+     sidebar; Stalled red; Slow and Offline gray),
      a step bar (done, current, pending; failed and stopped their own), the step it's on, its last
      event and age, and its `note` as an alert strip. It opens a full-panel job view
      (`?inboxRun=`, which a Space comes back to) with "N of M", ↑/↓ and ⇧⌘[ / ⇧⌘] through
      Running's list, runs and asks alike, and Escape back to its card. It reads the job from the
      whole Space, whatever the search or picks, says it ended only once its desk's jobs were read in full
-     (else "Couldn't read this job's board." with Try again, keeping the route), and shows: goal, state and since when, host, Open owner thread and the steps, done ones folded to
+     (else "Couldn't read this job's board." with Try again, keeping the route), and shows: goal, state and since when, host and the steps, done ones folded to
      their summary, done steps of rounds before the latest ("Review 2", "Fixes 2") folded into one
      row, a summary that lists things (one per line or `; `-separated, as Scope's) showing 5 and
      "N more", and the current step's last 4 events with Show N earlier. An ask's card reads
@@ -408,8 +409,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Boards' desks of one name never mix) and ends one missing once that Board itself reads,
      whatever its machine's others do, with no `runs.json` warning on the desk (windows share the
      record, so a read older than the one behind it changes nothing); a run that
-     returns goes back to Running. An ended run opens read-only in the main panel: how it ended,
-     Open owner thread, and its steps under "Last seen", which may still read as running; ↑/↓
+     returns goes back to Running. An ended run opens read-only in the main panel: how it ended and its steps under "Last seen", which may still read as running; ↑/↓
      step through Recently closed's asks and runs. A closed
      ask's row shows this Mac's answer (else its summary) and where it stands: Done (a run there
      completed after the answer, or a later turn followed it), Still going (its answer's thread
@@ -536,11 +536,14 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      error. A thread row opens its thread.
      An ask opens alone in the main panel, over the thread its answers go to (the Board's rule, with this Mac's Change
      pick), in the Space that lists it even when that thread is another Space's, and counts as
-     read once its card shows, with the conversation folded away. The header path ends with the ask's ID
-     (project / thread / ID, in mono), which a click copies ("Copied" for a moment), as answers name
-     an ask by it; a thread request Needs you opened ends it with its kind instead, not copyable. Then the ask, its domain, type and age, "from
-     <thread> ↗" (the ask's own thread, which it opens in Threads; else "from <desk>"), **Snooze**, where it sits in its tab ("2 of 5"), and ↑ and ↓ to the previous and next row of its tab (exactly
-     as the step keys go, with their keys, off where they open nothing), then its card with its summary, details,
+     read once its card shows, with the conversation folded away. The header path is the thread's
+     own; a thread request Needs you opened ends it with its kind. Whatever the Inbox opens (an ask, a
+     job, a project, a closed ask, a request) has one toolbar, in one order: the way back to its list
+     (beside the list, in Split, it needs none), where it sits in it ("2 of 5"), ↑ and ↓ to the previous and next row of its tab (exactly
+     as the step keys go, off where they open nothing), then its own actions at the right. Keys show in the
+     tooltips. An ask's are **Snooze**, **Show full conversation** and ⋯ (Copy ID, as answers name an ask by
+     it, and Open thread). Then the ask, its domain, type and age, "from
+     <thread>" (the ask's own thread, which it opens in Threads; else "from <desk>"), then its card with its summary, details,
      folded History/Background/For sections and its answers, the recommended one filled, each
      with its key 1–9. **Show full conversation** or ⌘G unfolds the thread's real history above the
      card, in place; ⌘G folds it again. While any of the card's answers are out of sight or behind the
@@ -553,7 +556,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      to the thread the answer went to, and the ask stays open. A banner on the composer reads "Answering: <ask> · in <thread>", or
      "Following up on: <ask> · …"; only its tooltip shows
      the `Board <id>:` prefix and the thread's model, and the provider's predicted next prompt stays off there. An ask
-     without answer buttons says to type the answer. Under the full conversation the card sits
+     without answer buttons says to type the answer. What is typed on an ask follows it when its answers go
+     elsewhere, to a thread's composer or a new thread's reply field; that field takes only text, so attachments
+     leave their names in it and stay with the thread, and a notice says so. Under the full conversation the card sits
      on its own tinted surface labelled **Your ask**. A `## Your questions` section in the ask's
      details (one `### <question> · <time>` per follow-up its bot answered, the answer under it)
      shows as a section of its own just above the answers, long answers clamped with Show all; one
@@ -566,9 +571,11 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      server and other clients need nothing for it. Clicking it, in the composer or a sent message,
      shows the text on the open card, else opens the ask in its Space and tab, or its closed view,
      else says it's gone. Wherever your answer shows, a quote in it reads as “its words” (your
-     comment), an image as [image], and any other attachment, file or thread by its name. An ask with no composer (a card alone, the Board) offers no Cite. Right after an answer, a "Sent to
+     comment), an image as [image], and any other attachment, file or thread by its name. An ask whose answers start a new thread has the same layout, with a reply field where the
+     composer would be that says where answers go (Change picks elsewhere); a link to an ask's page opens it over its
+     thread as its row does. Neither that ask nor the Board offers Cite, having no composer. Right after an answer, a "Sent to
      <thread>" bar, the thread's name its link, floats just above the composer of the ask the Inbox
-     advanced to (for a card-alone ask, at the main panel's foot in the same spot), out of the
+     advanced to (for a card-alone ask, above its reply field), out of the
      page's flow so neither the ask, the thread nor the composer moves as it comes and goes (it
      fades in, never slides), for 8 seconds (held while hovered or focused) or until anything else
      opens, another Space included, or another answer or move goes out, and never again. The link,

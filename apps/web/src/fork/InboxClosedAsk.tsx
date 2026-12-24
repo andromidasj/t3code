@@ -2,19 +2,11 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import {
-  ArrowDownIcon,
-  ArrowLeftIcon,
-  ArrowUpIcon,
-  BotIcon,
-  MessageSquareTextIcon,
-  Undo2Icon,
-} from "lucide-react";
+import { ArrowLeftIcon, ArrowUpRightIcon, BotIcon, Undo2Icon } from "lucide-react";
 import { useEffect, useRef, type RefObject } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { Button } from "~/components/ui/button";
-import { Kbd } from "~/components/ui/kbd";
 import { toastManager } from "~/components/ui/toast";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import {
@@ -46,10 +38,13 @@ import {
 } from "./inbox.logic";
 import { inboxKeyActs } from "./inboxKeys";
 import {
-  inboxAriaKeyShortcut,
-  inboxShortcutLabel,
-  matchesInboxShortcut,
-} from "./inboxShortcuts.logic";
+  INBOX_CARD_CLASS,
+  InboxDetailToolbar,
+  InboxDetailView,
+  InboxPanelNotice,
+  InboxToolbarSteps,
+} from "./InboxDetailToolbar";
+import { matchesInboxShortcut } from "./inboxShortcuts.logic";
 import { Age } from "./InboxSidebar";
 import {
   INBOX_PATH,
@@ -177,59 +172,34 @@ export function useInboxSequenceKeys<T extends { readonly key: string }>(props: 
   return { index, step };
 }
 
-/** An open panel's "2 of 5" and its ↑ and ↓ buttons, with their keys as hints. */
+/** An open panel's place in its list and its ↑ and ↓, for its toolbar. */
 export function InboxSequenceSteps<T extends { readonly key: string }>(props: {
   readonly index: number;
   readonly step: (by: 1 | -1) => T | null;
   readonly open: (entry: T) => void;
-  readonly positionLabel: string;
+  readonly count: number;
   readonly previousLabel: string;
   readonly nextLabel: string;
 }) {
-  const { inboxShortcuts } = useForkSettings();
   const split = useInboxSplit();
-  const steps = [
-    {
-      id: "previous",
-      target: props.step(-1),
-      icon: <ArrowUpIcon />,
-      key: split ? "previous" : "listUp",
-    },
-    {
-      id: "next",
-      target: props.step(1),
-      icon: <ArrowDownIcon />,
-      key: split ? "next" : "listDown",
-    },
-  ] as const;
+  const { open } = props;
+  const previous = props.step(-1);
+  const next = props.step(1);
   return (
-    <span className="inline-flex items-center gap-0.5">
-      {props.index < 0 ? null : (
-        <span data-inbox-ask-position className="px-1.5 text-muted-foreground text-xs tabular-nums">
-          {props.positionLabel}
-        </span>
-      )}
-      {steps.map(({ id, target, icon, key }) => {
-        const label = inboxShortcutLabel(inboxShortcuts, key, navigator.platform);
-        return (
-          <Button
-            key={id}
-            size="xs"
-            variant="ghost-muted"
-            disabled={target === null}
-            aria-label={id === "previous" ? props.previousLabel : props.nextLabel}
-            aria-keyshortcuts={inboxAriaKeyShortcut(inboxShortcuts, key, navigator.platform)}
-            onClick={() => {
-              if (target !== null) props.open(target);
-            }}
-          >
-            {icon}
-            {/* The arrow keys need no hint beside their own arrow. */}
-            {label === null || label === "↑" || label === "↓" ? null : <Kbd>{label}</Kbd>}
-          </Button>
-        );
-      })}
-    </span>
+    <InboxToolbarSteps
+      position={props.index + 1}
+      count={props.count}
+      previous={{
+        label: props.previousLabel,
+        shortcut: split ? "previous" : "listUp",
+        open: previous === null ? null : () => open(previous),
+      }}
+      next={{
+        label: props.nextLabel,
+        shortcut: split ? "next" : "listDown",
+        open: next === null ? null : () => open(next),
+      }}
+    />
   );
 }
 
@@ -357,29 +327,63 @@ export function InboxClosedAskPanel(props: {
   };
 
   if (entry === null) {
+    if (props.pending) return <InboxPanelNotice ref={ref} text={gt`Loading the board…`} />;
     return (
-      <div ref={ref} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto px-4 outline-none">
-        <div className="chat-content-lane flex flex-col items-start gap-2 py-4">
-          <p className="text-muted-foreground text-sm">
-            {props.pending ? gt`Loading the board…` : gt`This ask is no longer in Recently closed.`}
-          </p>
-          {props.pending ? null : (
-            <Button size="xs" variant="outline" onClick={() => openClosed(null)}>
-              <ArrowLeftIcon />
-              {gt`Back to Recently closed`}
-            </Button>
-          )}
-        </div>
-      </div>
+      <InboxPanelNotice ref={ref} text={gt`This ask is no longer in Recently closed.`}>
+        <Button size="xs" variant="outline" onClick={() => openClosed(null)}>
+          <ArrowLeftIcon />
+          {gt`Back to Recently closed`}
+        </Button>
+      </InboxPanelNotice>
     );
   }
   const domain = boardItemDomain(entry.desk, { domain: entry.domain });
   const excerpt =
     evidence.kind === "located" && evidence.reply !== null ? replyExcerpt(evidence.reply) : "";
   const pendingLabel = gt({ context: "a closed ask's thread history is still loading" })`Loading…`;
-  const position = index + 1;
   return (
-    <div ref={ref} className="min-h-0 flex-1 overflow-y-auto px-4">
+    <InboxDetailView
+      ref={ref}
+      toolbar={
+        <InboxDetailToolbar
+          tab="closed"
+          onBack={() => openClosed(null)}
+          steps={
+            <InboxSequenceSteps
+              index={index}
+              step={step}
+              open={(next) => openClosed(next.key, true)}
+              count={sequence.length}
+              previousLabel={gt`Previous ask`}
+              nextLabel={gt`Next ask`}
+            />
+          }
+        >
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            disabled={target === null || itemId === null}
+            onClick={() => void reopen()}
+          >
+            <Undo2Icon />
+            <span className="@max-sm/detail-toolbar:sr-only">
+              {gt({ context: "move a closed ask back to Needs you" })`Reopen`}
+            </span>
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            disabled={target === null || (loading && answered?.messageId === null)}
+            onClick={showInThread}
+          >
+            <ArrowUpRightIcon />
+            <span className="@max-sm/detail-toolbar:sr-only">
+              {answered === null ? gt`Open thread` : gt`Show in thread`}
+            </span>
+          </Button>
+        </InboxDetailToolbar>
+      }
+    >
       <article
         data-inbox-closed-card
         tabIndex={-1}
@@ -407,37 +411,7 @@ export function InboxClosedAskPanel(props: {
             </span>
           </div>
         </header>
-        <div className="flex flex-wrap items-center gap-1">
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={target === null || (loading && answered?.messageId === null)}
-            onClick={showInThread}
-          >
-            <MessageSquareTextIcon />
-            {answered === null ? gt`Open thread` : gt`Show in thread`}
-          </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={target === null || itemId === null}
-            onClick={() => void reopen()}
-          >
-            <Undo2Icon />
-            {gt({ context: "move a closed ask back to Needs you" })`Reopen`}
-          </Button>
-          <InboxSequenceSteps
-            index={index}
-            step={step}
-            open={(next) => openClosed(next.key, true)}
-            positionLabel={gt({ context: "an open ask's place in its list" })`${{ position }} of ${{
-              count: sequence.length,
-            }}`}
-            previousLabel={gt`Previous ask`}
-            nextLabel={gt`Next ask`}
-          />
-        </div>
-        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5">
+        <div className={INBOX_CARD_CLASS}>
           {entry.summary === "" ? null : (
             <p className="text-sm leading-relaxed">{plainBoardText(entry.summary)}</p>
           )}
@@ -523,6 +497,6 @@ export function InboxClosedAskPanel(props: {
           )}
         </div>
       </article>
-    </div>
+    </InboxDetailView>
   );
 }

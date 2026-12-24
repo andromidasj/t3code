@@ -326,6 +326,23 @@ describe("loading each environment's Boards", () => {
     expect(slugs(results)).toBeUndefined();
   });
 
+  it("keeps the objects of whatever a later read finds unchanged", async () => {
+    const results = new Map<string, EnvironmentBoards>();
+    const declared = { [WORK]: ["/Users/me/hub/.board"], [BOTS]: ["/home/me/.board"] };
+    // A new parse each time, as every read is.
+    const reads = reading(declared);
+    const fresh: BoardReads = {
+      ...reads,
+      board: async (...args) => structuredClone(await reads.board(...args)),
+    };
+    const desks = () => boardSnapshot(scope, results).data!.desks;
+    await loadBoards(scope, results, fresh, () => {});
+    const before = desks();
+    await loadBoards(scope, results, fresh, () => {});
+    expect(before.length).toBeGreaterThan(0);
+    desks().forEach((entry, index) => expect(entry.items).toBe(before[index]!.items));
+  });
+
   it("shares only the machine that answered, and nothing from a stopped store", async () => {
     const plain = { ...scope, legacy: null, legacyEnvironment: null };
     const both = { [WORK]: ["/Users/me/hub/.board"], [BOTS]: ["/home/me/.board"] };

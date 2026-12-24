@@ -9,11 +9,12 @@ import {
 } from "lucide-react";
 import { useRightPanelSurfaceClose } from "~/hooks/useRightPanelSurfaceClose";
 import { useGT } from "gt-react";
-import type { MouseEvent, ReactNode } from "react";
+import { lazy, Suspense, type MouseEvent, type ReactNode } from "react";
 
+import { loadPullRequestDetailPanel } from "~/components/chat/rightPanelSurfacePreload";
 import SideThreadPane from "~/components/chat/SideThreadPane";
 import { PreviewPanelShell } from "~/components/preview/PreviewPanelShell";
-import { PullRequestDetailPanel } from "~/components/pullRequest/PullRequestDetailPanel";
+import { PullRequestDetailGhost } from "~/components/pullRequest/PullRequestGhosts";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { PullRequestMarkdownPanelContext } from "~/components/pullRequest/PullRequestMarkdown";
 import { Button } from "~/components/ui/button";
@@ -21,6 +22,7 @@ import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { isElectron } from "~/env";
+import { trackRequiredChunkLoad } from "~/lib/chunkReloadGuard";
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { useDiffPanelStore, type ToolCallDiffTarget } from "~/diffPanelStore";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
@@ -41,6 +43,9 @@ import {
 } from "./boardPanel.logic";
 import type { BoardDataHandle } from "./boardData";
 import { chooseBoardTab, useBoardPanelStore } from "./boardPanelStore";
+
+// Lazy as beside a thread (RightPanelSurfaceContent): it is a tenth of the app's startup code.
+const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 
 export type BoardPullRequestSurface = Extract<RightPanelSurface, { kind: "pull-request" }>;
 
@@ -334,35 +339,37 @@ export function BoardPullRequestTab(props: {
       : EnvironmentId.make(surface.environmentId);
   return (
     <PullRequestMarkdownPanelContext value={hostRef}>
-      <PullRequestDetailPanel
-        key={`${environmentId}:${surface.id}`}
-        getShortcutContext={boardShortcutContext}
-        shortcutsEnabled
-        environmentId={environmentId}
-        reference={{
-          projectId: surface.projectId as ProjectId,
-          repository: surface.repository,
-          number: surface.number,
-          ...(surface.host === undefined ? {} : { host: surface.host }),
-        }}
-        initialTab={surface.detailTab ?? "summary"}
-        revealUrl={surface.revealUrl}
-        onRevealSettled={(revealUrl) =>
-          useRightPanelStore.getState().settlePullRequestReveal(hostRef, surface.id, revealUrl)
-        }
-        onTabChange={(tab) =>
-          useRightPanelStore.getState().setPullRequestDetailTab(hostRef, surface.id, tab)
-        }
-        onSelectPullRequest={(reference) =>
-          useRightPanelStore.getState().openPullRequest(hostRef, {
-            environmentId,
-            projectId: reference.projectId,
-            repository: reference.repository,
-            number: reference.number,
-            ...(reference.host === undefined ? {} : { host: reference.host }),
-          })
-        }
-      />
+      <Suspense fallback={<PullRequestDetailGhost number={surface.number} />}>
+        <PullRequestDetailPanel
+          key={`${environmentId}:${surface.id}`}
+          getShortcutContext={boardShortcutContext}
+          shortcutsEnabled
+          environmentId={environmentId}
+          reference={{
+            projectId: surface.projectId as ProjectId,
+            repository: surface.repository,
+            number: surface.number,
+            ...(surface.host === undefined ? {} : { host: surface.host }),
+          }}
+          initialTab={surface.detailTab ?? "summary"}
+          revealUrl={surface.revealUrl}
+          onRevealSettled={(revealUrl) =>
+            useRightPanelStore.getState().settlePullRequestReveal(hostRef, surface.id, revealUrl)
+          }
+          onTabChange={(tab) =>
+            useRightPanelStore.getState().setPullRequestDetailTab(hostRef, surface.id, tab)
+          }
+          onSelectPullRequest={(reference) =>
+            useRightPanelStore.getState().openPullRequest(hostRef, {
+              environmentId,
+              projectId: reference.projectId,
+              repository: reference.repository,
+              number: reference.number,
+              ...(reference.host === undefined ? {} : { host: reference.host }),
+            })
+          }
+        />
+      </Suspense>
     </PullRequestMarkdownPanelContext>
   );
 }

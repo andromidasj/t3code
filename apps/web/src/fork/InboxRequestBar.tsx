@@ -2,10 +2,8 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ArrowLeftIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
-import { Button } from "~/components/ui/button";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadShell } from "~/state/entities";
@@ -20,18 +18,18 @@ import {
   type InboxRequestEntry,
   type InboxRequestKind,
 } from "./inbox.logic";
+import { InboxDetailToolbar } from "./InboxDetailToolbar";
 import { InboxAskSteps } from "./InboxItemView";
 import { inboxKeyActs } from "./inboxKeys";
 import { useInboxRequestThread } from "./inboxRequests";
 import { sidebarThreadKey } from "./sidebarHierarchy";
-import { inboxShortcutLabel, matchesInboxShortcut } from "./inboxShortcuts.logic";
+import { matchesInboxShortcut } from "./inboxShortcuts.logic";
 import { Age } from "./InboxSidebar";
 import {
   INBOX_PATH,
   inboxTabSearch,
   readActiveSpaceViewKey,
   useActiveSpaceViewKey,
-  useInboxSplit,
 } from "./inboxView";
 import {
   useBackToInboxList,
@@ -148,8 +146,7 @@ function revealRequestCard(kind: InboxRequestKind, requestId: string | null): ()
 /**
  * Over a thread Needs you opened for its pending request: what it asks, where it sits in Needs
  * you with ↑ and ↓, and the way back (Escape too). Once the request resolves, anywhere, the next
- * row of Needs you opens, else its list, which also replaces a route to one no longer listed. In
- * the Split layout the list is beside it, so it names no way back.
+ * row of Needs you opens, else its list, which also replaces a route to one no longer listed.
  */
 export function InboxRequestBar(props: {
   readonly requestKey: string;
@@ -170,7 +167,6 @@ export function InboxRequestBar(props: {
   const barRef = useRef<HTMLDivElement>(null);
 
   const spaceId = useActiveSpaceViewKey();
-  const split = useInboxSplit();
   const threadKey = scopedThreadKey(props.threadRef);
   const threadLoaded = useThreadShell(props.threadRef) !== null;
   const rows = inboxNeedsRows(searched, Date.parse(`${useNowMinute()}:00.000Z`));
@@ -254,35 +250,18 @@ export function InboxRequestBar(props: {
     return () => document.removeEventListener("keydown", onEscape);
   }, [onEscape]);
 
-  const backLabel = inboxShortcutLabel(inboxShortcuts, "back", navigator.platform);
   return (
-    <div
+    <InboxDetailToolbar
       ref={barRef}
       data-inbox-request-bar
       role="region"
       aria-label={gt`Waiting on you`}
-      className="shrink-0 border-border border-b bg-background py-1.5 ps-(--chat-lane-inset-start) pe-(--chat-lane-inset-end) text-sm"
+      tab="needs"
+      onBack={backToList}
+      steps={<InboxAskSteps itemKey={props.requestKey} />}
     >
-      {/* In the timeline's lane, clear of the thread panel floating at its right. */}
-      <div className="chat-content-lane flex flex-wrap items-center gap-x-2 gap-y-1 px-4">
-        {split ? null : (
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            aria-label={gt`Back to Needs you`}
-            title={backLabel === null ? undefined : gt`Back to Needs you (${{ key: backLabel }})`}
-            onClick={backToList}
-          >
-            <ArrowLeftIcon />
-            {gt({ context: "inbox tab of asks waiting on the user" })`Needs you`}
-          </Button>
-        )}
-        {entry === null ? null : <InboxRequestSummary entry={entry} labels={labels} />}
-        <span className="ms-auto">
-          <InboxAskSteps itemKey={props.requestKey} />
-        </span>
-      </div>
-    </div>
+      {entry === null ? null : <InboxRequestSummary entry={entry} labels={labels} />}
+    </InboxDetailToolbar>
   );
 }
 
@@ -292,7 +271,7 @@ function InboxRequestSummary(props: {
 }) {
   const { entry } = props;
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-1.5">
+    <span className="flex min-w-0 items-center gap-1.5 pe-2 text-sm">
       <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
       <span className="shrink-0 font-medium">{props.labels[entry.request]}</span>
       {entry.title === null ? null : (

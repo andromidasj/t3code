@@ -2,19 +2,27 @@ import { BoardExplain } from "./BoardExplain";
 import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { CheckIcon, ChevronDownIcon, PlusIcon, SendHorizontalIcon } from "lucide-react";
+import {
+  ArrowUpIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  PlusIcon,
+  SendHorizontalIcon,
+} from "lucide-react";
 import {
   Fragment,
   useRef,
   useState,
+  type ChangeEvent,
   type FormEvent,
   type KeyboardEvent,
   type ReactElement,
   type RefCallback,
 } from "react";
+import { createPortal } from "react-dom";
 
+import { ComposerSurface } from "~/components/chat/ComposerSurface";
 import { MarkdownThreadLink } from "~/components/chat/MarkdownThreadLink";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -92,12 +100,16 @@ import {
   questionTakesInboxAnswerKey,
 } from "./inboxShortcuts.logic";
 import { inboxComposerItem } from "./inboxView";
-import { SentAnswerLink, SentTime } from "./SentAnswerLink";
+import { REPLY_DRAFT_KEY, ReplyDraft } from "./inboxReply";
+import { ASK_LINK_CLASS, SentAnswerLink, SentTime } from "./SentAnswerLink";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
 
-const REPLY_DRAFT_KEY = "t3code:fork:board-reply:";
-const ReplyDraft = Schema.NullOr(Schema.String);
+/** Focus goes to an ask's card within its panel, so Page Down scrolls the ask. */
+const focusItem = (region: HTMLElement | null) =>
+  (region?.querySelector<HTMLElement>("article[data-fork-inbox-card]") ?? region)?.focus({
+    preventScroll: true,
+  });
 
 /** Eight lines and the small textarea's padding; a longer reply scrolls inside. */
 const REPLY_FIELD_STYLE = {
@@ -154,6 +166,8 @@ export function BoardItemAnswer({
   oneLine?: boolean;
   /** The answer buttons' own element, which the Inbox watches. */
   answersRef?: RefCallback<HTMLElement> | undefined;
+  /** Where the reply field and where answers go sit instead, as a chat's composer; null until there. */
+  dock?: HTMLElement | null;
   /** Labels the first nine buttons with their answer key, as the Inbox's item view binds them. */
   numbered?: boolean;
   /** The thread shows a provider question, which may take the answer key from the buttons. */
@@ -250,7 +264,7 @@ export function BoardItemAnswer({
     if (fromReply) saveReply((current) => (current === answer ? null : current));
     const field = formRef.current;
     if (field?.contains(document.activeElement)) {
-      field.closest<HTMLElement>(BOARD_KEYS_REGION)?.focus();
+      focusItem(field.closest<HTMLElement>(BOARD_KEYS_REGION));
     }
     setSentAnswers((current) =>
       recordBoardSentAnswer(current, itemKey, {
@@ -293,7 +307,7 @@ export function BoardItemAnswer({
     if (region === null) return;
     event.preventDefault();
     event.stopPropagation();
-    region.focus();
+    focusItem(region);
   };
 
   const threadLink = (environmentId: string, threadId: string) =>
@@ -316,12 +330,16 @@ export function BoardItemAnswer({
       <span>{gt`a new thread in ${{ project: destination.projectTitle }}`}</span>
     );
 
+  // One line beside its icon in the dock, which can't scroll and would push the ask off screen.
+  const quoteClass = props.dock == null ? undefined : "max-w-[calc(100%-1.25rem)] truncate";
   const status = (() => {
     if (sent !== null) {
       return (
         <>
           <CheckIcon className="size-3.5 shrink-0 text-success" />
-          <span>{gt`Sent "${{ answer: readableBoardAnswer(sent.answer) }}" to`}</span>
+          <span
+            className={quoteClass}
+          >{gt`Sent "${{ answer: readableBoardAnswer(sent.answer) }}" to`}</span>
           {threadLink(sent.environmentId, sent.threadId)}
           <span>
             · <SentTime at={sent.sentAt} />
@@ -333,7 +351,9 @@ export function BoardItemAnswer({
       return (
         <>
           <Spinner className="size-3.5" />
-          <span>{gt`Sending "${{ answer: readableBoardAnswer(pending) }}"…`}</span>
+          <span
+            className={quoteClass}
+          >{gt`Sending "${{ answer: readableBoardAnswer(pending) }}"…`}</span>
         </>
       );
     }
@@ -542,6 +562,18 @@ export function BoardItemAnswer({
     props.pendingQuestion && questionTakesInboxAnswerKey(inboxShortcuts, navigator.platform)
   );
 
+  const docked = props.dock !== undefined;
+  const field = {
+    rows: 1,
+    value: reply,
+    placeholder: gt`Reply…`,
+    "aria-label": gt`Reply`,
+    disabled: sent !== null || !connected || working,
+    readOnly: pending !== null,
+    onChange: (event: ChangeEvent<HTMLTextAreaElement>) => setReply(event.currentTarget.value),
+    onKeyDown: onReplyKeyDown,
+  };
+
   return (
     <section aria-label={gt`Answer`} className="flex flex-col gap-2">
       {!props.optionsOnly &&
@@ -569,8 +601,8 @@ export function BoardItemAnswer({
               data-board-sent-answer
               className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs"
             >
-              <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-success/24 bg-success/8 px-2.5 py-1 font-medium text-foreground text-sm dark:bg-success/16">
-                <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
+              <span className="inline-flex min-w-0 items-start gap-1.5 font-medium text-foreground text-sm">
+                <CheckIcon aria-hidden className="mt-0.75 size-3.5 shrink-0 text-success" />
                 <span className="line-clamp-3 whitespace-pre-line wrap-anywhere">
                   {readableBoardAnswer(message.answer).replace(/\n\s*\n/g, "\n")}
                 </span>
@@ -603,7 +635,7 @@ export function BoardItemAnswer({
             // Equal shares of the line, less for an answer that needs less, so a short one stays whole.
             props.oneLine
               ? "grid min-w-0 auto-cols-[minmax(0,max-content)] grid-flow-col"
-              : "-my-1 flex flex-wrap rounded-md py-1 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+              : "-my-1 flex flex-wrap rounded-md py-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           )}
         >
           {answers.map((option, index) => {
@@ -661,21 +693,9 @@ export function BoardItemAnswer({
           })}
         </div>
       )}
-      {collapsed || props.optionsOnly || props.oneLine ? null : (
+      {collapsed || props.optionsOnly || props.oneLine || docked ? null : (
         <form ref={formRef} className="flex items-end gap-1.5" onSubmit={onSubmit}>
-          <Textarea
-            size="sm"
-            rows={1}
-            className="min-w-0 flex-1"
-            style={REPLY_FIELD_STYLE}
-            value={reply}
-            placeholder={gt`Reply…`}
-            aria-label={gt`Reply`}
-            disabled={sent !== null || !connected || working}
-            readOnly={pending !== null}
-            onChange={(event) => setReply(event.currentTarget.value)}
-            onKeyDown={onReplyKeyDown}
-          />
+          <Textarea size="sm" className="min-w-0 flex-1" style={REPLY_FIELD_STYLE} {...field} />
           {withDraftMenu(
             <Button
               type="submit"
@@ -694,11 +714,51 @@ export function BoardItemAnswer({
           )}
         </form>
       )}
-      {props.oneLine || pick !== null ? null : (
+      {props.oneLine || pick !== null || docked ? null : (
         <p className="flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground text-xs">
           {status}
         </p>
       )}
+      {props.dock == null
+        ? null
+        : createPortal(
+            <>
+              <ComposerSurface.Shell>
+                <ComposerSurface.Host>
+                  <form ref={formRef} className="relative z-10 flex flex-col" onSubmit={onSubmit}>
+                    <textarea
+                      className="field-sizing-content max-h-[calc(8lh+1rem)] min-h-[2lh] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-base text-foreground outline-none wrap-anywhere placeholder:text-muted-foreground/70 disabled:opacity-64 sm:text-sm"
+                      {...field}
+                    />
+                    <div className="flex min-w-0 items-end gap-2 px-2.5 pb-2.5">
+                      <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 ps-1 text-muted-foreground text-xs">
+                        {status}
+                      </div>
+                      <button
+                        type="submit"
+                        // Not `disabled`: focus stays here through its own send.
+                        aria-disabled={replyDisabled || undefined}
+                        aria-label={gt`Send`}
+                        className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs outline-none hover:bg-message-action-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-disabled:pointer-events-none aria-disabled:bg-foreground/12 aria-disabled:text-muted-foreground aria-disabled:shadow-none"
+                      >
+                        {pending === null ? (
+                          <ArrowUpIcon aria-hidden className="size-4" />
+                        ) : (
+                          <Spinner size="sm" aria-hidden />
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                </ComposerSurface.Host>
+              </ComposerSurface.Shell>
+              {/* The chat composer's bottom inset, so stepping between asks moves nothing. */}
+              <div
+                aria-hidden
+                className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
+              />
+            </>,
+            props.dock,
+          )}
     </section>
   );
 }
@@ -706,10 +766,7 @@ export function BoardItemAnswer({
 /** "you answered 3:42 PM", which opens the chat at that message. */
 function AnsweredLink(props: { readonly sent: BoardSentMessage }) {
   return (
-    <SentAnswerLink
-      sent={props.sent}
-      className="rounded-sm underline decoration-muted-foreground/40 underline-offset-2 outline-none hover:text-foreground hover:decoration-current focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
-    >
+    <SentAnswerLink sent={props.sent} className={ASK_LINK_CLASS}>
       <T context="when an answer was sent; follows why its ask is back, as in: Changed since">
         you answered <SentTime at={props.sent.sentAt} />
       </T>

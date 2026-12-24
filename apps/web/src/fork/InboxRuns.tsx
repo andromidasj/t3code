@@ -1,14 +1,21 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ArrowLeftIcon, MessageSquareTextIcon, RefreshCwIcon } from "lucide-react";
+import { ArrowLeftIcon, RefreshCwIcon } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
-import { Button } from "~/components/ui/button";
+import { Button, InlineButton } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
 import type { BoardRun, BoardRunState, BoardRunStep } from "./boardData";
-import type { InboxRunningEntry } from "./inbox.logic";
+import type { InboxRunningEntry, InboxTab } from "./inbox.logic";
 import { InboxSequenceSteps, useInboxSequenceKeys, useOpenClosedAsk } from "./InboxClosedAsk";
+import {
+  INBOX_CARD_CLASS,
+  InboxDetailToolbar,
+  InboxDetailView,
+  InboxOpenThreadButton,
+  InboxPanelNotice,
+} from "./InboxDetailToolbar";
 import {
   LIST_ITEMS_SHOWN,
   RUN_EVENTS_SHOWN,
@@ -25,7 +32,8 @@ import { SearchHighlight } from "./inboxSearch";
 import { Age } from "./InboxSidebar";
 import { countSplitOpen } from "./inboxUiStore";
 import { INBOX_PATH, inboxTabSearch } from "./inboxView";
-import { heldThreadShell, useOpenInboxEntry, useOpenThread } from "./useInbox";
+import { RUNNING_DOT_CLASS } from "./runningLook";
+import { heldThreadShell, useOpenInboxEntry } from "./useInbox";
 
 /** Opens a run's job view in the main panel, or Running's list with none. */
 export function useOpenInboxRun() {
@@ -41,8 +49,8 @@ export function useOpenInboxRun() {
 }
 
 export const STATE_DOT: Readonly<Record<BoardRunState, string>> = {
-  running: "bg-success",
-  slow: "bg-warning",
+  running: RUNNING_DOT_CLASS,
+  slow: "bg-muted-foreground",
   stalled: "bg-destructive",
   offline: "bg-muted-foreground/50",
 };
@@ -57,7 +65,7 @@ export function useRunStateLabels(): Readonly<Record<BoardRunState, string>> {
   };
 }
 
-/** A run's state as a dot and its word, amber for Slow, red for Stalled, muted Offline. */
+/** A run's state as a dot and its word, red for Stalled. */
 function RunState(props: { state: BoardRunState }) {
   const labels = useRunStateLabels();
   return (
@@ -65,11 +73,7 @@ function RunState(props: { state: BoardRunState }) {
       data-inbox-run-state={props.state}
       className={cn(
         "inline-flex shrink-0 items-center gap-1.5 text-xs",
-        props.state === "slow"
-          ? "text-warning-foreground"
-          : props.state === "stalled"
-            ? "text-destructive-foreground"
-            : "text-muted-foreground",
+        props.state === "stalled" ? "text-destructive-foreground" : "text-muted-foreground",
       )}
     >
       <span aria-hidden className={cn("size-1.5 rounded-full", STATE_DOT[props.state])} />
@@ -114,7 +118,7 @@ function RunStepBar(props: { run: BoardRun }) {
   );
 }
 
-/** The note a run's card and view lead with, amber, red while it's stalled. */
+/** The note a run's card and view lead with, red while it's stalled. */
 function RunNote(props: { run: BoardRun }) {
   if (props.run.note === null) return null;
   return (
@@ -124,7 +128,7 @@ function RunNote(props: { run: BoardRun }) {
         "rounded-md px-2 py-1 text-xs",
         props.run.state === "stalled"
           ? "bg-destructive/8 text-destructive-foreground"
-          : "bg-warning-surface text-warning-foreground",
+          : "bg-muted text-foreground",
       )}
     >
       {props.run.note}
@@ -163,7 +167,7 @@ export function InboxRunCard(props: {
         data-inbox-run={run.state}
         aria-current={props.shown || undefined}
         onClick={props.onOpen}
-        className="flex w-full min-w-0 flex-col gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent not-focus-visible:aria-[current=true]:bg-primary/8"
+        className="flex w-full min-w-0 flex-col gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=true]:bg-primary/8"
       >
         <span className="flex w-full min-w-0 items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate text-sm">
@@ -204,49 +208,6 @@ export function EndedRunLabel(props: { status: InboxEndedRunStatus }) {
     <span data-inbox-ended-run={props.status} className="text-muted-foreground">
       {label}
     </span>
-  );
-}
-
-function OwnerThreadButton(props: {
-  owner: { readonly environmentId: string; readonly threadId: string } | null;
-}) {
-  const gt = useGT();
-  const openThread = useOpenThread();
-  const { owner } = props;
-  return (
-    <Button
-      size="xs"
-      variant="outline"
-      disabled={owner === null}
-      onClick={() => {
-        if (owner !== null) void openThread(owner);
-      }}
-    >
-      <MessageSquareTextIcon />
-      {gt`Open owner thread`}
-    </Button>
-  );
-}
-
-/** A panel's one line and its way back, while it has no job or project to show. */
-export function InboxPanelNotice({
-  ref,
-  text,
-  children,
-}: {
-  ref: RefObject<HTMLDivElement | null>;
-  text: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div ref={ref} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto px-4 outline-none">
-      <div className="chat-content-lane flex flex-col items-start gap-2 py-4">
-        <p className="text-muted-foreground text-sm">{text}</p>
-        {children === undefined ? null : (
-          <div className="flex flex-wrap items-center gap-1">{children}</div>
-        )}
-      </div>
-    </div>
   );
 }
 
@@ -293,7 +254,13 @@ export function InboxRunPanel(props: {
           {backButton}
         </InboxPanelNotice>
       ) : (
-        <EndedRunArticle ref={ref} entry={props.ended} controls={backButton} />
+        <EndedRunArticle
+          ref={ref}
+          entry={props.ended}
+          tab="running"
+          onBack={() => openRun(null)}
+          steps={null}
+        />
       );
     }
     if (props.pending) return <InboxPanelNotice ref={ref} text={gt`Loading the board…`} />;
@@ -308,9 +275,29 @@ export function InboxRunPanel(props: {
     );
   }
   const { run } = entry;
-  const position = index + 1;
+  const owner = runOwnerRef(run, heldThreadShell);
   return (
-    <div ref={ref} className="min-h-0 flex-1 overflow-y-auto px-4">
+    <InboxDetailView
+      ref={ref}
+      toolbar={
+        <InboxDetailToolbar
+          tab="running"
+          onBack={() => openRun(null)}
+          steps={
+            <InboxSequenceSteps
+              index={index}
+              step={step}
+              open={open}
+              count={sequence.length}
+              previousLabel={gt`Previous job`}
+              nextLabel={gt`Next job`}
+            />
+          }
+        >
+          <InboxOpenThreadButton thread={owner} />
+        </InboxDetailToolbar>
+      }
+    >
       <article
         data-inbox-run-view
         tabIndex={-1}
@@ -345,20 +332,7 @@ export function InboxRunPanel(props: {
             )}
           </div>
         </header>
-        <div className="flex flex-wrap items-center gap-1">
-          <OwnerThreadButton owner={runOwnerRef(run, heldThreadShell)} />
-          <InboxSequenceSteps
-            index={index}
-            step={step}
-            open={open}
-            positionLabel={gt({ context: "an open job's place in its list" })`${{ position }} of ${{
-              count: sequence.length,
-            }}`}
-            previousLabel={gt`Previous job`}
-            nextLabel={gt`Next job`}
-          />
-        </div>
-        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5">
+        <div className={INBOX_CARD_CLASS}>
           <RunNote run={run} />
           {run.goal === null ? null : <p className="text-sm leading-relaxed">{run.goal}</p>}
           <RunStepBar run={run} />
@@ -366,7 +340,7 @@ export function InboxRunPanel(props: {
           <RunSteps key={entry.key} run={run} />
         </div>
       </article>
-    </div>
+    </InboxDetailView>
   );
 }
 
@@ -377,15 +351,25 @@ export function InboxRunPanel(props: {
 function EndedRunArticle({
   ref,
   entry,
-  controls,
+  ...toolbar
 }: {
   ref: RefObject<HTMLDivElement | null>;
   entry: InboxEndedRunEntry;
-  controls: ReactNode;
+  tab: InboxTab;
+  onBack: () => void;
+  steps: ReactNode;
 }) {
   const gt = useGT();
+  const { thread } = entry;
   return (
-    <div ref={ref} className="min-h-0 flex-1 overflow-y-auto px-4">
+    <InboxDetailView
+      ref={ref}
+      toolbar={
+        <InboxDetailToolbar {...toolbar}>
+          <InboxOpenThreadButton thread={thread} />
+        </InboxDetailToolbar>
+      }
+    >
       <article
         data-inbox-ended-run-view
         tabIndex={-1}
@@ -408,15 +392,8 @@ function EndedRunArticle({
             </span>
           </div>
         </header>
-        <div className="flex flex-wrap items-center gap-1">
-          <OwnerThreadButton owner={entry.thread} />
-          {controls}
-        </div>
         {entry.steps.length === 0 ? null : (
-          <section
-            aria-label={gt`Last seen steps`}
-            className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 shadow-xs/5"
-          >
+          <section aria-label={gt`Last seen steps`} className={INBOX_CARD_CLASS}>
             <h3 className="font-medium text-2xs text-muted-foreground uppercase tracking-wide">
               {gt({ context: "a closed job's steps as this device last saw them" })`Last seen`}
             </h3>
@@ -449,7 +426,7 @@ function EndedRunArticle({
           </section>
         )}
       </article>
-    </div>
+    </InboxDetailView>
   );
 }
 
@@ -470,21 +447,20 @@ export function InboxEndedRunPanel(props: {
     back: () => openClosed(null),
     ref,
   });
-  const position = index + 1;
   return (
     <EndedRunArticle
       ref={ref}
       entry={props.entry}
-      controls={
+      tab="closed"
+      onBack={() => openClosed(null)}
+      steps={
         <InboxSequenceSteps
           index={index}
           step={step}
           open={open}
-          positionLabel={gt({ context: "an open job's place in its list" })`${{ position }} of ${{
-            count: props.sequence.length,
-          }}`}
-          previousLabel={gt`Previous`}
-          nextLabel={gt`Next`}
+          count={props.sequence.length}
+          previousLabel={gt`Previous job`}
+          nextLabel={gt`Next job`}
         />
       }
     />
@@ -622,13 +598,9 @@ function StepSummary(props: { summary: string }) {
         ))}
       </ul>
       {more === 0 ? null : (
-        <button
-          type="button"
-          onClick={() => setAll(true)}
-          className="self-start text-xs underline-offset-2 hover:underline"
-        >
+        <InlineButton tone="muted" className="min-h-5 self-start" onClick={() => setAll(true)}>
           {gt`${{ count: more }} more`}
-        </button>
+        </InlineButton>
       )}
     </span>
   );
@@ -645,15 +617,11 @@ function StepEvents(props: {
   if (events.length === 0) return null;
   const earlier = props.earlierShown ? 0 : Math.max(0, events.length - RUN_EVENTS_SHOWN);
   return (
-    <span className="flex flex-col gap-0.5">
+    <span className="flex flex-col gap-0.5 text-xs">
       {earlier === 0 ? null : (
-        <button
-          type="button"
-          onClick={props.onShowEarlier}
-          className="self-start text-muted-foreground text-xs underline-offset-2 hover:underline"
-        >
+        <InlineButton tone="muted" className="min-h-5 self-start" onClick={props.onShowEarlier}>
           {gt`Show ${{ count: earlier }} earlier`}
-        </button>
+        </InlineButton>
       )}
       <ul data-run-events className="flex flex-col gap-0.5">
         {events.slice(earlier).map((event) => (

@@ -62,6 +62,7 @@ import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
 import { boardTabHidden, useAddBoardSurface, withoutBoardTab } from "~/fork/boardNavigation";
 import {
   type ForkInboxPane,
+  InboxAskToolbar,
   InboxItemCard,
   InboxItemComposerBar,
   InboxItemPane,
@@ -4342,6 +4343,9 @@ export default function ChatView(props: ChatViewProps) {
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
             />
+            {forkInbox === null ? null : (
+              <InboxAskToolbar itemKey={forkInbox.itemKey} threadRef={routeThreadRef} />
+            )}
             {forkInboxRequestKey === null ? null : (
               <InboxRequestBar
                 // Keyed, so each request opened puts its own card in front.
@@ -4496,7 +4500,7 @@ export default function ChatView(props: ChatViewProps) {
                   inbox={forkInbox}
                   threadRef={routeThreadRef}
                   composerRef={composerRef}
-                  bottomInset={composerReservedHeight}
+                  bottomInset={composerTimelineInset}
                   pendingApproval={activePendingApproval !== null}
                   pendingQuestion={pendingUserInputs.length > 0}
                   onCite={citeAssistantTextStable}

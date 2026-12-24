@@ -434,14 +434,22 @@ const DAY = 24 * HOUR;
 const DUE_SOON_DAYS = 3;
 const STALE_MS = 7 * DAY;
 
+// Building one costs far more than formatting with it, and every project asks on every update.
+const zonedDates = new Map<string, Intl.DateTimeFormat>();
+
 /** `ms`'s calendar date (YYYY-MM-DD) in `timeZone`. */
 function zonedDate(ms: number, timeZone: string) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(ms);
+  let format = zonedDates.get(timeZone);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    zonedDates.set(timeZone, format);
+  }
+  return format.format(ms);
 }
 
 const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY;

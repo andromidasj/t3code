@@ -12,6 +12,7 @@ import {
   type InboxMoveRecord,
   type InboxMoveRecords,
 } from "./inboxMoves.logic";
+import { sharedResult, sharedValue } from "./sharedResult";
 
 const MOVES_KEY = "t3code:fork:inbox-moves";
 const MovesSchema = Schema.Record(
@@ -36,6 +37,12 @@ const NO_MOVES: InboxMoveRecords = {};
 // reload mid-send shows the Board's own placement.
 const usePendingMoves = create<{ readonly moves: InboxMoveRecords }>(() => ({ moves: NO_MOVES }));
 
+const sharedMoves = sharedValue<InboxMoveRecords>();
+const movesShown = sharedResult(
+  (stored: InboxMoveRecords, pending: InboxMoveRecords): InboxMoveRecords =>
+    pending === NO_MOVES ? stored : { ...stored, ...pending },
+);
+
 /**
  * This Mac's snoozes, parks and unparks the Board doesn't show yet (see standingInboxMove):
  * `stored` once sent, `shown` with the ones still going out laid over them.
@@ -44,9 +51,9 @@ export function useInboxMoveRecords(): {
   readonly stored: InboxMoveRecords;
   readonly shown: InboxMoveRecords;
 } {
-  const stored = useLocalStorage(MOVES_KEY, NO_MOVES, MovesSchema)[0];
+  const stored = sharedMoves(useLocalStorage(MOVES_KEY, NO_MOVES, MovesSchema)[0]);
   const pending = usePendingMoves((state) => state.moves);
-  return { stored, shown: pending === NO_MOVES ? stored : { ...stored, ...pending } };
+  return { stored, shown: movesShown(stored, pending) };
 }
 
 /** Shows a move while its answer goes out; `sent` then stores it, or drops it on failure. */

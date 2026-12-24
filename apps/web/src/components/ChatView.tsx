@@ -70,7 +70,7 @@ import {
   useForkInboxRoute,
   withInboxAskTimeline,
 } from "~/fork/InboxItemView";
-import { InboxRequestBar, useInboxRequestComposerRequests } from "~/fork/InboxRequestBar";
+import { InboxRequestBar } from "~/fork/InboxRequestBar";
 import { errorHasOwnAction, errorRowId, useErrorOutOfView } from "~/fork/errorRow";
 import { StatusPill, StatusPillChip } from "~/fork/StatusPill";
 import { openPillRequest, PillRequestsContext } from "~/fork/statusPill";
@@ -228,6 +228,7 @@ import {
   deriveCanInterruptRunningThread,
   findLatestTaskList,
   isLatestRunSettled,
+  type PendingUserInput,
   type TimelineEntry,
 } from "../session-logic";
 import { type LegendListRef } from "@legendapp/list/react";
@@ -530,6 +531,7 @@ const EMPTY_TURN_ITEMS: ThreadStructure["turnItems"] = [];
 const EMPTY_RUNS: ThreadStructure["runs"] = [];
 const EMPTY_AUTO_UPDATE_ENVIRONMENTS: ReadonlyArray<EnvironmentPresentation> = [];
 const EMPTY_COMPOSER_BANNER_ITEMS: ReadonlyArray<ComposerBannerStackItem> = [];
+const EMPTY_PENDING_USER_INPUTS: PendingUserInput[] = [];
 /** Fork: about what the message box sends next, so they stay on it. */
 const DOCKED_NOTICE_IDS: ReadonlySet<string> = new Set([
   "fork-inbox-answer",
@@ -1837,12 +1839,6 @@ export default function ChatView(props: ChatViewProps) {
     composerRef,
     setThreadError,
   });
-  // Fork: on a thread request the Inbox opened, the composer acts only on the request shown.
-  const forkComposerRequests = useInboxRequestComposerRequests(forkInboxRequest, {
-    approvals: pendingApprovals,
-    activeApproval: activePendingApproval,
-    inputs: pendingUserInputs,
-  });
   const [heldApprovalRequestIds, setHeldApprovalRequestIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -1857,7 +1853,7 @@ export default function ChatView(props: ChatViewProps) {
           routeThreadKey,
           activeProviderInstanceId,
           activeThread?.latestRun?.runId ?? "",
-          activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? "",
+          activePendingApproval?.requestId ?? pendingUserInputs[0]?.requestId ?? "",
         ].join(":");
   const {
     banner: usageLimitsBanner,
@@ -3405,10 +3401,19 @@ export default function ChatView(props: ChatViewProps) {
     namedRequestId: activeThreadShell?.source.pendingRuntimeRequest?.id ?? null,
     movedOnAt: activeThreadShell?.latestUserAuthoredMessageAt ?? null,
     pendingApprovals,
+    // Without a message box there is nowhere to type an answer.
+    pendingUserInputs: composerMounted ? pendingUserInputs : EMPTY_PENDING_USER_INPUTS,
+    activeUserInput: activePendingUserInput,
     heldRequestIds: heldApprovalRequestIds,
     respondingRequestIds,
+    answeringInput: activePendingIsResponding,
     canOperateThread,
+    supportsQuestionAttachments,
+    cwd: gitCwd ?? undefined,
     onRespondToApproval: onRespondToApprovalStable,
+    onToggleOption: onSelectActivePendingUserInputOptionStable,
+    onAdvance: onAdvanceActivePendingUserInputStable,
+    onDismissInput: onDismissUserInputStable,
     error:
       pillError !== null && (pillErrorOutOfView || errorHasOwnAction(pillErrorCode))
         ? {
@@ -4492,7 +4497,7 @@ export default function ChatView(props: ChatViewProps) {
                           : null
                     }
                     awaitingRequestId={
-                      activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? null
+                      activePendingApproval?.requestId ?? pendingUserInputs[0]?.requestId ?? null
                     }
                     activeTurnStartedAt={activeWorkStartedAt}
                     providerStartingLabel={
@@ -4806,9 +4811,8 @@ export default function ChatView(props: ChatViewProps) {
                                 activePendingApproval={pill.composer.activeApproval}
                                 pendingApprovals={pill.composer.approvals}
                                 onHeldRequestIdsChange={onHeldRequestIdsChange}
-                                pendingUserInputs={forkComposerRequests.inputs}
+                                pendingUserInputs={pill.composer.inputs}
                                 activePendingIsResponding={activePendingIsResponding}
-                                respondingRequestIds={respondingRequestIds}
                                 runtimeMode={runtimeMode}
                                 defaultRuntimeMode={defaultRuntimeMode}
                                 lockedProvider={modelPickerLockedProvider}
@@ -4855,13 +4859,6 @@ export default function ChatView(props: ChatViewProps) {
                                 pinForkInboxSend={pinForkInboxSend}
                                 onResume={onComposerResumeStable}
                                 onInterrupt={onInterruptStable}
-                                onSelectActivePendingUserInputOption={
-                                  onSelectActivePendingUserInputOptionStable
-                                }
-                                onAdvanceActivePendingUserInput={
-                                  onAdvanceActivePendingUserInputStable
-                                }
-                                onDismissActivePendingUserInput={onDismissUserInputStable}
                                 onPreviousActivePendingUserInputQuestion={
                                   onPreviousActivePendingUserInputQuestionStable
                                 }

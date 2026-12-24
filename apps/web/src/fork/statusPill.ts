@@ -72,6 +72,22 @@ export function shownPillItem<T extends { readonly id: string; readonly waits: b
   return items[0] ?? null;
 }
 
+/** The question the message box answers: the one the pill was asked to show, else the oldest. */
+export function activePillQuestion<
+  T extends { readonly requestId: string; readonly createdAt: string },
+>(questions: ReadonlyArray<T>, choice: PillChoice | undefined): T | null {
+  return (
+    questions.find((question) => question.requestId === choice?.id) ??
+    questions.toSorted((a, b) =>
+      oldestFirst(
+        { id: a.requestId, at: Date.parse(a.createdAt) },
+        { id: b.requestId, at: Date.parse(b.createdAt) },
+      ),
+    )[0] ??
+    null
+  );
+}
+
 /** The requests the chat's pill holds, whose place in the chat keeps one line; null without a pill. */
 export interface PillRequests {
   readonly threadKey: string;

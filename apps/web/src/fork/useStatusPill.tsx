@@ -14,13 +14,15 @@ import { CircleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
+import { ComposerPendingUserInputPanel } from "~/components/chat/ComposerPendingUserInputPanel";
 import { FeedbackRequestCard } from "~/components/chat/FeedbackRequestCard";
 import { HandoffRequestCard } from "~/components/chat/HandoffRequestCard";
 import { LinkRequestCard } from "~/components/chat/LinkRequestCard";
 import { SecretRequestCard } from "~/components/chat/SecretRequestCard";
 import { getThreadErrorBannerMessage } from "~/components/chat/ThreadErrorBanner";
 import { PendingApprovalCard } from "~/components/chat/TimelinePendingApprovalRow";
-import type { PendingApproval } from "~/session-logic";
+import { usePendingUserInputDraft } from "~/components/chat/usePendingThreadRequests";
+import type { PendingApproval, PendingUserInput } from "~/session-logic";
 
 import { errorHasOwnAction } from "./errorRow";
 import { requestCardWaits, type RequestCardItem } from "./inbox.logic";
@@ -64,12 +66,13 @@ function RequestCard(props: {
 interface PillThreadRequests {
   readonly approvals: PendingApproval[];
   readonly activeApproval: PendingApproval | null;
+  readonly inputs: PendingUserInput[];
 }
 
 export function useStatusPill(input: {
   readonly threadKey: string;
   readonly threadRef: ScopedThreadRef;
-  /** An Inbox ask is over the thread: its own layers win, so everything starts folded. */
+  /** An Inbox ask is over the thread: its own layers win, so all but its question starts folded. */
   readonly overAsk: boolean;
   readonly projection: ThreadStructure | null;
   readonly visibleTurnItems: ReadonlyArray<VisibleTurnItem>;
@@ -78,13 +81,22 @@ export function useStatusPill(input: {
   /** When the user last wrote in the thread, which ends a link's wait. */
   readonly movedOnAt: string | null;
   readonly pendingApprovals: PendingApproval[];
+  readonly pendingUserInputs: PendingUserInput[];
+  /** The question the message box answers. */
+  readonly activeUserInput: PendingUserInput | null;
   readonly heldRequestIds: ReadonlySet<string>;
   readonly respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
+  readonly answeringInput: boolean;
   readonly canOperateThread: boolean;
+  readonly supportsQuestionAttachments: boolean;
+  readonly cwd: string | undefined;
   readonly onRespondToApproval: (
     requestId: RuntimeRequestId,
     decision: ProviderApprovalDecision,
   ) => Promise<unknown>;
+  readonly onToggleOption: (questionId: string, optionValue: string) => boolean;
+  readonly onAdvance: () => void;
+  readonly onDismissInput: (requestId: RuntimeRequestId) => void;
   readonly error: {
     readonly id: string;
     readonly text: string;
@@ -126,6 +138,34 @@ export function useStatusPill(input: {
           canOperateThread={input.canOperateThread}
           respondingRequestIds={input.respondingRequestIds}
           onRespondToApproval={input.onRespondToApproval}
+        />
+      ),
+    })),
+    ...input.pendingUserInputs.map((question) => ({
+      kind: "folding" as const,
+      id: question.requestId,
+      waits: true,
+      question: true,
+      at: Date.parse(question.createdAt),
+      since: question.createdAt,
+      icon: REQUEST_ICON.question,
+      label: labels.question,
+      detail: firstLine(question.questions[0]?.question),
+      // Over an ask too: the message box answers it, so it must read.
+      startsOpen: !held(question.requestId),
+      body: (
+        <PillQuestion
+          question={question}
+          threadRef={threadRef}
+          cwd={input.cwd}
+          supportsQuestionAttachments={input.supportsQuestionAttachments}
+          disabled={!input.canOperateThread}
+          responding={
+            input.answeringInput && question.requestId === input.activeUserInput?.requestId
+          }
+          onToggleOption={input.onToggleOption}
+          onAdvance={input.onAdvance}
+          onDismiss={input.onDismissInput}
         />
       ),
     })),
@@ -193,9 +233,16 @@ export function useStatusPill(input: {
     })),
   ];
 
-  const shown = shownPillItem(items, choice);
+  // Over an ask the message box answers the thread's question before the ask, so it shows first.
+  const preferred =
+    choice ??
+    (overAsk && input.activeUserInput !== null
+      ? { id: input.activeUserInput.requestId, waiting: [] }
+      : undefined);
+  const shown = shownPillItem(items, preferred);
   const shownId = shown?.id ?? null;
-  const shownApprovals = input.pendingApprovals.filter(({ requestId }) => requestId === shownId);
+  const isShown = (request: { readonly requestId: string }) => request.requestId === shownId;
+  const shownApprovals = input.pendingApprovals.filter(isShown);
   // Strings, so the chat's rows render only when a request comes or goes.
   const ids = requests.map(({ id }) => id).join("\n");
   const answered = input.visibleTurnItems
@@ -208,12 +255,53 @@ export function useStatusPill(input: {
       ? {
           approvals: input.pendingApprovals,
           activeApproval: input.pendingApprovals[0] ?? null,
+          // First the one the pill's options answer.
+          inputs: input.pendingUserInputs.toSorted(
+            (a, b) => Number(b === input.activeUserInput) - Number(a === input.activeUserInput),
+          ),
         }
       : {
           approvals: shownApprovals,
           activeApproval: shownApprovals[0] ?? null,
+          inputs: input.pendingUserInputs.filter(isShown),
         },
     requests: { threadKey, ids: new Set(ids === "" ? [] : ids.split("\n")) },
     answered,
   };
+}
+
+/** The question's answers change with each key typed, so the pill's question reads them itself. */
+function PillQuestion(props: {
+  readonly question: PendingUserInput;
+  readonly threadRef: ScopedThreadRef;
+  readonly cwd: string | undefined;
+  readonly supportsQuestionAttachments: boolean;
+  readonly disabled: boolean;
+  readonly responding: boolean;
+  readonly onToggleOption: (questionId: string, optionValue: string) => boolean;
+  readonly onAdvance: () => void;
+  readonly onDismiss: (requestId: RuntimeRequestId) => void;
+}) {
+  const { question, threadRef } = props;
+  const { activePendingDraftAnswers, activePendingQuestionIndex } = usePendingUserInputDraft({
+    environmentId: threadRef.environmentId,
+    activeThreadId: threadRef.threadId,
+    activePendingUserInput: question,
+    supportsQuestionAttachments: props.supportsQuestionAttachments,
+  });
+  return (
+    <ComposerPendingUserInputPanel
+      inPill
+      pendingUserInputs={[question]}
+      cwd={props.cwd}
+      threadRef={threadRef}
+      disabled={props.disabled}
+      respondingRequestIds={props.responding ? [question.requestId] : []}
+      answers={activePendingDraftAnswers}
+      questionIndex={activePendingQuestionIndex}
+      onToggleOption={props.onToggleOption}
+      onAdvance={props.onAdvance}
+      onDismiss={props.onDismiss}
+    />
+  );
 }

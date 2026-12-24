@@ -12,7 +12,6 @@ import { useForkSettings } from "./forkSettings";
 import {
   findInboxRequest,
   inboxNeedsRows,
-  inboxThreadRequest,
   nextInboxAsk,
   type InboxItemEntry,
   type InboxRequestEntry,
@@ -21,7 +20,6 @@ import {
 import { InboxDetailToolbar } from "./InboxDetailToolbar";
 import { InboxAskSteps } from "./InboxItemView";
 import { inboxKeyActs } from "./inboxKeys";
-import { useInboxRequestThread } from "./inboxRequests";
 import { dropSecondPress } from "./inboxSecondPress";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import { openPillRequest } from "./statusPill";
@@ -55,34 +53,6 @@ export function useInboxRequestLabels(): Readonly<Record<InboxRequestKind, strin
     })`Has a question`,
     plan: gt({ context: "a thread waiting on the user to review its plan" })`Has a plan to review`,
     action: gt({ context: "a thread waiting on something only the user can do" })`Waiting on you`,
-  };
-}
-
-const NO_INPUTS: never[] = [];
-
-/**
- * The requests the composer acts on in the Inbox's own view of a thread request (`enabled`): only
- * the thread's current one, as the bar and Needs you read it, so a typed redirect declines that
- * approval alone, and an older approval or secret keeps the composer from asking a newer question
- * meanwhile. Elsewhere, an embedded or popped-out chat included, all of them.
- */
-export function useInboxRequestComposerRequests<
-  A extends { readonly requestId: string },
-  Q extends { readonly requestId: string },
->(
-  enabled: boolean,
-  requests: { readonly approvals: A[]; readonly activeApproval: A | null; readonly inputs: Q[] },
-): { readonly approvals: A[]; readonly activeApproval: A | null; readonly inputs: Q[] } {
-  const thread = useInboxRequestThread();
-  const current = thread === null ? null : (inboxThreadRequest(thread)?.requestId ?? null);
-  if (!enabled || current === null) return requests;
-  const shown = (request: { readonly requestId: string }) => request.requestId === current;
-  const approvals = requests.approvals.filter(shown);
-  const firstInput = requests.inputs[0];
-  return {
-    approvals: approvals.length === requests.approvals.length ? requests.approvals : approvals,
-    activeApproval: approvals[0] ?? null,
-    inputs: firstInput === undefined || shown(firstInput) ? requests.inputs : NO_INPUTS,
   };
 }
 

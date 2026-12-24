@@ -49,6 +49,8 @@ export interface StatusPillFoldingItem extends StatusPillItemBase {
   readonly detail: string | null;
   readonly since: string | null;
   readonly startsOpen: boolean;
+  /** The provider's question: Space and Inbox keys leave its digits alone, folded too. */
+  readonly question?: boolean;
   /** What screen readers hear when it comes, for a request the chat's announcer doesn't cover. */
   readonly announced?: string;
   readonly body: ReactNode;
@@ -320,6 +322,7 @@ function FoldingPill(props: {
         <ComposerBanner.Row
           render={<button type="button" />}
           data-pill-toggle
+          data-pending-user-input-toggle={item.question && !open ? "collapsed" : undefined}
           aria-expanded={open}
           aria-controls={open ? bodyId : undefined}
           onClick={() => setPillOpen(props.threadKey, item.id, !open)}

@@ -188,6 +188,9 @@ export function ArtifactView(props: {
   );
   const [fullScreen, setFullScreen] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [failure, setFailure] = useState<{ readonly from: number; readonly why: string } | null>(
+    null,
+  );
   const ref = useRef<HTMLDivElement>(null);
   const { index, step } = useInboxSequenceKeys({
     tab: "artifacts",
@@ -221,19 +224,24 @@ export function ArtifactView(props: {
   const restore = async (from: number) => {
     if (restoring) return;
     setRestoring(true);
+    setFailure(null);
     const outcome = await restoreVersion(artifact, from);
     setRestoring(false);
     if (outcome.state !== "restored") {
-      toastManager.add({
-        type: "error",
-        title: gt`Couldn't restore v${{ version: from }}`,
-        description:
-          outcome.state === "unanswered"
-            ? gt`The machine didn't answer. Try again in a minute.`
-            : outcome.state === "unsent"
-              ? gt`The machine didn't take the request. Check the connection.`
-              : outcome.summary || gt`The machine gave no reason.`,
-      });
+      const why =
+        outcome.state === "unanswered"
+          ? gt`The machine didn't answer. Try again in a minute.`
+          : outcome.state === "unsent"
+            ? gt`The machine didn't take the request. Check the connection, and that one of its projects holds ${{ folder: artifact.root }}: it takes files nowhere else.`
+            : outcome.summary || gt`The machine gave no reason.`;
+      setFailure({ from, why });
+      if (ref.current === null) {
+        toastManager.add({
+          type: "error",
+          title: gt`Couldn't restore v${{ version: from }} of ${{ title: artifact.title }}`,
+          description: why,
+        });
+      }
       return;
     }
     toastManager.add({
@@ -356,6 +364,7 @@ export function ArtifactView(props: {
                 latest={latest.n}
                 gone={version === null}
                 restoring={restoring}
+                failure={failure?.from === n ? failure.why : null}
                 onLatest={() => show(latest.n)}
                 onRestore={canWrite && version !== null ? () => void restore(n) : null}
               />
@@ -446,20 +455,24 @@ function OlderVersion(props: {
   /** The artifact has no such version. */
   readonly gone: boolean;
   readonly restoring: boolean;
+  /** Why putting it back last failed, or null. */
+  readonly failure: string | null;
   readonly onLatest: () => void;
   /** Null for a version that can't be put back from here. */
   readonly onRestore: (() => void) | null;
 }) {
   const gt = useGT();
   return (
-    <Alert variant="info" size="compact" data-artifact-older>
+    <Alert variant={props.failure === null ? "info" : "error"} size="compact" data-artifact-older>
       <HistoryIcon />
       <AlertDescription>
-        <span>
-          {props.gone
-            ? gt`This artifact has no v${{ version: props.n }}. It may have been removed.`
-            : gt`You're looking at v${{ version: props.n }}. The latest is v${{ latest: props.latest }}.`}
-          {props.onRestore === null
+        <span aria-live="polite" className="wrap-anywhere">
+          {props.failure !== null
+            ? gt`Couldn't restore v${{ version: props.n }}. ${{ why: props.failure }}`
+            : props.gone
+              ? gt`This artifact has no v${{ version: props.n }}. It may have been removed.`
+              : gt`You're looking at v${{ version: props.n }}. The latest is v${{ latest: props.latest }}.`}
+          {props.onRestore === null || props.failure !== null
             ? null
             : ` ${gt`Restoring adds this one again as the newest version, so nothing is lost.`}`}
         </span>

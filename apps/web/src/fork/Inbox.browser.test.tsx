@@ -9581,7 +9581,7 @@ it("lists the Space's projects in groups, by priority, due date and name, each c
     threads: [BEACON_THREAD],
   });
   const { router } = env;
-  // Its place is the last, over the Space's pinned projects.
+  // Its place is over the Space's pinned projects, with Artifacts after them.
   const names = (selector: string) =>
     [...(sections().query()?.querySelectorAll(selector) ?? [])].map((button) =>
       button.textContent?.replace(/\d+$/, ""),
@@ -9591,6 +9591,7 @@ it("lists the Space's projects in groups, by priority, due date and name, each c
     "Running",
     "Snoozed",
     "Projects",
+    "Artifacts",
   ]);
   await vi.waitFor(() => expect(names("ul ul button")).toHaveLength(3));
   expect(sections().element().querySelector(":scope > ul > li:last-child ul")).toBe(

@@ -90,8 +90,10 @@ export async function readArtifacts(environmentId?: string, fresh = false): Prom
   );
 }
 
-const isUnread = ({ source }: { readonly source: string }) =>
-  parseBoardFile(source) !== null && !folders.has(source);
+const someUnread = (
+  boards: ReadonlyArray<{ readonly source: string }>,
+  read: ReadonlyMap<string, ArtifactFolder>,
+) => boards.some(({ source }) => parseBoardFile(source) !== null && !read.has(source));
 
 // The sidebar's row and the page, which follow the Board's own reads.
 let followers = 0;
@@ -102,7 +104,7 @@ function follow(listener: () => void): () => void {
   followers += 1;
   if (followers === 1) {
     stopFollowing = onBoardRead((environmentId) => void readArtifacts(environmentId));
-    if (readLatestBoardSnapshot().boards.some(isUnread)) void readArtifacts();
+    if (someUnread(readLatestBoardSnapshot().boards, folders)) void readArtifacts();
   }
   return () => {
     listeners.delete(listener);
@@ -137,7 +139,7 @@ export function useArtifactFolders(
     pending:
       board.unanswered.length > 0 ||
       (board.loading && board.lastFetchedAt === null) ||
-      board.boards.some(isUnread),
+      someUnread(board.boards, read),
   };
 }
 

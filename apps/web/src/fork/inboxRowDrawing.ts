@@ -4,6 +4,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeIntersection } from "~/lib/observeIntersection";
 
 import { INBOX_LIST, OPEN_INBOX_ROW } from "./inboxRow";
+import { useInboxUiStore } from "./inboxUiStore";
 
 /** About a row's height, for how many fill the screen. */
 export const INBOX_ROW_HEIGHT = 56;
@@ -108,4 +109,27 @@ export function useInboxRowDrawn(index: number) {
     onFocus: draw,
     style: state.drawn || state.height === undefined ? undefined : { minHeight: state.height },
   };
+}
+
+/** Notes the list's width as a maximized panel is about to cover it, and its place as it goes. */
+const watchCover = (main: HTMLDivElement) =>
+  useInboxUiStore.subscribe((state, before) => {
+    if (state.splitMaximized && !before.splitMaximized) {
+      main.style.setProperty("--covered-list-width", `${main.offsetWidth}px`);
+    } else if (!state.splitMaximized && before.splitMaximized && main.inert) {
+      const list = main.querySelector(INBOX_LIST);
+      if (list !== null) holdPlace(list, performance.now());
+    }
+  });
+
+/**
+ * For the column a maximized panel covers. It keeps its width behind the panel, so its rows never
+ * wrap to none, and comes back with the open row in place where its room has changed since.
+ */
+export function useCoveredListPlace(maximized: boolean) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- corrects the list's scroll in the commit that gives it its room back, before it paints
+  useLayoutEffect(() => {
+    if (!maximized) keepPlace();
+  }, [maximized]);
+  return watchCover;
 }

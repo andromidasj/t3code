@@ -126,6 +126,7 @@ import {
   InboxRowStatus,
 } from "./InboxListRow";
 import { useInboxOpened, type InboxOpened } from "./inboxOpened";
+import { useCoveredListPlace } from "./inboxRowDrawing";
 import { InboxZero } from "./InboxZero";
 import { InboxSearchField, InboxSearchQuery, SearchHighlight, useInboxSearch } from "./inboxSearch";
 import { inboxSearchKey, setInboxSearch, useInboxUiStore } from "./inboxUiStore";
@@ -238,6 +239,7 @@ export function InboxPage() {
   const requestThreadRef = useInboxRequestThreadRef();
   const [layoutElement, setLayoutElement] = useState<HTMLElement | null>(null);
   const maximized = useInboxUiStore((state) => state.splitMaximized);
+  const keepsPlace = useCoveredListPlace(maximized);
   useOpenSplitRequestInFull(all, split ? null : (inboxRequest ?? null));
   const closeSplit = () => {
     useInboxUiStore.setState({ sentNotice: null });
@@ -407,14 +409,14 @@ export function InboxPage() {
           toggle={splitOpen ? closeSplit : reopenSplit}
         />
         <div
-          ref={keepMaximizedWidth}
+          ref={keepsPlace}
           data-inbox-main
           inert={maximizedAway}
           data-chat-column-maximized-away={maximizedAway || undefined}
           className={cn(
             "@container/inbox flex min-h-0 min-w-0 flex-col bg-background",
             maximizedAway
-              ? "absolute inset-y-0 left-0 w-(--inbox-main-width) max-w-full opacity-0"
+              ? "absolute inset-y-0 left-0 w-(--covered-list-width) max-w-full opacity-0"
               : "flex-1",
           )}
         >
@@ -526,22 +528,6 @@ export function InboxPage() {
       </div>
     </SidebarInset>
   );
-}
-
-let maximizedWidth = "100%";
-
-/**
- * Notes the width the list has as the Split layout's panel is maximized, before it covers it. The
- * list keeps that width behind the panel, so its rows never wrap anew and it comes back as it was.
- * The panel stays maximized across visits, so a page opened behind it takes the last width.
- */
-function keepMaximizedWidth(main: HTMLDivElement) {
-  main.style.setProperty("--inbox-main-width", maximizedWidth);
-  return useInboxUiStore.subscribe((state, before) => {
-    if (!state.splitMaximized || before.splitMaximized) return;
-    maximizedWidth = `${main.offsetWidth}px`;
-    main.style.setProperty("--inbox-main-width", maximizedWidth);
-  });
 }
 
 /** The Split layout's toggle keys, listened for only while the page shows its list. */

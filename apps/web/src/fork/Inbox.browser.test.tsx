@@ -7181,11 +7181,12 @@ it("Split: the list a maximized ask covers comes back on the row it was at", asy
 });
 
 it.each([
-  { visit: "in one visit", leaves: false },
-  { visit: "on a page opened behind it", leaves: true },
+  { from: "the open panel", closed: false },
+  // The list was as wide as the page then, and is narrow enough beside the panel to wrap.
+  { from: "the closed panel in a narrow window", closed: true },
 ])(
-  "Split: stepping far behind a maximized panel, $visit, comes back to the open row, with every row drawn",
-  async ({ leaves }) => {
+  "Split: stepping far behind a panel maximized from $from comes back to the open row, with every row drawn",
+  async ({ closed }) => {
     await using env = await mountInbox({
       view: "inbox",
       layout: "split",
@@ -7195,13 +7196,15 @@ it.each([
     await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(60));
     mainList().element().querySelector<HTMLElement>("[data-inbox-row]")!.click();
     await expect.element(askCard()).toBeVisible();
-    await act(() => useInboxUiStore.setState({ splitMaximized: true }));
-    if (leaves) {
-      await act(() => env.router.navigate({ to: `/${ENVIRONMENT_ID}/${OTHER_THREAD.id}` }));
-      await vi.waitFor(() => expect(document.querySelector("[data-inbox-main]")).toBeNull());
-      await userEvent.keyboard(openInboxKey);
-      await expect.element(askCard()).toBeVisible();
+    if (closed) {
+      onTestFinished(() => page.viewport(1400, 900));
+      await page.viewport(1200, 900);
+      await act(() => env.router.navigate({ to: "/inbox", search: {} }));
+      await vi.waitFor(() => expect(askCard().query()).toBeNull());
     }
+    await userEvent.keyboard("{ControlOrMeta>}{Alt>}e{/Alt}{/ControlOrMeta}");
+    await expect.element(askCard()).toBeVisible();
+    await vi.waitFor(() => expect(useInboxUiStore.getState().splitMaximized).toBe(true));
     for (let step = 0; step < 25; step += 1) {
       await page.getByRole("button", { name: "Next ask", exact: true }).click();
     }

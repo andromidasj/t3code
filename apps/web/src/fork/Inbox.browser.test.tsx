@@ -8126,10 +8126,15 @@ it("drops a second answer key made as the same thread's next question opens", as
 
   updateFakeThread(answeredFirst(asking), { detail: true });
   await vi.waitFor(() => expect(revealedRequest()).toBe("asking-later"), { interval: 10 });
-  document.activeElement!.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "1", code: "Digit1", bubbles: true, cancelable: true }),
-  );
-  // It picked nothing, so this pick is the one sent.
+  await act(() => {
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "1", code: "Digit1", bubbles: true, cancelable: true }),
+    );
+  });
+  // A pick shows at once and goes out a moment later, unless another replaces it.
+  await expect
+    .element(page.getByRole("button", { name: /East/ }).first())
+    .toHaveAttribute("aria-pressed", "false");
   await page.getByRole("button", { name: /West/ }).first().click();
   await expect
     .poll(() =>

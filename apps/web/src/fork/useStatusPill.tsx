@@ -2,6 +2,7 @@ import { useGT } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
 import { getThreadErrorBannerMessage } from "~/components/chat/ThreadErrorBanner";
 
 import { errorHasOwnAction } from "./errorRow";
@@ -20,14 +21,15 @@ export function useStatusPill(input: {
     readonly code: string | null;
     readonly body: ReactNode;
   } | null;
+  readonly notices: ReadonlyArray<ComposerBannerStackItem>;
 }): {
   readonly items: ReadonlyArray<StatusPillItem>;
   readonly shown: StatusPillItem | null;
 } {
   const gt = useGT();
   const choice = useStatusPillStore((state) => state.shown[input.threadKey]);
-  const items: ReadonlyArray<StatusPillItem> =
-    input.error === null
+  const items: ReadonlyArray<StatusPillItem> = [
+    ...(input.error === null
       ? []
       : [
           {
@@ -51,6 +53,13 @@ export function useStatusPill(input: {
             startsOpen: !input.overAsk,
             body: input.error.body,
           },
-        ];
+        ]),
+    ...input.notices.map((notice) => ({
+      kind: "notice" as const,
+      id: `notice:${notice.id}`,
+      waits: false,
+      notice,
+    })),
+  ];
   return { items, shown: shownPillItem(items, choice) };
 }

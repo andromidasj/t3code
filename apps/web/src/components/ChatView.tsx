@@ -93,7 +93,10 @@ import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
-import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
+import {
+  HELD_COMPOSER_SEND_BANNER_ID,
+  heldComposerSendBannerItem,
+} from "./chat/ComposerHeldSendBanner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
 import {
   cancelHeldComposerSend,
@@ -437,7 +440,7 @@ import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullReq
 import { useProactivePanels } from "../hooks/useProactivePanels";
 import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
-import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
+import type { ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
@@ -525,6 +528,12 @@ const EMPTY_TURN_ITEMS: ThreadStructure["turnItems"] = [];
 const EMPTY_RUNS: ThreadStructure["runs"] = [];
 const EMPTY_AUTO_UPDATE_ENVIRONMENTS: ReadonlyArray<EnvironmentPresentation> = [];
 const EMPTY_COMPOSER_BANNER_ITEMS: ReadonlyArray<ComposerBannerStackItem> = [];
+/** Fork: about what the message box sends next, so they stay on it. */
+const DOCKED_NOTICE_IDS: ReadonlySet<string> = new Set([
+  "fork-inbox-answer",
+  "fresh-session",
+  HELD_COMPOSER_SEND_BANNER_ID,
+]);
 const EMPTY_THREAD_CONTEXTS: ReadonlyArray<ThreadContextRecord> = [];
 const EMPTY_DEADLINES: ReadonlyArray<number> = [];
 
@@ -3364,7 +3373,8 @@ export default function ChatView(props: ChatViewProps) {
     ];
   })() as ComposerBannerStackItem[];
 
-  // Fork: the one status above the message box (fork/StatusPill).
+  // Fork: the one status above the message box (fork/StatusPill). Notices about the next send stay
+  // docked on it, and over an Inbox ask all of them do, where the ask's own layers win.
   const pillError =
     timelineThreadError === null || (workspaceError && threadErrorIsServerRuntimeError)
       ? null
@@ -3382,6 +3392,8 @@ export default function ChatView(props: ChatViewProps) {
     dismissThreadErrorBannerForSession(threadErrorBannerKey);
     setThreadErrorBannerDismissTick((tick) => tick + 1);
   });
+  const docksNotice = (item: ComposerBannerStackItem) =>
+    !isDraftHeroState && (forkInbox !== null || DOCKED_NOTICE_IDS.has(item.id));
   const pill = useStatusPill({
     threadKey: routeThreadKey,
     overAsk: forkInbox !== null,
@@ -3403,13 +3415,14 @@ export default function ChatView(props: ChatViewProps) {
             ),
           }
         : null,
+    notices: composerBannerItems.filter((item) => !docksNotice(item)),
   });
   // The Answering banner carries the folded pill, unless the message box answers a question first.
   const pillFoldsAway =
     forkInboxAnswerBanner !== null &&
     (activePendingUserInput === null ||
       heldApprovalRequestIds.has(activePendingUserInput.requestId));
-  const dockedBannerItems = composerBannerItems.map((item) =>
+  const dockedBannerItems = composerBannerItems.filter(docksNotice).map((item) =>
     pillFoldsAway && item.id === forkInboxAnswerBanner?.id
       ? {
           ...item,
@@ -4747,7 +4760,7 @@ export default function ChatView(props: ChatViewProps) {
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 scrollToEndShown={showScrollToBottom && !isThreadFindActive}
                                 bannerItems={
-                                  isDraftHeroState || dockedBannerItems.length === 0
+                                  dockedBannerItems.length === 0
                                     ? EMPTY_COMPOSER_BANNER_ITEMS
                                     : dockedBannerItems
                                 }
@@ -4933,12 +4946,11 @@ export default function ChatView(props: ChatViewProps) {
                           </div>
                         </div>
                       </ComposerSurface.Shell>
-                      {isDraftHeroState && composerBannerItems.length + pill.items.length > 0 ? (
+                      {isDraftHeroState && pill.items.length > 0 ? (
                         // Out of flow, like the headline, so a notice never moves the centered composer.
                         // Short windows keep the notice in flow so it can use the space above.
                         <div className="absolute inset-x-0 top-full flex flex-col gap-1 pt-4 [@media(max-height:34rem)]:static">
                           {statusPill}
-                          <ComposerBannerStack items={composerBannerItems} detached />
                         </div>
                       ) : null}
                     </div>

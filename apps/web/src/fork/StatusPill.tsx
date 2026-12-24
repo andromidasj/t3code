@@ -11,6 +11,10 @@ import {
 } from "react";
 
 import { ComposerBanner, type ComposerBannerVariant } from "~/components/chat/ComposerBanner";
+import {
+  ComposerBannerStack,
+  type ComposerBannerStackItem,
+} from "~/components/chat/ComposerBannerStack";
 import { formatWorkingTimerNow } from "~/components/chat/TimelineWorkGroupRows.logic";
 import { Button } from "~/components/ui/button";
 import { isEditableFocused } from "~/lib/editableFocus";
@@ -40,7 +44,13 @@ export interface StatusPillFoldingItem extends StatusPillItemBase {
   readonly body: ReactNode;
 }
 
-export type StatusPillItem = StatusPillFoldingItem;
+/** A notice, one line already, with its buttons on it. */
+interface StatusPillNoticeItem extends StatusPillItemBase {
+  readonly kind: "notice";
+  readonly notice: ComposerBannerStackItem;
+}
+
+export type StatusPillItem = StatusPillFoldingItem | StatusPillNoticeItem;
 
 interface PillFocus {
   readonly itemId: string | null;
@@ -72,7 +82,8 @@ function dropHeldKey(event: KeyboardEvent) {
 }
 
 /**
- * The chat's one status, centered above its message box: what waits on the user, else an error. Several show one at a time, with a count and a step between them.
+ * The chat's one status, centered above its message box: what waits on the user, else an error or a
+ * notice. Several show one at a time, with a count and a step between them.
  */
 export function StatusPill(props: {
   readonly threadKey: string;
@@ -145,14 +156,35 @@ export function StatusPill(props: {
       }}
       onBlurCapture={() => (focused.current = null)}
     >
-      <FoldingPill
-        key={shown.id}
-        threadKey={threadKey}
-        environmentId={props.environmentId}
-        item={shown}
-        open={open}
-        steps={steps}
-      />
+      {shown.kind === "folding" ? (
+        <FoldingPill
+          key={shown.id}
+          threadKey={threadKey}
+          environmentId={props.environmentId}
+          item={shown}
+          open={open}
+          steps={steps}
+        />
+      ) : (
+        <div key={shown.id} ref={letPressesPass} className="w-full max-w-xl">
+          <ComposerBannerStack
+            detached
+            items={[
+              steps === null
+                ? shown.notice
+                : {
+                    ...shown.notice,
+                    actions: (
+                      <>
+                        {shown.notice.actions}
+                        {steps}
+                      </>
+                    ),
+                  },
+            ]}
+          />
+        </div>
+      )}
     </div>
   );
 }

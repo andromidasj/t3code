@@ -413,7 +413,9 @@ export function InboxPage() {
           data-chat-column-maximized-away={maximizedAway || undefined}
           className={cn(
             "@container/inbox flex min-h-0 min-w-0 flex-col bg-background",
-            maximizedAway ? "invisible absolute inset-y-0 left-0 w-(--inbox-main-width)" : "flex-1",
+            maximizedAway
+              ? "absolute inset-y-0 left-0 w-(--inbox-main-width) max-w-full opacity-0"
+              : "flex-1",
           )}
         >
           <WorkspacePageHeader
@@ -526,15 +528,19 @@ export function InboxPage() {
   );
 }
 
+let maximizedWidth = "100%";
+
 /**
  * Notes the width the list has as the Split layout's panel is maximized, before it covers it. The
  * list keeps that width behind the panel, so its rows never wrap anew and it comes back as it was.
+ * The panel stays maximized across visits, so a page opened behind it takes the last width.
  */
 function keepMaximizedWidth(main: HTMLDivElement) {
+  main.style.setProperty("--inbox-main-width", maximizedWidth);
   return useInboxUiStore.subscribe((state, before) => {
-    if (state.splitMaximized && !before.splitMaximized) {
-      main.style.setProperty("--inbox-main-width", `${main.offsetWidth}px`);
-    }
+    if (!state.splitMaximized || before.splitMaximized) return;
+    maximizedWidth = `${main.offsetWidth}px`;
+    main.style.setProperty("--inbox-main-width", maximizedWidth);
   });
 }
 

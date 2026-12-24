@@ -64,6 +64,7 @@ describe("parseArtifactIndex", () => {
     "~/.ssh",
     "C:/Users",
     "studio/half-\ud83d",
+    ".. /plan",
   ])("skips an artifact whose id isn't a desk and a name: %s", (id) => {
     expect(parse([entry({ id, versions: [version(1, `${id}/v1.html`)] }), entry()])).toHaveLength(
       1,

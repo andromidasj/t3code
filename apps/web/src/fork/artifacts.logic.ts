@@ -46,10 +46,13 @@ const isDate = (value: unknown): value is string =>
 const isText = (value: unknown): value is string =>
   typeof value === "string" && value.trim() !== "";
 
-// The server reads `~/…` and `C:/…` in place, wherever they are meant to be relative to, and half a
-// surrogate pair can't be written in a link.
+// The server reads `~/…` and `C:/…` in place, wherever they are meant to be relative to, and trims
+// what it reads, so ".. " is "..". Half a surrogate pair can't be written in a link.
 const isSegment = (part: string) =>
-  /^(?!~)[^/\\:\p{Cc}\p{Cs}]+$/u.test(part) && part !== "." && part !== "..";
+  /^(?!~)[^/\\:\p{Cc}\p{Cs}]+$/u.test(part) &&
+  part === part.trim() &&
+  part !== "." &&
+  part !== "..";
 
 /** Whether an index's `path` stays in its artifact's own folder: the client reads nothing else. */
 const isVersionPath = (path: unknown, id: string): path is string =>

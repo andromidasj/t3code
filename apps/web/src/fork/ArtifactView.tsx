@@ -48,7 +48,13 @@ import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 
 import { addToThreadDraft, artifactCitationMessageId, showOpenedQuote } from "./artifactCitation";
 import { formatArtifactLink, formatArtifactLinkHref, parseArtifactKey } from "./artifactLinks";
-import { latestVersion, seenThrough, type Artifact, type ArtifactVersion } from "./artifacts.logic";
+import {
+  latestVersion,
+  restoreRequestPlace,
+  seenThrough,
+  type Artifact,
+  type ArtifactVersion,
+} from "./artifacts.logic";
 import { restoreVersion, useVersionContent } from "./artifactsData";
 import { writeArtifactsSeen } from "./artifactsSeen";
 import { ARTIFACTS_PATH } from "./artifactsView";
@@ -233,7 +239,7 @@ export function ArtifactView(props: {
         outcome.state === "unanswered"
           ? gt`The machine didn't answer. Try again in a minute.`
           : outcome.state === "unsent"
-            ? gt`The machine didn't take the request. Check the connection, and that one of its projects holds ${{ folder: artifact.root }}: it takes files nowhere else.`
+            ? gt`The machine didn't take the request. Check the connection, and that one of its projects holds ${{ folder: restoreRequestPlace(artifact, "").folder }}: it takes files nowhere else.`
             : outcome.summary || gt`The machine gave no reason.`;
       setFailure({ from, why });
       if (ref.current === null) {

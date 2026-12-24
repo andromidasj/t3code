@@ -44,6 +44,10 @@ function keepPlace(): void {
   const { list, row, top } = held;
   held = null;
   if (!row.isConnected) return;
+  // A jump may have scrolled the list elsewhere since.
+  const edges = list.getBoundingClientRect();
+  const place = top - list.scrollTop;
+  if (place > edges.bottom || place + row.getBoundingClientRect().height < edges.top) return;
   const moved = topInList(list, row) - top;
   if (moved !== 0) list.scrollTop += moved;
 }
@@ -57,39 +61,43 @@ export function useInboxRowDrawn(index: number) {
   const [state, setState] = useState<{ readonly drawn: boolean; readonly height?: number }>(() => ({
     drawn: index >= 0 && index <= Math.ceil(window.innerHeight / INBOX_ROW_HEIGHT),
   }));
+  const cross = useStableCallback((list: Element, entry: IntersectionObserverEntry) => {
+    const { isIntersecting, boundingClientRect, target, time } = entry;
+    if (isIntersecting && !state.drawn) holdPlace(list, time);
+    setState((current) =>
+      isIntersecting
+        ? current.drawn
+          ? current
+          : { drawn: true }
+        : !current.drawn || inUse(target)
+          ? current
+          : { drawn: false, height: boundingClientRect.height },
+    );
+  });
   const ref = useStableCallback((row: HTMLElement | null) => {
     const list = row?.closest(INBOX_LIST) ?? null;
     if (row === null || list === null) return;
-    return observeIntersection(
-      row,
-      ({ isIntersecting, boundingClientRect, time }) => {
-        if (isIntersecting && !state.drawn) holdPlace(list, time);
-        setState((current) =>
-          isIntersecting
-            ? current.drawn
-              ? current
-              : { drawn: true }
-            : !current.drawn || inUse(row)
-              ? current
-              : { drawn: false, height: boundingClientRect.height },
-        );
-      },
-      // A screen past either edge is drawn too.
-      { root: list, rootMargin: "100% 0px" },
-    );
+    // A screen past either edge is drawn too.
+    return observeIntersection(row, (entry) => cross(list, entry), {
+      root: list,
+      rootMargin: "100% 0px",
+    });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- corrects the list's scroll in the commit that draws its rows, before it paints
   useLayoutEffect(() => {
     if (state.drawn) keepPlace();
   }, [state.drawn]);
   const draw = useStableCallback((event: FocusEvent<HTMLElement>) => {
-    if (state.drawn) return;
+    const row = event.currentTarget;
+    const list = row.closest(INBOX_LIST);
+    if (state.drawn || list === null) return;
+    // It can take focus out of sight, as the list opens at its last scroll.
+    holdPlace(list, event.timeStamp);
     setState({ drawn: true });
     // Its lines can be taller than its place was, so the end of a row the keys reached may go
     // under the list's edge.
-    const row = event.currentTarget;
     requestAnimationFrame(() => {
-      const edge = row.closest(INBOX_LIST)?.getBoundingClientRect().bottom ?? Infinity;
+      const edge = list.getBoundingClientRect().bottom;
       const { top, bottom } = row.getBoundingClientRect();
       if (top < edge && bottom > edge) row.scrollIntoView({ block: "nearest" });
     });

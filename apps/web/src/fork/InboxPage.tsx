@@ -29,7 +29,7 @@ import {
   PlugIcon,
   type LucideIcon,
 } from "lucide-react";
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { shallow } from "zustand/shallow";
 
 import { PullRequestListGhost } from "~/components/pullRequest/PullRequestGhosts";
@@ -171,7 +171,9 @@ import {
   inboxScrollPlace,
   isInboxAskUnread,
   rememberInboxRowFocus,
+  rememberInboxRowInSight,
   rememberInboxScroll,
+  restoreInboxScroll,
   takeInboxScroll,
   useActiveSpaceViewKey,
   useInboxMode,
@@ -261,12 +263,11 @@ export function InboxPage() {
   // Every desk of the Space's Board, so one with only Today or jobs can be picked too.
   const desks = data?.desks ?? [];
   const filtered = isInboxFilterActive(filter);
-  // Nothing has answered yet, good or bad: a later read with still no Board to show isn't this.
+  // No Board yet, and a machine still to answer: a later read with still none to show isn't this.
   const firstRead =
     board.data === null &&
     board.loading &&
-    board.lastFetchedAt === null &&
-    board.failed.length === 0;
+    (board.unanswered.length > 0 || (board.lastFetchedAt === null && board.failed.length === 0));
   const pending = firstRead || board.unanswered.length > 0;
   const endedRun = inboxClosed === undefined ? null : findEndedRun(all, inboxClosed);
   // The rows Recently closed opens in its main panel: its asks and runs, not its threads.
@@ -968,9 +969,17 @@ function InboxMainList(props: {
     const list = listRef.current;
     if (!ready || list === null) return;
     const top = takeInboxScroll(inboxScrollPlace({ tab }));
-    if (top !== null) list.scrollTop = top;
+    if (top !== null) restoreInboxScroll(list, spaceKey, tab, top);
     focusList(list, top !== null);
-  }, [focusList, ready, tab]);
+  }, [focusList, ready, spaceKey, tab]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads where the list is scrolled as it leaves the page, while its rows are still there to measure
+  useLayoutEffect(
+    () => () => {
+      const list = listRef.current;
+      if (list !== null) rememberInboxRowInSight(list, spaceKey, tab);
+    },
+    [spaceKey, tab],
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the row of what the Split layout shows in sight as it steps, answers or comes back to another
   useEffect(() => {
     if (openKey === null || !ready) return;

@@ -6852,12 +6852,56 @@ it("opens a result with Enter, counts and steps it within the results, and Escap
 const listBottomKey = "{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}";
 const listTopKey = "{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}";
 
-it("keeps the row ⌘↓ reaches in sight in a narrow list as the taller rows above it are drawn", async () => {
+/** Asks whose rows are taller drawn than not in a list as narrow as a phone's. */
+function boardWithTwoLineAsks() {
   const board = boardWithAsks(60);
   for (const item of board.desks[0]!.items as { ask: string }[]) {
     item.ask = `${item.ask} It needs a second line in a list as narrow as a phone's.`;
   }
-  await using _env = await mountInbox({ view: "inbox", board, replySeen: true });
+  return board;
+}
+
+it("comes back to a narrow list on the row it was left at, though rows not drawn yet are shorter", async () => {
+  await using env = await mountInbox({
+    view: "inbox",
+    board: boardWithTwoLineAsks(),
+    replySeen: true,
+  });
+  await page.viewport(420, 900);
+  onTestFinished(() => page.viewport(1400, 900));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(60));
+  const inSight = () => {
+    const list = mainList().element();
+    const { top } = list.getBoundingClientRect();
+    const row = [...list.querySelectorAll<HTMLElement>("[data-inbox-row]")].find(
+      (entry) => entry.getBoundingClientRect().bottom > top,
+    )!;
+    return {
+      key: row.dataset.inboxKey,
+      top: Math.round(row.getBoundingClientRect().top),
+      drawn: row.childElementCount > 0,
+    };
+  };
+  // A step at a time, as a wheel would, so the rows on the way are drawn.
+  for (let top = 400; top <= 2400; top += 400) {
+    mainList().element().scrollTop = top;
+    await vi.waitFor(() => expect(inSight().drawn).toBe(true));
+  }
+  const left = inSight();
+  expect(left.key).not.toBe(rowKeys(mainList())[0]);
+  await act(() => env.router.navigate({ to: "/inbox", search: { inboxTab: "snoozed" } }));
+  await expect.element(page.getByText("Nothing is snoozed")).toBeVisible();
+  await userEvent.keyboard(openInboxKey);
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(60));
+  await vi.waitFor(() => expect(inSight()).toEqual(left));
+});
+
+it("keeps the row ⌘↓ reaches in sight in a narrow list as the taller rows above it are drawn", async () => {
+  await using _env = await mountInbox({
+    view: "inbox",
+    board: boardWithTwoLineAsks(),
+    replySeen: true,
+  });
   await page.viewport(420, 900);
   onTestFinished(() => page.viewport(1400, 900));
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(60));

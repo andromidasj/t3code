@@ -1672,6 +1672,7 @@ function CheckoutGitActionsControl({
                     <GitQuickActionIcon
                       quickAction={quickAction}
                       SourceControlIcon={SourceControlIcon}
+                      className="size-4.5 sm:size-4"
                     />
                     <MenuItemLabel>{quickAction.label}</MenuItemLabel>
                   </MenuItem>

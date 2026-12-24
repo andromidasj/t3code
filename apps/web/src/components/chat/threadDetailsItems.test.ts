@@ -84,9 +84,10 @@ describe("thread details items", () => {
   });
 
   it.each([
-    { saved: ["environment", "workspace", "openIn"], joins: true },
-    { saved: ["environment", "scripts", "openIn"], joins: false },
-    { saved: ["openIn", "environment"], joins: false },
+    // The official order, which a card moved before this change was saved from.
+    { saved: ["environment", "workspace", "openIn", "scripts", "branch", "git"], joins: true },
+    { saved: ["environment", "workspace", "scripts", "openIn", "branch", "git"], joins: false },
+    { saved: ["openIn", "environment", "workspace", "scripts", "branch", "git"], joins: false },
   ])("joins Open in editor to the machine's row only from beside it: %o", ({ saved, joins }) => {
     expect(openInFollowsEnvironment(resolveThreadDetailsOrder({ threadDetailsOrder: saved }))).toBe(
       joins,

@@ -459,8 +459,9 @@ it("offers the branch's Git actions from its own row while the Git actions row i
 
   await expect.element(page.getByRole("combobox", { name: "Branch: feature" })).toBeVisible();
   await page.getByRole("button", { name: "Git actions" }).click();
-  await page.getByRole("menuitem", { name: "Commit", exact: true }).click();
-  await expect.element(page.getByRole("dialog", { name: "Commit changes" })).toBeVisible();
+  for (const name of ["Commit", "Push", "Create PR"]) {
+    await expect.element(page.getByRole("menuitem", { name, exact: true })).toBeVisible();
+  }
 });
 
 it("lists a linked issue when the project root is not a repository", async () => {

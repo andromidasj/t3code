@@ -11,6 +11,7 @@ import {
   type OrchestrationV2ShellStreamItem,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
+import { createMemoryHistory } from "@tanstack/react-router";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -19,10 +20,13 @@ import * as Stream from "effect/Stream";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { AppRoot } from "~/AppRoot";
+import "~/components/ChatView";
 import Sidebar from "~/components/Sidebar";
 import { SidebarProvider } from "~/components/ui/sidebar";
 import { ToastProvider } from "~/components/ui/toast";
 import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
+import { getRouter } from "~/router";
 
 import {
   ENVIRONMENT_ID,
@@ -394,6 +398,7 @@ describe("A waiting thread's row", () => {
     stack.defer(() => __setClientSettingsForTests(previousSettings));
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
       sidebarRowLayout: {
         top: ["projectName", "spacer", "time"],
         middle: ["title"],
@@ -401,17 +406,13 @@ describe("A waiting thread's row", () => {
       },
     });
 
-    await using screen = await render(
-      <div style={{ width: 250, height: 700, display: "flex" }}>
-        <SidebarProvider style={{ height: 700, minHeight: 700 }}>
-          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-        </SidebarProvider>
-      </div>,
-    );
+    const router = getRouter(createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/calm`] }));
+    await router.load();
+    await using _screen = await render(<AppRoot router={router} />, { router: false });
     const machine = "Render scenarios";
     const row = (id: string) =>
       document.querySelector<HTMLElement>(`[data-sidebar-row="${ENVIRONMENT_ID}:${id}"]`)!;
-    await expect.element(screen.getByText(question)).toBeVisible();
+    await expect.element(page.getByText(question)).toBeVisible();
     expect(row("calm").textContent).toContain(machine);
     expect(row("waiting").textContent).not.toContain(machine);
     expect(row("waiting").getBoundingClientRect().height).toBe(
@@ -420,7 +421,7 @@ describe("A waiting thread's row", () => {
     expect(reads).toEqual([cardId]);
 
     updateFakeThread(waiting);
-    await expect.element(screen.getByText(question)).not.toBeInTheDocument();
+    await expect.element(page.getByText(question)).not.toBeInTheDocument();
     expect(row("waiting").textContent).toContain(machine);
     expect(reads).toEqual([cardId]);
   });

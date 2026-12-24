@@ -206,19 +206,19 @@ it("lists only what can open and keeps the Add menu's highlight as another entry
   await screen.getByRole("button", { name: "Add panel surface" }).click();
   const item = (name: string) => page.getByRole("menuitem", { name });
 
-  await expect.element(item("Diff")).toBeVisible();
-  expect(item("Files").query()).toBeNull();
-  expect(item("Pull request").query()).toBeNull();
-  await expect.element(item("Side chat")).toHaveAttribute("aria-disabled", "true");
+  await expect.element(item("Diff D")).toBeVisible();
+  expect(item("Files F").query()).toBeNull();
+  expect(item("Pull request P").query()).toBeNull();
+  await expect.element(item("Side chat S")).toHaveAttribute("aria-disabled", "true");
 
   await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
-  await expect.element(item("Diff")).toHaveFocus();
+  await expect.element(item("Diff D")).toHaveFocus();
   await screen.rerender(<RightPanelTabs {...props} filesAvailable />);
-  await expect.element(item("Files")).toBeVisible();
-  await expect.element(item("Diff")).toHaveFocus();
-  await expect.element(item("Diff")).toHaveAttribute("data-highlighted");
+  await expect.element(item("Files F")).toBeVisible();
+  await expect.element(item("Diff D")).toHaveFocus();
+  await expect.element(item("Diff D")).toHaveAttribute("data-highlighted");
   await userEvent.keyboard("{ArrowUp}");
-  await expect.element(item("Files")).toHaveFocus();
+  await expect.element(item("Files F")).toHaveFocus();
 });
 
 describe("preview file tab context menu", () => {

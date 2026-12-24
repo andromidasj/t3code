@@ -1674,9 +1674,9 @@ it("keeps the Work stage across profile and environment changes without showing 
   await decision.hover();
   const highlight = decision.element();
   expect(parseFloat(getComputedStyle(highlight).borderRadius)).toBeGreaterThan(0);
-  const answers = page.getByRole("group", { name: "Answers", exact: true }).element();
+  const answer = page.getByRole("button", { name: /^Start rollout/ }).element();
   expect(
-    answers.getBoundingClientRect().top - highlight.getBoundingClientRect().bottom,
+    answer.getBoundingClientRect().top - highlight.getBoundingClientRect().bottom,
   ).toBeGreaterThanOrEqual(8);
 
   const earlier = page.getByRole("button", { name: /Earlier trend.*74 readings.*2 runs/ });

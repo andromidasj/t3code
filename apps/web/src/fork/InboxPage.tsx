@@ -52,7 +52,6 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
-import { queuedRunEditDraftId, useThreadHasUnsentDraft } from "~/composerDraftStore";
 import { isElectron } from "~/env";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -72,12 +71,12 @@ import {
   deskAsksRead,
   boardItemDomain,
   findBoardItem,
+  parseBoardItemKey,
   plainBoardText,
   type BoardItemRow,
 } from "./board.logic";
 import { askListLine } from "./askTurns.logic";
 import { boardThreadLinkRef, readableBoardAnswer } from "./boardAnswer.logic";
-import { useHasBoardReplyDraft } from "./BoardItemAnswer";
 import type { BoardDataSnapshot } from "./boardData";
 import { resolveBoardAsk, type BoardAskRef } from "./boardLinks";
 import { BoardRefreshStatus } from "./boardPanels";
@@ -138,6 +137,7 @@ import {
 } from "./InboxClosedAsk";
 import { InboxAskPanel, useAnswerableAskKey } from "./InboxItemView";
 import { InboxRequestMore, useInboxRequestLabels } from "./InboxRequestBar";
+import { useHasInboxReply } from "./inboxReply";
 import { retryInboxRequestCards, useInboxRequestThreadRef } from "./inboxRequests";
 import { InboxSplit, type InboxSplitSelection } from "./InboxSplit";
 import { InboxSplitTitlebarControls, useInboxSplitToggleKeys } from "./InboxSplitPanel";
@@ -184,7 +184,6 @@ import {
 import {
   heldThreadShell,
   inboxAskThreadWaits,
-  resolveInboxItemTarget,
   useInbox,
   useInboxAnswerBlock,
   useInboxStepKeys,
@@ -239,7 +238,7 @@ export function InboxPage() {
   const requestThreadRef = useInboxRequestThreadRef();
   const [layoutElement, setLayoutElement] = useState<HTMLElement | null>(null);
   const maximized = useInboxUiStore((state) => state.splitMaximized);
-  useOpenSplitItemInFull({ enabled: !split, all, askRow, requestKey: inboxRequest ?? null, tab });
+  useOpenSplitRequestInFull(all, split ? null : (inboxRequest ?? null));
   const closeSplit = () => {
     useInboxUiStore.setState({ sentNotice: null });
     void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab) });
@@ -372,14 +371,12 @@ export function InboxPage() {
   // An address of an ask its Board no longer lists. While that Board can't say, the address stays,
   // and opens the ask once it can.
   const goneAsk =
+    inboxFind === undefined &&
     inboxItem !== undefined &&
     inboxItem !== shownAsk &&
     askKey === null &&
     spaceReturn === null &&
-    boardAskState(
-      board,
-      resolveBoardAsk(board, { key: inboxItem, environmentId: null }) ?? inboxItem,
-    ) === "gone"
+    boardAskState(board, inboxItem) === "gone"
       ? inboxItem
       : null;
   const find =
@@ -447,7 +444,7 @@ export function InboxPage() {
             )}
           </WorkspacePageHeader>
           {find !== null ? (
-            <InboxFindAsk find={find} all={all} board={board} />
+            <InboxFindAsk find={find} gone={goneAsk} all={all} board={board} />
           ) : !split && askKey !== null ? (
             <InboxAskPanel key={askKey} itemKey={askKey} panelRef={panelRef} />
           ) : !split && detail !== null ? (
@@ -560,31 +557,16 @@ function useReopenSplit(all: InboxModel, tab: InboxTab, place: string): (() => v
 }
 
 /**
- * Picking the Full layout with an ask or a request open in Split, or going Back to one: the list's
- * route names it, so it opens where Full shows it, over its thread.
+ * Picking the Full layout with a request open in Split, or going Back to one: the list's route
+ * names it, so it opens where Full shows it, over its thread. An ask's card does so itself
+ * (InboxAskPanel).
  */
-function useOpenSplitItemInFull(input: {
-  readonly enabled: boolean;
-  readonly all: InboxModel;
-  readonly askRow: BoardItemRow | null;
-  readonly requestKey: string | null;
-  readonly tab: InboxTab;
-}) {
-  const { enabled, askRow, requestKey, tab } = input;
-  const openItem = useOpenInboxItem();
+function useOpenSplitRequestInFull(all: InboxModel, requestKey: string | null) {
   const openRequest = useOpenInboxRequest();
-  const splitItems = useInboxUiStore((state) => state.splitItems);
-  const request = requestKey === null ? null : findInboxRequest(input.all, requestKey);
-  const key = !enabled
-    ? null
-    : askRow !== null
-      ? splitItems.has(askRow.key)
-        ? askRow.key
-        : null
-      : (request?.key ?? null);
+  const request = requestKey === null ? null : findInboxRequest(all, requestKey);
+  const key = request?.key ?? null;
   const open = useStableCallback(() => {
-    if (askRow !== null) void openItem(askRow, { tab, replace: true });
-    else if (request !== null) void openRequest(request, { replace: true });
+    if (request !== null) void openRequest(request, { replace: true });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- replaces a route the Split layout made with Full's own, once per item it names
   useEffect(() => {
@@ -599,6 +581,8 @@ function useOpenSplitItemInFull(input: {
  */
 function InboxFindAsk(props: {
   find: BoardAskRef;
+  /** The ask itself, by its merged key, when its address showed it gone: no other desk's. */
+  gone: string | null;
   all: InboxModel;
   board: Pick<BoardDataSnapshot, "data" | "unanswered" | "failed">;
 }) {
@@ -606,13 +590,15 @@ function InboxFindAsk(props: {
   const openItem = useOpenInboxItem();
   const navigate = useNavigate();
   const router = useRouter();
-  const key = resolveBoardAsk(props.board, props.find);
+  const key = props.gone ?? resolveBoardAsk(props.board, props.find);
   const otherSpace = useSpaceOfAsk(props.board.data, key ?? null);
   const connected: ReadonlyArray<string> = useConnectedEnvironmentIds();
   // Whether its absence proves nothing: its Board didn't read, or its machine isn't connected.
   const unread = (resolved: string | null) => {
     if (resolved !== null) return boardAskState(props.board, resolved) === "unknown";
-    const { environmentId } = props.find;
+    // A merged key names its machine after its desk (mergeBoards).
+    const environmentId =
+      props.find.environmentId ?? parseBoardItemKey(props.find.key)?.deskSlug.split("@")[1] ?? null;
     return environmentId === null
       ? props.board.failed.length > 0
       : props.board.failed.includes(environmentId) || !connected.includes(environmentId);
@@ -924,7 +910,6 @@ function InboxMainList(props: {
             movable={inboxShown}
             stuck={stuck}
             opened={opened}
-            environments={environments}
             sentAnswers={sentAnswers}
             shown={shown}
             onOpen={onOpenAsk}
@@ -1295,27 +1280,6 @@ const askThreadRef = (row: BoardItemRow) => scopedLinkRef(row.item.thread);
 /** The thread Open thread opens: the ask's own, else its desk's, whatever this Mac answers in. */
 const askOwnerThreadRef = (row: BoardItemRow) => scopedLinkRef(row.item.thread ?? row.desk.thread);
 
-/**
- * Whether the ask has an unsent answer typed on this device: in its Inbox composer draft on the
- * thread it answers in (see useForkInboxRoute), or the reply on its card in the main panel
- * (InboxAskPanel) when its answers start a new thread.
- */
-function useInboxAskHasDraft(
-  row: BoardItemRow,
-  target: ReturnType<typeof resolveInboxItemTarget>,
-): boolean {
-  const threadDraft = useThreadHasUnsentDraft(
-    target.kind === "thread"
-      ? queuedRunEditDraftId(
-          scopeThreadRef(EnvironmentId.make(target.environmentId), ThreadId.make(target.threadId)),
-          `inbox:${row.key}`,
-        )
-      : null,
-  );
-  const boardDraft = useHasBoardReplyDraft(row.key);
-  return target.kind === "thread" ? threadDraft : boardDraft;
-}
-
 /** An ask's kind as the Board draws it. */
 const askGlyph = (type: string): LucideIcon =>
   type === "send" ? SendIcon : type === "decide" ? SplitIcon : ListTodoIcon;
@@ -1339,7 +1303,6 @@ interface InboxAskRowProps {
   readonly stuck: boolean;
   /** What this device has opened, for whether it is unread. */
   readonly opened: InboxOpened;
-  readonly environments: Parameters<typeof resolveInboxItemTarget>[1];
   readonly sentAnswers: BoardSentAnswers;
   /** The Split layout has it open beside the list. */
   readonly shown: boolean;
@@ -1382,8 +1345,7 @@ function InboxAskLines(props: InboxAskRowProps) {
   const { row, sent } = props.entry;
   const { item, desk } = row;
   const unread = isInboxAskUnread(props.opened, props.entry.key, item);
-  const { override } = useInboxAnswerBlock(row, null, props.sentAnswers);
-  const draft = useInboxAskHasDraft(row, resolveInboxItemTarget(row, props.environments, override));
+  const draft = useHasInboxReply(row.key);
   return (
     <InboxRowLines
       glyph={askGlyph(item.type)}

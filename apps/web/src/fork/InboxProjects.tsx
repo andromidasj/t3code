@@ -48,7 +48,6 @@ import {
 import { useInboxRowDrawn } from "./inboxRowDrawing";
 import { systemTimeZone } from "./inboxZero.logic";
 import { ProjectRing } from "./ProjectRing";
-import { RUNNING_DOT_CLASS } from "./runningLook";
 import { useOpenInboxEntry } from "./useInbox";
 
 /** Opens a project in the main panel, or Projects' list with none. */
@@ -163,12 +162,7 @@ interface ProjectLink {
 function RunDot(props: { state: BoardRunState }) {
   return (
     <span aria-hidden className="grid size-3.5 shrink-0 place-items-center">
-      <span
-        className={cn(
-          "size-1.75 rounded-full",
-          props.state === "running" ? RUNNING_DOT_CLASS : STATE_DOT[props.state],
-        )}
-      />
+      <span className={cn("size-1.75 rounded-full", STATE_DOT[props.state])} />
     </span>
   );
 }

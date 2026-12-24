@@ -491,7 +491,6 @@ async function mountInbox(
     sentNotice: null,
     searches: {},
     splitMaximized: false,
-    splitItems: new Set(),
     splitLast: null,
   });
   updateForkSettings({
@@ -1945,8 +1944,12 @@ it("marks an ask read once opened, and shows its unsent answer until it is sent"
     await expect.element(unread(/Send the launch note/)).toBeVisible();
   }
 
-  // Both outlive a reload.
-  await using env = await mountInbox({ view: "inbox", keepDevice: true });
+  // Both outlive a reload, though the ask's answers go to another thread since.
+  const moved = structuredClone(BOARD);
+  const items: Array<{ id: string; thread?: string }> = moved.desks[0]!.items;
+  items.find(({ id }) => id === "budget")!.thread =
+    `t3-thread://v2/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
+  await using env = await mountInbox({ view: "inbox", board: moved, keepDevice: true });
   const { router } = env;
   const budget = () => mainRow(/How much budget/);
   await expect.element(budget().getByText("Unsent draft")).toBeVisible();
@@ -7088,39 +7091,93 @@ function boardWithTwoLineAsks() {
   return board;
 }
 
-it("comes back to a narrow list on the row it was left at, though rows not drawn yet are shorter", async () => {
-  await using env = await mountInbox({
+const firstRowInSight = () => {
+  const list = mainList().element();
+  const { top } = list.getBoundingClientRect();
+  const row = [...list.querySelectorAll<HTMLElement>("[data-inbox-row]")].find(
+    (entry) => entry.getBoundingClientRect().bottom > top,
+  )!;
+  return {
+    key: row.dataset.inboxKey,
+    top: Math.round(row.getBoundingClientRect().top),
+    drawn: row.childElementCount > 0,
+  };
+};
+
+/** A step at a time, as a wheel would, so the rows on the way are drawn. */
+async function scrollMainList(to: number) {
+  for (let top = 400; top <= to; top += 400) {
+    mainList().element().scrollTop = top;
+    await vi.waitFor(() => expect(firstRowInSight().drawn).toBe(true));
+  }
+}
+
+it.each([
+  ["tab", 2400],
+  ["Space", 4400],
+] as const)(
+  "comes back from another %s to a narrow list on the row it was left at",
+  async (from, to) => {
+    await using env = await mountInbox({
+      view: "inbox",
+      board: boardWithTwoLineAsks(),
+      replySeen: true,
+    });
+    await page.viewport(420, 900);
+    onTestFinished(() => page.viewport(1400, 900));
+    await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(60));
+    await scrollMainList(to);
+    const left = firstRowInSight();
+    expect(left.key).not.toBe(rowKeys(mainList())[0]);
+    if (from === "tab") {
+      await act(() => env.router.navigate({ to: "/inbox", search: { inboxTab: "snoozed" } }));
+      await expect.element(page.getByText("Nothing is snoozed")).toBeVisible();
+      await userEvent.keyboard(openInboxKey);
+    } else {
+      // The two writes of the sidebar's Space switch, which this narrow window has no dots for.
+      const switchTo = (spaceId: string) =>
+        act(() => {
+          useInboxUiStore.setState({ spaceReturn: { spaceId, waitingFor: null } });
+          updateForkSettings({ activeSpaceId: spaceId });
+        });
+      await switchTo("elsewhere");
+      await vi.waitFor(() => expect(document.querySelector("[data-inbox-row]")).toBeNull());
+      await switchTo("studio");
+    }
+    await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(60));
+    await vi.waitFor(() => expect(firstRowInSight()).toEqual(left));
+  },
+);
+
+it("Split: the list a maximized ask covers comes back on the row it was at", async () => {
+  await using _env = await mountInbox({
     view: "inbox",
+    layout: "split",
     board: boardWithTwoLineAsks(),
     replySeen: true,
   });
-  await page.viewport(420, 900);
-  onTestFinished(() => page.viewport(1400, 900));
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(60));
-  const inSight = () => {
-    const list = mainList().element();
-    const { top } = list.getBoundingClientRect();
-    const row = [...list.querySelectorAll<HTMLElement>("[data-inbox-row]")].find(
-      (entry) => entry.getBoundingClientRect().bottom > top,
-    )!;
-    return {
-      key: row.dataset.inboxKey,
-      top: Math.round(row.getBoundingClientRect().top),
-      drawn: row.childElementCount > 0,
-    };
+  await scrollMainList(1600);
+  const rows = [...mainList().element().querySelectorAll<HTMLElement>("[data-inbox-row]")];
+  rows[rows.findIndex((row) => row.dataset.inboxKey === firstRowInSight().key) + 3]!.click();
+  await expect.element(askCard()).toBeVisible();
+  const left = firstRowInSight();
+  // Until the rows hear the list's new width, which is when they are drawn or not.
+  const seen = async () => {
+    const heard = Promise.withResolvers<void>();
+    const observer = new IntersectionObserver(() => heard.resolve(), {
+      root: mainList().element(),
+      rootMargin: "100% 0px",
+    });
+    observer.observe(mainList().element().querySelector("[data-inbox-row]")!);
+    await heard.promise;
+    observer.disconnect();
   };
-  // A step at a time, as a wheel would, so the rows on the way are drawn.
-  for (let top = 400; top <= 2400; top += 400) {
-    mainList().element().scrollTop = top;
-    await vi.waitFor(() => expect(inSight().drawn).toBe(true));
-  }
-  const left = inSight();
-  expect(left.key).not.toBe(rowKeys(mainList())[0]);
-  await act(() => env.router.navigate({ to: "/inbox", search: { inboxTab: "snoozed" } }));
-  await expect.element(page.getByText("Nothing is snoozed")).toBeVisible();
-  await userEvent.keyboard(openInboxKey);
-  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(60));
-  await vi.waitFor(() => expect(inSight()).toEqual(left));
+  await act(() => useInboxUiStore.setState({ splitMaximized: true }));
+  await seen();
+  await act(() => useInboxUiStore.setState({ splitMaximized: false }));
+  await seen();
+  await vi.waitFor(() => expect(firstRowInSight()).toEqual(left));
 });
 
 it("keeps the row ⌘↓ reaches in sight in a narrow list as the taller rows above it are drawn", async () => {

@@ -134,11 +134,6 @@ export function appendBoardReplyDraft(itemKey: string, text: string) {
   );
 }
 
-/** hasBoardReplyDraft, kept current. */
-export function useHasBoardReplyDraft(itemKey: string): boolean {
-  return useLocalStorage(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft)[0] !== null;
-}
-
 /**
  * One button per answer and a reply field that grows with its text. Either posts
  * `Board <id>: <answer>` once to where the item's answers go (see resolveBoardAnswerTarget), which

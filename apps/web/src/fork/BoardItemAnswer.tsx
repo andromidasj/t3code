@@ -81,6 +81,7 @@ import {
 } from "./boardAnswer.logic";
 import { useSendBoardAnswer } from "./boardAnswerSend";
 import type { BoardDesk, BoardItem, BoardItemOption } from "./boardData";
+import { BoardNewThreadControls } from "./BoardNewThreadControls";
 import {
   boardSentAsk,
   boardSentMessages,
@@ -397,11 +398,20 @@ export function BoardItemAnswer({
         onPaste={() => setPasting(true)}
       />
     );
+    const newThreadControls =
+      target.kind === "new" && connected && !props.oneLine ? (
+        <BoardNewThreadControls
+          itemKey={itemKey}
+          environmentId={EnvironmentId.make(target.environmentId)}
+          projectId={ProjectId.make(target.projectId)}
+        />
+      ) : null;
     if (error !== null) {
       return (
         <>
           <span className="text-destructive-foreground">{error}</span>
           {changeMenu}
+          {newThreadControls}
         </>
       );
     }
@@ -426,6 +436,7 @@ export function BoardItemAnswer({
             <span>{gt`Answers go to`}</span>
             {destinationLabel(target)}
             {changeMenu}
+            {newThreadControls}
           </>
         ) : (
           <>
@@ -714,9 +725,9 @@ export function BoardItemAnswer({
         </form>
       )}
       {props.oneLine || pick !== null || docked ? null : (
-        <p className="flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground text-xs">
+        <div className="@container/answer-route flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground text-xs">
           {status}
-        </p>
+        </div>
       )}
       {props.dock == null
         ? null
@@ -730,7 +741,7 @@ export function BoardItemAnswer({
                       {...field}
                     />
                     <div className="flex min-w-0 items-end gap-2 px-2.5 pb-2.5">
-                      <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 ps-1 text-muted-foreground text-xs">
+                      <div className="@container/answer-route flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 ps-1 text-muted-foreground text-xs">
                         {status}
                       </div>
                       <button

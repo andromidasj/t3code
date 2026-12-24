@@ -278,7 +278,11 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      beside "Answers go to", sends one item's answers elsewhere on this Mac (the desk's main
      thread, its project's pinned or latest thread, a new thread in its project, any pinned
      thread, one of the 12 latest threads or a pasted thread link) until the bot moves the item. The list is read when the menu opens and
-     holds still while it's open. A button's text is the answer, sent word for word. An item
+     holds still while it's open. While they go to a new thread, the same line has the message
+     box's own controls for it: model and effort, permissions, and the project folder or a new
+     worktree with its base branch. They start at the project's defaults in its folder; a pick is
+     that item's alone, for its buttons, reply and moves alike, until its answer is sent, and one
+     the next project or machine doesn't offer gives way to its default. A button's text is the answer, sent word for word. An item
      takes one answer and then sits under In progress, out of every count, until its own words
      change: its question, summary or option labels (link changes aside), or its desk snoozes or
      parks it after the answer: a start that differs from the one it had when answered and falls

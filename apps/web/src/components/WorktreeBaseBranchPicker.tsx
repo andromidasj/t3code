@@ -14,6 +14,8 @@ import {
   sanitizeNewRefName,
   shouldIncludeBranchPickerItem,
 } from "./BranchToolbar.logic";
+import { ComposerControl } from "./chat/ComposerControl";
+import { ComposerContextLabel } from "./ComposerContextLabel";
 import { MiddleTruncate } from "./ui/middle-truncate";
 import { Button } from "./ui/button";
 import { ComboboxTrigger } from "./ui/combobox";
@@ -29,6 +31,7 @@ export function WorktreeBaseBranchPicker({
   startFromOrigin,
   onStartFromOriginChange,
   disabled = false,
+  composer = false,
   id,
 }: {
   environmentId: EnvironmentId;
@@ -38,6 +41,8 @@ export function WorktreeBaseBranchPicker({
   startFromOrigin: boolean;
   onStartFromOriginChange: (checked: boolean) => void;
   disabled?: boolean;
+  /** The chat composer's small control, for a row of them, instead of a form field. */
+  composer?: boolean;
   id?: string;
 }) {
   const gt = useGT();
@@ -142,7 +147,11 @@ export function WorktreeBaseBranchPicker({
       statusText={statusText}
       isLoadingRefs={branches.isLoadingFirstPage}
       originControl={{ checked: startFromOrigin, onCheckedChange: onStartFromOriginChange }}
-      popupProps={{ align: "start", side: "bottom", className: "flex w-80 flex-col" }}
+      popupProps={{
+        align: "start",
+        side: composer ? "top" : "bottom",
+        className: "flex w-80 flex-col",
+      }}
       renderItem={(name, index) => {
         const branch = branchByName.get(name);
         return branch ? (
@@ -158,16 +167,31 @@ export function WorktreeBaseBranchPicker({
         ) : null;
       }}
     >
-      <ComboboxTrigger
-        id={id}
-        disabled={disabled || !cwd}
-        render={<Button variant="outline" size="sm" />}
-        className="w-full justify-between "
-      >
-        <GitBranchIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        <MiddleTruncate value={label} className="flex-1 text-left" />
-        <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
-      </ComboboxTrigger>
+      {composer ? (
+        <ComboboxTrigger
+          id={id}
+          disabled={disabled || !cwd}
+          render={<ComposerControl size="xs" />}
+          className="min-w-0 max-w-full active:scale-100"
+          aria-label={gt`Branch: ${{ branch: label }}`}
+        >
+          <GitBranchIcon className="size-3 shrink-0" />
+          <ComposerContextLabel>
+            <MiddleTruncate value={label} variant="cap-aligned" className="w-full" aria-hidden />
+          </ComposerContextLabel>
+        </ComboboxTrigger>
+      ) : (
+        <ComboboxTrigger
+          id={id}
+          disabled={disabled || !cwd}
+          render={<Button variant="outline" size="sm" />}
+          className="w-full justify-between "
+        >
+          <GitBranchIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          <MiddleTruncate value={label} className="flex-1 text-left" />
+          <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+        </ComboboxTrigger>
+      )}
     </BranchPicker>
   );
 }

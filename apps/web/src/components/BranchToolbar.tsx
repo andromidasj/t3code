@@ -141,6 +141,8 @@ interface BranchToolbarProps {
   badgeWorkspaceMode?: boolean;
   /** The machine row is hidden, so the workspace row shows even for a folder with no worktrees. */
   machineRowHidden?: boolean;
+  /** Fork: receives the spot at the end of the panel's branch row, for that branch's Git actions. */
+  onBranchMenuSlot?: ((slot: HTMLElement | null) => void) | undefined;
   forceNewWorktree?: boolean;
   ref?: Ref<BranchToolbarHandle>;
   environmentId: EnvironmentId;
@@ -371,6 +373,7 @@ const RunContextSelector = memo(function RunContextSelector({
           "inline-flex h-7 min-w-0 max-w-[48%] flex-initial items-center justify-start gap-1 rounded-md border border-transparent px-1.75 font-normal text-foreground/70 text-sm sm:h-6 sm:text-xs dark:text-muted-foreground",
           isPanel && "max-w-full",
           isPanel && THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
+          mode === "workspace" && "text-muted-foreground",
         )}
         onContextMenu={handleContextMenu}
         aria-label={panelLabel}
@@ -734,6 +737,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   panelSection = "all",
   badgeWorkspaceMode = false,
   machineRowHidden = false,
+  onBranchMenuSlot,
   forceNewWorktree = false,
   ref,
   environmentId,
@@ -890,6 +894,7 @@ export const BranchToolbar = memo(function BranchToolbar({
         {showBranchRow ? (
           <BranchToolbarBranchSelector
             displayMode="panel"
+            onMenuSlot={onBranchMenuSlot}
             forceNewWorktree={forceNewWorktree}
             className="w-full"
             environmentId={environmentId}

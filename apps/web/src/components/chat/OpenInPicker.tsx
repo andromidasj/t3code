@@ -91,12 +91,14 @@ export const OpenInPicker = memo(function OpenInPicker({
   presentation?: "toolbar" | "menu";
   compact?: boolean;
   enableShortcut?: boolean;
-  displayMode?: "toolbar" | "panel";
+  /** Fork: `inline` is the two buttons alone, for the end of another row of the details card. */
+  displayMode?: "toolbar" | "panel" | "inline";
   fileManagerAction?: FileManagerAction;
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const isPanel = displayMode === "panel";
+  const isInline = displayMode === "inline";
+  const isPanel = displayMode === "panel" || isInline;
   const ActionGroup = isPanel ? "div" : Group;
   const panelAnchorRef = useRef<HTMLDivElement | null>(null);
   const openInEditorMutation = useAtomCommand(shellEnvironment.openInEditor, "open in editor");
@@ -261,7 +263,7 @@ export const OpenInPicker = memo(function OpenInPicker({
       data-toolbar-control=""
       size={isPanel ? "sm" : "xs"}
       variant={isPanel ? "ghost" : "outline"}
-      part="primary"
+      part={isInline ? "icon" : "primary"}
       panel={isPanel}
       disabled={
         !preferredEditor || !openInCwd || !canOpenEditor || isEditorUnavailable(preferredEditor)
@@ -294,7 +296,9 @@ export const OpenInPicker = memo(function OpenInPicker({
           compact
             ? "sr-only"
             : "sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5",
-          isPanel && cn("not-sr-only ml-0 min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
+          isPanel &&
+            !isInline &&
+            cn("not-sr-only ml-0 min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
         )}
       >
         {primaryLabel}
@@ -307,11 +311,16 @@ export const OpenInPicker = memo(function OpenInPicker({
       aria-label={gt`Open in editor`}
       role="group"
       {...(isPanel
-        ? { className: THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS, ref: panelAnchorRef }
+        ? {
+            className: isInline
+              ? "flex shrink-0 items-center"
+              : THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS,
+            ref: panelAnchorRef,
+          }
         : {})}
     >
       <SharedTooltipTrigger render={primaryControl} label={primaryControlLabel} />
-      {isPanel ? (
+      {isInline ? null : isPanel ? (
         <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
       ) : (
         <GroupSeparator {...(!compact ? { className: "hidden @3xl/header-actions:block" } : {})} />
@@ -327,7 +336,7 @@ export const OpenInPicker = memo(function OpenInPicker({
                   data-toolbar-control=""
                   size={isPanel ? "sm" : "icon-xs"}
                   variant={isPanel ? "ghost" : "outline"}
-                  part="secondary"
+                  part={isInline ? "icon" : "secondary"}
                   panel={isPanel}
                 />
               }
@@ -347,7 +356,7 @@ export const OpenInPicker = memo(function OpenInPicker({
         <MenuPopup
           align="end"
           {...(isPanel ? { anchor: panelAnchorRef } : {})}
-          className={isPanel ? "w-(--anchor-width)" : undefined}
+          className={isPanel && !isInline ? "w-(--anchor-width)" : undefined}
         >
           {editorItems}
         </MenuPopup>

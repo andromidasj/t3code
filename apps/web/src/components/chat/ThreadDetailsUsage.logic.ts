@@ -3,6 +3,7 @@ import {
   type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageLimits,
+  type ServerProviderUsageWindow,
   type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
 import {
@@ -10,6 +11,7 @@ import {
   collectLimitPools,
   collectProviderUsageLimits,
   displayLimitWindows,
+  exhaustedUsageWindow,
   hubRoutes,
   instanceHubs,
   sortUsageWindows,
@@ -50,6 +52,63 @@ export function resolveThreadDetailsLimits(
   if (limitsNotice(own) === null || hubs.length === 0) return { kind: "instance", limits: own };
   // An instance sent to a hub reads no limits of its own; its hub pools the accounts it spends.
   return hubPool(provider.driver, model, providers, hubs, now) ?? { kind: "instance", limits: own };
+}
+
+type LimitWindow = ServerProviderUsageWindow | LimitPoolWindow;
+
+const memberWindows = (window: LimitWindow): readonly ServerProviderUsageWindow[] =>
+  "members" in window ? window.members.map((member) => member.window) : [window];
+
+/** Fork: whether every account's reading is from before its reset, so none says what is left now. */
+export function limitHasReset(window: LimitWindow, now: number): boolean {
+  return memberWindows(window).every(({ resetsAt }) => Date.parse(resetsAt ?? "") <= now);
+}
+
+/** Whether a thread on `model` spends this limit: running out of it would stop the model. */
+function modelSpends(
+  window: LimitWindow,
+  provider: ServerProvider,
+  driver: ServerProvider["driver"],
+  model: string,
+): boolean {
+  if (driver === "cursor") {
+    // exhaustedUsageWindow stops Cursor's own models only once both allowances are spent.
+    const own = /^(auto|default|grok|composer)/.test(model);
+    return window.id !== (own ? "apiPercentUsed" : "autoPercentUsed");
+  }
+  return memberWindows(window).some((reported) => {
+    const spent = { ...reported, usedPercent: 100, resetsAt: undefined };
+    const usageLimits = { checkedAt: "", windows: [spent] };
+    return exhaustedUsageWindow({ ...provider, driver, usageLimits }, 0, model) !== undefined;
+  });
+}
+
+/**
+ * Fork: the limits that get a row, picked from those a thread on `model` spends: the session and
+ * weekly ones, else the first two. Antigravity meters model families apart, so a model whose
+ * family is unknown keeps both families' limits.
+ */
+export function mainLimitWindows<Window extends LimitWindow>(
+  windows: readonly Window[],
+  provider: ServerProvider | undefined,
+  driver: ServerProvider["driver"] | undefined,
+  model: string | null,
+): readonly Window[] {
+  const spent =
+    provider === undefined || driver === undefined || model === null
+      ? windows
+      : windows.filter((window) => modelSpends(window, provider, driver, model));
+  // Only native Claude windows use seven_day to distinguish the general allowance.
+  const main = spent.filter(
+    ({ id, kind }) =>
+      kind === "session" || (kind === "weekly" && (driver !== "claudeAgent" || id === "seven_day")),
+  );
+  if (main.length === 0) return (spent.length > 0 ? spent : windows).slice(0, 2);
+  if (driver === "antigravity") return main;
+  return [
+    main.find(({ kind }) => kind === "session"),
+    main.find(({ kind }) => kind === "weekly"),
+  ].filter((window) => window !== undefined);
 }
 
 export function resolveThreadHttpQuotas(

@@ -287,7 +287,7 @@ export default function ProjectScriptsControl({
       {importMenuItems}
       <MenuItem density={presentation === "menu" ? "touch" : "default"} onClick={openAddDialog}>
         <PlusIcon className="size-4" />
-        <MenuItemLabel>{isPanel ? gt`Add project script` : gt`Add action`}</MenuItemLabel>
+        <MenuItemLabel>{gt`Add action`}</MenuItemLabel>
       </MenuItem>
     </>
   );
@@ -494,12 +494,12 @@ export default function ProjectScriptsControl({
               part="row"
               panel={isPanel}
               className={isPanel ? undefined : "w-7 sm:w-6 @3xl/header-actions:w-auto!"}
-              aria-label={isPanel ? gt`Add project script` : gt`Add action`}
+              aria-label={gt`Add action`}
               data-toolbar-control=""
               onClick={openAddDialog}
             />
           }
-          label={isPanel ? gt`Add project script` : gt`Add action`}
+          label={gt`Add action`}
         >
           <PlusIcon className="size-3.5" />
           <span
@@ -508,7 +508,7 @@ export default function ProjectScriptsControl({
               isPanel && cn("not-sr-only ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS),
             )}
           >
-            {isPanel ? gt`Add project script` : gt`Add action`}
+            {gt`Add action`}
           </span>
         </SharedTooltipTrigger>
       )}

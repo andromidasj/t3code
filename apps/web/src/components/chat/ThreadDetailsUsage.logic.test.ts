@@ -8,7 +8,12 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
+import {
+  limitHasReset,
+  mainLimitWindows,
+  poolSources,
+  resolveThreadDetailsLimits,
+} from "./ThreadDetailsUsage.logic";
 
 const now = Date.parse("2026-10-30T12:00:00.000Z");
 const checkedAt = "2026-10-30T11:59:00.000Z";
@@ -123,5 +128,76 @@ describe("resolveThreadDetailsLimits", () => {
       kind: "pool",
       rows: [{ label: "Session", left: 70, accounts: 1, from: { hubs: ["Hub"], signedIn: false } }],
     });
+  });
+});
+
+describe("mainLimitWindows", () => {
+  const antigravity = ProviderDriverKind.make("antigravity");
+  const cursor = ProviderDriverKind.make("cursor");
+  const opencode = ProviderDriverKind.make("opencode");
+  const window = (id: string, kind: "session" | "weekly" | "monthly") => ({
+    id,
+    kind,
+    label: id,
+    usedPercent: 0,
+  });
+  const families = [
+    window("gemini-5h", "session"),
+    window("gemini-weekly", "weekly"),
+    window("3p-5h", "session"),
+    window("3p-weekly", "weekly"),
+  ];
+  const claudeWindows = [
+    window("five_hour", "session"),
+    window("seven_day_sonnet", "weekly"),
+    window("seven_day", "weekly"),
+  ];
+  const cursorWindows = ["totalPercentUsed", "autoPercentUsed", "apiPercentUsed"].map((id) =>
+    window(id, "monthly"),
+  );
+  const openCodeWindows = [
+    window("go_5h", "session"),
+    window("go_weekly", "weekly"),
+    { ...window("budget", "monthly"), providerIds: ["opencode"] },
+  ];
+
+  it.each([
+    [antigravity, "gemini-3-pro", families, ["gemini-5h", "gemini-weekly"]],
+    [antigravity, "claude-opus-5-6", families, ["3p-5h", "3p-weekly"]],
+    [antigravity, "default", families, families.map(({ id }) => id)],
+    [claude, "claude-sonnet-5-6", claudeWindows, ["five_hour", "seven_day"]],
+    [cursor, "claude-opus-5-6", cursorWindows, ["totalPercentUsed", "apiPercentUsed"]],
+    [cursor, "composer-2", cursorWindows, ["totalPercentUsed", "autoPercentUsed"]],
+    [opencode, "opencode/big-pickle", openCodeWindows, ["budget"]],
+    [opencode, "opencode-go/glm-5", openCodeWindows, ["go_5h", "go_weekly"]],
+  ])("picks what %s spends on %s", (driver, model, windows, main) => {
+    const provider = { ...claudeInstance(limitsAt(0)), driver };
+    expect(mainLimitWindows(windows, provider, driver, model).map(({ id }) => id)).toEqual(main);
+  });
+});
+
+describe("limitHasReset", () => {
+  it("holds for a login's own reading and the same reading through a hub", () => {
+    const afterReset = Date.parse("2026-10-30T13:18:00.000Z");
+    const sources = [hub("Hub", [{ id: "a.json", limits: limitsAt(96) }])];
+    const own = resolveThreadDetailsLimits(
+      instanceId,
+      null,
+      [claudeInstance(limitsAt(96))],
+      [],
+      afterReset,
+    );
+    const pooled = resolveThreadDetailsLimits(
+      instanceId,
+      null,
+      [claudeInstance(unsupported)],
+      sources,
+      afterReset,
+    );
+    if (own?.kind !== "instance" || pooled?.kind !== "pool") throw new Error("wrong kinds");
+    for (const limit of [own.limits.windows[0]!, pooled.windows[0]!]) {
+      expect(limitHasReset(limit, now)).toBe(false);
+      expect(limitHasReset(limit, afterReset)).toBe(true);
+    }
   });
 });

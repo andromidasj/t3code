@@ -194,6 +194,33 @@ describe("add surface launcher", () => {
   });
 });
 
+it("lists only what can open and keeps the Add menu's highlight as another entry becomes available", async () => {
+  const props = panel(DIFF_SURFACE, undefined, {
+    filesAvailable: false,
+    pullRequestAvailable: false,
+    onAddSideChat: () => {},
+    sideChatAvailable: true,
+    sideChatDisabledReason: "Side chats start after the first message.",
+  }).props as RightPanelTabsProps;
+  await using screen = await render(<RightPanelTabs {...props} />);
+  await screen.getByRole("button", { name: "Add panel surface" }).click();
+  const item = (name: string) => page.getByRole("menuitem", { name });
+
+  await expect.element(item("Diff D")).toBeVisible();
+  expect(item("Files F").query()).toBeNull();
+  expect(item("Pull request P").query()).toBeNull();
+  await expect.element(item("Side chat S")).toHaveAttribute("aria-disabled", "true");
+
+  await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+  await expect.element(item("Diff D")).toHaveFocus();
+  await screen.rerender(<RightPanelTabs {...props} filesAvailable />);
+  await expect.element(item("Files F")).toBeVisible();
+  await expect.element(item("Diff D")).toHaveFocus();
+  await expect.element(item("Diff D")).toHaveAttribute("data-highlighted");
+  await userEvent.keyboard("{ArrowUp}");
+  await expect.element(item("Files F")).toHaveFocus();
+});
+
 describe("preview file tab context menu", () => {
   it("offers Keep open on preview file tabs and omits it on kept file tabs", async () => {
     showContextMenu.mockReset();

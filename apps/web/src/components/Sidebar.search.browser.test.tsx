@@ -1,6 +1,14 @@
 import { createMemoryHistory } from "@tanstack/react-router";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  RuntimeRequestId,
+  TurnItemId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -12,10 +20,13 @@ import * as primaryAuth from "~/environments/primary/auth";
 import { getRouter } from "~/router";
 import { useSearchQueryHistoryStore } from "~/searchQueryHistoryStore";
 import {
+  answerRpc,
   ENVIRONMENT_ID,
   installFakeEnvironment,
   threadWithHistory,
+  updateFakeThread,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
 
@@ -37,15 +48,20 @@ const storageKey = "t3code:thread-search-history:v1";
 
 // Mounts the whole app on the second thread with `history` as the saved recent searches.
 // Each test mounts its own app: one long flow overran the per-test timeout on slow CI runners.
-async function openSearchApp(history: ReadonlyArray<string> = []) {
+async function openSearchApp(
+  history: ReadonlyArray<string> = [],
+  threads: ReadonlyArray<FakeThread> = [first, second],
+  settings: Partial<typeof DEFAULT_CLIENT_SETTINGS> = {},
+) {
   await using stack = new AsyncDisposableStack();
   const searchHistory = useSearchQueryHistoryStore.getState();
   searchHistory.clear();
   for (const query of history) searchHistory.remember(query);
-  stack.use(installFakeEnvironment([first, second]));
+  stack.use(installFakeEnvironment(threads));
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    ...settings,
   });
   stack.use(
     vi
@@ -171,4 +187,69 @@ it("widens the header icon buttons' touch targets without covering each other", 
   expect(hit(box.left + box.width / 2, box.bottom + 8)).toBe(newThread);
   const edge = projects.getBoundingClientRect();
   expect(hit(edge.right - 2, edge.top + edge.height / 2)).toBe(projects);
+});
+
+it("says what a waiting thread asks in the machine's place, from one read, until answered", async () => {
+  const requestId = RuntimeRequestId.make("waiting-ask");
+  const cardId = TurnItemId.make(`turn-item:runtime-request:${requestId}`);
+  const question = "Which layout should I plan for the left wall, the deep shelves or the shallow?";
+  const asking = {
+    ...first,
+    pendingRuntimeRequest: {
+      id: requestId,
+      kind: "user_input",
+      createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+    },
+  } satisfies FakeThread;
+  const reads: string[] = [];
+  using _reads = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.getTurnItem,
+    (input: { readonly threadId: ThreadId; readonly itemId: TurnItemId }) => {
+      reads.push(input.itemId);
+      return Effect.succeed({
+        item: {
+          ...first.items[0]!,
+          id: cardId,
+          status: "waiting",
+          completedAt: null,
+          type: "user_input_request",
+          requestId,
+          responseMode: "message",
+          questions: [
+            {
+              id: "layout",
+              header: "Layout",
+              question,
+              required: true,
+              allowCustomAnswer: true,
+              options: [],
+            },
+          ],
+        },
+      });
+    },
+  );
+  const { app } = await openSearchApp([], [asking, second], {
+    sidebarRowLayout: {
+      top: ["projectName", "spacer", "time"],
+      middle: ["title"],
+      bottom: ["environment:wide", "spacer", "agents"],
+    },
+  });
+  await using _app = app;
+  const machine = "Render scenarios";
+  const row = (id: string) =>
+    document.querySelector<HTMLElement>(`[data-sidebar-row="${ENVIRONMENT_ID}:${id}"]`)!;
+  await expect.element(page.getByText(question)).toBeVisible();
+  expect(row(second.id).textContent).toContain(machine);
+  expect(row(first.id).textContent).not.toContain(machine);
+  expect(row(first.id).getBoundingClientRect().height).toBe(
+    row(second.id).getBoundingClientRect().height,
+  );
+  expect(reads).toEqual([cardId]);
+
+  updateFakeThread(first);
+  await expect.element(page.getByText(question)).not.toBeInTheDocument();
+  expect(row(first.id).textContent).toContain(machine);
+  expect(reads).toEqual([cardId]);
 });

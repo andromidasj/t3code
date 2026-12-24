@@ -16,6 +16,7 @@ import { create } from "zustand";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentPresentations } from "~/state/presentation";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -320,4 +321,41 @@ export function useInboxRequestCards(
     };
   }, [readAll, watchedThreads, wanted]);
   return cardsByKey(cards);
+}
+
+/** The key a thread's current request is read under; null when it waits on nothing with a card. */
+export function threadRequestKey(thread: EnvironmentThreadShell): string | null {
+  const request = inboxThreadRequest(thread);
+  return request === null || (request.kind !== "plan" && request.requestId === null)
+    ? null
+    : inboxRequestKey(thread, request.id);
+}
+
+/**
+ * One waiting thread's card, for its sidebar row, from the store the Inbox reads into: read as the
+ * row first shows it, and a card still missing again as the thread moves or its environment
+ * connects. Render it for waiting threads only (threadRequestKey).
+ */
+export function useThreadRequestCard(thread: EnvironmentThreadShell): InboxRequestCard | null {
+  const key = threadRequestKey(thread);
+  const card = useInboxRequestCard(key);
+  // A read before its environment connects fails and is not tried again.
+  const phase = useAtomValue(environmentPresentations.connectionPhaseAtom(thread.environmentId));
+  const missing = card === null && phase === "connected" ? key : null;
+  const { environmentId, id } = thread;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the request's card from its environment as the row shows it, and a missing card again as the thread's live state moves
+  useEffect(() => {
+    if (missing === null) return;
+    tried.delete(missing);
+    return appAtomRegistry.subscribe(
+      shellAtom({ environmentId, id }),
+      (live) => {
+        const request = live === null ? null : inboxThreadRequest(live);
+        if (live !== null && request !== null && threadRequestKey(live) === missing)
+          void readRequestCard(live, request);
+      },
+      { immediate: true },
+    );
+  }, [environmentId, id, missing]);
+  return card;
 }

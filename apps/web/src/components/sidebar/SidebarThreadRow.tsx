@@ -156,6 +156,11 @@ import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
+  HoverCardWaitingRequest,
+  isThreadWaiting,
+  SidebarWaitingRequest,
+} from "~/fork/SidebarWaitingRequest";
+import {
   SidebarThreadHostPressureIcon,
   SidebarThreadHostPressureLine,
 } from "./SidebarThreadHostPressure";
@@ -381,6 +386,7 @@ function SidebarThreadTooltip({
           ) : null
         }
       >
+        {isThreadWaiting(thread) ? <HoverCardWaitingRequest thread={thread} /> : null}
         {projectDisplayName ? (
           <div className="flex min-w-0 items-center gap-2">
             {project ? (
@@ -1670,9 +1676,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         ) : null;
       case "environment":
         if (props.environmentLabel === null) return null;
-        return token.form === "compact" ? (
-          compactEnvironment
-        ) : (
+        if (token.form === "compact") return compactEnvironment;
+        const machine = (
           <span
             className={cn(
               "flex items-center gap-1.5 text-secondary-label text-xs",
@@ -1684,6 +1689,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {props.environmentLabel}
             </span>
           </span>
+        );
+        // Fork: a waiting thread says what it waits for in the machine's place.
+        return props.preview || !isThreadWaiting(thread) ? (
+          machine
+        ) : (
+          <SidebarWaitingRequest
+            thread={thread}
+            className={sidebarRowItemFlexClassName(token, titleStretches)}
+            machine={machine}
+          />
         );
       case "branch":
         if (!checkoutThread.branch) return null;

@@ -10,7 +10,9 @@ import {
 import type { ReactNode } from "react";
 
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
-import { useSidebar } from "~/components/ui/sidebar";
+import { Badge } from "~/components/ui/badge";
+import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
@@ -29,6 +31,7 @@ import {
   type ProjectHealth,
   type ProjectPullRequest,
 } from "./homeProjects.logic";
+import { FORK_SIDEBAR_ICON, FORK_SIDEBAR_TEXT, ForkSidebarMenu } from "./ForkSidebarMenu";
 import { inboxProjectMatches, type InboxProjectEntry } from "./inbox.logic";
 import { useInboxRequestLabels } from "./InboxRequestBar";
 import { STATE_DOT, useOpenInboxRun, useRunStateLabels } from "./InboxRuns";
@@ -42,6 +45,7 @@ import {
   useActiveSpaceViewKey,
   useInboxFilter,
 } from "./inboxView";
+import { useInboxRowDrawn } from "./inboxRowDrawing";
 import { systemTimeZone } from "./inboxZero.logic";
 import { ProjectRing } from "./ProjectRing";
 import { useOpenInboxEntry } from "./useInbox";
@@ -83,19 +87,11 @@ function useHealthLabels(): Readonly<Record<ProjectHealth, string>> {
   };
 }
 
-const PILL: Readonly<Record<ProjectHealth, string>> = {
-  overdue: "bg-destructive/12 text-destructive-foreground",
-  dueSoon: "bg-warning/12 text-warning-foreground",
-  waiting: "bg-warning/12 text-warning-foreground",
-  stale: "bg-foreground/6 text-muted-foreground",
-  onTrack: "bg-success/12 text-success-foreground",
-};
-
 /**
  * A project's one status (projectPill): who it waits on and for how long, else its health in a
- * word; nothing when there is nothing to flag. Beside an open project it drops its tint.
+ * word; nothing when there is nothing to flag. Only an overdue one is red.
  */
-export function ProjectPill(props: { plan: BoardProjectPlan; card?: boolean }) {
+export function ProjectPill(props: { plan: BoardProjectPlan }) {
   const gt = useGT();
   const labels = useHealthLabels();
   const { plan } = props;
@@ -103,15 +99,12 @@ export function ProjectPill(props: { plan: BoardProjectPlan; card?: boolean }) {
   const health = projectPill(plan, now, systemTimeZone());
   if (health === null) return null;
   return (
-    <span
+    <Badge
+      size="sm"
+      variant={health === "overdue" ? "error" : "secondary"}
       data-project-health={health}
-      className={cn(
-        "inline-flex h-5 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2 font-medium text-2xs",
-        PILL[health],
-        props.card && "@max-2xl/inbox:h-4 @max-2xl/inbox:bg-transparent @max-2xl/inbox:px-0",
-      )}
+      className="min-w-0 max-w-full shrink"
     >
-      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />
       <span className="truncate">
         {health === "waiting" && plan.waiting !== null ? (
           <>
@@ -124,7 +117,7 @@ export function ProjectPill(props: { plan: BoardProjectPlan; card?: boolean }) {
           labels[health]
         )}
       </span>
-    </span>
+    </Badge>
   );
 }
 
@@ -146,7 +139,7 @@ export function ProjectDueDate(props: { due: string }) {
   if (date === null) return null;
   return (
     <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-muted-foreground text-xs tabular-nums">
-      <CalendarIcon aria-hidden className="size-3.25 @max-2xl/inbox:hidden" />
+      <CalendarIcon aria-hidden className="size-3.25 @max-md/inbox:hidden" />
       <span className="sr-only">{gt({ context: "a project's due date" })`Due ${{ date }}`}</span>
       <span aria-hidden>{date}</span>
     </span>
@@ -165,17 +158,11 @@ interface ProjectLink {
   readonly open: () => void;
 }
 
-/** A live run's dot, by its state; it pulses while the run does. */
+/** A live run's dot, by its state. */
 function RunDot(props: { state: BoardRunState }) {
   return (
     <span aria-hidden className="grid size-3.5 shrink-0 place-items-center">
-      <span
-        className={cn(
-          "size-1.75 rounded-full",
-          STATE_DOT[props.state],
-          props.state === "running" && "ring-3 ring-success/20 motion-safe:animate-status-pulse",
-        )}
-      />
+      <span className={cn("size-1.75 rounded-full", STATE_DOT[props.state])} />
     </span>
   );
 }
@@ -241,22 +228,25 @@ export function useProjectLinks(
 
 const CHIPS_SHOWN = 3;
 const CHIP =
-  "pointer-events-auto flex h-6 min-w-0 cursor-pointer items-center gap-1.5 rounded-md bg-foreground/5 px-2 text-xs outline-none transition-colors hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+  "pointer-events-auto flex h-6 min-w-0 cursor-pointer items-center gap-1.5 rounded-md bg-foreground/5 px-2 text-xs outline-none transition-colors hover:bg-foreground/10 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset";
 
 /** The first few of a project's links on one line, then "+N", which opens the project. */
 function ProjectChips(props: {
-  readonly links: ReadonlyArray<ProjectLink>;
+  readonly entry: InboxProjectEntry;
+  /** The right panel its pull requests open in. */
+  readonly panelRef: ScopedThreadRef | null;
   readonly onOpen: () => void;
 }) {
   const gt = useGT();
-  const shown = props.links.slice(0, CHIPS_SHOWN);
-  const more = props.links.length - shown.length;
+  const links = useProjectLinks(props.entry, props.panelRef);
+  const shown = links.slice(0, CHIPS_SHOWN);
+  const more = links.length - shown.length;
   if (shown.length === 0) return null;
   return (
     // Between the chips a click is still the card's.
     <div
       data-project-chips
-      className="pointer-events-none relative -mt-0.5 flex min-w-0 gap-1.5 ps-17 pe-3.5 pb-3 @max-2xl/inbox:hidden"
+      className="pointer-events-none relative -mt-0.5 flex min-w-0 gap-1.5 ps-16.5 pe-3 pb-3 @max-2xl/inbox:hidden"
     >
       {shown.map((link) => (
         <button
@@ -268,7 +258,7 @@ function ProjectChips(props: {
         >
           {link.mark}
           <span className="truncate">{link.title}</span>
-          <span className="shrink-0 text-muted-foreground">{link.note}</span>
+          <span className="shrink-0 text-foreground/65">{link.note}</span>
         </button>
       ))}
       {more === 0 ? null : (
@@ -277,7 +267,7 @@ function ProjectChips(props: {
           data-project-more
           aria-label={gt`Show ${{ count: more }} more`}
           onClick={props.onOpen}
-          className={cn(CHIP, "shrink-0 text-muted-foreground tabular-nums")}
+          className={cn(CHIP, "shrink-0 text-foreground/65 tabular-nums")}
         >
           +{more}
         </button>
@@ -287,94 +277,101 @@ function ProjectChips(props: {
 }
 
 /**
- * A project's card in Projects: its milestones' ring, name and pill, next step, due date and how
- * many milestones are done, then its links as chips. The card opens the project. Under 42rem, a
- * list beside an open project, it keeps the ring, name, pill and due date, and what a search hit.
+ * A project's card in Projects: its milestones' ring, name and status, next step, due date and how
+ * many milestones are done, then its links as chips. The card opens the project. Beside an open one
+ * the chips are left out, and in a narrower list yet the status goes under the name.
  */
 export function InboxProjectCard(props: {
   entry: InboxProjectEntry;
+  /** Its place from the first row in sight as the list opens (useInboxRowDrawn). */
+  index: number;
   /** The Split layout has it open beside the list. */
   shown: boolean;
   /** The right panel its pull requests open in. */
   panelRef: ScopedThreadRef | null;
 }) {
-  const gt = useGT();
   const { entry, shown } = props;
-  const { plan } = entry.project;
   const name = useProjectName(entry);
   const openProject = useOpenInboxProject();
-  const links = useProjectLinks(entry, props.panelRef);
-  const hit = projectSearchHit(entry.project, useInboxRowsQuery());
-  const states = projectMilestones(plan).map((step) => step.state);
-  const line = hit?.kind === "milestone" ? hit.title : plainBoardText(plan.next);
-  const LineIcon = hit?.kind === "milestone" ? MilestoneIcon : ArrowRightIcon;
+  const { drawn, ref, onFocus, style } = useInboxRowDrawn(props.index);
   const open = () => void openProject(entry.key);
   return (
     <div
+      ref={ref}
       role="listitem"
+      style={style}
       data-inbox-project={entry.key}
       className={cn(
-        "relative rounded-xl border transition-colors has-[[data-inbox-row]:focus-visible]:ring-2 has-[[data-inbox-row]:focus-visible]:ring-ring has-[[data-inbox-row]:focus-visible]:ring-inset",
-        shown
-          ? "border-primary/70 bg-primary/9"
-          : "border-border bg-linear-to-b from-foreground/4 to-foreground/1.5 hover:border-foreground/22",
+        "relative rounded-lg border border-border transition-colors",
+        shown ? "bg-accent" : "bg-card hover:bg-accent/50",
       )}
+      onFocus={onFocus}
     >
       <button
         type="button"
         data-inbox-row
         data-inbox-key={entry.key}
+        aria-label={drawn ? undefined : name}
         aria-current={shown || undefined}
         onClick={open}
-        className="flex w-full min-w-0 cursor-pointer items-center gap-3.5 py-3 ps-3.5 pe-4 text-left outline-none after:absolute after:inset-0 after:rounded-xl @max-2xl/inbox:gap-2.75 @max-2xl/inbox:py-2.5 @max-2xl/inbox:ps-2.5 @max-2xl/inbox:pe-3"
+        className="flex min-h-16 w-full min-w-0 cursor-pointer items-center gap-3 p-3 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-1 focus-visible:after:ring-ring focus-visible:after:ring-inset"
       >
-        <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-2.5 @max-2xl/inbox:flex-col @max-2xl/inbox:items-start @max-2xl/inbox:gap-0.5">
-            <span className="min-w-0 max-w-full truncate font-semibold text-sm leading-5 tracking-tight">
-              <SearchHighlight text={name} />
+        {drawn ? <ProjectCardLines entry={entry} name={name} /> : null}
+      </button>
+      {drawn ? <ProjectChips entry={entry} panelRef={props.panelRef} onOpen={open} /> : null}
+    </div>
+  );
+}
+
+function ProjectCardLines(props: { readonly entry: InboxProjectEntry; readonly name: string }) {
+  const gt = useGT();
+  const { project } = props.entry;
+  const { plan } = project;
+  const hit = projectSearchHit(project, useInboxRowsQuery());
+  const states = projectMilestones(plan).map((step) => step.state);
+  const line = hit?.kind === "milestone" ? hit.title : plainBoardText(plan.next);
+  const LineIcon = hit?.kind === "milestone" ? MilestoneIcon : ArrowRightIcon;
+  return (
+    <>
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-center gap-2 @max-md/inbox:flex-col @max-md/inbox:items-start @max-md/inbox:gap-0.5">
+          <span className="min-w-0 max-w-full truncate font-medium text-sm">
+            <SearchHighlight text={props.name} />
+          </span>
+          <span className="flex min-w-0 max-w-1/2 shrink-0 @max-md/inbox:max-w-full">
+            <ProjectPill plan={plan} />
+          </span>
+        </span>
+        {line === "" ? null : (
+          <span
+            data-project-line={hit?.kind ?? "next"}
+            className="mt-0.5 flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs"
+          >
+            <LineIcon aria-hidden className="size-3 shrink-0 opacity-60" />
+            <span className="sr-only">
+              {hit?.kind === "milestone"
+                ? gt({ context: "before a project milestone a search matched" })`Milestone:`
+                : gt({ context: "a project's next step, before it" })`Next:`}{" "}
             </span>
-            <span className="flex min-w-0 max-w-1/2 shrink-0 @max-2xl/inbox:max-w-full">
-              <ProjectPill plan={plan} card />
+            <span className="truncate">
+              <SearchHighlight text={line} />
             </span>
           </span>
-          {line === "" ? null : (
-            <span
-              data-project-line={hit?.kind ?? "next"}
-              className={cn(
-                "mt-0.5 flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs leading-4.5",
-                hit === null && "@max-2xl/inbox:hidden",
-              )}
-            >
-              <LineIcon aria-hidden className="size-3 shrink-0 opacity-60" />
-              <span className="sr-only">
-                {hit?.kind === "milestone"
-                  ? gt({ context: "before a project milestone a search matched" })`Milestone:`
-                  : gt({ context: "a project's next step, before it" })`Next:`}{" "}
-              </span>
-              <span className="truncate">
-                <SearchHighlight text={line} />
-              </span>
-            </span>
-          )}
-        </span>
-        {/* First to the eye, after the name for a screen reader. */}
-        <ProjectRing states={states} className="order-first size-10 @max-2xl/inbox:size-8.5" />
-        <span className="flex shrink-0 flex-col items-end gap-1">
-          <ProjectDueDate due={plan.due} />
-          {states.length === 0 ? null : (
-            <span
-              aria-hidden
-              className="text-muted-foreground text-xs tabular-nums @max-2xl/inbox:hidden"
-            >
-              {gt({ context: "how many of a project's milestones are done" })`${{
-                done: states.filter((state) => state === "done").length,
-              }} of ${{ count: states.length }}`}
-            </span>
-          )}
-        </span>
-      </button>
-      <ProjectChips links={links} onOpen={open} />
-    </div>
+        )}
+      </span>
+      {/* First to the eye, after the name for a screen reader. */}
+      <ProjectRing states={states} className="order-first size-10" />
+      <span className="flex shrink-0 flex-col items-end gap-0.5">
+        <ProjectDueDate due={plan.due} />
+        {states.length === 0 ? null : (
+          <span aria-hidden className="text-muted-foreground text-xs tabular-nums">
+            {gt({ context: "how many of a project's milestones are done" })`${{
+              done: states.filter((state) => state === "done").length,
+            }} of ${{ count: states.length }}`}
+          </span>
+        )}
+      </span>
+    </>
   );
 }
 
@@ -411,19 +408,19 @@ export function InboxWidgetSlot(props: {
   const shown = props.widgets.filter(isProjectWidget);
   if (shown.length === 0) return null;
   return (
-    <ul aria-label={gt`Widgets`} className="flex flex-col gap-px pt-px pb-1">
+    <ForkSidebarMenu aria-label={gt`Widgets`} className="mt-1">
       {shown.map((widget) => (
-        <li key={widget.key}>
+        <SidebarMenuItem key={widget.key}>
           <ProjectWidgetRow entry={widget.entry} open={widget.entry.key === props.openKey} />
-        </li>
+        </SidebarMenuItem>
       ))}
-    </ul>
+    </ForkSidebarMenu>
   );
 }
 
 /**
  * A project under Projects, in its rows' columns: its ring where they have an icon, then its name
- * with its due date, and one status line (projectWidgetLine).
+ * and due date. Its status line (projectWidgetLine) is in its tooltip.
  */
 function ProjectWidgetRow(props: { entry: InboxProjectEntry; open: boolean }) {
   const gt = useGT();
@@ -451,73 +448,64 @@ function ProjectWidgetRow(props: { entry: InboxProjectEntry; open: boolean }) {
     if (isMobile) setOpenMobile(false);
     void openProject(entry.key);
   };
+  // "Waiting on …" already says it waits.
+  const word = line?.kind === "waiting" && health === "waiting" ? null : healthLabels[health];
+  const status =
+    line === null
+      ? null
+      : line.kind === "waiting"
+        ? gt({
+            context: "who a project waits on, and for how long",
+          })`Waiting on ${{ name: line.on }} · ${{ time: line.elapsed }}`
+        : plainBoardText(line.text);
   return (
-    <button
-      type="button"
-      data-project-widget={entry.key}
-      data-project-health={health}
-      aria-current={props.open ? "page" : undefined}
-      onClick={open}
-      className={cn(
-        "flex w-full min-w-0 cursor-pointer gap-1.5 rounded-md py-1.5 ps-1.5 pe-2 text-left outline-none transition-colors",
-        props.open
-          ? "bg-sidebar-row-selected focus-visible:bg-sidebar-row-active"
-          : "hover:bg-sidebar-row-hover focus-visible:bg-sidebar-row-hover",
-      )}
-    >
-      <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-2 leading-4.5">
-          <span className="min-w-0 flex-1 truncate font-medium text-sidebar-foreground text-xs">
-            {name}
-          </span>
-          <span className="sr-only">{healthLabels[health]}</span>
-          {due === null ? null : (
-            <span
-              data-project-due
-              className={cn(
-                "shrink-0 whitespace-nowrap text-2xs tabular-nums",
-                health === "overdue"
-                  ? "text-destructive-foreground"
-                  : health === "dueSoon"
-                    ? "text-warning-foreground"
-                    : "text-sidebar-muted-foreground",
-              )}
-            >
-              <span className="sr-only">
-                {gt({ context: "a project's due date" })`Due ${{ date: due }}`}
-              </span>
-              <span aria-hidden>{due}</span>
-            </span>
-          )}
-          {line?.kind === "run" && run !== null ? <RunDot state={run.state} /> : null}
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <SidebarMenuButton
+            isActive={props.open}
+            data-project-widget={entry.key}
+            data-project-health={health}
+            aria-current={props.open ? "page" : undefined}
+            onClick={open}
+          />
+        }
+      >
+        <span className={cn("min-w-0 flex-1 truncate", FORK_SIDEBAR_TEXT)}>{name}</span>
+        {/* First to the eye, after the name for a screen reader. */}
+        <ProjectRing
+          small
+          states={projectMilestones(plan).map((step) => step.state)}
+          className={cn("order-first", FORK_SIDEBAR_ICON)}
+        />
+        <span className="sr-only">
+          {word}
+          {status === null ? null : <span data-project-line={line?.kind}> {status}</span>}
         </span>
-        {line === null ? null : (
+        {run === null || line?.kind !== "run" ? null : <RunDot state={run.state} />}
+        {due === null ? null : (
           <span
-            data-project-line={line.kind}
+            data-project-due
             className={cn(
-              "block truncate text-2xs",
-              line.kind === "waiting" ? "text-warning-foreground" : "text-sidebar-muted-foreground",
+              "shrink-0 whitespace-nowrap font-normal text-2xs tabular-nums",
+              health === "overdue" ? "text-destructive-foreground" : FORK_SIDEBAR_TEXT,
             )}
           >
-            {line.kind === "waiting" ? (
-              <>
-                <span className="sr-only">
-                  {gt({ context: "before the name of who a project waits on" })`Waiting on`}{" "}
-                </span>
-                {`${line.on} · ${line.elapsed}`}
-              </>
-            ) : (
-              plainBoardText(line.text)
-            )}
+            <span className="sr-only">
+              {gt({ context: "a project's due date" })`Due ${{ date: due }}`}
+            </span>
+            <span aria-hidden>{due}</span>
           </span>
         )}
-      </span>
-      {/* First to the eye, after the name for a screen reader. */}
-      <ProjectRing
-        small
-        states={projectMilestones(plan).map((step) => step.state)}
-        className="order-first mt-px size-5"
-      />
-    </button>
+      </TooltipTrigger>
+      <TooltipPopup side="right">
+        <span className="flex max-w-64 flex-col gap-0.5">
+          <span>{name}</span>
+          <span className="text-muted-foreground">
+            {[word, status].filter((part) => part !== null).join(" · ")}
+          </span>
+        </span>
+      </TooltipPopup>
+    </Tooltip>
   );
 }

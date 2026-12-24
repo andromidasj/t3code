@@ -17,7 +17,11 @@ import {
   useComposerDraftStore,
   type DraftId,
 } from "~/composerDraftStore";
-import { readLocalStorageValue, writeLocalStorageValue } from "~/hooks/useLocalStorage";
+import {
+  readLocalStorageValue,
+  useLocalStorage,
+  writeLocalStorageValue,
+} from "~/hooks/useLocalStorage";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
@@ -29,6 +33,7 @@ import { environmentThreadShells } from "~/state/threads";
 
 import type { BoardItemRow } from "./board.logic";
 import { findBoardSentAnswer, readBoardSentAnswers } from "./boardSentAnswers";
+import { sharedResult } from "./sharedResult";
 
 /** Where the Board's reply field, and an ask's card alone, keep what is typed for an item. */
 export const REPLY_DRAFT_KEY = "t3code:fork:board-reply:";
@@ -79,6 +84,30 @@ function joinPrompt(text: string, chips: string) {
   return [...[...loose].map(({ source }) => source), joined + text.slice(from)].join(" ");
 }
 
+/** An ask's own part of its composer drafts' keys, one draft per thread it opened over. */
+const askDraftSuffix = (itemKey: string) => encodeURIComponent(`inbox:${itemKey}`);
+
+const askDraftSuffixes = sharedResult(
+  (drafts: ReturnType<typeof useComposerDraftStore.getState>["draftsByThreadKey"]) =>
+    new Set(
+      Object.keys(drafts)
+        .filter((key) => composerDraftHasUserContent(drafts[key]))
+        .map((key) => key.slice(key.lastIndexOf(":") + 1)),
+    ),
+);
+
+/**
+ * Whether an answer is typed for the ask on this device, over any thread or on its card alone:
+ * opening it brings the answer to where it shows (bringInboxReply).
+ */
+export function useHasInboxReply(itemKey: string): boolean {
+  const overThread = useComposerDraftStore((state) =>
+    askDraftSuffixes(state.draftsByThreadKey).has(askDraftSuffix(itemKey)),
+  );
+  const onCard = useLocalStorage(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft)[0] !== null;
+  return overThread || onCard;
+}
+
 /**
  * Brings what is typed for an ask to where it opens now: over `thread`, or its card alone (null).
  * Each thread keeps a draft of its own per ask, so one typed before the ask moved would be out of
@@ -99,7 +128,7 @@ function bringInboxReply(itemKey: string, target: ScopedThreadRef | null) {
   const drafts = store.draftsByThreadKey;
   const saved = readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft);
   const here = thread === null ? null : queuedRunEditDraftId(thread, `inbox:${itemKey}`);
-  const suffix = `:${encodeURIComponent(`inbox:${itemKey}`)}`;
+  const suffix = `:${askDraftSuffix(itemKey)}`;
   const others = Object.keys(drafts).filter(
     (key) => key !== here && key.endsWith(suffix) && composerDraftHasUserContent(drafts[key]),
   ) as DraftId[];

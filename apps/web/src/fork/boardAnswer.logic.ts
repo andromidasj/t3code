@@ -215,7 +215,10 @@ export function boardItemRouting(
             projectId: project.id,
             projectTitle: project.title,
           },
-    deskLiveThread: findDeskThreadRef(row.desk, context.projects, context.threads),
+    // Scans every thread, and only the answer menu reads it.
+    get deskLiveThread() {
+      return findDeskThreadRef(row.desk, context.projects, context.threads);
+    },
     fallback: fallbackDestination(context.environments, context.projects, row.desk.environmentId),
   };
 }

@@ -491,7 +491,6 @@ async function mountInbox(
     sentNotice: null,
     searches: {},
     splitMaximized: false,
-    splitItems: new Set(),
     splitLast: null,
   });
   updateForkSettings({
@@ -604,17 +603,7 @@ it("keeps one flat list under the Space, the Inbox's places then Threads' list, 
     const item = place.element().closest("li")!;
     expect(getComputedStyle(item, "::before").content).toBe("none");
   }
-  // A divider, then Threads.
-  const divider = sections().element().parentElement!.querySelector('[role="separator"]')!;
-  expect(divider.getBoundingClientRect().top).toBeGreaterThan(
-    tab(/^Snoozed/)
-      .element()
-      .getBoundingClientRect().bottom - 1,
-  );
-  expect(divider.getBoundingClientRect().bottom).toBeLessThan(
-    threadsSection().element().getBoundingClientRect().top + 1,
-  );
-  // Needs you's count is amber while it holds any; Running has a still green dot while it does.
+  // Needs you's count is amber while it holds any; Running has a still dot while it does.
   await expect.element(tab(/^Needs you/)).toMatchTextContent(chipCount(2));
   expect(
     tab(/^Needs you/)
@@ -638,7 +627,7 @@ it("keeps one flat list under the Space, the Inbox's places then Threads' list, 
   expect(label.closest("button, a")).toBeNull();
   expect(label.hasAttribute("tabindex")).toBe(false);
   expect(label.querySelector("svg")).toBeNull();
-  expect(getComputedStyle(label).textTransform).toBe("uppercase");
+  expect(getComputedStyle(label).textTransform).toBe("none");
   expect(getComputedStyle(label).cursor).not.toBe("pointer");
   // Needs you names Open Needs you's key in its tooltip; the old ⇧⌘\ switches nothing.
   expect(
@@ -1448,9 +1437,7 @@ it("keeps the remembered ask on Open Needs you while its Board's read fails, and
     { tab: "needs", item: "studio/budget" },
   );
   // The list says the read failed rather than inbox zero (r1 #12).
-  await expect
-    .element(page.getByText("Some asks couldn't be read. Refresh the board to try again."))
-    .toBeVisible();
+  await expect.element(page.getByText("Some asks couldn't be read", { exact: true })).toBeVisible();
   expect(page.getByRole("heading", { name: "Inbox zero" }).query()).toBeNull();
 
   failing = false;
@@ -1750,7 +1737,7 @@ it("names an ask's own thread as its source, else its desk, never the thread ans
   await expect
     .element(mainRow(/Send the launch note/))
     .toMatchTextContent(new RegExp(`Send the launch note\\?.*Thread ${OTHER_THREAD.id}`));
-  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/hold\?Studio/);
+  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/hold\?.*Studio/);
 
   const header = () => document.querySelector("[data-fork-inbox-header]")?.textContent ?? "";
   await mainRow(/How much budget/).click();
@@ -1769,12 +1756,11 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   // The Space's home is the list, not a new chat.
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
-  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/hold\?Studio.*Decide/);
+  await expect.element(mainRow(/How much budget/)).toMatchTextContent(/hold\?.*Studio/);
   await expect.element(mainRow(/How much budget/)).toMatchTextContent("Reserve enough");
-  await expect
-    .element(mainRow(/How much budget/).getByRole("img", { name: "Priority 3 of 4" }))
-    .toBeVisible();
-  await expect.element(mainRow(/Send the launch note/).getByText("press")).toBeVisible();
+  // Its kind, priority and labels aren't in the list; labels are in the Filter menu.
+  await expect.element(mainRow(/How much budget/)).not.toMatchTextContent(/Decide|Priority/);
+  await expect.element(mainRow(/Send the launch note/)).not.toMatchTextContent(/press/);
   // The user's own thread with an unseen reply sits under the asks.
   await expect
     .element(page.getByRole("region", { name: "Replies" }).getByText(`Thread ${REPLY_THREAD.id}`))
@@ -1805,7 +1791,7 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   await vi.waitFor(() =>
     expect(rowKeys(mainAsks())).toEqual(["studio/renewal", "studio/offsite", "studio/invoice"]),
   );
-  await expect.element(mainRow(/Renew the domain/)).toMatchTextContent(/wakes /);
+  await expect.element(mainRow(/Renew the domain/)).toMatchTextContent(/Wakes /);
   await expect.element(mainRow(/Plan the offsite/)).toMatchTextContent("No wake time");
   await expect.element(mainRow(/Pay the invoice/)).toMatchTextContent("Waiting on finance");
   await expect.element(mainRow(/Pay the invoice/)).toMatchTextContent("No wake time");
@@ -1813,7 +1799,7 @@ it("lists the Space's asks in the main panel by tab, with counts beside the tabs
   const recentlyClosed = page.getByRole("button", { name: "Recently closed", exact: true });
   await expect.element(recentlyClosed).toBeVisible();
   await recentlyClosed.click();
-  await expect.element(page.getByText("Nothing closed in the last 7 days.")).toBeVisible();
+  await expect.element(page.getByText("Nothing closed in the last 7 days")).toBeVisible();
   expect(router.state.location.search).toMatchObject({ inboxTab: "closed" });
   await expect
     .element(page.getByRole("heading", { level: 1, name: "Recently closed" }))
@@ -1866,7 +1852,7 @@ it("filters from one Filter menu: areas and labels as checkboxes, pills that rem
   await expect.element(check(/^Money/)).toMatchTextContent(/Money\s*0$/);
   await userEvent.keyboard("{Escape}");
   await tab(/^Snoozed/).click();
-  await expect.element(page.getByText("No asks here match this filter.")).toBeVisible();
+  await expect.element(page.getByText("Nothing here matches this filter")).toBeVisible();
 
   // Clear filter drops every pick.
   await clearFilter();
@@ -1958,8 +1944,12 @@ it("marks an ask read once opened, and shows its unsent answer until it is sent"
     await expect.element(unread(/Send the launch note/)).toBeVisible();
   }
 
-  // Both outlive a reload.
-  await using env = await mountInbox({ view: "inbox", keepDevice: true });
+  // Both outlive a reload, though the ask's answers go to another thread since.
+  const moved = structuredClone(BOARD);
+  const items: Array<{ id: string; thread?: string }> = moved.desks[0]!.items;
+  items.find(({ id }) => id === "budget")!.thread =
+    `t3-thread://v2/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
+  await using env = await mountInbox({ view: "inbox", board: moved, keepDevice: true });
   const { router } = env;
   const budget = () => mainRow(/How much budget/);
   await expect.element(budget().getByText("Unsent draft")).toBeVisible();
@@ -1981,7 +1971,7 @@ it("marks an ask read once opened, and shows its unsent answer until it is sent"
   expect(budget().getByText("Unsent draft").query()).toBeNull();
 });
 
-/** Shows a row highlighted by its background alone: no ring, inset border, left bar or outline. */
+/** Shows a place highlighted by its background alone: no ring, inset border, left bar or outline. */
 function expectPlainHighlight(element: Element) {
   const style = getComputedStyle(element);
   expect(style.boxShadow).toBe("none");
@@ -1991,17 +1981,17 @@ function expectPlainHighlight(element: Element) {
   expect(style.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
 }
 
-it("highlights a selected or focused row by its background alone, with no ring or left bar", async () => {
+it("marks the row with keyboard focus with the app's ring, and the open place by its background alone", async () => {
   await using env = await mountInbox({ view: "inbox" });
   // The main list's row focused from the keyboard.
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/budget"));
   await userEvent.keyboard("{ArrowDown}");
   expect(focusedKey()).toBe("studio/copy");
-  // Its whole row is the box, Wake now included, so the row carries the highlight.
-  expect(getComputedStyle(document.activeElement!).boxShadow).toBe("none");
-  await vi.waitFor(() =>
-    expectPlainHighlight(document.activeElement!.closest('[role="listitem"]')!),
-  );
+  // Its whole row is the box, Wake now included.
+  const row = document.activeElement!.closest('[role="listitem"]')!.getBoundingClientRect();
+  const ring = getComputedStyle(document.activeElement!, "::after");
+  expect(ring.boxShadow).toMatch(/ 0px 0px 0px 1px inset/);
+  expect([ring.width, ring.height]).toEqual([`${row.width}px`, `${row.height}px`]);
   // The open place in the sidebar, which keeps it while one of its asks is open.
   await vi.waitFor(() => expectPlainHighlight(tab(/^Needs you/).element()));
   await userEvent.keyboard("{Enter}");
@@ -2097,7 +2087,18 @@ it("swaps a row's labels and age for Snooze, Open thread and ⋯ on hover", asyn
     .filter({ hasText: /Send the launch note/ });
   const meta = () => item.element().querySelector<HTMLElement>("[data-inbox-row-meta]")!;
   const snooze = item.getByRole("button", { name: /^Snooze Send the launch note/ });
+  const more = item.getByRole("button", { name: /^More for Send the launch note/ });
+  /** The button a click on `target` would reach. */
+  const hit = (target: Element) => {
+    const box = target.getBoundingClientRect();
+    return document
+      .elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+      ?.closest("button");
+  };
   expect(getComputedStyle(meta()).visibility).toBe("visible");
+  // Unseen, they leave their place to the row.
+  const main = mainRow(/Send the launch note/).element();
+  expect([snooze, more].map((button) => hit(button.element()))).toEqual([main, main]);
   await userEvent.hover(mainRow(/Send the launch note/));
   await vi.waitFor(() => expect(getComputedStyle(meta()).visibility).toBe("hidden"));
   await expect.element(snooze).toBeVisible();
@@ -2135,7 +2136,7 @@ it("keeps a snoozed row's ask readable at phone width, its labels, wake time and
     .getByRole("listitem")
     .filter({ hasText: /Send the launch note/ });
   await expect.element(item.getByRole("button", { name: "Wake now" })).toBeVisible();
-  await expect.element(item).toMatchTextContent(/wakes Tomorrow 9:00\sAM/);
+  await expect.element(item).toMatchTextContent(/Wakes tomorrow 9:00\sAM/);
   const width = (text: string) =>
     Math.max(
       ...item
@@ -3115,7 +3116,7 @@ it("keeps an open ask whose desk reads with errors, never landing on a false inb
   );
   // Its list says whose asks couldn't be read rather than inbox zero.
   await expect
-    .element(page.getByText("Some Studio asks couldn't be read. Refresh the board to try again."))
+    .element(page.getByText("Some Studio asks couldn't be read", { exact: true }))
     .toBeVisible();
   expect(document.querySelector("[data-inbox-zero]")).toBeNull();
 
@@ -6133,7 +6134,7 @@ it("leaves Ctrl+digit to an open dialog or menu, not the Space keys, and switche
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await vi.waitFor(() => expect(dialog.query()).toBeNull());
   // A row's open ⋯ menu.
-  await mainList().getByRole("button", { name: "More for Send the launch note?" }).click();
+  await (await rowMenuButton("Send the launch note?")).click();
   await expect.element(page.getByRole("menu")).toBeVisible();
   await userEvent.keyboard("{Control>}2{/Control}");
   expect(readForkSettings().activeSpaceId).toBe("studio");
@@ -6446,11 +6447,17 @@ it("brings an Inbox place back whole on Back, and a row's move never opens anoth
   expect(router.state.location.search).toEqual({});
 });
 
+/** An ask's ⋯ in the main list, shown by the pointer on its row. */
+async function rowMenuButton(ask: string) {
+  const more = mainList().getByRole("button", { name: `More for ${ask}` });
+  await expect.element(more).toBeInTheDocument();
+  await userEvent.hover(more.element().closest('[role="listitem"]')!);
+  return more;
+}
+
 /** Picks `path` (a submenu's label, then its item) from an ask's ⋯ menu in the main list. */
 async function moveFromRowMenu(ask: string, ...path: ReadonlyArray<string>) {
-  await mainList()
-    .getByRole("button", { name: `More for ${ask}` })
-    .click();
+  await (await rowMenuButton(ask)).click();
   for (const name of path) await page.getByRole("menuitem", { name, exact: true }).click();
 }
 
@@ -6484,7 +6491,7 @@ it("snoozes an ask from its row's menu on Central Time, lists it in Snoozed at o
   );
   await expect
     .element(mainRow(/Send the launch note/))
-    .toMatchTextContent(/wakes Tomorrow 9:00\sAM/);
+    .toMatchTextContent(/Wakes tomorrow 9:00\sAM/);
 
   // Change time on the Board's own snooze, then Wake now on this Mac's.
   await moveFromRowMenu("Renew the domain", "Change time", "Later today");
@@ -6497,7 +6504,7 @@ it("snoozes an ask from its row's menu on Central Time, lists it in Snoozed at o
   await vi.waitFor(() =>
     expect(rowKeys(mainAsks()).slice(0, 2)).toEqual(["studio/renewal", "studio/copy"]),
   );
-  await expect.element(mainRow(/Renew the domain/)).toMatchTextContent(/wakes (Today|Tomorrow) /);
+  await expect.element(mainRow(/Renew the domain/)).toMatchTextContent(/Wakes (today|tomorrow) /);
   await moveFromRowMenu("Send the launch note?", "Wake now");
   await vi.waitFor(() =>
     expect(sentBoardAnswers().at(-1)).toMatchObject({ text: "Board copy: Unpark" }),
@@ -7023,7 +7030,7 @@ it("searches the list as you type, on asks, summaries, details, desks and thread
   await userEvent.click(searchField());
   await userEvent.clear(searchField());
   await userEvent.keyboard("zebra");
-  await expect.element(page.getByText("Nothing in this list matches your search.")).toBeVisible();
+  await expect.element(page.getByText("Nothing matches your search")).toBeVisible();
   expect(page.getByRole("heading", { name: "Inbox zero" }).query()).toBeNull();
 });
 
@@ -7074,6 +7081,126 @@ it("opens a result with Enter, counts and steps it within the results, and Escap
 
 const listBottomKey = "{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}";
 const listTopKey = "{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}";
+
+/** Asks whose rows are taller drawn than not in a list as narrow as a phone's. */
+function boardWithTwoLineAsks() {
+  const board = boardWithAsks(60);
+  for (const item of board.desks[0]!.items as { ask: string }[]) {
+    item.ask = `${item.ask} It needs a second line in a list as narrow as a phone's.`;
+  }
+  return board;
+}
+
+const firstRowInSight = () => {
+  const list = mainList().element();
+  const { top } = list.getBoundingClientRect();
+  const row = [...list.querySelectorAll<HTMLElement>("[data-inbox-row]")].find(
+    (entry) => entry.getBoundingClientRect().bottom > top,
+  )!;
+  return {
+    key: row.dataset.inboxKey,
+    top: Math.round(row.getBoundingClientRect().top),
+    drawn: row.childElementCount > 0,
+  };
+};
+
+/** A step at a time, as a wheel would, so the rows on the way are drawn. */
+async function scrollMainList(to: number) {
+  for (let top = 400; top <= to; top += 400) {
+    mainList().element().scrollTop = top;
+    await vi.waitFor(() => expect(firstRowInSight().drawn).toBe(true));
+  }
+}
+
+it.each([
+  ["tab", 2400],
+  ["Space", 4400],
+] as const)(
+  "comes back from another %s to a narrow list on the row it was left at",
+  async (from, to) => {
+    await using env = await mountInbox({
+      view: "inbox",
+      board: boardWithTwoLineAsks(),
+      replySeen: true,
+    });
+    await page.viewport(420, 900);
+    onTestFinished(() => page.viewport(1400, 900));
+    await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(60));
+    await scrollMainList(to);
+    const left = firstRowInSight();
+    expect(left.key).not.toBe(rowKeys(mainList())[0]);
+    if (from === "tab") {
+      await act(() => env.router.navigate({ to: "/inbox", search: { inboxTab: "snoozed" } }));
+      await expect.element(page.getByText("Nothing is snoozed")).toBeVisible();
+      await userEvent.keyboard(openInboxKey);
+    } else {
+      // The two writes of the sidebar's Space switch, which this narrow window has no dots for.
+      const switchTo = (spaceId: string) =>
+        act(() => {
+          useInboxUiStore.setState({ spaceReturn: { spaceId, waitingFor: null } });
+          updateForkSettings({ activeSpaceId: spaceId });
+        });
+      await switchTo("elsewhere");
+      await vi.waitFor(() => expect(document.querySelector("[data-inbox-row]")).toBeNull());
+      await switchTo("studio");
+    }
+    await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(60));
+    await vi.waitFor(() => expect(firstRowInSight()).toEqual(left));
+  },
+);
+
+it("Split: the list a maximized ask covers comes back on the row it was at", async () => {
+  await using _env = await mountInbox({
+    view: "inbox",
+    layout: "split",
+    board: boardWithTwoLineAsks(),
+    replySeen: true,
+  });
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(60));
+  await scrollMainList(1600);
+  const rows = [...mainList().element().querySelectorAll<HTMLElement>("[data-inbox-row]")];
+  rows[rows.findIndex((row) => row.dataset.inboxKey === firstRowInSight().key) + 3]!.click();
+  await expect.element(askCard()).toBeVisible();
+  const left = firstRowInSight();
+  // Until the rows hear the list's new width, which is when they are drawn or not.
+  const seen = async () => {
+    const heard = Promise.withResolvers<void>();
+    const observer = new IntersectionObserver(() => heard.resolve(), {
+      root: mainList().element(),
+      rootMargin: "100% 0px",
+    });
+    observer.observe(mainList().element().querySelector("[data-inbox-row]")!);
+    await heard.promise;
+    observer.disconnect();
+  };
+  await act(() => useInboxUiStore.setState({ splitMaximized: true }));
+  await seen();
+  await act(() => useInboxUiStore.setState({ splitMaximized: false }));
+  await seen();
+  await vi.waitFor(() => expect(firstRowInSight()).toEqual(left));
+});
+
+it("keeps the row ⌘↓ reaches in sight in a narrow list as the taller rows above it are drawn", async () => {
+  await using _env = await mountInbox({
+    view: "inbox",
+    board: boardWithTwoLineAsks(),
+    replySeen: true,
+  });
+  await page.viewport(420, 900);
+  onTestFinished(() => page.viewport(1400, 900));
+  await vi.waitFor(() => expect(rowKeys(mainAsks())).toHaveLength(60));
+  const keys = rowKeys(mainList());
+  await vi.waitFor(() => expect(focusedKey()).toBe(keys[0]));
+  const list = mainList().element();
+  const boxOf = (key: string | undefined) =>
+    list.querySelector(`[data-inbox-row][data-inbox-key="${key}"]`)!.getBoundingClientRect();
+  const place = boxOf(keys.at(-9)).height;
+  await userEvent.keyboard(listBottomKey);
+  await vi.waitFor(() => expect(boxOf(keys.at(-9)).height).toBeGreaterThan(place));
+  expect(focusedKey()).toBe(keys.at(-1));
+  expect(boxOf(keys.at(-1)).bottom).toBeLessThanOrEqual(list.getBoundingClientRect().bottom + 1);
+  expect(boxOf(keys.at(-1)).top).toBeGreaterThan(list.getBoundingClientRect().top);
+});
 
 it("goes to the top and bottom of a long list with ⌘↑ and ⌘↓, within the results from the search field, and leaves an open ask's alone", async () => {
   await using env = await mountInbox({ view: "inbox", board: boardWithAsks(30), replySeen: true });
@@ -9507,11 +9634,11 @@ it("shows the pinned projects as sidebar widgets, else the first four, and a wid
     // Who it waits on, else its live run, else what's next; its health and ring for a screen reader.
     await expect
       .element(widget("studio/Beacon"))
-      .toMatchTextContent(/^BeaconOverdueDue Dec 20Dec 20Logo export$/);
+      .toMatchTextContent(/^BeaconOverdue Logo exportDue Dec 20Dec 20$/);
     await expect
       .element(widget("studio/Atlas launch"))
-      .toMatchTextContent(/^Atlas launchWaitingDue Jan 25Jan 25Waiting on Morgan · 2d$/);
-    await expect.element(widget("studio/Cobalt")).toMatchTextContent(/Book the venue$/);
+      .toMatchTextContent(/^Atlas launch Waiting on Morgan · 2dDue Jan 25Jan 25$/);
+    await expect.element(widget("studio/Cobalt")).toMatchTextContent(/Book the venueDue/);
     await expect
       .element(widget("studio/Atlas launch").getByRole("img", { name: "1 of 3 done" }))
       .toBeVisible();
@@ -9672,6 +9799,57 @@ it("draws only the widget kinds it knows (8d 4)", async () => {
     <InboxWidgetSlot widgets={[{ kind: "stat", key: "stat:open-prs" }]} openKey={null} />,
   );
   expect(screen.container.querySelector("ul")).toBeNull();
+});
+
+/** What each sidebar row that isn't a thread measures, by its text. */
+const sidebarRowMeasures = () =>
+  Object.fromEntries(
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-testid="space-header"], [data-fork-sidebar-menu] [data-sidebar="menu-button"]',
+      ),
+    ].map((row) => {
+      const icon = row.querySelector("[data-space-badge], svg")!.getBoundingClientRect();
+      const words = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, (node) =>
+        node.textContent!.trim() === "" || node.parentElement!.closest("svg, .sr-only")
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT,
+      );
+      const name = document.createRange();
+      name.selectNodeContents(words.nextNode()!);
+      const { left, height } = row.getBoundingClientRect();
+      return [
+        name.toString(),
+        {
+          height,
+          icon: [icon.width, icon.height],
+          inset: icon.left - left,
+          gap: Math.round(name.getBoundingClientRect().left - icon.right),
+        },
+      ];
+    }),
+  );
+const SIDEBAR_ROW = { height: 32, icon: [18, 18], inset: 8, gap: 8 };
+
+it("draws the Space, the Inbox's places, projects and the Board's pages as one kind of sidebar row", async () => {
+  using _clock = pinProjectsClock();
+  {
+    await using _env = await mountInbox({
+      view: "inbox",
+      board: boardWithProjects(),
+      threads: [BEACON_THREAD],
+    });
+    await vi.waitFor(() => expect(widgetKeys()).toHaveLength(3));
+    const names = ["Studio", "Needs you", "Running", "Snoozed", "Projects"];
+    expect(sidebarRowMeasures()).toEqual(
+      Object.fromEntries(
+        [...names, "Beacon", "Cobalt", "Atlas launch"].map((name) => [name, SIDEBAR_ROW]),
+      ),
+    );
+  }
+  await using _env = await mountInbox({ spacesOff: true });
+  await expect.element(boardRow()).toBeVisible();
+  expect(sidebarRowMeasures()).toEqual({ Home: SIDEBAR_ROW, Board: SIDEBAR_ROW });
 });
 
 // Last: turning Spaces off leaves the Board's shared reads in a state later mounts trip on.
@@ -10046,7 +10224,7 @@ it("Split: arrows only move the highlight, Enter opens and marks read, and Escap
   await vi.waitFor(() => expect(focusedKey()).toBe("studio/a3"));
   await userEvent.keyboard("1");
   // Its row's buttons are its own too: closing its menu leaves focus on one.
-  const more = page.getByRole("button", { name: "More for Ask number 3?" });
+  const more = await rowMenuButton("Ask number 3?");
   await more.click();
   await expect.element(page.getByRole("menu")).toBeVisible();
   await userEvent.keyboard("{Escape}");
@@ -11102,21 +11280,37 @@ it("keeps the timeline under a folded ask out of reach, but not the composer or 
 
 it("says no board is connected, not inbox zero, when there is none to have read", async () => {
   await using env = await mountInbox({ view: "inbox", board: null, replySeen: true });
-  await expect.element(page.getByText("No board is connected.")).toBeVisible();
+  await expect.element(page.getByText("No board is connected")).toBeVisible();
   expect(page.getByRole("heading", { name: "Inbox zero" }).query()).toBeNull();
-  await page.getByText("Connect Board").click();
+  await page.getByRole("button", { name: "Connect board" }).click();
   await vi.waitFor(() => expect(env.router.state.location.pathname).toBe("/settings/labs"));
 });
 
+const GONE_NOTICE = "This ask is unavailable";
+const UNREAD_NOTICE = "Couldn't open this ask";
 it.each([
-  { name: "says so for an ask that's gone", askId: "nope", lands: {}, gone: true },
+  {
+    name: "says so for an ask that's gone",
+    askId: "nope",
+    lands: {},
+    errors: [],
+    said: [GONE_NOTICE, GONE_NOTICE],
+  },
   {
     name: "opens a lately closed one with no notice",
     askId: "logo",
     lands: { inboxTab: "closed", inboxClosed: "studio/logo" },
-    gone: false,
+    errors: [],
+    said: [],
   },
-])("a chat's link to an ask $name", async ({ askId, lands, gone }) => {
+  {
+    name: "never says one is gone while its desk has a file that can't be read",
+    askId: "unread",
+    lands: {},
+    errors: ["unread.md: no frontmatter block"],
+    said: [UNREAD_NOTICE],
+  },
+])("a link to an ask $name, from a chat or an address", async ({ askId, lands, errors, said }) => {
   const history = threadWithHistory("ask-linker", 1);
   const linker: FakeThread = {
     ...history,
@@ -11133,15 +11327,27 @@ it.each([
   await using env = await mountInbox({
     view: "threads",
     threads: [linker],
-    board: { ...BOARD, desks: [{ ...desk, done }] },
+    board: { ...BOARD, desks: [{ ...desk, done, errors }] },
   });
   const { router } = env;
   await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${linker.id}` }));
   await page.getByText("that ask").click();
   await vi.waitFor(() => expect(router.state.location.search).toEqual(lands));
-  const notice = page.getByText("This ask is unavailable");
-  if (gone) await expect.element(notice).toBeVisible();
-  else expect(notice.query()).toBeNull();
+  const notices = () =>
+    [GONE_NOTICE, UNREAD_NOTICE].flatMap((notice) =>
+      page
+        .getByText(notice)
+        .elements()
+        .map(() => notice),
+    );
+  await vi.waitFor(() => expect(notices()).toEqual(said.slice(0, 1)));
+  const address = { inboxItem: `studio/${askId}` };
+  await act(() => router.navigate({ to: "/inbox", search: address }));
+  // An address keeps its ask while its Board can't say, and opens it once it can.
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual(errors.length > 0 ? address : lands),
+  );
+  await vi.waitFor(() => expect(notices()).toEqual(said));
 });
 
 /** A thread a bot started that the user never wrote in, from a machine this one doesn't know. */

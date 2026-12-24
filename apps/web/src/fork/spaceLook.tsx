@@ -66,18 +66,23 @@ export function SpaceGlyph(props: { readonly icon: SpaceIconId; readonly classNa
 export function SpaceBadge(props: {
   readonly icon: SpaceIconId;
   readonly tint: SpaceTintId;
+  /** `row` is a sidebar row's icon size. */
+  readonly size?: "default" | "row";
   readonly className?: string;
 }) {
+  const row = props.size === "row";
   return (
     <span
       aria-hidden
+      data-space-badge
       style={tintedStyle(props.tint, { fill: 19, edge: 30, text: 66 })}
       className={cn(
-        "flex size-6.5 shrink-0 items-center justify-center rounded-lg transition-colors duration-300",
+        "flex shrink-0 items-center justify-center transition-colors duration-300",
+        row ? "size-4.5 rounded-sm" : "size-6.5 rounded-lg",
         props.className,
       )}
     >
-      <SpaceGlyph icon={props.icon} className="size-3.75" />
+      <SpaceGlyph icon={props.icon} className={row ? "size-3" : "size-3.75"} />
     </span>
   );
 }

@@ -799,18 +799,6 @@ export function isInboxRowNow(entry: InboxItemEntry | InboxRequestEntry, now: nu
   return isUrgent(item) || item.when === "now" || hasStarted(item, now);
 }
 
-export type InboxPriority = 1 | 2 | 3 | 4;
-
-/** A row's bars: urgent or past its start 4, `now` 3, unblocking others 2, else 1. */
-export function inboxPriority(
-  item: Pick<BoardItem, "labels" | "when" | "startsAt" | "unblocks">,
-  now: number,
-): InboxPriority {
-  if (isUrgent(item) || hasStarted(item, now)) return 4;
-  if (item.when === "now") return 3;
-  return item.unblocks.length > 0 ? 2 : 1;
-}
-
 const LANE_ORDER: Readonly<Record<InboxLaneStatus, number>> = {
   working: 0,
   waiting: 0,

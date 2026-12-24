@@ -8,7 +8,11 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
+import {
+  mainLimitWindows,
+  poolSources,
+  resolveThreadDetailsLimits,
+} from "./ThreadDetailsUsage.logic";
 
 const now = Date.parse("2026-10-30T12:00:00.000Z");
 const checkedAt = "2026-10-30T11:59:00.000Z";
@@ -123,5 +127,51 @@ describe("resolveThreadDetailsLimits", () => {
       kind: "pool",
       rows: [{ label: "Session", left: 70, accounts: 1, from: { hubs: ["Hub"], signedIn: false } }],
     });
+  });
+});
+
+describe("mainLimitWindows", () => {
+  const antigravity = ProviderDriverKind.make("antigravity");
+  const window = (id: string, kind: "session" | "weekly") => ({ id, kind, label: id });
+  const families = [
+    window("gemini-5h", "session"),
+    window("gemini-weekly", "weekly"),
+    window("3p-5h", "session"),
+    window("3p-weekly", "weekly"),
+  ];
+  const claudeWindows = [
+    window("five_hour", "session"),
+    window("seven_day_sonnet", "weekly"),
+    window("seven_day", "weekly"),
+  ];
+
+  it.each([
+    {
+      driver: antigravity,
+      model: "gemini-3-pro",
+      windows: families,
+      main: ["gemini-5h", "gemini-weekly"],
+    },
+    {
+      driver: antigravity,
+      model: "claude-opus-5-6",
+      windows: families,
+      main: ["3p-5h", "3p-weekly"],
+    },
+    {
+      driver: antigravity,
+      model: "default",
+      windows: families,
+      main: families.map(({ id }) => id),
+    },
+    {
+      driver: claude,
+      model: "claude-sonnet-5-6",
+      windows: claudeWindows,
+      main: ["five_hour", "seven_day"],
+    },
+  ])("picks what $driver spends on $model", ({ driver, model, windows, main }) => {
+    const provider = { ...claudeInstance(limitsAt(0)), driver };
+    expect(mainLimitWindows(windows, provider, driver, model).map(({ id }) => id)).toEqual(main);
   });
 });

@@ -17,7 +17,6 @@ import {
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
-import { Link } from "@tanstack/react-router";
 import { groupBy } from "effect/Array";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
@@ -54,6 +53,7 @@ import {
   THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
 } from "./threadDetailsPanelStyles";
 import {
+  mainLimitWindows,
   nextPoolReset,
   poolSources,
   resolveThreadDetailsLimits,
@@ -142,16 +142,16 @@ export function ThreadDetailsUsage({
       key,
       reading: limitReading(window, now, showUsed),
     }));
-    const session = readings.find(({ reading }) => reading.window.kind === "session");
-    // Only native Claude windows use seven_day to distinguish the general allowance.
-    const weekly = readings.find(
-      ({ reading }) =>
-        reading.window.kind === "weekly" &&
-        (accountLabel !== undefined ||
-          driver !== "claudeAgent" ||
-          reading.window.id === "seven_day"),
+    // An HTTP source names its own windows; nothing in them says which models they cover.
+    const mainWindows = mainLimitWindows(
+      group.map(({ window }) => window),
+      accountLabel === undefined ? provider : undefined,
+      accountLabel === undefined ? driver : undefined,
+      model,
     );
-    const main = [session, weekly].filter((entry) => entry !== undefined);
+    const main = mainWindows.flatMap((window) =>
+      readings.filter(({ reading }) => reading.window === window),
+    );
     const shown = main.length > 0 ? main : readings.slice(0, 2);
     const others = readings.filter((entry) => !shown.includes(entry));
     const pool = "members" in first ? first : null;
@@ -357,15 +357,17 @@ function limitReading(
     left = Math.round(100 - used / weeklyMembers.length);
   }
   const displayed = usageLimitDisplayPercent(left, showUsed);
-  const pace = pool ? pool.pace : paceOf(window, now);
+  // A reading from before the reset says nothing about what is left now.
+  const reset = "resetsAt" in window && Date.parse(window.resetsAt ?? "") <= now;
+  const pace = reset ? null : pool ? pool.pace : paceOf(window, now);
   const timeLeft = pool ? pool.paceRemainingPercent : paceRemainingPercent(window, now);
   const next = pool && nextPoolReset(pool, now);
   // A pooled limit can be ahead on average but refill before it runs out.
   const untilReset = pool ? next && paceRemainingPercent(next.member.window, now) : timeLeft;
   const ahead =
     pace === "ahead" && left > 0 && untilReset !== null && left < untilReset && untilReset < 100;
-  const tone = limitTone(left, ahead);
-  return { window, pool, weeklyMembers, left, displayed, pace, timeLeft, next, ahead, tone };
+  const tone = reset ? null : limitTone(left, ahead);
+  return { window, pool, weeklyMembers, left, displayed, reset, pace, timeLeft, next, ahead, tone };
 }
 
 function limitValueColor(tone: UsageTone) {
@@ -398,6 +400,7 @@ function LimitRow({
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const { window, pool, weeklyMembers, left, displayed, pace, timeLeft, next, ahead, tone } =
     reading;
+  const hasReset = gt({ context: "a usage limit past its reset, with no new reading" })`Reset`;
   const accounts = pool?.members.length ?? 1;
   const from = pool && poolSources(pool);
   const sourceLabels = from
@@ -435,16 +438,19 @@ function LimitRow({
     ),
     sourceLabels.length > 0 ? gt`From ${{ sources: sourceLabels.join(", ") }}` : null,
     ...others.map(
-      (other) => gt`${{ label: other.window.label }}: ${{ value: share(other.displayed) }}`,
+      (other) =>
+        gt`${{ label: other.window.label }}: ${{ value: other.reset ? hasReset : share(other.displayed) }}`,
     ),
   ].filter((detail) => detail !== null);
-  const title = showUsed
-    ? accounts > 1
-      ? gt`${{ label: window.label }}: ${{ used: displayed }}% used across ${{ accounts }} accounts`
-      : gt`${{ label: window.label }}: ${{ used: displayed }}% used`
-    : accounts > 1
-      ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
-      : gt`${{ label: window.label }}: ${{ left }}% left`;
+  const title = reading.reset
+    ? gt`${{ label: window.label }}: reset since the last reading`
+    : showUsed
+      ? accounts > 1
+        ? gt`${{ label: window.label }}: ${{ used: displayed }}% used across ${{ accounts }} accounts`
+        : gt`${{ label: window.label }}: ${{ used: displayed }}% used`
+      : accounts > 1
+        ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
+        : gt`${{ label: window.label }}: ${{ left }}% left`;
   return (
     <ThreadUsageRow
       icon={LIMIT_ICON[window.kind]}
@@ -456,7 +462,9 @@ function LimitRow({
           {ahead ? (
             <TrendingUpIcon className={cn("size-3", limitValueColor(tone))} aria-hidden />
           ) : null}
-          {showUsed ? (
+          {reading.reset ? (
+            <span className="text-muted-foreground">{hasReset}</span>
+          ) : showUsed ? (
             <T>
               <span className={limitValueColor(tone)}>
                 <Var>{displayed}</Var>%
@@ -486,58 +494,39 @@ function LimitRow({
   );
 }
 
-/** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it links to the usage page. */
+/** One label, hairline, and value row; the whole row opens the details tooltip. */
 export function UsageRow({
   label,
   fill,
   tone,
-  tick = null,
   value,
   ariaValue = value,
   description = [],
   tooltip,
   muted = false,
-  opensUsage = false,
 }: {
   readonly label: string;
   /** Bar fill from 0 to 100. Null hides the bar. */
   readonly fill: number | null;
   readonly tone: UsageTone;
-  /** A marker on the bar, from 0 to 100. */
-  readonly tick?: number | null;
   readonly value: string;
   readonly ariaValue?: string;
   /** Tooltip details a screen reader reads after the value, as part of the row's name. */
   readonly description?: readonly string[];
   readonly tooltip: ReactNode;
   readonly muted?: boolean;
-  readonly opensUsage?: boolean;
 }) {
   const gt = useGT();
   // A description is only read on focus, so NVDA browse mode would skip these details.
   const rowProps = {
     "aria-label": [gt`${{ label }}: ${{ value: ariaValue }}`, ...description].join(". "),
-    className: cn(
-      "col-span-3 grid h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
-      opensUsage
-        ? "group cursor-pointer active:bg-black/[0.06] dark:active:bg-white/[0.12]"
-        : "cursor-default",
-    ),
+    className:
+      "cursor-default col-span-3 grid h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
   };
   return (
     <Tooltip>
-      <TooltipTrigger
-        render={
-          opensUsage ? (
-            <Link to="/usage" onClick={openUsageLimits} {...rowProps} />
-          ) : (
-            <div tabIndex={0} {...rowProps} />
-          )
-        }
-      >
-        <span className="max-w-28 truncate text-muted-foreground group-hover:text-foreground">
-          {label}
-        </span>
+      <TooltipTrigger render={<div tabIndex={0} {...rowProps} />}>
+        <span className="max-w-28 truncate text-muted-foreground">{label}</span>
         {fill !== null ? (
           <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
             {fill > 0 ? (
@@ -554,13 +543,6 @@ export function UsageRow({
                         : "bg-foreground/80",
                 )}
                 style={{ width: `max(${fill}%, 6px)` }}
-              />
-            ) : null}
-            {tick !== null ? (
-              <span
-                aria-hidden
-                className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/75"
-                style={{ left: `clamp(0.5px, ${tick}%, calc(100% - 0.5px))` }}
               />
             ) : null}
           </span>
@@ -584,10 +566,7 @@ export function UsageRow({
       </TooltipTrigger>
       {/* Rows sit 8px inside the card; clear its edge instead of overlapping it. */}
       <TooltipPopup side="left" sideOffset={16}>
-        <div className="flex flex-col gap-0.5">
-          {tooltip}
-          {opensUsage ? <span className="text-muted-foreground">{gt`Open usage`}</span> : null}
-        </div>
+        <div className="flex flex-col gap-0.5">{tooltip}</div>
       </TooltipPopup>
     </Tooltip>
   );

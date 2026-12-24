@@ -3,6 +3,7 @@ import {
   type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageLimits,
+  type ServerProviderUsageWindow,
   type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
 import {
@@ -10,6 +11,7 @@ import {
   collectLimitPools,
   collectProviderUsageLimits,
   displayLimitWindows,
+  exhaustedUsageWindow,
   hubRoutes,
   instanceHubs,
   sortUsageWindows,
@@ -50,6 +52,46 @@ export function resolveThreadDetailsLimits(
   if (limitsNotice(own) === null || hubs.length === 0) return { kind: "instance", limits: own };
   // An instance sent to a hub reads no limits of its own; its hub pools the accounts it spends.
   return hubPool(provider.driver, model, providers, hubs, now) ?? { kind: "instance", limits: own };
+}
+
+/**
+ * Fork: the session and weekly limits a thread on `model` spends. Antigravity meters model families
+ * apart, so a model whose family is unknown keeps both families' limits.
+ */
+export function mainLimitWindows<
+  Window extends Pick<ServerProviderUsageWindow, "id" | "kind" | "label">,
+>(
+  windows: readonly Window[],
+  provider: ServerProvider | undefined,
+  driver: ServerProvider["driver"] | undefined,
+  model: string | null,
+): readonly Window[] {
+  // A limit counts for this model when running out of it would stop the model.
+  const spent =
+    provider === undefined || driver === undefined || model === null
+      ? windows
+      : windows.filter(
+          ({ id, kind, label }) =>
+            exhaustedUsageWindow(
+              {
+                ...provider,
+                driver,
+                usageLimits: { checkedAt: "", windows: [{ id, kind, label, usedPercent: 100 }] },
+              },
+              0,
+              model,
+            ) !== undefined,
+        );
+  // Only native Claude windows use seven_day to distinguish the general allowance.
+  const main = spent.filter(
+    ({ id, kind }) =>
+      kind === "session" || (kind === "weekly" && (driver !== "claudeAgent" || id === "seven_day")),
+  );
+  if (driver === "antigravity") return main;
+  return [
+    main.find(({ kind }) => kind === "session"),
+    main.find(({ kind }) => kind === "weekly"),
+  ].filter((window) => window !== undefined);
 }
 
 export function resolveThreadHttpQuotas(

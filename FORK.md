@@ -666,6 +666,10 @@ certificate (once per Mac), and `--resign` re-signs the currently installed app 
 - Patches stay small and client-only. Anything needing server or protocol changes is not carried.
 - Larger fork-only features live in `apps/web/src/fork/` and `apps/desktop/src/fork/`; upstream
   files get only short glue edits, so a rebase conflicts in a few lines at most.
+- Checks: every pull request into `josh/patches` gets types, lint, format and all web tests from
+  `.github/workflows/fork-checks.yml`, on GitHub's free runners. For a branch without a pull request,
+  or only some tests: `gh workflow run fork-checks.yml -R andromidasj/t3code -f ref=<branch>
+  [-f tests='src/fork/Inbox.browser.test.tsx -t "typed reply"']`.
 - Builds: push tag `fork-<version>-<n>` (e.g. `fork-0.1.9-1`); `.github/workflows/fork-desktop-mac.yml`
   attaches an unsigned Apple Silicon DMG to a release. The app has no update feed.
 - Install or update on the Mac: `fork/t3-fork-update` (quits T3 Code, installs the latest fork release,
@@ -735,3 +739,4 @@ before showing its settings, the fork's included.
 | Needs you lists threads waiting on you, from thread state   | none (fork-only)           | the Board patch is dropped              |
 | Space dots, one Space per swipe, Inbox Filter menu          | none (fork-only)           | the Spaces patch is dropped             |
 | `check:changed` compares with josh/patches by default       | none (fork-only)           | the fork's main tracks upstream         |
+| Fork checks on GitHub for pull requests into josh/patches   | none (fork-only)           | upstream's CI covers the fork           |

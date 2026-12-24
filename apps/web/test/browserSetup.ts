@@ -1,7 +1,7 @@
 import { beforeEach } from "vite-plus/test";
 import { commands } from "vite-plus/test/browser";
 
-import { FORK_SETTINGS_STORAGE_KEY } from "../src/fork/forkSettings";
+import { FORK_SETTINGS_STORAGE_KEY } from "../src/fork/forkSettingsKey";
 
 declare module "vite-plus/test/browser" {
   interface BrowserCommands {

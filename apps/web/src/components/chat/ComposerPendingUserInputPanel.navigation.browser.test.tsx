@@ -8,12 +8,13 @@ import {
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
 import { makeThreadRequestsResolvedAnnouncer } from "@t3tools/client-runtime/state/thread-requests";
+import * as DateTime from "effect/DateTime";
 import { useLayoutEffect, useRef, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
-vi.mock(import("../ChatMarkdown"), async (importOriginal) => ({
-  ...(await importOriginal()),
+// Fork: without the original, whose Board links import this mock again and would wait on it forever.
+vi.mock(import("../ChatMarkdown"), () => ({
   default: (({ text }: { text: string }) => <p>{text}</p>) as never,
 }));
 
@@ -49,7 +50,7 @@ function questionProjection(threadId: ThreadId, requestIds = ["first", "second"]
   return {
     ...projection,
     thread: { ...projection.thread, id: threadId },
-    runtimeRequests: requestIds.map((id) => ({
+    runtimeRequests: requestIds.map((id, ordinal) => ({
       id: RuntimeRequestId.make(id),
       nodeId: NodeId.make(id),
       providerTurnId: null,
@@ -57,7 +58,8 @@ function questionProjection(threadId: ThreadId, requestIds = ["first", "second"]
       kind: "user_input" as const,
       status: "pending" as const,
       responseCapability: { type: "message" as const },
-      createdAt: projection.updatedAt,
+      // Fork: a second apart, since the fork orders requests from the same moment by id.
+      createdAt: DateTime.add(projection.updatedAt, { seconds: ordinal }),
       resolvedAt: null,
     })),
     turnItems: requestIds.map((id, ordinal) => ({

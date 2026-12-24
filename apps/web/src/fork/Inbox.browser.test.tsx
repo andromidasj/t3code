@@ -745,6 +745,9 @@ it("keeps one flat list under the Space, the Inbox's places then Threads' list, 
 });
 
 it("switches Spaces from their dots, flags a Space whose asks wait, and keeps Ctrl+1–9", async () => {
+  // On a Mac, where Ctrl+digit isn't a thread jump.
+  const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  onTestFinished(() => platform.mockRestore());
   await using _env = await mountInbox({ view: "inbox" });
   await vi.waitFor(() => expect(rowKeys(mainAsks())).toEqual(["studio/budget", "studio/copy"]));
   // Studio's desk has asks waiting; Elsewhere has none.
@@ -756,9 +759,7 @@ it("switches Spaces from their dots, flags a Space whose asks wait, and keeps Ct
   await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("elsewhere"));
   await expect.element(spaceDot(/^Elsewhere$/)).toHaveAttribute("aria-current", "true");
   await expect.element(page.getByTestId("space-dots-name")).toHaveTextContent("Elsewhere");
-  // Ctrl+1–9 still pick the Nth Space (on a Mac, where Ctrl+digit isn't a thread jump).
-  const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
-  onTestFinished(() => platform.mockRestore());
+  // Ctrl+1–9 still pick the Nth Space.
   await userEvent.keyboard("{Control>}1{/Control}");
   await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("studio"));
   await expect.element(spaceDot(/^Studio/)).toHaveAttribute("aria-current", "true");
@@ -4979,7 +4980,9 @@ it("follows remapped Inbox keys, in its hints too, and leaves the old ones alone
   const card = page.getByRole("article", { name: "Ask" });
   const toggle = card.getByRole("button", { name: /Show full conversation/ });
   await expect.element(toggle).toBeVisible();
-  expect(toggle.element().getAttribute("aria-keyshortcuts")).toMatch(/^Shift\+(Meta|Control)\+Y$/);
+  expect(toggle.element().getAttribute("aria-keyshortcuts")).toMatch(
+    /^(Shift\+Meta|Control\+Shift)\+Y$/,
+  );
   expect(
     card.getByRole("button", { name: /^Hold/ }).element().getAttribute("aria-keyshortcuts"),
   ).toMatch(/Shift\+(Meta\+)?2$/);

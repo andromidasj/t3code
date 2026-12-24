@@ -745,3 +745,6 @@ before showing its settings, the fork's included.
 | Space dots, one Space per swipe, Inbox Filter menu          | none (fork-only)           | the Spaces patch is dropped             |
 | `check:changed` compares with josh/patches by default       | none (fork-only)           | the fork's main tracks upstream         |
 | Fork checks on GitHub for pull requests into josh/patches   | none (fork-only)           | upstream's CI covers the fork           |
+| Shorter details card; Usage limits and Context start on     | none (fork-only)           | upstream ships a card this short        |
+| Side panel menus list only what can open                    | none (fork-only)           | upstream hides what can't open          |
+| A waiting thread's row says what it waits for               | none (fork-only)           | the Inbox patch is dropped              |

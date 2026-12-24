@@ -189,10 +189,11 @@ it("widens the header icon buttons' touch targets without covering each other", 
   expect(hit(edge.right - 2, edge.top + edge.height / 2)).toBe(projects);
 });
 
-it("says what a waiting thread asks in the machine's place, from one read, until answered", async () => {
+it("says what a waiting thread asks in the machine's place, all of it on hover, until answered", async () => {
   const requestId = RuntimeRequestId.make("waiting-ask");
   const cardId = TurnItemId.make(`turn-item:runtime-request:${requestId}`);
   const question = "Which layout should I plan for the left wall, the deep shelves or the shallow?";
+  const whole = [question, ...Array.from({ length: 40 }, (_, n) => `Shelf ${n + 1}`)].join("\n");
   const asking = {
     ...first,
     pendingRuntimeRequest: {
@@ -219,7 +220,7 @@ it("says what a waiting thread asks in the machine's place, from one read, until
             {
               id: "layout",
               header: "Layout",
-              question,
+              question: whole,
               required: true,
               allowCustomAnswer: true,
               options: [],
@@ -247,6 +248,22 @@ it("says what a waiting thread asks in the machine's place, from one read, until
     row(second.id).getBoundingClientRect().height,
   );
   expect(reads).toEqual([cardId]);
+
+  // Its tooltip on the text, its hover card on the rest of the row: all lines, limited in height.
+  const popup = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-slot="tooltip-popup"] div')].find(
+      (element) => element.childElementCount === 0 && element.textContent === whole,
+    );
+  const asked = page.elementLocator(row(first.id).querySelector("[data-waiting-request]")!);
+  await expect.element(asked).toHaveTextContent(question, { normalizeWhitespace: true });
+  for (const target of [asked, page.elementLocator(row(first.id)).getByText(first.title)]) {
+    await userEvent.hover(target);
+    await expect.poll(popup).toBeDefined();
+    expect(popup()!.clientHeight).toBeLessThanOrEqual(240);
+    expect(popup()!.scrollHeight).toBeGreaterThan(popup()!.clientHeight);
+    await userEvent.hover(page.getByRole("button", { name: "New thread" }).first());
+    await expect.poll(popup).toBeUndefined();
+  }
 
   updateFakeThread(first);
   await expect.element(page.getByText(question)).not.toBeInTheDocument();

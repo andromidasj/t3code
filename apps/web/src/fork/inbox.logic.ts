@@ -438,7 +438,10 @@ function shellThreadRequest(
 /** A pending request's card as read from its thread (useInboxRequestCards). */
 export interface InboxRequestCard {
   readonly kind: InboxRequestKind;
+  /** Its first line. */
   readonly title: string | null;
+  /** All it asks, when that is more than its first line. */
+  readonly text?: string;
 }
 
 /** A thread request's key: its thread's (sidebarThreadKey), then its own (inboxThreadRequest). */

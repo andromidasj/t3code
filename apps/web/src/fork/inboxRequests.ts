@@ -62,9 +62,11 @@ function requestCardItemId(pending: CardRequest): TurnItemId {
   );
 }
 
-const firstLine = (text: string | null | undefined): string | null => {
-  const line = text?.trim().split("\n")[0]?.trim() ?? "";
-  return line === "" ? null : line;
+const asked = (text: string | null | undefined): Pick<InboxRequestCard, "title" | "text"> => {
+  const whole = text?.trim() ?? "";
+  const line = whole.split("\n")[0]!.trim();
+  if (line === "") return { title: null };
+  return line === whole ? { title: line } : { title: line, text: whole };
 };
 
 /** What a request's card asks, by the card's own words; null for an item that is no card. */
@@ -73,11 +75,11 @@ function inboxRequestCard(item: OrchestrationV2TurnItem | null): InboxRequestCar
     case "secret_request":
       return { kind: "secret", title: item.label };
     case "link_request":
-      return { kind: "link", title: firstLine(item.label) ?? firstLine(item.url) };
+      return { kind: "link", ...asked(item.label?.trim() || item.url) };
     case "approval_request":
-      return { kind: "approval", title: firstLine(item.prompt) ?? firstLine(item.reason) };
+      return { kind: "approval", ...asked(item.prompt?.trim() || item.reason) };
     case "user_input_request":
-      return { kind: "question", title: firstLine(item.questions[0]?.question) };
+      return { kind: "question", ...asked(item.questions[0]?.question) };
     default:
       return null;
   }

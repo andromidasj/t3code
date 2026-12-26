@@ -363,7 +363,6 @@ it.effect("send holds a message for a thread waiting on you and answers only wit
         "send",
         threadId,
         "Status: still working",
-        ...flags,
         "--base-dir",
         baseDir,
         ...flags,

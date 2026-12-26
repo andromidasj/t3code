@@ -193,8 +193,6 @@ it("leaves the Board's row out of the sidebar when this Mac turns it off", async
   await expect.element(page.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
   expect(page.getByRole("button", { name: /^Board/ }).elements()).toHaveLength(0);
   await act(() => labsRouter.navigate({ to: "/settings/labs" }));
-  // Labs asks once per device before showing its settings.
-  await page.getByRole("button", { name: "I understand" }).click();
   await expect
     .element(page.getByRole("switch", { name: "Show the Board in the sidebar" }))
     .not.toBeChecked();

@@ -22,7 +22,7 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { canOpenThreadInPanel, resolveThreadOpenRoute } from "~/lib/sideChatPane";
 import { isMacPlatform } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { useConnectedEnvironmentIds } from "~/state/environments";
+import { useEnvironmentConnected } from "~/state/environments";
 import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { readThreadShell, useProject } from "~/state/entities";
@@ -76,12 +76,12 @@ export function ThreadContextChip(props: {
   const navigate = useNavigate();
   const view = useOwnerWindow();
   const trigger = useSideThreadTrigger();
-  const connectedEnvironmentIds = useConnectedEnvironmentIds();
+  const connected = useEnvironmentConnected(environmentId);
   const panelRef = props.panelRef ?? null;
   const sidePanel =
     panelRef !== null &&
     panelRef.environmentId !== environmentId &&
-    canOpenThreadInPanel(threadRef, panelRef, connectedEnvironmentIds);
+    canOpenThreadInPanel(threadRef, panelRef, connected ? [environmentId] : []);
   const { openInSidePanelOnClick } = useForkSettings();
   // Fork: where a gesture opens the thread. A plain click opens the side panel while the Labs
   // setting is on (⌘/Ctrl and a middle click then open the main view), else the other way round.

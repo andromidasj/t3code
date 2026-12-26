@@ -1,5 +1,5 @@
 import { parseScopedProjectKey } from "@t3tools/client-runtime/environment";
-import { AuthFilesystemReadScope } from "@t3tools/contracts";
+import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
 import { parseUrl } from "@t3tools/shared/url";
 import { replaceEqualDeep } from "@tanstack/react-router";
 import { getMessages, msg } from "gt-react";

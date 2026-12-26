@@ -1,10 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import {
-  TurnItemId,
-  type EnvironmentId,
-  type OrchestrationV2TurnItem,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { TurnItemId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import { indexLineageThreads, lineageRootThread, type LauncherEdges } from "./sidebarLineage";

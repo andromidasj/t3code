@@ -1,4 +1,5 @@
-import { EnvironmentId, RunId, ThreadId, type EnvironmentMachineKind } from "@t3tools/contracts";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

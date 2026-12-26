@@ -7,7 +7,7 @@ client-side patches on top of each **stable** upstream release. Servers stay on 
 
 1. Match the version in About to `frontend-X.Y.Z-N`. The `frontend-*` tag builds a prerelease
    archive and checksum, never the latest desktop release. To build from a prepared checkout,
-   run `bash fork/build-frontend frontend-0.1.17-1` with `vp` on PATH and no backend overrides.
+   run `bash fork/build-frontend frontend-0.1.18-1` with `vp` on PATH and no backend overrides.
 2. After testing, deliver the archive to the Mac. Run `fork/t3-frontend-deploy frontend-X.Y.Z-N.tar.gz "$EXPECTED_SHA256"`
    with the digest from the trusted builder, not from an untrusted download. Pass `--app` with the
    official app bundle path if it isn't in the default location. Use a new revision for each change.
@@ -31,7 +31,7 @@ Then `t3-frontend-update` reads the installed desktop version, picks the newest 
 `frontend-X.Y.Z-N` release, checks the download against the release checksum and runs
 `t3-frontend-deploy`. It does nothing when `Current` is already that revision; `--check` only
 reports. To ship a change, commit it, then push a new tag, such as
-`git tag frontend-0.1.17-N && git push fork frontend-0.1.17-N`.
+`git tag frontend-0.1.18-N && git push fork frontend-0.1.18-N`.
 
 To follow desktop updates automatically, install the launch agent once (it also refreshes
 both helpers; `--remove` uninstalls it):
@@ -59,7 +59,7 @@ Reselect `Current` to go back. The launch agent keeps updating `Current` meanwhi
    remains optional for Web view. A truncated refresh leaves the last complete snapshot visible.
 
 Before switching permanently, test Board updates and replies, Spaces, grouping and undo, remote
-panel edits and preview shortcuts. Stock 0.1.17 does not forward the fork's panel tab shortcuts
+panel edits and preview shortcuts. Stock 0.1.18 does not forward the fork's panel tab shortcuts
 from a focused embedded preview. On macOS the custom frontend hides the pointer during text edits
 until pointer activity or focus loss. Native controls and embedded previews keep their own cursors.
 Check the source checkout for
@@ -690,11 +690,12 @@ certificate (once per Mac), and `--resign` re-signs the currently installed app 
 
 ## Rules
 
-- `josh/patches` is rebased onto each new stable tag (`vX.Y.Z`); one commit per patch.
+- Each new stable tag (`vX.Y.Z`) is merged into `josh/patches`, so it stays fast-forwardable: take
+  upstream's code and put the fork's change back on top.
 - When upstream ships an equivalent change, the patch is dropped in favour of the official one.
 - Patches stay small and client-only. Anything needing server or protocol changes is not carried.
 - Larger fork-only features live in `apps/web/src/fork/` and `apps/desktop/src/fork/`; upstream
-  files get only short glue edits, so a rebase conflicts in a few lines at most.
+  files get only short glue edits, so a merge conflicts in a few lines at most.
 - Checks: every pull request into `josh/patches` gets types, lint, format and all web tests from
   `.github/workflows/fork-checks.yml`, on GitHub's free runners. For a branch without a pull request,
   or only some tests: `gh workflow run fork-checks.yml -R andromidasj/t3code -f ref=<branch>
@@ -707,7 +708,7 @@ certificate (once per Mac), and `--resign` re-signs the currently installed app 
 
 ## Patches
 
-Base: `v0.1.17`. Every patch is kept: v0.1.17 still turns off macOS cursor auto-hide and has no
+Base: `v0.1.18`. Every patch is kept: v0.1.18 still turns off macOS cursor auto-hide and has no
 Thread details open-by-default setting, right panel tab shortcuts, single-tilde opt-out for
 assistant Markdown, swipe-navigation toggle, background-thread nesting, routine-turn folding,
 per-task scheduled notifications or cross-environment side-panel tabs. v0.1.17 quiets a scheduled
@@ -716,6 +717,12 @@ environment filter in the project menu (#25069) is hidden with that menu while S
 The composer's mention parser moved to `@t3tools/client-runtime` (#58484); `@` project mentions
 and board links plug into it through a small extension hook there. Labs now asks once per device
 before showing its settings, the fork's included.
+
+v0.1.18 opens a chat's file link in a dialog over the chat (#63563), with "Open in panel" in it; the
+"Open file links in" setting puts them back in the side panel. The fork uses it as it is, also for a
+thread beside the Inbox's list and for another machine's thread in the side panel. An ask's own file
+links keep opening as tabs beside it. The composer's question drawer, which the status pill replaces,
+stays out. Contracts have no barrel any more (#64051): import from `@t3tools/contracts/<module>`.
 
 | Patch                                                       | Upstream                   | Drop when                               |
 | ----------------------------------------------------------- | -------------------------- | --------------------------------------- |

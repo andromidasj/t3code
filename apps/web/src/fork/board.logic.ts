@@ -4,7 +4,8 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
-import { isListedThreadLineage, type ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 
 import {

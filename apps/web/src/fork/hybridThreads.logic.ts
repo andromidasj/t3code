@@ -2,7 +2,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { activeThreadSortKey } from "@t3tools/client-runtime/state/thread-sort";
-import { isListedThreadLineage } from "@t3tools/contracts";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 
 import { resolveAdjacentThreadId } from "~/components/Sidebar.logic";
 

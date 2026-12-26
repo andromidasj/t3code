@@ -1,4 +1,7 @@
-import { RIGHT_PANEL_JUMP_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
+import {
+  RIGHT_PANEL_JUMP_KEYBINDING_COMMANDS,
+  type KeybindingCommand,
+} from "@t3tools/contracts/keybindings";
 
 /**
  * What the Board's right panel shows: a Board item, a live thread, or only the pull requests

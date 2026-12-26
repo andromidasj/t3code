@@ -1,8 +1,6 @@
-import {
-  EnvironmentId,
-  type ResolvedKeybindingsConfig,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { isHostPath } from "@t3tools/shared/path";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useGT } from "gt-react";

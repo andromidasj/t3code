@@ -1,7 +1,7 @@
 import type { Element as HastElement } from "hast";
 import { createContext } from "react";
 import { setComposerInlineTokenExtension } from "@t3tools/client-runtime/composer-editor/mentions";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
 import type { FileSurfaceOwner } from "~/rightPanelStore";

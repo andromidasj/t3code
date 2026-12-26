@@ -1,5 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import type { KeybindingShortcut } from "@t3tools/contracts";
+import type { KeybindingShortcut } from "@t3tools/contracts/keybindings";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { isCommandPaletteOpen } from "~/commandPaletteBus";

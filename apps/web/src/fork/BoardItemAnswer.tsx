@@ -1,7 +1,8 @@
 import { BoardExplain } from "./BoardExplain";
 import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT } from "gt-react";
 import {
   ArrowUpIcon,

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react";
 import { XIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, type MouseEvent } from "react";

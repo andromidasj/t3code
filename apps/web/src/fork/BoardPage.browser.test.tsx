@@ -1,10 +1,7 @@
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { createMemoryHistory } from "@tanstack/react-router";
-import {
-  WS_METHODS,
-  type ProjectReadFileInput,
-  type ProjectWriteFileInput,
-} from "@t3tools/contracts";
+import type { ProjectReadFileInput, ProjectWriteFileInput } from "@t3tools/contracts/project";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,

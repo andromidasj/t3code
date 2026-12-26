@@ -1,6 +1,9 @@
 import { createEnvironmentRpcCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { ORCHESTRATION_V2_WS_METHODS, type OrchestrationV2TurnItem } from "@t3tools/contracts";
-import type { AtomRegistry } from "effect/reactivity";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 

@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, part, plural } from "gt-react";
 import { BotIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { use } from "react";

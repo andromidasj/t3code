@@ -3,12 +3,10 @@ import {
   resolveSideThreadOpenTarget,
   type SideThreadOpenIntent,
 } from "@t3tools/client-runtime/side-thread";
-import type {
-  ContextMenuItem,
-  EnvironmentId,
-  ScopedThreadRef,
-  SideThreadOpenTarget,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import type { SideThreadOpenTarget } from "@t3tools/contracts/settings";
 
 import { canOpenThreadInPanel } from "~/lib/sideChatPane";
 import { hostRightPanel, selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";

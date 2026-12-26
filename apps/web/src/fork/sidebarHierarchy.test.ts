@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { normalizeSidebarFilterPresets, type SidebarFilterPreset } from "./forkSettings";

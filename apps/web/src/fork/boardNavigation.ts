@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate, type AnyRouter } from "@tanstack/react-router";
 
 import { isAppModalPage } from "~/components/sidebar/mainAppLocation";

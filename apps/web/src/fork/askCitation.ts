@@ -1,4 +1,5 @@
-import { MessageId, type AssistantCitation } from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { useNavigate } from "@tanstack/react-router";
 import { getMessages, msg } from "gt-react";
 

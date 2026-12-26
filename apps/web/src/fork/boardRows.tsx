@@ -3,12 +3,9 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import {
-  EnvironmentId,
-  ThreadId,
-  type ScopedThreadRef,
-  type TimestampFormat,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { T, useGT } from "gt-react";
 import {
   ArrowUpRightIcon,

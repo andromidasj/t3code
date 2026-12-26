@@ -1,6 +1,7 @@
 import { comparisonSets, readBenchmarkText } from "./readerScores";
 import { waitingOwner } from "./boardMap";
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {

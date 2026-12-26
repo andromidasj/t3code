@@ -1,8 +1,6 @@
-import {
-  type ProviderApprovalDecision,
-  type RuntimeRequestId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import type {
   ThreadStructure,
   ThreadStructureVisibleTurnItem,
@@ -19,6 +17,8 @@ import { liveWorkEntryLabel } from "~/components/chat/MessagesTimeline.logic";
 import { getThreadErrorBannerMessage } from "~/components/chat/ThreadErrorBanner";
 import { PendingApprovalCard } from "~/components/chat/TimelinePendingApprovalRow";
 import { usePendingUserInputDraft } from "~/components/chat/usePendingThreadRequests";
+import { openFileLinkFromChat } from "~/components/files/FilePreviewDialog";
+import { FileLinkOpenerContext } from "~/components/files/fileLinkOpener";
 import {
   deriveTimelineEntriesFromVisibleTurnItems,
   findLatestTaskList,
@@ -62,7 +62,8 @@ export function useStatusPill(input: {
   readonly threadRef: ScopedThreadRef;
   /** An Inbox ask is over the thread: its own layers win, so all but its question starts folded. */
   readonly overAsk: boolean;
-  readonly projection: ThreadStructure | null;
+  readonly projection: Pick<ThreadStructure, "runs" | "plans"> | null;
+  /** Its request cards at least (selectPillRows). */
   readonly visibleTurnItems: ReadonlyArray<VisibleTurnItem>;
   /** The request the thread's shell names as waiting. */
   readonly namedRequestId: string | null;
@@ -347,19 +348,21 @@ function PillQuestion(props: {
     supportsQuestionAttachments: props.supportsQuestionAttachments,
   });
   return (
-    <ComposerPendingUserInputPanel
-      inPill
-      pendingUserInputs={[question]}
-      cwd={props.cwd}
-      threadRef={threadRef}
-      disabled={props.disabled}
-      respondingRequestIds={props.responding ? [question.requestId] : []}
-      answers={activePendingDraftAnswers}
-      questionIndex={activePendingQuestionIndex}
-      onToggleOption={props.onToggleOption}
-      onAdvance={props.onAdvance}
-      onDismiss={props.onDismiss}
-    />
+    <FileLinkOpenerContext value={openFileLinkFromChat}>
+      <ComposerPendingUserInputPanel
+        inPill
+        pendingUserInputs={[question]}
+        cwd={props.cwd}
+        threadRef={threadRef}
+        disabled={props.disabled}
+        respondingRequestIds={props.responding ? [question.requestId] : []}
+        answers={activePendingDraftAnswers}
+        questionIndex={activePendingQuestionIndex}
+        onToggleOption={props.onToggleOption}
+        onAdvance={props.onAdvance}
+        onDismiss={props.onDismiss}
+      />
+    </FileLinkOpenerContext>
   );
 }
 

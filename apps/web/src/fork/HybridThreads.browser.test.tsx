@@ -3,15 +3,15 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
-  DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
-  type LocalApi,
   MessageId,
-  type OrchestrationV2TurnItem,
   ProjectId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { LocalApi } from "@t3tools/contracts/ipc";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { useSyncExternalStore } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

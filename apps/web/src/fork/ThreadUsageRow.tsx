@@ -54,7 +54,7 @@ export function ThreadUsageRow(props: {
         <span className="ms-auto flex shrink-0 items-center gap-1 tabular-nums">{props.value}</span>
       </TooltipTrigger>
       {/* Rows sit 8px inside the card; clear its edge instead of overlapping it. */}
-      <TooltipPopup side="left" sideOffset={16}>
+      <TooltipPopup side="left" sideOffset={16} describesTrigger={false}>
         <div className="flex flex-col gap-0.5 text-muted-foreground">{props.tooltip}</div>
       </TooltipPopup>
     </Tooltip>

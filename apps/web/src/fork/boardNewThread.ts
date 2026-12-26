@@ -1,13 +1,12 @@
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   clampManagedRuntimeMode,
-  EnvironmentId,
-  ModelSelection,
-  ProjectId,
-  RuntimeMode,
   type ManagedPolicySummary,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/managedPolicy";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { createModelSelection } from "@t3tools/shared/model";

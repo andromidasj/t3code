@@ -3,7 +3,7 @@ import {
   threadRuntimeIsActive,
 } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { boardProjectKey, resolveBoardUrgency } from "./board.logic";
 import { isBackgroundBotThread, isThreadRunning, sidebarThreadKey } from "./sidebarHierarchy";

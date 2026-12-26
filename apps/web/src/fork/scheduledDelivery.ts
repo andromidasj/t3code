@@ -1,4 +1,4 @@
-import type { ScheduledTask, ScheduledTaskUpsertInput } from "@t3tools/contracts";
+import type { ScheduledTask, ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
 
 /**
  * How loud a scheduled task is. The server has no field for it, so the mode rides on the task's

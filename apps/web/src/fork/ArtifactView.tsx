@@ -1,9 +1,6 @@
-import {
-  AuthFilesystemReadScope,
-  AuthFilesystemWriteScope,
-  EnvironmentId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { AuthFilesystemReadScope, AuthFilesystemWriteScope } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, useGT } from "gt-react";
@@ -64,9 +61,9 @@ import { InboxDetailBar, InboxPanelNotice } from "./InboxDetailToolbar";
 import { InboxReadFailed } from "./InboxListShell";
 import { scopedLinkRef, useOpenThread } from "./useInbox";
 
-const FileMarkdownPreview = lazy(() =>
-  import("~/components/files/FileMarkdownPreview").then((module) => ({
-    default: module.FileMarkdownPreview,
+const WholeFileMarkdown = lazy(() =>
+  import("./WholeFileMarkdown").then((module) => ({
+    default: module.WholeFileMarkdown,
   })),
 );
 
@@ -731,12 +728,11 @@ function ArtifactMarkdown(props: ContentProps & { readonly text: string }) {
                 mediaThreadRef,
               }}
             >
-              <FileMarkdownPreview
+              <WholeFileMarkdown
                 cwd={artifact.root}
                 relativePath={version.path}
                 text={props.text}
                 threadRef={panelRef}
-                workspaceMutationId={null}
               />
             </InboxFileOwner>
           </BoardItemCardsAllowed>

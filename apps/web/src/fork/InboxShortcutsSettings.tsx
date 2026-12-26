@@ -1,4 +1,4 @@
-import type { KeybindingShortcut } from "@t3tools/contracts";
+import type { KeybindingShortcut } from "@t3tools/contracts/keybindings";
 import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { useGT, useMessages } from "gt-react";
 import { RotateCcwIcon } from "lucide-react";

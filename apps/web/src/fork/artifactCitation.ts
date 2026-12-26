@@ -1,4 +1,6 @@
-import { MessageId, type AssistantCitation, type ScopedThreadRef } from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { useNavigate } from "@tanstack/react-router";
 
 import { observeAssistantCitationCommentSource } from "~/components/chat/AssistantCitationSource";

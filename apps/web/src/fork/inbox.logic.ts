@@ -2,12 +2,8 @@ import type { EnvironmentThreadShell, ThreadStructure } from "@t3tools/client-ru
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
-import {
-  EnvironmentId,
-  RuntimeRequestId,
-  ThreadId,
-  type OrchestrationV2Run,
-} from "@t3tools/contracts";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";

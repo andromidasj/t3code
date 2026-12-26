@@ -4,7 +4,9 @@ import {
   scopedThreadKey,
   scopeProjectRef,
 } from "@t3tools/client-runtime/environment";
-import type { KeybindingCommand, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import { projectScriptCwd } from "@t3tools/shared/projectScripts";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import { useRouter } from "@tanstack/react-router";
@@ -435,6 +437,7 @@ export function InboxSplitPanel(props: {
               key={hostKey}
               open={open}
               surface={active}
+              surfaces={surfaces}
               onClose={(surface) => closeSurfaces([surface])}
               onOpenInMainView={openInMainView}
             />
@@ -458,6 +461,7 @@ function HostPreviews(props: { readonly hostRef: ScopedThreadRef }) {
 function InboxSplitLink(props: {
   readonly open: InboxSplitOpen;
   readonly surface: RightPanelSurface;
+  readonly surfaces: ReadonlyArray<RightPanelSurface>;
   readonly onClose: (surface: RightPanelSurface) => void;
   readonly onOpenInMainView: ReturnType<typeof useOpenSurfaceInMainView>;
 }) {
@@ -530,6 +534,7 @@ function InboxSplitLink(props: {
   return (
     <RightPanelSurfaceContent
       surface={surface}
+      surfaces={props.surfaces}
       activeSurfaceId={surface.id}
       threadRef={ref}
       serverThreadRef={threadRef}

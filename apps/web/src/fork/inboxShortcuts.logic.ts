@@ -1,4 +1,4 @@
-import type { KeybindingCommand, KeybindingShortcut } from "@t3tools/contracts";
+import type { KeybindingCommand, KeybindingShortcut } from "@t3tools/contracts/keybindings";
 import {
   isMacPlatform,
   matchesKeybindingShortcut,

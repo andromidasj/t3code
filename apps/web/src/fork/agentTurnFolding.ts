@@ -1,11 +1,9 @@
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import type { RunId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2LinkedSender,
   OrchestrationV2ProjectedTurnItem,
-  RunId,
-  ScheduledTaskId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 import type {
   MessagesTimelineRow,

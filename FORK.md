@@ -684,6 +684,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Usage Providers; the hub's URL there must use the same host and port as the provider's base
      URL, or the pane says "Unavailable".
 
+   - Settings → Labs → Customizations → "Dotted usage charts" (on by default, saved per device):
+     off draws the Usage page's charts and every limit meter as plain fills.
+
 To update later, run `t3-fork-update` again. Options: `-y` skips the quit question, `--force`
 reinstalls the current release, `--setup-signing` creates and trusts the local code-signing
 certificate (once per Mac), and `--resign` re-signs the currently installed app without downloading.
@@ -706,6 +709,15 @@ certificate (once per Mac), and `--resign` re-signs the currently installed app 
   clears quarantine, signs locally with `T3 Code Fork Local Signing` if set up, reopens). The app
   can't self-update: macOS updates need an Apple-signed build.
 
+## Credits
+
+The Usage page, its Limits tab, the details card's meters and the limits in the model picker come from
+[Better T3](https://github.com/paolo-auletta/better-t3) by paolo-auletta (branch `my-frontend`, commit
+`6563db03`), used under its MIT License, the same text as this repository's [LICENSE](LICENSE). What the
+fork does differently: a limit past its reset or not read for an hour never passes for a real number,
+Antigravity's and Cursor's separate allowances are forecast apart, forecasts are labelled as estimates,
+and nothing on the page moves while it is idle.
+
 ## Patches
 
 Base: `v0.1.18`. Every patch is kept: v0.1.18 still turns off macOS cursor auto-hide and has no
@@ -723,6 +735,11 @@ v0.1.18 opens a chat's file link in a dialog over the chat (#63563), with "Open 
 thread beside the Inbox's list and for another machine's thread in the side panel. An ask's own file
 links keep opening as tabs beside it. The composer's question drawer, which the status pill replaces,
 stays out. Contracts have no barrel any more (#64051): import from `@t3tools/contracts/<module>`.
+
+The Better T3 usage views replace upstream's `components/usage/` page, so on a version move take
+upstream's data changes (`usageLimits.ts`, `usageMerge.ts`, `state/usage.ts`) and keep the fork's drawing.
+`state/limitHistory.ts` is started a minute after launch by `fork/limitHistoryRecorder.ts` and keeps at
+most 64 series in local storage. Mobile keeps upstream's screens.
 
 | Patch                                                       | Upstream                   | Drop when                               |
 | ----------------------------------------------------------- | -------------------------- | --------------------------------------- |
@@ -781,3 +798,4 @@ stays out. Contracts have no barrel any more (#64051): import from `@t3tools/con
 | Side panel menus list only what can open                    | none (fork-only)           | upstream hides what can't open          |
 | A waiting thread's row says what it waits for               | none (fork-only)           | the Inbox patch is dropped              |
 | One status pill above the message box; an error shows once  | none (fork-only)           | upstream shows one status here          |
+| Usage page, limit views and meters from Better T3           | better-t3 `6563db03`       | upstream ships limit forecasts          |

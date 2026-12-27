@@ -728,9 +728,10 @@ Two patches are ported from [Better T3](https://github.com/paolo-auletta/better-
 `my-frontend`, commit `6563db03`) by Paolo Auletta, under its MIT license, the same text as this
 repo's [LICENSE](LICENSE):
 
-- Canceling a voice recording of 10 seconds or more asks first: Esc, a Cancel or close button, and
-  dismissing a failed transcription that kept its audio. Enter discards; Esc keeps the recording,
-  which goes on while the question is up, and holding or double-pressing Esc never discards it.
+- Canceling a voice recording of 10 seconds or more asks first: Esc, a Cancel or close button,
+  discarding the open draft, leaving a queued message's edit, and dismissing a failed transcription
+  that kept its audio. Enter discards; Esc keeps the recording, which goes on while the question is
+  up, and holding or double-pressing Esc never discards it.
   Leaving the page an editor sits on still drops its recording, as before; a chat draft's carries on.
 - With the sidebar closed, its button counts the threads that need you (as Needs you lists them,
   plus guest requests) or that failed or finished unseen, and its tooltip and label say which. A

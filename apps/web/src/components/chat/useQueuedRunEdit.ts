@@ -37,6 +37,7 @@ import { useEffect, type RefObject } from "react";
 import { useAssetUrls } from "../../assets/assetUrls";
 import {
   composerDraftHasUserContent,
+  composerTargetKey,
   queuedRunEditDraftId,
   useComposerDraftStore,
   type ComposerFileAttachment,
@@ -44,6 +45,9 @@ import {
   type ComposerThreadTarget,
 } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { useOwnerWindow } from "../../lib/ownerWindow";
+import { askBeforeDiscardingVoice } from "../../speech/voiceDiscardConfirm";
+import { voiceInputSessionFor } from "../../speech/voiceInputSession";
 import {
   awaitAttachmentUploads,
   getUploadedAttachments,
@@ -457,7 +461,17 @@ export function useQueuedRunEdit(input: {
     );
     if (!resume) focusComposerSoon();
   };
-  const beginEdit = useStableCallback((request: EditQueuedRunRequest) => openEdit(request, false));
+  // Fork: leaving an edit drops what is being dictated into it, so a long recording asks first.
+  const view = useOwnerWindow();
+  const editRecording = (runId: RunId) =>
+    voiceInputSessionFor(composerTargetKey(queuedRunEditDraftId(routeThreadRef, runId)));
+  const beginEdit = useStableCallback((request: EditQueuedRunRequest) =>
+    askBeforeDiscardingVoice(
+      view,
+      editing === null || editing.runId === request.runId ? null : editRecording(editing.runId),
+      () => openEdit(request, false),
+    ),
+  );
   const resumeEdit = useStableCallback((request: EditQueuedRunRequest) => openEdit(request, true));
 
   // The open edit lives in memory but its draft is saved, so after a reload or crash only the
@@ -495,12 +509,19 @@ export function useQueuedRunEdit(input: {
 
   const cancelEdit = useStableCallback(() => {
     if (editing === null || isSaveInFlight()) return;
-    clearEditDraft(editing.runId);
-    queuedRunEdits.end(editKey);
-    focusComposerSoon();
+    askBeforeDiscardingVoice(view, editRecording(editing.runId), () => {
+      clearEditDraft(editing.runId);
+      queuedRunEdits.end(editKey);
+      focusComposerSoon();
+    });
   });
   /** Cancels the queued run of an edit already written to the stash. */
   const removeEditedRun = useStableCallback(async (move: QueuedMessageStashMove) => {
+    // Fork: cancelling the run would drop what is being dictated into the edit; stash it after.
+    if (editing !== null && editRecording(editing.runId)?.discardableRecordingMs()) {
+      move.unstash();
+      return false;
+    }
     // Keeps the edit open, and out of the run-left-queue recovery, until the cancel settles.
     const finishRemoval = editing === null ? null : queuedRunEdits.startSave(editKey);
     if (editing === null || finishRemoval === null) {

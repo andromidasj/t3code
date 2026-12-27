@@ -113,6 +113,7 @@ it("keeps a held recording going when the chord is used under the discard questi
   // Nor does a fresh press: a chord on Space or Enter is also how the question's buttons are used.
   press();
   await speech.start.mock.results[0]?.value;
+  expect(speech.start).toHaveBeenCalledOnce();
   expect(speech.stop).not.toHaveBeenCalled();
   closeQuestion();
 });

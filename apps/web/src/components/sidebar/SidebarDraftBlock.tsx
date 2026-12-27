@@ -1,4 +1,4 @@
-import { discardComposerDraft } from "../../lib/discardComposerDraft";
+import { discardDraftAskingFirst } from "../../fork/discardDraft";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -421,7 +421,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             jumpLabel={props.jumpLabelByDraftId?.get(draftId) ?? null}
             cardHeight={cardHeight}
             onNavigate={props.onNavigateToDraft}
-            onDiscard={discardComposerDraft}
+            onDiscard={discardDraftAskingFirst}
             onContextMenu={props.onDraftContextMenu}
             onFileDrop={props.onFileDropDraft}
           />

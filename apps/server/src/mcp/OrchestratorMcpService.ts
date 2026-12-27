@@ -367,8 +367,8 @@ type PendingQuestion = Extract<
 >["questions"][number];
 
 /**
- * A fixed choice or checkbox named by the message, or the original text when custom answers
- * are allowed. A checkbox must be sent as a list so ACP forms don't treat it as "Other".
+ * Resolve a named option before falling back to custom text. A checkbox must be sent
+ * as a list so ACP forms don't treat it as "Other".
  */
 export function messageAnswer(
   question: Pick<
@@ -380,7 +380,7 @@ export function messageAnswer(
   if (message.trim().length === 0) return null;
   if (question.multiSelect === true && (question.minSelections ?? 1) > 1) return null;
   const allowsCustomAnswer = question.allowCustomAnswer !== false;
-  if (allowsCustomAnswer && question.multiSelect !== true) return message;
+  if (question.options.length === 0) return allowsCustomAnswer ? message : null;
   const options = question.options.map(({ label, value }) => ({ label, value: value ?? label }));
   // Provider values are exact: two options can differ only in whitespace.
   const exact = options.some(({ value }) => value === message);
@@ -4956,8 +4956,9 @@ const make = Effect.gen(function* () {
         delivery:
           result.delivery === "queued" && asked.waiting !== undefined ? "held" : result.delivery,
         ...(result.read === undefined ? {} : { read: result.read }),
-        // Fresh and result-asking sends always wait for their own turn, so nothing can deliver them sooner.
+        // Fresh, result-asking and held sends always wait their turn, so nothing can deliver them sooner.
         ...(input.mode === "queue" &&
+        asked.waiting === undefined &&
         !input.freshContext &&
         input.outputSchema === undefined &&
         input.threadId !== parent?.thread.id

@@ -5989,6 +5989,7 @@ describe("OrchestratorMcpService send to a thread waiting on a question", () => 
     for (const [question, message, answer] of [
       [{ options: [] }, " blue ", " blue "],
       [fixed, "Blue", "blue"],
+      [{ ...fixed, allowCustomAnswer: true }, "Blue", "blue"],
       // Provider values that differ only in whitespace stay distinct.
       [fixed, " blue ", " blue "],
       [{ ...fixed, multiSelect: true }, "blue", ["blue"]],

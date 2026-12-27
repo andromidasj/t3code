@@ -15,6 +15,7 @@ const cascade = vi.hoisted(() => ({
     environmentId: string;
     id: string;
     latestRun?: { status: string };
+    source?: object;
     hasPendingUserInput?: boolean;
   }>,
 }));
@@ -176,12 +177,18 @@ describe("settling a parent", () => {
     const toasts = vi.spyOn(toastManager, "add");
     cascade.children = [
       { environmentId: env, id: "running-grandchild", latestRun: { status: "running" } },
-      { environmentId: env, id: "finished-grandchild", latestRun: { status: "completed" } },
+      {
+        environmentId: env,
+        id: "finished-grandchild",
+        latestRun: { status: "completed" },
+        source: {},
+      },
       { environmentId: env, id: "failed-grandchild", latestRun: { status: "failed" } },
       {
         environmentId: env,
         id: "asking-grandchild",
         latestRun: { status: "completed" },
+        source: {},
         hasPendingUserInput: true,
       },
     ];
@@ -238,7 +245,12 @@ describe("settling a parent", () => {
     markSettleWhenDone([{ environmentId: env, id: ThreadId.make("lane") }], () => ["env:parent"]);
     cascade.children = [
       { environmentId: env, id: "running-grandchild", latestRun: { status: "running" } },
-      { environmentId: env, id: "finished-grandchild", latestRun: { status: "completed" } },
+      {
+        environmentId: env,
+        id: "finished-grandchild",
+        latestRun: { status: "completed" },
+        source: {},
+      },
     ];
     const pending = Promise.withResolvers<{ _tag: string; value: undefined }>();
     const started = Promise.withResolvers<void>();

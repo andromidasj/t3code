@@ -60,6 +60,8 @@ it.each([
   );
   expect(defaultBadge).not.toBe(secondBadge);
 
+  // Wide enough for the popover to open beside an account's row rather than over the next one.
+  await page.viewport(1280, 800);
   await using screen = await render(
     <RegistryContext.Provider value={appAtomRegistry}>
       <UsageLimitsPooled

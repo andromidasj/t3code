@@ -2,6 +2,8 @@ import { useGT, useMessages } from "gt-react";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
+import { useOwnerWindow } from "../../lib/ownerWindow";
+import { askBeforeDiscardingVoice } from "../../speech/voiceDiscardConfirm";
 import { useVoiceTranscriptionDestination } from "../../speech/useEnvironmentSpeechInput";
 import {
   IDLE_VOICE_STATE,
@@ -24,6 +26,7 @@ import { VoiceLevelLine } from "./VoiceLevelLine";
 export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean }) {
   const gt = useGT();
   const m = useMessages();
+  const view = useOwnerWindow();
   const { session } = useRetainedVoiceInputSession(useVoiceTranscriptionDestination());
   const { state, target } = useVoiceInputSessionSnapshot(session);
   const presented = useVoiceOwnerPresented(target?.ownerKey ?? null);
@@ -100,7 +103,7 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
             }
             errorCode={state.errorCode}
             onRetry={() => void session.start(target)}
-            onDismiss={() => session.cancel()}
+            onDismiss={() => askBeforeDiscardingVoice(view, session, () => session.cancel())}
           />
         ) : recording ? (
           <SharedTooltipTrigger

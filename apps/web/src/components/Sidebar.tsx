@@ -12,7 +12,7 @@ import {
   endThreadContextDrag,
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
-import { discardComposerDraft } from "../lib/discardComposerDraft";
+import { discardDraftAskingFirst } from "../fork/discardDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
@@ -3513,7 +3513,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "discard": {
             // The menu may outlive draft promotion; discarding then would strand the send.
             const current = useComposerDraftStore.getState().getDraftSession(draftId);
-            if (current && !current.promotedTo) discardComposerDraft(draftId);
+            if (current && !current.promotedTo) discardDraftAskingFirst(draftId);
             return;
           }
         }

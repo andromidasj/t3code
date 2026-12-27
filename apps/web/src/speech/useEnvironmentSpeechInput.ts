@@ -38,6 +38,7 @@ import { useMessages, msg, useGT } from "gt-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { toastManager } from "../components/ui/toast";
 
 import {
@@ -52,6 +53,7 @@ import { useEnvironmentScope, usePreparedConnection } from "../state/session";
 import { useAppleSpeechLocales } from "./appleSpeech";
 import { preferredSpeechLanguages } from "./preferredSpeechLanguages";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
+import { askBeforeDiscardingVoice } from "./voiceDiscardConfirm";
 import {
   bindAudioGrant,
   chooseAudioDestination,
@@ -231,6 +233,7 @@ const selectLevel = (activity: VoiceInputSessionActivity) => activity.level;
 export function useEnvironmentSpeechInput(input: HookInput) {
   const m = useStableCallback(useMessages());
   const navigate = useNavigate();
+  const view = useOwnerWindow();
   const [rawAudioChoice, setRawAudioChoice] = useRawAudioChoice();
   const destination = useVoiceTranscriptionDestination();
   const prepared = destination.prepared;
@@ -823,7 +826,17 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       return {
         stop: () => bound()?.stop() ?? Promise.resolve(),
         cancel: () => bound()?.cancel(),
+        /** Fork: like `askBeforeDiscarding`, for the recording this handle started. */
+        askBeforeDiscarding: (discard: () => void) => {
+          const current = latestRef.current.session;
+          const owned = current?.getSnapshot().target?.ownerKey === owner;
+          askBeforeDiscardingVoice(view, owned ? current : null, discard);
+        },
       };
+    }),
+    /** Fork: runs `discard` (which cancels), first asking when a long recording would be lost. */
+    askBeforeDiscarding: useStableCallback((discard: () => void) => {
+      askBeforeDiscardingVoice(view, owns ? session : null, discard);
     }),
     cancel: useStableCallback(() => {
       dropGrantedPress();

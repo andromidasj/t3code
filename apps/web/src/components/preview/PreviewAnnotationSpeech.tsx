@@ -9,7 +9,7 @@ import type {
 } from "@t3tools/contracts/ipc";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 
 import { resolveSpeechPresentation } from "~/components/chat/ComposerSpeechButton";
 import { VoiceInputSetup } from "~/components/chat/VoiceInputSetup";
@@ -22,6 +22,10 @@ import { useProject } from "~/state/entities";
 import { environmentThreadShells } from "~/state/threads";
 import { previewBridge } from "./previewBridge";
 
+export type PreviewAnnotationSpeechHandle = {
+  askBeforeDiscarding: (discard: () => void) => void;
+};
+
 /**
  * The annotation editor lives inside the preview guest, which only forwards trusted gestures
  * and mirrors state. Recording, consent, and transcription stay in this renderer.
@@ -31,11 +35,14 @@ export function PreviewAnnotationSpeech({
   tabId,
   config,
   keybindings,
+  handleRef,
 }: {
   threadRef: ScopedThreadRef;
   tabId: string;
   config: DesktopPreviewAnnotationVoiceConfig;
   keybindings: Parameters<typeof useDictationShortcut>[0]["keybindings"];
+  /** Fork: lets the app's own Cancel annotation ask before it drops a long recording. */
+  handleRef?: Ref<PreviewAnnotationSpeechHandle> | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -77,6 +84,10 @@ export function PreviewAnnotationSpeech({
       void publish(current.current.voiceState, { text: next, cursor: selection.start });
     },
   });
+  const askBeforeDiscarding = useStableCallback((discard: () => void) =>
+    speech.askBeforeDiscarding(discard),
+  );
+  useImperativeHandle(handleRef, () => ({ askBeforeDiscarding }), [askBeforeDiscarding]);
   const subscribeKeys = useStableCallback((handlers: DictationKeyHandlers) => {
     keys.current = handlers;
     return () => {
@@ -157,7 +168,7 @@ export function PreviewAnnotationSpeech({
               void value.stop();
               break;
             case "cancel":
-              value.cancel();
+              value.askBeforeDiscarding(value.cancel);
               break;
             case "settings":
               value.cancel();

@@ -145,8 +145,9 @@ export function DiffCommentAnnotation({
         }
         event.preventDefault();
         event.stopPropagation();
-        if (speech && speech.state.phase !== "idle") speech.cancel();
-        else onCancel();
+        if (speech && speech.state.phase !== "idle") {
+          if (!event.repeat) speech.askBeforeDiscarding(speech.cancel);
+        } else onCancel();
       }}
     >
       <TextFieldDictationCover speech={speech}>
@@ -183,7 +184,11 @@ export function DiffCommentAnnotation({
           {gt`${{ shortcut }} to send`}
         </span>
         {speech ? <TextFieldSpeechControls speech={speech} disabled={pending} /> : null}
-        <Button variant="ghost-muted" size="xs" onClick={onCancel}>
+        <Button
+          variant="ghost-muted"
+          size="xs"
+          onClick={() => (speech ? speech.askBeforeDiscarding(onCancel) : onCancel())}
+        >
           <T>Cancel</T>
         </Button>
         {secondaryAction ? (

@@ -77,7 +77,10 @@ import { startPanelOpen, useRightPanelStore } from "~/rightPanelStore";
 import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "~/keybindings";
 import { randomUUID } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
-import { PreviewAnnotationSpeech } from "./PreviewAnnotationSpeech";
+import {
+  PreviewAnnotationSpeech,
+  type PreviewAnnotationSpeechHandle,
+} from "./PreviewAnnotationSpeech";
 import { previewBridge } from "./previewBridge";
 import { subscribePreviewAction } from "./previewActionBus";
 import { isHiddenFromPanel } from "./agentOpenedPreviews";
@@ -221,6 +224,7 @@ export function PreviewView({
     Boolean(onSendAnnotation);
   const activeRecordingTabIds = useActiveBrowserRecordingTabIds();
   const pickActiveRef = useRef<{ cancelled: boolean } | null>(null);
+  const annotationSpeechRef = useRef<PreviewAnnotationSpeechHandle>(null);
   const [annotationVoice, setAnnotationVoice] =
     useState<DesktopPreviewAnnotationVoiceConfig | null>(null);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -842,8 +846,18 @@ export function PreviewView({
   const handlePickElement = () => {
     if (!previewBridge || !runtimeTabId) return;
     if (pickActiveRef.current) {
-      pickActiveRef.current.cancelled = true;
-      void previewBridge.cancelPickElement(runtimeTabId).catch(() => undefined);
+      const request = pickActiveRef.current;
+      const bridge = previewBridge;
+      const cancelPick = () => {
+        // The pick can end while the question is up.
+        if (pickActiveRef.current !== request) return;
+        request.cancelled = true;
+        void bridge.cancelPickElement(runtimeTabId).catch(() => undefined);
+      };
+      // Fork: cancelling drops the annotation's dictation, so a long one asks first.
+      const speech = annotationSpeechRef.current;
+      if (speech) speech.askBeforeDiscarding(cancelPick);
+      else cancelPick();
       return;
     }
     // Capture app focus before main moves it into guest webContents.
@@ -1054,6 +1068,7 @@ export function PreviewView({
       {pickActive && runtimeTabId && annotationVoice ? (
         <PreviewAnnotationSpeech
           key={annotationVoice.sessionId}
+          handleRef={annotationSpeechRef}
           threadRef={threadRef}
           tabId={runtimeTabId}
           config={annotationVoice}

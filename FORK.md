@@ -724,6 +724,23 @@ thread beside the Inbox's list and for another machine's thread in the side pane
 links keep opening as tabs beside it. The composer's question drawer, which the status pill replaces,
 stays out. Contracts have no barrel any more (#64051): import from `@t3tools/contracts/<module>`.
 
+Two patches are ported from [Better T3](https://github.com/paolo-auletta/better-t3) (branch
+`my-frontend`, commit `6563db03`) by Paolo Auletta, under its MIT license, the same text as this
+repo's [LICENSE](LICENSE):
+
+- Canceling a voice recording of 10 seconds or more asks first: Esc, a Cancel or close button,
+  discarding the open draft, leaving a queued message's edit, and dismissing a failed transcription
+  that kept its audio. Enter discards; Esc keeps the recording, which goes on while the question is
+  up, and holding or double-pressing Esc never discards it.
+  Leaving the page an editor sits on still drops its recording, as before; a chat draft's carries on.
+  Not covered yet, and still dropped without asking: dismissing an agent's question, a citation's
+  own comment, a failed recording left behind by updating a queued message or by recording
+  somewhere else, a pull request code tab's Resolve and Hide whitespace, and changing where
+  transcription runs.
+- With the sidebar closed, its button counts the threads that need you (as Needs you lists them,
+  plus guest requests) or that failed or finished unseen, and its tooltip and label say which. A
+  bot's lane counts only while it waits on you; settled, snoozed and open threads never do.
+
 | Patch                                                       | Upstream                   | Drop when                               |
 | ----------------------------------------------------------- | -------------------------- | --------------------------------------- |
 | Restore macOS cursor auto-hide while typing                 | reverts part of c2d44a312c | upstream hides the cursor while typing  |
@@ -781,3 +798,5 @@ stays out. Contracts have no barrel any more (#64051): import from `@t3tools/con
 | Side panel menus list only what can open                    | none (fork-only)           | upstream hides what can't open          |
 | A waiting thread's row says what it waits for               | none (fork-only)           | the Inbox patch is dropped              |
 | One status pill above the message box; an error shows once  | none (fork-only)           | upstream shows one status here          |
+| Ask before discarding a recording of 10 s or more           | Better T3 (MIT)            | upstream confirms a long cancel         |
+| Closed sidebar's button counts what needs you               | Better T3 (MIT)            | upstream shows a count there            |

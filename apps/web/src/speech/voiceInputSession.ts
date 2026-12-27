@@ -147,6 +147,7 @@ export class VoiceInputSession {
   private readonly activityListeners = new Set<() => void>();
   private readonly levelListeners = new Set<() => void>();
   private disposed = false;
+  private recordedMs = 0;
   private onSpeechStatus: ((status: EnvironmentSpeechStatus) => void) | undefined;
 
   constructor(key: SessionKey) {
@@ -304,6 +305,9 @@ export class VoiceInputSession {
       },
       onStateChange: (state) => {
         if (this.disposed) return;
+        const started = this.snapshot.recordingStartedAt;
+        if (state.phase !== "recording" && started !== null) this.recordedMs = Date.now() - started;
+        if (state.phase === "idle") this.recordedMs = 0;
         const recordingStartedAt =
           state.phase !== "recording" ? null : (this.snapshot.recordingStartedAt ?? Date.now());
         this.publish({
@@ -415,6 +419,20 @@ export class VoiceInputSession {
     this.controller.cancel();
   }
 
+  /** Fork: recorded audio that cancelling would lose now, including a failed one kept for retry. */
+  discardableRecordingMs(): number {
+    if (this.disposed) return 0;
+    const { state, recordingStartedAt } = this.snapshot;
+    if (state.phase === "recording")
+      return recordingStartedAt === null ? 0 : Date.now() - recordingStartedAt;
+    if (state.phase === "transcribing" || state.phase === "post-processing") return this.recordedMs;
+    const retriable =
+      state.phase === "error" &&
+      state.errorCode === "transcription-failed" &&
+      !this.target?.attachRecording;
+    return retriable ? this.recordedMs : 0;
+  }
+
   skipPostProcessing(): void {
     this.controller.skipPostProcessing();
   }
@@ -431,6 +449,7 @@ export class VoiceInputSession {
     this.disposed = true;
     this.pendingSubmission = null;
     this.controller.dispose();
+    for (const listener of this.listeners) listener();
     this.listeners.clear();
     this.activityListeners.clear();
   }
@@ -611,6 +630,19 @@ export function useVoiceOwnerPresented(ownerKey: string | null): boolean {
     subscribePresentation,
     () => ownerKey !== null && presentedOwners.has(ownerKey),
   );
+}
+
+/** Fork: the session recording into one of these drafts, for a panel whose closing drops it. */
+export function voiceInputSessionFor(...ownerKeys: ReadonlyArray<string>) {
+  let found: VoiceInputSession | null = null;
+  for (const session of sessions.keys()) {
+    if (session.ownerKey === null || !ownerKeys.includes(session.ownerKey)) continue;
+    // An idle session can keep an old target, so the one with the most to lose answers.
+    if (!found || session.discardableRecordingMs() > found.discardableRecordingMs()) {
+      found = session;
+    }
+  }
+  return found;
 }
 
 export function backgroundVoiceInput() {

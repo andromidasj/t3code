@@ -39,6 +39,7 @@ import { resolveAssistantCitationCommentDismissal } from "./assistantCitationCom
 import { observeAssistantCitationCommentSource } from "./AssistantCitationSource";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { textDirection } from "~/textDirection";
+import { isAskingToDiscardVoice } from "~/speech/voiceDiscardConfirm";
 
 function useCitationSourceLinkProps(citation: AssistantCitation) {
   const navigate = useNavigate();
@@ -270,7 +271,8 @@ export function AssistantCitationChip({
     if (reason === "escape-key") {
       if (editorRef.current?.confirmDiscard()) return false;
       editorRef.current?.cancelDictation();
-      return settleDraft(reason);
+      // Fork: the comment stays open behind the discard question.
+      return !isAskingToDiscardVoice(view) && settleDraft(reason);
     }
     const finishing = editorRef.current?.finish((comment) => {
       draftCommentRef.current = comment;
@@ -342,6 +344,11 @@ export function AssistantCitationChip({
         <Popover
           open={commentEditor.open && !voiceSetupOpen}
           onOpenChange={(open, eventDetails) => {
+            // Fork: answering the discard question must not close the comment under it.
+            if (!open && isAskingToDiscardVoice(view)) {
+              eventDetails.cancel();
+              return;
+            }
             if (!open && !settleDraftOnClose(eventDetails.reason)) {
               eventDetails.cancel();
               return;

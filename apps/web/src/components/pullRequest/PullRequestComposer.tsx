@@ -5,6 +5,13 @@ import { MessageSquareIcon, Trash2Icon, XIcon } from "lucide-react";
 import { T, useGT, plural, part, select } from "gt-react";
 import { useRef, useState } from "react";
 
+import { useOwnerWindow } from "../../lib/ownerWindow";
+import {
+  askBeforeDiscardingVoice,
+  CONFIRM_VOICE_DISCARD_AFTER_MS,
+  isAskingToDiscardVoice,
+} from "../../speech/voiceDiscardConfirm";
+import { voiceInputSessionFor } from "../../speech/voiceInputSession";
 import { Button } from "../ui/button";
 import { OpenPopupRegistration } from "../ui/open-popups";
 import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
@@ -12,7 +19,9 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { PullRequestCommentForm } from "./PullRequestCommentForm";
 import { PullRequestReviewForm } from "./PullRequestReviewForm";
 import {
+  pullRequestCommentVoiceKey,
   pullRequestReviewKey,
+  pullRequestReviewVoiceKey,
   usePendingReviewComments,
   usePullRequestReviewStore,
 } from "./pullRequestReviewStore";
@@ -46,6 +55,7 @@ export function PullRequestComposer({
   openReviewRequest?: number | undefined;
 }) {
   const gt = useGT();
+  const view = useOwnerWindow();
   const term = changeRequestTermKind(sourceControlClients.get(detail.provider).changeRequest);
   const [open, setOpen] = useState(false);
   const [reviewPending, setReviewPending] = useState(false);
@@ -63,7 +73,11 @@ export function PullRequestComposer({
   const [answeredOpenRequest, setAnsweredOpenRequest] = useState(openReviewRequest);
   if (openReviewRequest !== answeredOpenRequest) {
     setAnsweredOpenRequest(openReviewRequest);
-    setRequestedMode("review");
+    // Fork: switching forms drops the comment's dictation; a long one stays, and the toggle asks.
+    const dictating = voiceInputSessionFor(
+      pullRequestCommentVoiceKey(environmentId, reference),
+    )?.discardableRecordingMs();
+    if ((dictating ?? 0) < CONFIRM_VOICE_DISCARD_AFTER_MS) setRequestedMode("review");
     setOpen(true);
   }
 
@@ -74,13 +88,32 @@ export function PullRequestComposer({
   if (!canComment && verdicts.length === 0) return null;
 
   const mode = canComment ? (verdicts.length === 0 ? "comment" : requestedMode) : "review";
+  // Fork: hiding a form drops its recording, so a long one asks first.
+  const voiceSession = () =>
+    voiceInputSessionFor(
+      pullRequestCommentVoiceKey(environmentId, reference),
+      pullRequestReviewVoiceKey(environmentId, reference),
+    );
+  // A submit that lands late must not close over a recording started while it was posting.
+  const closeAfterSubmit = () => {
+    if (!voiceSession()?.discardableRecordingMs()) setOpen(false);
+  };
+  const leaveForm = (leave: () => void) => {
+    askBeforeDiscardingVoice(view, voiceSession(), leave);
+  };
 
   return (
     <Popover
       open={open}
-      onOpenChange={(next) => {
-        if (next) setRequestedMode(reviewStarted ? "review" : "comment");
-        setOpen(next);
+      onOpenChange={(next, eventDetails) => {
+        if (next) {
+          setRequestedMode(reviewStarted ? "review" : "comment");
+          setOpen(true);
+          return;
+        }
+        // A click that answers the question must not close the popover or ask again.
+        if (!isAskingToDiscardVoice(view)) leaveForm(() => setOpen(false));
+        if (isAskingToDiscardVoice(view)) eventDetails.cancel();
       }}
     >
       {open ? <OpenPopupRegistration /> : null}
@@ -162,7 +195,9 @@ export function PullRequestComposer({
               value={[mode]}
               onValueChange={(next) => {
                 const value = next[0];
-                if (value === "comment" || value === "review") setRequestedMode(value);
+                if (value === "comment" || value === "review") {
+                  leaveForm(() => setRequestedMode(value));
+                }
               }}
             >
               <Toggle value="comment">
@@ -234,7 +269,7 @@ export function PullRequestComposer({
               pending={reviewPending}
               onPendingChange={setReviewPending}
               onSubmitted={() => {
-                setOpen(false);
+                closeAfterSubmit();
                 onReviewSubmitted();
               }}
               // A refusal usually means new commits, so show what the host has now.
@@ -253,7 +288,7 @@ export function PullRequestComposer({
               textareaRef={commentRef}
               onCommentAction={onCommentAction}
               onCommented={onCommented}
-              onClose={() => setOpen(false)}
+              onClose={closeAfterSubmit}
             />
           </div>
         ) : null}

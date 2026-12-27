@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
   useEffect,
+  useId,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -42,6 +43,7 @@ import {
 } from "../panelAnimations";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { ForkHistorySwipeNavigation } from "~/fork/ForkHistorySwipeNavigation";
+import { SidebarAttentionBadge, SidebarAttentionSummary } from "~/fork/SidebarAttention";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
@@ -337,6 +339,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
     context: { usagePageOpen },
   });
+  const attentionLabelId = useId();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener that toggles the sidebar on its shortcut
   useEffect(() => {
@@ -412,12 +415,21 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
                 isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
               )}
               aria-label={gt`Toggle main sidebar`}
-            />
+              // Fork: names the count too while the badge below renders its element.
+              aria-labelledby={isSidebarVisible ? undefined : attentionLabelId}
+            >
+              {isSidebarVisible ? null : (
+                <SidebarAttentionBadge label={gt`Toggle main sidebar`} labelId={attentionLabelId} />
+              )}
+            </SidebarTrigger>
           }
           label={
-            shortcutLabel
-              ? gt`Toggle main sidebar (${{ shortcut: shortcutLabel }})`
-              : gt`Toggle main sidebar`
+            <>
+              {shortcutLabel
+                ? gt`Toggle main sidebar (${{ shortcut: shortcutLabel }})`
+                : gt`Toggle main sidebar`}
+              {isSidebarVisible ? null : <SidebarAttentionSummary />}
+            </>
           }
           side="bottom"
         />

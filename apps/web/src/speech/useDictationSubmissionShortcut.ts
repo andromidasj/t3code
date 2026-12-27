@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { isElementOfAnyWindow, useOwnerWindow } from "../lib/ownerWindow";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { shouldRedirectInputToComposer } from "../components/chat/composerFocusRedirect";
+import { isVoiceDiscardDialogOpen } from "./voiceDiscardConfirm";
 
 /** The focused editor handles its own keys, including Enter in a mention menu. */
 export function useDictationSubmissionShortcut(input: {
@@ -20,6 +21,8 @@ export function useDictationSubmissionShortcut(input: {
     if (!input.enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isCommandPaletteOpen()) return;
+      // Fork: Enter answers the discard question; it must not send the draft.
+      if (isVoiceDiscardDialogOpen(view)) return;
       const target = event.target;
       if (!isElementOfAnyWindow(target)) return;
       if (

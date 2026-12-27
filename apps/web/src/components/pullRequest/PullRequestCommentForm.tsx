@@ -22,7 +22,11 @@ import {
   PullRequestMarkdownTextarea,
   pullRequestCompletionScope,
 } from "./PullRequestMarkdownTextarea";
-import { pullRequestReviewKey, usePullRequestReviewStore } from "./pullRequestReviewStore";
+import {
+  pullRequestCommentVoiceKey,
+  pullRequestReviewKey,
+  usePullRequestReviewStore,
+} from "./pullRequestReviewStore";
 import { useInlineActionConfirm } from "./useInlineActionConfirm";
 
 import { changeRequestTermKind } from "./changeRequestTerm";
@@ -64,7 +68,7 @@ export function PullRequestCommentForm({
   const speech = useTextFieldSpeech({
     environmentId,
     projectId: reference.projectId,
-    ownerKey: JSON.stringify(["pr-comment", environmentId, reference]),
+    ownerKey: pullRequestCommentVoiceKey(environmentId, reference),
     text: body,
     textareaRef,
     onTextChange: setBody,

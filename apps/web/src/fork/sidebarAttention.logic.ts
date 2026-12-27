@@ -10,8 +10,8 @@ import {
 
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 
-import { actionNeededKind } from "./actionNeeded.logic";
 import type { ThreadPlacementOverrides } from "./forkSettings";
+import { inboxThreadRequest } from "./inbox.logic";
 import { isLiveThread } from "./liveThreads.logic";
 import {
   isBackgroundBotThread,
@@ -19,7 +19,7 @@ import {
   isThreadRunning,
   sidebarThreadKey,
 } from "./sidebarHierarchy";
-import { indexLineageThreads, lineageAncestorKeys, type LauncherEdges } from "./sidebarLineage";
+import type { LauncherEdges } from "./sidebarLineage";
 
 /** Most urgent first: the badge takes the color of the first kind with any threads. */
 const KINDS = ["approval", "input", "request", "failed", "done"] as const;
@@ -34,38 +34,11 @@ export function sidebarAttentionKind(attention: SidebarAttention) {
   return KINDS.find((kind) => attention[kind] > 0) ?? null;
 }
 
-/** Workflow steps are listed nowhere, yet one can wait on you. */
-function isOpenWorkflowStep(thread: EnvironmentThreadShell, now: string) {
-  return (
-    thread.lineage.workflowStep === true &&
-    thread.archivedAt === null &&
-    thread.settledOverride !== "settled" &&
-    !effectiveSnoozed(thread, { now })
-  );
-}
-
 /**
- * The threads above one that asks: a delegated task's request also marks them, and the badge
- * counts it once, where it was asked.
- */
-function threadsAskedBelow(threads: readonly EnvironmentThreadShell[], now: string) {
-  const above = new Set<EnvironmentThreadShell>();
-  if (!threads.some((thread) => thread.pendingSubagentRequest != null)) return above;
-  const index = indexLineageThreads(threads);
-  for (const thread of threads) {
-    const asks =
-      thread.hasPendingApprovals || thread.hasPendingUserInput || thread.hasActionableProposedPlan;
-    if (!asks || thread.deletedAt !== null) continue;
-    if (!isLiveThread(thread, now) && !isOpenWorkflowStep(thread, now)) continue;
-    for (const key of lineageAncestorKeys(thread, index)) above.add(index.get(key)!);
-  }
-  return above;
-}
-
-/**
- * What a closed sidebar hides: live threads waiting on the user (bots' background lanes
- * included, as in Action needed), and other threads that failed or finished unseen. A lane
- * that only finished never counts; neither does the open, a settled or a snoozed thread.
+ * What a closed sidebar hides: threads waiting on the user, as Needs you lists them (bots' lanes
+ * and workflow steps included, a delegated request once), and other threads that failed or
+ * finished unseen. A lane that only finished never counts; neither does the open, a settled or a
+ * snoozed thread.
  */
 export function countSidebarAttention(input: {
   readonly threads: readonly EnvironmentThreadShell[];
@@ -78,22 +51,21 @@ export function countSidebarAttention(input: {
   readonly inboxMode: boolean;
 }): SidebarAttention {
   const counts = { approval: 0, input: 0, request: 0, failed: 0, done: 0 };
-  const askedBelow = threadsAskedBelow(input.threads, input.now);
   for (const thread of input.threads) {
     const key = sidebarThreadKey(thread);
     if (key === input.routeThreadKey || thread.deletedAt !== null) continue;
-    const live = isLiveThread(thread, input.now);
-    if (!live && !isOpenWorkflowStep(thread, input.now)) continue;
-    const waiting =
-      actionNeededKind(
-        askedBelow.has(thread) ? { ...thread, pendingSubagentRequest: null } : thread,
-      ) ?? ((thread.pendingGuestMessageCount ?? 0) > 0 ? "request" : null);
-    if (waiting !== null) {
-      counts[waiting] += 1;
+    if (effectiveSnoozed(thread, { now: input.now })) continue;
+    // Null once archived or settled, and for a subagent's mark on its parent.
+    const request = inboxThreadRequest(thread);
+    if (request !== null) {
+      counts[request.kind === "approval" ? "approval" : "input"] += 1;
       continue;
     }
-    // A workflow step is listed only while it waits on you.
-    if (!live) continue;
+    if (!isLiveThread(thread, input.now)) continue;
+    if ((thread.pendingGuestMessageCount ?? 0) > 0) {
+      counts.request += 1;
+      continue;
+    }
     const lane = input.inboxMode
       ? isInboxLane(thread, input.placementOverrides)
       : isBackgroundBotThread(thread, input.placementOverrides, input.launcherEdges);

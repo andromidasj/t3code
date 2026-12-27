@@ -732,9 +732,9 @@ repo's [LICENSE](LICENSE):
   dismissing a failed transcription that kept its audio. Enter discards; Esc keeps the recording,
   which goes on while the question is up, and holding or double-pressing Esc never discards it.
   Leaving the page an editor sits on still drops its recording, as before; a chat draft's carries on.
-- With the sidebar closed, its button counts the threads that need you (approval, input, a guest
-  request) or that failed or finished unseen, and its tooltip and label say which. A bot's lane
-  counts only while it waits on you, as in Action needed; settled, snoozed and open threads never do.
+- With the sidebar closed, its button counts the threads that need you (as Needs you lists them,
+  plus guest requests) or that failed or finished unseen, and its tooltip and label say which. A
+  bot's lane counts only while it waits on you; settled, snoozed and open threads never do.
 
 | Patch                                                       | Upstream                   | Drop when                               |
 | ----------------------------------------------------------- | -------------------------- | --------------------------------------- |

@@ -49,8 +49,10 @@ function shortHash(text: string) {
 }
 
 /** The workspace too: switching it keeps the e-mail and swaps the limits. */
-const loginOf = ({ driver, email, workspaceId = "" }: LimitAccount) =>
-  email === undefined ? null : `${driver}:${email.toLowerCase()}:${workspaceId}`;
+function loginOf({ driver, email, workspaceId = "", limits }: LimitAccount) {
+  const login = email?.trim().toLowerCase() || limits.credentialFingerprint;
+  return login === undefined ? null : `${driver}:${login}:${workspaceId}`;
+}
 
 /**
  * A name for each account that stays the same whichever computer reports it first. `account.key`

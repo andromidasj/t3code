@@ -410,9 +410,11 @@ export function UsagePage() {
   useEffect(() => {
     if (limitsChangeAt === null) return;
     // A timer cannot wait longer than 2^31 ms.
-    const wait = Math.min(Math.max(limitsChangeAt - Date.now(), 0) + 1_000, 2 ** 31 - 1);
+    const wait = Math.min(Math.max(limitsChangeAt - Date.now(), 0), 2 ** 31 - 1);
+    const at = Date.now() + wait;
     const timer = setTimeout(
-      () => setLimitsClock((clock) => ({ ...clock, now: Date.now() })),
+      // A timer may fire a moment early, which would leave the page waiting for a time it reached.
+      () => setLimitsClock((clock) => ({ ...clock, now: Math.max(Date.now(), at) })),
       wait,
     );
     return () => clearTimeout(timer);

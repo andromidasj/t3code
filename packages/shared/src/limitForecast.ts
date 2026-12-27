@@ -22,6 +22,8 @@ export interface LimitPoint {
 export interface ForecastAccount {
   readonly key: string;
   readonly now: LimitSample;
+  /** What can be spent now, where another limit blocks this one. Otherwise the same as `now`. */
+  readonly usable?: Omit<LimitSample, "at"> | undefined;
   /** Null when the provider does not say how long its window is. */
   readonly periodMs: number | null;
   /** Earlier readings, oldest first. */
@@ -195,6 +197,8 @@ export interface LimitForecast {
   readonly history: readonly LimitPoint[];
   /** From here on every account's line was measured; before it, some are estimated. */
   readonly measuredFrom: number;
+  /** The same for the rate, which averages over the hours before each of its points. */
+  readonly rateMeasuredFrom: number;
   readonly projected: readonly LimitPoint[];
   readonly historyRate: readonly LimitPoint[];
   readonly projectedRate: readonly LimitPoint[];
@@ -228,6 +232,7 @@ export function forecastLimits({
   const past = accounts.map((account) =>
     accountTrack({ ...account, now: { ...account.now, at: now } }, usage, reach),
   );
+  const firstRead = Math.max(...past.map(({ measuredFrom }) => measuredFrom));
   const known = Math.max(...past.map(({ track }) => track[0]?.at ?? now), reach);
   const from = Math.min(now, Math.max(since, known));
   const rateStart = (at: number) => Math.max(known, at - burnHours * HOUR);
@@ -242,13 +247,12 @@ export function forecastLimits({
   const burnPerHour = rateAt(now);
   const rate = (burnPerHour ?? 0) * factor;
 
-  const state = accounts.map((account) => ({
-    key: account.key,
-    left: clamp(account.now.remaining),
-    resetsAt:
-      account.now.resetsAt !== null && account.now.resetsAt > now ? account.now.resetsAt : null,
-    periodMs: account.periodMs,
-    line: [{ at: now, value: clamp(account.now.remaining) }] as LimitPoint[],
+  const state = accounts.map(({ key, periodMs, now: reported, usable = reported }) => ({
+    key,
+    left: clamp(usable.remaining),
+    resetsAt: usable.resetsAt !== null && usable.resetsAt > now ? usable.resetsAt : null,
+    periodMs,
+    line: [{ at: now, value: clamp(usable.remaining) }] as LimitPoint[],
   }));
   const upcoming = state.flatMap(({ resetsAt }) => (resetsAt === null ? [] : [resetsAt]));
   const projectedRate: LimitPoint[] = [];
@@ -292,14 +296,15 @@ export function forecastLimits({
     capacity: accounts.length * 100,
     current: state.reduce((sum, { line }) => sum + line[0]!.value, 0),
     burnPerHour,
-    burnIsEstimate:
-      burnPerHour !== null && past.some(({ measuredFrom }) => measuredFrom > rateStart(now)),
+    burnIsEstimate: burnPerHour !== null && firstRead > rateStart(now),
     history: sumTracks(
       past.map(({ track }) => track),
       from,
       now,
     ),
-    measuredFrom: Math.max(from, ...past.map(({ measuredFrom }) => Math.min(now, measuredFrom))),
+    measuredFrom: Math.max(from, Math.min(now, firstRead)),
+    rateMeasuredFrom:
+      firstRead <= known ? from : Math.max(from, Math.min(now, firstRead + burnHours * HOUR)),
     projected: sumTracks(
       state.map(({ line }) => line),
       now,
@@ -315,8 +320,6 @@ export function forecastLimits({
     projectedRate,
     emptyAt,
     nextReset,
-    accounts: new Map(
-      state.map(({ key, line }, index) => [key, [...past[index]!.track, ...line.slice(1)]]),
-    ),
+    accounts: new Map(state.map(({ key, line }, index) => [key, [...past[index]!.track, ...line]])),
   };
 }

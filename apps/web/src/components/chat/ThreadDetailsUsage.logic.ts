@@ -16,7 +16,7 @@ import {
   instanceHubs,
   sortUsageWindows,
   type LimitPoolWindow,
-  unshownFailedHubAccounts,
+  unreadLimitAccounts,
 } from "@t3tools/shared/usageLimits";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 
@@ -189,7 +189,7 @@ function hubPool(
   return {
     kind: "pool",
     windows: pools.flatMap(displayLimitWindows),
-    unread: unshownFailedHubAccounts(presentations).size,
+    unread: [...unreadLimitAccounts(presentations).values()].reduce((sum, count) => sum + count, 0),
   };
 }
 

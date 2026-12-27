@@ -6,26 +6,44 @@ import type {
   UsageLimitSourceSnapshots,
 } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { exhaustedUsageWindow, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
+import {
+  collectLimitPools,
+  exhaustedUsageWindow,
+  type LimitAccount,
+  usageLimitDisplayPercent,
+} from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import * as Arr from "effect/Array";
 import { useGT, useMessages } from "gt-react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useUncountedNote } from "../usage/limitNotes";
+import { readingState } from "../usage/limitReadings";
 import { useReadingsClock } from "../usage/useReadingsClock";
 import { limitReading, limitTone, limitValueColor, type UsageTone } from "./ThreadDetailsUsage";
 import { resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
 
 const EMPTY_SOURCES: UsageLimitSourceSnapshots = [];
+/** An instance signed in by itself, as a pool of one. */
+const LONE_ACCOUNT = {
+  key: "",
+  displayName: null,
+  email: undefined,
+  plan: undefined,
+  accentColor: undefined,
+  environments: [],
+  sourceLabel: null,
+  redeem: null,
+};
 
 interface ModelLimit {
   /** What is left, or used when Settings asks for that. "~45" when some accounts are not counted. */
   readonly percent: string;
   readonly tone: UsageTone;
   readonly label: string;
-  readonly resetsAt: string | null;
+  readonly resetsAt: number | null;
   /** Accounts the model may run on that this number leaves out until they are read again. */
   readonly uncounted: number;
 }
@@ -47,6 +65,8 @@ function stopsModel(
     const usesOwn = /^(auto|default|grok|composer)/.test(model) && own.usedPercent < 100;
     return window.id === (usesOwn ? "autoPercentUsed" : "apiPercentUsed");
   }
+  // A hub reports a Grok plan as Cursor's, with one limit that Cursor itself does not have.
+  if (driver === "cursor" && window.id === "subscription") return window.overageAllowed !== true;
   const windows = beside.map((other) => ({
     ...other,
     usedPercent: other.id === window.id && other.kind === window.kind ? 100 : 0,
@@ -54,6 +74,37 @@ function stopsModel(
   }));
   const usageLimits = { checkedAt: "", windows };
   return exhaustedUsageWindow({ ...provider, driver, usageLimits }, 0, model) !== undefined;
+}
+
+type LimitWindow = ServerProviderUsageWindow;
+const sameLimit = (left: LimitWindow, right: LimitWindow) =>
+  left.kind === right.kind && left.id === right.id;
+const resetTime = ({ resetsAt }: LimitWindow) => Date.parse(resetsAt ?? "") || Infinity;
+
+/**
+ * What one account has left for `model`: the limits that would stop it, and the one that decides.
+ * Null when its readings do not say.
+ */
+function modelAllowance(
+  account: LimitAccount,
+  provider: ServerProvider,
+  model: string,
+  now: number,
+) {
+  const windows = account.limits.windows.filter((window) =>
+    stopsModel(window, account.limits.windows, provider, account.driver, model),
+  );
+  const isCurrent = (window: LimitWindow) => readingState({ account, window }, now) === "current";
+  // Every spent limit has to reset before the account can serve the model again.
+  const [spent] = windows
+    .filter((window) => window.usedPercent >= 100 && isCurrent(window))
+    .sort((left, right) => resetTime(right) - resetTime(left));
+  if (spent) return { account, windows, limit: spent, isSpent: true };
+  if (windows.length === 0 || !windows.every(isCurrent)) return null;
+  const limit = windows.reduce((low, window) =>
+    window.usedPercent > low.usedPercent ? window : low,
+  );
+  return { account, windows, limit, isSpent: false };
 }
 
 /** Reads the limit a model would hit first, on the account its picker row runs on. */
@@ -69,37 +120,65 @@ export function readModelLimit(
   const provider = providers.find((entry) => entry.instanceId === instanceId);
   if (!limits || !provider) return null;
   if (limits.kind === "instance" && limitsNotice(limits.limits) !== null) return null;
-  const readings =
+  const accounts: ReadonlySet<LimitAccount> = new Set(
     limits.kind === "pool"
-      ? limits.windows
-          .filter(({ members }) =>
-            members.some(({ account, window }) =>
-              stopsModel(window, account.limits.windows, provider, account.driver, model),
-            ),
-          )
-          .map((window) => limitReading(window, now, showUsed))
-      : limits.limits.windows
-          .filter((window) =>
-            stopsModel(window, limits.limits.windows, provider, provider.driver, model),
-          )
-          .map((window) => limitReading(window, now, showUsed, limits.limits.checkedAt));
-  // With one of its limits unknown, what the others have left is not the whole answer.
-  if (readings.length === 0) return null;
-  if (readings.some(({ reset, staleSince }) => reset || staleSince !== null)) return null;
-  const tightest = readings.reduce((low, reading) => (reading.left < low.left ? reading : low));
-  const { window } = tightest;
-  const uncounted =
-    (limits.kind === "pool" ? limits.unread : 0) +
-    Math.max(...readings.map((reading) => reading.uncounted));
-  const percent = usageLimitDisplayPercent(tightest.left, showUsed);
+      ? limits.windows.flatMap(({ members }) => members.map(({ account }) => account))
+      : [{ ...LONE_ACCOUNT, driver: provider.driver, limits: limits.limits }],
+  );
+  const counted = [...accounts].flatMap(
+    (account) => modelAllowance(account, provider, model, now) ?? [],
+  );
+  if (counted.length === 0) return null;
+  const windows = Arr.dedupeWith(
+    counted.flatMap((allowance) => allowance.windows),
+    sameLimit,
+  );
+  const readings = windows.map((window) => {
+    // An account that cannot run the model counts as empty, whichever limit stopped it, and one
+    // without this limit counts with its own.
+    const pooled = counted.map(({ account, windows: own, limit, isSpent }) => ({
+      ...account,
+      driver: counted[0]!.account.driver,
+      limits: {
+        ...account.limits,
+        windows: [
+          {
+            ...((!isSpent && own.find((other) => sameLimit(other, window))) || limit),
+            id: window.id,
+            kind: window.kind,
+          },
+        ],
+      },
+    }));
+    return {
+      window,
+      left: limitReading(collectLimitPools(pooled, now)[0]!.windows[0]!, now, showUsed).left,
+    };
+  });
+  const left = Math.min(...readings.map((reading) => reading.left));
+  const lowest = readings.flatMap((reading) => (reading.left === left ? [reading.window] : []));
+  // Of limits that leave the same, the one that lets the first account back in.
+  const [firstBack] = counted
+    .flatMap(({ limit, isSpent }) => (isSpent ? [limit] : []))
+    .sort((one, other) => resetTime(one) - resetTime(other));
+  const named = lowest.find((window) => firstBack && sameLimit(window, firstBack)) ?? lowest[0]!;
+  const resetsAt = Math.min(
+    ...counted.flatMap(({ windows: own, limit, isSpent }) =>
+      (isSpent ? [limit] : own)
+        .filter((window) => sameLimit(window, named) && window.usedPercent > 0)
+        .map(resetTime),
+    ),
+  );
+  const uncounted = (limits.kind === "pool" ? limits.unread : 0) + accounts.size - counted.length;
+  const percent = usageLimitDisplayPercent(left, showUsed);
   return {
     percent: uncounted > 0 ? `~${percent}` : String(percent),
     // The color says how little is left; the pace belongs to the usage views. An account not
     // counted may have plenty, so there is nothing to warn about then.
-    tone: uncounted > 0 ? null : limitTone(tightest.left, false),
+    tone: uncounted > 0 ? null : limitTone(left, false),
     uncounted,
-    label: window.label,
-    resetsAt: ("members" in window ? tightest.next?.member.window : window)?.resetsAt ?? null,
+    label: named.label,
+    resetsAt: Number.isFinite(resetsAt) ? resetsAt : null,
   };
 }
 
@@ -128,7 +207,7 @@ export function ModelPickerLimitFooter(props: {
   const limit = read(props.instanceId, props.model);
   if (!limit) return null;
   const { percent, label } = limit;
-  const resetIn = limit.resetsAt === null ? Number.NaN : Date.parse(limit.resetsAt) - now;
+  const resetIn = limit.resetsAt === null ? 0 : limit.resetsAt - now;
   return (
     <p className="w-0 min-w-full truncate border-t border-border/70 px-3 py-2 text-muted-foreground text-xs">
       {label}{" "}

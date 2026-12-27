@@ -253,6 +253,57 @@ describe("readModelLimit", () => {
     expect(read({ checkedAt, windows: [], unavailable: { reason: "probeFailed" } })).toMatchObject(
       partial,
     );
+    expect(read({ checkedAt, windows: [] })).toMatchObject(partial);
     expect(read(reading({ seven_day: 10 }))).toMatchObject({ percent: "45", uncounted: 0 });
+  });
+
+  it.each([
+    ["0", 100],
+    ["30", 40],
+  ])(
+    "shows %s when one hub account is out of its session and one used %s of its Fable",
+    (percent, fable) => {
+      const session = reading({ five_hour: 100, seven_day_fable: 0 });
+      const resetsAt = "2026-10-30T14:00:00.000Z";
+      const [spent, ...others] = session.windows;
+      const accounts = [
+        { id: "a", limits: { ...session, windows: [{ ...spent!, resetsAt }, ...others] } },
+        { id: "b", limits: reading({ seven_day_fable: fable }) },
+      ];
+      expect(
+        readModelLimit(
+          instanceId,
+          "claude-fable-5",
+          [claudeInstance(unsupported)],
+          [hub("Hub", accounts)],
+          now,
+          false,
+        ),
+      ).toMatchObject({ percent, label: "five_hour", resetsAt: Date.parse(resetsAt) });
+    },
+  );
+
+  it("covers accounts of one hub that have different limits, and Grok's own", () => {
+    const read = (model: string, accounts: readonly HubAccountInput[]) =>
+      readModelLimit(
+        instanceId,
+        model,
+        [claudeInstance(unsupported)],
+        [hub("Hub", accounts)],
+        now,
+        false,
+      );
+    const gpt = { driver: codex, models: ["gpt-5"] };
+    expect(
+      read("gpt-5", [
+        { id: "a", ...gpt, limits: reading({ primary: 20, secondary: 100 }) },
+        { id: "b", ...gpt, limits: reading({ monthly: 10 }) },
+      ]),
+    ).toMatchObject({ percent: "45", label: "secondary" });
+    expect(
+      read("grok-4", [
+        { id: "x", driver: cursor, models: ["grok-4"], limits: reading({ subscription: 40 }) },
+      ]),
+    ).toMatchObject({ percent: "60", label: "subscription" });
   });
 });

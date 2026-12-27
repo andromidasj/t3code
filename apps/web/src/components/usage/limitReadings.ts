@@ -194,6 +194,7 @@ export function mainWindow(pool: LimitPool, wanted: "weekly" | "session") {
  * not read lately enough to say.
  */
 export function blockedUntil({ driver, accounts }: LimitPool, now: number): number | null {
+  if (accounts.length === 0) return null;
   const returns = accounts.map(({ limits }) => {
     if (staleReadAt(limits.checkedAt, now) !== null || limits.windows.some(isBudget)) return now;
     const spent = exhaustedUsageWindow({ driver, models: [], usageLimits: limits }, now, null);

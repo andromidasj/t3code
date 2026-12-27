@@ -67,11 +67,20 @@ it("keeps one history for an account whichever computer reports it first", () =>
   expect(Object.values(second).map((readings) => readings.length)).toEqual([2, 2, 2]);
 });
 
-it("starts another history when a login switches workspace", () => {
-  const inWorkspace = (now: number, workspaceId: string) => ({
-    ...accountAt(now, "ada"),
-    workspaceId,
-  });
+it.each([
+  ["an e-mail", (workspaceId: string) => ({ workspaceId })],
+  [
+    "no e-mail",
+    (workspaceId: string, { limits }: LimitAccount) => ({
+      email: undefined,
+      limits: { ...limits, credentialFingerprint: `workspace:${workspaceId}` },
+    }),
+  ],
+])("starts another history when a login with %s switches workspace", (_, change) => {
+  const inWorkspace = (now: number, workspaceId: string) => {
+    const account = accountAt(now, "ada");
+    return { ...account, ...change(workspaceId, account) };
+  };
   const first = recordLimits({}, [inWorkspace(START, "personal")], START) ?? {};
   const now = START + HOUR;
   const second = recordLimits(first, [inWorkspace(now, "team")], now) ?? {};

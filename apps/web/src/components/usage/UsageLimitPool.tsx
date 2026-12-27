@@ -3,6 +3,7 @@ import { forecastLimits, type LimitForecast, type UsageSpan } from "@t3tools/sha
 import {
   displayLimitWindows,
   type LimitPool,
+  type LimitPoolMember,
   type LimitPoolWindow,
   paceRemainingPercent,
   remainingPercent,
@@ -29,6 +30,7 @@ import {
   mainWindow,
   readingState,
   readPool,
+  staleReadAt,
 } from "./limitReadings";
 import { useFutureUsageLabels } from "./UsageLimitControls";
 import { useReadAgo, useUncountedNote } from "./limitNotes";
@@ -61,12 +63,19 @@ interface PoolProps {
   readonly usage: readonly UsageSpan[];
   readonly historyOf: LimitHistoryOf;
   readonly now: number;
+  /** Accounts of this provider that could not be read at all, so the pool leaves them out. */
+  readonly unread: number;
 }
+
+const sampleOf = ({ usedPercent, resetsAt }: LimitPoolMember["window"]) => ({
+  remaining: 100 - usedPercent,
+  resetsAt: resetsAt ? Date.parse(resetsAt) : null,
+});
 
 /** Accounts past their reset are left out: their last reading says nothing about now. */
 function forecastWindow(
   window: LimitPoolWindow,
-  { usage, historyOf, now }: Omit<PoolProps, "pool">,
+  { usage, historyOf, now, unread }: Omit<PoolProps, "pool">,
   view: UsageLimitsView,
 ) {
   const { read, uncounted, staleSince } = readPool(window, now);
@@ -74,16 +83,22 @@ function forecastWindow(
   const since = now - LIMIT_LOOK_BACK[window.kind];
   const until = now + LOOK_AHEAD[window.kind];
   const forecast = forecastLimits({
-    accounts: read.map(({ account, window }) => ({
-      key: account.key,
-      now: {
-        at: now,
-        remaining: 100 - window.usedPercent,
-        resetsAt: window.resetsAt ? Date.parse(window.resetsAt) : null,
-      },
-      periodMs: window.windowDurationMins ? window.windowDurationMins * MINUTE : null,
-      samples: historyOf(account, window),
-    })),
+    accounts: read.map(({ account, window }) => {
+      // A session under a spent weekly limit reads as empty, but none of that was session use.
+      const reported =
+        account.limits.windows.find(({ kind, id }) => kind === window.kind && id === window.id) ??
+        window;
+      const sample = sampleOf(reported);
+      // Blocked, so nothing was used since its reset.
+      const isFull = sample.resetsAt !== null && sample.resetsAt <= now;
+      return {
+        key: account.key,
+        now: { at: now, ...(isFull ? { remaining: 100, resetsAt: null } : sample) },
+        usable: sampleOf(window),
+        periodMs: reported.windowDurationMins ? reported.windowDurationMins * MINUTE : null,
+        samples: historyOf(account, window),
+      };
+    }),
     usage,
     now,
     since,
@@ -96,7 +111,7 @@ function forecastWindow(
     until,
     forecast,
     accounts: read.map(({ account }) => account),
-    uncounted,
+    uncounted: uncounted + unread,
     staleSince,
   };
 }
@@ -120,11 +135,14 @@ function Figure({ label, children }: { readonly label: string; readonly children
 
 function Figures({
   forecast,
+  isPartial,
   until,
   now,
   view,
 }: {
   readonly forecast: LimitForecast;
+  /** Whether it leaves out accounts not read lately, which may have plenty. */
+  readonly isPartial: boolean;
   readonly until: number;
   readonly now: number;
   readonly view: UsageLimitsView;
@@ -135,17 +153,18 @@ function Figures({
   const futures = useFutureUsageLabels();
   const { emptyAt, nextReset, burnPerHour, burnIsEstimate } = forecast;
   const tooEarly = gt`Too early to tell`;
+  const isEmpty = emptyAt !== null && emptyAt <= now;
   return (
     <dl className="flex flex-col divide-y divide-border/60 @4xl/usage-page:mt-auto @4xl/usage-page:mb-3">
-      {emptyAt !== null && emptyAt <= now ? (
+      {isEmpty && !isPartial ? (
         <Figure label={gt`Runs out`}>
           <span className="text-warning-foreground">{gt`Now`}</span>
         </Figure>
       ) : (
         <Figure label={gt`Runs out (estimate)`}>
-          {emptyAt !== null ? (
+          {emptyAt !== null && !isEmpty ? (
             <span className="text-warning-foreground">{formatMoment(emptyAt)}</span>
-          ) : burnPerHour === null ? (
+          ) : isEmpty || burnPerHour === null ? (
             tooEarly
           ) : burnPerHour === 0 || view.future === "none" ? (
             gt`Not at this rate`
@@ -322,14 +341,19 @@ function AccountRows({
 
 /** The one thing worth knowing about a provider's limits, in a sentence. */
 function LimitVerdict({ pool, ...source }: PoolProps) {
-  const { now } = source;
+  const { now, unread } = source;
   const gt = useGT();
   const formatMoment = useMomentFormat(now);
   const readAgo = useReadAgo(now);
   const labelFor = useWindowLabel(pool);
-  const blocked = blockedUntil(pool, now);
+  const readLately = pool.accounts.filter(
+    ({ limits }) => staleReadAt(limits.checkedAt, now) === null,
+  );
+  const blocked = blockedUntil({ ...pool, accounts: readLately }, now);
   if (blocked !== null) {
-    return (
+    return unread > 0 || readLately.length < pool.accounts.length ? (
+      gt`Used up on every account read lately`
+    ) : (
       <span className="text-destructive-foreground">
         {Number.isFinite(blocked)
           ? gt`Used up, back ${{ moment: formatMoment(blocked) }}`
@@ -353,22 +377,24 @@ function LimitVerdict({ pool, ...source }: PoolProps) {
     .filter(({ emptyAt }) => emptyAt !== null)
     .sort((left, right) => left.emptyAt! - right.emptyAt!)[0];
   if (first) {
-    // Allowances that do not cover for each other are named, as the other one may be fine.
-    const limit = mains.length > 1 || isScopedLimit(first.main) ? labelFor(first.main) : null;
-    if (first.emptyAt! <= now && first.uncounted > 0) {
-      return limit
-        ? gt`${{ limit }}: used up on every account read lately`
-        : gt`Used up on every account read lately`;
+    const isEmpty = first.emptyAt! <= now;
+    // Named unless it speaks for the provider: another allowance may be fine, and some accounts
+    // have limits of another kind.
+    const limit = labelFor(first.main);
+    const isWhole =
+      mains.length === 1 &&
+      !isScopedLimit(first.main) &&
+      first.main.members.length === pool.accounts.length;
+    if (isEmpty && first.uncounted > 0) {
+      return gt`${{ limit }}: used up on every account read lately`;
     }
     return (
       <span className="text-warning-foreground">
-        {first.emptyAt! <= now
-          ? limit
-            ? gt`${{ limit }}: used up`
-            : gt`Used up`
-          : limit
-            ? gt`Estimate: ${{ limit }} runs out ${{ moment: formatMoment(first.emptyAt!) }} at this pace`
-            : gt`Estimate: runs out ${{ moment: formatMoment(first.emptyAt!) }} at this pace`}
+        {isEmpty
+          ? gt`${{ limit }}: used up`
+          : isWhole
+            ? gt`Estimate: runs out ${{ moment: formatMoment(first.emptyAt!) }} at this pace`
+            : gt`Estimate: ${{ limit }} runs out ${{ moment: formatMoment(first.emptyAt!) }} at this pace`}
       </span>
     );
   }
@@ -388,7 +414,9 @@ export function SimpleLimitPool({
   const isLone = pool.accounts.length === 1;
   const main = mainWindow(pool, DEFAULT_LIMITS_VIEW.window);
   const reading = main && readPool(main, source.now);
-  const uncountedNote = useUncountedNote()(reading?.read.length ? reading.uncounted : 0);
+  const uncountedNote = useUncountedNote()(
+    source.unread + (reading?.read.length ? reading.uncounted : 0),
+  );
   return (
     <section
       aria-label={name}
@@ -451,7 +479,7 @@ export function UsageLimitPool({
   const staleSince = found?.staleSince ?? null;
   // An old reading is dated and left at that: a forecast from it would speak for now.
   const current = staleSince === null ? found : null;
-  const note = found ? uncountedNote(found.uncounted) : null;
+  const note = uncountedNote(found?.uncounted ?? source.unread);
   const label = labelFor(main);
   const left: Record<LimitPoolWindow["kind"], string> = {
     session: gt`left this session`,
@@ -508,7 +536,13 @@ export function UsageLimitPool({
           {note === null ? null : <p className="text-xs text-muted-foreground">{note}</p>}
         </div>
         {current ? (
-          <Figures forecast={current.forecast} until={current.until} now={now} view={view} />
+          <Figures
+            forecast={current.forecast}
+            isPartial={current.uncounted > 0}
+            until={current.until}
+            now={now}
+            view={view}
+          />
         ) : null}
       </div>
       {/* Moved into the gap so the plot, not its axis labels, starts on the shared line. */}
@@ -527,6 +561,7 @@ export function UsageLimitPool({
           <UsageLimitChart
             forecast={current.forecast}
             accounts={current.accounts}
+            isPartial={current.uncounted > 0}
             chart={view.chart}
             showUsed={showUsed}
             color={barColor(pool.driver)}

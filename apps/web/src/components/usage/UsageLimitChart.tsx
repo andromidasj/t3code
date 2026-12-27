@@ -83,6 +83,7 @@ function ceilingFor(peak: number) {
 export function UsageLimitChart({
   forecast,
   accounts,
+  isPartial,
   chart,
   showUsed,
   color,
@@ -93,6 +94,8 @@ export function UsageLimitChart({
 }: {
   readonly forecast: LimitForecast;
   readonly accounts: readonly LimitAccount[];
+  /** Whether the forecast leaves out accounts not read lately. */
+  readonly isPartial: boolean;
   readonly chart: UsageLimitsView["chart"];
   readonly showUsed: boolean;
   readonly color: string;
@@ -119,10 +122,9 @@ export function UsageLimitChart({
     isRate ? gt`${{ rate: formatRate(value, locale) }}%/h` : `${Math.round(value)}%`;
 
   // The first few readings would be a sliver of their own beside the estimate.
+  const firstMeasured = isRate ? forecast.rateMeasuredFrom : forecast.measuredFrom;
   const measuredFrom =
-    now - forecast.measuredFrom < (until - since) * 0.02
-      ? now
-      : Math.max(since, forecast.measuredFrom);
+    now - firstMeasured < (until - since) * 0.02 ? now : Math.max(since, firstMeasured);
   const fill = (points: readonly LimitPoint[], from: number, to: number) => (position: number) => {
     const at = since + position * (until - since);
     const value = at < from || at >= to ? null : limitValueAt(points, at);
@@ -153,7 +155,13 @@ export function UsageLimitChart({
   ]);
   const ticks = timeTicks(since, until, locale);
   const emptyAt =
-    !isRate && forecast.emptyAt !== null && forecast.emptyAt < until ? forecast.emptyAt : null;
+    isRate ||
+    forecast.emptyAt === null ||
+    forecast.emptyAt >= until ||
+    // An account not counted may have plenty, so only a guess about later stands.
+    (isPartial && forecast.emptyAt <= now)
+      ? null
+      : forecast.emptyAt;
   const emptyLabel =
     emptyAt === null
       ? null

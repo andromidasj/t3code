@@ -3,7 +3,7 @@ import { collectLimitAccounts, collectLimitPools } from "@t3tools/shared/usageLi
 import type { ComponentProps } from "react";
 
 import { LIMIT_LOOK_BACK, useLimitHistory } from "../../state/limitHistory";
-import { limitFamilies, mainWindow } from "./limitReadings";
+import { limitFamilies, mainWindow, readPool } from "./limitReadings";
 import type { LimitPresentations } from "./UsageLimitAccount";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { DEFAULT_LIMITS_VIEW, type UsageLimitsView } from "./usagePagePreferences";
@@ -43,10 +43,13 @@ export function UsageLimitsSection({
     .flatMap(limitFamilies)
     .some((pool) => {
       const main = mainWindow(pool, wanted.window);
+      const reading = main && readPool(main, now);
+      // Old readings get no forecast, so nothing to estimate either.
+      if (!reading || reading.staleSince !== null) return false;
       // Simple only needs the hours its rate averages over.
-      const reach = main && (simple ? wanted.burnHours * HOUR : LIMIT_LOOK_BACK[main.kind]);
-      return main?.members.some(
-        ({ account, window }) => (historyOf(account, window)[0]?.at ?? now) > now - reach!,
+      const reach = simple ? wanted.burnHours * HOUR : LIMIT_LOOK_BACK[main.kind];
+      return reading.read.some(
+        ({ account, window }) => (historyOf(account, window)[0]?.at ?? now) > now - reach,
       );
     });
   const props = { presentations, now, historyOf, view, simple };

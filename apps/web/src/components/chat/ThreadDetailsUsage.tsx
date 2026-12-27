@@ -144,7 +144,13 @@ export function ThreadDetailsUsage({
     const { driver, accountLabel, window: first } = group[0];
     const readings = group.map(({ key, window, checkedAt }) => ({
       key,
-      reading: limitReading(window, now, showUsed, checkedAt),
+      reading: limitReading(
+        window,
+        now,
+        showUsed,
+        checkedAt,
+        resolved?.kind === "pool" && accountLabel === undefined ? resolved.unread : 0,
+      ),
     }));
     // An HTTP source names its own windows; nothing in them says which models they cover.
     const mainWindows = mainLimitWindows(
@@ -370,6 +376,8 @@ export function limitReading(
   showUsed: boolean,
   /** When a limit outside a pool was read; a pool's accounts say so themselves. */
   checkedAt?: string,
+  /** Accounts that could not be read at all, so the pool does not know them. */
+  unread = 0,
 ) {
   const reported = "members" in window ? window : null;
   const reading = reported && readPool(reported, now);
@@ -394,7 +402,9 @@ export function limitReading(
   const untilReset = pool ? next && paceRemainingPercent(next.member.window, now) : timeLeft;
   const ahead =
     pace === "ahead" && left > 0 && untilReset !== null && left < untilReset && untilReset < 100;
-  const tone = reset ? null : limitTone(left, ahead);
+  const uncounted = reset ? 0 : (reading?.uncounted ?? 0) + unread;
+  // An account not counted may have plenty, so there is nothing to warn about yet.
+  const tone = reset || uncounted > 0 ? null : limitTone(left, ahead);
   const staleSince = reading
     ? reading.staleSince
     : checkedAt === undefined
@@ -404,7 +414,7 @@ export function limitReading(
     window,
     pool,
     /** Accounts these numbers leave out until they are read again. */
-    uncounted: reset ? 0 : (reading?.uncounted ?? 0),
+    uncounted,
     // Past their reset, what each account had left says nothing either.
     weeklyMembers: reset ? null : weeklyMembers,
     left,
@@ -457,7 +467,8 @@ function LimitRow({
   const sourceLabels = from
     ? [...from.hubs, ...(from.signedIn ? [gt`Signed-in accounts`] : [])]
     : [];
-  const share = (percent: number) =>
+  const shownPercent = reading.uncounted > 0 ? `~${displayed}` : displayed;
+  const share = (percent: number | string) =>
     showUsed ? gt`${{ used: percent }}% used` : gt`${{ left: percent }}% left`;
   const accountName = ({ account }: LimitPoolMember) => {
     const name = account.displayName ?? account.email;
@@ -534,18 +545,18 @@ function LimitRow({
           {reading.reset ? (
             <span className="text-muted-foreground">{hasReset}</span>
           ) : reading.staleSince !== null ? (
-            <span className="text-muted-foreground">{share(displayed)}</span>
+            <span className="text-muted-foreground">{share(shownPercent)}</span>
           ) : showUsed ? (
             <T>
               <span className={limitValueColor(tone)}>
-                <Var>{displayed}</Var>%
+                <Var>{shownPercent}</Var>%
               </span>{" "}
               <span className="text-muted-foreground">used</span>
             </T>
           ) : (
             <T>
               <span className={limitValueColor(tone)}>
-                <Var>{displayed}</Var>%
+                <Var>{shownPercent}</Var>%
               </span>{" "}
               <span className="text-muted-foreground">left</span>
             </T>

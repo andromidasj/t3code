@@ -58,10 +58,25 @@ it("follows readings where there are any and estimates only what came before the
   const pool = forecast([account("a", 90, 6 * DAY, readings)]);
   expect(pool.measuredFrom).toBe(now - 2 * DAY);
   expect(pool.burnIsEstimate).toBe(false);
+  // Each point of the rate looks back six hours.
+  expect(pool.rateMeasuredFrom).toBe(now - 2 * DAY + 6 * HOUR);
   expect(limitValueAt(pool.history, now - DAY, "before")).toBe(80);
   expect(limitValueAt(pool.history, now - DAY, "after")).toBe(100);
   // Its window began six days earlier, so a third of that spend lay ahead of the view's start.
   expect(limitValueAt(pool.history, now - 4 * DAY)).toBeCloseTo(100 - (20 * 4) / 6);
+});
+
+it("does not take a limit blocked by another one for spending", () => {
+  const readings = [{ at: now - DAY, remaining: 81, resetsAt: now + 6 * DAY }];
+  const blocked = {
+    ...account("a", 80, 6 * DAY, readings),
+    usable: { remaining: 0, resetsAt: now + DAY },
+  };
+  const pool = forecast([blocked]);
+  expect(pool.current).toBe(0);
+  expect(pool.emptyAt).toBe(now);
+  expect(pool.burnPerHour).toBeCloseTo(1 / 24);
+  expect(limitValueAt(pool.projected, now + DAY)).toBe(100);
 });
 
 it("claims nothing about earlier windows when the current one says too little", () => {

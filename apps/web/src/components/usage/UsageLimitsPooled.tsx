@@ -6,6 +6,7 @@ import {
   type LimitPool,
   paceRemainingPercent,
   remainingPercent,
+  unreadLimitAccounts,
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
 import {
@@ -126,6 +127,7 @@ export function UsageLimitsPooled({
   const pools = collectLimitPools(collectLimitAccounts(presentations), now).filter(
     ({ windows }) => windows.length > 0,
   );
+  const unread = unreadLimitAccounts(presentations);
   const quotaSources = collectHttpQuotaSources(presentations);
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
@@ -157,6 +159,7 @@ export function UsageLimitsPooled({
                   usage={(usage ?? NO_USAGE).get(pool.driver) ?? []}
                   historyOf={historyOf}
                   now={now}
+                  unread={unread.get(pool.driver) ?? 0}
                   aside={asideOf(pool)}
                 />
               ))}
@@ -174,6 +177,7 @@ export function UsageLimitsPooled({
                     usage={(usage ?? NO_USAGE).get(pool.driver) ?? []}
                     historyOf={historyOf}
                     now={now}
+                    unread={unread.get(pool.driver) ?? 0}
                     aside={index === 0 ? asideOf(pool) : null}
                   />
                 )),

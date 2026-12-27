@@ -55,6 +55,13 @@ it("counts only current readings in what a pool has left, and dates old ones", (
   expect(readPool(mainWindow(old, "session")!, NOW).staleSince).toBe(NOW - 180 * 60_000);
 });
 
+it("calls a provider used up only on readings from the last hour", () => {
+  const spent = (readMinutesAgo: number) =>
+    poolOf(account("ada", "claudeAgent", [["seven_day", 100, 120]], readMinutesAgo));
+  expect(blockedUntil(spent(2), NOW)).toBe(NOW + 120 * 60_000);
+  expect(blockedUntil(spent(120), NOW)).toBeNull();
+});
+
 it("does not call Antigravity used up while one of its two allowances is left", () => {
   const pool = poolOf(
     account("ada", "antigravity", [

@@ -24,11 +24,14 @@ import { environmentSession, readEnvironmentScope, sessionHasScope } from "./ses
 
 const usageByWindowAtom = Atom.family((windowKey: string) =>
   Atom.make((get): readonly EnvironmentUsageStatus[] => {
-    const input = JSON.parse(windowKey) as UsageSummaryInput;
+    const { only, ...input } = JSON.parse(windowKey) as UsageSummaryInput & {
+      readonly only?: readonly EnvironmentId[];
+    };
     const presentations = get(environmentPresentations.presentationsAtom);
 
     const statuses: EnvironmentUsageStatus[] = [];
     for (const [environmentId, presentation] of presentations) {
+      if (only && !only.includes(environmentId)) continue;
       const isConnected = presentation.connection.phase === "connected";
       const sessionResult = get(environmentSession.sessionStateAtom(environmentId));
       const access = resolveUsageAccess(
@@ -113,8 +116,11 @@ export function useUsage(
   input: UsageSummaryInput,
   selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null = null,
   hiddenProviders: ReadonlySet<UsageProviderKind> = NO_HIDDEN_PROVIDERS,
+  /** Asks the selected environments alone, for a view that never switches between them. */
+  onlySelected = false,
 ): UsageView {
   const windowKey = JSON.stringify({
+    only: onlySelected && selectedEnvironmentIds ? [...selectedEnvironmentIds].sort() : undefined,
     sinceDay: input.sinceDay,
     untilDay: input.untilDay,
     timeZone: input.timeZone,
@@ -163,7 +169,7 @@ export function useUsage(
             readEnvironmentScope(environment.environmentId, AuthDiagnosticsReadScope),
         )
         .map(({ environmentId }) => environmentId),
-      input: nextInput ?? (JSON.parse(windowKey) as UsageSummaryInput),
+      input: nextInput ?? input,
     });
 
   const answeredCount = selectedEnvironments.filter(

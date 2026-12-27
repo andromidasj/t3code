@@ -48,13 +48,14 @@ function shortHash(text: string) {
   return hash.toString(36);
 }
 
-const loginOf = ({ driver, email }: LimitAccount) =>
-  email === undefined ? null : `${driver}:${email.toLowerCase()}`;
+/** The workspace too: switching it keeps the e-mail and swaps the limits. */
+const loginOf = ({ driver, email, workspaceId = "" }: LimitAccount) =>
+  email === undefined ? null : `${driver}:${email.toLowerCase()}:${workspaceId}`;
 
 /**
  * A name for each account that stays the same whichever computer reports it first. `account.key`
  * names the first computer connected, so by itself it would start the history over. `known` is
- * every account, as one e-mail can hold several workspaces with limits of their own.
+ * every account, as accounts of one e-mail that do not name their workspace look the same.
  */
 function historyIds(known: readonly LimitAccount[]) {
   const seen = new Map<string, number>();

@@ -38,7 +38,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   jumpLabel?: string | null;
   disabledReason?: string | null;
   /** The tightest usage limit this model spends, on the account this row runs on. */
-  limitPercent?: number | null;
+  limitPercent?: string | null;
   limitTone?: UsageTone;
   limitShowsUsed?: boolean;
   onToggleFavorite: (instanceId: ProviderInstanceId, slug: string) => void;
@@ -122,7 +122,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        {typeof props.limitPercent === "number" ? (
+        {props.limitPercent ? (
           <span
             className={cn(
               "whitespace-nowrap text-muted-foreground text-xs tabular-nums",

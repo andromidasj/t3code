@@ -31,7 +31,6 @@ import { Fragment, useState, type ReactNode } from "react";
 
 import { ThreadUsageRow } from "../../fork/ThreadUsageRow";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
-import { useNowMinute } from "../../hooks/useNowMinute";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
@@ -48,6 +47,7 @@ import { accountInitials } from "../usage/accountInitials";
 import { useReadAgo, useUncountedNote } from "../usage/limitNotes";
 import { readPool, staleReadAt } from "../usage/limitReadings";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
+import { useReadingsClock } from "../usage/useReadingsClock";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import {
@@ -114,8 +114,7 @@ export function ThreadDetailsUsage({
   );
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const canAnswer = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const nowMinute = useNowMinute();
-  const now = Date.parse(`${nowMinute}:00Z`);
+  const now = useReadingsClock(providers, sources);
   const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
   const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
 
@@ -129,6 +128,7 @@ export function ThreadDetailsUsage({
       key: `${window.kind}:${window.id}`,
       window,
       accountLabel: undefined,
+      checkedAt: limits?.checkedAt,
       driver: "members" in window ? window.members[0]?.account.driver : provider?.driver,
     })),
     ...quotas.map((quota) => ({ ...quota, driver: provider?.driver })),
@@ -142,14 +142,9 @@ export function ThreadDetailsUsage({
     Arr.groupBy(rows, ({ driver, accountLabel }) => JSON.stringify([driver, accountLabel])),
   ).map(([key, group]) => {
     const { driver, accountLabel, window: first } = group[0];
-    const readings = group.map(({ key, window }) => ({
+    const readings = group.map(({ key, window, checkedAt }) => ({
       key,
-      reading: limitReading(
-        window,
-        now,
-        showUsed,
-        accountLabel === undefined ? limits?.checkedAt : undefined,
-      ),
+      reading: limitReading(window, now, showUsed, checkedAt),
     }));
     // An HTTP source names its own windows; nothing in them says which models they cover.
     const mainWindows = mainLimitWindows(
@@ -410,7 +405,8 @@ export function limitReading(
     pool,
     /** Accounts these numbers leave out until they are read again. */
     uncounted: reset ? 0 : (reading?.uncounted ?? 0),
-    weeklyMembers,
+    // Past their reset, what each account had left says nothing either.
+    weeklyMembers: reset ? null : weeklyMembers,
     left,
     displayed,
     reset,
@@ -494,10 +490,16 @@ function LimitRow({
     ),
     uncountedNote(reading.uncounted),
     sourceLabels.length > 0 ? gt`From ${{ sources: sourceLabels.join(", ") }}` : null,
-    ...others.map(
-      (other) =>
-        gt`${{ label: other.window.label }}: ${{ value: other.reset ? hasReset : share(other.displayed) }}`,
-    ),
+    ...others.map((other) => {
+      const value = other.reset ? hasReset : share(other.displayed);
+      return gt`${{ label: other.window.label }}: ${{
+        value:
+          // The row's own date above covers a limit read with it.
+          other.staleSince === null || other.staleSince === reading.staleSince
+            ? value
+            : `${value} · ${readAgo(other.staleSince)}`,
+      }}`;
+    }),
   ].filter((detail) => detail !== null);
   const title = reading.reset
     ? gt`${{ label: window.label }}: reset since the last reading`

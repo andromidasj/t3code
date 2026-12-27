@@ -738,6 +738,8 @@ stays out. Contracts have no barrel any more (#64051): import from `@t3tools/con
 
 The Better T3 usage views replace upstream's `components/usage/` page, so on a version move take
 upstream's data changes (`usageLimits.ts`, `usageMerge.ts`, `state/usage.ts`) and keep the fork's drawing.
+Two small additions of ours live there: `LimitAccount.workspaceId`, and `useUsage` asking only the
+selected environments for the forecast.
 `state/limitHistory.ts` is started a minute after launch by `fork/limitHistoryRecorder.ts` and keeps at
 most 64 series in local storage. Mobile keeps upstream's screens.
 

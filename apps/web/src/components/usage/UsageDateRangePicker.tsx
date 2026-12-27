@@ -40,27 +40,38 @@ function daysBetween(since: Date, until: Date) {
   return Math.round((until.getTime() - since.getTime()) / 86_400_000) + 1;
 }
 
+/** The longest stretch a server reads by the hour. */
+const MAX_HOURLY = 86_400_000;
+
 /**
- * The usage window for a custom range. A single day reads hour by hour, like Past 24h; longer
- * ranges read day by day.
+ * The usage window for a custom range. A single day reads hour by hour, like Past 24h. Longer
+ * ranges read day by day, as do the 25 hours when the clocks go back and a day that just began.
  */
 export function makeRangeWindow(range: UsageDayRange, now = new Date()): UsageSummaryInput {
   const { timeZone } = makeWindow(1, now);
   const sinceDay = UsageDay.make(range.sinceDay);
   const untilDay = UsageDay.make(range.untilDay);
-  if (range.sinceDay !== range.untilDay) return { sinceDay, untilDay, timeZone, resolution: "day" };
+  const daily = { sinceDay, untilDay, timeZone, resolution: "day" } as const;
+  if (range.sinceDay !== range.untilDay) return daily;
   const start = parseDay(range.sinceDay);
   const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
   const untilMs = Math.min(end.getTime(), Math.floor(now.getTime() / 60_000) * 60_000);
+  const length = untilMs - start.getTime();
+  if (length <= 0 || length > MAX_HOURLY) return daily;
   return {
-    sinceDay,
-    untilDay,
-    timeZone,
+    ...daily,
     resolution: "hour",
     sinceTime: start.toISOString(),
     untilTime: new Date(untilMs).toISOString(),
   };
 }
+
+/**
+ * What a chart's hours are named after. Past 24h spans two days, so its hours are today's or
+ * yesterday's; a chosen day has none, so they carry its date.
+ */
+export const hourReference = ({ sinceDay, untilDay, untilTime }: UsageSummaryInput) =>
+  sinceDay === untilDay ? "" : untilTime;
 
 export function UsageDateRangePicker({
   presetDays,

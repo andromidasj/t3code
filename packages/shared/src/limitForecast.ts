@@ -4,7 +4,7 @@
  */
 
 const HOUR = 3_600_000;
-/** Below this, rounding in a provider's report is all that is left. */
+/** Below this, what is left shows as 0%. */
 const EMPTY = 0.5;
 const MAX_STEPS = 4_000;
 
@@ -190,6 +190,8 @@ export interface LimitForecast {
   readonly current: number;
   /** Percentage points an hour, over the chosen hours. Null while too little is known to say. */
   readonly burnPerHour: number | null;
+  /** Whether some of those hours came before an account's first reading. */
+  readonly burnIsEstimate: boolean;
   readonly history: readonly LimitPoint[];
   /** From here on every account's line was measured; before it, some are estimated. */
   readonly measuredFrom: number;
@@ -228,8 +230,9 @@ export function forecastLimits({
   );
   const known = Math.max(...past.map(({ track }) => track[0]?.at ?? now), reach);
   const from = Math.min(now, Math.max(since, known));
+  const rateStart = (at: number) => Math.max(known, at - burnHours * HOUR);
   const rateAt = (at: number) => {
-    const start = Math.max(known, at - burnHours * HOUR);
+    const start = rateStart(at);
     // Under a quarter of an hour of data, one rounded percent would read as a sprint.
     if (at - start < HOUR / 4) return null;
     return (
@@ -254,7 +257,7 @@ export function forecastLimits({
   let at = now;
   for (let step = 0; step < MAX_STEPS && at < until; step += 1) {
     const spending = state
-      .filter((account) => account.left > EMPTY)
+      .filter((account) => account.left >= EMPTY)
       .sort((a, b) => (a.resetsAt ?? Infinity) - (b.resetsAt ?? Infinity))[0];
     if (!spending && emptyAt === null && state.length > 0) emptyAt = at;
     const burning = spending && rate > 0 ? spending : undefined;
@@ -289,6 +292,8 @@ export function forecastLimits({
     capacity: accounts.length * 100,
     current: state.reduce((sum, { line }) => sum + line[0]!.value, 0),
     burnPerHour,
+    burnIsEstimate:
+      burnPerHour !== null && past.some(({ measuredFrom }) => measuredFrom > rateStart(now)),
     history: sumTracks(
       past.map(({ track }) => track),
       from,

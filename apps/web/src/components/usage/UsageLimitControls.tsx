@@ -1,13 +1,6 @@
-import {
-  collectLimitAccounts,
-  collectLimitPools,
-  type LimitPool,
-} from "@t3tools/shared/usageLimits";
 import { useGT } from "gt-react";
-import { BotIcon, ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
+import { ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
 
-import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import {
   Menu,
@@ -20,90 +13,13 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "../ui/menu";
-import type { LimitPresentations } from "./UsageLimitAccount";
 import type { UsageLimitsDetail, UsageLimitsView } from "./usagePagePreferences";
 
-const ALL = "all";
 const DETAILS = ["simple", "detailed"] as const;
 const WINDOWS = ["weekly", "session"] as const;
 const CHARTS = ["remaining", "rate"] as const;
 const BURN_HOURS = [1, 3, 6, 24] as const;
 const FUTURES = ["same", "double", "half", "none"] as const;
-
-/** Takes the provider filter's place on Limits: one provider or all, each with its accounts. */
-export function LimitProviderFilter({
-  presentations,
-  now,
-  selected,
-  onSelect,
-}: {
-  readonly presentations: LimitPresentations;
-  readonly now: number;
-  readonly selected: LimitPool["driver"] | null;
-  readonly onSelect: (driver: LimitPool["driver"] | null) => void;
-}) {
-  const gt = useGT();
-  const pools = collectLimitPools(collectLimitAccounts(presentations), now).filter(
-    ({ windows }) => windows.length > 0,
-  );
-  const nameOf = (driver: LimitPool["driver"]) =>
-    providerClients.get(driver)?.label ?? String(driver);
-  const current = pools.find(({ driver }) => driver === selected);
-  const label = current ? nameOf(current.driver) : gt`All providers`;
-  const count = (accounts: number) => (
-    <span className="ms-auto ps-4 text-muted-foreground tabular-nums">{accounts}</span>
-  );
-  return (
-    <Menu>
-      <MenuTrigger
-        render={<Button size="sm" variant="outline" />}
-        aria-label={gt`Providers: ${{ label }}`}
-        className="min-w-0 max-w-60"
-      >
-        {current ? (
-          <ProviderInstanceIcon
-            driverKind={current.driver}
-            displayName={label}
-            iconClassName="size-4"
-          />
-        ) : (
-          <BotIcon aria-hidden className="size-4" />
-        )}
-        <span className="hidden min-w-0 truncate @4xl/usage-page:inline">{label}</span>
-        <ChevronDownIcon aria-hidden className="size-3 shrink-0 text-muted-foreground/70" />
-      </MenuTrigger>
-      <MenuPopup align="end">
-        <MenuRadioGroup
-          value={current?.driver ?? ALL}
-          onValueChange={(value) =>
-            onSelect(pools.find(({ driver }) => driver === value)?.driver ?? null)
-          }
-        >
-          <MenuRadioItem value={ALL} closeOnClick>
-            <span className="flex min-w-0 items-center gap-2">
-              {gt`All providers`}
-              {count(pools.reduce((sum, { accounts }) => sum + accounts.length, 0))}
-            </span>
-          </MenuRadioItem>
-          <MenuSeparator />
-          {pools.map(({ driver, accounts }) => (
-            <MenuRadioItem key={driver} value={driver} closeOnClick>
-              <span className="flex min-w-0 items-center gap-2">
-                <ProviderInstanceIcon
-                  driverKind={driver}
-                  displayName={nameOf(driver)}
-                  iconClassName="size-3.5"
-                />
-                <span className="truncate">{nameOf(driver)}</span>
-                {count(accounts.length)}
-              </span>
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-      </MenuPopup>
-    </Menu>
-  );
-}
 
 export function useFutureUsageLabels(): Record<UsageLimitsView["future"], string> {
   const gt = useGT();

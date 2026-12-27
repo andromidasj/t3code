@@ -22,7 +22,14 @@ import { LIMIT_LOOK_BACK, type LimitHistoryOf } from "../../state/limitHistory";
 import { UsageMeter } from "../chat/UsageMeter";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
-import { blockedUntil, limitFamilies, mainWindow, readingState, readPool } from "./limitReadings";
+import {
+  blockedUntil,
+  isScopedLimit,
+  limitFamilies,
+  mainWindow,
+  readingState,
+  readPool,
+} from "./limitReadings";
 import { useFutureUsageLabels } from "./UsageLimitControls";
 import { useReadAgo, useUncountedNote } from "./limitNotes";
 import { AccountName, CreditCount, LimitTrigger } from "./UsageLimitAccount";
@@ -126,7 +133,7 @@ function Figures({
   const locale = useLocale();
   const formatMoment = useMomentFormat(now);
   const futures = useFutureUsageLabels();
-  const { emptyAt, nextReset, burnPerHour } = forecast;
+  const { emptyAt, nextReset, burnPerHour, burnIsEstimate } = forecast;
   const tooEarly = gt`Too early to tell`;
   return (
     <dl className="flex flex-col divide-y divide-border/60 @4xl/usage-page:mt-auto @4xl/usage-page:mb-3">
@@ -147,13 +154,17 @@ function Figures({
           )}
         </Figure>
       )}
-      {nextReset ? (
-        <Figure label={gt`Next reset`}>
-          {nextReset.restores >= 1 ? `+${Math.round(nextReset.restores)}% ` : null}
-          <span className="font-normal">{formatMoment(nextReset.at)}</span>
-        </Figure>
+      {nextReset ? <Figure label={gt`Next reset`}>{formatMoment(nextReset.at)}</Figure> : null}
+      {nextReset && nextReset.restores >= 1 ? (
+        <Figure label={gt`It restores (estimate)`}>+{Math.round(nextReset.restores)}%</Figure>
       ) : null}
-      <Figure label={gt`Burn rate, last ${{ hours: view.burnHours }}h`}>
+      <Figure
+        label={
+          burnIsEstimate
+            ? gt`Burn rate, last ${{ hours: view.burnHours }}h (estimate)`
+            : gt`Burn rate, last ${{ hours: view.burnHours }}h`
+        }
+      >
         {burnPerHour === null ? tooEarly : gt`${{ rate: formatRate(burnPerHour, locale) }}%/h`}
       </Figure>
       {view.future === "same" ? null : (
@@ -212,7 +223,10 @@ function AccountMeters({
         }
         const state = readingState(member, now);
         const remaining = remainingPercent(member.window);
-        const reset = window.resets.find((entry) => entry.member === member);
+        // Its share of the pool as the total above counts it.
+        const reset = readPool(window, now).window.resets.find(
+          (entry) => entry.member.account.key === account.key,
+        );
         const evenPace = state === "reset" ? null : paceRemainingPercent(member.window, now);
         return (
           <LimitTrigger
@@ -328,7 +342,9 @@ function LimitVerdict({ pool, ...source }: PoolProps) {
   );
   const forecasts = mains.flatMap((main) => {
     const found = forecastWindow(main, source, DEFAULT_LIMITS_VIEW);
-    return found ? [{ main, staleSince: found.staleSince, ...found.forecast }] : [];
+    return found
+      ? [{ main, staleSince: found.staleSince, uncounted: found.uncounted, ...found.forecast }]
+      : [];
   });
   const staleSince = forecasts.flatMap((entry) => entry.staleSince ?? []);
   if (staleSince.length > 0) return readAgo(Math.min(...staleSince));
@@ -338,7 +354,12 @@ function LimitVerdict({ pool, ...source }: PoolProps) {
     .sort((left, right) => left.emptyAt! - right.emptyAt!)[0];
   if (first) {
     // Allowances that do not cover for each other are named, as the other one may be fine.
-    const limit = mains.length > 1 ? labelFor(first.main) : null;
+    const limit = mains.length > 1 || isScopedLimit(first.main) ? labelFor(first.main) : null;
+    if (first.emptyAt! <= now && first.uncounted > 0) {
+      return limit
+        ? gt`${{ limit }}: used up on every account read lately`
+        : gt`Used up on every account read lately`;
+    }
     return (
       <span className="text-warning-foreground">
         {first.emptyAt! <= now
@@ -428,6 +449,8 @@ export function UsageLimitPool({
   if (!main) return null;
   const found = forecastWindow(main, source, view);
   const staleSince = found?.staleSince ?? null;
+  // An old reading is dated and left at that: a forecast from it would speak for now.
+  const current = staleSince === null ? found : null;
   const note = found ? uncountedNote(found.uncounted) : null;
   const label = labelFor(main);
   const left: Record<LimitPoolWindow["kind"], string> = {
@@ -484,31 +507,33 @@ export function UsageLimitPool({
           )}
           {note === null ? null : <p className="text-xs text-muted-foreground">{note}</p>}
         </div>
-        {found ? (
-          <Figures forecast={found.forecast} until={found.until} now={now} view={view} />
+        {current ? (
+          <Figures forecast={current.forecast} until={current.until} now={now} view={view} />
         ) : null}
       </div>
       {/* Moved into the gap so the plot, not its axis labels, starts on the shared line. */}
       <div className="min-w-0 @4xl/usage-page:-ms-14">
         {/* As tall as the row above the other tabs' chart, so the plot starts where theirs does. */}
         <p className="ms-14 mb-4 flex min-h-8 items-center text-xs text-muted-foreground">
-          {view.chart === "rate"
-            ? gt`${{ limit: label }} limit, how fast it drains`
-            : showUsed
-              ? gt`${{ limit: label }} limit, used over time`
-              : gt`${{ limit: label }} limit, left over time`}
+          {current === null
+            ? gt`No forecast until this limit is read again`
+            : view.chart === "rate"
+              ? gt`${{ limit: label }} limit, how fast it drains`
+              : showUsed
+                ? gt`${{ limit: label }} limit, used over time`
+                : gt`${{ limit: label }} limit, left over time`}
         </p>
-        {found ? (
+        {current ? (
           <UsageLimitChart
-            forecast={found.forecast}
-            accounts={found.accounts}
+            forecast={current.forecast}
+            accounts={current.accounts}
             chart={view.chart}
             showUsed={showUsed}
             color={barColor(pool.driver)}
             choice={JSON.stringify([view, showUsed, main.id])}
             now={now}
-            since={found.since}
-            until={found.until}
+            since={current.since}
+            until={current.until}
           />
         ) : null}
       </div>

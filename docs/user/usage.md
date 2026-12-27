@@ -3,7 +3,7 @@
 Track token usage, cache hit rates, estimated API-equivalent costs, and pooled subscription quotas across all connected environments.
 
 - **Open Usage**: Click **Usage** in the sidebar, press `mod+u` (web/desktop outside terminals), or pick **Usage** on mobile.
-- **Quick shortcuts** (web/desktop on Usage): `C` (Cost), `T` (Tokens), `L` (Limits), `mod+Shift+←/→` (previous / next tab), `1/2/3/4` or `mod+Shift+1/2/3/4` (24h / 7d / 30d / 90d), `Esc` (back).
+- **Quick shortcuts** (web/desktop on Usage): `C` (Cost), `T` (Tokens), `L` (Limits), `mod+Shift+←/→` (previous / next tab), `1/2/3/4` or `mod+Shift+1/2/3/4` (24h / 7d / 30d / 90d; on macOS the last two are `Cmd+Option+3/4`), `Esc` (back).
 
 On web and desktop, open the period picker on Cost or Tokens to choose a custom range: pick two dates in either order, or the same date twice for an hourly view.
 

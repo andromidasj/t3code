@@ -11,6 +11,7 @@ import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { figureClass, USAGE_GRID } from "./usageLayout";
+import { hourReference } from "./UsageDateRangePicker";
 import { UsageProviderChart, type UsageChartMetric } from "./UsageProviderChart";
 import type { UsageChartView } from "./usagePagePreferences";
 import { UsageProviderMark } from "./UsageProviderMark";
@@ -228,7 +229,7 @@ export function UsageSummary({
           hours={hours}
           hourly={merged.hourly}
           metric={metric}
-          referenceTime={shownWindow.untilTime}
+          referenceTime={hourReference(shownWindow)}
           resolution={shownWindow.resolution === "hour" ? "hour" : "day"}
           timeZone={shownWindow.timeZone}
           hour12={hour12}

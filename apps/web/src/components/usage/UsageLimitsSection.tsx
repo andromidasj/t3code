@@ -1,9 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import {
-  collectLimitAccounts,
-  collectLimitPools,
-  type LimitPool,
-} from "@t3tools/shared/usageLimits";
+import { collectLimitAccounts, collectLimitPools } from "@t3tools/shared/usageLimits";
 import type { ComponentProps } from "react";
 
 import { LIMIT_LOOK_BACK, useLimitHistory } from "../../state/limitHistory";
@@ -29,16 +25,14 @@ export function UsageLimitsSection({
   presentations,
   allPresentations,
   selectedEnvironmentIds,
-  provider,
   now,
   view,
   simple,
 }: {
   readonly presentations: LimitPresentations;
-  /** Every environment, selected or not: the history is named after all of them. */
+  /** Before the page's filters: the history is named after every account. */
   readonly allPresentations: LimitPresentations;
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
-  readonly provider: LimitPool["driver"] | null;
   readonly now: number;
   readonly view: UsageLimitsView;
   readonly simple: boolean;
@@ -55,7 +49,7 @@ export function UsageLimitsSection({
         ({ account, window }) => (historyOf(account, window)[0]?.at ?? now) > now - reach!,
       );
     });
-  const props = { presentations, provider, now, historyOf, view, simple };
+  const props = { presentations, now, historyOf, view, simple };
   return isHistoryShort ? (
     <EstimatedLimits {...props} selectedEnvironmentIds={selectedEnvironmentIds} />
   ) : (

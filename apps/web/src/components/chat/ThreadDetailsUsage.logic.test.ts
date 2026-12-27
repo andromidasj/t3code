@@ -7,6 +7,7 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 
+import { readModelLimit } from "./modelPickerLimits";
 import {
   limitHasReset,
   mainLimitWindows,
@@ -18,6 +19,8 @@ const now = Date.parse("2026-10-30T12:00:00.000Z");
 const checkedAt = "2026-10-30T11:59:00.000Z";
 const claude = ProviderDriverKind.make("claudeAgent");
 const codex = ProviderDriverKind.make("codex");
+const cursor = ProviderDriverKind.make("cursor");
+const [own, api] = ["autoPercentUsed", "apiPercentUsed"];
 const instanceId = ProviderInstanceId.make("claudeAgent");
 
 function limitsAt(usedPercent: number): ServerProviderUsageLimits {
@@ -198,5 +201,58 @@ describe("limitHasReset", () => {
       expect(limitHasReset(limit, now)).toBe(false);
       expect(limitHasReset(limit, afterReset)).toBe(true);
     }
+  });
+});
+
+describe("readModelLimit", () => {
+  const reading = (used: Record<string, number>, minutesAgo = 1): ServerProviderUsageLimits => ({
+    checkedAt: new Date(now - minutesAgo * 60_000).toISOString(),
+    windows: Object.entries(used).map(([id, usedPercent]) => ({
+      id,
+      kind: id === "five_hour" || id === "primary" ? ("session" as const) : ("weekly" as const),
+      label: id,
+      usedPercent,
+      resetsAt: "2026-10-31T12:00:00.000Z",
+    })),
+  });
+
+  it.each([
+    [claude, "sonnet", { five_hour: 20, seven_day: 30, monthly_spend: 100 }, "seven_day", "70"],
+    [codex, "gpt-5", { primary: 20, secondary: 30, individual: 100 }, "secondary", "70"],
+    [cursor, "auto", { totalPercentUsed: 72, autoPercentUsed: 40, apiPercentUsed: 10 }, own, "60"],
+    [cursor, "auto", { totalPercentUsed: 72, autoPercentUsed: 100, apiPercentUsed: 10 }, api, "90"],
+    [
+      cursor,
+      "sonnet",
+      { totalPercentUsed: 72, autoPercentUsed: 99, apiPercentUsed: 10 },
+      api,
+      "90",
+    ],
+  ])("shows %s %s only what would stop it", (driver, model, used, label, percent) => {
+    const provider = { ...claudeInstance(reading(used)), driver };
+    expect(readModelLimit(instanceId, model, [provider], [], now, false)).toMatchObject({
+      label,
+      percent,
+      uncounted: 0,
+    });
+  });
+
+  it("marks a hub's number as partial while one of its accounts is unread", () => {
+    const spent = { id: "a", limits: reading({ seven_day: 100 }) };
+    const read = (limits: ServerProviderUsageLimits) =>
+      readModelLimit(
+        instanceId,
+        "sonnet",
+        [claudeInstance(unsupported)],
+        [hub("Hub", [spent, { id: "b", limits }])],
+        now,
+        false,
+      );
+    const partial = { percent: "~0", tone: null, uncounted: 1 };
+    expect(read(reading({ seven_day: 10 }, 95))).toMatchObject(partial);
+    expect(read({ checkedAt, windows: [], unavailable: { reason: "probeFailed" } })).toMatchObject(
+      partial,
+    );
+    expect(read(reading({ seven_day: 10 }))).toMatchObject({ percent: "45", uncounted: 0 });
   });
 });

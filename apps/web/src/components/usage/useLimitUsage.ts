@@ -22,8 +22,8 @@ export function useLimitUsage(environmentIds: ReadonlySet<EnvironmentId> | null)
     days: makeWindow(LIMIT_HISTORY_DAYS),
     hours: makeWindow(1, undefined, "hour"),
   }));
-  const { daily } = useUsage(windows.days, environmentIds).merged;
-  const { hourly } = useUsage(windows.hours, environmentIds).merged;
+  const { daily } = useUsage(windows.days, environmentIds, undefined, true).merged;
+  const { hourly } = useUsage(windows.hours, environmentIds, undefined, true).merged;
   const hoursFrom = Date.parse(windows.hours.sinceTime ?? "");
   const now = Date.parse(windows.hours.untilTime ?? "");
   return new Map(

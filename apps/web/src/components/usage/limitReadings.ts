@@ -1,14 +1,22 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ServerProviderUsageWindow,
+  UsageLimitSourceSnapshots,
+} from "@t3tools/contracts/providerUsageLimits";
 import {
   collectLimitPools,
   displayLimitWindows,
   exhaustedUsageWindow,
-  type LimitAccount,
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
+  type LimitPresentations,
   windowLimitsModel,
 } from "@t3tools/shared/usageLimits";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import * as Arr from "effect/Array";
+
+import { PROVIDER_PRESENTATION } from "./usageProviders";
 
 const HOUR = 3_600_000;
 /** Servers read limits every few minutes, so an hour without a reading means something stopped. */
@@ -75,26 +83,81 @@ export function readPool(window: LimitPoolWindow, now: number) {
   };
 }
 
-/** When a reading next turns stale or passes its reset, so the page can wait for just that. */
-export function nextReadingChange(accounts: readonly LimitAccount[], now: number): number | null {
-  const times = accounts
-    .flatMap(({ limits }) => [
-      // One past the hour, as a reading is stale only after it.
-      parseTime(limits.checkedAt) + STALE_AFTER + 1,
-      ...limits.windows.map(({ resetsAt }) => parseTime(resetsAt)),
-    ])
-    .filter((at) => at > now);
+type LimitPresentation = LimitPresentations extends ReadonlyMap<EnvironmentId, infer P> ? P : never;
+
+export interface LimitRead {
+  readonly checkedAt: string;
+  readonly windows: ReadonlyArray<{ readonly resetsAt?: string | undefined }>;
+}
+
+/** When a reading turns stale, and when each of its limits resets. */
+export const readingChanges = ({ checkedAt, windows }: LimitRead) => [
+  // One past the hour, as a reading is stale only after it.
+  parseTime(checkedAt) + STALE_AFTER + 1,
+  ...windows.map(({ resetsAt }) => parseTime(resetsAt)),
+];
+
+/** Every quota an HTTP source reports, dated by the source's own check. */
+export const httpReads = (sources: UsageLimitSourceSnapshots): readonly LimitRead[] =>
+  sources.flatMap(({ checkedAt, quotaAccounts }) =>
+    (quotaAccounts ?? []).map(({ windows }) => ({ checkedAt, windows })),
+  );
+
+/** The computers and providers the page's filters leave. */
+export function visibleLimits<Presentation extends LimitPresentation>(
+  presentations: ReadonlyMap<EnvironmentId, Presentation>,
+  environmentIds: ReadonlySet<EnvironmentId> | null,
+  hiddenProviders: ReadonlySet<UsageProviderKind>,
+): ReadonlyMap<EnvironmentId, Presentation> {
+  const hidden = new Set(
+    [...hiddenProviders].map((provider) => PROVIDER_PRESENTATION[provider].driverKind),
+  );
+  const isVisible = ({ driver }: { readonly driver: LimitPool["driver"] }) => !hidden.has(driver);
+  return new Map(
+    [...presentations].flatMap(([id, presentation]) => {
+      if (environmentIds !== null && !environmentIds.has(id)) return [];
+      const config = presentation.serverConfig;
+      if (hidden.size === 0 || config === null) return [[id, presentation] as const];
+      const serverConfig = {
+        ...config,
+        providers: config.providers.filter(isVisible),
+        usageLimitSources: config.usageLimitSources?.flatMap((source) => {
+          const accounts = source.accounts.filter(isVisible);
+          // A hub left without accounts by the filter has nothing to report missing.
+          return accounts.length === 0 && source.accounts.length > 0
+            ? []
+            : [{ ...source, accounts }];
+        }),
+      };
+      return [[id, { ...presentation, serverConfig }] as const];
+    }),
+  );
+}
+
+/** The next moment a reading changes meaning, so the page can wait for just that. */
+export function nextReadingChange(reads: readonly LimitRead[], now: number): number | null {
+  const times = reads.flatMap(readingChanges).filter((at) => at > now);
   return times.length === 0 ? null : Math.min(...times);
 }
 
-function familyOf(driver: LimitPool["driver"], { id }: LimitPoolWindow) {
+/** A budget for some models only, which says nothing about the rest of its provider. */
+const isBudget = (window: Pick<ServerProviderUsageWindow, "modelIds" | "providerIds">) =>
+  window.modelIds !== undefined || window.providerIds !== undefined;
+
+/** Whether running out of this limit leaves the provider's other models usable. */
+export const isScopedLimit = (window: LimitPoolWindow) =>
+  !windowLimitsModel(window, null) || window.members.some((member) => isBudget(member.window));
+
+function familyOf(driver: LimitPool["driver"], window: LimitPoolWindow) {
+  const { id } = window;
+  if (window.members.some((member) => isBudget(member.window))) return id;
   if (driver === "antigravity") return id.replace(/-[^-]+$/, "");
   return driver === "cursor" ? id : "";
 }
 
 /**
  * Splits a provider into allowances that do not cover for each other: Antigravity meters Gemini
- * apart from Claude and GPT, and Cursor its own models apart from the rest.
+ * apart from Claude and GPT, Cursor its own models apart from the rest, and OpenCode each budget.
  */
 export function limitFamilies(pool: LimitPool): readonly LimitPool[] {
   const families = Object.values(
@@ -120,15 +183,19 @@ export function mainWindow(pool: LimitPool, wanted: "weekly" | "session") {
   for (const kind of order) {
     const ofKind = windows.filter((window) => window.kind === kind);
     // A limit on some models only does not speak for the provider.
-    const found = ofKind.find((window) => windowLimitsModel(window, null)) ?? ofKind[0];
+    const found = ofKind.find((window) => !isScopedLimit(window)) ?? ofKind[0];
     if (found) return found;
   }
   return undefined;
 }
 
-/** When a provider with nothing usable comes back, or null while any account can still work. */
+/**
+ * When a provider with nothing usable comes back, or null while any account can still work or was
+ * not read lately enough to say.
+ */
 export function blockedUntil({ driver, accounts }: LimitPool, now: number): number | null {
   const returns = accounts.map(({ limits }) => {
+    if (staleReadAt(limits.checkedAt, now) !== null || limits.windows.some(isBudget)) return now;
     const spent = exhaustedUsageWindow({ driver, models: [], usageLimits: limits }, now, null);
     if (!spent) return now;
     const at = parseTime(spent.resetsAt);

@@ -36,6 +36,7 @@ it("spends the account that resets first, then refills it, and says when all are
   expect(pool.capacity).toBe(200);
   expect(pool.current).toBe(150);
   expect(pool.burnPerHour! * 24).toBeCloseTo(22);
+  expect(pool.burnIsEstimate).toBe(true);
   // "late" resets first, so it alone is spent until then and gets all of that back.
   expect(pool.nextReset?.at).toBe(now + 2 * DAY);
   expect(pool.nextReset?.restores).toBeCloseTo(54);
@@ -56,6 +57,7 @@ it("follows readings where there are any and estimates only what came before the
   ];
   const pool = forecast([account("a", 90, 6 * DAY, readings)]);
   expect(pool.measuredFrom).toBe(now - 2 * DAY);
+  expect(pool.burnIsEstimate).toBe(false);
   expect(limitValueAt(pool.history, now - DAY, "before")).toBe(80);
   expect(limitValueAt(pool.history, now - DAY, "after")).toBe(100);
   // Its window began six days earlier, so a third of that spend lay ahead of the view's start.

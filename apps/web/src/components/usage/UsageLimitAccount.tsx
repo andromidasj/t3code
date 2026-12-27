@@ -329,7 +329,6 @@ interface LimitTriggerProps {
   readonly reset: LimitPoolWindow["resets"][number] | undefined;
   readonly now: number;
   readonly className?: string;
-  readonly onActiveChange?: (active: boolean) => void;
   readonly children: ReactNode;
 }
 
@@ -380,7 +379,6 @@ function LimitTriggerButton({
   redeem,
   now,
   className,
-  onActiveChange,
   children,
 }: LimitTriggerProps & { readonly redeem: SegmentPayload["redeem"] }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
@@ -425,10 +423,6 @@ function LimitTriggerButton({
         <button
           type="button"
           aria-label={label}
-          onPointerEnter={() => onActiveChange?.(true)}
-          onPointerLeave={() => onActiveChange?.(false)}
-          onFocus={() => onActiveChange?.(true)}
-          onBlur={() => onActiveChange?.(false)}
           className={cn(
             "min-w-0 cursor-pointer rounded-md text-start outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[popup-open]:bg-muted/50",
             className,

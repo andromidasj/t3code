@@ -33,7 +33,8 @@ import {
   SegmentPopoverContext,
   type SegmentPayload,
 } from "./UsageLimitAccount";
-import { limitFamilies } from "./limitReadings";
+import { useReadAgo } from "./limitNotes";
+import { limitFamilies, staleReadAt } from "./limitReadings";
 import { SimpleLimitPool, UsageLimitPool } from "./UsageLimitPool";
 import { DEFAULT_LIMITS_VIEW, type UsageLimitsView } from "./usagePagePreferences";
 import type { LimitUsage } from "./useLimitUsage";
@@ -102,7 +103,6 @@ const NO_HISTORY: LimitHistoryOf = () => [];
 export function UsageLimitsPooled({
   presentations,
   now,
-  provider = null,
   usage = null,
   historyOf = NO_HISTORY,
   view = DEFAULT_LIMITS_VIEW,
@@ -110,8 +110,6 @@ export function UsageLimitsPooled({
 }: {
   readonly presentations: LimitPresentations;
   readonly now: number;
-  /** Leaves only this one. */
-  readonly provider?: LimitPool["driver"] | null;
   /** Fills in the time before the first reading. Null when readings cover the whole view. */
   readonly usage?: LimitUsage | null;
   readonly historyOf?: LimitHistoryOf;
@@ -122,20 +120,18 @@ export function UsageLimitsPooled({
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
   const m = useMessages();
+  const readAgo = useReadAgo(now);
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
   const pools = collectLimitPools(collectLimitAccounts(presentations), now).filter(
     ({ windows }) => windows.length > 0,
   );
-  // The picked provider can leave with its environment.
-  const selected = pools.some(({ driver }) => driver === provider) ? provider : null;
   const quotaSources = collectHttpQuotaSources(presentations);
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
   const unplacedLinks = externalLinks.filter(
     (link) => !pools.some((pool) => pool.driver === link.driver),
   );
-  const shownPools = pools.filter(({ driver }) => selected === null || driver === selected);
   const asideOf = (pool: LimitPool) =>
     externalLinks
       .filter((link) => link.driver === pool.driver)
@@ -152,9 +148,9 @@ export function UsageLimitsPooled({
       ) : null}
       <SegmentPopoverContext value={segmentPopover}>
         {simple ? (
-          shownPools.length > 0 && (
+          pools.length > 0 && (
             <div className="flex flex-col">
-              {shownPools.map((pool) => (
+              {pools.map((pool) => (
                 <SimpleLimitPool
                   key={pool.driver}
                   pool={pool}
@@ -169,7 +165,7 @@ export function UsageLimitsPooled({
         ) : pools.length > 0 ? (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-8">
-              {shownPools.flatMap((pool) =>
+              {pools.flatMap((pool) =>
                 limitFamilies(pool).map((family, index) => (
                   <UsageLimitPool
                     key={`${pool.driver}:${family.windows[0]!.id}`}
@@ -217,7 +213,12 @@ export function UsageLimitsPooled({
               {account.windows.map((window) => {
                 const remaining = remainingPercent(window);
                 const hasReset = Date.parse(window.resetsAt ?? "") <= now;
-                const reset = hasReset ? null : formatResetsIn(window, now, m);
+                const staleSince = hasReset ? null : staleReadAt(source.checkedAt, now);
+                const detail = hasReset
+                  ? null
+                  : staleSince === null
+                    ? formatResetsIn(window, now, m)
+                    : readAgo(staleSince);
                 const evenPace = hasReset ? null : paceRemainingPercent(window, now);
                 return (
                   <div
@@ -232,10 +233,16 @@ export function UsageLimitsPooled({
                           : showUsed
                             ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
                             : gt`${{ remaining }}% left`}
-                        {reset ? ` · ${reset}` : ""}
+                        {detail ? ` · ${detail}` : ""}
                       </span>
                     </div>
-                    <span aria-hidden className="relative h-2.5 rounded-xs">
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "relative h-2.5 rounded-xs",
+                        staleSince !== null && "opacity-50",
+                      )}
+                    >
                       <UsageMeter
                         fill={hasReset ? 0 : usageLimitDisplayPercent(remaining, showUsed)}
                         mark={

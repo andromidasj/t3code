@@ -1,9 +1,12 @@
 import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { collectLimitAccounts, usesChatGptSharing } from "@t3tools/shared/usageLimits";
+import {
+  collectHttpQuotaSources,
+  collectLimitAccounts,
+  usesChatGptSharing,
+} from "@t3tools/shared/usageLimits";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as Atom from "effect/reactivity/Atom";
 import {
   USAGE_CONTRACT_VERSION,
@@ -67,12 +70,17 @@ import { ScrollArea } from "../ui/scroll-area";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import type { UsageAccessPrompt } from "@t3tools/client-runtime/state/usage-access";
 import { UsageAccessQuestion } from "./UsageAccessDialog";
-import { LimitProviderFilter, LimitViewMenu } from "./UsageLimitControls";
-import { nextReadingChange } from "./limitReadings";
+import { LimitViewMenu } from "./UsageLimitControls";
+import { httpReads, nextReadingChange, visibleLimits } from "./limitReadings";
 import { UsageLimitsSection } from "./UsageLimitsSection";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageModelDialog } from "./UsageModelDialog";
-import { makeRangeWindow, UsageDateRangePicker, type UsageDayRange } from "./UsageDateRangePicker";
+import {
+  hourReference,
+  makeRangeWindow,
+  UsageDateRangePicker,
+  type UsageDayRange,
+} from "./UsageDateRangePicker";
 import { UsageBreakdown } from "./UsageBreakdownTable";
 import { UsageProviderMark } from "./UsageProviderMark";
 import { UsageSkeleton } from "./UsageSkeleton";
@@ -208,7 +216,6 @@ export function UsagePage() {
   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
-  const [limitProvider, setLimitProvider] = useState<ProviderDriverKind | null>(null);
   const hiddenProviders = new Set(preferences.hiddenProviders);
   const { days: windowDays, window } = windowSelection;
   const {
@@ -228,10 +235,10 @@ export function UsagePage() {
   const presentationsWithProviders = useAtomValue(
     environmentPresentations.presentationsWithProvidersAtom,
   );
-  const limitPresentations = new Map(
-    [...presentationsWithProviders].filter(
-      ([id]) => selectedEnvironmentIds === null || selectedEnvironmentIds.has(id),
-    ),
+  const limitPresentations = visibleLimits(
+    presentationsWithProviders,
+    selectedEnvironmentIds,
+    hiddenProviders,
   );
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -387,12 +394,17 @@ export function UsagePage() {
 
   // Time stands still on Limits, so nothing repaints, until a reading arrives, turns stale or
   // passes its reset.
-  const limitAccounts = showingLimits ? collectLimitAccounts(limitPresentations) : [];
-  const newestReading = limitAccounts.reduce(
-    (newest, { limits }) => (limits.checkedAt > newest ? limits.checkedAt : newest),
+  const limitReads = showingLimits
+    ? [
+        ...collectLimitAccounts(limitPresentations).map(({ limits }) => limits),
+        ...httpReads(collectHttpQuotaSources(limitPresentations)),
+      ]
+    : [];
+  const newestReading = limitReads.reduce(
+    (newest, { checkedAt }) => (checkedAt > newest ? checkedAt : newest),
     "",
   );
-  const limitsChangeAt = nextReadingChange(limitAccounts, limitsNow);
+  const limitsChangeAt = nextReadingChange(limitReads, limitsNow);
   if (limitsClock.reading !== newestReading) setLimitsClock(() => clockAt(newestReading));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one timer for the next moment a shown reading changes meaning
   useEffect(() => {
@@ -486,22 +498,13 @@ export function UsagePage() {
           contractMismatches={merged.contractMismatches}
           onOpenModelPrices={() => setPriceDialog({})}
         />
-        {showingLimits ? (
-          <LimitProviderFilter
-            presentations={limitPresentations}
-            now={limitsNow}
-            selected={limitProvider}
-            onSelect={setLimitProvider}
-          />
-        ) : (
-          <UsageProviderFilter
-            hiddenProviders={hiddenProviders}
-            onChange={(next) => {
-              setPinned(null);
-              updatePreferences({ hiddenProviders: next });
-            }}
-          />
-        )}
+        <UsageProviderFilter
+          hiddenProviders={hiddenProviders}
+          onChange={(next) => {
+            setPinned(null);
+            updatePreferences({ hiddenProviders: next });
+          }}
+        />
         {refreshButton}
       </div>
     </div>
@@ -536,7 +539,6 @@ export function UsagePage() {
                 presentations={limitPresentations}
                 allPresentations={presentationsWithProviders}
                 selectedEnvironmentIds={selectedEnvironmentIds}
-                provider={limitProvider}
                 now={limitsNow}
                 view={limitsView}
                 simple={limitsDetail === "simple"}
@@ -586,7 +588,7 @@ export function UsagePage() {
             hours,
             resolution: shownHourly ? "hour" : "day",
             timeZone: shownWindow.timeZone,
-            referenceTime: shownWindow.untilTime,
+            referenceTime: hourReference(shownWindow),
             hour12,
           }}
           onSetPrice={(model) => setPriceDialog({ model })}

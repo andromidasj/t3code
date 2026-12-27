@@ -38,7 +38,7 @@ const ROW =
  * it. The fill hangs off a cell because a row's own pseudo-element would take a column.
  */
 const FIRST_CELL =
-  "text-left before:absolute before:-inset-x-2 before:inset-y-0 before:-z-10 before:rounded-md before:transition-colors group-hover/row:before:bg-muted/50 group-has-focus-visible/row:before:ring-2 group-has-focus-visible/row:before:ring-ring group-has-focus-visible/row:before:ring-inset";
+  "text-left before:absolute before:-inset-x-2 before:inset-y-0 before:-z-10 before:rounded-md before:transition-colors group-hover/row:before:bg-muted/50";
 const HEAD = "h-9 border-b border-border text-right text-xs text-muted-foreground";
 /** The first column ends where the page's drawings begin. */
 const NAME_COLUMN = "text-left font-normal @4xl/usage-page:w-90";
@@ -222,7 +222,7 @@ function ModelButton({
         <button
           type="button"
           onClick={onClick}
-          className="flex max-w-full items-center gap-2 pr-3 text-left text-foreground outline-none after:absolute after:-inset-x-2 after:inset-y-0 @4xl/usage-page:pr-8"
+          className="flex max-w-full items-center gap-2 pr-3 text-left text-foreground outline-none after:absolute after:-inset-x-2 after:inset-y-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset @4xl/usage-page:pr-8"
         />
       }
       label={name}

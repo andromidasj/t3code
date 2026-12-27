@@ -1,3 +1,4 @@
+import { ModelPickerLimitFooter } from "./modelPickerLimits";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
@@ -303,6 +304,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     .filter(Boolean)
     .join(" · ");
 
+  const limitFooter =
+    props.selectedModels === undefined ? (
+      <ModelPickerLimitFooter
+        environmentId={props.environmentId}
+        instanceId={activeInstanceId}
+        model={props.model}
+      />
+    ) : null;
+
   const triggerText = props.triggerLabel ?? multipleLabel ?? triggerTitle;
   const triggerTextProps = {
     className: cn(
@@ -523,11 +533,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   {props.effortColumn}
                 </div>
               </div>
+              {limitFooter}
               {props.footer}
             </div>
           </DockedPickerContext>
         ) : (
-          picker
+          <div className="flex min-w-0 flex-col">
+            {picker}
+            {limitFooter}
+          </div>
         )}
         {props.selectedModels === undefined && !docked ? (
           <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} />

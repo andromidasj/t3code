@@ -158,6 +158,21 @@ describe("buildBoardModel", () => {
     ]);
   });
 
+  it("puts a blocked thread under Needs you, and an approval on it first", () => {
+    const threads = [
+      thread("blocked"),
+      thread("asks", { hasPendingApprovals: true }),
+      thread("idle"),
+    ];
+    const blocked = (entry: BoardThreadInput) => entry.id !== "idle";
+    const model = buildBoardModel(threads, names, { blocked });
+    expect(model.needsMe.map((row) => [row.thread.id, row.urgency])).toEqual([
+      ["asks", "approval"],
+      ["blocked", "input"],
+    ]);
+    expect(countNeedsMe(threads, blocked)).toBe(2);
+  });
+
   it("lists active threads under Running unless they need the user", () => {
     const model = buildBoardModel(
       [

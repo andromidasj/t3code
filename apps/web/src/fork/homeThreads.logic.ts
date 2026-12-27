@@ -5,6 +5,7 @@ import {
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
+import { isBlockedUnseen, type BlockedThreadRules } from "./blockedThread.logic";
 import { boardProjectKey, resolveBoardUrgency } from "./board.logic";
 import { isBackgroundBotThread, isThreadRunning, sidebarThreadKey } from "./sidebarHierarchy";
 import { indexLineageThreads, lineageAncestorKeys, type LauncherEdges } from "./sidebarLineage";
@@ -24,10 +25,10 @@ function timestamp(value: string | null | undefined) {
   return Number.isFinite(ms) ? ms : null;
 }
 
-function activity(thread: EnvironmentThreadShell, since: number) {
+function activity(thread: EnvironmentThreadShell, since: number, rules: BlockedThreadRules) {
   const run = thread.latestRun;
   const active = threadRuntimeIsActive(thread.runtime) || isThreadRunning(thread);
-  const needs = resolveBoardUrgency(thread) !== null;
+  const needs = resolveBoardUrgency(thread) !== null || isBlockedUnseen(thread, rules);
   const completed = timestamp(run?.completedAt);
   if (!active && !needs && (completed === null || completed < since)) return null;
 
@@ -84,6 +85,7 @@ export function homeThreadGroups(
   connectedIds: readonly EnvironmentId[],
   since: number,
   launchers: LauncherEdges,
+  rules: BlockedThreadRules,
 ) {
   const connected = new Set(connectedIds);
   const index = indexLineageThreads(
@@ -98,7 +100,7 @@ export function homeThreadGroups(
   );
   const groups = new Map<string, ActivityRow[]>();
   for (const thread of index.values()) {
-    const row = activity(thread, since);
+    const row = activity(thread, since, rules);
     if (!row) continue;
     const ancestors = isWorker(thread, launchers)
       ? lineageAncestorKeys(thread, index, launchers)

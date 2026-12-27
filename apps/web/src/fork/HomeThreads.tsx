@@ -12,9 +12,11 @@ import { usePrimarySettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { formatShortTimestamp } from "~/timestampFormat";
 
+import type { BlockedThreadRules } from "./blockedThread.logic";
 import { BoardHeaderMenu, BoardSectionTitle, needsYouLabel } from "./boardRows";
 import { RUNNING_TEXT_CLASS } from "./runningLook";
 import { activityStates, homeThreadGroups, type ActivityRow } from "./homeThreads.logic";
+import { useBlockedThreadRules } from "./useBlockedThreadRules";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 
 interface HomeThreadsProps {
@@ -199,8 +201,9 @@ function timeline(
   threads: HomeThreadsProps["threads"],
   connectedIds: HomeThreadsProps["connectedIds"],
   since: number,
+  rules: BlockedThreadRules,
 ) {
-  return homeThreadGroups(threads, connectedIds, since, readForkLauncherEdges(threads));
+  return homeThreadGroups(threads, connectedIds, since, readForkLauncherEdges(threads), rules);
 }
 
 export function HomeThreads({
@@ -221,7 +224,7 @@ export function HomeThreads({
   const since = now - hours * 3_600_000;
   const tickLabel = (tick: number) =>
     timeOfDay(since + ((now - since) * tick) / 4, timestampFormat);
-  const groups = timeline(threads, connectedIds, since);
+  const groups = timeline(threads, connectedIds, since, useBlockedThreadRules(threads));
   const projects = new Set(groups.map((group) => group.project));
   const project = projects.has(filter) ? filter : "";
   const selected = project ? groups.filter((group) => group.project === project) : groups;

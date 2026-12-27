@@ -50,7 +50,9 @@ import {
   type BoardThreadInput,
   type BoardThreadRef,
 } from "./board.logic";
+import { isBlockedUnseen } from "./blockedThread.logic";
 import { sidebarBoardRules } from "./runningThreads.logic";
+import { useBlockedThreadRules } from "./useBlockedThreadRules";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 import { BoardItemDetailPanel } from "./BoardItemDetailPanel";
 import { BoardKeysHelp, clickBoardRowFull, findBoardRow, moveBoardRowFocus } from "./boardKeys";
@@ -111,6 +113,7 @@ export function BoardRightPanelTab(props: {
   const inboxMode = useInboxMode();
   const board = useAnsweredBoardData();
   const threads = useVisibleThreadShells();
+  const blockedRules = useBlockedThreadRules(threads);
   const projects = useProjects();
   const connectedIds = useConnectedEnvironmentIds();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
@@ -140,7 +143,10 @@ export function BoardRightPanelTab(props: {
     desk === null
       ? threads
       : deskLineageThreads(desk, projects, threads, readForkLauncherEdges(threads));
-  const model = buildBoardModel(listedThreads, projectNames, sidebarBoardRules);
+  const model = buildBoardModel(listedThreads, projectNames, {
+    ...sidebarBoardRules,
+    blocked: (thread) => isBlockedUnseen(thread, blockedRules),
+  });
   const { tagFacets, tagFilter, grouping, items, itemGroups } = boardItemView(
     data,
     deskSlug,

@@ -84,7 +84,9 @@ import {
   type BoardView,
   deskLineageThreads,
 } from "./board.logic";
+import { isBlockedUnseen } from "./blockedThread.logic";
 import { sidebarBoardRules } from "./runningThreads.logic";
+import { useBlockedThreadRules } from "./useBlockedThreadRules";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 import { type BoardDataHandle } from "./boardData";
 import { useAnsweredBoardData } from "./boardSentAnswers";
@@ -171,6 +173,7 @@ function BoardPageView() {
   const board = useAnsweredBoardData();
   const webUrl = normalizeBoardUrl(boardUrl);
   const threads = useVisibleThreadShells();
+  const blockedRules = useBlockedThreadRules(threads);
   const projects = useProjects();
   const { environments } = useEnvironments();
   const connectedIds = useConnectedEnvironmentIds();
@@ -220,7 +223,10 @@ function BoardPageView() {
     environments.map((environment) => [environment.environmentId as string, environment.label]),
   );
   const showEnvironment = environments.length > 1;
-  const model = buildBoardModel(listedThreads, projectNames, sidebarBoardRules);
+  const model = buildBoardModel(listedThreads, projectNames, {
+    ...sidebarBoardRules,
+    blocked: (thread) => isBlockedUnseen(thread, blockedRules),
+  });
   const jobs = useBoardScheduledJobs(
     scopedConnections,
     projectNames,

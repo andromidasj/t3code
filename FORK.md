@@ -249,7 +249,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Set a domain, edit success criteria or exclude a match. Device edits stay local.
      Use **Copy milestone for bot** to share one.
    - Board (not in Inbox mode): lists and item details follow the chat width setting. Choose a view beside Back and a
-     grouping beside the Board filters. Needs you counts live threads
+     grouping beside the Board filters. Needs you counts live threads (one whose last run was
+     blocked too, until you open it)
      waiting on you plus ready bot-desk items, the same number as the sidebar's Board button and
      the bot chips until a domain or label is picked (the sidebar keeps the whole board's count);
      items not ready yet and later ones fold below it. Group (kept on this Mac)

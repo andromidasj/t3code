@@ -86,6 +86,8 @@ export interface BoardModelRules<T> {
   readonly listed?: (thread: T) => boolean;
   /** Defaults to an active runtime. */
   readonly running?: (thread: T) => boolean;
+  /** Its run ended blocked and the user hasn't seen it (isBlockedUnseen), which needs them. */
+  readonly blocked?: (thread: T) => boolean;
 }
 
 /**
@@ -126,7 +128,9 @@ export function buildBoardModel<T extends BoardThreadInput>(
     if (!candidate && !listed(thread)) continue;
     const projectName =
       projectNames.get(boardProjectKey(thread.environmentId, thread.projectId)) ?? null;
-    const urgency = candidate ? resolveBoardUrgency(thread) : null;
+    const urgency = candidate
+      ? (resolveBoardUrgency(thread) ?? (rules.blocked?.(thread) === true ? "input" : null))
+      : null;
     if (urgency !== null) needsMe.push({ thread, projectName, urgency });
     else if (running(thread)) working.push({ thread, projectName });
     if (candidate && thread.pinnedAt !== null) pinned.push({ thread, projectName });
@@ -146,10 +150,15 @@ export function buildBoardModel<T extends BoardThreadInput>(
 }
 
 /** The number the sidebar's Board button shows, without building the rows. */
-export function countNeedsMe(threads: ReadonlyArray<BoardThreadInput>): number {
+export function countNeedsMe<T extends BoardThreadInput>(
+  threads: ReadonlyArray<T>,
+  blocked: (thread: T) => boolean = () => false,
+): number {
   let count = 0;
   for (const thread of threads) {
-    if (isBoardCandidate(thread) && resolveBoardUrgency(thread) !== null) count += 1;
+    if (isBoardCandidate(thread) && (resolveBoardUrgency(thread) !== null || blocked(thread))) {
+      count += 1;
+    }
   }
   return count;
 }

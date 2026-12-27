@@ -9,6 +9,8 @@ import { cn } from "~/lib/utils";
 import { selectActiveRightPanel, useRightPanelStore } from "~/rightPanelStore";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 
+import { isBlockedUnseen } from "./blockedThread.logic";
+import { useBlockedThreadRules } from "./useBlockedThreadRules";
 import { boardForSpace, countNeedsMe, countReadyBoardItems } from "./board.logic";
 import { useBoardDestination, useToggleBoard } from "./boardNavigation";
 import { boardShortcutLabel, homeShortcutLabel } from "./boardShortcut";
@@ -80,10 +82,13 @@ function SidebarBoardRow() {
   const active = onBoardPage || boardTabShown;
   const board = useAnsweredBoardData();
   const threads = useVisibleThreadShells();
+  const blockedRules = useBlockedThreadRules(threads);
   const projects = useProjects();
   // Counts what the Board shows: the active Space's threads and desks.
   const space = useSpaceScope(threads);
-  const liveCount = countNeedsMe(filterSpaceThreads(space, threads));
+  const liveCount = countNeedsMe(filterSpaceThreads(space, threads), (thread) =>
+    isBlockedUnseen(thread, blockedRules),
+  );
   const count = liveCount + countReadyBoardItems(boardForSpace(board.data, projects, space));
   const name = gt({ context: "sidebar link to the board of active threads" })`Board`;
   const label = count > 0 ? gt`Board, ${{ count }} need you` : name;

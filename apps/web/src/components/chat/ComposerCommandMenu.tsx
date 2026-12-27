@@ -113,6 +113,7 @@ export type ComposerCommandItem =
       acpRegistryIconUrl: string | undefined;
       label: string;
       description: string;
+      modelSearchText: string;
     }
   | ComposerProjectMentionItem
   | ComposerBoardItemMention;

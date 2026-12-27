@@ -20,7 +20,7 @@ export function useDictationSubmissionShortcut(input: {
   useEffect(() => {
     if (!input.enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isCommandPaletteOpen()) return;
+      if (event.defaultPrevented || isCommandPaletteOpen(view)) return;
       // Fork: Enter answers the discard question; it must not send the draft.
       if (isVoiceDiscardDialogOpen(view)) return;
       const target = event.target;

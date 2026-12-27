@@ -296,6 +296,18 @@ export function ForkSettingsSection() {
       />
       <SettingsRow
         devicePreference
+        title={gt`Dotted usage charts`}
+        description={gt`Draw Usage charts and limit bars in fine dots; off draws them smooth.`}
+        control={
+          <Switch
+            checked={settings.usageDither}
+            onCheckedChange={(checked) => updateForkSettings({ usageDither: Boolean(checked) })}
+            aria-label={gt`Dotted usage charts`}
+          />
+        }
+      />
+      <SettingsRow
+        devicePreference
         title={gt`Right panel size keys`}
         description={gt`Shortcuts that resize the open right panel; click one and press new keys, or Backspace to clear it.`}
       >

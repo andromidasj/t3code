@@ -38,16 +38,21 @@ function account(
 
 const poolOf = (...accounts: LimitAccount[]) => collectLimitPools(accounts, NOW)[0]!;
 
-it("leaves an account past its reset out of what the pool has left, and dates an old one", () => {
+it("counts only current readings in what a pool has left, and dates old ones", () => {
   const pool = poolOf(
     account("fresh", "claudeAgent", [["five_hour", 20, 60]]),
     account("reset", "claudeAgent", [["five_hour", 90, -10]], 40),
     account("old", "claudeAgent", [["five_hour", 50, 60]], 180),
   );
-  const { read, unread, staleSince } = readPool(mainWindow(pool, "session")!, NOW);
-  expect(read.map((member) => member.account.key).toSorted()).toEqual(["fresh", "old"]);
-  expect(unread).toBe(1);
-  expect(staleSince).toBe(NOW - 180 * 60_000);
+  const { window, uncounted, staleSince } = readPool(mainWindow(pool, "session")!, NOW);
+  expect({ left: window.remainingPercent, uncounted, staleSince }).toEqual({
+    left: 80,
+    uncounted: 2,
+    staleSince: null,
+  });
+
+  const old = poolOf(account("old", "claudeAgent", [["five_hour", 50, 60]], 180));
+  expect(readPool(mainWindow(old, "session")!, NOW).staleSince).toBe(NOW - 180 * 60_000);
 });
 
 it("does not call Antigravity used up while one of its two allowances is left", () => {

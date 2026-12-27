@@ -18,7 +18,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import * as Arr from "effect/Array";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   CalendarDaysIcon,
   ChartPieIcon,
@@ -375,7 +375,9 @@ export function limitReading(
   /** When a limit outside a pool was read; a pool's accounts say so themselves. */
   checkedAt?: string,
 ) {
-  const pool = "members" in window ? window : null;
+  const reported = "members" in window ? window : null;
+  const reading = reported && readPool(reported, now);
+  const pool = reading?.window ?? null;
   const weeklyMembers =
     pool?.kind === "weekly" && pool.columns.length > 1
       ? pool.columns.filter((column) => column.window !== null)
@@ -397,14 +399,16 @@ export function limitReading(
   const ahead =
     pace === "ahead" && left > 0 && untilReset !== null && left < untilReset && untilReset < 100;
   const tone = reset ? null : limitTone(left, ahead);
-  const staleSince = pool
-    ? readPool(pool, now).staleSince
+  const staleSince = reading
+    ? reading.staleSince
     : checkedAt === undefined
       ? null
       : staleReadAt(checkedAt, now);
   return {
     window,
     pool,
+    /** Accounts these numbers leave out until they are read again. */
+    uncounted: reset ? 0 : (reading?.uncounted ?? 0),
     weeklyMembers,
     left,
     displayed,
@@ -487,6 +491,15 @@ function LimitRow({
       (member) =>
         gt`${{ label: accountName(member) }}: ${{ value: share(usageLimitDisplayPercent(remainingPercent(member.window), showUsed)) }}`,
     ),
+    reading.uncounted > 0
+      ? gt`${plural(
+          { count: reading.uncounted },
+          {
+            one: part`${{ count: reading.uncounted }} account not counted until it is read again`,
+            other: part`${{ count: reading.uncounted }} accounts not counted until they are read again`,
+          },
+        )}`
+      : null,
     sourceLabels.length > 0 ? gt`From ${{ sources: sourceLabels.join(", ") }}` : null,
     ...others.map(
       (other) =>

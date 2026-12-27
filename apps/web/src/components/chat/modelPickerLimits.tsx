@@ -13,11 +13,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { limitReading, limitTone, type UsageTone } from "./ThreadDetailsUsage";
-import {
-  nextPoolReset,
-  resolveThreadDetailsLimits,
-  spentLimitWindows,
-} from "./ThreadDetailsUsage.logic";
+import { resolveThreadDetailsLimits, spentLimitWindows } from "./ThreadDetailsUsage.logic";
 
 const EMPTY_SOURCES: UsageLimitSourceSnapshots = [];
 
@@ -61,7 +57,7 @@ function readModelLimit(
   const readings = windows
     .filter((window) => spentLimitWindows([window], provider, driverOf(window, provider), model)[0])
     .map((window) => limitReading(window, now, showUsed, checkedAt));
-  // With one of its limits not read lately, what the others have left is not the whole answer.
+  // With one of its limits unknown, what the others have left is not the whole answer.
   if (readings.length === 0) return null;
   if (readings.some(({ reset, staleSince }) => reset || staleSince !== null)) return null;
   const tightest = readings.reduce((low, reading) => (reading.left < low.left ? reading : low));
@@ -71,8 +67,7 @@ function readModelLimit(
     // The color says how little is left; the pace belongs to the usage views.
     tone: limitTone(tightest.left, false),
     label: window.label,
-    resetsAt:
-      ("members" in window ? nextPoolReset(window, now)?.member.window : window)?.resetsAt ?? null,
+    resetsAt: ("members" in window ? tightest.next?.member.window : window)?.resetsAt ?? null,
   };
 }
 

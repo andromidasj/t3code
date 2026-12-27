@@ -86,6 +86,21 @@ function forecastWindow(
   return { since, until, forecast, accounts: read.map(({ account }) => account) };
 }
 
+/** Says how many accounts the pool's numbers leave out, or nothing when they cover all. */
+function useUncountedNote() {
+  const gt = useGT();
+  return (count: number) =>
+    count === 0
+      ? null
+      : gt`${plural(
+          { count },
+          {
+            one: part`${{ count }} account not counted until it is read again`,
+            other: part`${{ count }} accounts not counted until they are read again`,
+          },
+        )}`;
+}
+
 function useWindowLabel(pool: LimitPool) {
   const m = useMessages();
   return (window: LimitPoolWindow) =>
@@ -184,6 +199,10 @@ function AccountMeters({
         plain
           ? "grid-cols-[repeat(auto-fit,minmax(min(14rem,100%),1fr))]"
           : "grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))]",
+        // Four in two rows of two, rather than three and one.
+        plain && windows.length === 4
+          ? "grid-cols-[repeat(auto-fit,minmax(min(18rem,100%),1fr))]"
+          : null,
         windows.length === 1 && "max-w-md",
       )}
     >
@@ -212,12 +231,14 @@ function AccountMeters({
             className="flex flex-col gap-2 px-2 py-2 text-xs tabular-nums"
           >
             <span className="flex items-baseline justify-between gap-2 text-muted-foreground">
-              <span className="min-w-0 truncate">
-                {labelFor(window)}{" "}
+              <span className="flex min-w-0 gap-1">
+                <span className="truncate">{labelFor(window)}</span>
                 {state === "reset" ? (
-                  gt({ context: "a usage limit past its reset, with no new reading" })`Reset`
+                  <span className="shrink-0">
+                    {gt({ context: "a usage limit past its reset, with no new reading" })`Reset`}
+                  </span>
                 ) : (
-                  <>
+                  <span className="shrink-0">
                     <span
                       className={cn(
                         "font-medium",
@@ -231,7 +252,7 @@ function AccountMeters({
                       {usageLimitDisplayPercent(remaining, showUsed)}%
                     </span>
                     {plain ? ` ${showUsed ? gt`used` : gt`left`}` : null}
-                  </>
+                  </span>
                 )}
               </span>
               <span className="shrink-0">
@@ -351,6 +372,9 @@ export function SimpleLimitPool({
 }: PoolProps & { readonly aside?: ReactNode }) {
   const name = providerClients.get(pool.driver)?.label ?? String(pool.driver);
   const isLone = pool.accounts.length === 1;
+  const main = mainWindow(pool, DEFAULT_LIMITS_VIEW.window);
+  const reading = main && readPool(main, source.now);
+  const uncountedNote = useUncountedNote()(reading?.read.length ? reading.uncounted : 0);
   return (
     <section
       aria-label={name}
@@ -371,6 +395,9 @@ export function SimpleLimitPool({
           <p className="min-h-4 text-xs text-muted-foreground tabular-nums">
             <LimitVerdict pool={pool} {...source} />
           </p>
+          {uncountedNote === null ? null : (
+            <p className="text-xs text-muted-foreground">{uncountedNote}</p>
+          )}
         </div>
       </div>
       <div className={cn("flex min-w-0 flex-col gap-3", !isLone && "pt-1")}>
@@ -402,11 +429,13 @@ export function UsageLimitPool({
   const gt = useGT();
   const readAgo = useReadAgo(now);
   const labelFor = useWindowLabel(pool);
+  const uncountedNote = useUncountedNote();
   const name = providerClients.get(pool.driver)?.label ?? String(pool.driver);
   const main = mainWindow(pool, view.window);
   if (!main) return null;
   const found = forecastWindow(main, source, view);
-  const { unread, staleSince } = readPool(main, now);
+  const { uncounted, staleSince } = readPool(main, now);
+  const note = found ? uncountedNote(uncounted) : null;
   const label = labelFor(main);
   const left: Record<LimitPoolWindow["kind"], string> = {
     session: gt`left this session`,
@@ -460,17 +489,7 @@ export function UsageLimitPool({
           {staleSince === null ? null : (
             <p className="text-xs text-warning-foreground">{readAgo(staleSince)}</p>
           )}
-          {unread === 0 ? null : (
-            <p className="text-xs text-muted-foreground">
-              {gt`${plural(
-                { count: unread },
-                {
-                  one: part`${{ count: unread }} account has reset and is not read yet`,
-                  other: part`${{ count: unread }} accounts have reset and are not read yet`,
-                },
-              )}`}
-            </p>
-          )}
+          {note === null ? null : <p className="text-xs text-muted-foreground">{note}</p>}
         </div>
         {found ? (
           <Figures forecast={found.forecast} until={found.until} now={now} view={view} />

@@ -1,4 +1,5 @@
 import {
+  collectLimitPools,
   displayLimitWindows,
   exhaustedUsageWindow,
   type LimitAccount,
@@ -45,19 +46,31 @@ export function readingState(
   return staleReadAt(member.account.limits.checkedAt, now) === null ? "current" : "stale";
 }
 
-/** The members of a pool whose reading still counts, and what the others are waiting for. */
-export function readPool({ members }: LimitPoolWindow, now: number) {
-  const states = members.map((member) => ({ member, state: readingState(member, now) }));
-  const stale = states.filter(({ state }) => state === "stale");
+/**
+ * A pool as its current readings tell it. An account past its reset or not read lately would skew
+ * the total, so it is left out while any other one is current. With only old readings those stand,
+ * and `staleSince` dates them.
+ */
+export function readPool(window: LimitPoolWindow, now: number) {
+  const inState = (state: ReadingState) =>
+    window.members.filter((member) => readingState(member, now) === state);
+  const current = inState("current");
+  const read = current.length > 0 ? current : inState("stale");
+  const uncounted = window.members.length - read.length;
   return {
-    read: states.filter(({ state }) => state !== "reset").map(({ member }) => member),
-    /** Accounts past their reset and not read since. */
-    unread: states.filter(({ state }) => state === "reset").length,
-    /** When the oldest reading that is no longer fresh was taken. */
+    read,
+    uncounted,
+    window:
+      uncounted === 0 || read.length === 0
+        ? window
+        : (collectLimitPools(
+            read.map(({ account }) => account),
+            now,
+          )[0]?.windows.find(({ kind, id }) => kind === window.kind && id === window.id) ?? window),
     staleSince:
-      stale.length === 0
+      current.length > 0 || read.length === 0
         ? null
-        : Math.min(...stale.map(({ member }) => parseTime(member.account.limits.checkedAt))),
+        : Math.min(...read.map(({ account }) => parseTime(account.limits.checkedAt))),
   };
 }
 

@@ -752,7 +752,8 @@ repo's [LICENSE](LICENSE):
   transcription runs.
 - With the sidebar closed, its button counts the threads that need you (as Needs you lists them,
   plus guest requests) or that failed or finished unseen, and its tooltip and label say which. A
-  bot's lane counts only while it waits on you; settled, snoozed and open threads never do.
+  bot's lane counts only while it waits on you, or its last run was blocked and you haven't opened
+  it; settled, snoozed and open threads never do.
 
 The Better T3 usage views replace upstream's `components/usage/` page, so on a version move take
 upstream's data changes (`usageLimits.ts`, `usageMerge.ts`, `state/usage.ts`) and keep the fork's drawing.

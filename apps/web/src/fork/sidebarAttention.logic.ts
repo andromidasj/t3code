@@ -10,6 +10,7 @@ import {
 
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 
+import { isBlockedUnseen } from "./blockedThread.logic";
 import type { ThreadPlacementOverrides } from "./forkSettings";
 import { inboxThreadRequest } from "./inbox.logic";
 import { isLiveThread } from "./liveThreads.logic";
@@ -36,9 +37,9 @@ export function sidebarAttentionKind(attention: SidebarAttention) {
 
 /**
  * What a closed sidebar hides: threads waiting on the user, as Needs you lists them (bots' lanes
- * and workflow steps included, a delegated request once), and other threads that failed or
- * finished unseen. A lane that only finished never counts; neither does the open, a settled or a
- * snoozed thread.
+ * and workflow steps included, a delegated request once, a blocked run until it is seen), and other
+ * threads that failed or finished unseen. A lane that only finished never counts; neither does the
+ * open, a settled or a snoozed thread.
  */
 export function countSidebarAttention(input: {
   readonly threads: readonly EnvironmentThreadShell[];
@@ -66,6 +67,10 @@ export function countSidebarAttention(input: {
       counts.request += 1;
       continue;
     }
+    if (isBlockedUnseen(thread, input)) {
+      counts.input += 1;
+      continue;
+    }
     const lane = input.inboxMode
       ? isInboxLane(thread, input.placementOverrides)
       : isBackgroundBotThread(thread, input.placementOverrides, input.launcherEdges);
@@ -78,9 +83,7 @@ export function countSidebarAttention(input: {
       ),
     };
     const status = resolveThreadListRowStatus(visited);
-    if (status === "action") {
-      counts.input += 1;
-    } else if (status === "failed" || (status === "limited" && hasUnseenRunFailure(visited))) {
+    if (status === "failed" || (status === "limited" && hasUnseenRunFailure(visited))) {
       counts.failed += 1;
     } else if (status === "ready" && !isThreadRunning(thread) && hasUnseenCompletion(visited)) {
       counts.done += 1;

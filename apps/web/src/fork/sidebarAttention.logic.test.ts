@@ -32,7 +32,7 @@ function shell(id: string, options: { lane?: boolean; approval?: boolean; seen?:
   };
 }
 
-function blocked(id: string, options?: { seen?: boolean }) {
+function blocked(id: string, options?: Parameters<typeof shell>[1]) {
   const thread = shell(id, options);
   return { ...thread, source: { ...thread.source, latestRunPermissionDenied: true } };
 }
@@ -46,6 +46,9 @@ it("counts what a closed sidebar hides", () => {
     // It ended on tool calls the provider blocked, so it waits on the user until opened.
     blocked("blocked"),
     blocked("blocked-seen", { seen: true }),
+    blocked("lane-blocked", { lane: true }),
+    blocked("lane-blocked-seen", { lane: true, seen: true }),
+    blocked("lane-blocked-approval", { lane: true, approval: true }),
     shell("lane-finished", { lane: true }),
     shell("lane-approval", { lane: true, approval: true }),
     // The task's request also marks its parent: it is counted only where it was asked.
@@ -73,5 +76,5 @@ it("counts what a closed sidebar hides", () => {
       launcherEdges: new Map(),
       inboxMode: false,
     }),
-  ).toEqual({ approval: 3, input: 1, request: 0, failed: 0, done: 1 });
+  ).toEqual({ approval: 4, input: 2, request: 0, failed: 0, done: 1 });
 });

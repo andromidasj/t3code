@@ -3,7 +3,10 @@ import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/threa
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
+import {
+  latestResultCompletedAt,
+  type OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
@@ -290,6 +293,13 @@ function isUnseenReply(thread: EnvironmentThreadShell, rules: InboxThreadRules):
       rules.localLastVisitedAt[sidebarThreadKey(thread)],
     ),
   });
+}
+
+/** When the unseen reply came in: a quiet scheduled run after it does not count. */
+function replyAt(thread: EnvironmentThreadShell): string | null {
+  if (thread.source.latestRunQuiet !== true) return thread.latestRun?.completedAt ?? null;
+  const at = latestResultCompletedAt(thread.source);
+  return at === null ? null : DateTime.formatIso(at);
 }
 
 /** What a thread request is, its id among the thread's, and when it started waiting. */
@@ -943,7 +953,7 @@ export function buildInbox(input: {
       kind: "reply",
       key: sidebarThreadKey(thread),
       thread,
-      at: thread.latestRun?.completedAt ?? null,
+      at: replyAt(thread),
     }))
     .toSorted((a, b) => time(b.at) - time(a.at));
   const requests = (input.requestThreads ?? input.threads).flatMap(

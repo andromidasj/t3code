@@ -7,6 +7,7 @@ import { ComposerStashMenu } from "../components/chat/ComposerStashMenu";
 import { OwnerWindowContext } from "../lib/ownerWindow";
 import { useDictationSubmissionShortcut } from "./useDictationSubmissionShortcut";
 import { useDictationShortcut } from "./useDictationShortcut";
+import { askBeforeDiscardingVoice, voiceDiscardQuestionFor } from "./voiceDiscardConfirm";
 
 const settings = vi.hoisted(() => ({ mode: "hold" as "hold" | "auto" | "toggle" }));
 vi.mock("../hooks/useSettings", () => ({ useClientSettings: () => settings.mode }));
@@ -91,6 +92,27 @@ it("stops the draft that started a hold when the chord is released after its edi
   await speech.start.mock.results[0]?.value;
   expect(bound.stop).toHaveBeenCalledOnce();
   expect(speech.stop).not.toHaveBeenCalled();
+});
+
+it("keeps a held recording going when the chord is released under the discard question", async () => {
+  const speech = actions(true);
+  await using _screen = await render(<Probe speech={speech} />);
+  press();
+  const closeQuestion = voiceDiscardQuestionFor(window).subscribe(() => {});
+  askBeforeDiscardingVoice(
+    window,
+    {
+      discardableRecordingMs: () => 30_000,
+      state: { phase: "recording" },
+      subscribe: () => () => {},
+      cancel: () => {},
+    },
+    () => {},
+  );
+  window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyD" }));
+  await speech.start.mock.results[0]?.value;
+  expect(speech.stop).not.toHaveBeenCalled();
+  closeQuestion();
 });
 
 it("cancels the draft that started a hold on Escape after another editor replaced it", async () => {

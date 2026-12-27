@@ -1,5 +1,8 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { hasUnseenRunFailure } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  effectiveSnoozed,
+  hasUnseenRunFailure,
+} from "@t3tools/client-runtime/state/thread-settled";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
@@ -16,7 +19,7 @@ import {
   isThreadRunning,
   sidebarThreadKey,
 } from "./sidebarHierarchy";
-import type { LauncherEdges } from "./sidebarLineage";
+import { indexLineageThreads, lineageAncestorKeys, type LauncherEdges } from "./sidebarLineage";
 
 /** Most urgent first: the badge takes the color of the first kind with any threads. */
 const KINDS = ["approval", "input", "request", "failed", "done"] as const;
@@ -29,6 +32,34 @@ export function sidebarAttentionTotal(attention: SidebarAttention) {
 
 export function sidebarAttentionKind(attention: SidebarAttention) {
   return KINDS.find((kind) => attention[kind] > 0) ?? null;
+}
+
+/** Workflow steps are listed nowhere, yet one can wait on you. */
+function isOpenWorkflowStep(thread: EnvironmentThreadShell, now: string) {
+  return (
+    thread.lineage.workflowStep === true &&
+    thread.archivedAt === null &&
+    thread.settledOverride !== "settled" &&
+    !effectiveSnoozed(thread, { now })
+  );
+}
+
+/**
+ * The threads above one that asks: a delegated task's request also marks them, and the badge
+ * counts it once, where it was asked.
+ */
+function threadsAskedBelow(threads: readonly EnvironmentThreadShell[], now: string) {
+  const above = new Set<EnvironmentThreadShell>();
+  if (!threads.some((thread) => thread.pendingSubagentRequest != null)) return above;
+  const index = indexLineageThreads(threads);
+  for (const thread of threads) {
+    const asks =
+      thread.hasPendingApprovals || thread.hasPendingUserInput || thread.hasActionableProposedPlan;
+    if (!asks || thread.deletedAt !== null) continue;
+    if (!isLiveThread(thread, now) && !isOpenWorkflowStep(thread, now)) continue;
+    for (const key of lineageAncestorKeys(thread, index)) above.add(index.get(key)!);
+  }
+  return above;
 }
 
 /**
@@ -47,16 +78,22 @@ export function countSidebarAttention(input: {
   readonly inboxMode: boolean;
 }): SidebarAttention {
   const counts = { approval: 0, input: 0, request: 0, failed: 0, done: 0 };
+  const askedBelow = threadsAskedBelow(input.threads, input.now);
   for (const thread of input.threads) {
     const key = sidebarThreadKey(thread);
     if (key === input.routeThreadKey || thread.deletedAt !== null) continue;
-    if (!isLiveThread(thread, input.now)) continue;
+    const live = isLiveThread(thread, input.now);
+    if (!live && !isOpenWorkflowStep(thread, input.now)) continue;
     const waiting =
-      actionNeededKind(thread) ?? ((thread.pendingGuestMessageCount ?? 0) > 0 ? "request" : null);
+      actionNeededKind(
+        askedBelow.has(thread) ? { ...thread, pendingSubagentRequest: null } : thread,
+      ) ?? ((thread.pendingGuestMessageCount ?? 0) > 0 ? "request" : null);
     if (waiting !== null) {
       counts[waiting] += 1;
       continue;
     }
+    // A workflow step is listed only while it waits on you.
+    if (!live) continue;
     const lane = input.inboxMode
       ? isInboxLane(thread, input.placementOverrides)
       : isBackgroundBotThread(thread, input.placementOverrides, input.launcherEdges);

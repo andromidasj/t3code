@@ -245,7 +245,12 @@ export function AssistantCitationCommentEditor({
         {/* Wrap as a pair so the recording pill never pushes Save alone onto a new row under Cancel. */}
         {confirmingDiscard ? (
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="destructive-outline" size="xs" onClick={discard}>
+            <Button
+              variant="destructive-outline"
+              size="xs"
+              // Fork: the dictation may have grown long since the comment's question opened.
+              onClick={() => speech.askBeforeDiscarding(discard)}
+            >
               <T>Discard</T>
             </Button>
             <Button ref={keepEditingRef} size="xs" onClick={keepEditing}>

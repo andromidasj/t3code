@@ -161,6 +161,8 @@ function releaseHold(event: KeyboardEvent | null) {
   if (event && (event.code || event.key) !== press.code && !press.modifiers.includes(event.key))
     return;
   endHold();
+  // Fork: a button can ask while the chord is held; letting go must not end that recording.
+  if (isAskingToDiscardVoice(press.view)) return;
   if (shouldFinishDictationOnRelease(press.mode, performance.now() - press.startedAt)) {
     void press.starting.then(() => {
       if (holdGeneration === press.generation) return press.recording.stop();

@@ -6,7 +6,11 @@ import { T, useGT, plural, part, select } from "gt-react";
 import { useRef, useState } from "react";
 
 import { useOwnerWindow } from "../../lib/ownerWindow";
-import { askBeforeDiscardingVoice, isAskingToDiscardVoice } from "../../speech/voiceDiscardConfirm";
+import {
+  askBeforeDiscardingVoice,
+  CONFIRM_VOICE_DISCARD_AFTER_MS,
+  isAskingToDiscardVoice,
+} from "../../speech/voiceDiscardConfirm";
 import { voiceInputSessionFor } from "../../speech/voiceInputSession";
 import { Button } from "../ui/button";
 import { OpenPopupRegistration } from "../ui/open-popups";
@@ -69,7 +73,11 @@ export function PullRequestComposer({
   const [answeredOpenRequest, setAnsweredOpenRequest] = useState(openReviewRequest);
   if (openReviewRequest !== answeredOpenRequest) {
     setAnsweredOpenRequest(openReviewRequest);
-    setRequestedMode("review");
+    // Fork: switching forms drops the comment's dictation; a long one stays, and the toggle asks.
+    const dictating = voiceInputSessionFor(
+      pullRequestCommentVoiceKey(environmentId, reference),
+    )?.discardableRecordingMs();
+    if ((dictating ?? 0) < CONFIRM_VOICE_DISCARD_AFTER_MS) setRequestedMode("review");
     setOpen(true);
   }
 

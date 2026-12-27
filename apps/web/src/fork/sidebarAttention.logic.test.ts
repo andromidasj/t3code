@@ -40,6 +40,16 @@ it("counts what a closed sidebar hides", () => {
     shell("approval", { approval: true, seen: true }),
     shell("lane-finished", { lane: true }),
     shell("lane-approval", { lane: true, approval: true }),
+    // The task's request also marks its parent: one approval, counted where it was asked.
+    { ...shell("parent", { seen: true }), pendingSubagentRequest: "approval" as const },
+    {
+      ...shell("step", { approval: true }),
+      lineage: {
+        ...shell("step").lineage,
+        relationshipToParent: "subagent" as const,
+        workflowStep: true,
+      },
+    },
     { ...shell("settled"), settledOverride: "settled" as const },
     { ...shell("snoozed"), snoozedUntil: "2026-11-29T00:00:00.000Z", snoozedAt: NOW },
     { ...shell("archived"), archivedAt: NOW },
@@ -55,5 +65,5 @@ it("counts what a closed sidebar hides", () => {
       launcherEdges: new Map(),
       inboxMode: false,
     }),
-  ).toEqual({ approval: 2, input: 0, request: 0, failed: 0, done: 1 });
+  ).toEqual({ approval: 3, input: 0, request: 0, failed: 0, done: 1 });
 });

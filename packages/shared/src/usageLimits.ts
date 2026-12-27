@@ -55,7 +55,7 @@ export function windowLimitsModel(
 }
 
 export function exhaustedUsageWindow(
-  provider: Pick<ServerProvider, "driver" | "models" | "usageLimits"> | undefined,
+  provider: ServerProvider | Pick<ServerProvider, "driver" | "models" | "usageLimits"> | undefined,
   now: number,
   model?: string | null,
 ) {

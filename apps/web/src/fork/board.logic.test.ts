@@ -371,6 +371,7 @@ describe("fork settings storage", () => {
       panelSizeShortcuts: DEFAULT_PANEL_SIZE_SHORTCUTS,
       inboxShortcuts: DEFAULT_INBOX_SHORTCUTS,
       inboxLayout: "split",
+      usageDither: true,
     };
     expect(readForkSettings(storage)).toEqual(expected);
     expect(JSON.parse(storage.values.get(FORK_SETTINGS_STORAGE_KEY) ?? "null")).toEqual(expected);

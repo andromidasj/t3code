@@ -16,12 +16,23 @@ import {
   instanceHubs,
   sortUsageWindows,
   type LimitPoolWindow,
+  hasUnreadHub,
+  unreadLimitAccounts,
 } from "@t3tools/shared/usageLimits";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 
+import { readingState } from "../usage/limitReadings";
+
 export type ThreadDetailsLimits =
   | { readonly kind: "instance"; readonly limits: ServerProviderUsageLimits }
-  | { readonly kind: "pool"; readonly windows: readonly LimitPoolWindow[] };
+  | {
+      readonly kind: "pool";
+      readonly windows: readonly LimitPoolWindow[];
+      /** Accounts the hub routes to that it could not read, so no window counts them. */
+      readonly unread: number;
+      /** Whether one of its hubs did not even list its accounts, so there may be more. */
+      readonly hubUnread: boolean;
+    };
 
 // collectLimitAccounts keys its input by environment; the card reads one, so any id serves.
 const CARD_ENVIRONMENT = EnvironmentId.make("thread-details");
@@ -61,7 +72,9 @@ const memberWindows = (window: LimitWindow): readonly ServerProviderUsageWindow[
 
 /** Fork: whether every account's reading is from before its reset, so none says what is left now. */
 export function limitHasReset(window: LimitWindow, now: number): boolean {
-  return memberWindows(window).every(({ resetsAt }) => Date.parse(resetsAt ?? "") <= now);
+  return "members" in window
+    ? window.members.every((member) => readingState(member, now) === "reset")
+    : Date.parse(window.resetsAt ?? "") <= now;
 }
 
 /** Whether a thread on `model` spends this limit: running out of it would stop the model. */
@@ -124,6 +137,7 @@ export function resolveThreadHttpQuotas(
                 key: JSON.stringify([source.id, account.id, window.id]),
                 accountLabel: account.label,
                 window,
+                checkedAt: source.checkedAt,
               }))
             : [],
         )
@@ -174,7 +188,13 @@ function hubPool(
     ],
   ]);
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
-  return pools.length > 0 ? { kind: "pool", windows: pools.flatMap(displayLimitWindows) } : null;
+  if (pools.length === 0) return null;
+  return {
+    kind: "pool",
+    windows: pools.flatMap(displayLimitWindows),
+    hubUnread: hasUnreadHub(presentations),
+    unread: [...unreadLimitAccounts(presentations).values()].reduce((sum, count) => sum + count, 0),
+  };
 }
 
 export function poolSources(window: Pick<LimitPoolWindow, "members">) {

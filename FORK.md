@@ -684,6 +684,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Usage Providers; the hub's URL there must use the same host and port as the provider's base
      URL, or the pane says "Unavailable".
 
+   - Settings → Labs → Customizations → "Dotted usage charts" (on by default, saved per device):
+     off draws the Usage page's charts and every limit meter as plain fills.
+
 To update later, run `t3-fork-update` again. Options: `-y` skips the quit question, `--force`
 reinstalls the current release, `--setup-signing` creates and trusts the local code-signing
 certificate (once per Mac), and `--resign` re-signs the currently installed app without downloading.
@@ -705,6 +708,15 @@ certificate (once per Mac), and `--resign` re-signs the currently installed app 
 - Install or update on the Mac: `fork/t3-fork-update` (quits T3 Code, installs the latest fork release,
   clears quarantine, signs locally with `T3 Code Fork Local Signing` if set up, reopens). The app
   can't self-update: macOS updates need an Apple-signed build.
+
+## Credits
+
+The Usage page, its Limits tab, the details card's meters and the limits in the model picker come from
+[Better T3](https://github.com/paolo-auletta/better-t3) by paolo-auletta (branch `my-frontend`, commit
+`6563db03`), used under its MIT License, the same text as this repository's [LICENSE](LICENSE). What the
+fork does differently: a limit past its reset or not read for an hour never passes for a real number,
+Antigravity's and Cursor's separate allowances are forecast apart, forecasts are labelled as estimates,
+and nothing on the page moves while it is idle.
 
 ## Patches
 
@@ -740,6 +752,13 @@ repo's [LICENSE](LICENSE):
 - With the sidebar closed, its button counts the threads that need you (as Needs you lists them,
   plus guest requests) or that failed or finished unseen, and its tooltip and label say which. A
   bot's lane counts only while it waits on you; settled, snoozed and open threads never do.
+
+The Better T3 usage views replace upstream's `components/usage/` page, so on a version move take
+upstream's data changes (`usageLimits.ts`, `usageMerge.ts`, `state/usage.ts`) and keep the fork's drawing.
+Three small additions of ours live there: `LimitAccount.workspaceId`, `unreadLimitAccounts`, and
+`useUsage` asking only the selected environments for the forecast.
+`state/limitHistory.ts` is started a minute after launch by `fork/limitHistoryRecorder.ts` and keeps at
+most 64 series in local storage. Mobile keeps upstream's screens.
 
 | Patch                                                       | Upstream                   | Drop when                               |
 | ----------------------------------------------------------- | -------------------------- | --------------------------------------- |
@@ -800,3 +819,4 @@ repo's [LICENSE](LICENSE):
 | One status pill above the message box; an error shows once  | none (fork-only)           | upstream shows one status here          |
 | Ask before discarding a recording of 10 s or more           | Better T3 (MIT)            | upstream confirms a long cancel         |
 | Closed sidebar's button counts what needs you               | Better T3 (MIT)            | upstream shows a count there            |
+| Usage page, limit views and meters from Better T3           | better-t3 `6563db03`       | upstream ships limit forecasts          |

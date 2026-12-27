@@ -11,7 +11,7 @@ import {
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
 
-/** One Session, Weekly or Context row of the details card: icon, name, number, details on hover. */
+/** One Session, Weekly or Context row of the details card: icon, name, bar, number, details on hover. */
 export function ThreadUsageRow(props: {
   readonly icon: LucideIcon;
   readonly label: string;
@@ -47,11 +47,25 @@ export function ThreadUsageRow(props: {
         }
       >
         <Icon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-        <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+        <span
+          className={cn(
+            "truncate",
+            // The bars of all rows start and end on the same lines.
+            props.bar ? "min-w-14" : "min-w-0",
+            THREAD_DETAILS_PANEL_LABEL_CLASS,
+          )}
+        >
           {props.label}
         </span>
         {props.bar}
-        <span className="ms-auto flex shrink-0 items-center gap-1 tabular-nums">{props.value}</span>
+        <span
+          className={cn(
+            "ms-auto flex shrink-0 items-center justify-end gap-1 tabular-nums",
+            props.bar && "min-w-16",
+          )}
+        >
+          {props.value}
+        </span>
       </TooltipTrigger>
       {/* Rows sit 8px inside the card; clear its edge instead of overlapping it. */}
       <TooltipPopup side="left" sideOffset={16} describesTrigger={false}>

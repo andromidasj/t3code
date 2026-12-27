@@ -32,6 +32,7 @@ import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocati
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
 import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
 import { isElectron } from "./env";
+import { startLimitHistoryRecorder } from "./fork/limitHistoryRecorder";
 import { startTypingCursor } from "./fork/typingCursor";
 import { isMacPlatform } from "./lib/utils";
 import {
@@ -359,6 +360,7 @@ export function startAppServices(): AppRouter {
   startWorkspaceFocus(router);
   startThreadVisitedMigration(appAtomRegistry);
   startSshPasswordPromptQueue();
+  startLimitHistoryRecorder();
 
   return router;
 }

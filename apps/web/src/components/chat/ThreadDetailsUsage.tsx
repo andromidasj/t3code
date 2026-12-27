@@ -31,7 +31,6 @@ import { Fragment, useState, type ReactNode } from "react";
 
 import { ThreadUsageRow } from "../../fork/ThreadUsageRow";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
-import { useNowMinute } from "../../hooks/useNowMinute";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
@@ -44,8 +43,11 @@ import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
-import { accountInitials } from "../usage/UsageLimitsPooled";
+import { accountInitials } from "../usage/accountInitials";
+import { useReadAgo, useUncountedNote } from "../usage/limitNotes";
+import { readPool, staleReadAt } from "../usage/limitReadings";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
+import { useReadingsClock } from "../usage/useReadingsClock";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import {
@@ -60,6 +62,7 @@ import {
   resolveThreadDetailsLimits,
   resolveThreadHttpQuotas,
 } from "./ThreadDetailsUsage.logic";
+import { UsageMeter } from "./UsageMeter";
 
 const PACE_LABEL: Record<LimitPace, string> = {
   ahead: msg("Ahead of pace"),
@@ -76,7 +79,7 @@ export interface ThreadDetailsUsageInput {
 
 export type UsageTone = "error" | "warning" | null;
 
-function limitTone(left: number, ahead: boolean): UsageTone {
+export function limitTone(left: number, ahead: boolean): UsageTone {
   if (left <= 10) return "error";
   if (left <= 20 || ahead) return "warning";
   return null;
@@ -111,8 +114,7 @@ export function ThreadDetailsUsage({
   );
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const canAnswer = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const nowMinute = useNowMinute();
-  const now = Date.parse(`${nowMinute}:00Z`);
+  const now = useReadingsClock(providers, sources);
   const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
   const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
 
@@ -126,6 +128,7 @@ export function ThreadDetailsUsage({
       key: `${window.kind}:${window.id}`,
       window,
       accountLabel: undefined,
+      checkedAt: limits?.checkedAt,
       driver: "members" in window ? window.members[0]?.account.driver : provider?.driver,
     })),
     ...quotas.map((quota) => ({ ...quota, driver: provider?.driver })),
@@ -139,9 +142,15 @@ export function ThreadDetailsUsage({
     Arr.groupBy(rows, ({ driver, accountLabel }) => JSON.stringify([driver, accountLabel])),
   ).map(([key, group]) => {
     const { driver, accountLabel, window: first } = group[0];
-    const readings = group.map(({ key, window }) => ({
+    const readings = group.map(({ key, window, checkedAt }) => ({
       key,
-      reading: limitReading(window, now, showUsed),
+      reading: limitReading(
+        window,
+        now,
+        showUsed,
+        checkedAt,
+        resolved?.kind === "pool" && accountLabel === undefined ? resolved : undefined,
+      ),
     }));
     // An HTTP source names its own windows; nothing in them says which models they cover.
     const mainWindows = mainLimitWindows(
@@ -297,34 +306,7 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
         gt`${{ label: gt({ context: "context window row label" })`Context` }}: ${{ value: used !== null ? gt`${{ used }}% used` : gt`${{ usedTokens }} tokens used` }}`,
         ...description,
       ].join(". ")}
-      bar={
-        used !== null ? (
-          <span
-            aria-hidden
-            className="relative h-[3px] min-w-8 flex-1 rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline"
-          >
-            {used > 0 ? (
-              <span
-                className={cn(
-                  "absolute inset-y-0 left-0 rounded-full forced-colors:bg-[Highlight]",
-                  tone === "error"
-                    ? "bg-error"
-                    : tone === "warning"
-                      ? "bg-warning"
-                      : "bg-muted-foreground",
-                )}
-                style={{ width: `max(${used}%, 6px)` }}
-              />
-            ) : null}
-            {tick !== null ? (
-              <span
-                className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/75"
-                style={{ left: `clamp(0.5px, ${tick}%, calc(100% - 0.5px))` }}
-              />
-            ) : null}
-          </span>
-        ) : null
-      }
+      bar={used !== null ? <ThreadUsageBar fill={used} tone={tone} mark={tick} /> : null}
       value={
         <span className={tone === null ? "text-muted-foreground" : limitValueColor(tone)}>
           {used !== null ? `${used}%` : usedTokens}
@@ -365,12 +347,43 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
   );
 }
 
-function limitReading(
+/** A row's bar, in the color of its tone; the mark is auto-compaction, or an even pace. */
+function ThreadUsageBar(props: {
+  readonly fill: number;
+  readonly tone: UsageTone;
+  readonly mark: number | null;
+  /** Fades a reading too old to pass for what is left now. */
+  readonly faded?: boolean;
+}) {
+  return (
+    <span
+      aria-hidden
+      dir="ltr"
+      className={cn(
+        "relative h-2 min-w-8 flex-1 rounded-xs forced-colors:outline",
+        limitValueColor(props.tone),
+        props.faded && "opacity-40",
+      )}
+    >
+      <UsageMeter fill={props.fill} mark={props.mark} track />
+    </span>
+  );
+}
+
+const ALL_READ = { unread: 0, hubUnread: false };
+
+export function limitReading(
   window: ServerProviderUsageWindow | LimitPoolWindow,
   now: number,
   showUsed: boolean,
+  /** When a limit outside a pool was read; a pool's accounts say so themselves. */
+  checkedAt?: string,
+  /** What could not be read at all, so the pool does not know it. */
+  { unread, hubUnread }: { readonly unread: number; readonly hubUnread: boolean } = ALL_READ,
 ) {
-  const pool = "members" in window ? window : null;
+  const reported = "members" in window ? window : null;
+  const reading = reported && readPool(reported, now);
+  const pool = reading?.window ?? null;
   const weeklyMembers =
     pool?.kind === "weekly" && pool.columns.length > 1
       ? pool.columns.filter((column) => column.window !== null)
@@ -391,11 +404,37 @@ function limitReading(
   const untilReset = pool ? next && paceRemainingPercent(next.member.window, now) : timeLeft;
   const ahead =
     pace === "ahead" && left > 0 && untilReset !== null && left < untilReset && untilReset < 100;
-  const tone = reset ? null : limitTone(left, ahead);
-  return { window, pool, weeklyMembers, left, displayed, reset, pace, timeLeft, next, ahead, tone };
+  const uncounted = reset ? 0 : (reading?.uncounted ?? 0) + unread;
+  // An account not counted may have plenty, so there is nothing to warn about yet.
+  const isPartial = !reset && (hubUnread || uncounted > 0);
+  const tone = reset || isPartial ? null : limitTone(left, ahead);
+  const staleSince = reading
+    ? reading.staleSince
+    : checkedAt === undefined
+      ? null
+      : staleReadAt(checkedAt, now);
+  return {
+    window,
+    pool,
+    /** Accounts these numbers leave out until they are read again. */
+    uncounted,
+    /** Whether they leave out anything, so they are only about right. */
+    isPartial,
+    // Past their reset, what each account had left says nothing either.
+    weeklyMembers: reset ? null : weeklyMembers,
+    left,
+    displayed,
+    reset,
+    pace,
+    timeLeft,
+    next,
+    ahead,
+    tone,
+    staleSince,
+  };
 }
 
-function limitValueColor(tone: UsageTone) {
+export function limitValueColor(tone: UsageTone) {
   return tone === "error"
     ? "text-error-foreground"
     : tone === "warning"
@@ -406,7 +445,7 @@ function limitValueColor(tone: UsageTone) {
 type LimitReading = ReturnType<typeof limitReading>;
 const NO_READINGS: readonly LimitReading[] = [];
 
-function LimitRow({
+export function LimitRow({
   reading,
   others,
   now,
@@ -423,15 +462,19 @@ function LimitRow({
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const { window, pool, weeklyMembers, left, displayed, pace, timeLeft, next, ahead, tone } =
-    reading;
+  const { window, pool, weeklyMembers, displayed, pace, timeLeft, next, ahead, tone } = reading;
+  const readAgo = useReadAgo(now);
+  const uncountedNote = useUncountedNote();
   const hasReset = gt({ context: "a usage limit past its reset, with no new reading" })`Reset`;
   const accounts = pool?.members.length ?? 1;
   const from = pool && poolSources(pool);
   const sourceLabels = from
     ? [...from.hubs, ...(from.signedIn ? [gt`Signed-in accounts`] : [])]
     : [];
-  const share = (percent: number) =>
+  const percentOf = (shown: LimitReading) =>
+    shown.isPartial ? `~${shown.displayed}` : shown.displayed;
+  const shownPercent = percentOf(reading);
+  const share = (percent: number | string) =>
     showUsed ? gt`${{ used: percent }}% used` : gt`${{ left: percent }}% left`;
   const accountName = ({ account }: LimitPoolMember) => {
     const name = account.displayName ?? account.email;
@@ -449,6 +492,7 @@ function LimitRow({
       : null;
   const details = [
     accountLabel ?? null,
+    reading.staleSince !== null ? readAgo(reading.staleSince) : null,
     pace && timeLeft !== null
       ? `${m(PACE_LABEL[pace])} · ${gt`${{ timeLeft }}% of the window left`}`
       : null,
@@ -461,27 +505,44 @@ function LimitRow({
       (member) =>
         gt`${{ label: accountName(member) }}: ${{ value: share(usageLimitDisplayPercent(remainingPercent(member.window), showUsed)) }}`,
     ),
+    uncountedNote(Math.max(reading.uncounted, ...others.map((other) => other.uncounted))),
     sourceLabels.length > 0 ? gt`From ${{ sources: sourceLabels.join(", ") }}` : null,
-    ...others.map(
-      (other) =>
-        gt`${{ label: other.window.label }}: ${{ value: other.reset ? hasReset : share(other.displayed) }}`,
-    ),
+    ...others.map((other) => {
+      const value = other.reset ? hasReset : share(percentOf(other));
+      return gt`${{ label: other.window.label }}: ${{
+        value:
+          // The row's own date above covers a limit read with it.
+          other.staleSince === null || other.staleSince === reading.staleSince
+            ? value
+            : `${value} · ${readAgo(other.staleSince)}`,
+      }}`;
+    }),
   ].filter((detail) => detail !== null);
   const title = reading.reset
     ? gt`${{ label: window.label }}: reset since the last reading`
     : showUsed
       ? accounts > 1
-        ? gt`${{ label: window.label }}: ${{ used: displayed }}% used across ${{ accounts }} accounts`
-        : gt`${{ label: window.label }}: ${{ used: displayed }}% used`
+        ? gt`${{ label: window.label }}: ${{ used: shownPercent }}% used across ${{ accounts }} accounts`
+        : gt`${{ label: window.label }}: ${{ used: shownPercent }}% used`
       : accounts > 1
-        ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
-        : gt`${{ label: window.label }}: ${{ left }}% left`;
+        ? gt`${{ label: window.label }}: ${{ left: shownPercent }}% left across ${{ accounts }} accounts`
+        : gt`${{ label: window.label }}: ${{ left: shownPercent }}% left`;
   return (
     <ThreadUsageRow
       icon={LIMIT_ICON[window.kind]}
       label={window.label}
       ariaLabel={[title, ...details].join(". ")}
       onOpenUsage={openUsageLimits}
+      bar={
+        <ThreadUsageBar
+          fill={reading.reset ? 0 : displayed}
+          tone={tone}
+          faded={reading.staleSince !== null}
+          mark={
+            reading.reset || timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)
+          }
+        />
+      }
       value={
         <>
           {ahead ? (
@@ -489,17 +550,19 @@ function LimitRow({
           ) : null}
           {reading.reset ? (
             <span className="text-muted-foreground">{hasReset}</span>
+          ) : reading.staleSince !== null ? (
+            <span className="text-muted-foreground">{share(shownPercent)}</span>
           ) : showUsed ? (
             <T>
               <span className={limitValueColor(tone)}>
-                <Var>{displayed}</Var>%
+                <Var>{shownPercent}</Var>%
               </span>{" "}
               <span className="text-muted-foreground">used</span>
             </T>
           ) : (
             <T>
               <span className={limitValueColor(tone)}>
-                <Var>{displayed}</Var>%
+                <Var>{shownPercent}</Var>%
               </span>{" "}
               <span className="text-muted-foreground">left</span>
             </T>

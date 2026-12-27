@@ -72,6 +72,8 @@ export interface ForkSettings {
   /** The Inbox's keys (Settings, Keybindings, Inbox). */
   readonly inboxShortcuts: InboxShortcuts;
   readonly inboxLayout: InboxLayout;
+  /** Usage charts and limit bars are drawn in fine dots instead of smooth fills. */
+  readonly usageDither: boolean;
 }
 
 export const DEFAULT_FORK_SETTINGS: ForkSettings = {
@@ -95,6 +97,7 @@ export const DEFAULT_FORK_SETTINGS: ForkSettings = {
   panelSizeShortcuts: DEFAULT_PANEL_SIZE_SHORTCUTS,
   inboxShortcuts: DEFAULT_INBOX_SHORTCUTS,
   inboxLayout: "split",
+  usageDither: true,
 };
 
 type ForkSettingsStorage = Pick<Storage, "getItem" | "setItem">;
@@ -225,6 +228,10 @@ function parseForkSettings(raw: string | null): ForkSettings {
       record.inboxLayout === "full" || record.inboxLayout === "split"
         ? record.inboxLayout
         : DEFAULT_FORK_SETTINGS.inboxLayout,
+    usageDither:
+      typeof record.usageDither === "boolean"
+        ? record.usageDither
+        : DEFAULT_FORK_SETTINGS.usageDither,
   };
 }
 

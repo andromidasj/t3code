@@ -55,7 +55,7 @@ export function windowLimitsModel(
 }
 
 export function exhaustedUsageWindow(
-  provider: ServerProvider | undefined,
+  provider: ServerProvider | Pick<ServerProvider, "driver" | "models" | "usageLimits"> | undefined,
   now: number,
   model?: string | null,
 ) {
@@ -389,6 +389,7 @@ export interface LimitAccount {
     | { readonly environmentId: EnvironmentId; readonly instanceId: ProviderInstanceId }
     | undefined;
   readonly email: string | undefined;
+  readonly workspaceId?: string | undefined;
   readonly plan: string | undefined;
   readonly accentColor: string | undefined;
   readonly environments: ReadonlyArray<{
@@ -492,6 +493,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
       ...previous,
       displayName: hubEmail && isDriverName(displayName) ? null : displayName,
       namedBy,
+      workspaceId: previous.workspaceId ?? next.workspaceId,
       plan: planSources.get(key)?.plan ?? previous.plan ?? next.plan,
       accentColor: previous.accentColor ?? next.accentColor,
       environments,
@@ -518,6 +520,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         displayName: provider.displayName?.trim() || null,
         namedBy: { environmentId, instanceId: provider.instanceId },
         email: provider.auth.email,
+        workspaceId: provider.auth.workspaceId,
         plan: provider.auth.label,
         accentColor: provider.accentColor,
         environments: [{ environmentId, label }],
@@ -544,6 +547,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
           driver: account.driver,
           displayName: account.email ? null : hubAccountName(account),
           email: account.email,
+          workspaceId: account.workspaceId,
           plan: account.plan,
           accentColor: undefined,
           environments: [],
@@ -566,11 +570,11 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
   return [...accounts.values()];
 }
 
-/** Hub accounts whose read failed and that no other report shows as a row, with their names. */
-export function unshownFailedHubAccounts(
+/** The rows `collectLimitAccounts` makes. */
+function shownLimitRows(
   presentations: LimitPresentations,
-): ReadonlyMap<UsageLimitSourceAccount, string> {
-  const resolveKey = limitAccountKeyResolver(presentations);
+  resolveKey: ReturnType<typeof accountKeyResolver>,
+) {
   const shownRows = new Set<string>();
   for (const [environmentId, presentation] of presentations) {
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
@@ -586,6 +590,45 @@ export function unshownFailedHubAccounts(
       }
     }
   }
+  return shownRows;
+}
+
+/**
+ * Fork: how many accounts of each driver gave no limits, though a plan behind them has some. No row
+ * shows them, so whatever speaks for a whole provider has to say they are missing.
+ */
+export function unreadLimitAccounts(
+  presentations: LimitPresentations,
+): ReadonlyMap<ServerProvider["driver"], number> {
+  const resolveKey = limitAccountKeyResolver(presentations);
+  const seen = shownLimitRows(presentations, resolveKey);
+  const unread = new Map<ServerProvider["driver"], number>();
+  const add = (driver: ServerProvider["driver"], row: string) => {
+    if (seen.has(row)) return;
+    seen.add(row);
+    unread.set(driver, (unread.get(driver) ?? 0) + 1);
+  };
+  for (const [environmentId, presentation] of presentations) {
+    for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
+      if (provider.auth.status === "unauthenticated") continue;
+      if (provider.usageLimits?.unavailable?.reason === "unsupported") continue;
+      add(provider.driver, nativeRowKey(resolveKey, environmentId, provider));
+    }
+    for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
+      for (const account of source.accounts) {
+        add(account.driver, hubRowKey(resolveKey, environmentId, source, account));
+      }
+    }
+  }
+  return unread;
+}
+
+/** Hub accounts whose read failed and that no other report shows as a row, with their names. */
+export function unshownFailedHubAccounts(
+  presentations: LimitPresentations,
+): ReadonlyMap<UsageLimitSourceAccount, string> {
+  const resolveKey = limitAccountKeyResolver(presentations);
+  const shownRows = shownLimitRows(presentations, resolveKey);
   const failed = new Map<UsageLimitSourceAccount, string>();
   for (const [environmentId, presentation] of presentations) {
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
@@ -1097,6 +1140,12 @@ export function isUsageLimitsCommand(prompt: string): boolean {
 // here, so its failure says nothing about which providers have limits.
 const unreadableHub = (source: UsageLimitSourceSnapshots[number]) =>
   source.kind === "cliproxy" && source.error !== undefined && source.accounts.length === 0;
+
+/** Fork: whether some hub could not list its accounts, which may be of any provider. */
+export const hasUnreadHub = (presentations: LimitPresentations) =>
+  [...presentations.values()].some(({ serverConfig }) =>
+    serverConfig?.usageLimitSources?.some(unreadableHub),
+  );
 
 export function hasProviderUsageLimits(
   driver: ServerProvider["driver"],

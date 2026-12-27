@@ -3,7 +3,11 @@
 Track token usage, cache hit rates, estimated API-equivalent costs, and pooled subscription quotas across all connected environments.
 
 - **Open Usage**: Click **Usage** in the sidebar, press `mod+u` (web/desktop outside terminals), or pick **Usage** on mobile.
-- **Quick shortcuts** (web/desktop on Usage): `C` (Cost), `T` (Tokens), `L` (Limits), `mod+Shift+1/2/3/4` (24h / 7d / 30d / 90d), `Esc` (back).
+- **Quick shortcuts** (web/desktop on Usage): `C` (Cost), `T` (Tokens), `L` (Limits), `mod+Shift+←/→` (previous / next tab), `1/2/3/4` or `mod+Shift+1/2/3/4` (24h / 7d / 30d / 90d; on macOS the last two are `Cmd+Option+3/4`), `Esc` (back).
+
+On web and desktop, open the period picker on Cost or Tokens to choose a custom range: pick two dates in either order, or the same date twice for an hourly view.
+
+The chart shows how each period splits between providers (**Share**) or what it adds up to (**Amount**). Click a provider beside it to look at that one alone; click again or press `Esc` to go back.
 
 ## Understand your usage
 
@@ -58,6 +62,10 @@ t3 usage cost --since 2026-09-01 --until 2026-09-26
 
 **Usage → Limits** pools subscription quotas per provider across connected environments and hubs (deduplicating the same account signed in on multiple machines).
 
+- **Simple or Detailed** (web/desktop): **Simple** says whether each provider lasts at your current pace, beside what every account has left. Accounts go by their name, or their email if they have none; **Broadcast mode** hides emails. The small line on each bar marks an even pace. **Detailed** adds charts of past and expected use, and its menu sets which limit and future usage they assume. **Burn rate**, the recent hours an estimate goes by, applies to both.
+- **Estimates**: anything marked **Estimate** or **Forecast** is worked out on your device from how fast a limit has been going down. T3 Code keeps those readings in this browser while it is open, so a new device starts with a guess from your usage history, or says it is too early to tell.
+- **Old readings**: a limit that has passed its reset says **Reset** until the provider reports again. One read more than an hour ago is faded and says when it was read.
+- **Model picker** (web/desktop): each model shows how much is left of the limit it spends.
 - **In chat**: Run `/usage-limits` in the composer to view the current model's snapshot without running the agent, or enable **Settings → Appearance → Thread details → Usage limits** (web/desktop). Drag the grip at an item's left edge to move it on the thread details card.
 - **Reset credits**: Click an account segment/row to inspect plan details and redeem banked Codex/Claude reset credits via **Use reset** (Claude resets unavailable on macOS Keychain logins).
 - **Provider notes**:

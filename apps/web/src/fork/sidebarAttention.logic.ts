@@ -78,7 +78,9 @@ export function countSidebarAttention(input: {
       ),
     };
     const status = resolveThreadListRowStatus(visited);
-    if (status === "failed" || (status === "limited" && hasUnseenRunFailure(visited))) {
+    if (status === "action") {
+      counts.input += 1;
+    } else if (status === "failed" || (status === "limited" && hasUnseenRunFailure(visited))) {
       counts.failed += 1;
     } else if (status === "ready" && !isThreadRunning(thread) && hasUnseenCompletion(visited)) {
       counts.done += 1;

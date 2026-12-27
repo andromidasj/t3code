@@ -94,7 +94,7 @@ it("stops the draft that started a hold when the chord is released after its edi
   expect(speech.stop).not.toHaveBeenCalled();
 });
 
-it("keeps a held recording going when the chord is released under the discard question", async () => {
+it("keeps a held recording going when the chord is used under the discard question", async () => {
   const speech = actions(true);
   await using _screen = await render(<Probe speech={speech} />);
   press();
@@ -110,6 +110,8 @@ it("keeps a held recording going when the chord is released under the discard qu
     () => {},
   );
   window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyD" }));
+  // Nor does a fresh press: a chord on Space or Enter is also how the question's buttons are used.
+  press();
   await speech.start.mock.results[0]?.value;
   expect(speech.stop).not.toHaveBeenCalled();
   closeQuestion();

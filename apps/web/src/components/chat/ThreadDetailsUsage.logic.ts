@@ -19,6 +19,8 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 
+import { readingState } from "../usage/limitReadings";
+
 export type ThreadDetailsLimits =
   | { readonly kind: "instance"; readonly limits: ServerProviderUsageLimits }
   | { readonly kind: "pool"; readonly windows: readonly LimitPoolWindow[] };
@@ -61,7 +63,9 @@ const memberWindows = (window: LimitWindow): readonly ServerProviderUsageWindow[
 
 /** Fork: whether every account's reading is from before its reset, so none says what is left now. */
 export function limitHasReset(window: LimitWindow, now: number): boolean {
-  return memberWindows(window).every(({ resetsAt }) => Date.parse(resetsAt ?? "") <= now);
+  return "members" in window
+    ? window.members.every((member) => readingState(member, now) === "reset")
+    : Date.parse(window.resetsAt ?? "") <= now;
 }
 
 /** Whether a thread on `model` spends this limit: running out of it would stop the model. */
@@ -83,6 +87,18 @@ function modelSpends(
   });
 }
 
+/** Fork: the limits a thread on `model` spends; all of them while the model is unknown. */
+export function spentLimitWindows<Window extends LimitWindow>(
+  windows: readonly Window[],
+  provider: ServerProvider | undefined,
+  driver: ServerProvider["driver"] | undefined,
+  model: string | null,
+): readonly Window[] {
+  return provider === undefined || driver === undefined || model === null
+    ? windows
+    : windows.filter((window) => modelSpends(window, provider, driver, model));
+}
+
 /**
  * Fork: the limits that get a row, picked from those a thread on `model` spends: the session and
  * weekly ones, else the first two. Antigravity meters model families apart, so a model whose
@@ -94,10 +110,7 @@ export function mainLimitWindows<Window extends LimitWindow>(
   driver: ServerProvider["driver"] | undefined,
   model: string | null,
 ): readonly Window[] {
-  const spent =
-    provider === undefined || driver === undefined || model === null
-      ? windows
-      : windows.filter((window) => modelSpends(window, provider, driver, model));
+  const spent = spentLimitWindows(windows, provider, driver, model);
   // Only native Claude windows use seven_day to distinguish the general allowance.
   const main = spent.filter(
     ({ id, kind }) =>

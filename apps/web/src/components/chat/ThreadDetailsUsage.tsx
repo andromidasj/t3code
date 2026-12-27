@@ -44,7 +44,8 @@ import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
-import { accountInitials } from "../usage/UsageLimitsPooled";
+import { accountInitials } from "../usage/accountInitials";
+import { readPool, staleReadAt } from "../usage/limitReadings";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -60,6 +61,7 @@ import {
   resolveThreadDetailsLimits,
   resolveThreadHttpQuotas,
 } from "./ThreadDetailsUsage.logic";
+import { UsageMeter } from "./UsageMeter";
 
 const PACE_LABEL: Record<LimitPace, string> = {
   ahead: msg("Ahead of pace"),
@@ -76,7 +78,7 @@ export interface ThreadDetailsUsageInput {
 
 export type UsageTone = "error" | "warning" | null;
 
-function limitTone(left: number, ahead: boolean): UsageTone {
+export function limitTone(left: number, ahead: boolean): UsageTone {
   if (left <= 10) return "error";
   if (left <= 20 || ahead) return "warning";
   return null;
@@ -141,7 +143,12 @@ export function ThreadDetailsUsage({
     const { driver, accountLabel, window: first } = group[0];
     const readings = group.map(({ key, window }) => ({
       key,
-      reading: limitReading(window, now, showUsed),
+      reading: limitReading(
+        window,
+        now,
+        showUsed,
+        accountLabel === undefined ? limits?.checkedAt : undefined,
+      ),
     }));
     // An HTTP source names its own windows; nothing in them says which models they cover.
     const mainWindows = mainLimitWindows(
@@ -297,34 +304,7 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
         gt`${{ label: gt({ context: "context window row label" })`Context` }}: ${{ value: used !== null ? gt`${{ used }}% used` : gt`${{ usedTokens }} tokens used` }}`,
         ...description,
       ].join(". ")}
-      bar={
-        used !== null ? (
-          <span
-            aria-hidden
-            className="relative h-[3px] min-w-8 flex-1 rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline"
-          >
-            {used > 0 ? (
-              <span
-                className={cn(
-                  "absolute inset-y-0 left-0 rounded-full forced-colors:bg-[Highlight]",
-                  tone === "error"
-                    ? "bg-error"
-                    : tone === "warning"
-                      ? "bg-warning"
-                      : "bg-muted-foreground",
-                )}
-                style={{ width: `max(${used}%, 6px)` }}
-              />
-            ) : null}
-            {tick !== null ? (
-              <span
-                className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/75"
-                style={{ left: `clamp(0.5px, ${tick}%, calc(100% - 0.5px))` }}
-              />
-            ) : null}
-          </span>
-        ) : null
-      }
+      bar={used !== null ? <ThreadUsageBar fill={used} tone={tone} mark={tick} /> : null}
       value={
         <span className={tone === null ? "text-muted-foreground" : limitValueColor(tone)}>
           {used !== null ? `${used}%` : usedTokens}
@@ -365,10 +345,35 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
   );
 }
 
-function limitReading(
+/** A row's bar, in the color of its tone; the mark is auto-compaction, or an even pace. */
+function ThreadUsageBar(props: {
+  readonly fill: number;
+  readonly tone: UsageTone;
+  readonly mark: number | null;
+  /** Fades a reading too old to pass for what is left now. */
+  readonly faded?: boolean;
+}) {
+  return (
+    <span
+      aria-hidden
+      dir="ltr"
+      className={cn(
+        "relative h-2 min-w-8 flex-1 rounded-xs forced-colors:outline",
+        limitValueColor(props.tone),
+        props.faded && "opacity-40",
+      )}
+    >
+      <UsageMeter fill={props.fill} mark={props.mark} track />
+    </span>
+  );
+}
+
+export function limitReading(
   window: ServerProviderUsageWindow | LimitPoolWindow,
   now: number,
   showUsed: boolean,
+  /** When a limit outside a pool was read; a pool's accounts say so themselves. */
+  checkedAt?: string,
 ) {
   const pool = "members" in window ? window : null;
   const weeklyMembers =
@@ -392,7 +397,25 @@ function limitReading(
   const ahead =
     pace === "ahead" && left > 0 && untilReset !== null && left < untilReset && untilReset < 100;
   const tone = reset ? null : limitTone(left, ahead);
-  return { window, pool, weeklyMembers, left, displayed, reset, pace, timeLeft, next, ahead, tone };
+  const staleSince = pool
+    ? readPool(pool, now).staleSince
+    : checkedAt === undefined
+      ? null
+      : staleReadAt(checkedAt, now);
+  return {
+    window,
+    pool,
+    weeklyMembers,
+    left,
+    displayed,
+    reset,
+    pace,
+    timeLeft,
+    next,
+    ahead,
+    tone,
+    staleSince,
+  };
 }
 
 function limitValueColor(tone: UsageTone) {
@@ -449,6 +472,9 @@ function LimitRow({
       : null;
   const details = [
     accountLabel ?? null,
+    reading.staleSince !== null
+      ? gt`Read ${{ duration: formatDuration(now - reading.staleSince, m) }} ago`
+      : null,
     pace && timeLeft !== null
       ? `${m(PACE_LABEL[pace])} · ${gt`${{ timeLeft }}% of the window left`}`
       : null,
@@ -482,6 +508,16 @@ function LimitRow({
       label={window.label}
       ariaLabel={[title, ...details].join(". ")}
       onOpenUsage={openUsageLimits}
+      bar={
+        <ThreadUsageBar
+          fill={reading.reset ? 0 : displayed}
+          tone={tone}
+          faded={reading.staleSince !== null}
+          mark={
+            reading.reset || timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)
+          }
+        />
+      }
       value={
         <>
           {ahead ? (
@@ -489,6 +525,8 @@ function LimitRow({
           ) : null}
           {reading.reset ? (
             <span className="text-muted-foreground">{hasReset}</span>
+          ) : reading.staleSince !== null ? (
+            <span className="text-muted-foreground">{share(displayed)}</span>
           ) : showUsed ? (
             <T>
               <span className={limitValueColor(tone)}>

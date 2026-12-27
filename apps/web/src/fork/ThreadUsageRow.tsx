@@ -11,7 +11,7 @@ import {
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
 
-/** One Session, Weekly or Context row of the details card: icon, name, number, details on hover. */
+/** One Session, Weekly or Context row of the details card: icon, name, bar, number, details on hover. */
 export function ThreadUsageRow(props: {
   readonly icon: LucideIcon;
   readonly label: string;

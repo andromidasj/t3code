@@ -2,6 +2,7 @@ import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { type LimitAccount, collectLimitPools } from "@t3tools/shared/usageLimits";
 import { expect, it } from "vite-plus/test";
 
+import { accountLabel } from "./accountLabel";
 import { blockedUntil, limitFamilies, mainWindow, readPool } from "./limitReadings";
 
 const NOW = Date.parse("2026-12-26T12:00:00.000Z");
@@ -76,4 +77,28 @@ it("does not call Antigravity used up while one of its two allowances is left", 
     ["3p-5h", "3p-weekly"],
   ]);
   expect(blockedUntil(pool, NOW)).toBeNull();
+});
+
+it("names an account by as much as tells it from the ones beside it", () => {
+  const base = account("ada", "claudeAgent", []);
+  const label = (...accounts: LimitAccount[]) => accounts.map((one) => accountLabel(one, accounts));
+  expect(label(base, account("bob", "claudeAgent", []))).toEqual([
+    "ada@example.com",
+    "bob@example.com",
+  ]);
+  // A login still named after its provider goes by its e-mail.
+  expect(
+    label({ ...base, displayName: "Claude" }, { ...base, key: "b", displayName: "Work" }),
+  ).toEqual(["ada@example.com", "Work"]);
+  // One name twice, and one e-mail in two workspaces.
+  expect(
+    label(
+      { ...base, displayName: "Work" },
+      { ...base, key: "b", displayName: "Work", email: "bob@example.com" },
+    ),
+  ).toEqual(["Work · ada@example.com", "Work · bob@example.com"]);
+  expect(label({ ...base, plan: "Max" }, { ...base, key: "b", plan: "Team" })).toEqual([
+    "ada@example.com · Max",
+    "ada@example.com · Team",
+  ]);
 });

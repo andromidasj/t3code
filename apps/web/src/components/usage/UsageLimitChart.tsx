@@ -260,7 +260,7 @@ export function UsageLimitChart({
           {hoveredAt === null || hoveredValue === null ? null : (
             <div
               className={cn(
-                "pointer-events-none absolute top-2 z-10 min-w-44 rounded-xl border border-border/50 bg-popover px-2.5 py-2 shadow-lg",
+                "pointer-events-none absolute top-2 z-10 max-w-72 min-w-44 rounded-xl border border-border/50 bg-popover px-2.5 py-2 shadow-lg",
                 hovered! > 0.6 ? "-translate-x-[calc(100%+12px)]" : "translate-x-3",
               )}
               style={{ left: `${hovered! * 100}%` }}
@@ -274,7 +274,7 @@ export function UsageLimitChart({
               {!isRate && accounts.length > 1
                 ? accounts.map((account) => (
                     <div key={account.key} className="flex justify-between gap-4 text-foreground">
-                      <AccountName account={account} className="min-w-0 truncate" />
+                      <AccountName account={account} beside={accounts} />
                       <span>
                         {Math.round(
                           ((value) => (showUsed ? 100 - value : value))(

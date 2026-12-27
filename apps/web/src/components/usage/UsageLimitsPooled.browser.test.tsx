@@ -13,6 +13,7 @@ import {
 } from "~/providerInstances";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
+import { DEFAULT_LIMITS_VIEW } from "./usagePagePreferences";
 
 const now = Date.parse("2026-01-01T00:00:00.000Z");
 
@@ -90,3 +91,44 @@ it.each([
     second: await popoverBadge(/100% left/, "100%"),
   }).toEqual({ default: defaultBadge, second: secondBadge });
 });
+
+it.each([1, 6, 24] as const)(
+  "Simple and Detailed name every account and give a limit the same run-out time, burning for %ih",
+  async (burnHours) => {
+    const reset = "2026-01-04T00:00:00.000Z";
+    const providers = [claude("ada", 80, reset), claude("babbage", 70, reset)];
+    const presentations = new Map([
+      [
+        EnvironmentId.make("primary"),
+        { entry: { target: { label: "Local" } }, serverConfig: { providers } },
+      ],
+    ]);
+    // Drained faster and faster, so each choice of hours runs out at a time of its own.
+    const samples = [48, 24, 12, 6, 3, 1, 0.5].map((hoursAgo) => ({
+      at: now - hoursAgo * 3_600_000,
+      remaining: 25 + hoursAgo ** 0.9,
+      resetsAt: Date.parse(reset),
+    }));
+    const runsOut = async (simple: boolean) => {
+      await using screen = await render(
+        <RegistryContext.Provider value={appAtomRegistry}>
+          <UsageLimitsPooled
+            now={now}
+            presentations={presentations}
+            historyOf={() => samples}
+            view={{ ...DEFAULT_LIMITS_VIEW, burnHours }}
+            simple={simple}
+          />
+        </RegistryContext.Provider>,
+      );
+      for (const name of ["ada@example.com", "babbage@example.com"]) {
+        await expect.element(screen.getByText(name)).toBeVisible();
+      }
+      const text = screen.getByRole("region").element().textContent;
+      return /(?:runs out |\(estimate\))(\w+ \d+:\d+ [AP]M)/.exec(text)?.[1];
+    };
+    const simple = await runsOut(true);
+    expect(simple).toBeDefined();
+    expect(simple).toBe(await runsOut(false));
+  },
+);

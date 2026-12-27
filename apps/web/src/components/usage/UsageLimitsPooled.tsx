@@ -158,6 +158,7 @@ export function UsageLimitsPooled({
                 <SimpleLimitPool
                   key={pool.driver}
                   pool={pool}
+                  view={view}
                   usage={(usage ?? NO_USAGE).get(pool.driver) ?? []}
                   historyOf={historyOf}
                   now={now}

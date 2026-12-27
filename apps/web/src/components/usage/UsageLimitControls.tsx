@@ -117,9 +117,16 @@ export function LimitViewMenu({
             </MenuRadioItem>
           ))}
         </MenuRadioGroup>
+        <MenuSeparator />
+        {/* Simple's estimates use it too. */}
+        <ChoiceSubmenu
+          label={gt`Burn rate`}
+          value={view.burnHours}
+          options={BURN_HOURS.map((hours) => [hours, gt`Last ${{ hours }}h`] as const)}
+          onSelect={(burnHours) => onViewChange({ ...view, burnHours })}
+        />
         {detail === "detailed" ? (
           <>
-            <MenuSeparator />
             <ChoiceSubmenu
               label={gt`Limit`}
               value={view.window}
@@ -131,12 +138,6 @@ export function LimitViewMenu({
               value={view.chart}
               options={CHARTS.map((chart) => [chart, charts[chart]] as const)}
               onSelect={(chart) => onViewChange({ ...view, chart })}
-            />
-            <ChoiceSubmenu
-              label={gt`Burn rate`}
-              value={view.burnHours}
-              options={BURN_HOURS.map((hours) => [hours, gt`Last ${{ hours }}h`] as const)}
-              onSelect={(burnHours) => onViewChange({ ...view, burnHours })}
             />
             <ChoiceSubmenu
               label={gt`Future usage`}

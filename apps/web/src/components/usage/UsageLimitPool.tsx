@@ -38,7 +38,7 @@ import { AccountName, CreditCount, LimitTrigger } from "./UsageLimitAccount";
 import { formatRate, UsageLimitChart, useMomentFormat } from "./UsageLimitChart";
 import { barColor } from "./UsageLimits";
 import { USAGE_GRID } from "./usageLayout";
-import { DEFAULT_LIMITS_VIEW, type UsageLimitsView } from "./usagePagePreferences";
+import { simpleLimitsView, type UsageLimitsView } from "./usagePagePreferences";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -254,6 +254,7 @@ function AccountMeters({
           <LimitTrigger
             key={`${window.kind}:${window.id}`}
             account={account}
+            beside={pool.accounts}
             window={member.window}
             reset={reset}
             now={now}
@@ -331,7 +332,7 @@ function AccountRows({
             (account.displayName === null || account.displayName === name) ? (
               gt`Limits`
             ) : (
-              <AccountName account={account} className="min-w-0 truncate" />
+              <AccountName account={account} beside={pool.accounts} />
             )}
             <CreditCount account={account} />
           </span>
@@ -343,7 +344,7 @@ function AccountRows({
 }
 
 /** The one thing worth knowing about a provider's limits, in a sentence. */
-function LimitVerdict({ pool, ...source }: PoolProps) {
+function LimitVerdict({ pool, view, ...source }: PoolProps & { readonly view: UsageLimitsView }) {
   const { now, unread, hubUnread } = source;
   const gt = useGT();
   const formatMoment = useMomentFormat(now);
@@ -362,11 +363,9 @@ function LimitVerdict({ pool, ...source }: PoolProps) {
       </span>
     );
   }
-  const mains = limitFamilies(pool).flatMap(
-    (family) => mainWindow(family, DEFAULT_LIMITS_VIEW.window) ?? [],
-  );
+  const mains = limitFamilies(pool).flatMap((family) => mainWindow(family, view.window) ?? []);
   const forecasts = mains.flatMap((main) => {
-    const found = forecastWindow(main, source, DEFAULT_LIMITS_VIEW);
+    const found = forecastWindow(main, source, view);
     return found
       ? [{ main, staleSince: found.staleSince, isPartial: found.isPartial, ...found.forecast }]
       : [];
@@ -408,12 +407,14 @@ function LimitVerdict({ pool, ...source }: PoolProps) {
 /** A provider's limits without its chart: whether they last, and what each account has left. */
 export function SimpleLimitPool({
   pool,
+  view,
   aside,
   ...source
-}: PoolProps & { readonly aside?: ReactNode }) {
+}: PoolProps & { readonly view: UsageLimitsView; readonly aside?: ReactNode }) {
+  const simple = simpleLimitsView(view);
   const name = providerClients.get(pool.driver)?.label ?? String(pool.driver);
   const isLone = pool.accounts.length === 1;
-  const main = mainWindow(pool, DEFAULT_LIMITS_VIEW.window);
+  const main = mainWindow(pool, simple.window);
   const reading = main && readPool(main, source.now);
   const uncountedNote = useUncountedNote()(
     source.unread + (reading?.read.length ? reading.uncounted : 0),
@@ -436,7 +437,7 @@ export function SimpleLimitPool({
             {aside}
           </h2>
           <p className="min-h-4 text-xs text-muted-foreground tabular-nums">
-            <LimitVerdict pool={pool} {...source} />
+            <LimitVerdict pool={pool} view={simple} {...source} />
           </p>
           {uncountedNote === null ? null : (
             <p className="text-xs text-muted-foreground">{uncountedNote}</p>
@@ -448,7 +449,7 @@ export function SimpleLimitPool({
           <div key={account.key} className="flex min-w-0 flex-col">
             {isLone ? null : (
               <span className="flex min-w-0 items-center gap-2 text-sm text-foreground">
-                <AccountName account={account} className="min-w-0 truncate" />
+                <AccountName account={account} beside={pool.accounts} />
                 <CreditCount account={account} />
               </span>
             )}

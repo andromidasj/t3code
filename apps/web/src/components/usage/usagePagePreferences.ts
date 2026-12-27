@@ -30,6 +30,14 @@ export const DEFAULT_LIMITS_VIEW: UsageLimitsView = {
   burnHours: 6,
   future: "same",
 };
+/**
+ * What Simple forecasts with: the chosen hours of burn, so both views give a limit the same time.
+ * The other choices ask what if, or about another limit.
+ */
+export const simpleLimitsView = ({ burnHours }: UsageLimitsView): UsageLimitsView => ({
+  ...DEFAULT_LIMITS_VIEW,
+  burnHours,
+});
 const DEFAULT_PREFERENCES: UsagePagePreferences = { metric: "limits", windowDays: 30 };
 
 export function readUsagePagePreferences(): UsagePagePreferences {

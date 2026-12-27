@@ -62,7 +62,7 @@ t3 usage cost --since 2026-09-01 --until 2026-09-26
 
 **Usage → Limits** pools subscription quotas per provider across connected environments and hubs (deduplicating the same account signed in on multiple machines).
 
-- **Simple or Detailed** (web/desktop): **Simple** says whether each provider lasts at your current pace, beside what every account has left. The small line on each bar marks an even pace. **Detailed** adds charts of past and expected use, and its menu sets which limit, burn rate and future usage they assume.
+- **Simple or Detailed** (web/desktop): **Simple** says whether each provider lasts at your current pace, beside what every account has left. Accounts go by their name, or their email if they have none; **Broadcast mode** hides emails. The small line on each bar marks an even pace. **Detailed** adds charts of past and expected use, and its menu sets which limit and future usage they assume. **Burn rate**, the recent hours an estimate goes by, applies to both.
 - **Estimates**: anything marked **Estimate** or **Forecast** is worked out on your device from how fast a limit has been going down. T3 Code keeps those readings in this browser while it is open, so a new device starts with a guess from your usage history, or says it is too early to tell.
 - **Old readings**: a limit that has passed its reset says **Reset** until the provider reports again. One read more than an hour ago is faded and says when it was read.
 - **Model picker** (web/desktop): each model shows how much is left of the limit it spends.

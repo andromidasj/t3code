@@ -6,7 +6,7 @@ import { LIMIT_LOOK_BACK, useLimitHistory } from "../../state/limitHistory";
 import { blockedUntil, limitFamilies, mainWindow, readLately, readPool } from "./limitReadings";
 import type { LimitPresentations } from "./UsageLimitAccount";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
-import { DEFAULT_LIMITS_VIEW, type UsageLimitsView } from "./usagePagePreferences";
+import { simpleLimitsView, type UsageLimitsView } from "./usagePagePreferences";
 import { useLimitUsage } from "./useLimitUsage";
 
 const HOUR = 3_600_000;
@@ -38,7 +38,7 @@ export function UsageLimitsSection({
   readonly simple: boolean;
 }) {
   const historyOf = useLimitHistory(collectLimitAccounts(allPresentations));
-  const wanted = simple ? DEFAULT_LIMITS_VIEW : view;
+  const wanted = simple ? simpleLimitsView(view) : view;
   const isHistoryShort = collectLimitPools(collectLimitAccounts(presentations), now)
     // Simple says when a spent provider comes back, and forecasts nothing.
     .filter((pool) => !simple || blockedUntil(readLately(pool, now), now) === null)

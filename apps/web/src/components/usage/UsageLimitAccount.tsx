@@ -30,6 +30,7 @@ import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { Button } from "../ui/button";
 import { PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { accountInitials } from "./accountInitials";
+import { accountLabel } from "./accountLabel";
 import { useReadAgo } from "./limitNotes";
 import { readingState } from "./limitReadings";
 import { ResetCreditDialog, useResetCredit } from "./UsageLimits";
@@ -44,11 +45,9 @@ function accountHue(email: string): number {
 
 function AccountChip({ email }: { readonly email: string }) {
   const hue = accountHue(email);
-  const gt = useGT();
   return (
     <span
-      role="img"
-      aria-label={gt`Account ${{ initials: accountInitials(email) }}`}
+      aria-hidden
       className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-3xs leading-none font-semibold"
       style={{ backgroundColor: `oklch(0.85 0.08 ${hue})`, color: `oklch(0.35 0.1 ${hue})` }}
     >
@@ -100,24 +99,26 @@ function AccountAvatar({
   return account.email ? <AccountChip email={account.email} /> : null;
 }
 
+/** Broadcast mode hides the e-mail, as it does everywhere, so its initials stay beside it. */
 export function AccountName({
   account,
+  beside,
   className,
 }: {
   readonly account: LimitAccount;
+  /** The accounts listed with it, which its name must tell it from. */
+  readonly beside: readonly LimitAccount[];
   readonly className?: string;
 }) {
-  if (account.displayName) return <span className={className}>{account.displayName}</span>;
-  if (account.email) {
-    return (
-      <span className={cn("inline-flex min-w-0 items-center", className)}>
-        <AccountChip email={account.email} />
-      </span>
-    );
-  }
+  const label = accountLabel(account, beside);
   return (
-    <span className={className}>
-      {providerClients.get(account.driver)?.label ?? String(account.driver)}
+    <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
+      {account.email && label.includes(account.email) ? (
+        <AccountChip email={account.email} />
+      ) : null}
+      <span dir="auto" className="min-w-0 wrap-anywhere">
+        {label}
+      </span>
     </span>
   );
 }
@@ -325,6 +326,7 @@ export function ActiveSegmentPopover({
 
 interface LimitTriggerProps {
   readonly account: LimitAccount;
+  readonly beside: readonly LimitAccount[];
   readonly window: LimitPoolMember["window"];
   readonly reset: LimitPoolWindow["resets"][number] | undefined;
   readonly now: number;
@@ -364,7 +366,11 @@ function RedeemableLimitTrigger({
       {/* The popover closed before the confirm, so progress and the outcome need a home outside it. */}
       {redeem.busyKey !== null || redeem.status ? (
         <span role="status" className="col-span-full px-2 text-xs text-muted-foreground">
-          <AccountName account={props.account} className="font-medium text-foreground" />{" "}
+          <AccountName
+            account={props.account}
+            beside={props.beside}
+            className="font-medium text-foreground"
+          />{" "}
           {redeem.busyKey !== null ? gt`Using reset credit…` : redeem.status}
         </span>
       ) : null}
@@ -374,6 +380,7 @@ function RedeemableLimitTrigger({
 
 function LimitTriggerButton({
   account,
+  beside,
   window,
   reset,
   redeem,
@@ -390,8 +397,7 @@ function LimitTriggerButton({
   const remaining = remainingPercent(window);
   const timeLeft = state === "reset" ? null : paceRemainingPercent(window, now);
   const credits = account.limits.resetCredits?.availableCount ?? 0;
-  const name =
-    account.displayName ?? (account.email ? accountInitials(account.email) : account.driver);
+  const name = accountLabel(account, beside);
   const label = [
     state === "reset"
       ? gt`${{ name }}: reset since the last reading`

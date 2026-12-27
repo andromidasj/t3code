@@ -195,6 +195,9 @@ export const readLately = (pool: LimitPool, now: number): LimitPool => ({
   accounts: pool.accounts.filter(({ limits }) => staleReadAt(limits.checkedAt, now) === null),
 });
 
+/** Stands in for a reset nobody knows, which sorts it behind every known one. */
+const UNKNOWN_RESET = "9999-12-31T00:00:00.000Z";
+
 /**
  * When a provider with nothing usable comes back, or null while any account can still work or was
  * not read lately enough to say.
@@ -203,10 +206,13 @@ export function blockedUntil({ driver, accounts }: LimitPool, now: number): numb
   if (accounts.length === 0) return null;
   const returns = accounts.map(({ limits }) => {
     if (staleReadAt(limits.checkedAt, now) !== null || limits.windows.some(isBudget)) return now;
-    const spent = exhaustedUsageWindow({ driver, models: [], usageLimits: limits }, now, null);
+    const windows = limits.windows.map((window) =>
+      Number.isFinite(parseTime(window.resetsAt)) ? window : { ...window, resetsAt: UNKNOWN_RESET },
+    );
+    const usageLimits = { ...limits, windows };
+    const spent = exhaustedUsageWindow({ driver, models: [], usageLimits }, now, null);
     if (!spent) return now;
-    const at = parseTime(spent.resetsAt);
-    return Number.isFinite(at) ? at : Number.POSITIVE_INFINITY;
+    return spent.resetsAt === UNKNOWN_RESET ? Number.POSITIVE_INFINITY : parseTime(spent.resetsAt);
   });
   const first = Math.min(...returns);
   return first > now ? first : null;

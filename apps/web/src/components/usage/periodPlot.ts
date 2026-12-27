@@ -54,9 +54,21 @@ export function highestPeriodAt(x: number, columns: number, totals: readonly num
   return highest;
 }
 
+/** The period under the pointer and the cells it fills: the one a shared column stands for. */
+export function hoveredPeriod(x: number, width: number, totals: readonly number[]) {
+  const count = totals.length;
+  const columns = Math.ceil(width / DITHER_CELL);
+  if (columns >= count) {
+    const index = Math.min(count - 1, Math.floor((x / width) * count));
+    return { index, ...periodCells(index, columns, count) };
+  }
+  const column = Math.min(columns - 1, Math.floor(x / DITHER_CELL));
+  const index = highestPeriodAt((column + 0.5) / columns, columns, totals)!;
+  return { index, start: column, end: column + 1 };
+}
+
 /** Softens every period but the hovered one, cut on the same cells as the bars. */
-export function focusMask(index: number, count: number, width: number) {
-  const { start, end } = periodCells(index, Math.ceil(width / DITHER_CELL), count);
+export function focusMask({ start, end }: { readonly start: number; readonly end: number }) {
   const [from, to] = [`${start * DITHER_CELL}px`, `${end * DITHER_CELL}px`];
   const soft = "rgb(0 0 0 / 0.6)";
   return `linear-gradient(to right, ${soft} ${from}, black ${from}, black ${to}, ${soft} ${to})`;

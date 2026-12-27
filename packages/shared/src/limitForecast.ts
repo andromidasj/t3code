@@ -101,12 +101,14 @@ function estimateBefore(
   return points;
 }
 
+const readingsOf = ({ samples, now }: ForecastAccount, since: number) => [
+  ...samples.filter((sample) => sample.at < now.at && sample.at >= since),
+  now,
+];
+
 /** One account's line up to now. Two points at one time are a reset. */
 function accountTrack(account: ForecastAccount, usage: readonly UsageSpan[], since: number) {
-  const readings = [
-    ...account.samples.filter((sample) => sample.at < account.now.at && sample.at >= since),
-    account.now,
-  ];
+  const readings = readingsOf(account, since);
   const first = readings[0]!;
   const track = estimateBefore(first, account.periodMs, usage, since);
   readings.forEach((reading, index) => {
@@ -208,6 +210,31 @@ export interface LimitForecast {
   readonly accounts: ReadonlyMap<string, readonly LimitPoint[]>;
 }
 
+interface PastInput {
+  readonly accounts: readonly ForecastAccount[];
+  readonly now: number;
+  readonly since: number;
+  readonly burnHours: number;
+}
+
+/** Reaches back past the view, so the rate at its left edge has hours to average over. */
+const reachOf = ({ now, since, burnHours }: Omit<PastInput, "accounts">) =>
+  Math.min(since, now) - burnHours * HOUR;
+
+/**
+ * Whether `forecastLimits` would draw on usage for the burn rate or, with `hasHistory`, for the line
+ * since `since`: only before an account's first reading, and only in a window of known extent.
+ */
+export function usageMatters(input: PastInput, hasHistory: boolean): boolean {
+  const { accounts, now, since, burnHours } = input;
+  const burnFrom = now - burnHours * HOUR;
+  const from = hasHistory ? Math.min(since, burnFrom) : burnFrom;
+  return accounts.some((account) => {
+    const first = readingsOf(account, reachOf(input))[0]!;
+    return first.at > from && first.resetsAt !== null && (account.periodMs ?? 0) > 0;
+  });
+}
+
 export function forecastLimits({
   accounts,
   usage,
@@ -216,19 +243,14 @@ export function forecastLimits({
   until,
   burnHours,
   factor,
-}: {
-  readonly accounts: readonly ForecastAccount[];
+}: PastInput & {
   /** Everything these accounts spent, for the time before the first reading. */
   readonly usage: readonly UsageSpan[];
-  readonly now: number;
-  readonly since: number;
   readonly until: number;
-  readonly burnHours: number;
   /** How future use compares to the burn: 1 is the same. */
   readonly factor: number;
 }): LimitForecast {
-  // Reaches back past the view, so the rate at its left edge has hours to average over.
-  const reach = Math.min(since, now) - burnHours * HOUR;
+  const reach = reachOf({ now, since, burnHours });
   const past = accounts.map((account) =>
     accountTrack({ ...account, now: { ...account.now, at: now } }, usage, reach),
   );

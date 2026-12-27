@@ -283,6 +283,47 @@ describe("readModelLimit", () => {
     },
   );
 
+  it("dates a mixed number by the next reset that changes it", () => {
+    const minutes = (count: number) => new Date(now + count * 60_000).toISOString();
+    const login = (
+      id: string,
+      session: number,
+      sessionIn: number,
+      week: number,
+      weekIn: number,
+    ) => {
+      const read = reading({ five_hour: session, seven_day: week });
+      const resets = [minutes(sessionIn), minutes(weekIn)];
+      const windows = read.windows.map((window, at) => ({ ...window, resetsAt: resets[at]! }));
+      return { id, limits: { ...read, windows } };
+    };
+    // The third is closest to its session limit, but it is its week that the number counts.
+    const accounts = [
+      login("a", 100, 120, 20, 2000),
+      login("b", 10, 170, 60, 2500),
+      login("c", 70, 160, 50, 10),
+    ];
+    expect(
+      readModelLimit(
+        instanceId,
+        "sonnet",
+        [claudeInstance(unsupported)],
+        [hub("Hub", accounts)],
+        now,
+        false,
+      ),
+    ).toMatchObject({ percent: "30", label: null, resetsAt: now + 10 * 60_000 });
+  });
+
+  it("does not take a hub's number for exact while another hub there cannot list its accounts", () => {
+    const failed = { ...hub("Other", []), error: "The hub did not answer." };
+    const read = (sources: readonly UsageLimitSourceSnapshot[]) =>
+      readModelLimit(instanceId, "sonnet", [claudeInstance(unsupported)], sources, now, false);
+    const spent = hub("Hub", [{ id: "a", limits: reading({ seven_day: 100 }) }]);
+    expect(read([spent])).toMatchObject({ percent: "0", tone: "error" });
+    expect(read([spent, failed])).toMatchObject({ percent: "~0", tone: null, uncounted: 0 });
+  });
+
   it("covers accounts of one hub that have different limits, and Grok's own", () => {
     const read = (model: string, accounts: readonly HubAccountInput[]) =>
       readModelLimit(

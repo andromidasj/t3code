@@ -16,6 +16,7 @@ import {
   instanceHubs,
   sortUsageWindows,
   type LimitPoolWindow,
+  hasUnreadHub,
   unreadLimitAccounts,
 } from "@t3tools/shared/usageLimits";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
@@ -29,6 +30,8 @@ export type ThreadDetailsLimits =
       readonly windows: readonly LimitPoolWindow[];
       /** Accounts the hub routes to that it could not read, so no window counts them. */
       readonly unread: number;
+      /** Whether one of its hubs did not even list its accounts, so there may be more. */
+      readonly hubUnread: boolean;
     };
 
 // collectLimitAccounts keys its input by environment; the card reads one, so any id serves.
@@ -189,6 +192,7 @@ function hubPool(
   return {
     kind: "pool",
     windows: pools.flatMap(displayLimitWindows),
+    hubUnread: hasUnreadHub(presentations),
     unread: [...unreadLimitAccounts(presentations).values()].reduce((sum, count) => sum + count, 0),
   };
 }

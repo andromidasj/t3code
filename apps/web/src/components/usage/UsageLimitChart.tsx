@@ -83,6 +83,7 @@ function ceilingFor(peak: number) {
 export function UsageLimitChart({
   forecast,
   accounts,
+  beside,
   isPartial,
   chart,
   showUsed,
@@ -94,6 +95,8 @@ export function UsageLimitChart({
 }: {
   readonly forecast: LimitForecast;
   readonly accounts: readonly LimitAccount[];
+  /** Every account listed under the chart, so its names match theirs. */
+  readonly beside: readonly LimitAccount[];
   /** Whether the forecast leaves out accounts not read lately. */
   readonly isPartial: boolean;
   readonly chart: UsageLimitsView["chart"];
@@ -169,9 +172,16 @@ export function UsageLimitChart({
         ? gt`Empty now`
         : gt`Empty about ${{ moment: formatMoment(emptyAt) }}`;
   const hoveredAt = hovered === null ? null : since + hovered * (until - since);
-  const hoveredValue =
-    hoveredAt === null ? null : limitValueAt(hoveredAt < now ? past : future, hoveredAt);
   const nowValue = isRate ? forecast.burnPerHour : forecast.current;
+  // Now itself is what the marker shows, not where the forecast starts.
+  const hoveredValue =
+    hoveredAt === null
+      ? null
+      : hoveredAt === now
+        ? nowValue
+        : limitValueAt(hoveredAt < now ? past : future, hoveredAt);
+  const isEstimated = (at: number) =>
+    at < measuredFrom || (at === now && isRate && forecast.burnIsEstimate);
   const place = (at: number, value: number) => ({
     left: `${x(at) * 100}%`,
     top: `${y(value) * 100}%`,
@@ -268,13 +278,13 @@ export function UsageLimitChart({
               <div className="mb-1 flex justify-between gap-4">
                 <span>{formatMoment(hoveredAt)}</span>
                 <span>
-                  {hoveredAt > now ? gt`Forecast` : hoveredAt < measuredFrom ? gt`Estimate` : null}
+                  {hoveredAt > now ? gt`Forecast` : isEstimated(hoveredAt) ? gt`Estimate` : null}
                 </span>
               </div>
               {!isRate && accounts.length > 1
                 ? accounts.map((account) => (
                     <div key={account.key} className="flex justify-between gap-4 text-foreground">
-                      <AccountName account={account} beside={accounts} />
+                      <AccountName account={account} beside={beside} />
                       <span>
                         {Math.round(
                           ((value) => (showUsed ? 100 - value : value))(

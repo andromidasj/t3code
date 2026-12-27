@@ -17,7 +17,7 @@ import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
 import type { DitherSeries } from "~/lib/ditherPlot";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import type { UsageChartView } from "./usagePagePreferences";
-import { axisPeriods, focusMask, highestPeriodAt, niceScale } from "./periodPlot";
+import { axisPeriods, focusMask, highestPeriodAt, hoveredPeriod, niceScale } from "./periodPlot";
 import { UsageDitherPlot } from "./UsageDitherPlot";
 import { observeResize } from "~/lib/observeResize";
 
@@ -282,6 +282,7 @@ function Focusable({ children }: { readonly children: React.ReactNode }) {
 function UsageChartPlot({
   periods,
   columns,
+  amounts,
   providers,
   loadingProviders,
   pointed,
@@ -291,6 +292,8 @@ function UsageChartPlot({
 }: {
   readonly periods: readonly string[];
   readonly columns: readonly DayColumn[];
+  /** What the bars in the plot stand for, one per period. */
+  readonly amounts: readonly number[];
   readonly providers: readonly UsageProviderKind[];
   readonly loadingProviders: ReadonlySet<UsageProviderKind>;
   readonly pointed: UsageProviderKind | null;
@@ -298,15 +301,14 @@ function UsageChartPlot({
   readonly formatTooltipPeriod: (period: string) => string;
   readonly children: React.ReactNode;
 }) {
-  // The pointer's x as a fraction of the plot, so a period change re-derives the hovered bucket.
-  const [hover, setHover] = useState<{ fraction: number; width: number } | null>(null);
+  // The pointer's place in the plot, so a period change re-derives the hovered bucket.
+  const [hover, setHover] = useState<{ x: number; width: number } | null>(null);
   const plotRef = useRef<HTMLDivElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
   const hoverPositionRef = useRef<{ x: number; y: number } | null>(null);
-  const hoverIndex =
-    hover === null || periods.length === 0
-      ? null
-      : Math.min(periods.length - 1, Math.floor(hover.fraction * periods.length));
+  const hovered =
+    hover === null || periods.length === 0 ? null : hoveredPeriod(hover.x, hover.width, amounts);
+  const hoverIndex = hovered?.index ?? null;
 
   const positionTooltip = () => {
     const plot = plotRef.current;
@@ -335,7 +337,7 @@ function UsageChartPlot({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- positions the hover tooltip through plot CSS variables before paint and on ResizeObserver
   useLayoutEffect(() => {
-    if (hoverIndex === null) return;
+    if (hovered?.index === undefined) return;
     positionTooltip();
 
     const plot = plotRef.current;
@@ -343,7 +345,7 @@ function UsageChartPlot({
     if (plot === null || tooltip === null) return;
 
     return observeResize([plot, tooltip], positionTooltip);
-  }, [hoverIndex, positionTooltip]);
+  }, [hovered?.index, positionTooltip]);
 
   const handleMove = (event: React.MouseEvent<HTMLDivElement>) => {
     const plot = plotRef.current;
@@ -354,19 +356,17 @@ function UsageChartPlot({
     const localY = Math.min(bounds.height, Math.max(0, event.clientY - bounds.top));
     hoverPositionRef.current = { x: localX, y: localY };
     positionTooltip();
-    setHover({ fraction: localX / bounds.width, width: bounds.width });
+    setHover({ x: localX, width: bounds.width });
   };
 
-  const hoveredPeriod = hoverIndex === null ? undefined : periods[hoverIndex];
+  const period = hoverIndex === null ? undefined : periods[hoverIndex];
 
   return (
     <div
       ref={plotRef}
       className="relative flex min-w-0 flex-1 flex-col gap-4"
       style={
-        hover === null || hoverIndex === null
-          ? undefined
-          : ({ [FOCUS]: focusMask(hoverIndex, periods.length, hover.width) } as React.CSSProperties)
+        hovered === null ? undefined : ({ [FOCUS]: focusMask(hovered) } as React.CSSProperties)
       }
       onMouseMove={handleMove}
       onMouseLeave={() => {
@@ -375,10 +375,10 @@ function UsageChartPlot({
       }}
     >
       {children}
-      {hoverIndex === null || hoveredPeriod === undefined ? null : (
+      {hoverIndex === null || period === undefined ? null : (
         <UsageChartTooltip
           tooltipRef={tooltipRef}
-          label={formatTooltipPeriod(hoveredPeriod)}
+          label={formatTooltipPeriod(period)}
           column={columns[hoverIndex]}
           providers={providers}
           loadingProviders={loadingProviders}
@@ -535,6 +535,7 @@ export function UsageProviderChart({
         <UsageChartPlot
           periods={periods}
           columns={columns}
+          amounts={view === "share" ? stripValues : totalValues}
           providers={providers}
           loadingProviders={loadingProviders}
           pointed={pointed}

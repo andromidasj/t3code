@@ -1,6 +1,11 @@
 import { expect, it } from "vite-plus/test";
 
-import { forecastLimits, limitValueAt, type ForecastAccount } from "./limitForecast.ts";
+import {
+  forecastLimits,
+  limitValueAt,
+  type ForecastAccount,
+  usageMatters,
+} from "./limitForecast.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -98,4 +103,58 @@ it("keeps a pool with no spending flat", () => {
   const pool = forecast([account("fresh", 100, null)], []);
   expect(pool).toMatchObject({ burnPerHour: 0, emptyAt: null, nextReset: null });
   expect(pool.projected.every(({ value }) => value === 100)).toBe(true);
+});
+
+it.each([
+  // Read long ago and again just now, beside an account first read half a day ago.
+  [
+    6,
+    3 * DAY,
+    [
+      [22, 3 * DAY, 84, 1],
+      [44, 3 * DAY, 12],
+    ],
+  ],
+  // An hour's choice longer than the chart looks back.
+  [24, 12 * HOUR, [[5, 2 * HOUR, 13, 2]]],
+] as const)(
+  "estimates the same with or without a chart, burning for %ih",
+  (burnHours, look, given) => {
+    const accounts = given.map(([remaining, resetsIn, ...hoursAgo], index) =>
+      account(
+        String(index),
+        remaining,
+        resetsIn,
+        hoursAgo.map((hours) => ({
+          at: now - hours * HOUR,
+          remaining: Math.min(100, remaining + hours * 3),
+          resetsAt: now + resetsIn,
+        })),
+      ),
+    );
+    const input = { accounts, now, since: now - look, burnHours };
+    const [plain, charted] = [false, true].map(
+      (hasHistory) =>
+        forecastLimits({
+          ...input,
+          usage: usageMatters(input, hasHistory)
+            ? [{ from: now - 5 * HOUR, to: now, amount: 9 }]
+            : [],
+          until: now + 7 * DAY,
+          factor: 1,
+        }).emptyAt,
+    );
+    expect(plain).not.toBeNull();
+    expect(plain).toBe(charted);
+  },
+);
+
+it("asks for usage only where it can fill something in", () => {
+  const matters = (one: ForecastAccount, hasHistory = false) =>
+    usageMatters({ accounts: [one], now, since: now - 4 * DAY, burnHours: 6 }, hasHistory);
+  expect(matters(account("new", 60, DAY))).toBe(true);
+  expect(matters(account("undated", 60, null))).toBe(false);
+  expect(matters({ ...account("no period", 60, DAY), periodMs: null })).toBe(false);
+  const read = account("read", 60, DAY, [{ at: now - DAY, remaining: 70, resetsAt: now + DAY }]);
+  expect([matters(read), matters(read, true)]).toEqual([false, true]);
 });

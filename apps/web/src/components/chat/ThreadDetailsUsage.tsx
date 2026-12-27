@@ -149,7 +149,7 @@ export function ThreadDetailsUsage({
         now,
         showUsed,
         checkedAt,
-        resolved?.kind === "pool" && accountLabel === undefined ? resolved.unread : 0,
+        resolved?.kind === "pool" && accountLabel === undefined ? resolved : undefined,
       ),
     }));
     // An HTTP source names its own windows; nothing in them says which models they cover.
@@ -370,14 +370,16 @@ function ThreadUsageBar(props: {
   );
 }
 
+const ALL_READ = { unread: 0, hubUnread: false };
+
 export function limitReading(
   window: ServerProviderUsageWindow | LimitPoolWindow,
   now: number,
   showUsed: boolean,
   /** When a limit outside a pool was read; a pool's accounts say so themselves. */
   checkedAt?: string,
-  /** Accounts that could not be read at all, so the pool does not know them. */
-  unread = 0,
+  /** What could not be read at all, so the pool does not know it. */
+  { unread, hubUnread }: { readonly unread: number; readonly hubUnread: boolean } = ALL_READ,
 ) {
   const reported = "members" in window ? window : null;
   const reading = reported && readPool(reported, now);
@@ -404,7 +406,8 @@ export function limitReading(
     pace === "ahead" && left > 0 && untilReset !== null && left < untilReset && untilReset < 100;
   const uncounted = reset ? 0 : (reading?.uncounted ?? 0) + unread;
   // An account not counted may have plenty, so there is nothing to warn about yet.
-  const tone = reset || uncounted > 0 ? null : limitTone(left, ahead);
+  const isPartial = !reset && (hubUnread || uncounted > 0);
+  const tone = reset || isPartial ? null : limitTone(left, ahead);
   const staleSince = reading
     ? reading.staleSince
     : checkedAt === undefined
@@ -415,6 +418,8 @@ export function limitReading(
     pool,
     /** Accounts these numbers leave out until they are read again. */
     uncounted,
+    /** Whether they leave out anything, so they are only about right. */
+    isPartial,
     // Past their reset, what each account had left says nothing either.
     weeklyMembers: reset ? null : weeklyMembers,
     left,
@@ -468,7 +473,7 @@ function LimitRow({
     ? [...from.hubs, ...(from.signedIn ? [gt`Signed-in accounts`] : [])]
     : [];
   const percentOf = (shown: LimitReading) =>
-    shown.uncounted > 0 ? `~${shown.displayed}` : shown.displayed;
+    shown.isPartial ? `~${shown.displayed}` : shown.displayed;
   const shownPercent = percentOf(reading);
   const share = (percent: number | string) =>
     showUsed ? gt`${{ used: percent }}% used` : gt`${{ left: percent }}% left`;

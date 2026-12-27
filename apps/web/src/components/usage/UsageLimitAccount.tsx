@@ -16,6 +16,7 @@ import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { TicketIcon } from "lucide-react";
 import { createContext, type ReactNode, type RefObject, use, useLayoutEffect } from "react";
 
+import { useBroadcastModeEnabled } from "../../hooks/useBroadcastMode";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import {
@@ -30,7 +31,7 @@ import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { Button } from "../ui/button";
 import { PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { accountInitials } from "./accountInitials";
-import { accountLabel } from "./accountLabel";
+import { accountLabel, isNamed } from "./accountLabel";
 import { useReadAgo } from "./limitNotes";
 import { readingState } from "./limitReadings";
 import { ResetCreditDialog, useResetCredit } from "./UsageLimits";
@@ -99,7 +100,17 @@ function AccountAvatar({
   return account.email ? <AccountChip email={account.email} /> : null;
 }
 
-/** Broadcast mode hides the e-mail, as it does everywhere, so its initials stay beside it. */
+/** Broadcast mode masks only the addresses it recognizes, so here none is written while it is on. */
+function useAccountLabel(account: LimitAccount, beside: readonly LimitAccount[]) {
+  const gt = useGT();
+  const broadcasting = useBroadcastModeEnabled();
+  return accountLabel(
+    account,
+    beside,
+    broadcasting ? (email) => gt`Account ${{ initials: accountInitials(email) }}` : undefined,
+  );
+}
+
 export function AccountName({
   account,
   beside,
@@ -110,12 +121,10 @@ export function AccountName({
   readonly beside: readonly LimitAccount[];
   readonly className?: string;
 }) {
-  const label = accountLabel(account, beside);
+  const label = useAccountLabel(account, beside);
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
-      {account.email && label.includes(account.email) ? (
-        <AccountChip email={account.email} />
-      ) : null}
+      {account.email && !isNamed(account) ? <AccountChip email={account.email} /> : null}
       <span dir="auto" className="min-w-0 wrap-anywhere">
         {label}
       </span>
@@ -397,7 +406,7 @@ function LimitTriggerButton({
   const remaining = remainingPercent(window);
   const timeLeft = state === "reset" ? null : paceRemainingPercent(window, now);
   const credits = account.limits.resetCredits?.availableCount ?? 0;
-  const name = accountLabel(account, beside);
+  const name = useAccountLabel(account, beside);
   const label = [
     state === "reset"
       ? gt`${{ name }}: reset since the last reading`

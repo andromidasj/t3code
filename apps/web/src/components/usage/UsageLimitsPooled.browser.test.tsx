@@ -2,6 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -11,6 +12,7 @@ import {
   deriveProviderInstanceEntries,
   resolveProviderInstanceInitials,
 } from "~/providerInstances";
+import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { DEFAULT_LIMITS_VIEW } from "./usagePagePreferences";
@@ -132,3 +134,35 @@ it.each([1, 6, 24] as const)(
     expect(simple).toBe(await runsOut(false));
   },
 );
+
+it("names the only account of a provider, and hides its address in Broadcast mode", async () => {
+  const providers = [
+    {
+      ...claude("ada", 40, "2026-01-04T00:00:00.000Z"),
+      auth: { status: "authenticated" as const, email: "oliver.o'neill@büro.example" },
+    },
+  ];
+  const presentations = new Map([
+    [
+      EnvironmentId.make("primary"),
+      { entry: { target: { label: "Local" } }, serverConfig: { providers } },
+    ],
+  ]);
+  try {
+    for (const broadcastMode of [false, true]) {
+      __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, broadcastMode });
+      for (const simple of [true, false]) {
+        await using screen = await render(
+          <RegistryContext.Provider value={appAtomRegistry}>
+            <UsageLimitsPooled now={now} presentations={presentations} simple={simple} />
+          </RegistryContext.Provider>,
+        );
+        const name = broadcastMode ? "Account OB" : "oliver.o'neill@büro.example";
+        await expect.element(screen.getByText(name)).toBeVisible();
+        expect(screen.container.innerHTML.includes("neill")).toBe(!broadcastMode);
+      }
+    }
+  } finally {
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  }
+});

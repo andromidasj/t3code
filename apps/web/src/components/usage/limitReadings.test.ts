@@ -61,6 +61,20 @@ it("calls a provider used up only on readings from the last hour", () => {
     poolOf(account("ada", "claudeAgent", [["seven_day", 100, 120]], readMinutesAgo));
   expect(blockedUntil(spent(2), NOW)).toBe(NOW + 120 * 60_000);
   expect(blockedUntil(spent(120), NOW)).toBeNull();
+  // Its session comes back first, but nobody knows when its week does.
+  const pool = poolOf(
+    account("bob", "claudeAgent", [
+      ["five_hour", 100, 60],
+      ["seven_day", 100, 0],
+    ]),
+  );
+  const [session, weekly] = pool.accounts[0]!.limits.windows;
+  const limits = {
+    ...pool.accounts[0]!.limits,
+    windows: [session!, { ...weekly!, resetsAt: undefined }],
+  };
+  const unknown = { ...pool, accounts: [{ ...pool.accounts[0]!, limits }] };
+  expect(blockedUntil(unknown, NOW)).toBe(Number.POSITIVE_INFINITY);
 });
 
 it("does not call Antigravity used up while one of its two allowances is left", () => {
@@ -101,4 +115,15 @@ it("names an account by as much as tells it from the ones beside it", () => {
     "ada@example.com · Max",
     "ada@example.com · Team",
   ]);
+
+  const work = { ...base, workspaceId: "org-111111" };
+  expect(label(work, { ...work, key: "b", workspaceId: "org-222222" })).toEqual([
+    "ada@example.com · #111111",
+    "ada@example.com · #222222",
+  ]);
+  // Hidden, two addresses that look alike still get told apart by what follows.
+  const hidden = [work, { ...work, key: "b", email: "ann@example.com", plan: "Team" }].map(
+    (one, _, all) => accountLabel(one, all, () => "Account AE"),
+  );
+  expect(hidden).toEqual(["Account AE · #111111", "Account AE · Team"]);
 });

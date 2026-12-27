@@ -109,6 +109,12 @@ function modelAllowance(
   return { account, windows, limit, isSpent: false };
 }
 
+/** What an account adds to the number for `window`: the limit that stopped it, or its own such one. */
+const countedLimit = (
+  { windows, limit, isSpent }: NonNullable<ReturnType<typeof modelAllowance>>,
+  window: LimitWindow,
+) => (isSpent ? undefined : windows.find((own) => sameLimit(own, window))) ?? limit;
+
 /** Reads the limit a model would hit first, on the account its picker row runs on. */
 export function readModelLimit(
   instanceId: ProviderInstanceId,
@@ -138,18 +144,12 @@ export function readModelLimit(
   const readings = windows.map((window) => {
     // An account that cannot run the model counts as empty, whichever limit stopped it, and one
     // without this limit counts with its own.
-    const pooled = counted.map(({ account, windows: own, limit, isSpent }) => ({
-      ...account,
+    const pooled = counted.map((allowance) => ({
+      ...allowance.account,
       driver: counted[0]!.account.driver,
       limits: {
-        ...account.limits,
-        windows: [
-          {
-            ...((!isSpent && own.find((other) => sameLimit(other, window))) || limit),
-            id: window.id,
-            kind: window.kind,
-          },
-        ],
+        ...allowance.account.limits,
+        windows: [{ ...countedLimit(allowance, window), id: window.id, kind: window.kind }],
       },
     }));
     return {
@@ -170,19 +170,18 @@ export function readModelLimit(
   );
   const resetsAt = Math.min(
     ...counted
-      .flatMap(({ windows: own, limit, isSpent }) =>
-        isMixed || isSpent ? [limit] : own.filter((window) => sameLimit(window, named)),
-      )
+      .map((allowance) => countedLimit(allowance, named))
       .filter((window) => window.usedPercent > 0)
       .map(resetTime),
   );
   const uncounted = (limits.kind === "pool" ? limits.unread : 0) + accounts.size - counted.length;
+  const isPartial = uncounted > 0 || (limits.kind === "pool" && limits.hubUnread);
   const percent = usageLimitDisplayPercent(left, showUsed);
   return {
-    percent: uncounted > 0 ? `~${percent}` : String(percent),
+    percent: isPartial ? `~${percent}` : String(percent),
     // The color says how little is left; the pace belongs to the usage views. An account not
     // counted may have plenty, so there is nothing to warn about then.
-    tone: uncounted > 0 ? null : limitTone(left, false),
+    tone: isPartial ? null : limitTone(left, false),
     uncounted,
     label: isMixed ? null : named.label,
     accounts: counted.length,

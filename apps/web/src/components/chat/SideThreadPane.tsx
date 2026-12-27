@@ -470,11 +470,7 @@ export default function SideThreadPane(props: {
                   {showSubagentElapsed && subagentTiming !== null ? (
                     <>
                       <span aria-hidden>·</span>
-                      <AgentElapsed
-                        environmentId={parentRef.environmentId}
-                        agent={subagentTiming}
-                        compact
-                      />
+                      <AgentElapsed environmentId={targetEnvId} agent={subagentTiming} compact />
                     </>
                   ) : null}
                 </span>

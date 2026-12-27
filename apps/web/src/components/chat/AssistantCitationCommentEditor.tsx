@@ -123,7 +123,10 @@ export function AssistantCitationCommentEditor({
     onCancel();
   };
   const cancel = () => {
-    if (!confirmDiscard()) discard();
+    // Fork: a long recording asks first, then the comment's own question as usual.
+    speech.askBeforeDiscarding(() => {
+      if (!confirmDiscard()) discard();
+    });
   };
   // The textarea keeps its caret and selection while blurred, so focusing it resumes exactly there.
   const keepEditing = () => {
@@ -138,7 +141,7 @@ export function AssistantCitationCommentEditor({
       });
       return true;
     },
-    cancelDictation: () => speech.cancel(),
+    cancelDictation: () => speech.askBeforeDiscarding(speech.cancel),
     confirmDiscard,
   }));
   const commentTooLong = comment.length > ASSISTANT_CITATION_MAX_COMMENT_LENGTH;
@@ -170,8 +173,9 @@ export function AssistantCitationCommentEditor({
         if (event.key === "Escape") {
           event.preventDefault();
           if (confirmingDiscard) keepEditing();
-          else if (speech.state.phase !== "idle") speech.cancel();
-          else cancel();
+          else if (speech.state.phase !== "idle") {
+            if (!event.repeat) speech.askBeforeDiscarding(speech.cancel);
+          } else cancel();
         }
       }}
     >

@@ -539,13 +539,19 @@ export function ReviewThreadCard({
                           allowEmpty: speech.blocksSubmission,
                           onSubmit: () => speech.submitAfterDictation((text) => void send(text)),
                           onCancel: () =>
-                            speech.state.phase === "idle" ? setReplying(false) : speech.cancel(),
+                            speech.state.phase === "idle"
+                              ? setReplying(false)
+                              : speech.askBeforeDiscarding(speech.cancel),
                         })}
                       />
                     </TextFieldDictationCover>
                     <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
                       <TextFieldSpeechControls speech={speech} disabled={pending} />
-                      <Button size="xs" variant="ghost" onClick={() => setReplying(false)}>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => speech.askBeforeDiscarding(() => setReplying(false))}
+                      >
                         <T>Cancel</T>
                       </Button>
                       <Button

@@ -5,6 +5,9 @@ import { MessageSquareIcon, Trash2Icon, XIcon } from "lucide-react";
 import { T, useGT, plural, part, select } from "gt-react";
 import { useRef, useState } from "react";
 
+import { useOwnerWindow } from "../../lib/ownerWindow";
+import { askBeforeDiscardingVoice } from "../../speech/voiceDiscardConfirm";
+import { voiceInputSessionFor } from "../../speech/voiceInputSession";
 import { Button } from "../ui/button";
 import { OpenPopupRegistration } from "../ui/open-popups";
 import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
@@ -46,6 +49,7 @@ export function PullRequestComposer({
   openReviewRequest?: number | undefined;
 }) {
   const gt = useGT();
+  const view = useOwnerWindow();
   const term = changeRequestTermKind(sourceControlClients.get(detail.provider).changeRequest);
   const [open, setOpen] = useState(false);
   const [reviewPending, setReviewPending] = useState(false);
@@ -74,13 +78,30 @@ export function PullRequestComposer({
   if (!canComment && verdicts.length === 0) return null;
 
   const mode = canComment ? (verdicts.length === 0 ? "comment" : requestedMode) : "review";
+  // Fork: hiding a form drops its recording, so a long one asks first.
+  const leaveForm = (leave: () => void) => {
+    const session = voiceInputSessionFor(
+      JSON.stringify(["pr-comment", environmentId, reference]),
+      JSON.stringify(["pr-review", environmentId, reviewKey]),
+    );
+    askBeforeDiscardingVoice(view, session, leave);
+  };
 
   return (
     <Popover
       open={open}
-      onOpenChange={(next) => {
-        if (next) setRequestedMode(reviewStarted ? "review" : "comment");
-        setOpen(next);
+      onOpenChange={(next, eventDetails) => {
+        if (next) {
+          setRequestedMode(reviewStarted ? "review" : "comment");
+          setOpen(true);
+          return;
+        }
+        let closed = false;
+        leaveForm(() => {
+          closed = true;
+          setOpen(false);
+        });
+        if (!closed) eventDetails.cancel();
       }}
     >
       {open ? <OpenPopupRegistration /> : null}
@@ -162,7 +183,9 @@ export function PullRequestComposer({
               value={[mode]}
               onValueChange={(next) => {
                 const value = next[0];
-                if (value === "comment" || value === "review") setRequestedMode(value);
+                if (value === "comment" || value === "review") {
+                  leaveForm(() => setRequestedMode(value));
+                }
               }}
             >
               <Toggle value="comment">

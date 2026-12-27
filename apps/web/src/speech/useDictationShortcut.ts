@@ -13,6 +13,11 @@ import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings"
 import { isElementOfAnyWindow, useOwnerWindow } from "../lib/ownerWindow";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
+import {
+  askBeforeDiscardingVoice,
+  isAskingToDiscardVoice,
+  isVoiceDiscardDialogOpen,
+} from "./voiceDiscardConfirm";
 import { backgroundVoiceInput } from "./voiceInputSession";
 
 const HOLD_THRESHOLD_MS = 300;
@@ -26,8 +31,14 @@ type SpeechActions = {
   state: VoiceInputState;
   start(): Promise<void>;
   stop(): Promise<void>;
-  bindRecording(): { stop(): Promise<void>; cancel(): void };
+  bindRecording(): {
+    stop(): Promise<void>;
+    cancel(): void;
+    askBeforeDiscarding?(discard: () => void): void;
+  };
   cancel(): void;
+  /** Fork: runs `discard` at once, or after asking when a long recording would be lost. */
+  askBeforeDiscarding?(discard: () => void): void;
 };
 
 export type DictationKeyHandlers = {
@@ -205,6 +216,8 @@ export function useDictationShortcut(input: ShortcutInput) {
       composingIn = null;
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      // Fork: the discard question owns Escape while it is up.
+      if (event.key === "Escape" && isVoiceDiscardDialogOpen(view)) return;
       if (!ownsShortcut(targets, id.current, view)) return;
       if (event.isComposing || event.keyCode === 229) return;
       const { speech } = current.current;
@@ -229,8 +242,22 @@ export function useDictationShortcut(input: ShortcutInput) {
         // Some browsers drop isComposing on an Escape the input method still owns.
         if (event.target === composingIn) return;
         event.preventDefault();
-        recording.cancel();
-        cancelHold();
+        // Fork: a held Escape is one press.
+        if (event.repeat) return;
+        const press = held;
+        const discard = () => {
+          recording.cancel();
+          cancelHold();
+        };
+        if (recording === speech) {
+          const asked = press?.recording ?? speech;
+          if (asked.askBeforeDiscarding) asked.askBeforeDiscarding(discard);
+          else discard();
+        } else {
+          askBeforeDiscardingVoice(view, backgroundVoiceInput(), discard);
+        }
+        // Fork: once it asks, releasing the held chord must not end the recording.
+        if (isAskingToDiscardVoice(view)) endHold();
         return;
       }
       const { keybindings, terminalOpen, modelPickerOpen, disabled } = current.current;

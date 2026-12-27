@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture } from "~/test-fixtures";
@@ -48,15 +48,16 @@ function shell(
 
 const key = sidebarThreadKey;
 const NOW = "2026-11-28T12:00:00.000Z";
+const RULES = { now: NOW, localLastVisitedAt: {} };
 
 describe("actionNeededKind", () => {
   it("reads approvals, a subagent's included, apart from questions and plans", () => {
-    expect(actionNeededKind(shell("a", { approval: true, input: true }))).toBe("approval");
-    expect(actionNeededKind(shell("s", { subagent: "approval" }))).toBe("approval");
-    expect(actionNeededKind(shell("i", { input: true }))).toBe("input");
-    expect(actionNeededKind(shell("p", { plan: true }))).toBe("input");
-    expect(actionNeededKind(shell("q", { subagent: "user_input" }))).toBe("input");
-    expect(actionNeededKind(shell("idle"))).toBeNull();
+    expect(actionNeededKind(shell("a", { approval: true, input: true }), RULES)).toBe("approval");
+    expect(actionNeededKind(shell("s", { subagent: "approval" }), RULES)).toBe("approval");
+    expect(actionNeededKind(shell("i", { input: true }), RULES)).toBe("input");
+    expect(actionNeededKind(shell("p", { plan: true }), RULES)).toBe("input");
+    expect(actionNeededKind(shell("q", { subagent: "user_input" }), RULES)).toBe("input");
+    expect(actionNeededKind(shell("idle"), RULES)).toBeNull();
   });
 });
 
@@ -88,7 +89,7 @@ describe("buildActionNeeded", () => {
     unlistedChildKeys: new Set<string>(),
     visibleKeys: new Set<string>(),
     routeThreadKey: null,
-    now: NOW,
+    ...RULES,
     spaces: null,
   };
 
@@ -138,6 +139,29 @@ describe("buildActionNeeded", () => {
       placementOverrides: { [key(olderInput)]: "main", [key(parent)]: "background" },
     });
     expect(rows.map((row) => row.thread.id)).not.toContain("older input");
+  });
+
+  it("lists a lane whose run ended blocked until the user opens it", () => {
+    const lane = shell("lane", { from: "parent" });
+    const blocked = {
+      ...lane,
+      source: { ...lane.source, latestRunPermissionDenied: true },
+      latestRun: {
+        runId: RunId.make("run"),
+        status: "completed" as const,
+        requestedAt: null,
+        startedAt: null,
+        completedAt: "2026-11-28T11:00:00.000Z",
+        assistantMessageId: null,
+      },
+    };
+    const kinds = (thread: typeof blocked, localLastVisitedAt = {}) =>
+      buildActionNeeded({ ...base, localLastVisitedAt, threads: [parent, thread] }).map(
+        (row) => row.kind,
+      );
+    expect(kinds(blocked)).toEqual(["input"]);
+    expect(kinds({ ...blocked, hasPendingApprovals: true })).toEqual(["approval"]);
+    expect(kinds(blocked, { [key(blocked)]: NOW })).toEqual([]);
   });
 
   it("skips settled threads", () => {

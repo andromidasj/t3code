@@ -1,8 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
-import { useNowMinute } from "~/hooks/useNowMinute";
-
 import {
   buildActionNeeded,
   type ActionNeededRow,
@@ -14,6 +12,7 @@ import { findNestedParent } from "./hybridThreads.logic";
 import { sidebarThreadKey, type SidebarHierarchyView } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
 import type { SidebarSpace } from "./spaces.logic";
+import { useBlockedThreadRules } from "./useBlockedThreadRules";
 import type { ForkNestedThreads } from "./useNestedThreads";
 import type { ForkSidebarSpaces } from "./useSidebarSpaces";
 
@@ -42,7 +41,7 @@ export function useForkActionNeeded<T extends ActionNeededThread>(input: {
 }): ForkActionNeeded<T> {
   const settings = useForkSettings();
   const { threadPlacementOverrides } = settings;
-  const nowMinute = useNowMinute();
+  const blockedRules = useBlockedThreadRules(input.threads);
   const { hierarchy, nested, spaces, routeThreadKey } = input;
   const view = spaces.view;
 
@@ -59,7 +58,7 @@ export function useForkActionNeeded<T extends ActionNeededThread>(input: {
     unlistedChildKeys: input.unlistedChildKeys,
     visibleKeys,
     routeThreadKey,
-    now: `${nowMinute}:00.000Z`,
+    ...blockedRules,
     placementOverrides: threadPlacementOverrides,
     ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
     spaces:

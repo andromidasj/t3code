@@ -179,9 +179,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      digest, stays in the list.
      "Action needed", above the list (under the Space's grid), lists background lanes waiting
      on you that the sidebar does not show right now: under a collapsed parent, in a closed
-     tile drawer or in another Space. Approvals come first, then questions and plans,
-     newest first; each row names its parent, its Space when it is elsewhere, and how long ago
-     it changed. A click switches to that Space (to the parent's, without reopening the Space's
+     tile drawer or in another Space. Approvals come first, then questions, plans and
+     lanes whose last run was blocked and that you haven't opened since, newest first; each row
+     names its parent, its Space when it is elsewhere, and how long ago it changed. A click switches to that Space (to the parent's, without reopening the Space's
      last thread), opens the parent row or tile drawer, and opens the lane. It
      takes no room while nothing waits. While any thread is
      running on any connected machine, a small pill with a spinner and the count appears in the

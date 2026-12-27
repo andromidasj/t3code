@@ -1,5 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 
+import { isBlockedUnseen, type BlockedThreadRules } from "./blockedThread.logic";
 import { isLiveThread } from "./liveThreads.logic";
 import type { ThreadPlacementOverrides } from "./forkSettings";
 import { isBackgroundBotThread, isWaitingOnUser, sidebarThreadKey } from "./sidebarHierarchy";
@@ -23,9 +24,15 @@ export interface ActionNeededRow<T extends ActionNeededThread> {
   readonly spaceId: string | null;
 }
 
-/** An approval (a subagent's included) or a question, plan or other request. */
-export function actionNeededKind(thread: ActionNeededThread): ActionNeededKind | null {
-  if (!isWaitingOnUser(thread)) return null;
+/**
+ * An approval (a subagent's included), else input: a question, plan or other request, or a run its
+ * provider blocked (isBlockedUnseen).
+ */
+export function actionNeededKind(
+  thread: ActionNeededThread,
+  rules: BlockedThreadRules,
+): ActionNeededKind | null {
+  if (!isWaitingOnUser(thread)) return isBlockedUnseen(thread, rules) ? "input" : null;
   return thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval"
     ? "approval"
     : "input";
@@ -49,6 +56,7 @@ export function buildActionNeeded<T extends ActionNeededThread>(input: {
   readonly visibleKeys: ReadonlySet<string>;
   readonly routeThreadKey: string | null;
   readonly now: string;
+  readonly localLastVisitedAt: BlockedThreadRules["localLastVisitedAt"];
   readonly placementOverrides?: ThreadPlacementOverrides;
   /** Same-environment launched lanes' launchers. */
   readonly launcherEdges?: LauncherEdges;
@@ -66,7 +74,7 @@ export function buildActionNeeded<T extends ActionNeededThread>(input: {
   for (const thread of input.threads) {
     const key = sidebarThreadKey(thread);
     if (key === input.routeThreadKey || input.visibleKeys.has(key)) continue;
-    const kind = actionNeededKind(thread);
+    const kind = actionNeededKind(thread, input);
     if (
       kind === null ||
       thread.deletedAt !== null ||

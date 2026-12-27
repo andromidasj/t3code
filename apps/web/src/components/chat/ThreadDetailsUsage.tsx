@@ -445,7 +445,7 @@ export function limitValueColor(tone: UsageTone) {
 type LimitReading = ReturnType<typeof limitReading>;
 const NO_READINGS: readonly LimitReading[] = [];
 
-function LimitRow({
+export function LimitRow({
   reading,
   others,
   now,
@@ -462,8 +462,7 @@ function LimitRow({
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const { window, pool, weeklyMembers, left, displayed, pace, timeLeft, next, ahead, tone } =
-    reading;
+  const { window, pool, weeklyMembers, displayed, pace, timeLeft, next, ahead, tone } = reading;
   const readAgo = useReadAgo(now);
   const uncountedNote = useUncountedNote();
   const hasReset = gt({ context: "a usage limit past its reset, with no new reading" })`Reset`;
@@ -523,11 +522,11 @@ function LimitRow({
     ? gt`${{ label: window.label }}: reset since the last reading`
     : showUsed
       ? accounts > 1
-        ? gt`${{ label: window.label }}: ${{ used: displayed }}% used across ${{ accounts }} accounts`
-        : gt`${{ label: window.label }}: ${{ used: displayed }}% used`
+        ? gt`${{ label: window.label }}: ${{ used: shownPercent }}% used across ${{ accounts }} accounts`
+        : gt`${{ label: window.label }}: ${{ used: shownPercent }}% used`
       : accounts > 1
-        ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
-        : gt`${{ label: window.label }}: ${{ left }}% left`;
+        ? gt`${{ label: window.label }}: ${{ left: shownPercent }}% left across ${{ accounts }} accounts`
+        : gt`${{ label: window.label }}: ${{ left: shownPercent }}% left`;
   return (
     <ThreadUsageRow
       icon={LIMIT_ICON[window.kind]}

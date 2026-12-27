@@ -166,3 +166,39 @@ it("names the only account of a provider, and hides its address in Broadcast mod
     __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
   }
 });
+
+it.each(["Claude", "oliver.o'neill@büro.example"])(
+  "writes no address in an account's details in Broadcast mode (named %s)",
+  async (displayName) => {
+    const provider = {
+      ...claude("ada", 40, "2026-01-04T00:00:00.000Z"),
+      displayName,
+      auth: { status: "authenticated" as const, email: "oliver.o'neill@büro.example" },
+    };
+    const presentations = new Map([
+      [
+        EnvironmentId.make("primary"),
+        { entry: { target: { label: "Local" } }, serverConfig: { providers: [provider] } },
+      ],
+    ]);
+    try {
+      __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, broadcastMode: true });
+      await using screen = await render(
+        <RegistryContext.Provider value={appAtomRegistry}>
+          <UsageLimitsPooled now={now} presentations={presentations} simple />
+        </RegistryContext.Provider>,
+      );
+      await screen.getByRole("button", { name: /60% left/ }).hover();
+      const panel = page.getByRole("dialog");
+      await expect.element(panel.getByText("Even pace")).toBeVisible();
+      for (const button of panel.getByRole("button").elements()) {
+        (button as HTMLElement).click();
+      }
+      await expect.element(panel.getByText("Even pace")).toBeVisible();
+      expect(document.body.innerHTML).not.toContain("neill");
+      expect(panel.element().textContent).toContain("Account OB");
+    } finally {
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    }
+  },
+);

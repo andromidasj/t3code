@@ -138,7 +138,11 @@ it.each([
         forecastLimits({
           ...input,
           usage: usageMatters(input, hasHistory)
-            ? [{ from: now - 5 * HOUR, to: now, amount: 9 }]
+            ? [21, 16, 15, 5].map((hours) => ({
+                from: now - hours * HOUR,
+                to: now - (hours - 1) * HOUR,
+                amount: 9,
+              }))
             : [],
           until: now + 7 * DAY,
           factor: 1,

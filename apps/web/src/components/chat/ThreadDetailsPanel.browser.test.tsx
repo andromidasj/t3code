@@ -7,6 +7,8 @@ import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchem
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { VcsRef } from "@t3tools/contracts/git";
 import { ThreadIssueLink } from "@t3tools/contracts/issue";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -225,7 +227,8 @@ import { toastManager } from "../ui/toast";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
 import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
-import { ThreadDetailsContext } from "./ThreadDetailsUsage";
+import { LimitRow, limitReading, ThreadDetailsContext } from "./ThreadDetailsUsage";
+import { resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
 
 const threadRef: ScopedThreadRef = {
   environmentId: EnvironmentId.make("environment"),
@@ -599,3 +602,77 @@ it("gives screen readers the context row's details in its name, on an element wi
   await expect.element(row).toHaveAttribute("role");
   await expect.element(row).toHaveAccessibleName(/cached.*output.*compact/i);
 });
+
+it.each([
+  [false, "~0% left", "Weekly: 0% left"],
+  [true, "~100% used", "Weekly: 100% used"],
+])(
+  "calls a limit as uncertain in its details as in its row when a hub gave no list (used: %s)",
+  async (showUsed, about, exact) => {
+    const now = Date.parse("2026-12-27T12:00:00.000Z");
+    const checkedAt = "2026-12-27T11:58:00.000Z";
+    const driver = ProviderDriverKind.make("claudeAgent");
+    const instanceId = ProviderInstanceId.make("claudeAgent");
+    const origin = "http://127.0.0.1:8317";
+    const provider = {
+      instanceId,
+      driver,
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready" as const,
+      auth: { status: "authenticated" as const, type: "customEndpoint", endpoint: origin },
+      checkedAt,
+      models: [],
+      slashCommands: [],
+      skills: [],
+      usageLimits: { checkedAt, windows: [], unavailable: { reason: "unsupported" as const } },
+    };
+    const window = {
+      id: "seven_day",
+      kind: "weekly" as const,
+      label: "Weekly",
+      usedPercent: 100,
+      windowDurationMins: 10_080,
+      resetsAt: "2026-12-29T12:00:00.000Z",
+    };
+    const source = { kind: "cliproxy" as const, origin, checkedAt };
+    const limits = resolveThreadDetailsLimits(
+      instanceId,
+      "sonnet",
+      [provider],
+      [
+        {
+          ...source,
+          id: UsageLimitSourceId.make("one"),
+          label: "One",
+          accounts: [{ id: "a", driver, usageLimits: { checkedAt, windows: [window] } }],
+        },
+        {
+          ...source,
+          id: UsageLimitSourceId.make("two"),
+          label: "Two",
+          accounts: [],
+          error: "The hub did not answer.",
+        },
+      ],
+      now,
+    );
+    if (limits?.kind !== "pool") throw new Error("expected a pool");
+    await using _screen = await render(
+      <LimitRow
+        reading={limitReading(limits.windows[0]!, now, showUsed, undefined, limits)}
+        others={[]}
+        now={now}
+        accountLabel={undefined}
+        showUsed={showUsed}
+      />,
+    );
+    await expect.element(page.getByRole("link")).toHaveTextContent(`Weekly${about}`);
+    const row = page.getByRole("link", { name: new RegExp(`^Weekly: ${about}`) });
+    await expect.element(row).toBeVisible();
+    await row.hover();
+    await expect.element(page.getByText(new RegExp(`^Weekly: ${about}`))).toBeVisible();
+    expect(document.body.textContent).not.toContain(exact);
+  },
+);

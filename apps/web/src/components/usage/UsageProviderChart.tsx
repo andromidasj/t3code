@@ -17,7 +17,14 @@ import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
 import type { DitherSeries } from "~/lib/ditherPlot";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import type { UsageChartView } from "./usagePagePreferences";
-import { axisPeriods, focusMask, highestPeriodAt, hoveredPeriod, niceScale } from "./periodPlot";
+import {
+  axisPeriods,
+  focusMask,
+  highestPeriodAt,
+  hoveredPeriod,
+  niceScale,
+  pointedCell,
+} from "./periodPlot";
 import { UsageDitherPlot } from "./UsageDitherPlot";
 import { observeResize } from "~/lib/observeResize";
 
@@ -292,8 +299,8 @@ function UsageChartPlot({
 }: {
   readonly periods: readonly string[];
   readonly columns: readonly DayColumn[];
-  /** What the bars in the plot stand for, one per period. */
-  readonly amounts: readonly number[];
+  /** What the bars under the pointer stand for, one per period. Null where there are none. */
+  readonly amounts: readonly number[] | null;
   readonly providers: readonly UsageProviderKind[];
   readonly loadingProviders: ReadonlySet<UsageProviderKind>;
   readonly pointed: UsageProviderKind | null;
@@ -307,7 +314,9 @@ function UsageChartPlot({
   const tooltipRef = useRef<HTMLDivElement | null>(null);
   const hoverPositionRef = useRef<{ x: number; y: number } | null>(null);
   const hovered =
-    hover === null || periods.length === 0 ? null : hoveredPeriod(hover.x, hover.width, amounts);
+    hover === null || periods.length === 0
+      ? null
+      : hoveredPeriod(hover.x, hover.width, periods.length, amounts);
   const hoverIndex = hovered?.index ?? null;
 
   const positionTooltip = () => {
@@ -421,6 +430,7 @@ export function UsageProviderChart({
   const locale = useLocale();
   const m = useMessages();
   const [pointed, setPointed] = useState<UsageProviderKind | null>(null);
+  const [isOverStrip, setIsOverStrip] = useState(false);
   const periods = resolution === "hour" ? hours : days;
   const totals: readonly (DailyTotals | HourlyTotals)[] = resolution === "hour" ? hourly : daily;
   const byPeriod = new Map(
@@ -459,9 +469,9 @@ export function UsageProviderChart({
   const series = buildSeries(view, stacked, totalValues, scale.max);
   const pointAt = (event: React.MouseEvent<HTMLDivElement>) => {
     const { left, bottom, width, height } = event.currentTarget.getBoundingClientRect();
-    const x = (event.clientX - left) / width;
+    const { at } = pointedCell(event.clientX - left, width);
     const level = (bottom - event.clientY) / height;
-    const band = series.findIndex((entry) => level < entry.top(x, width));
+    const band = series.findIndex((entry) => level < entry.top(at, width));
     setPointed(stacked[band]?.provider ?? null);
   };
   const version = JSON.stringify([view, metric, periods, stacked, scale.max, highlighted]);
@@ -535,7 +545,7 @@ export function UsageProviderChart({
         <UsageChartPlot
           periods={periods}
           columns={columns}
-          amounts={view === "share" ? stripValues : totalValues}
+          amounts={view === "daily" ? totalValues : isOverStrip ? stripValues : null}
           providers={providers}
           loadingProviders={loadingProviders}
           pointed={pointed}
@@ -568,7 +578,11 @@ export function UsageProviderChart({
             </Focusable>
           </div>
           {view === "share" ? (
-            <div className="relative h-12 border-b border-border">
+            <div
+              className="relative h-12 border-b border-border"
+              onMouseMove={() => setIsOverStrip(true)}
+              onMouseLeave={() => setIsOverStrip(false)}
+            >
               <Focusable>
                 <UsageDitherPlot
                   version={version}

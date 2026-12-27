@@ -54,16 +54,28 @@ export function highestPeriodAt(x: number, columns: number, totals: readonly num
   return highest;
 }
 
-/** The period under the pointer and the cells it fills: the one a shared column stands for. */
-export function hoveredPeriod(x: number, width: number, totals: readonly number[]) {
-  const count = totals.length;
+/** The middle of the cell a pointer `x` pixels in is over, as a share of the drawn columns. */
+export function pointedCell(x: number, width: number) {
+  // The last column may be cut off by the plot's edge, so it reaches past `width`.
   const columns = Math.ceil(width / DITHER_CELL);
-  if (columns >= count) {
-    const index = Math.min(count - 1, Math.floor((x / width) * count));
-    return { index, ...periodCells(index, columns, count) };
-  }
   const column = Math.min(columns - 1, Math.floor(x / DITHER_CELL));
-  const index = highestPeriodAt((column + 0.5) / columns, columns, totals)!;
+  return { column, columns, at: (column + 0.5) / columns };
+}
+
+/**
+ * The period under the pointer and the cells it fills. Over bars, `totals` are what they stand for:
+ * a cell shared by several periods is the highest one's. Without them it is the period drawn there.
+ */
+export function hoveredPeriod(
+  x: number,
+  width: number,
+  count: number,
+  totals: readonly number[] | null,
+) {
+  const { column, columns, at } = pointedCell(x, width);
+  const drawn = Math.min(count - 1, Math.floor(at * count));
+  if (columns >= count) return { index: drawn, ...periodCells(drawn, columns, count) };
+  const index = totals === null ? drawn : highestPeriodAt(at, columns, totals)!;
   return { index, start: column, end: column + 1 };
 }
 

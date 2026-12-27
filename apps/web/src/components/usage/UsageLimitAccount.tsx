@@ -72,10 +72,12 @@ function pickerInitials(account: LimitAccount, presentations: LimitPresentations
 
 function AccountAvatar({
   account,
+  name,
   badgeText,
   className,
 }: {
   readonly account: LimitAccount;
+  readonly name: string;
   readonly badgeText: string | undefined;
   readonly className?: string;
 }) {
@@ -83,11 +85,7 @@ function AccountAvatar({
     return (
       <ProviderInstanceIcon
         driverKind={account.driver}
-        displayName={
-          account.displayName ??
-          providerClients.get(account.driver)?.label ??
-          String(account.driver)
-        }
+        displayName={name}
         accentColor={account.accentColor}
         showBadge={Boolean(account.displayName)}
         badgeText={badgeText}
@@ -100,15 +98,20 @@ function AccountAvatar({
   return account.email ? <AccountChip email={account.email} /> : null;
 }
 
-/** Broadcast mode masks only the addresses it recognizes, so here none is written while it is on. */
-function useAccountLabel(account: LimitAccount, beside: readonly LimitAccount[]) {
+/**
+ * Broadcast mode masks only the addresses it recognizes, so here none is written while it is on.
+ * Undefined while it is off.
+ */
+function useHiddenEmail() {
   const gt = useGT();
   const broadcasting = useBroadcastModeEnabled();
-  return accountLabel(
-    account,
-    beside,
-    broadcasting ? (email) => gt`Account ${{ initials: accountInitials(email) }}` : undefined,
-  );
+  return broadcasting
+    ? (email: string) => gt`Account ${{ initials: accountInitials(email) }}`
+    : undefined;
+}
+
+function useAccountLabel(account: LimitAccount, beside: readonly LimitAccount[]) {
+  return accountLabel(account, beside, useHiddenEmail());
 }
 
 export function AccountName({
@@ -163,6 +166,11 @@ function SegmentPopover({
   const gt = useGT();
   const m = useMessages();
   const readAgo = useReadAgo(now);
+  const hideEmail = useHiddenEmail();
+  const name =
+    account.displayName ?? providerClients.get(account.driver)?.label ?? String(account.driver);
+  const shownName = hideEmail && name.includes("@") ? hideEmail(name) : name;
+  const hiddenEmail = account.email && hideEmail?.(account.email);
   const state = readingState({ account, window }, now);
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
@@ -180,12 +188,16 @@ function SegmentPopover({
     <div className="flex w-72 max-w-[calc(100vw-3rem)] flex-col gap-2.5 text-xs">
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="flex items-center gap-2 text-sm font-medium text-foreground">
-          <AccountAvatar account={account} badgeText={badgeText} />
+          <AccountAvatar account={account} name={shownName} badgeText={badgeText} />
           <span dir="auto" className="truncate">
-            {account.displayName ?? providerClients.get(account.driver)?.label ?? account.driver}
+            {shownName}
           </span>
         </span>
-        {account.email ? (
+        {hiddenEmail ? (
+          hiddenEmail === shownName ? null : (
+            <span className="text-muted-foreground">{hiddenEmail}</span>
+          )
+        ) : account.email ? (
           <RedactedSensitiveText
             value={account.email}
             ariaLabel={gt`Toggle account email visibility`}

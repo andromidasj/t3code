@@ -2,6 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 
+import { isBlockedUnseen } from "./blockedThread.logic";
 import { withoutThreadsShownAbove } from "./liveThreads.logic";
 import { useForkSettings } from "./forkSettings";
 import { applyHybridThreads, selectUnlistedChildren } from "./hybridThreads.logic";
@@ -17,6 +18,7 @@ import {
   type LauncherEdges,
   type LineageThread,
 } from "./sidebarLineage";
+import { useBlockedThreadRules } from "./useBlockedThreadRules";
 
 const NO_THREADS: readonly never[] = [];
 const NO_KEYS: ReadonlySet<string> = new Set();
@@ -38,7 +40,7 @@ export interface ForkSidebarHierarchyInput<T> {
  * Space's grid shows leave the list.
  */
 export function useForkSidebarHierarchy<
-  T extends SidebarHierarchyThread,
+  T extends EnvironmentThreadShell,
   P extends SidebarPartitionLists<T>,
 >(
   partition: P & SidebarPartitionLists<T>,
@@ -47,16 +49,19 @@ export function useForkSidebarHierarchy<
 ): P & { readonly forkHierarchy: SidebarHierarchyView<T> } {
   const settings = useForkSettings();
   const { sidebarHierarchyEnabled, threadPlacementOverrides } = settings;
+  const lineageThreads = input.lineageThreads ?? NO_THREADS;
+  const blockedRules = useBlockedThreadRules(lineageThreads);
   return withoutThreadsShownAbove(
     applyHybridThreads<T, P>(partition, {
       enabled: sidebarHierarchyEnabled,
       inboxMode: isInboxMode(settings),
-      lineageThreads: input.lineageThreads ?? NO_THREADS,
+      lineageThreads,
       unlistedChildren: input.unlistedChildren ?? NO_THREADS,
       tileParentKeys: input.tileParentKeys ?? NO_KEYS,
       ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
       shownAboveKeys: shownAboveThreadKeys,
       placementOverrides: threadPlacementOverrides,
+      isBlocked: (thread) => isBlockedUnseen(thread, blockedRules),
     }),
     shownAboveThreadKeys,
   );

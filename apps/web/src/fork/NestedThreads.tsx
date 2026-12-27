@@ -28,6 +28,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { useThreadShell } from "~/state/entities";
 
+import { isBlockedUnseen } from "./blockedThread.logic";
 import { activeChildStatus } from "./hybridThreads.logic";
 import { RUNNING_TEXT_CLASS } from "./runningLook";
 import { forkSidePanelOpenTarget } from "./sidePanelLanes";
@@ -36,6 +37,7 @@ import {
   type ActiveChildStatus,
   type NestedChildThreads,
 } from "./sidebarHierarchy";
+import { useBlockedThreadRules } from "./useBlockedThreadRules";
 
 type Thread = EnvironmentThreadShell;
 
@@ -349,7 +351,8 @@ const NestedChildRow = memo(function NestedChildRow(props: {
   // The list arranges quiet shells; the row reads the live one for its status.
   const thread = useThreadShell(ref) ?? props.thread;
   const key = sidebarThreadKey(thread);
-  const status = activeChildStatus(thread) ?? "finished";
+  const blocked = isBlockedUnseen(thread, useBlockedThreadRules([thread]));
+  const status = activeChildStatus(thread, blocked) ?? "finished";
   const title = thread.title.trim() === "" ? gt`Untitled thread` : thread.title;
   const { selected, environmentLabel, revealRef, canOpenInSidePanel, inSidePanel } = props;
   // A plain click and Enter go where the setting says; ⌘/Ctrl and a middle click the other way.

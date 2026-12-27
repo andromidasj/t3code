@@ -39,14 +39,19 @@ const STATUS_RANK: Record<ActiveChildStatus, number> = {
 
 /**
  * Why a background child stays in sight under its parent: an approval (a subagent's included),
- * a question, plan or other request, a failed run, or a run underway. Null once it finished.
+ * a question, plan or other request, a run its provider `blocked` (isBlockedUnseen), a failed run,
+ * or a run underway. Null once it finished.
  */
-export function activeChildStatus(thread: SidebarHierarchyThread): ActiveChildStatus | null {
+export function activeChildStatus(
+  thread: SidebarHierarchyThread,
+  blocked = false,
+): ActiveChildStatus | null {
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") return "approval";
   if (
     thread.hasPendingUserInput ||
     thread.hasActionableProposedPlan ||
-    thread.pendingSubagentRequest != null
+    thread.pendingSubagentRequest != null ||
+    blocked
   ) {
     return "input";
   }
@@ -93,6 +98,8 @@ export interface HybridThreadsOptions<T> {
   readonly placementOverrides?: ThreadPlacementOverrides;
   /** Same-environment launched lanes' launchers, a parent where nothing else names one. */
   readonly launcherEdges?: LauncherEdges;
+  /** Whether the thread's run ended blocked and the user hasn't seen it (isBlockedUnseen). */
+  readonly isBlocked?: (thread: T) => boolean;
 }
 
 /**
@@ -167,7 +174,7 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
     const parentKey =
       ancestors.find(isVisible) ?? ancestors.find((key) => !nestedKeys.has(key)) ?? ancestors[0]!;
     const list = lists.get(parentKey) ?? { threads: [], finished: [] };
-    const status = activeChildStatus(thread);
+    const status = activeChildStatus(thread, options.isBlocked?.(thread));
     if (status === null) list.finished.push(thread);
     else list.threads.push({ thread, status });
     lists.set(parentKey, list);

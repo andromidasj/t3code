@@ -119,8 +119,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      `lineage.parentThreadId`. A lane nests under the nearest parent the sidebar shows, as a row
      or a grid tile. Running, waiting and failed lanes list on a connector line under the parent
      row (a lane whose turn ended but that waits on an awaited command or a subagent counts as
-     running, here and in every running count); finished lanes fold into one "N finished" toggle
-     under them, newest first. Children show by default. A toggle in the parent row's "Running
+     running, here and in every running count; one whose last run ended on tool calls its provider
+     blocked counts as needing input until you open it); finished lanes fold into one
+     "N finished" toggle under them, newest first. Children show by default. A toggle in the parent row's "Running
      subagents" item (Settings → Appearance, sidebar thread rows; by default on the bottom line,
      left of the model icons; on the title line of slim and folder rows), shown there in place
      of upstream's running-subagents badge (amber shield for an approval, indigo question for

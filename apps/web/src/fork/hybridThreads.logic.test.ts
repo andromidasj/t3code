@@ -9,6 +9,9 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
+import { makeThreadFixture } from "~/test-fixtures";
+
+import { isBlockedUnseen } from "./blockedThread.logic";
 import {
   activeChildStatus,
   adjacentRowKey,
@@ -130,9 +133,70 @@ describe("activeChildStatus", () => {
     expect(activeChildStatus(thread("w", { run: "waiting" }))).toBe("working");
   });
 
+  it("reads a blocked run as input, after an approval", () => {
+    const lane = thread("lane", { run: "completed" });
+    expect(activeChildStatus(lane, true)).toBe("input");
+    expect(activeChildStatus({ ...lane, hasPendingApprovals: true }, true)).toBe("approval");
+  });
+
   it("is null once a child finished", () => {
     expect(activeChildStatus(thread("done", { run: "completed" }))).toBeNull();
     expect(activeChildStatus(thread("idle"))).toBeNull();
+  });
+});
+
+describe("a lane whose run ended blocked", () => {
+  it("keeps its settled parent's dimmed row until the user opens it", () => {
+    const settled = makeThreadFixture({
+      environmentId: env,
+      id: ThreadId.make("parent"),
+      settledOverride: "settled",
+    });
+    const base = makeThreadFixture({ environmentId: env, id: ThreadId.make("lane") });
+    const lane = {
+      ...base,
+      source: { ...base.source, createdBy: "agent" as const, latestRunPermissionDenied: true },
+      delegatedFrom: { environmentId: env, threadId: settled.id, title: "" },
+      latestRun: {
+        runId: RunId.make("run"),
+        status: "completed" as const,
+        requestedAt: null,
+        startedAt: null,
+        completedAt: "2026-11-28T11:00:00.000Z",
+        assistantMessageId: null,
+      },
+    };
+    const nest = (lastVisitedAt: string) => {
+      const child: EnvironmentThreadShell = { ...lane, lastVisitedAt };
+      const lists: SidebarPartitionLists<EnvironmentThreadShell> = {
+        pinnedThreads: [],
+        activeThreads: [child],
+        workingThreads: [],
+        snoozedThreads: [],
+        settledThreads: [settled],
+      };
+      const { forkHierarchy } = applyHybridThreads(lists, {
+        enabled: true,
+        lineageThreads: [settled, child],
+        unlistedChildren: [],
+        tileParentKeys: new Set(),
+        shownAboveKeys: new Set(),
+        isBlocked: (entry) =>
+          isBlockedUnseen(entry, { now: "2026-11-28T12:00:00.000Z", localLastVisitedAt: {} }),
+      });
+      const nested = forkHierarchy.nestedByParentKey.get(key(settled))!;
+      return {
+        dimmedRows: forkHierarchy.hiddenParents.length,
+        status: nested.status,
+        finished: nested.finished.length,
+      };
+    };
+    expect(nest("2026-11-28T10:00:00.000Z")).toEqual({
+      dimmedRows: 1,
+      status: "input",
+      finished: 0,
+    });
+    expect(nest("2026-11-28T11:30:00.000Z")).toEqual({ dimmedRows: 0, status: null, finished: 1 });
   });
 });
 

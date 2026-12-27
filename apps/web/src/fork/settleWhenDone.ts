@@ -147,11 +147,16 @@ export function settlesWhenDone(thread: EnvironmentThreadShell): boolean {
   return isThreadRunning(thread) && !isWaitingOnUser(thread);
 }
 
+/** Its run completed, not on tool calls the provider blocked, which leave the work undone. */
+function completedCleanly(thread: EnvironmentThreadShell): boolean {
+  return (
+    thread.latestRun?.status === "completed" && thread.source.latestRunPermissionDenied !== true
+  );
+}
+
 /** Its run completed and nothing holds it or waits on the user. */
 export function finishedCleanly(thread: EnvironmentThreadShell): boolean {
-  return (
-    thread.latestRun?.status === "completed" && !isThreadRunning(thread) && !isWaitingOnUser(thread)
-  );
+  return completedCleanly(thread) && !isThreadRunning(thread) && !isWaitingOnUser(thread);
 }
 
 /**
@@ -191,7 +196,7 @@ export function settleWhenDoneVerdict(
     return "clear";
   }
   if (thread.latestRun == null || isThreadRunning(thread)) return "wait";
-  return thread.latestRun.status === "completed" ? "settle" : "clear";
+  return completedCleanly(thread) ? "settle" : "clear";
 }
 
 type SettleResult = { readonly _tag: string };

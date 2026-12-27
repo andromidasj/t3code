@@ -97,6 +97,7 @@ describe("settleWhenDoneVerdict", () => {
   it("leaves a lane open that ends up needing the user or ends any way but cleanly", () => {
     expect(verdict(shell("lane", { hasActionableProposedPlan: true }))).toBe("clear");
     expect(verdict(shell("lane", { status: "failed" }))).toBe("clear");
+    expect(verdict(shell("lane", { latestRunPermissionDenied: true }))).toBe("clear");
     expect(verdict(shell("lane", { status: "interrupted" }))).toBe("clear");
   });
 

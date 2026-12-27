@@ -634,10 +634,15 @@ export function useVoiceOwnerPresented(ownerKey: string | null): boolean {
 
 /** Fork: the session recording into one of these drafts, for a panel whose closing drops it. */
 export function voiceInputSessionFor(...ownerKeys: ReadonlyArray<string>) {
+  let found: VoiceInputSession | null = null;
   for (const session of sessions.keys()) {
-    if (session.ownerKey !== null && ownerKeys.includes(session.ownerKey)) return session;
+    if (session.ownerKey === null || !ownerKeys.includes(session.ownerKey)) continue;
+    // An idle session can keep an old target, so the one with the most to lose answers.
+    if (!found || session.discardableRecordingMs() > found.discardableRecordingMs()) {
+      found = session;
+    }
   }
-  return null;
+  return found;
 }
 
 export function backgroundVoiceInput() {

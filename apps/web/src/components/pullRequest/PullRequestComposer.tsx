@@ -89,12 +89,17 @@ export function PullRequestComposer({
 
   const mode = canComment ? (verdicts.length === 0 ? "comment" : requestedMode) : "review";
   // Fork: hiding a form drops its recording, so a long one asks first.
-  const leaveForm = (leave: () => void) => {
-    const session = voiceInputSessionFor(
+  const voiceSession = () =>
+    voiceInputSessionFor(
       pullRequestCommentVoiceKey(environmentId, reference),
       pullRequestReviewVoiceKey(environmentId, reference),
     );
-    askBeforeDiscardingVoice(view, session, leave);
+  // A submit that lands late must not close over a recording started while it was posting.
+  const closeAfterSubmit = () => {
+    if (!voiceSession()?.discardableRecordingMs()) setOpen(false);
+  };
+  const leaveForm = (leave: () => void) => {
+    askBeforeDiscardingVoice(view, voiceSession(), leave);
   };
 
   return (
@@ -264,7 +269,7 @@ export function PullRequestComposer({
               pending={reviewPending}
               onPendingChange={setReviewPending}
               onSubmitted={() => {
-                setOpen(false);
+                closeAfterSubmit();
                 onReviewSubmitted();
               }}
               // A refusal usually means new commits, so show what the host has now.
@@ -283,7 +288,7 @@ export function PullRequestComposer({
               textareaRef={commentRef}
               onCommentAction={onCommentAction}
               onCommented={onCommented}
-              onClose={() => setOpen(false)}
+              onClose={closeAfterSubmit}
             />
           </div>
         ) : null}

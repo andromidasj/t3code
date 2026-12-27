@@ -40,8 +40,8 @@ it("counts what a closed sidebar hides", () => {
     shell("approval", { approval: true, seen: true }),
     shell("lane-finished", { lane: true }),
     shell("lane-approval", { lane: true, approval: true }),
-    // The task's request also marks its parent: one approval, counted where it was asked.
-    { ...shell("parent", { seen: true }), pendingSubagentRequest: "approval" as const },
+    // The task's request also marks its parent: it is counted only where it was asked.
+    { ...shell("parent", { seen: true }), pendingSubagentRequest: "user_input" as const },
     {
       ...shell("step", { approval: true }),
       lineage: {

@@ -218,8 +218,9 @@ export function useDictationShortcut(input: ShortcutInput) {
       composingIn = null;
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      // Fork: the discard question owns Escape while it is up.
-      if (event.key === "Escape" && isVoiceDiscardDialogOpen(view)) return;
+      // Fork: the discard question owns the keyboard, so a chord on Space or Enter only presses
+      // the focused button.
+      if (isVoiceDiscardDialogOpen(view)) return;
       if (!ownsShortcut(targets, id.current, view)) return;
       if (event.isComposing || event.keyCode === 229) return;
       const { speech } = current.current;

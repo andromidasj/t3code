@@ -1885,6 +1885,14 @@ function startAnnotation(
         sendVoice("key", event);
         return;
       }
+      // Fork: a failed transcription keeps its audio, so Escape dismisses it through the app,
+      // which asks before dropping a long one, instead of tearing the annotation down.
+      if (event.key === "Escape" && voicePhase === "error") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!event.repeat) sendVoice("cancel");
+        return;
+      }
       if (voiceAvailable && editor.style.display !== "none" && isDictationChord(event)) {
         event.preventDefault();
         event.stopImmediatePropagation();

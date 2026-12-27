@@ -216,6 +216,8 @@ function UsageChartTooltip({
   const partial = providers.some((provider) => loadingProviders.has(provider));
   const valueOf = (provider: UsageProviderKind) =>
     column?.bands.find((band) => band.provider === provider)?.value ?? 0;
+  // Bands blend from day to day, so one can reach into a day its provider spent nothing on.
+  const named = pointed !== null && valueOf(pointed) > 0 ? pointed : null;
   return (
     <div
       ref={tooltipRef}
@@ -233,7 +235,7 @@ function UsageChartTooltip({
             key={provider}
             className={cn(
               "flex items-center justify-between gap-3",
-              pointed !== null && pointed !== provider && "opacity-50",
+              named !== null && named !== provider && "opacity-50",
             )}
           >
             <span className="flex items-center gap-1.5 text-foreground">
@@ -468,6 +470,9 @@ export function UsageProviderChart({
   const stripPeak = Math.max(...stripValues, 0);
   const series = buildSeries(view, stacked, totalValues, scale.max);
   const pointAt = (event: React.MouseEvent<HTMLDivElement>) => {
+    // A strip that went away under the pointer never said it was left.
+    setIsOverStrip(false);
+    if (view === "daily") return setPointed(null);
     const { left, bottom, width, height } = event.currentTarget.getBoundingClientRect();
     const { at } = pointedCell(event.clientX - left, width);
     const level = (bottom - event.clientY) / height;
@@ -554,7 +559,7 @@ export function UsageProviderChart({
         >
           <div
             className="relative min-h-0 flex-1"
-            onMouseMove={view === "share" ? pointAt : undefined}
+            onMouseMove={pointAt}
             onMouseLeave={() => setPointed(null)}
           >
             {view === "daily"

@@ -39,7 +39,7 @@ async function chart(
   container.style.width = `${width + AXIS}px`;
   container.style.height = "320px";
   document.body.append(container);
-  const screen = await render(
+  const chartOf = (view: UsageChartView) => (
     <UsageProviderChart
       providers={providers}
       view={view}
@@ -52,19 +52,19 @@ async function chart(
       resolution="day"
       timeZone="UTC"
       hour12
-    />,
-    { container },
+    />
   );
+  const screen = await render(chartOf(view), { container });
   /** The card with the pointer at `x`, halfway up the given plot. */
   const cardAt = async (plot: "main" | "strip", x: number) => {
     const canvas = container.querySelectorAll("canvas")[plot === "main" ? 0 : 1]!;
     const box = canvas.parentElement!;
     expect(box.clientWidth).toBe(width);
     await userEvent.hover(box, { position: { x, y: box.clientHeight / 2 } });
-    const card = container.querySelector("[class*='--usage-tooltip'], .bg-popover")!;
-    return card.textContent;
+    return container.querySelector("[class*='--usage-tooltip'], .bg-popover")!;
   };
-  return { cardAt, days, [Symbol.asyncDispose]: () => screen[Symbol.asyncDispose]() };
+  const switchTo = (view: UsageChartView) => screen.rerender(chartOf(view));
+  return { cardAt, switchTo, days, [Symbol.asyncDispose]: () => screen[Symbol.asyncDispose]() };
 }
 
 it("names the day a crowded Share chart shows, and the strip's peak only over the strip", async () => {
@@ -72,18 +72,38 @@ it("names the day a crowded Share chart shows, and the strip's peak only over th
     codex: { 4: 80, 5: 80 },
     claude: { 3: 125 },
   });
-  const over = await shown.cardAt("main", 5);
+  const over = (await shown.cardAt("main", 5)).textContent;
   expect(over).toContain(formatDayShort(shown.days[4]!, "en"));
   expect(over).toContain("$80.00100%");
   // The strip draws one bar for both days, as tall as the higher one.
-  const strip = await shown.cardAt("strip", 5);
+  const strip = (await shown.cardAt("strip", 5)).textContent;
   expect(strip).toContain(formatDayShort(shown.days[3]!, "en"));
   expect(strip).toContain("$125.00100%");
+
+  // The strip goes away under the pointer, which leaves nothing to leave.
+  await shown.switchTo("daily");
+  await shown.cardAt("main", 100);
+  await shown.switchTo("share");
+  const again = (await shown.cardAt("main", 5)).textContent;
+  expect(again).toContain(formatDayShort(shown.days[4]!, "en"));
 });
 
 it("names the day of the bar under the pointer when the plot is an odd number of pixels wide", async () => {
   await using shown = await chart("daily", 90, 401, { codex: { 23: 125 } });
-  const card = await shown.cardAt("main", 107);
+  const card = (await shown.cardAt("main", 107)).textContent;
   expect(card).toContain(formatDayShort(shown.days[23]!, "en"));
   expect(card).toContain("$125.00");
+});
+
+it("points at no provider that spent nothing on the day a Share band blends into", async () => {
+  await using shown = await chart("share", 90, 401, {
+    codex: { 24: 80, 25: 80 },
+    claude: { 23: 5 },
+  });
+  const dimmed = (card: Element) =>
+    [...card.querySelectorAll(".opacity-50")].map((row) => row.textContent);
+  const between = await shown.cardAt("main", 107);
+  expect(between.textContent).toContain(formatDayShort(shown.days[23]!, "en"));
+  expect(dimmed(between)).toEqual([]);
+  expect(dimmed(await shown.cardAt("main", 113))).toEqual(["Claude Code$0.000%"]);
 });

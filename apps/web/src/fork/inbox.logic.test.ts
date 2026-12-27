@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
@@ -26,6 +26,9 @@ import {
   inboxAskTab,
   inboxClosedDay,
   inboxClosedState,
+  inboxTabCount,
+  inboxThreadWaits,
+  nextInboxAsk,
   queuedAnswerRevision,
   readInboxTab,
   type InboxBoardReads,
@@ -616,6 +619,106 @@ describe("Recently closed", () => {
     expect(inboxClosedState(entry, shell("interrupted", "2026-12-21T13:00:00Z"))).toBe("done");
     // The answer's own run, requested as it went out.
     expect(inboxClosedState(entry, shell("failed", "2026-12-21T12:00:01Z"))).toBe("noReply");
+  });
+});
+
+describe("a thread whose run ended blocked", () => {
+  const now = "2026-12-18T15:00:00.000Z";
+  const rules = { now, localLastVisitedAt: {} };
+  const blocked = (
+    options: { bot?: boolean; run?: string; overrides?: Partial<EnvironmentThreadShell> } = {},
+  ): EnvironmentThreadShell => {
+    const base = makeThreadFixture({ environmentId: EnvironmentId.make("env"), title: "Blocked" });
+    return {
+      ...base,
+      source: {
+        ...base.source,
+        createdBy: options.bot ? "agent" : "user",
+        latestRunPermissionDenied: true,
+      },
+      latestRun: {
+        runId: RunId.make(options.run ?? "run-1"),
+        status: "completed",
+        requestedAt: null,
+        startedAt: "2026-12-18T13:00:00.000Z",
+        completedAt: "2026-12-18T14:00:00.000Z",
+        assistantMessageId: null,
+      },
+      lastVisitedAt: "2026-12-18T12:00:00.000Z",
+      ...options.overrides,
+    };
+  };
+  const inbox = (
+    thread: EnvironmentThreadShell,
+    requestThreads: ReadonlyArray<EnvironmentThreadShell> = [thread],
+  ) =>
+    buildInbox({
+      data: null,
+      reads: READ,
+      sent: {},
+      moves: {},
+      threads: [thread],
+      requestThreads,
+      rules,
+    });
+  const shape = (model: ReturnType<typeof inbox>) => ({
+    requests: model.requests.map((entry) => entry.request),
+    replies: model.replies.length,
+    working: model.lanes.working.map((entry) => entry.status),
+    finished: model.lanes.finished.map((entry) => entry.status),
+    needs: inboxTabCount(model, "needs"),
+  });
+  const once = { requests: ["blocked"], replies: 0, working: [], finished: [], needs: 1 };
+
+  it("lists once under Needs you, whoever started it, and not as a reply or a finished lane", () => {
+    expect(shape(inbox(blocked()))).toEqual(once);
+    expect(shape(inbox(blocked({ bot: true })))).toEqual(once);
+  });
+
+  it("leaves Needs you once it is opened", () => {
+    const overrides = { lastVisitedAt: now };
+    const seen = { requests: [], replies: 0, working: [], finished: [], needs: 0 };
+    expect(shape(inbox(blocked({ overrides })))).toEqual(seen);
+    expect(shape(inbox(blocked({ bot: true, overrides })))).toEqual({
+      ...seen,
+      finished: ["finished"],
+    });
+  });
+
+  it("waits in Running when another Space's Needs you lists it", () => {
+    expect(shape(inbox(blocked({ bot: true }), []))).toEqual({
+      requests: [],
+      replies: 0,
+      working: ["waiting"],
+      finished: [],
+      needs: 0,
+    });
+  });
+
+  it("gives way to a real approval, and a later blocked run is another row", () => {
+    const asking = blocked({ overrides: { hasPendingApprovals: true } });
+    expect(shape(inbox(asking))).toEqual({ ...once, requests: ["approval"] });
+    const [first, second] = ["run-1", "run-2"].map(
+      (run) => inbox(blocked({ run })).requests[0]!.key,
+    );
+    expect(first).not.toBe(second);
+  });
+
+  it("makes an answered ask over it wait on the user until it is opened", () => {
+    const thread = blocked();
+    const ref = { environmentId: thread.environmentId, threadId: thread.id };
+    expect(inboxThreadWaits([thread], ref, rules)).toBe(true);
+    expect(inboxThreadWaits([{ ...thread, lastVisitedAt: now }], ref, rules)).toBe(false);
+  });
+
+  it("is passed over when an answer opens the next row", () => {
+    const rows: ReadonlyArray<{ readonly key: string; readonly request?: "blocked" }> = [
+      { key: "a" },
+      { key: "blocked", request: "blocked" },
+      { key: "b" },
+    ];
+    expect(nextInboxAsk(rows, "a")?.key).toBe("b");
+    expect(nextInboxAsk(rows.slice(0, 2), "a")).toBeNull();
   });
 });
 

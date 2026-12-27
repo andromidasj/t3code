@@ -140,6 +140,7 @@ import { ASK_LINK_CLASS, SentAnswerLink, SentTime } from "./SentAnswerLink";
 import { useInboxUiStore } from "./inboxUiStore";
 import { askFileFolder, openInboxFile } from "./InboxFileTab";
 import { useInboxPanelLink } from "./InboxRightPanel";
+import { useBlockedThreadRules } from "./useBlockedThreadRules";
 import {
   inboxMessageBlock,
   inboxAskThreadWaits,
@@ -1081,7 +1082,9 @@ function InboxAskProgress(props: {
   const { row } = props;
   const { sent } = useInboxItem(row.key);
   const { environments } = useEnvironments();
-  const waiting = inboxAskThreadWaits(useQuietThreadShells(), row, environments, sent);
+  const threads = useQuietThreadShells();
+  const blockedRules = useBlockedThreadRules(threads);
+  const waiting = inboxAskThreadWaits(threads, row, environments, sent, blockedRules);
   useQueuedAnswerRevision(row, sent);
   if (row.item.turn === "bot") return <AskBotTurn item={row.item} waiting={waiting} />;
   return (

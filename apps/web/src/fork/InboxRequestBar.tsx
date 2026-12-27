@@ -15,7 +15,6 @@ import {
   nextInboxAsk,
   type InboxItemEntry,
   type InboxRequestEntry,
-  type InboxRequestKind,
 } from "./inbox.logic";
 import { InboxDetailToolbar } from "./InboxDetailToolbar";
 import { InboxAskSteps } from "./InboxItemView";
@@ -40,7 +39,7 @@ import {
 } from "./useInbox";
 
 /** How a thread request's row and bar name what it asks for. */
-export function useInboxRequestLabels(): Readonly<Record<InboxRequestKind, string>> {
+export function useInboxRequestLabels(): Readonly<Record<InboxRequestEntry["request"], string>> {
   const gt = useGT();
   return {
     secret: gt({ context: "a thread waiting on the user to enter a secret" })`Asking for a secret`,
@@ -53,6 +52,9 @@ export function useInboxRequestLabels(): Readonly<Record<InboxRequestKind, strin
     })`Has a question`,
     plan: gt({ context: "a thread waiting on the user to review its plan" })`Has a plan to review`,
     action: gt({ context: "a thread waiting on something only the user can do" })`Waiting on you`,
+    blocked: gt({
+      context: "a thread whose run ended on tool calls its provider blocked",
+    })`Blocked on a permission`,
   };
 }
 
@@ -73,7 +75,10 @@ let listedRequest: {
  * key would press. A card coming after a key or pointer press leaves focus there; the composer's
  * autofocus doesn't.
  */
-function revealRequestCard(kind: InboxRequestKind, requestId: string | null): () => void {
+function revealRequestCard(
+  kind: InboxRequestEntry["request"],
+  requestId: string | null,
+): () => void {
   const selector =
     kind === "plan"
       ? '[data-proposed-plan="active"]'
@@ -243,7 +248,7 @@ export function InboxRequestBar(props: {
 
 function InboxRequestSummary(props: {
   readonly entry: InboxRequestEntry;
-  readonly labels: Readonly<Record<InboxRequestKind, string>>;
+  readonly labels: Readonly<Record<InboxRequestEntry["request"], string>>;
 }) {
   const { entry } = props;
   return (

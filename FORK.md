@@ -467,7 +467,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      reply you haven't opened) under its asks; a reply opens its thread as usual. Among its asks it lists the Space's
      threads waiting on you, live from the thread itself (whatever gives a sidebar row its Input or
      Approval badge: a secret or machine-link card, an approval, a provider question, a plan to
-     review), whether or not a Board ask names the thread, a lane's or subagent's in its root
+     review; also "Blocked on a permission", a run that ended on tool calls its provider blocked),
+     whether or not a Board ask names the thread, a lane's or subagent's in its root
      thread's Space and never another's: the thread's title, what it asks ("Asking for a
      secret", "Needs approval", "Has a question") and its card's own title (read once per request
      with `getTurnItem`), its machine and how long it has waited, sorted by that wait like an
@@ -491,8 +492,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      leaves, and the next row opens in its place (Back skips it), else the list. A request route
      whose request isn't listed (Back or a link to a resolved one, another Space's after a switch)
      shows this Space's Needs you list and opens nothing. With Inbox mode off, that route is the
-     plain thread. A Running ask whose thread waits on you reads "Waiting on
-     you: <ask>" there, with its request in Needs you, never twice. One **Filter**
+     plain thread. A blocked run's row has nothing to answer: it opens the plain thread, which
+     clears it, the next blocked run is a new row, and answering the row above passes over it. It
+     never also shows under Replies or as finished in Running. A Running ask whose thread waits
+     on you reads "Waiting on you: <ask>" there, with its request in Needs you, never twice. One **Filter**
      button, with how many picks are on, opens a menu: a bot picker (All bots or one desk, while
      the Space has more than one), **Area** (each domain, with its dot) and **Labels** as
      checkboxes, each with what it would list in the open place, and **Clear filter**; the picks

@@ -30,6 +30,7 @@ import { environmentThreadDetails, environmentThreadShells } from "~/state/threa
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useUiStateStore } from "~/uiStateStore";
 
+import type { BlockedThreadRules } from "./blockedThread.logic";
 import { boardForSpace, findBoardItem, type BoardItemRow } from "./board.logic";
 import {
   boardDestinationKey,
@@ -521,18 +522,22 @@ export function inboxAskThreadWaits(
   row: BoardItemRow,
   environments: Parameters<typeof resolveInboxItemTarget>[1],
   sent: BoardStandingAnswer | null,
+  rules: BlockedThreadRules,
 ): boolean {
-  return inboxThreadWaits(threads, inboxItemThread(row, environments, sent));
+  return inboxThreadWaits(threads, inboxItemThread(row, environments, sent), rules);
 }
 
 /**
  * Opens a thread request from Needs you: its thread in the main panel, inside the Inbox, which
- * puts its card in front (InboxRequestBar), or beside the list in the Split layout.
+ * puts its card in front (InboxRequestBar), or beside the list in the Split layout. A blocked one
+ * opens as a plain chat, as a reply does: seeing it clears its row, which InboxRequestBar would
+ * take for an answer and move on from.
  */
 export function useOpenInboxRequest() {
   const navigate = useNavigate();
   return (entry: InboxRequestEntry, options: { readonly replace?: boolean } = {}) => {
-    if (readInboxSplit()) {
+    const blocked = entry.request === "blocked";
+    if (!blocked && readInboxSplit()) {
       countSplitOpen();
       return navigate({
         to: INBOX_PATH,
@@ -544,7 +549,7 @@ export function useOpenInboxRequest() {
     return navigate({
       to: "/$environmentId/$threadId",
       params: { environmentId: entry.thread.environmentId, threadId: entry.thread.id },
-      search: { inboxRequest: entry.key },
+      search: blocked ? {} : { inboxRequest: entry.key },
       replace: options.replace ?? false,
     });
   };

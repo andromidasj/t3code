@@ -6,6 +6,7 @@ import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 
+import { isBlockedUnseen } from "./blockedThread.logic";
 import type { ThreadPlacementOverrides } from "./forkSettings";
 import { inboxThreadRequest } from "./inbox.logic";
 import { isLiveThread } from "./liveThreads.logic";
@@ -225,16 +226,20 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   for (const [key, thread] of lineage) {
     if (!isLiveThread(thread, input.now)) continue;
     const inboxLane = input.inboxMode === true && isInboxLane(thread, input.placementOverrides);
-    const needs = inboxLane
-      ? isWaitingOnUser(thread)
-      : threadNeedsMe(thread, input.placementOverrides, input.launcherEdges);
+    const blocked = isBlockedUnseen(thread, input);
+    const needs =
+      blocked ||
+      (inboxLane
+        ? isWaitingOnUser(thread)
+        : threadNeedsMe(thread, input.placementOverrides, input.launcherEdges));
     const unread =
+      !blocked &&
       !inboxLane &&
       isHumanThread(thread, input.placementOverrides, input.launcherEdges) &&
       isUnread(thread);
     // A request waits in its root thread's Space only, as its Needs you lists it.
     const requestSpace =
-      needs && inboxThreadRequest(thread) !== null
+      needs && (blocked || inboxThreadRequest(thread) !== null)
         ? requestSpaceId(
             thread,
             lineage,
@@ -295,7 +300,9 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
         ? group.displayName
         : conciseThreadLabel(thread.title);
     const status: SpaceTileStatus =
-      threadNeedsMe(thread, input.placementOverrides, input.launcherEdges) || lanesNeedMe.has(key)
+      threadNeedsMe(thread, input.placementOverrides, input.launcherEdges) ||
+      isBlockedUnseen(thread, input) ||
+      lanesNeedMe.has(key)
         ? "needs"
         : isThreadRunning(thread) || lanesRunning.has(key)
           ? "working"

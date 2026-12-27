@@ -20,6 +20,7 @@ import {
   MessageCircleQuestionMarkIcon,
   MessageSquareIcon,
   SendIcon,
+  ShieldAlertIcon,
   ShieldQuestionMarkIcon,
   SplitIcon,
   SquarePenIcon,
@@ -126,6 +127,7 @@ import {
 } from "./InboxClosedAsk";
 import { InboxAskPanel, useAnswerableAskKey } from "./InboxItemView";
 import { InboxRequestMore, useInboxRequestLabels } from "./InboxRequestBar";
+import { useBlockedThreadRules } from "./useBlockedThreadRules";
 import { useHasInboxReply } from "./inboxReply";
 import { retryInboxRequestCards, useInboxRequestThreadRef } from "./inboxRequests";
 import { InboxSplit, type InboxSplitSelection } from "./InboxSplit";
@@ -695,6 +697,7 @@ function InboxMainList(props: {
   const { environments } = useEnvironments();
   const [sentAnswers] = useBoardSentAnswers();
   const shells = useQuietThreadShells();
+  const blockedRules = useBlockedThreadRules(shells);
   const now = Date.parse(`${useNowMinute()}:00.000Z`);
   const moveAsk = useMoveInboxAsk(model);
   const openClosed = useOpenClosedAsk();
@@ -862,7 +865,13 @@ function InboxMainList(props: {
             stuck={stuck}
             thread={runningThreadTitle(entry)}
             // Its thread waits on the user, not the bot.
-            waiting={inboxAskThreadWaits(shells, entry.row, environments, entry.sent)}
+            waiting={inboxAskThreadWaits(
+              shells,
+              entry.row,
+              environments,
+              entry.sent,
+              blockedRules,
+            )}
             shown={shown}
             onOpen={() => void openItem(entry.row, { tab })}
           />
@@ -1156,6 +1165,7 @@ const REQUEST_GLYPHS: Readonly<Record<InboxRequestEntry["request"], LucideIcon>>
   question: MessageCircleQuestionMarkIcon,
   plan: ListChecksIcon,
   action: HandIcon,
+  blocked: ShieldAlertIcon,
 };
 
 interface InboxAskRowProps {

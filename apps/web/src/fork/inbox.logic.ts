@@ -24,6 +24,7 @@ import {
   type BoardTagFilter,
 } from "./board.logic";
 import { boardAnswerMessage, boardThreadLinkRef, heldAmong } from "./boardAnswer.logic";
+import { isBlockedUnseen, type BlockedThreadRules } from "./blockedThread.logic";
 import type {
   BoardData,
   BoardDataSnapshot,
@@ -116,7 +117,8 @@ export interface InboxRequestEntry {
   /** The runtime request whose card it opens to; null for a plan or work with no request. */
   readonly requestId: string | null;
   readonly thread: EnvironmentThreadShell;
-  readonly request: InboxRequestKind;
+  /** `blocked`: its run ended on tool calls the provider blocked; opening the thread clears it. */
+  readonly request: InboxRequestKind | "blocked";
   /** The card's own title (a secret's label, an approval's prompt, the question), once read. */
   readonly title: string | null;
   /** When it started waiting; null when the shell doesn't say. */
@@ -266,16 +268,14 @@ const time = (iso: string | null | undefined) => {
 const latest = (a: string | null, b: string | null) =>
   a === null ? b : b === null ? a : time(a) >= time(b) ? a : b;
 
-export interface InboxThreadRules {
-  readonly now: string;
-  readonly localLastVisitedAt: Readonly<Record<string, string>>;
+export interface InboxThreadRules extends BlockedThreadRules {
   readonly placementOverrides?: ThreadPlacementOverrides;
   readonly launchedLanes?: LauncherEdges;
 }
 
 /**
  * A thread the user started or wrote in whose latest run finished with a reply they have not opened since:
- * not a bot's background lane, not running, not waiting on them, and its run not stopped or failed.
+ * not a bot's background lane, not running, not waiting on them, and its run not stopped, failed or blocked.
  */
 function isUnseenReply(thread: EnvironmentThreadShell, rules: InboxThreadRules): boolean {
   if (thread.deletedAt !== null) return false;
@@ -286,6 +286,7 @@ function isUnseenReply(thread: EnvironmentThreadShell, rules: InboxThreadRules):
   if (isInboxLane(thread, rules.placementOverrides)) return false;
   if (isThreadRunning(thread) || isWaitingOnUser(thread)) return false;
   if (thread.latestRun?.status !== "completed") return false;
+  if (isBlockedUnseen(thread, rules)) return false;
   return hasUnseenCompletion({
     ...thread,
     lastVisitedAt: resolveThreadLastVisitedAt(
@@ -348,6 +349,18 @@ export function inboxThreadRequest(thread: EnvironmentThreadShell): InboxThreadR
         });
   return { ...(queue[0] ?? named), more: Math.max(0, queue.length - 1) };
 }
+
+/** A blocked thread's row until it is opened; its id is the run's, so a later one is a new row. */
+const blockedThreadRequest = (thread: EnvironmentThreadShell, rules: BlockedThreadRules) =>
+  isBlockedUnseen(thread, rules)
+    ? {
+        kind: "blocked" as const,
+        requestId: null,
+        id: `blocked:${thread.latestRun?.runId ?? ""}`,
+        at: thread.latestRun?.completedAt ?? null,
+        more: 0,
+      }
+    : null;
 
 const LIVE_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
 
@@ -867,7 +880,7 @@ function inboxLanes(input: {
       }
       const status: InboxLaneStatus = snoozed
         ? "snoozed"
-        : inboxThreadRequest(thread) !== null
+        : inboxThreadRequest(thread) !== null || isBlockedUnseen(thread, rules)
           ? "waiting"
           : isThreadRunning(thread)
             ? "working"
@@ -958,7 +971,7 @@ export function buildInbox(input: {
     .toSorted((a, b) => time(b.at) - time(a.at));
   const requests = (input.requestThreads ?? input.threads).flatMap(
     (thread): InboxRequestEntry[] => {
-      const request = inboxThreadRequest(thread);
+      const request = inboxThreadRequest(thread) ?? blockedThreadRequest(thread, input.rules);
       if (request === null) return [];
       const key = inboxRequestKey(thread, request.id);
       const card = input.requestCards?.get(key);
@@ -1195,18 +1208,22 @@ export function inboxTabAsks(
 }
 
 /**
- * Whether the thread waits on the user's own answer (a request Needs you lists in its root
+ * Whether the thread waits on the user (a request or blocked run Needs you lists in its root
  * thread's Space, whichever Space that is), from its shell among `threads`.
  */
 export function inboxThreadWaits(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   ref: { readonly environmentId: string; readonly threadId: string } | null,
+  rules: BlockedThreadRules,
 ): boolean {
   if (ref === null) return false;
   const thread = threads.find(
     (candidate) => candidate.environmentId === ref.environmentId && candidate.id === ref.threadId,
   );
-  return thread !== undefined && inboxThreadRequest(thread) !== null;
+  return (
+    thread !== undefined &&
+    (inboxThreadRequest(thread) !== null || isBlockedUnseen(thread, rules))
+  );
 }
 
 /** The thread request Needs you lists by its key, or null. */
@@ -1417,15 +1434,19 @@ export function resolveInboxFilter(
 
 /**
  * The ask to open once `answeredKey` is answered: the one after it, else the one before it, else
- * none. `asks` is its tab's list as it read before the answer moved the ask.
+ * none. `asks` is its tab's list as it read before the answer moved the ask. It passes over blocked
+ * threads: opening one leaves the Inbox and clears its row, so the user picks when.
  */
-export function nextInboxAsk<T extends Pick<InboxItemEntry, "key">>(
+export function nextInboxAsk<
+  T extends Pick<InboxItemEntry, "key"> & { readonly request?: InboxRequestEntry["request"] },
+>(
   asks: ReadonlyArray<T>,
   answeredKey: string,
 ): T | null {
-  const index = asks.findIndex((entry) => entry.key === answeredKey);
-  if (index < 0) return asks[0] ?? null;
-  return asks[index + 1] ?? asks[index - 1] ?? null;
+  const rows = asks.filter((entry) => entry.key === answeredKey || entry.request !== "blocked");
+  const index = rows.findIndex((entry) => entry.key === answeredKey);
+  if (index < 0) return rows[0] ?? null;
+  return rows[index + 1] ?? rows[index - 1] ?? null;
 }
 
 /** One step through the Inbox from `currentKey`; the first or last row when nothing is open. */

@@ -287,6 +287,31 @@ describe("cross-Space badges", () => {
     });
   });
 
+  it("counts a blocked run once, as needing the user, in its root thread's Space", () => {
+    const blocked = (entry: Thread): Thread => ({
+      ...entry,
+      source: { ...entry.source, latestRunPermissionDenied: true },
+    });
+    const own = blocked(thread("own", "max", { unread: true }));
+    const main = thread("main", "eagle");
+    const lane = blocked(
+      thread("lane", "repo", { delegatedFrom: "main", unread: true, bot: true }),
+    );
+    const needs = (threads: Thread[]) => {
+      const { stats } = view(threads);
+      return ["work", "eye"].map((id) => [stats.get(id)!.needsCount, stats.get(id)!.unreadCount]);
+    };
+    expect(needs([own, main, lane])).toEqual([
+      [1, 0],
+      [1, 0],
+    ]);
+    const seen = { lastVisitedAt: "2026-11-24T03:00:00.000Z" };
+    expect(needs([{ ...own, ...seen }, main, { ...lane, ...seen }])).toEqual([
+      [0, 0],
+      [0, 0],
+    ]);
+  });
+
   it("places threads across environments through delegatedFrom", () => {
     const main = thread("eagle main", "eagle");
     const remote = {

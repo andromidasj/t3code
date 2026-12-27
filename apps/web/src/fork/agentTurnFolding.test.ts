@@ -1,7 +1,10 @@
 import { MessageId, RunId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { MessagesTimelineRow } from "~/components/chat/MessagesTimeline.logic";
+import {
+  deriveMessagesTimelineRows,
+  type MessagesTimelineRow,
+} from "~/components/chat/MessagesTimeline.logic";
 
 import {
   agentTurnFoldId,
@@ -411,6 +414,75 @@ describe("foldAgentTurns", () => {
       "a2",
       agentTurnFoldId("g3"),
     ]);
+  });
+});
+
+describe("with upstream's Fold background updates on", () => {
+  const time = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
+  const message = (id: string, run: string, second: number, text: string, prompt = false) => ({
+    kind: "message" as const,
+    id,
+    createdAt: time(second),
+    message: {
+      id: MessageId.make(id),
+      role: prompt ? ("user" as const) : ("assistant" as const),
+      text,
+      runId: RunId.make(run),
+      createdAt: time(second),
+      updatedAt: time(second),
+      streaming: false,
+      ...(prompt
+        ? { createdBy: "user" as const, scheduledTaskId: ScheduledTaskId.make("task-1") }
+        : {}),
+    },
+  });
+  const wake = (run: string, second: number) => ({
+    kind: "work" as const,
+    id: `notice-${run}`,
+    createdAt: time(second),
+    entry: {
+      id: `notice-${run}`,
+      runId: RunId.make(run),
+      createdAt: time(second),
+      label: run,
+      tone: "info" as const,
+      itemType: "notification" as const,
+      projectedItem: {
+        item: { type: "notification", source: { kind: "monitor" }, outcome: "completed" },
+      } as never,
+    },
+  });
+  const shown = (update: string) =>
+    foldAgentTurns(
+      deriveMessagesTimelineRows({
+        foldBackgroundUpdates: true,
+        timelineEntries: [
+          message("job", "job", 1, "Check the build", true),
+          message("started", "job", 2, "Watching the build."),
+          wake("wake-a", 10),
+          message("update", "wake-a", 11, update),
+          wake("wake-b", 20),
+          message("last", "wake-b", 21, "Build is green."),
+        ],
+        latestRun: {
+          runId: RunId.make("wake-b"),
+          status: "completed",
+          startedAt: time(20),
+          completedAt: time(21),
+        },
+        isWorking: false,
+        activeTurnStartedAt: null,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+      }),
+      NONE,
+    );
+
+  it("keeps a replaced update that asks the user in view, and its turn open", () => {
+    const asked = shown("One test is flaky. Skip it?");
+    expect(folds(asked)).toEqual([]);
+    expect(ids(asked)).toContain("update");
+    expect(folds(shown("Still building."))).toHaveLength(1);
   });
 });
 

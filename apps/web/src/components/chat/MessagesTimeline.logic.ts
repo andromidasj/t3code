@@ -101,7 +101,7 @@ import {
   formatSearchToolLabel,
 } from "@t3tools/shared/toolActivityCopy";
 import { isHostPath } from "@t3tools/shared/path";
-import type { AgentTurnFoldRow } from "~/fork/agentTurnFolding";
+import { asksUserQuestion, flagsUser, type AgentTurnFoldRow } from "~/fork/agentTurnFolding";
 
 export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "message") {
@@ -1404,6 +1404,12 @@ function deriveFoldRetainedAssistantEntryIds(
     for (const id of superseded ?? []) retained.delete(id);
     for (const id of selectRetainedTurnFoldAssistantIds(replies, undefined, superseded)) {
       retained.add(id);
+    }
+    // Fork: a replaced update that asks or flags the user stays in view, which also keeps
+    // foldAgentTurns from reading its turn as routine.
+    for (const reply of replies) {
+      if (reply.kind !== "assistant" || superseded?.has(reply.id) !== true) continue;
+      if (asksUserQuestion(reply.text) || flagsUser(reply.text)) retained.add(reply.id);
     }
   }
   return retained;

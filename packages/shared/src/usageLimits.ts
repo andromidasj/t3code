@@ -1141,6 +1141,12 @@ export function isUsageLimitsCommand(prompt: string): boolean {
 const unreadableHub = (source: UsageLimitSourceSnapshots[number]) =>
   source.kind === "cliproxy" && source.error !== undefined && source.accounts.length === 0;
 
+/** Fork: whether some hub could not list its accounts, which may be of any provider. */
+export const hasUnreadHub = (presentations: LimitPresentations) =>
+  [...presentations.values()].some(({ serverConfig }) =>
+    serverConfig?.usageLimitSources?.some(unreadableHub),
+  );
+
 export function hasProviderUsageLimits(
   driver: ServerProvider["driver"],
   providers: readonly ServerProvider[],

@@ -467,7 +467,9 @@ function LimitRow({
   const sourceLabels = from
     ? [...from.hubs, ...(from.signedIn ? [gt`Signed-in accounts`] : [])]
     : [];
-  const shownPercent = reading.uncounted > 0 ? `~${displayed}` : displayed;
+  const percentOf = (shown: LimitReading) =>
+    shown.uncounted > 0 ? `~${shown.displayed}` : shown.displayed;
+  const shownPercent = percentOf(reading);
   const share = (percent: number | string) =>
     showUsed ? gt`${{ used: percent }}% used` : gt`${{ left: percent }}% left`;
   const accountName = ({ account }: LimitPoolMember) => {
@@ -499,10 +501,10 @@ function LimitRow({
       (member) =>
         gt`${{ label: accountName(member) }}: ${{ value: share(usageLimitDisplayPercent(remainingPercent(member.window), showUsed)) }}`,
     ),
-    uncountedNote(reading.uncounted),
+    uncountedNote(Math.max(reading.uncounted, ...others.map((other) => other.uncounted))),
     sourceLabels.length > 0 ? gt`From ${{ sources: sourceLabels.join(", ") }}` : null,
     ...others.map((other) => {
-      const value = other.reset ? hasReset : share(other.displayed);
+      const value = other.reset ? hasReset : share(percentOf(other));
       return gt`${{ label: other.window.label }}: ${{
         value:
           // The row's own date above covers a limit read with it.

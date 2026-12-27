@@ -17,7 +17,7 @@ import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
 import type { DitherSeries } from "~/lib/ditherPlot";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import type { UsageChartView } from "./usagePagePreferences";
-import { axisPeriods, focusMask, niceScale, periodAt } from "./periodPlot";
+import { axisPeriods, focusMask, highestPeriodAt, niceScale } from "./periodPlot";
 import { UsageDitherPlot } from "./UsageDitherPlot";
 import { observeResize } from "~/lib/observeResize";
 
@@ -150,7 +150,6 @@ function buildSeries(
   totals: readonly number[],
   max: number,
 ): readonly Omit<DitherSeries, "strength">[] {
-  const count = totals.length;
   const peak = Math.max(...totals, 0);
   const color = (provider: UsageProviderKind) => PROVIDER_PRESENTATION[provider].color;
 
@@ -173,7 +172,7 @@ function buildSeries(
 
   return providers.map(({ provider }, index) => {
     const upTo = (x: number, columns: number, end: number) => {
-      const period = periodAt(x, columns, count);
+      const period = highestPeriodAt(x, columns, totals);
       if (period === null || max === 0) return 0;
       return (
         providers.slice(0, end).reduce((sum, entry) => sum + (entry.values[period] ?? 0), 0) / max
@@ -579,7 +578,7 @@ export function UsageProviderChart({
                         ? PROVIDER_PRESENTATION[strip.provider].color
                         : "var(--muted-foreground)",
                       top: (x, plotColumns) => {
-                        const period = periodAt(x, plotColumns, periods.length);
+                        const period = highestPeriodAt(x, plotColumns, stripValues);
                         return period === null || stripPeak === 0
                           ? 0
                           : (stripValues[period] ?? 0) / stripPeak;

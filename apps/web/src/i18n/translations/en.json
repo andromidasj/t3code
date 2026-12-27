@@ -5266,6 +5266,7 @@
   "46f3ce2313cc1fbf": "Link to thread",
   "3891abbe6d922b98": "Unlink from thread",
   "7e82ef7092c343b4": "(guest)",
+  "8f56070b19c5844a": ["next reset in ", ["duration"]],
   "c1a07f59c7c5db2e": "Retry or remove failed uploads before saving.",
   "bd992b8d589981a8": "Supervised",
   "112aa42155af0019": "Ask before commands and file changes.",

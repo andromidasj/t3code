@@ -6293,6 +6293,7 @@
   "46f3ce2313cc1fbf": "Powiąż z wątkiem",
   "3891abbe6d922b98": "Odwiąż od wątku",
   "7e82ef7092c343b4": "(gość)",
+  "8f56070b19c5844a": ["następny reset za ", ["duration"]],
   "c1a07f59c7c5db2e": "Ponów albo usuń nieudane przesyłania przed zapisaniem.",
   "bd992b8d589981a8": "Nadzorowany",
   "112aa42155af0019": "Pytaj przed poleceniami i zmianami plików.",

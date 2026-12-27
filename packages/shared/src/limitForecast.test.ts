@@ -91,7 +91,7 @@ it("claims nothing about earlier windows when the current one says too little", 
 
 it("does not call a pool idle when it was only just read", () => {
   const pool = forecast([account("new", 60, 7 * DAY - 5 * 60_000)], []);
-  expect(pool).toMatchObject({ burnPerHour: null, emptyAt: null, current: 60 });
+  expect(pool).toMatchObject({ burnPerHour: null, emptyAt: null, current: 60, historyRate: [] });
 });
 
 it("keeps a pool with no spending flat", () => {

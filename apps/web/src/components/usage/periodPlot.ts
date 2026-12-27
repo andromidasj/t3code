@@ -36,9 +36,22 @@ function periodCells(index: number, columns: number, count: number) {
   };
 }
 
-export function periodAt(x: number, columns: number, count: number): number | null {
+function periodAt(x: number, columns: number, count: number): number | null {
   const index = Math.min(count - 1, Math.floor(x * count));
   return Math.floor(x * columns) < periodCells(index, columns, count).start ? null : index;
+}
+
+/** With more periods than columns, each column stands for the highest of the periods in it. */
+export function highestPeriodAt(x: number, columns: number, totals: readonly number[]) {
+  const count = totals.length;
+  if (columns >= count) return periodAt(x, columns, count);
+  const column = Math.floor(x * columns);
+  let highest = Math.floor((column / columns) * count);
+  const end = Math.min(count, Math.ceil(((column + 1) / columns) * count));
+  for (let index = highest + 1; index < end; index += 1) {
+    if (totals[index]! > totals[highest]!) highest = index;
+  }
+  return highest;
 }
 
 /** Softens every period but the hovered one, cut on the same cells as the bars. */

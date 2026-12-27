@@ -5768,6 +5768,7 @@
   "46f3ce2313cc1fbf": "Vincular al hilo",
   "3891abbe6d922b98": "Desvincular del hilo",
   "7e82ef7092c343b4": "(invitado)",
+  "8f56070b19c5844a": ["próximo restablecimiento en ", ["duration"]],
   "c1a07f59c7c5db2e": "Reintenta o quita las subidas fallidas antes de guardar.",
   "bd992b8d589981a8": "Supervisado",
   "112aa42155af0019": "Pregunta antes de comandos y cambios en archivos.",

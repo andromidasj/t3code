@@ -3,7 +3,7 @@ import { collectLimitAccounts, collectLimitPools } from "@t3tools/shared/usageLi
 import type { ComponentProps } from "react";
 
 import { LIMIT_LOOK_BACK, useLimitHistory } from "../../state/limitHistory";
-import { limitFamilies, mainWindow, readPool } from "./limitReadings";
+import { blockedUntil, limitFamilies, mainWindow, readLately, readPool } from "./limitReadings";
 import type { LimitPresentations } from "./UsageLimitAccount";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { DEFAULT_LIMITS_VIEW, type UsageLimitsView } from "./usagePagePreferences";
@@ -40,6 +40,8 @@ export function UsageLimitsSection({
   const historyOf = useLimitHistory(collectLimitAccounts(allPresentations));
   const wanted = simple ? DEFAULT_LIMITS_VIEW : view;
   const isHistoryShort = collectLimitPools(collectLimitAccounts(presentations), now)
+    // Simple says when a spent provider comes back, and forecasts nothing.
+    .filter((pool) => !simple || blockedUntil(readLately(pool, now), now) === null)
     .flatMap(limitFamilies)
     .some((pool) => {
       const main = mainWindow(pool, wanted.window);

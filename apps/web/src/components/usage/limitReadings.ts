@@ -189,6 +189,12 @@ export function mainWindow(pool: LimitPool, wanted: "weekly" | "session") {
   return undefined;
 }
 
+/** The pool without the accounts whose last reading is too old to say what is left now. */
+export const readLately = (pool: LimitPool, now: number): LimitPool => ({
+  ...pool,
+  accounts: pool.accounts.filter(({ limits }) => staleReadAt(limits.checkedAt, now) === null),
+});
+
 /**
  * When a provider with nothing usable comes back, or null while any account can still work or was
  * not read lately enough to say.

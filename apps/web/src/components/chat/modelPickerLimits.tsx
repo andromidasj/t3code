@@ -14,7 +14,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import * as Arr from "effect/Array";
-import { useGT, useMessages } from "gt-react";
+import { part, plural, useGT, useMessages } from "gt-react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
@@ -42,7 +42,9 @@ interface ModelLimit {
   /** What is left, or used when Settings asks for that. "~45" when some accounts are not counted. */
   readonly percent: string;
   readonly tone: UsageTone;
-  readonly label: string;
+  /** Null when its accounts are held back by different limits. */
+  readonly label: string | null;
+  readonly accounts: number;
   readonly resetsAt: number | null;
   /** Accounts the model may run on that this number leaves out until they are read again. */
   readonly uncounted: number;
@@ -162,12 +164,17 @@ export function readModelLimit(
     .flatMap(({ limit, isSpent }) => (isSpent ? [limit] : []))
     .sort((one, other) => resetTime(one) - resetTime(other));
   const named = lowest.find((window) => firstBack && sameLimit(window, firstBack)) ?? lowest[0]!;
+  // Accounts held back by different limits have no one limit to name.
+  const isMixed = counted.some(({ windows: own, limit, isSpent }) =>
+    isSpent ? !sameLimit(limit, named) : !own.some((window) => sameLimit(window, named)),
+  );
   const resetsAt = Math.min(
-    ...counted.flatMap(({ windows: own, limit, isSpent }) =>
-      (isSpent ? [limit] : own)
-        .filter((window) => sameLimit(window, named) && window.usedPercent > 0)
-        .map(resetTime),
-    ),
+    ...counted
+      .flatMap(({ windows: own, limit, isSpent }) =>
+        isMixed || isSpent ? [limit] : own.filter((window) => sameLimit(window, named)),
+      )
+      .filter((window) => window.usedPercent > 0)
+      .map(resetTime),
   );
   const uncounted = (limits.kind === "pool" ? limits.unread : 0) + accounts.size - counted.length;
   const percent = usageLimitDisplayPercent(left, showUsed);
@@ -177,7 +184,8 @@ export function readModelLimit(
     // counted may have plenty, so there is nothing to warn about then.
     tone: uncounted > 0 ? null : limitTone(left, false),
     uncounted,
-    label: named.label,
+    label: isMixed ? null : named.label,
+    accounts: counted.length,
     resetsAt: Number.isFinite(resetsAt) ? resetsAt : null,
   };
 }
@@ -206,15 +214,21 @@ export function ModelPickerLimitFooter(props: {
   const { read, showUsed, now } = useModelLimits(props.environmentId);
   const limit = read(props.instanceId, props.model);
   if (!limit) return null;
-  const { percent, label } = limit;
+  const { percent, accounts } = limit;
+  const label =
+    limit.label ??
+    gt`${plural({ count: accounts }, { one: part`${{ count: accounts }} account`, other: part`${{ count: accounts }} accounts` })}`;
   const resetIn = limit.resetsAt === null ? 0 : limit.resetsAt - now;
+  const duration = formatDuration(resetIn, m);
   return (
     <p className="w-0 min-w-full truncate border-t border-border/70 px-3 py-2 text-muted-foreground text-xs">
       {label}{" "}
       <span className={cn("tabular-nums", limit.tone && limitValueColor(limit.tone))}>
         {showUsed ? gt`${{ used: percent }}% used` : gt`${{ left: percent }}% left`}
       </span>
-      {resetIn > 0 ? `, ${gt`resets in ${{ duration: formatDuration(resetIn, m) }}`}` : null}
+      {resetIn > 0
+        ? `, ${limit.label === null ? gt`next reset in ${{ duration }}` : gt`resets in ${{ duration }}`}`
+        : null}
       {limit.uncounted > 0 ? (
         <span className="block truncate">{uncountedNote(limit.uncounted)}</span>
       ) : null}

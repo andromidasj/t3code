@@ -171,7 +171,7 @@ export function UsageLimitChart({
   const hoveredAt = hovered === null ? null : since + hovered * (until - since);
   const hoveredValue =
     hoveredAt === null ? null : limitValueAt(hoveredAt < now ? past : future, hoveredAt);
-  const nowValue = isRate ? (forecast.burnPerHour ?? 0) : forecast.current;
+  const nowValue = isRate ? forecast.burnPerHour : forecast.current;
   const place = (at: number, value: number) => ({
     left: `${x(at) * 100}%`,
     top: `${y(value) * 100}%`,
@@ -220,10 +220,12 @@ export function UsageLimitChart({
             <span className="absolute top-1 right-1.5 rounded-md bg-background/90 px-1">
               {gt`Forecast`}
             </span>
-            <span
-              className="absolute size-3 -translate-1/2 rounded-full border-2 border-background"
-              style={{ ...place(now, nowValue), backgroundColor: color }}
-            />
+            {nowValue === null ? null : (
+              <span
+                className="absolute size-3 -translate-1/2 rounded-full border-2 border-background"
+                style={{ ...place(now, nowValue), backgroundColor: color }}
+              />
+            )}
             {emptyAt === null ? null : (
               <span className="absolute" style={place(emptyAt, 0)}>
                 <span className="absolute size-3 -translate-1/2 rounded-full border-2 border-foreground bg-background" />

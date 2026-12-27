@@ -268,7 +268,7 @@ describe("readModelLimit", () => {
       const [spent, ...others] = session.windows;
       const accounts = [
         { id: "a", limits: { ...session, windows: [{ ...spent!, resetsAt }, ...others] } },
-        { id: "b", limits: reading({ seven_day_fable: fable }) },
+        { id: "b", limits: reading({ five_hour: 0, seven_day_fable: fable }) },
       ];
       expect(
         readModelLimit(
@@ -279,7 +279,7 @@ describe("readModelLimit", () => {
           now,
           false,
         ),
-      ).toMatchObject({ percent, label: "five_hour", resetsAt: Date.parse(resetsAt) });
+      ).toMatchObject({ percent, label: null, resetsAt: Date.parse(resetsAt) });
     },
   );
 
@@ -299,7 +299,7 @@ describe("readModelLimit", () => {
         { id: "a", ...gpt, limits: reading({ primary: 20, secondary: 100 }) },
         { id: "b", ...gpt, limits: reading({ monthly: 10 }) },
       ]),
-    ).toMatchObject({ percent: "45", label: "secondary" });
+    ).toMatchObject({ percent: "45", label: null });
     expect(
       read("grok-4", [
         { id: "x", driver: cursor, models: ["grok-4"], limits: reading({ subscription: 40 }) },

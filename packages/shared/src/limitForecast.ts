@@ -192,12 +192,12 @@ export interface LimitForecast {
   readonly current: number;
   /** Percentage points an hour, over the chosen hours. Null while too little is known to say. */
   readonly burnPerHour: number | null;
-  /** Whether some of those hours came before an account's first reading. */
+  /** Whether some of those hours came before an account's first reading, or are not known at all. */
   readonly burnIsEstimate: boolean;
   readonly history: readonly LimitPoint[];
   /** From here on every account's line was measured; before it, some are estimated. */
   readonly measuredFrom: number;
-  /** The same for the rate, which averages over the hours before each of its points. */
+  /** The same for the rate, once the hours before a point that it averages over were measured. */
   readonly rateMeasuredFrom: number;
   readonly projected: readonly LimitPoint[];
   readonly historyRate: readonly LimitPoint[];
@@ -235,6 +235,7 @@ export function forecastLimits({
   const firstRead = Math.max(...past.map(({ measuredFrom }) => measuredFrom));
   const known = Math.max(...past.map(({ track }) => track[0]?.at ?? now), reach);
   const from = Math.min(now, Math.max(since, known));
+  const fullRateFrom = Math.max(firstRead, known) + burnHours * HOUR;
   const rateStart = (at: number) => Math.max(known, at - burnHours * HOUR);
   const rateAt = (at: number) => {
     const start = rateStart(at);
@@ -296,15 +297,14 @@ export function forecastLimits({
     capacity: accounts.length * 100,
     current: state.reduce((sum, { line }) => sum + line[0]!.value, 0),
     burnPerHour,
-    burnIsEstimate: burnPerHour !== null && firstRead > rateStart(now),
+    burnIsEstimate: burnPerHour !== null && fullRateFrom > now,
     history: sumTracks(
       past.map(({ track }) => track),
       from,
       now,
     ),
     measuredFrom: Math.max(from, Math.min(now, firstRead)),
-    rateMeasuredFrom:
-      firstRead <= known ? from : Math.max(from, Math.min(now, firstRead + burnHours * HOUR)),
+    rateMeasuredFrom: Math.max(from, Math.min(now, fullRateFrom)),
     projected: sumTracks(
       state.map(({ line }) => line),
       now,
@@ -315,8 +315,8 @@ export function forecastLimits({
         ? []
         : Array.from({ length: 161 }, (_, index) => {
             const time = Math.min(now, from + index * rateStep);
-            return { at: time, value: rateAt(time) ?? 0 };
-          }),
+            return { at: time, value: rateAt(time) };
+          }).filter((point): point is LimitPoint => point.value !== null),
     projectedRate,
     emptyAt,
     nextReset,

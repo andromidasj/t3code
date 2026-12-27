@@ -29,8 +29,8 @@ import {
   limitFamilies,
   mainWindow,
   readingState,
+  readLately,
   readPool,
-  staleReadAt,
 } from "./limitReadings";
 import { useFutureUsageLabels } from "./UsageLimitControls";
 import { useReadAgo, useUncountedNote } from "./limitNotes";
@@ -65,6 +65,8 @@ interface PoolProps {
   readonly now: number;
   /** Accounts of this provider that could not be read at all, so the pool leaves them out. */
   readonly unread: number;
+  /** Whether a hub did not even list its accounts, so there may be more of this provider. */
+  readonly hubUnread: boolean;
 }
 
 const sampleOf = ({ usedPercent, resetsAt }: LimitPoolMember["window"]) => ({
@@ -75,7 +77,7 @@ const sampleOf = ({ usedPercent, resetsAt }: LimitPoolMember["window"]) => ({
 /** Accounts past their reset are left out: their last reading says nothing about now. */
 function forecastWindow(
   window: LimitPoolWindow,
-  { usage, historyOf, now, unread }: Omit<PoolProps, "pool">,
+  { usage, historyOf, now, unread, hubUnread }: Omit<PoolProps, "pool">,
   view: UsageLimitsView,
 ) {
   const { read, uncounted, staleSince } = readPool(window, now);
@@ -112,6 +114,7 @@ function forecastWindow(
     forecast,
     accounts: read.map(({ account }) => account),
     uncounted: uncounted + unread,
+    isPartial: hubUnread || uncounted + unread > 0,
     staleSince,
   };
 }
@@ -341,17 +344,15 @@ function AccountRows({
 
 /** The one thing worth knowing about a provider's limits, in a sentence. */
 function LimitVerdict({ pool, ...source }: PoolProps) {
-  const { now, unread } = source;
+  const { now, unread, hubUnread } = source;
   const gt = useGT();
   const formatMoment = useMomentFormat(now);
   const readAgo = useReadAgo(now);
   const labelFor = useWindowLabel(pool);
-  const readLately = pool.accounts.filter(
-    ({ limits }) => staleReadAt(limits.checkedAt, now) === null,
-  );
-  const blocked = blockedUntil({ ...pool, accounts: readLately }, now);
+  const recent = readLately(pool, now);
+  const blocked = blockedUntil(recent, now);
   if (blocked !== null) {
-    return unread > 0 || readLately.length < pool.accounts.length ? (
+    return hubUnread || unread > 0 || recent.accounts.length < pool.accounts.length ? (
       gt`Used up on every account read lately`
     ) : (
       <span className="text-destructive-foreground">
@@ -367,7 +368,7 @@ function LimitVerdict({ pool, ...source }: PoolProps) {
   const forecasts = mains.flatMap((main) => {
     const found = forecastWindow(main, source, DEFAULT_LIMITS_VIEW);
     return found
-      ? [{ main, staleSince: found.staleSince, uncounted: found.uncounted, ...found.forecast }]
+      ? [{ main, staleSince: found.staleSince, isPartial: found.isPartial, ...found.forecast }]
       : [];
   });
   const staleSince = forecasts.flatMap((entry) => entry.staleSince ?? []);
@@ -385,7 +386,7 @@ function LimitVerdict({ pool, ...source }: PoolProps) {
       mains.length === 1 &&
       !isScopedLimit(first.main) &&
       first.main.members.length === pool.accounts.length;
-    if (isEmpty && first.uncounted > 0) {
+    if (isEmpty && first.isPartial) {
       return gt`${{ limit }}: used up on every account read lately`;
     }
     return (
@@ -538,7 +539,7 @@ export function UsageLimitPool({
         {current ? (
           <Figures
             forecast={current.forecast}
-            isPartial={current.uncounted > 0}
+            isPartial={current.isPartial}
             until={current.until}
             now={now}
             view={view}
@@ -561,7 +562,7 @@ export function UsageLimitPool({
           <UsageLimitChart
             forecast={current.forecast}
             accounts={current.accounts}
-            isPartial={current.uncounted > 0}
+            isPartial={current.isPartial}
             chart={view.chart}
             showUsed={showUsed}
             color={barColor(pool.driver)}

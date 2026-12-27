@@ -498,7 +498,9 @@ export function startThreadNotifications(
           state.raw.latestRunStopRequested === true ||
           state.raw.latestRunQuiet === true ||
           !inProjectScope(environmentId, state.thread) ||
-          entry.scheduled.quietCompletion(state.thread),
+          // Fork: one the provider blocked asks for the user, whatever its task's delivery.
+          (entry.scheduled.quietCompletion(state.thread) &&
+            !hasUnseenPermissionDenial(state.thread)),
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }

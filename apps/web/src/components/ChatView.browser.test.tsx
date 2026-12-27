@@ -371,7 +371,8 @@ it("a waiting send follows Auto balance to another machine, but not a project sw
   );
   const projectRef = scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID);
   const store = useComposerDraftStore.getState();
-  const changedNotice = page.getByText(/^Draft changed while preparing this message/);
+  // The fork's status pill also writes the notice to its live region, ahead of the visible one.
+  const changedNotice = page.getByText(/^Draft changed while preparing this message/).last();
   for (const wait of ["pick", "base"] as const) {
     const switched = DraftId.make(`draft-project-switch-${wait}`);
     const loaded = Promise.withResolvers<void>();

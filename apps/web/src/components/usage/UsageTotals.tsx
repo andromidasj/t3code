@@ -8,7 +8,7 @@ import { costTypeSegments, speedCostSegments, tokenTypeSegments } from "./usageB
 import { figureClass, USAGE_GRID } from "./usageLayout";
 import { SpeedPremium } from "./UsageModelDialog";
 import type { UsageChartMetric } from "./UsageProviderChart";
-import { UsageShareLegend, UsageShareTrack, type ShareSegment } from "./UsageShareBar";
+import { UsageShares, type ShareSegment } from "./UsageShareBar";
 
 /** What the tokens and the cost are made of, one row each on the page's grid. */
 export function UsageTotals({
@@ -71,8 +71,7 @@ function TotalsRow({
         {detail ? <p className="text-xs text-muted-foreground tabular-nums">{detail}</p> : null}
       </div>
       <div className="flex min-w-0 flex-col gap-2.5 @4xl/usage-page:pt-1.5">
-        <UsageShareTrack segments={segments} format={format} />
-        <UsageShareLegend label={label} segments={segments} format={format} />
+        <UsageShares label={label} segments={segments} format={format} />
       </div>
     </div>
   );

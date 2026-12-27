@@ -10,9 +10,8 @@ import { Kbd } from "../ui/kbd";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { modelPickerModelKey } from "./modelPickerKeys";
-import { modelLimitColor } from "./modelPickerLimits";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
-import type { UsageTone } from "./ThreadDetailsUsage";
+import { limitValueColor, type UsageTone } from "./ThreadDetailsUsage";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const ModelListRow = memo(function ModelListRow(props: {
@@ -127,7 +126,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
           <span
             className={cn(
               "whitespace-nowrap text-muted-foreground text-xs tabular-nums",
-              modelLimitColor(props.limitTone ?? null),
+              props.limitTone && limitValueColor(props.limitTone),
             )}
           >
             <span aria-hidden>{props.limitPercent}%</span>

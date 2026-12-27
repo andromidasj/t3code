@@ -18,7 +18,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import * as Arr from "effect/Array";
-import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   CalendarDaysIcon,
   ChartPieIcon,
@@ -45,6 +45,7 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { accountInitials } from "../usage/accountInitials";
+import { useReadAgo, useUncountedNote } from "../usage/limitNotes";
 import { readPool, staleReadAt } from "../usage/limitReadings";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
@@ -422,7 +423,7 @@ export function limitReading(
   };
 }
 
-function limitValueColor(tone: UsageTone) {
+export function limitValueColor(tone: UsageTone) {
   return tone === "error"
     ? "text-error-foreground"
     : tone === "warning"
@@ -452,6 +453,8 @@ function LimitRow({
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const { window, pool, weeklyMembers, left, displayed, pace, timeLeft, next, ahead, tone } =
     reading;
+  const readAgo = useReadAgo(now);
+  const uncountedNote = useUncountedNote();
   const hasReset = gt({ context: "a usage limit past its reset, with no new reading" })`Reset`;
   const accounts = pool?.members.length ?? 1;
   const from = pool && poolSources(pool);
@@ -476,9 +479,7 @@ function LimitRow({
       : null;
   const details = [
     accountLabel ?? null,
-    reading.staleSince !== null
-      ? gt`Read ${{ duration: formatDuration(now - reading.staleSince, m) }} ago`
-      : null,
+    reading.staleSince !== null ? readAgo(reading.staleSince) : null,
     pace && timeLeft !== null
       ? `${m(PACE_LABEL[pace])} · ${gt`${{ timeLeft }}% of the window left`}`
       : null,
@@ -491,15 +492,7 @@ function LimitRow({
       (member) =>
         gt`${{ label: accountName(member) }}: ${{ value: share(usageLimitDisplayPercent(remainingPercent(member.window), showUsed)) }}`,
     ),
-    reading.uncounted > 0
-      ? gt`${plural(
-          { count: reading.uncounted },
-          {
-            one: part`${{ count: reading.uncounted }} account not counted until it is read again`,
-            other: part`${{ count: reading.uncounted }} accounts not counted until they are read again`,
-          },
-        )}`
-      : null,
+    uncountedNote(reading.uncounted),
     sourceLabels.length > 0 ? gt`From ${{ sources: sourceLabels.join(", ") }}` : null,
     ...others.map(
       (other) =>

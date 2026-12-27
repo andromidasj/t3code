@@ -68,14 +68,8 @@ function estimateBefore(
   const spent = spentBetween(usage, start, anchor.at);
   if (start >= anchor.at) return [];
   if (spent <= 0) {
-    return used <= 0
-      ? [{ at: Math.max(since, start), value: 100 }]
-      : [
-          {
-            at: Math.max(since, start),
-            value: since <= start ? 100 : 100 - (used * (since - start)) / (anchor.at - start),
-          },
-        ];
+    const at = Math.max(since, start);
+    return [{ at, value: 100 - (used * (at - start)) / (anchor.at - start) }];
   }
   const points: LimitPoint[] = [];
   let windowStart = start;

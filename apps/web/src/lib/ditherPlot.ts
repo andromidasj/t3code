@@ -21,10 +21,6 @@ export interface DitherSeries {
   readonly dashed?: boolean;
 }
 
-export interface DitherPlotOptions {
-  readonly dither?: boolean;
-}
-
 const CELL = DITHER_CELL;
 /** The least height a fill fades over, as a share of the plot. */
 const SHORTEST_REACH = 0.3;
@@ -79,10 +75,7 @@ function evenOut(edge: readonly number[]) {
  * Fills shapes and moves between them: with dithered cells, one canvas pixel each, or with a
  * gentle fade at the display's own resolution.
  */
-export function createDitherPlot(
-  canvas: HTMLCanvasElement,
-  { dither = true }: DitherPlotOptions = {},
-) {
+export function createDitherPlot(canvas: HTMLCanvasElement, dither: boolean) {
   const view = canvas.ownerDocument.defaultView;
   const context = canvas.getContext("2d", { willReadFrequently: true });
   const reducedMotion = view?.matchMedia("(prefers-reduced-motion: reduce)");
@@ -397,7 +390,7 @@ export function createDitherPlot(
     from = current;
     to = sample();
     // The first drawing is simply there. Only a change from one to the next moves.
-    if (!animate || !view || reducedMotion?.matches || columns === 0 || isBlank()) return settle();
+    if (!animate || !view || reducedMotion?.matches || isBlank()) return settle();
     elapsed = 0;
     duration = keepsShape() ? DIM_DURATION : DURATION;
     frame = view.requestAnimationFrame(step);

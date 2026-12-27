@@ -27,28 +27,25 @@ function EstimatedLimits({
 
 export function UsageLimitsSection({
   presentations,
+  allPresentations,
   selectedEnvironmentIds,
   provider,
   now,
   view,
   simple,
 }: {
-  /** Every environment, selected or not. */
   readonly presentations: LimitPresentations;
+  /** Every environment, selected or not: the history is named after all of them. */
+  readonly allPresentations: LimitPresentations;
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly provider: LimitPool["driver"] | null;
   readonly now: number;
   readonly view: UsageLimitsView;
   readonly simple: boolean;
 }) {
-  const historyOf = useLimitHistory(collectLimitAccounts(presentations));
-  const selected = new Map(
-    [...presentations].filter(
-      ([id]) => selectedEnvironmentIds === null || selectedEnvironmentIds.has(id),
-    ),
-  );
+  const historyOf = useLimitHistory(collectLimitAccounts(allPresentations));
   const wanted = simple ? DEFAULT_LIMITS_VIEW : view;
-  const isHistoryShort = collectLimitPools(collectLimitAccounts(selected), now)
+  const isHistoryShort = collectLimitPools(collectLimitAccounts(presentations), now)
     .flatMap(limitFamilies)
     .some((pool) => {
       const main = mainWindow(pool, wanted.window);
@@ -58,7 +55,7 @@ export function UsageLimitsSection({
         ({ account, window }) => (historyOf(account, window)[0]?.at ?? now) > now - reach!,
       );
     });
-  const props = { presentations: selected, provider, now, historyOf, view, simple };
+  const props = { presentations, provider, now, historyOf, view, simple };
   return isHistoryShort ? (
     <EstimatedLimits {...props} selectedEnvironmentIds={selectedEnvironmentIds} />
   ) : (

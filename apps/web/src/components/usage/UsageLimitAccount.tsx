@@ -10,11 +10,7 @@ import {
   usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
-import {
-  formatDuration,
-  formatResetsIn,
-  resetCreditChoices,
-} from "@t3tools/shared/usageLimitsCopy";
+import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { useGT, useMessages, plural, part } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { TicketIcon } from "lucide-react";
@@ -34,6 +30,7 @@ import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { Button } from "../ui/button";
 import { PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { accountInitials } from "./accountInitials";
+import { useReadAgo } from "./limitNotes";
 import { readingState } from "./limitReadings";
 import { ResetCreditDialog, useResetCredit } from "./UsageLimits";
 
@@ -123,13 +120,6 @@ export function AccountName({
       {providerClients.get(account.driver)?.label ?? String(account.driver)}
     </span>
   );
-}
-
-/** "Read 3h ago", for a reading too old to pass for what is left now. */
-export function useReadAgo(now: number) {
-  const gt = useGT();
-  const m = useMessages();
-  return (at: number) => gt`Read ${{ duration: formatDuration(now - at, m) }} ago`;
 }
 
 function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {

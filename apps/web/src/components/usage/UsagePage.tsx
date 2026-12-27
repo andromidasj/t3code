@@ -136,6 +136,11 @@ const selectedUsageModelKeyAtom = Atom.make<string | null>(null).pipe(
   Atom.withLabel("usage:selected-model-key"),
 );
 
+/** The time a reading was first seen. Called in updaters, as the compiler caches a bare `Date.now()`. */
+const clockAt = (reading: string) => ({ reading, now: Date.now() });
+
+const presetWindow = (days: number) => makeWindow(days, undefined, days === 1 ? "hour" : "day");
+
 function selectUsageModel(key: string | null): void {
   appAtomRegistry.set(selectedUsageModelKeyAtom, key);
 }
@@ -186,21 +191,15 @@ export function UsagePage() {
   const [windowSelection, setWindowSelection] = useState<{
     /** The preset in use, or null for a custom range. */
     readonly days: number | null;
-    readonly range: UsageDayRange | null;
     readonly window: UsageSummaryInput;
   }>(() => ({
     days: preferences.windowDays,
-    range: null,
-    window: makeWindow(
-      preferences.windowDays,
-      undefined,
-      preferences.windowDays === 1 ? "hour" : "day",
-    ),
+    window: presetWindow(preferences.windowDays),
   }));
   const metric = preferences.metric;
   const showingLimits = metric === "limits";
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [limitsClock, setLimitsClock] = useState(() => ({ reading: "", now: Date.now() }));
+  const [limitsClock, setLimitsClock] = useState(() => clockAt(""));
   const limitsNow = limitsClock.now;
   const setLimitsNow = (now: number) => setLimitsClock((clock) => ({ ...clock, now }));
   const refreshingRef = useRef(false);
@@ -211,8 +210,7 @@ export function UsagePage() {
     useState<ReadonlySet<EnvironmentId> | null>(null);
   const [limitProvider, setLimitProvider] = useState<ProviderDriverKind | null>(null);
   const hiddenProviders = new Set(preferences.hiddenProviders);
-  const { days: windowDays, range: customRange, window } = windowSelection;
-  const isPast24Hours = windowDays === 1;
+  const { days: windowDays, window } = windowSelection;
   const {
     merged: answeredUsage,
     environments,
@@ -262,15 +260,11 @@ export function UsagePage() {
   const selectWindow = (days: number) => {
     if (!isUsageWindowDays(days)) return;
     updatePreferences({ windowDays: days });
-    setWindowSelection({
-      days,
-      range: null,
-      window: makeWindow(days, undefined, days === 1 ? "hour" : "day"),
-    });
+    setWindowSelection({ days, window: presetWindow(days) });
   };
   // A custom range is not saved: the page reopens on the last preset.
   const selectRange = (range: UsageDayRange) =>
-    setWindowSelection({ days: null, range, window: makeRangeWindow(range) });
+    setWindowSelection({ days: null, window: makeRangeWindow(range) });
   const selectMetric = (nextMetric: UsageMetric) => {
     if (nextMetric === "limits") {
       setPinned(null);
@@ -307,7 +301,8 @@ export function UsagePage() {
       event.repeat ||
       event.isComposing ||
       isCommandPaletteOpen() ||
-      isModelPickerOpen()
+      isModelPickerOpen() ||
+      usageShortcutBlocked(event.target)
     )
       return;
 
@@ -326,14 +321,10 @@ export function UsagePage() {
     }
     const metricOption = METRIC_OPTIONS.find((option) => option.command === command);
     const periodOption =
-      WINDOW_OPTIONS.find((option) => option.command === command) ??
-      (usageShortcutBlocked(event.target) ? undefined : windowOptionForDigit(event));
+      WINDOW_OPTIONS.find((option) => option.command === command) ?? windowOptionForDigit(event);
     // A shortcut someone bound to these keys wins over stepping through the tabs.
     const nextMetric =
-      metricOption?.value ??
-      (command !== null || usageShortcutBlocked(event.target)
-        ? undefined
-        : steppedMetric(event, metric));
+      metricOption?.value ?? (command !== null ? undefined : steppedMetric(event, metric));
     if (!nextMetric && !periodOption) return;
 
     event.preventDefault();
@@ -360,17 +351,14 @@ export function UsagePage() {
       });
       return;
     }
-    const nextWindow =
-      customRange !== null || windowDays === null
-        ? makeRangeWindow(customRange ?? { sinceDay: window.sinceDay, untilDay: window.untilDay })
-        : makeWindow(windowDays, undefined, isPast24Hours ? "hour" : "day");
+    const nextWindow = windowDays === null ? makeRangeWindow(window) : presetWindow(windowDays);
     if (
       nextWindow.sinceDay !== window.sinceDay ||
       nextWindow.untilDay !== window.untilDay ||
       nextWindow.sinceTime !== window.sinceTime ||
       nextWindow.untilTime !== window.untilTime
     ) {
-      setWindowSelection({ days: windowDays, range: customRange, window: nextWindow });
+      setWindowSelection({ days: windowDays, window: nextWindow });
     }
     refreshingRef.current = true;
     setIsRefreshing(true);
@@ -405,9 +393,7 @@ export function UsagePage() {
     "",
   );
   const limitsChangeAt = nextReadingChange(limitAccounts, limitsNow);
-  // The clock is read inside the updater, as the compiler caches a bare `Date.now()` in render.
-  if (limitsClock.reading !== newestReading)
-    setLimitsClock(() => ({ reading: newestReading, now: Date.now() }));
+  if (limitsClock.reading !== newestReading) setLimitsClock(() => clockAt(newestReading));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one timer for the next moment a shown reading changes meaning
   useEffect(() => {
     if (limitsChangeAt === null) return;
@@ -427,10 +413,8 @@ export function UsagePage() {
       : enumerateHourStarts(shownWindow.sinceTime, shownWindow.untilTime);
   const showChatGptSharing =
     !hiddenProviders.has("codex") &&
-    [...presentationsWithProviders].some(
-      ([id, presentation]) =>
-        (selectedEnvironmentIds === null || selectedEnvironmentIds.has(id)) &&
-        (presentation.serverConfig?.providers ?? []).some(usesChatGptSharing),
+    [...limitPresentations.values()].some(({ serverConfig }) =>
+      (serverConfig?.providers ?? []).some(usesChatGptSharing),
     );
 
   const refreshButton = (
@@ -549,7 +533,8 @@ export function UsagePage() {
               </p>
             ) : showingLimits ? (
               <UsageLimitsSection
-                presentations={presentationsWithProviders}
+                presentations={limitPresentations}
+                allPresentations={presentationsWithProviders}
                 selectedEnvironmentIds={selectedEnvironmentIds}
                 provider={limitProvider}
                 now={limitsNow}

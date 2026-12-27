@@ -28,9 +28,7 @@ function Plot({
 }: PlotProps & { readonly dither: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const plotRef = useRef<ReturnType<typeof createDitherPlot>>(null);
-  const create = useEffectEvent((canvas: HTMLCanvasElement) =>
-    createDitherPlot(canvas, { dither }),
-  );
+  const create = useEffectEvent((canvas: HTMLCanvasElement) => createDitherPlot(canvas, dither));
   const drawnChoice = useRef<string>(null);
   const update = useEffectEvent((next: string) => {
     plotRef.current?.setSeries(series, next, drawnChoice.current !== choice);

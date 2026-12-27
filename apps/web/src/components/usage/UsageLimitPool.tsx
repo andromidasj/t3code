@@ -13,7 +13,7 @@ import {
   formatDuration,
   formatResetsIn,
 } from "@t3tools/shared/usageLimitsCopy";
-import { part, plural, useGT, useLocale, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
@@ -24,7 +24,8 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { blockedUntil, limitFamilies, mainWindow, readingState, readPool } from "./limitReadings";
 import { useFutureUsageLabels } from "./UsageLimitControls";
-import { AccountName, CreditCount, LimitTrigger, useReadAgo } from "./UsageLimitAccount";
+import { useReadAgo, useUncountedNote } from "./limitNotes";
+import { AccountName, CreditCount, LimitTrigger } from "./UsageLimitAccount";
 import { formatRate, UsageLimitChart, useMomentFormat } from "./UsageLimitChart";
 import { barColor } from "./UsageLimits";
 import { USAGE_GRID } from "./usageLayout";
@@ -61,7 +62,7 @@ function forecastWindow(
   { usage, historyOf, now }: Omit<PoolProps, "pool">,
   view: UsageLimitsView,
 ) {
-  const { read } = readPool(window, now);
+  const { read, uncounted, staleSince } = readPool(window, now);
   if (read.length === 0) return null;
   const since = now - LIMIT_LOOK_BACK[window.kind];
   const until = now + LOOK_AHEAD[window.kind];
@@ -83,22 +84,14 @@ function forecastWindow(
     burnHours: view.burnHours,
     factor: FACTOR[view.future],
   });
-  return { since, until, forecast, accounts: read.map(({ account }) => account) };
-}
-
-/** Says how many accounts the pool's numbers leave out, or nothing when they cover all. */
-function useUncountedNote() {
-  const gt = useGT();
-  return (count: number) =>
-    count === 0
-      ? null
-      : gt`${plural(
-          { count },
-          {
-            one: part`${{ count }} account not counted until it is read again`,
-            other: part`${{ count }} accounts not counted until they are read again`,
-          },
-        )}`;
+  return {
+    since,
+    until,
+    forecast,
+    accounts: read.map(({ account }) => account),
+    uncounted,
+    staleSince,
+  };
 }
 
 function useWindowLabel(pool: LimitPool) {
@@ -333,12 +326,12 @@ function LimitVerdict({ pool, ...source }: PoolProps) {
   const mains = limitFamilies(pool).flatMap(
     (family) => mainWindow(family, DEFAULT_LIMITS_VIEW.window) ?? [],
   );
-  const staleSince = mains.flatMap((main) => readPool(main, now).staleSince ?? []);
-  if (staleSince.length > 0) return readAgo(Math.min(...staleSince));
   const forecasts = mains.flatMap((main) => {
     const found = forecastWindow(main, source, DEFAULT_LIMITS_VIEW);
-    return found ? [{ main, ...found.forecast }] : [];
+    return found ? [{ main, staleSince: found.staleSince, ...found.forecast }] : [];
   });
+  const staleSince = forecasts.flatMap((entry) => entry.staleSince ?? []);
+  if (staleSince.length > 0) return readAgo(Math.min(...staleSince));
   if (forecasts.length === 0) return mains.length > 0 ? gt`Reset since the last reading` : null;
   const first = forecasts
     .filter(({ emptyAt }) => emptyAt !== null)
@@ -434,8 +427,8 @@ export function UsageLimitPool({
   const main = mainWindow(pool, view.window);
   if (!main) return null;
   const found = forecastWindow(main, source, view);
-  const { uncounted, staleSince } = readPool(main, now);
-  const note = found ? uncountedNote(uncounted) : null;
+  const staleSince = found?.staleSince ?? null;
+  const note = found ? uncountedNote(found.uncounted) : null;
   const label = labelFor(main);
   const left: Record<LimitPoolWindow["kind"], string> = {
     session: gt`left this session`,

@@ -55,11 +55,6 @@ export interface DayColumn {
   readonly total: number;
 }
 
-interface Point {
-  readonly x: number;
-  readonly y: number;
-}
-
 function valueFor(
   totals: DailyTotals | HourlyTotals | undefined,
   provider: UsageProviderKind,
@@ -85,16 +80,12 @@ function buildPeriodColumns(
   });
 }
 
-function monotoneTangents(points: readonly Point[]): readonly number[] {
-  const count = points.length;
+/** Slopes that keep the line from overshooting any value. */
+function monotoneTangents(values: readonly number[]): readonly number[] {
+  const count = values.length;
   if (count < 2) return [0];
 
-  const slopes: number[] = [];
-  for (let index = 0; index < count - 1; index += 1) {
-    const dx = (points[index + 1]?.x ?? 0) - (points[index]?.x ?? 0);
-    const dy = (points[index + 1]?.y ?? 0) - (points[index]?.y ?? 0);
-    slopes.push(dx === 0 ? 0 : dy / dx);
-  }
+  const slopes = values.slice(1).map((value, index) => value - values[index]!);
 
   const tangents: number[] = Array.from({ length: count }, () => 0);
   tangents[0] = slopes[0] ?? 0;
@@ -125,49 +116,6 @@ function monotoneTangents(points: readonly Point[]): readonly number[] {
   return tangents;
 }
 
-interface CurveSegment {
-  readonly from: Point;
-  readonly c1: Point;
-  readonly c2: Point;
-  readonly to: Point;
-}
-
-function smoothCurve(points: readonly Point[]): readonly CurveSegment[] {
-  if (points.length < 2) return [];
-  const tangents = monotoneTangents(points);
-  const segments: CurveSegment[] = [];
-
-  for (let index = 0; index < points.length - 1; index += 1) {
-    const from = points[index];
-    const to = points[index + 1];
-    if (from === undefined || to === undefined) continue;
-    const dx = to.x - from.x;
-    segments.push({
-      from,
-      c1: { x: from.x + dx / 3, y: from.y + ((tangents[index] ?? 0) * dx) / 3 },
-      c2: { x: to.x - dx / 3, y: to.y - ((tangents[index + 1] ?? 0) * dx) / 3 },
-      to,
-    });
-  }
-  return segments;
-}
-
-/** The curve's height at a position. Control points sit at thirds, so x runs evenly along a segment. */
-function curveAt(segments: readonly CurveSegment[], x: number): number {
-  const position = x * segments.length;
-  const index = Math.min(segments.length - 1, Math.floor(position));
-  const segment = segments[index];
-  if (segment === undefined) return 0;
-  const t = position - index;
-  const u = 1 - t;
-  return (
-    u ** 3 * segment.from.y +
-    3 * u * u * t * segment.c1.y +
-    3 * u * t * t * segment.c2.y +
-    t ** 3 * segment.to.y
-  );
-}
-
 const PLACEHOLDER_TICKS = Array.from({ length: TICK_COUNT + 1 }, (_, index) => index);
 
 interface ProviderValues {
@@ -178,12 +126,22 @@ interface ProviderValues {
 
 /** Reads a smooth line through the middle of every period, flat before the first and after the last. */
 function smoothValues(values: readonly number[]) {
-  const curve = smoothCurve(values.map((y, x) => ({ x, y })));
+  const tangents = monotoneTangents(values);
   const last = values.length - 1;
-  return (x: number) =>
-    curve.length === 0
-      ? (values[0] ?? 0)
-      : Math.max(0, curveAt(curve, Math.min(1, Math.max(0, (x * values.length - 0.5) / last))));
+  return (x: number) => {
+    if (last < 1) return values[0] ?? 0;
+    const at = Math.min(last, Math.max(0, x * values.length - 0.5));
+    const index = Math.min(last - 1, Math.floor(at));
+    const t = at - index;
+    const u = 1 - t;
+    return Math.max(
+      0,
+      u * u * (1 + 2 * t) * values[index]! +
+        u * u * t * tangents[index]! -
+        u * t * t * tangents[index + 1]! +
+        t * t * (3 - 2 * t) * values[index + 1]!,
+    );
+  };
 }
 
 function buildSeries(

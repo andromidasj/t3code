@@ -34,12 +34,9 @@ export function usageShortcutBlocked(target: EventTarget | null) {
   );
 }
 
-type KeyPress = Pick<
-  KeyboardEvent,
-  "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "target"
->;
+type KeyPress = Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
 
-const hasModifier = (event: Omit<KeyPress, "target">) =>
+const hasModifier = (event: KeyPress) =>
   event.metaKey || event.ctrlKey || event.altKey || event.shiftKey;
 
 /** Whether an Escape is the page's own: an open menu, popover or dialog takes it first. */
@@ -47,7 +44,6 @@ export function isPageEscape(event: KeyPress) {
   return (
     event.key === "Escape" &&
     !hasModifier(event) &&
-    !usageShortcutBlocked(event.target) &&
     document.querySelector(OVERLAY_SELECTOR) === null
   );
 }
@@ -57,7 +53,7 @@ export function isPageEscape(event: KeyPress) {
  * periods with ⌘⇧1-4, but macOS keeps ⌘⇧3 and ⌘⇧4 for screenshots, so those never arrive. The key's
  * position counts, so layouts that type a symbol on the number row (AZERTY) work too.
  */
-export function windowOptionForDigit(event: Omit<KeyPress, "target">) {
+export function windowOptionForDigit(event: KeyPress) {
   if (hasModifier(event)) return undefined;
   return WINDOW_OPTIONS.find(
     ({ digit }) =>
@@ -66,10 +62,7 @@ export function windowOptionForDigit(event: Omit<KeyPress, "target">) {
 }
 
 /** The tab beside the current one for ⌘⇧← and ⌘⇧→ (Ctrl+Shift elsewhere), wrapping around. */
-export function steppedMetric(
-  event: Omit<KeyPress, "target">,
-  metric: UsageMetric,
-): UsageMetric | undefined {
+export function steppedMetric(event: KeyPress, metric: UsageMetric): UsageMetric | undefined {
   const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
   const isMac = isMacPlatform(navigator.platform);
   if (step === 0 || !event.shiftKey || event.altKey) return undefined;
@@ -79,11 +72,9 @@ export function steppedMetric(
 }
 
 export function resolveUsageShortcut(
-  event: ShortcutEventLike & { target: EventTarget | null },
+  event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,
 ) {
-  if (usageShortcutBlocked(event.target)) return null;
-
   return resolveShortcutCommand(event, keybindings, {
     context: { usagePageOpen: true },
   });

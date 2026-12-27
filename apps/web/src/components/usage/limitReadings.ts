@@ -6,6 +6,7 @@ import {
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
+  windowLimitsModel,
 } from "@t3tools/shared/usageLimits";
 import * as Arr from "effect/Array";
 
@@ -32,8 +33,8 @@ function deciding({ account, window }: Pick<LimitPoolMember, "account" | "window
   if (account.limits.windows.includes(window)) return window;
   return (
     account.limits.windows.find(
-      ({ id, kind, usedPercent }) =>
-        kind === "weekly" && usedPercent >= 100 && !id.startsWith("seven_day_"),
+      (limit) =>
+        limit.kind === "weekly" && limit.usedPercent >= 100 && windowLimitsModel(limit, null),
     ) ?? window
   );
 }
@@ -109,9 +110,6 @@ export function limitFamilies(pool: LimitPool): readonly LimitPool[] {
   }));
 }
 
-/** A limit on some models only; the provider's own limit speaks for it. */
-const isScoped = ({ id }: LimitPoolWindow) => id.startsWith("seven_day_");
-
 /** The provider's limit of the wanted length, or the closest it has. */
 export function mainWindow(pool: LimitPool, wanted: "weekly" | "session") {
   const windows = displayLimitWindows(pool);
@@ -121,7 +119,8 @@ export function mainWindow(pool: LimitPool, wanted: "weekly" | "session") {
       : (["weekly", "monthly", "other", "session"] as const);
   for (const kind of order) {
     const ofKind = windows.filter((window) => window.kind === kind);
-    const found = ofKind.find((window) => !isScoped(window)) ?? ofKind[0];
+    // A limit on some models only does not speak for the provider.
+    const found = ofKind.find((window) => windowLimitsModel(window, null)) ?? ofKind[0];
     if (found) return found;
   }
   return undefined;

@@ -736,6 +736,11 @@ thread beside the Inbox's list and for another machine's thread in the side pane
 links keep opening as tabs beside it. The composer's question drawer, which the status pill replaces,
 stays out. Contracts have no barrel any more (#64051): import from `@t3tools/contracts/<module>`.
 
+#64462 is backported because v0.1.18 ships Electron 44.13.3, which can crash the window when a size
+container sits inside a `content-visibility: auto` row. Drop the backport once the stable contains
+#64462, but keep `container-unskipped` on the Board answer box (`fork/BoardItemAnswer.tsx`), which a
+pull request comment with a Board card draws inside such a row.
+
 Two patches are ported from [Better T3](https://github.com/paolo-auletta/better-t3) (branch
 `my-frontend`, commit `6563db03`) by Paolo Auletta, under its MIT license, the same text as this
 repo's [LICENSE](LICENSE):
@@ -820,3 +825,4 @@ most 64 series in local storage. Mobile keeps upstream's screens.
 | Ask before discarding a recording of 10 s or more           | Better T3 (MIT)            | upstream confirms a long cancel         |
 | Closed sidebar's button counts what needs you               | Better T3 (MIT)            | upstream shows a count there            |
 | Usage page, limit views and meters from Better T3           | better-t3 `6563db03`       | upstream ships limit forecasts          |
+| Backport: rows no longer crash the desktop window           | PR #64462                  | the stable contains #64462              |

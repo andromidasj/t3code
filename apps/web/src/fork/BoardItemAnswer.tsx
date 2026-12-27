@@ -726,7 +726,7 @@ export function BoardItemAnswer({
         </form>
       )}
       {props.oneLine || pick !== null || docked ? null : (
-        <div className="@container/answer-route flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground text-xs">
+        <div className="@container/answer-route flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground text-xs container-unskipped">
           {status}
         </div>
       )}

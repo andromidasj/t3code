@@ -58,7 +58,7 @@ it("counts what a closed sidebar hides", () => {
   expect(
     countSidebarAttention({
       threads,
-      routeThreadKey: sidebarThreadKey(open),
+      openThreadKey: sidebarThreadKey(open),
       now: NOW,
       localLastVisitedAt: {},
       placementOverrides: {},

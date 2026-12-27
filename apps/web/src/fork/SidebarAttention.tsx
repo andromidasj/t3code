@@ -2,6 +2,7 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useParams } from "@tanstack/react-router";
 import { part, plural, useGT } from "gt-react";
+import { useShallow } from "zustand/react/shallow";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
@@ -10,6 +11,7 @@ import { resolveThreadRouteRef } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
 
 import { useForkSettings } from "./forkSettings";
+import { useInboxRequestThreadRef } from "./inboxRequests";
 import { isInboxMode } from "./inboxView";
 import {
   countSidebarAttention,
@@ -18,6 +20,7 @@ import {
   type SidebarAttention,
   type SidebarAttentionKind,
 } from "./sidebarAttention.logic";
+import { sidebarThreadKey } from "./sidebarHierarchy";
 import { sharedLauncherEdges, useForkLauncherSenders } from "./useLaunchedLanes";
 
 // The sidebar row's status colors; the badge fills with them.
@@ -33,7 +36,6 @@ const KIND_CLASS: Record<SidebarAttentionKind, string> = {
 function useSidebarAttention(): SidebarAttention {
   const threads = useQuietThreadShells();
   const excludedIds = useUiStateStore((store) => store.sidebarExcludedEnvironmentIds);
-  const localLastVisitedAt = useUiStateStore((store) => store.threadLastVisitedAtById);
   const routeThreadKey = useParams({
     strict: false,
     select: (params) => {
@@ -41,6 +43,22 @@ function useSidebarAttention(): SidebarAttention {
       return ref === null ? null : scopedThreadKey(ref);
     },
   });
+  // The Inbox's Split layout shows a request's thread under the list's own route.
+  const inboxRef = useInboxRequestThreadRef();
+  const openThreadKey = inboxRef === null ? routeThreadKey : scopedThreadKey(inboxRef);
+  // Only older servers leave visits to this client, and the open thread's move while it streams.
+  const localLastVisitedAt = useUiStateStore(
+    useShallow((store) =>
+      Object.fromEntries(
+        threads.flatMap((thread) => {
+          if (thread.lastVisitedAt !== undefined) return [];
+          const key = sidebarThreadKey(thread);
+          const at = key === openThreadKey ? undefined : store.threadLastVisitedAtById[key];
+          return at === undefined ? [] : [[key, at] as const];
+        }),
+      ),
+    ),
+  );
   const settings = useForkSettings();
   // Read only: the sidebar schedules lookups, and another scheduler would retry failed reads.
   const launcherEdges = sharedLauncherEdges(threads, useForkLauncherSenders());
@@ -50,7 +68,7 @@ function useSidebarAttention(): SidebarAttention {
       excludedIds.length === 0
         ? threads
         : threads.filter((thread) => !excludedIds.includes(thread.environmentId)),
-    routeThreadKey,
+    openThreadKey,
     now: `${nowMinute}:00.000Z`,
     localLastVisitedAt,
     placementOverrides: settings.threadPlacementOverrides,

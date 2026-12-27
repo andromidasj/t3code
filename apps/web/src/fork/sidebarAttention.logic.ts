@@ -42,7 +42,7 @@ export function sidebarAttentionKind(attention: SidebarAttention) {
  */
 export function countSidebarAttention(input: {
   readonly threads: readonly EnvironmentThreadShell[];
-  readonly routeThreadKey: string | null;
+  readonly openThreadKey: string | null;
   readonly now: string;
   readonly localLastVisitedAt: Readonly<Record<string, string>>;
   readonly placementOverrides: ThreadPlacementOverrides;
@@ -53,7 +53,7 @@ export function countSidebarAttention(input: {
   const counts = { approval: 0, input: 0, request: 0, failed: 0, done: 0 };
   for (const thread of input.threads) {
     const key = sidebarThreadKey(thread);
-    if (key === input.routeThreadKey || thread.deletedAt !== null) continue;
+    if (key === input.openThreadKey || thread.deletedAt !== null) continue;
     if (effectiveSnoozed(thread, { now: input.now })) continue;
     // Null once archived or settled, and for a subagent's mark on its parent.
     const request = inboxThreadRequest(thread);

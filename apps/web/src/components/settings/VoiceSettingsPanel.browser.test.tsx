@@ -330,7 +330,12 @@ it("tests the selected model after download and preserves its transcript across 
           submitAfterDictation: () => {},
           stop: async () => {},
           prewarm: () => {},
-          bindRecording: () => ({ stop: async () => {}, cancel: () => {} }),
+          bindRecording: () => ({
+            stop: async () => {},
+            cancel: () => {},
+            askBeforeDiscarding: (discard: () => void) => discard(),
+          }),
+          askBeforeDiscarding: (discard: () => void) => discard(),
           cancel: () => {},
           skipPostProcessing: () => {},
         }),
@@ -492,7 +497,12 @@ it("treats a silent model test as a quiet note, not an error to retry", async ()
             submitAfterDictation: () => {},
             stop: async () => {},
             prewarm: () => {},
-            bindRecording: () => ({ stop: async () => {}, cancel: () => {} }),
+            bindRecording: () => ({
+              stop: async () => {},
+              cancel: () => {},
+              askBeforeDiscarding: (discard: () => void) => discard(),
+            }),
+            askBeforeDiscarding: (discard: () => void) => discard(),
             cancel: () => setState(idle),
             skipPostProcessing: () => {},
           };

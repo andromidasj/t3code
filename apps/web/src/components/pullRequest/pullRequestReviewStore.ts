@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type PullRequestRef, PullRequestReviewCommentDraft } from "@t3tools/contracts/pullRequest";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
@@ -21,6 +22,21 @@ export function pullRequestReviewKey(reference: PullRequestRef): string {
     reference.repository.toLowerCase(),
     reference.number,
   ]);
+}
+
+/** Fork: who owns each form's dictation; the popover finds its recording by the same key. */
+export function pullRequestCommentVoiceKey(
+  environmentId: EnvironmentId,
+  reference: PullRequestRef,
+): string {
+  return JSON.stringify(["pr-comment", environmentId, reference]);
+}
+
+export function pullRequestReviewVoiceKey(
+  environmentId: EnvironmentId,
+  reference: PullRequestRef,
+): string {
+  return JSON.stringify(["pr-review", environmentId, pullRequestReviewKey(reference)]);
 }
 
 interface PullRequestReviewStoreState {

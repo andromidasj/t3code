@@ -5,7 +5,7 @@ import { part, plural, useGT } from "gt-react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
-import { useDelegatedUnderParent, useQuietThreadShells } from "~/state/entities";
+import { useQuietThreadShells } from "~/state/entities";
 import { resolveThreadRouteRef } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
 
@@ -43,7 +43,6 @@ function useSidebarAttention(): SidebarAttention {
   });
   const settings = useForkSettings();
   const launcherEdges = useForkLauncherEdges();
-  const delegatedUnderParent = useDelegatedUnderParent();
   const nowMinute = useNowMinute();
   return countSidebarAttention({
     threads:
@@ -56,7 +55,6 @@ function useSidebarAttention(): SidebarAttention {
     placementOverrides: settings.threadPlacementOverrides,
     launcherEdges,
     inboxMode: isInboxMode(settings),
-    delegatedUnderParent,
   });
 }
 

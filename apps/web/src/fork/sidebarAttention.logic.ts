@@ -45,8 +45,6 @@ export function countSidebarAttention(input: {
   readonly launcherEdges: LauncherEdges;
   /** Inbox mode leaves every bot thread the user never wrote in to Running. */
   readonly inboxMode: boolean;
-  /** Tasks delegated from a listed thread, which are lanes wherever they are listed. */
-  readonly delegatedUnderParent: ReadonlySet<string>;
 }): SidebarAttention {
   const counts = { approval: 0, input: 0, request: 0, failed: 0, done: 0 };
   for (const thread of input.threads) {
@@ -61,8 +59,7 @@ export function countSidebarAttention(input: {
     }
     const lane = input.inboxMode
       ? isInboxLane(thread, input.placementOverrides)
-      : input.delegatedUnderParent.has(key) ||
-        isBackgroundBotThread(thread, input.placementOverrides, input.launcherEdges);
+      : isBackgroundBotThread(thread, input.placementOverrides, input.launcherEdges);
     if (lane) continue;
     const visited = {
       ...thread,

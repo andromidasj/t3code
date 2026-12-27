@@ -6,7 +6,7 @@ import { T, useGT, plural, part, select } from "gt-react";
 import { useRef, useState } from "react";
 
 import { useOwnerWindow } from "../../lib/ownerWindow";
-import { askBeforeDiscardingVoice } from "../../speech/voiceDiscardConfirm";
+import { askBeforeDiscardingVoice, isAskingToDiscardVoice } from "../../speech/voiceDiscardConfirm";
 import { voiceInputSessionFor } from "../../speech/voiceInputSession";
 import { Button } from "../ui/button";
 import { OpenPopupRegistration } from "../ui/open-popups";
@@ -15,7 +15,9 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { PullRequestCommentForm } from "./PullRequestCommentForm";
 import { PullRequestReviewForm } from "./PullRequestReviewForm";
 import {
+  pullRequestCommentVoiceKey,
   pullRequestReviewKey,
+  pullRequestReviewVoiceKey,
   usePendingReviewComments,
   usePullRequestReviewStore,
 } from "./pullRequestReviewStore";
@@ -81,8 +83,8 @@ export function PullRequestComposer({
   // Fork: hiding a form drops its recording, so a long one asks first.
   const leaveForm = (leave: () => void) => {
     const session = voiceInputSessionFor(
-      JSON.stringify(["pr-comment", environmentId, reference]),
-      JSON.stringify(["pr-review", environmentId, reviewKey]),
+      pullRequestCommentVoiceKey(environmentId, reference),
+      pullRequestReviewVoiceKey(environmentId, reference),
     );
     askBeforeDiscardingVoice(view, session, leave);
   };
@@ -96,12 +98,9 @@ export function PullRequestComposer({
           setOpen(true);
           return;
         }
-        let closed = false;
-        leaveForm(() => {
-          closed = true;
-          setOpen(false);
-        });
-        if (!closed) eventDetails.cancel();
+        // A click that answers the question must not close the popover or ask again.
+        if (!isAskingToDiscardVoice(view)) leaveForm(() => setOpen(false));
+        if (isAskingToDiscardVoice(view)) eventDetails.cancel();
       }}
     >
       {open ? <OpenPopupRegistration /> : null}

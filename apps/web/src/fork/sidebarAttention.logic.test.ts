@@ -54,7 +54,6 @@ it("counts what a closed sidebar hides", () => {
       placementOverrides: {},
       launcherEdges: new Map(),
       inboxMode: false,
-      delegatedUnderParent: new Set(),
     }),
   ).toEqual({ approval: 2, input: 0, request: 0, failed: 0, done: 1 });
 });

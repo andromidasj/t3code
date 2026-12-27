@@ -54,10 +54,13 @@ function AlertDialogPopup({
   className,
   bottomStickOnMobile = true,
   portalContainer,
+  portalClassName,
   ...props
 }: AlertDialogPrimitive.Popup.Props & {
   bottomStickOnMobile?: boolean;
   portalContainer?: AlertDialogPrimitive.Portal.Props["container"];
+  /** Fork: raises a whole dialog, backdrop included, above popups such as popovers. */
+  portalClassName?: string;
 }) {
   const inheritedContainer = usePortalContainer();
   const { popupRef, initialFocus } = useDialogActionInitialFocus();
@@ -79,7 +82,10 @@ function AlertDialogPopup({
     ),
   });
   return (
-    <AlertDialogPortal container={portalContainer ?? inheritedContainer}>
+    <AlertDialogPortal
+      className={portalClassName}
+      container={portalContainer ?? inheritedContainer}
+    >
       <AlertDialogBackdrop />
       <AlertDialogViewport
         className={cn(bottomStickOnMobile && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12")}

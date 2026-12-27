@@ -20,6 +20,7 @@ import { toastManager } from "../ui/toast";
 import { readableFailure } from "./pullRequestDetail.logic";
 import {
   pullRequestReviewKey,
+  pullRequestReviewVoiceKey,
   usePendingReviewComments,
   usePullRequestReviewStore,
 } from "./pullRequestReviewStore";
@@ -98,7 +99,7 @@ export function PullRequestReviewForm({
   const speech = useTextFieldSpeech({
     environmentId,
     projectId: reference.projectId,
-    ownerKey: JSON.stringify(["pr-review", environmentId, reviewKey]),
+    ownerKey: pullRequestReviewVoiceKey(environmentId, reference),
     text: body,
     textareaRef,
     onTextChange: (text) => setSummary(reviewKey, text),

@@ -28,6 +28,7 @@ import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry
 import { useQueuedRunEdit } from "./useQueuedRunEdit";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
+import { voiceDiscardQuestionFor } from "../../speech/voiceDiscardConfirm";
 
 interface RunStatus {
   readonly id: RunId;
@@ -45,6 +46,13 @@ const mocks = await vi.hoisted(async () => {
     promoteCommand: {},
     cancelQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" | "Failure" }>>(),
     cancelCommand: {},
+    // What is being dictated into the open edit.
+    recording: null as null | {
+      discardableRecordingMs: () => number;
+      state: { phase: string };
+      subscribe: () => () => void;
+      cancel: () => void;
+    },
     // The projection's runs per thread, written by each test to stand in for the server.
     threadRuns: Atom.family((_key: string) =>
       Atom.make<ReadonlyArray<RunStatus> | null>(null).pipe(Atom.keepAlive),
@@ -59,6 +67,11 @@ vi.mock("../../state/use-atom-command", () => ({
       : command === mocks.cancelCommand
         ? mocks.cancelQueuedRun
         : mocks.editQueuedRun,
+}));
+
+vi.mock("../../speech/voiceInputSession", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../speech/voiceInputSession")>()),
+  voiceInputSessionFor: () => mocks.recording,
 }));
 
 vi.mock("../../hooks/useSettings", () => ({
@@ -470,6 +483,30 @@ describe("useQueuedRunEdit", () => {
       });
     },
   );
+
+  it("asks before canceling an edit that would drop a long recording", async () => {
+    const { hook } = setup();
+    await using _screen = await render(view(THREAD_A, "queued", hook));
+    await beginChangedEdit(hook);
+    const question = voiceDiscardQuestionFor(window);
+    const closeQuestion = question.subscribe(() => {});
+    const cancel = vi.fn();
+    mocks.recording = {
+      discardableRecordingMs: () => 30_000,
+      state: { phase: "recording" },
+      subscribe: () => () => {},
+      cancel,
+    };
+
+    await act(() => requireHook(hook).cancelEdit());
+    expect(requireHook(hook).isEditing).toBe(true);
+
+    await act(() => question.answer(true));
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(requireHook(hook).isEditing).toBe(false);
+    mocks.recording = null;
+    closeQuestion();
+  });
 
   it("saves only the thread mentions and attachments still in the edited message", async () => {
     const { hook } = setup();

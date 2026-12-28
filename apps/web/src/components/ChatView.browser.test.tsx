@@ -1832,6 +1832,10 @@ it("attaches short clipboard text as a file, from the shortcut and the attach me
   expect(attached).toMatchObject({ name: "pasted-text.txt", source: { _tag: "pasted-text" } });
   expect(await attached!.file!.text()).toBe("a short note");
   expect(editor.element().textContent).not.toContain("a short note");
+  await userEvent.keyboard("after");
+  await expect
+    .poll(() => readComposerDraftPrompt(threadRef))
+    .toMatch(/^see \[pasted-text\.txt\]\([^)]+\) *after$/);
 
   await userEvent.click(page.getByRole("button", { name: /^Attach/ }));
   await userEvent.click(page.getByRole("menuitem", { name: "Paste text as file" }));
@@ -1928,7 +1932,16 @@ it("leaves the keyboard where it went during a slow clipboard read", async () =>
   await act(async () => finishRead("second log"));
   await expect.element(editor.getByText("pasted-text-2.txt")).toBeVisible();
   await userEvent.keyboard("{Enter}");
-  await expect.element(page.getByRole("menuitem", { name: "Paste text as file" })).toBeVisible();
+  const menuItem = page.getByRole("menuitem", { name: "Paste text as file" });
+  await expect.element(menuItem).toBeVisible();
+
+  // From the menu the keyboard is back on the message before the read ends.
+  await userEvent.click(menuItem);
+  await expect.element(menuItem).not.toBeInTheDocument();
+  await act(async () => finishRead("third log"));
+  await expect.element(editor.getByText("pasted-text-3.txt")).toBeVisible();
+  await userEvent.keyboard("abc");
+  await expect.poll(() => readComposerDraftPrompt(threadRef)).toMatch(/abc$/);
 });
 
 it("keeps a slow paste out of a question answered with an option meanwhile", async () => {

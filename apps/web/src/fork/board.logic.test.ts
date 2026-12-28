@@ -158,19 +158,28 @@ describe("buildBoardModel", () => {
     ]);
   });
 
-  it("puts a blocked thread under Needs you, and an approval on it first", () => {
+  it("puts a blocked thread or lane under Needs you, and an approval on it first", () => {
+    const parent = ThreadId.make("parent");
+    const subagent = {
+      parentThreadId: parent,
+      relationshipToParent: "subagent" as const,
+      rootThreadId: parent,
+    };
     const threads = [
       thread("blocked"),
       thread("asks", { hasPendingApprovals: true }),
       thread("idle"),
+      thread("lane", { lineage: subagent, updatedAt: "2026-11-20T09:00:00.000Z" }),
+      thread("asking-lane", { lineage: subagent, hasPendingApprovals: true }),
     ];
     const blocked = (entry: BoardThreadInput) => entry.id !== "idle";
     const model = buildBoardModel(threads, names, { blocked });
     expect(model.needsMe.map((row) => [row.thread.id, row.urgency])).toEqual([
       ["asks", "approval"],
       ["blocked", "input"],
+      ["lane", "input"],
     ]);
-    expect(countNeedsMe(threads, blocked)).toBe(2);
+    expect(countNeedsMe(threads, blocked)).toBe(3);
   });
 
   it("lists active threads under Running unless they need the user", () => {

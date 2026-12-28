@@ -101,6 +101,20 @@ export function resolveBoardUrgency(thread: BoardThreadInput): BoardUrgency | nu
   return null;
 }
 
+/**
+ * A subagent's own request shows on its parent, but a blocked `delegate_task` lane has no mark
+ * there, so it is listed itself.
+ */
+function needsMeUrgency<T extends BoardThreadInput>(
+  thread: T,
+  blocked: ((thread: T) => boolean) | undefined,
+): BoardUrgency | null {
+  if (thread.archivedAt !== null || thread.deletedAt !== null) return null;
+  const urgency = resolveBoardUrgency(thread);
+  if (urgency !== null) return isListedThreadLineage(thread.lineage) ? urgency : null;
+  return blocked?.(thread) === true ? "input" : null;
+}
+
 const timestamp = (iso: string | null | undefined) => {
   if (!iso) return 0;
   const value = Date.parse(iso);
@@ -125,12 +139,10 @@ export function buildBoardModel<T extends BoardThreadInput>(
   for (const thread of threads) {
     if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
     const candidate = isListedThreadLineage(thread.lineage);
-    if (!candidate && !listed(thread)) continue;
+    const urgency = needsMeUrgency(thread, rules.blocked);
+    if (!candidate && urgency === null && !listed(thread)) continue;
     const projectName =
       projectNames.get(boardProjectKey(thread.environmentId, thread.projectId)) ?? null;
-    const urgency = candidate
-      ? (resolveBoardUrgency(thread) ?? (rules.blocked?.(thread) === true ? "input" : null))
-      : null;
     if (urgency !== null) needsMe.push({ thread, projectName, urgency });
     else if (running(thread)) working.push({ thread, projectName });
     if (candidate && thread.pinnedAt !== null) pinned.push({ thread, projectName });
@@ -152,13 +164,11 @@ export function buildBoardModel<T extends BoardThreadInput>(
 /** The number the sidebar's Board button shows, without building the rows. */
 export function countNeedsMe<T extends BoardThreadInput>(
   threads: ReadonlyArray<T>,
-  blocked: (thread: T) => boolean = () => false,
+  blocked?: (thread: T) => boolean,
 ): number {
   let count = 0;
   for (const thread of threads) {
-    if (isBoardCandidate(thread) && (resolveBoardUrgency(thread) !== null || blocked(thread))) {
-      count += 1;
-    }
+    if (needsMeUrgency(thread, blocked) !== null) count += 1;
   }
   return count;
 }

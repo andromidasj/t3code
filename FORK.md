@@ -204,8 +204,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the threads delegated from them, and a grid of threads you pinned there (right-click a
      thread: Pin to top grid; not in Inbox mode, which lists them with the rest and keeps the pins
      for later). Switch with the dots above Settings (shown once there are two Spaces: the shown
-     one filled, an amber mini-dot where something waits on you, in Inbox mode whatever its
-     Inbox lists under Needs you, filters aside; the Space's name flashes as it changes), a
+     one filled, an amber mini-dot where something waits on you or a run was blocked and you
+     haven't opened it, in Inbox mode whatever its Inbox lists under Needs you, filters aside;
+     the Space's name flashes as it changes), a
      two-finger sideways swipe (the Spaces sit side by side in a sideways scroller, `SpacePager`,
      so the page stays under the fingers and the browser settles it, off the main thread. It
      reaches one Space either way per swipe; too short a swipe comes back. The search, the dots
@@ -236,6 +237,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      too. Click one to record another key; Backspace clears it. They do nothing while the panel
      is maximized, and the panel's own limits still apply (the chat keeps 360px).
    - Home (⌥⇧⌘H; not in Inbox mode) puts decisions first. Pick Personal or Work here or in Labs on each device.
+     A run that ended on tool calls its provider blocked reads Needs you until you open it.
      The landscape follows the local clock through dawn, day, golden hour, dusk and night.
      The view menu stays beside Back. From a view opened through Home, Back returns to Home.
      The environment picker filters the connected data independently. The 1h and 24h views
@@ -252,9 +254,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Set a domain, edit success criteria or exclude a match. Device edits stay local.
      Use **Copy milestone for bot** to share one.
    - Board (not in Inbox mode): lists and item details follow the chat width setting. Choose a view beside Back and a
-     grouping beside the Board filters. Needs you counts live threads (one whose last run was
-     blocked too, until you open it)
-     waiting on you plus ready bot-desk items, the same number as the sidebar's Board button and
+     grouping beside the Board filters. Needs you counts live threads waiting on you (a thread or
+     lane whose last run was blocked too, until you open it) plus ready bot-desk items,
+     the same number as the sidebar's Board button and
      the bot chips until a domain or label is picked (the sidebar keeps the whole board's count);
      items not ready yet and later ones fold below it. Group (kept on this Mac)
      sorts ready items by priority, type, bot, domain or not at all. A desk that tags its items

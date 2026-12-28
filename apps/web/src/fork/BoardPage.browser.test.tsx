@@ -1,5 +1,6 @@
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { createMemoryHistory } from "@tanstack/react-router";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import type { ProjectReadFileInput, ProjectWriteFileInput } from "@t3tools/contracts/project";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
@@ -1434,6 +1435,48 @@ it("sends a hub desk's answers to a new thread in its project, keeping its busie
   await expect
     .element(page.getByRole("menuitemradio", { name: new RegExp(`Thread ${busy.id}`) }).first())
     .toBeVisible();
+});
+
+it("sends a gone thread's answers to a new thread in the desk, and an escaped id's to its thread", async () => {
+  const other = threadWithHistory("gone-other", 1);
+  using _environment = installFakeEnvironment([other], { acceptCommands: true });
+  // Settled long ago, so only the machine still knows it; its own id holds an escape.
+  const escaped = "thread:project:mcp%3Aabc:def";
+  using _titles = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.getThreadTitles,
+    (input: { readonly threadIds: ReadonlyArray<string> }) =>
+      Effect.succeed(input.threadIds.includes(escaped) ? { [escaped]: "Discover cleanup" } : {}),
+  );
+  const item = (id: string, ask: string, threadId: string) => ({
+    id,
+    ask,
+    type: "decide",
+    options: ["Yes", "Not yet"],
+    thread: `t3-thread://v2/${ENVIRONMENT_ID}/${threadId}`,
+  });
+  const board = {
+    desks: [
+      {
+        name: "Render",
+        slug: "render",
+        items: [
+          item("gone", "Replace the NVMe?", "deleted-thread"),
+          item("escaped", "Clean up the rules?", escaped),
+        ],
+      },
+    ],
+  };
+  updateForkSettings({ boardEnabled: true });
+  using _board = declareBoard(() => board);
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  const { app } = await mountBoard();
+  await using _app = app;
+  const answer = page.getByRole("region", { name: "Answer" });
+  await page.getByRole("button", { name: /Clean up the rules\?/ }).click();
+  await expect.element(answer).toMatchTextContent(/Answers go to\s*Discover cleanup/);
+  await page.getByRole("button", { name: /Replace the NVMe\?/ }).click();
+  await expect.element(answer).toMatchTextContent(/Answers go to\s*a new thread in render/);
+  await expect.element(answer).not.toMatchTextContent(/no longer available/);
 });
 
 it("opens a folded card, keeps its typed reply across navigation and stages it in the answer thread", async () => {

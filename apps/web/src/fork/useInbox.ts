@@ -34,14 +34,17 @@ import { boardForSpace, findBoardItem, type BoardItemRow } from "./board.logic";
 import {
   boardDestinationKey,
   boardItemRouting,
+  boardRoutingRefs,
   boardThreadLinkRef,
   resolveBoardAnswerTarget,
   type BoardAnswerDestination,
   type BoardAnswerTarget,
+  type FindBoardThread,
 } from "./boardAnswer.logic";
 import type { HeldThread } from "./boardAnswer.logic";
 import { boardAnswerSending, toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
 import { boardRunStepStatuses, type BoardData, type BoardDesk } from "./boardData";
+import { readBoardThread, useBoardThreads } from "./boardThreads";
 import { boardProjectEntries } from "./homeProjects.logic";
 import { inboxEndedRuns, noteSeenRuns, type RunBoard, type SeenRuns } from "./inboxRuns.logic";
 import {
@@ -161,6 +164,12 @@ function useUnfilteredInboxModel(active: boolean): {
 } {
   const board = useAnsweredBoardData(active);
   const { sent } = board;
+  // Looked up before an ask opens, so it never opens over a thread that is gone.
+  useBoardThreads(
+    (board.data?.desks ?? NO_DESKS).flatMap((desk) =>
+      desk.items.flatMap((item) => boardRoutingRefs({ item, desk }, null)),
+    ),
+  );
   const threads = useQuietThreadShells();
   const projects = useProjects();
   const space = useSpaceScope(threads);
@@ -319,12 +328,14 @@ export function resolveInboxItemTarget(
   row: BoardItemRow,
   environments: ReadonlyArray<{ readonly environmentId: string; readonly label: string }>,
   override: BoardAnswerDestination | null = readBoardAnswerRoute(row.key, row.item.thread),
+  findThread: FindBoardThread = readBoardThread,
 ): BoardAnswerTarget {
   return resolveBoardAnswerTarget(
     boardItemRouting(row, override, {
       environments,
       projects: readProjects(),
       threads: appAtomRegistry.get(environmentThreadShells.visibleThreadShellsAtom),
+      findThread,
     }),
   );
 }
@@ -348,6 +359,7 @@ interface InboxBlockContext {
   readonly sent?: BoardSentAnswers;
   readonly override?: BoardAnswerDestination | null;
   readonly ownSend?: boolean;
+  readonly findThread?: FindBoardThread;
 }
 
 const standingAnswer = (row: BoardItemRow, sent: BoardSentAnswers | undefined) =>
@@ -388,7 +400,12 @@ export function inboxMessageBlock(
   ) {
     return null;
   }
-  const target = resolveInboxItemTarget(row, context.environments, context.override);
+  const target = resolveInboxItemTarget(
+    row,
+    context.environments,
+    context.override,
+    context.findThread,
+  );
   const reachable =
     threadRef === null
       ? target.kind === "thread" || target.kind === "new"
@@ -407,8 +424,11 @@ export function useInboxAnswerBlock(
 ) {
   const { environments } = useEnvironments();
   const [override] = useBoardAnswerRoute(row?.key ?? "", row?.item.thread ?? null, row !== null);
+  const findThread = useBoardThreads(row === null ? [] : boardRoutingRefs(row, override));
   const block =
-    row === null ? null : inboxAnswerBlock(row, threadRef, { environments, sent, override });
+    row === null
+      ? null
+      : inboxAnswerBlock(row, threadRef, { environments, sent, override, findThread });
   return { block, override };
 }
 
@@ -423,10 +443,17 @@ export function useInboxMessageBlock(
 ): "moved" | null {
   const { environments } = useEnvironments();
   const [override] = useBoardAnswerRoute(row?.key ?? "", row?.item.thread ?? null, row !== null);
+  const findThread = useBoardThreads(row === null ? [] : boardRoutingRefs(row, override));
   const block =
     row === null
       ? null
-      : inboxMessageBlock(row, threadRef, { environments, sent, override, ownSend: true });
+      : inboxMessageBlock(row, threadRef, {
+          environments,
+          sent,
+          override,
+          ownSend: true,
+          findThread,
+        });
   return block === "moved" ? block : null;
 }
 

@@ -11,8 +11,9 @@ import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environment
 import { useGT } from "gt-react";
 
 import { plainBoardText, type BoardItemRow } from "./board.logic";
-import { boardItemRouting, resolveBoardAnswerTarget } from "./boardAnswer.logic";
+import { boardItemRouting, boardRoutingRefs, resolveBoardAnswerTarget } from "./boardAnswer.logic";
 import { findBoardSentAnswer, useAnsweredBoardData, useBoardAnswerRoute } from "./boardSentAnswers";
+import { useBoardThreads } from "./boardThreads";
 import { InboxHeaderPathSegment } from "./InboxHeaderPath";
 import { InboxAskPanel, useAnswerableAskKey } from "./InboxItemView";
 import { useInboxRequestLabels } from "./InboxRequestBar";
@@ -41,7 +42,8 @@ export type InboxSplitSelection =
 /**
  * The thread an open ask shows over, or null for a card alone: where it would open now, kept while
  * it stays open, as the Full layout's route keeps it, so an answer or an edit on the Board doesn't
- * swap the thread under it. Opening it again (`splitOpens`) looks again.
+ * swap the thread under it, unless that thread turns out to be gone. Opening it again
+ * (`splitOpens`) looks again.
  */
 function useAskThread(row: BoardItemRow | null): ScopedThreadRef | null {
   const opens = useInboxUiStore((state) => state.splitOpens);
@@ -50,21 +52,34 @@ function useAskThread(row: BoardItemRow | null): ScopedThreadRef | null {
   const board = useAnsweredBoardData(row !== null);
   const [override] = useBoardAnswerRoute(row?.key ?? "", row?.item.thread ?? null, row !== null);
   const [kept, setKept] = useState<{ open: string; thread: ScopedThreadRef | null } | null>(null);
+  const findThread = useBoardThreads(
+    row === null ? [] : [...boardRoutingRefs(row, override), kept?.thread ?? null],
+  );
   if (row === null) return null;
   const open = `${opens}:${row.key}`;
-  if (kept?.open === open) return kept.thread;
+  const current = kept?.open === open ? kept : null;
+  if (current !== null && (current.thread === null || findThread(current.thread) !== null)) {
+    return current.thread;
+  }
   const sent = findBoardSentAnswer(board.sent, row.key, row.item);
   const target =
     sent ??
     // Only links and this Mac's pick decide between a thread and a new one, never the threads.
     resolveBoardAnswerTarget(
-      boardItemRouting(row, override, { environments, projects, threads: [] }),
+      boardItemRouting(row, override, { environments, projects, threads: [], findThread }),
     );
   const thread =
     "threadId" in target
       ? scopeThreadRef(EnvironmentId.make(target.environmentId), ThreadId.make(target.threadId))
       : null;
-  setKept({ open, thread });
+  // A sent answer's thread can be gone too, and stays the one it shows over.
+  if (
+    current === null ||
+    thread?.environmentId !== current.thread?.environmentId ||
+    thread?.threadId !== current.thread?.threadId
+  ) {
+    setKept({ open, thread });
+  }
   return thread;
 }
 

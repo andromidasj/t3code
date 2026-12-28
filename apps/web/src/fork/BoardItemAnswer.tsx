@@ -74,15 +74,17 @@ import {
   boardDestinationKey,
   boardItemAnswers,
   boardItemRouting,
+  boardRoutingRefs,
   readableBoardAnswer,
   resolveBoardAnswerTarget,
-  threadLinkDestination,
+  writtenThreadRef,
   type BoardAnswerChoice,
   type BoardAnswerDestination,
 } from "./boardAnswer.logic";
 import { useSendBoardAnswer } from "./boardAnswerSend";
 import type { BoardDesk, BoardItem, BoardItemOption } from "./boardData";
 import { BoardNewThreadControls } from "./BoardNewThreadControls";
+import { useBoardThreads } from "./boardThreads";
 import {
   boardSentAsk,
   boardSentMessages,
@@ -203,10 +205,13 @@ export function BoardItemAnswer({
   const answers = boardItemAnswers(item);
   const sent = findBoardSentAnswer(sentAnswers, itemKey, item);
   const revised = findRevisedBoardAnswer(sentAnswers, itemKey, item);
-  const routing = boardItemRouting({ item, desk: props.desk }, override, {
+  const row = { item, desk: props.desk };
+  const findThread = useBoardThreads(boardRoutingRefs(row, override));
+  const routing = boardItemRouting(row, override, {
     environments,
     projects,
     threads,
+    findThread,
   });
   const target = resolveBoardAnswerTarget(routing);
   const defaultTarget = resolveBoardAnswerTarget({ ...routing, override: null });
@@ -376,12 +381,13 @@ export function BoardItemAnswer({
             }
             if (event.key !== "Enter") return;
             event.preventDefault();
-            const destination = threadLinkDestination(event.currentTarget.value);
-            if (destination === null) {
+            // Kept as written: the routing finds which thread it names, decoded or not.
+            const written = writtenThreadRef(event.currentTarget.value);
+            if (written === null) {
               setError(gt`That isn't a T3 thread link.`);
               return;
             }
-            pickDestination(destination);
+            pickDestination({ kind: "thread", ...written });
             setPasting(false);
           }}
         />

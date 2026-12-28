@@ -1405,11 +1405,22 @@ function deriveFoldRetainedAssistantEntryIds(
     for (const id of selectRetainedTurnFoldAssistantIds(replies, undefined, superseded)) {
       retained.add(id);
     }
-    // Fork: a replaced update that asks or flags the user stays in view, which also keeps
-    // foldAgentTurns from reading its turn as routine.
-    for (const reply of replies) {
-      if (reply.kind !== "assistant" || superseded?.has(reply.id) !== true) continue;
-      if (asksUserQuestion(reply.text) || flagsUser(reply.text)) retained.add(reply.id);
+    // Fork: a wake run whose last reply asks or flags the user keeps it in view, which also keeps
+    // foldAgentTurns from reading its turn as routine. Its earlier notes may fold.
+    let inWakeRun = false;
+    let lastReply: Extract<TurnFoldReplyEntry, { kind: "assistant" }> | null = null;
+    for (const reply of [...replies, { kind: "background-wake" } as const]) {
+      if (reply.kind === "assistant" && reply.delivery !== "async") lastReply = reply;
+      if (reply.kind !== "background-wake" && reply.kind !== "steer") continue;
+      if (
+        inWakeRun &&
+        lastReply !== null &&
+        (asksUserQuestion(lastReply.text) || flagsUser(lastReply.text))
+      ) {
+        retained.add(lastReply.id);
+      }
+      inWakeRun = reply.kind === "background-wake";
+      lastReply = null;
     }
   }
   return retained;

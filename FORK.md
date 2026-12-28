@@ -113,8 +113,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      starting with 🤖 or `FYI:`, or short "nothing new" acks) and non-`Always` scheduled check-ins
      into one "Bot activity" strip; running, failed, waiting, 👉/⚠️, `?`, embedded Markdown image,
      visual and substantive agent handoff turns stay open at any position. With upstream's Labs
-     "Fold background updates" on, a short update a newer reply replaced stays in view when it has
-     a `?`, 👉 or ⚠️.
+     "Fold background updates" on, a background run's last reply stays in view after a newer one
+     when it has a `?`, 👉 or ⚠️.
      "Nest background threads" (on by default) puts bots' background lanes you never wrote in
      (delegated, forked, workflow or worktree threads and `· scheduled jobs` threads; no 👉
      title) under the thread they came from, found through `delegatedFrom` and

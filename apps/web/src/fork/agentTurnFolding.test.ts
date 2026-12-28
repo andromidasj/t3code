@@ -436,6 +436,10 @@ describe("with upstream's Fold background updates on", () => {
         : {}),
     },
   });
+  const note = (id: string, run: string, second: number, text: string) => ({
+    ...message(id, run, second, text),
+    projectedItem: { item: { type: "assistant_message", phase: "commentary" } } as never,
+  });
   const wake = (run: string, second: number) => ({
     kind: "work" as const,
     id: `notice-${run}`,
@@ -452,7 +456,7 @@ describe("with upstream's Fold background updates on", () => {
       } as never,
     },
   });
-  const shown = (update: string) =>
+  const shown = (...updates: ReturnType<typeof message>[]) =>
     foldAgentTurns(
       deriveMessagesTimelineRows({
         foldBackgroundUpdates: true,
@@ -460,7 +464,7 @@ describe("with upstream's Fold background updates on", () => {
           message("job", "job", 1, "Check the build", true),
           message("started", "job", 2, "Watching the build."),
           wake("wake-a", 10),
-          message("update", "wake-a", 11, update),
+          ...updates,
           wake("wake-b", 20),
           message("last", "wake-b", 21, "Build is green."),
         ],
@@ -479,10 +483,20 @@ describe("with upstream's Fold background updates on", () => {
     );
 
   it("keeps a replaced update that asks the user in view, and its turn open", () => {
-    const asked = shown("One test is flaky. Skip it?");
-    expect(folds(asked)).toEqual([]);
-    expect(ids(asked)).toContain("update");
-    expect(folds(shown("Still building."))).toHaveLength(1);
+    for (const reply of [message, note]) {
+      const asked = shown(reply("update", "wake-a", 11, "One test is flaky. Skip it?"));
+      expect(folds(asked)).toEqual([]);
+      expect(ids(asked)).toContain("update");
+    }
+    expect(folds(shown(message("update", "wake-a", 11, "Still building.")))).toHaveLength(1);
+  });
+
+  it("folds a question a wake run asked itself before its last reply", () => {
+    const narrated = shown(
+      message("aside", "wake-a", 11, "Did the build pass? Checking."),
+      message("update", "wake-a", 12, "Still building."),
+    );
+    expect(folds(narrated)).toHaveLength(1);
   });
 });
 

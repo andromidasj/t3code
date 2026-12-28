@@ -1907,9 +1907,11 @@ it("leaves the keyboard where it went during a slow clipboard read", async () =>
   await userEvent.click(editor);
   await pressPasteAsFile();
 
-  // Stands in for another chat's editor or the terminal.
-  const elsewhere = document.body.appendChild(document.createElement("textarea"));
-  using _elsewhere = { [Symbol.dispose]: () => elsewhere.remove() };
+  // Stands in for another chat's menu or editor, or the terminal.
+  const menu = document.body.appendChild(document.createElement("div"));
+  menu.setAttribute("role", "menu");
+  using _menu = { [Symbol.dispose]: () => menu.remove() };
+  const elsewhere = menu.appendChild(document.createElement("textarea"));
   elsewhere.focus();
   await act(async () => finishRead("late text"));
   await expect.element(editor.getByText("pasted-text.txt")).toBeVisible();
@@ -1987,6 +1989,12 @@ it("keeps a slow paste out of a question answered with an option meanwhile", asy
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByText("Which region first?")).toBeVisible();
   await userEvent.click(page.getByTestId("composer-editor"));
+  // Drafts from earlier cases in this file are still stored.
+  const attachedFiles = () =>
+    Object.values(useComposerDraftStore.getState().draftsByThreadKey).flatMap((draft) =>
+      draft.files.map((file) => file.id),
+    );
+  const filesBefore = attachedFiles();
   await pressPasteAsFile();
 
   await userEvent.click(page.getByRole("button", { name: /East/ }));
@@ -1994,11 +2002,7 @@ it("keeps a slow paste out of a question answered with an option meanwhile", asy
   await expect
     .poll(() => notify.mock.calls.map(([toast]) => toast.title))
     .toContain("The message changed while reading the clipboard, so nothing was attached.");
-  expect(
-    Object.values(useComposerDraftStore.getState().draftsByThreadKey).flatMap(
-      (draft) => draft.files,
-    ),
-  ).toEqual([]);
+  expect(attachedFiles()).toEqual(filesBefore);
 });
 
 it("says why nothing was attached when the clipboard is empty or unreadable", async () => {

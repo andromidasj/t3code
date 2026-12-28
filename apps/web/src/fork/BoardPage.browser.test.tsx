@@ -23,7 +23,12 @@ import "./BoardPage";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { refreshArchivedThreadsForEnvironment } from "~/lib/archivedThreadsState";
 import { getRouter } from "~/router";
-import { DraftId, readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
+import {
+  DraftId,
+  queuedRunEditDraftId,
+  readComposerDraftPrompt,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   ENVIRONMENT_ID,
@@ -1730,6 +1735,68 @@ it("gives a dropped or pasted file to the one card it is meant for", async () =>
   await page.getByRole("tab", { name: "Bot chat" }).click();
   await vi.waitFor(() => expect(activeTab()).toBe("Bot chat"));
   expect(paste("hidden.md")).toBe(true);
+});
+
+it("brings an answer typed over a thread in the Inbox along as Change moves it, or says it stays", async () => {
+  using _environment = installFakeEnvironment([THREAD, DESK_THREAD]);
+  const item = {
+    id: "release",
+    ask: "Ship it?",
+    type: "decide",
+    when: "now",
+    options: ["Yes", "No"],
+    thread: `t3-thread://v2/${ENVIRONMENT_ID}/${DESK_THREAD.id}`,
+  };
+  const desks = [{ name: "Render scenarios", slug: "render", items: [item] }];
+  using _board = declareBoard(() => ({ desks }));
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  onTestFinished(() => {
+    useComposerDraftStore.setState({ draftsByThreadKey: {} });
+    localStorage.removeItem("t3code:fork:board-reply:render/release");
+    localStorage.removeItem("t3code:fork:board-answer-routes");
+  });
+  const { app } = await mountBoard();
+  await using _app = app;
+  const overThread = queuedRunEditDraftId(
+    { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id },
+    "inbox:render/release",
+  );
+  const store = useComposerDraftStore.getState;
+  const file = new File(["Notes"], "notes.md", { type: "text/markdown" });
+  store().setPrompt(overThread, "Wait for the numbers");
+  store().addFiles(overThread, [
+    {
+      type: "file",
+      id: "notes",
+      name: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      file,
+    },
+  ]);
+  const change = async (name: RegExp) => {
+    await page.getByRole("button", { name: "Change where answers go" }).first().click();
+    await page.getByRole("menuitemradio", { name }).first().click();
+  };
+
+  await page.getByRole("button", { name: /Ship it\?/ }).click();
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await expect.element(reply).toHaveValue("");
+  await change(/^New thread in /);
+  await expect.element(reply).toHaveValue("Wait for the numbers");
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-board-reply-attachments]")?.textContent).toContain(
+      "notes.md",
+    ),
+  );
+
+  store().setPrompt(overThread, "Another take");
+  await change(new RegExp(`Thread ${DESK_THREAD.id}`));
+  await expect
+    .element(page.getByText(/Another answer typed for this ask stays where it was/).first())
+    .toBeVisible();
+  await expect.element(reply).toHaveValue("Wait for the numbers");
+  expect(readComposerDraftPrompt(overThread)).toBe("Another take");
 });
 
 it("keeps the Work stage across profile and environment changes without showing reader data", async () => {

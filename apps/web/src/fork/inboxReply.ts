@@ -217,11 +217,11 @@ export function useHasInboxReply(itemKey: string): boolean {
 /**
  * Brings what is typed or attached for an ask to where it opens now: over `thread`, or its card
  * alone (null). It stays put when the new place has text of its own or isn't a thread this client
- * holds. The card takes only text and files: other `context` waits for a thread, as do files past
- * what a message takes (`full`).
+ * holds, which `kept` tells. The card takes only text and files: other `context` waits for a
+ * thread, as do files past what a message takes (`full`).
  */
 function bringInboxReply(itemKey: string, target: ScopedThreadRef | null) {
-  const nothing = { moved: false, context: false, full: false };
+  const nothing = { moved: false, context: false, full: false, kept: false };
   // What is going out can't also move on to a second message, nor what is still downloading move.
   const typedKeys = askDraftKeys(itemKey);
   if (boardAnswerSending(itemKey) || typedKeys.some((key) => pendingDraftWork.has(key)))
@@ -261,19 +261,21 @@ function bringInboxReply(itemKey: string, target: ScopedThreadRef | null) {
     }
     const left = useComposerDraftStore.getState().draftsByThreadKey;
     const context = moving.some((key) => composerDraftHasNonPromptContent(left[key]));
-    return { moved, context, full };
+    return { moved, context, full, kept: others.some((key) => hasWords(promptOf(key))) };
   }
   if (elsewhere !== undefined && !composerDraftHasUserContent(drafts[here])) {
     store.moveComposerContent(elsewhere, here);
     movePreparingComposerImagesToThread(composerTargetKey(elsewhere), here);
   }
-  if (saved !== null && hasWords(promptOf(here))) return nothing;
+  if (saved !== null && hasWords(promptOf(here))) return { ...nothing, kept: true };
   const full = moveAttachments(card, here);
   if (saved !== null) {
     store.setPrompt(here, joinPrompt(saved, promptOf(here)));
     saveReply(itemKey, null);
   }
-  return { moved: saved !== null, context: false, full };
+  const left = useComposerDraftStore.getState().draftsByThreadKey;
+  const kept = others.some((key) => composerDraftHasUserContent(left[key]));
+  return { moved: saved !== null, context: false, full, kept };
 }
 
 /** bringInboxReply, saying so when anything stays behind; `changed` when the user just moved the ask. */
@@ -281,10 +283,15 @@ export function useBringInboxReply() {
   const gt = useGT();
   return useStableCallback(
     (itemKey: string, thread: ScopedThreadRef | null, changed: boolean = false) => {
-      const { moved, context, full } = bringInboxReply(itemKey, thread);
+      const { moved, context, full, kept } = bringInboxReply(itemKey, thread);
       if (!moved && !changed) return;
       if (full) {
         toastMessageFull(gt);
+      } else if (kept && changed) {
+        toastManager.add({
+          type: "info",
+          title: gt`Another answer typed for this ask stays where it was, as one is already here.`,
+        });
       } else if (context) {
         toastManager.add({
           type: "info",

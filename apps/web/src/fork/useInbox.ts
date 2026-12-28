@@ -30,7 +30,7 @@ import { environmentThreadDetails, environmentThreadShells } from "~/state/threa
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useUiStateStore } from "~/uiStateStore";
 
-import { boardForSpace, findBoardItem, type BoardItemRow } from "./board.logic";
+import { askTextRevision, boardForSpace, findBoardItem, type BoardItemRow } from "./board.logic";
 import {
   boardDestinationKey,
   boardItemRouting,
@@ -338,6 +338,35 @@ export function resolveInboxItemTarget(
       findThread,
     }),
   );
+}
+
+/**
+ * For an answer that waits before it goes out, as on its uploads: reads the ask now, and the
+ * returned check says why it can't go where it was going any more, or null.
+ */
+export function boardAnswerRecheck(
+  row: BoardItemRow,
+  environments: Parameters<typeof resolveInboxItemTarget>[1],
+  gt: ReturnType<typeof useGT>,
+): () => string | null {
+  const place = (at: BoardItemRow) => {
+    const target = resolveInboxItemTarget(at, environments);
+    return target.kind === "thread" || target.kind === "new" ? boardDestinationKey(target) : null;
+  };
+  const revision = askTextRevision(row.item);
+  const goingTo = place(row);
+  return () => {
+    const latest = findBoardItem(readAnsweredBoardData(), row.key);
+    if (latest === null) return gt`This ask is no longer on the board.`;
+    if (standingAnswer(latest, undefined) !== null) return gt`This ask is already answered.`;
+    if (latest.item.status === "working") return gt`The bot is working on your answer.`;
+    if (place(latest) !== goingTo) {
+      return gt`This ask's answers go somewhere else now. Check where, then send it again.`;
+    }
+    return askTextRevision(latest.item) === revision
+      ? null
+      : gt`This ask changed. Read it again before you answer.`;
+  };
 }
 
 /** Whether the item's answers still go to the thread the open item view shows. */

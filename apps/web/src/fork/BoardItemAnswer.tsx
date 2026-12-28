@@ -87,7 +87,7 @@ import {
   type BoardAnswerChoice,
   type BoardAnswerDestination,
 } from "./boardAnswer.logic";
-import { useSendBoardAnswer } from "./boardAnswerSend";
+import { toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
 import type { BoardDesk, BoardItem, BoardItemOption } from "./boardData";
 import { BoardNewThreadControls } from "./BoardNewThreadControls";
 import { useBoardReplyAttachments } from "./BoardReplyAttachments";
@@ -118,7 +118,9 @@ import {
   ReplyDraft,
   saveReply,
   toastMessageFull,
+  useBringInboxReply,
 } from "./inboxReply";
+import { boardAnswerRecheck } from "./useInbox";
 import { ASK_LINK_CLASS, SentAnswerLink, SentTime } from "./SentAnswerLink";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
@@ -195,7 +197,7 @@ export function BoardItemAnswer({
   pendingQuestion?: boolean;
   /** Takes "Add to my message" instead of the open chat's draft, such as the Inbox's composer. */
   onAddToDraft?: (answer: string) => boolean;
-  /** Runs after this Mac picks where the item's answers go. */
+  /** Runs after this Mac picks where the item's answers go, to open the ask there. */
   onPickDestination?: (destination: BoardAnswerDestination | null) => void;
 }) {
   const gt = useGT();
@@ -215,6 +217,7 @@ export function BoardItemAnswer({
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sendAnswer = useSendBoardAnswer();
+  const bringReply = useBringInboxReply();
   const modifiers = useShortcutModifierState();
   const isMac = isMacPlatform(navigator.platform);
   const modifierHeld = isMac ? modifiers.metaKey : modifiers.ctrlKey;
@@ -247,7 +250,9 @@ export function BoardItemAnswer({
       boardDestinationKey(destination) === boardDestinationKey(defaultTarget);
     setOverride(same ? null : destination);
     setError(null);
-    props.onPickDestination?.(destination);
+    // Elsewhere than an open Inbox ask, the answer goes on in this card's field, wherever it goes.
+    if (props.onPickDestination) props.onPickDestination(destination);
+    else bringReply(itemKey, null, true);
   };
   const targetEnvironmentId =
     target.kind === "thread" || target.kind === "new"
@@ -283,6 +288,7 @@ export function BoardItemAnswer({
       target,
       text,
       attachmentsFrom: fromReply && attached.count > 0 ? attached.draftId : undefined,
+      recheck: boardAnswerRecheck({ key: itemKey, ...row }, environments, gt),
       onStart: () => {
         setPending(text);
         setError(null);
@@ -295,8 +301,13 @@ export function BoardItemAnswer({
       case "no-model":
         setError(gt`${{ project: result.projectTitle }} has no model to start a thread with.`);
         return;
+      case "blocked":
+        toastBoardSendFailure(result, gt);
+        return;
       case "failed":
-        if (!result.interrupted) setError(result.message ?? gt`Couldn't send the answer.`);
+        // An upload can fail long after the card closed, which then has nowhere to say it.
+        if (fromReply && formRef.current === null) toastBoardSendFailure(result, gt);
+        else if (!result.interrupted) setError(result.message ?? gt`Couldn't send the answer.`);
         return;
     }
     // Text typed since, after the ask was opened again while this went out, stays a draft.

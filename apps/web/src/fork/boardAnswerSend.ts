@@ -78,6 +78,8 @@ export type BoardAnswerSendResult =
   | { readonly kind: "skipped" }
   /** A new thread's project has no model to start it with. */
   | { readonly kind: "no-model"; readonly projectTitle: string }
+  /** The ask changed while the answer waited to go out; `message` says how. */
+  | { readonly kind: "blocked"; readonly message: string }
   /** `message` is the server's reason, if it gave one. */
   | { readonly kind: "failed"; readonly interrupted: boolean; readonly message: string | null };
 
@@ -233,6 +235,8 @@ export function useSendBoardAnswer() {
     readonly text: string;
     /** The reply field's attachments, which go along and leave the field once sent. */
     readonly attachmentsFrom?: DraftId | undefined;
+    /** Why it may not go out after all, asked last, once its files are up and its worktree set. */
+    readonly recheck?: (() => string | null) | undefined;
     /** Runs once the send is reserved, before it goes out. */
     readonly onStart?: () => void;
   }): Promise<BoardAnswerSendResult> => {
@@ -265,6 +269,8 @@ export function useSendBoardAnswer() {
             )
           : null;
       if (worktree?.kind === "failed") return worktree;
+      const blocked = input.recheck?.() ?? null;
+      if (blocked !== null) return { kind: "blocked", message: blocked };
       const threadId = target.kind === "thread" ? ThreadId.make(target.threadId) : newThreadId();
       const createdAt = new Date().toISOString();
       const message = {

@@ -54,6 +54,7 @@ import "~/index.css";
 import { AppRoot } from "~/AppRoot";
 // Routes load lazily; their first transform would eat the test's timeout.
 import "~/components/ChatView";
+import { pendingDraftWork } from "~/components/chat/pendingDraftWork";
 import {
   DraftId,
   queuedRunEditDraftId,
@@ -97,6 +98,7 @@ import {
   __resetBoardDataForTests,
   readLatestBoardSnapshot,
 } from "./boardData";
+import { appendBoardReplyDraft } from "./BoardItemAnswer";
 import { buildBoardJobs } from "./boardJobs";
 import {
   boardAnswerFingerprint,
@@ -112,6 +114,7 @@ import {
   type InboxLayout,
 } from "./forkSettings";
 import { DEFAULT_INBOX_SHORTCUTS, type InboxShortcuts } from "./inboxShortcuts.logic";
+import { saveReply } from "./inboxReply";
 import { inboxMoveAnswer, inboxSnoozeTimes } from "./inboxMoves.logic";
 import { InboxWidgetSlot } from "./InboxProjects";
 import { useInboxUiStore } from "./inboxUiStore";
@@ -4523,6 +4526,192 @@ it("keeps a new-thread reply's image through leaving, a failed send and an answe
   await mainRow(/Send the launch note\?/).click();
   await expect.element(itemEditor()).toBeVisible();
   await expect.element(page.getByRole("img", { name: "shot.png" }).first()).toBeVisible();
+});
+
+const CARD_DRAFT = DraftId.make("fork-board-reply-studio%2Fcopy");
+const cardImages = () => {
+  const draft = useComposerDraftStore.getState().getComposerDraft(CARD_DRAFT);
+  return {
+    held: draft?.images.map(({ name }) => name) ?? [],
+    saved: draft?.persistedAttachments.map(({ name }) => name) ?? [],
+  };
+};
+
+it.each([
+  ["rewritten", /This ask changed\. Read it again before you answer\./],
+  ["rerouted", /This ask's answers go somewhere else now\./],
+  ["closed", /This ask is no longer on the board\./],
+  ["answered", /This ask is already answered\./],
+  ["taken up by its bot", /The bot is working on your answer\./],
+] as const)(
+  "sends no new-thread answer once its ask is %s while its image uploads",
+  async (change, reason) => {
+    const draftKey = "t3code:fork:board-reply:studio/copy";
+    onTestFinished(() => localStorage.removeItem(draftKey));
+    const board = structuredClone(BOARD);
+    await using _env = await mountInbox({ view: "inbox", board });
+    const launches: OrchestrationV2ThreadLaunchInput[] = [];
+    using _launch = recordLaunches(launches);
+    let upload: XMLHttpRequest | null = null;
+    vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (this: XMLHttpRequest) {
+      upload = this;
+    });
+    routeToNewThread("studio/copy");
+    await mainRow(/Send the launch note\?/).click();
+    const reply = page.getByRole("textbox", { name: "Reply" });
+    await reply.fill("Launch approved");
+    paste(reply, [imageFile("shot.png")]);
+    await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png"]));
+    await userEvent.click(reply);
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(upload).not.toBeNull());
+
+    const items: Array<{ id: string; ask: string; status?: string; thread?: string }> =
+      board.desks[0]!.items;
+    const at = items.findIndex(({ id }) => id === "copy");
+    if (change === "answered") {
+      const copy = readLatestBoardSnapshot().data!.desks[0]!.items.find(({ id }) => id === "copy")!;
+      rememberBoardSentAnswer("studio/copy", {
+        answer: "Hold",
+        ...boardSentAsk(copy),
+        sentAt: "2026-12-18T18:00:00.000Z",
+        environmentId: ENVIRONMENT_ID,
+        threadId: OTHER_THREAD.id,
+      });
+    } else {
+      if (change === "rewritten") items[at]!.ask = "Send the launch note to every customer?";
+      if (change === "rerouted") {
+        items[at]!.thread = `t3-thread://v2/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
+      }
+      if (change === "taken up by its bot") items[at]!.status = "working";
+      if (change === "closed") items.splice(at, 1);
+      const before = readLatestBoardSnapshot().data;
+      await refreshBoard();
+      await vi.waitFor(() => expect(readLatestBoardSnapshot().data).not.toBe(before));
+    }
+    upload!.dispatchEvent(new ProgressEvent("load"));
+    await expect.element(page.getByText(reason).first()).toBeVisible();
+    await expect.element(page.getByText("Couldn't send the answer.").first()).toBeVisible();
+    expect(launches).toEqual([]);
+    expect(messageDispatches()).toEqual([]);
+    expect(JSON.parse(localStorage.getItem(draftKey) ?? "null")).toBe("Launch approved");
+    expect(cardImages().held).toEqual(["shot.png"]);
+  },
+);
+
+it("says so when a new-thread answer's upload fails after its ask was left", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  await using env = await mountInbox({ view: "inbox" });
+  let upload: XMLHttpRequest | null = null;
+  vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (this: XMLHttpRequest) {
+    upload = this;
+  });
+  routeToNewThread("studio/copy");
+  await mainRow(/Send the launch note\?/).click();
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  paste(reply, [imageFile("shot.png")]);
+  await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png"]));
+  await userEvent.click(reply);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(upload).not.toBeNull());
+  await openFromList(env.router, /How much budget/);
+  await vi.waitFor(() => expect(dockedReply()).toBeUndefined());
+  upload!.dispatchEvent(new ProgressEvent("error"));
+  await expect.element(page.getByText("Couldn't send the answer.").first()).toBeVisible();
+  expect(cardImages().held).toEqual(["shot.png"]);
+});
+
+it("saves a new-thread reply's image that is still being taken in as its ask closes", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  routeToNewThread("studio/copy");
+  await mainRow(/Send the launch note\?/).click();
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await expect.element(reply).toBeVisible();
+  paste(reply, [imageFile("shot.png")]);
+  await act(() => env.router.navigate({ to: "/inbox", search: {} }));
+  await vi.waitFor(() => expect(cardImages()).toEqual({ held: ["shot.png"], saved: ["shot.png"] }));
+});
+
+it("moves or sends a reply only once a file it is taking in has come", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  await using _env = await mountInbox({ view: "inbox", board: RENDER_DESK_BOARD });
+  const launches: OrchestrationV2ThreadLaunchInput[] = [];
+  using _launch = recordLaunches(launches);
+  const overThread = queuedRunEditDraftId(
+    { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id },
+    "inbox:studio/copy",
+  );
+  await mainRow(/Send the launch note\?/).click();
+  await userEvent.click(itemEditor());
+  await insertText("Use this");
+  await vi.waitFor(() => expect(readComposerDraftPrompt(overThread)).toBe("Use this"));
+
+  // As a file pasted from another chat does while it downloads.
+  pendingDraftWork.begin(overThread);
+  await changeDestination(/^New thread in render/);
+  await expect
+    .element(page.getByText("Still bringing attached context into this message.").first())
+    .toBeVisible();
+  expect(dockedReply()).toBeUndefined();
+  expect(readComposerDraftPrompt(overThread)).toBe("Use this");
+  pendingDraftWork.end(overThread);
+  await changeDestination(/^New thread in render/);
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await expect.element(reply).toHaveValue("Use this");
+
+  pendingDraftWork.begin(CARD_DRAFT);
+  await userEvent.click(reply);
+  await userEvent.keyboard("{Enter}");
+  await expect.element(reply).toHaveValue("Use this");
+  await reply.fill("Use that");
+  pendingDraftWork.end(CARD_DRAFT);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launchTexts(launches)).toEqual(["Board copy: Use that"]));
+});
+
+it("keeps a reply that moves to a new thread, and a quote added to it, when the browser's storage is full", async () => {
+  const draftKey = "t3code:fork:board-reply:studio/copy";
+  await using _env = await mountInbox({ view: "inbox", board: RENDER_DESK_BOARD });
+  await mainRow(/Send the launch note\?/).click();
+  await userEvent.click(itemEditor());
+  await insertText("Use this");
+  const setItem = Storage.prototype.setItem;
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+    this: Storage,
+    key,
+    value,
+  ) {
+    if (key === draftKey) throw new DOMException("Full", "QuotaExceededError");
+    setItem.call(this, key, value);
+  });
+  onTestFinished(() => {
+    full.mockRestore();
+    saveReply("studio/copy", null);
+  });
+  await changeDestination(/^New thread in render/);
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await expect.element(reply).toHaveValue("Use this");
+  act(() => appendBoardReplyDraft("studio/copy", "> quoted"));
+  await expect.element(reply).toHaveValue("Use this > quoted");
+});
+
+it("brings what was typed over a thread to the ask's card when its address opens it", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  await using env = await mountInbox({ view: "inbox" });
+  useComposerDraftStore
+    .getState()
+    .setPrompt(
+      queuedRunEditDraftId(
+        { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id },
+        "inbox:studio/copy",
+      ),
+      "Wait for the numbers",
+    );
+  routeToNewThread("studio/copy");
+  await act(() => env.router.navigate({ to: "/inbox", search: { inboxItem: "studio/copy" } }));
+  await expect
+    .element(page.getByRole("textbox", { name: "Reply" }))
+    .toHaveValue("Wait for the numbers");
 });
 
 const REASONING_CODEX = {

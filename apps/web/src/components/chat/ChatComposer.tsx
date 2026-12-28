@@ -4442,14 +4442,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return false;
       }
       const filesBefore = getComposerDraft(attachmentDraftTarget)?.files.length ?? 0;
-      // A slow read must not pull the keyboard from wherever it has gone since.
-      const form = composerFormRef.current;
-      const focused = form?.ownerDocument.activeElement;
-      const focus =
-        !focused ||
-        focused === form.ownerDocument.body ||
-        focused === askedFrom ||
-        form.contains(focused);
+      // Take the keyboard only if it has not moved since the paste was asked for: after a slow
+      // read, the next Enter belongs to whatever it moved to, even another composer control.
+      const focus = composerFormRef.current?.ownerDocument.activeElement === askedFrom;
       foldPastedText(text, false, selection, { forceAttachment: true, focus });
       return (getComposerDraft(attachmentDraftTarget)?.files.length ?? 0) > filesBefore;
     },
@@ -4467,7 +4462,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const draftKey = attachmentTargetKeyRef.current;
     const promptAtRead = promptRef.current;
     const selection = readLiveComposerSelection();
-    // The editor, or the attach menu's item, which sits outside the form.
     const askedFrom = composerFormRef.current?.ownerDocument.activeElement;
     // An option picked during the read replaces the answer, which ends this hold.
     const answer = questionAttachmentTarget

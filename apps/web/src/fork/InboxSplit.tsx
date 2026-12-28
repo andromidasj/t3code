@@ -42,7 +42,8 @@ export type InboxSplitSelection =
 /**
  * The thread an open ask shows over, or null for a card alone: where it would open now, kept while
  * it stays open, as the Full layout's route keeps it, so an answer or an edit on the Board doesn't
- * swap the thread under it, unless that thread turns out to be gone. Opening it again
+ * swap the thread under it, unless that thread turns out to be gone or
+ * spelled another way. Opening it again
  * (`splitOpens`) looks again.
  */
 function useAskThread(row: BoardItemRow | null): ScopedThreadRef | null {
@@ -58,7 +59,8 @@ function useAskThread(row: BoardItemRow | null): ScopedThreadRef | null {
   if (row === null) return null;
   const open = `${opens}:${row.key}`;
   const current = kept?.open === open ? kept : null;
-  if (current !== null && (current.thread === null || findThread(current.thread) !== null)) {
+  const keptId = current?.thread ? findThread(current.thread) : undefined;
+  if (current !== null && (keptId === undefined || keptId === current.thread?.threadId)) {
     return current.thread;
   }
   const sent = findBoardSentAnswer(board.sent, row.key, row.item);

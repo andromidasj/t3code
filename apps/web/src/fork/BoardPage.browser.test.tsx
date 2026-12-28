@@ -1445,7 +1445,16 @@ it("sends a gone thread's answers to a new thread in the desk, and an escaped id
   using _titles = answerRpc(
     ORCHESTRATION_V2_WS_METHODS.getThreadTitles,
     (input: { readonly threadIds: ReadonlyArray<string> }) =>
-      Effect.succeed(input.threadIds.includes(escaped) ? { [escaped]: "Discover cleanup" } : {}),
+      Effect.succeed(
+        Object.fromEntries(
+          Object.entries({ [escaped]: "Discover cleanup", "archived-thread": "Old" }).filter(
+            ([id]) => input.threadIds.includes(id),
+          ),
+        ),
+      ),
+  );
+  using _archived = answerRpc(ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot, () =>
+    Effect.succeed({ projects: [], threads: [{ id: "archived-thread" }] }),
   );
   const item = (id: string, ask: string, threadId: string) => ({
     id,
@@ -1461,6 +1470,7 @@ it("sends a gone thread's answers to a new thread in the desk, and an escaped id
         slug: "render",
         items: [
           item("gone", "Replace the NVMe?", "deleted-thread"),
+          item("archived", "Rotate the key?", "archived-thread"),
           item("escaped", "Clean up the rules?", escaped),
         ],
       },
@@ -1477,6 +1487,8 @@ it("sends a gone thread's answers to a new thread in the desk, and an escaped id
   await page.getByRole("button", { name: /Replace the NVMe\?/ }).click();
   await expect.element(answer).toMatchTextContent(/Answers go to\s*a new thread in render/);
   await expect.element(answer).not.toMatchTextContent(/no longer available/);
+  await page.getByRole("button", { name: /Rotate the key\?/ }).click();
+  await expect.element(answer).toMatchTextContent(/Answers go to\s*a new thread in render/);
 });
 
 it("opens a folded card, keeps its typed reply across navigation and stages it in the answer thread", async () => {

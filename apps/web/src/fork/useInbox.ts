@@ -25,7 +25,7 @@ import { openAssistantCitation } from "~/lib/assistantCitationNavigation";
 import { isWorkspaceElementVisible } from "~/lib/workspaceFocus";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readProjects, useProjects, useQuietThreadShells } from "~/state/entities";
-import { useEnvironments } from "~/state/environments";
+import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useUiStateStore } from "~/uiStateStore";
@@ -44,7 +44,7 @@ import {
 import type { HeldThread } from "./boardAnswer.logic";
 import { boardAnswerSending, toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
 import { boardRunStepStatuses, type BoardData, type BoardDesk } from "./boardData";
-import { readBoardThread, useBoardThreads } from "./boardThreads";
+import { boardThreadsKnown, readBoardThread, useBoardThreads } from "./boardThreads";
 import { boardProjectEntries } from "./homeProjects.logic";
 import { inboxEndedRuns, noteSeenRuns, type RunBoard, type SeenRuns } from "./inboxRuns.logic";
 import {
@@ -467,6 +467,7 @@ export function useOpenInboxItem() {
   const navigate = useNavigate();
   const router = useRouter();
   const { environments } = useEnvironments();
+  const connectedIds = useConnectedEnvironmentIds();
   const bringReply = useBringInboxReply();
   return async (
     row: BoardItemRow,
@@ -479,6 +480,20 @@ export function useOpenInboxItem() {
   ) => {
     const tab = options.tab ?? locationInboxTab(router.state.location);
     const sent = findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item);
+    // Split corrects itself once open; Full would leave the ask behind with a missing chat.
+    const lookup =
+      sent !== null || readInboxSplit()
+        ? null
+        : boardThreadsKnown(
+            boardRoutingRefs(row, readBoardAnswerRoute(row.key, row.item.thread)).filter(
+              (ref) => ref !== null && connectedIds.some((id) => id === ref.environmentId),
+            ),
+          );
+    if (lookup !== null) {
+      const { href } = router.state.location;
+      await lookup;
+      if (router.state.location.href !== href) return;
+    }
     const location = inboxItemLocation(row, environments, tab, sent);
     const replace = options.replace ?? false;
     const threadRef =

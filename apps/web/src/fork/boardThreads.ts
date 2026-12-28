@@ -14,8 +14,9 @@ const refKey = (ref: BoardLinkRef) => JSON.stringify([ref.environmentId, ref.thr
 
 /**
  * FindBoardThread for one ref: by the threads this client lists, else by asking its machine, which
- * also knows the settled and archived ones the client leaves out. A machine that can't be asked
- * leaves it unknown, so an answer never moves because of a lost connection.
+ * also knows the settled ones the client leaves out. An archived one takes no messages, so it
+ * counts as gone. A machine that can't be asked leaves it unknown, so an answer never moves
+ * because of a lost connection.
  */
 const boardThreadAtom = Atom.family((key: string) => {
   const [environment, writtenId] = JSON.parse(key) as [string, string];
@@ -31,13 +32,47 @@ const boardThreadAtom = Atom.family((key: string) => {
       orchestrationEnvironment.threadLinkMetadata({ environmentId, input: { threadIds } }),
     );
     if (!AsyncResult.isSuccess(found)) return undefined;
-    return threadIds.find((id) => found.value[id] !== undefined) ?? null;
+    const threadId = threadIds.find((id) => found.value[id] !== undefined);
+    if (threadId === undefined) return null;
+    const archived = get(
+      orchestrationEnvironment.archivedShellSnapshot({ environmentId, input: {} }),
+    );
+    if (AsyncResult.isInitial(archived)) return undefined;
+    return AsyncResult.isSuccess(archived) &&
+      archived.value.threads.some((thread) => thread.id === threadId)
+      ? null
+      : threadId;
   }).pipe(Atom.setIdleTTL("5 minutes"), Atom.withLabel(`board-thread:${key}`));
 });
 
 /** FindBoardThread as known now, for a check outside React. */
 export const readBoardThread: FindBoardThread = (ref) =>
   appAtomRegistry.get(boardThreadAtom(refKey(ref)));
+
+/** How long an ask waits to open while its machine says whether its thread is there. */
+const OPEN_LOOKUP_MS = 1_000;
+
+/** Waits until every ref's thread is known, or not for long. */
+export function boardThreadsKnown(refs: ReadonlyArray<BoardLinkRef | null>): Promise<void> | null {
+  const unknown = refs.filter((ref) => ref !== null && readBoardThread(ref) === undefined);
+  if (unknown.length === 0) return null;
+  return new Promise((resolve) => {
+    const stops: Array<() => void> = [];
+    const end = () => {
+      for (const stop of stops.splice(0)) stop();
+      resolve();
+    };
+    const check = () => {
+      if (unknown.every((ref) => ref === null || readBoardThread(ref) !== undefined)) end();
+    };
+    const timer = setTimeout(end, OPEN_LOOKUP_MS);
+    stops.push(() => clearTimeout(timer));
+    for (const ref of unknown) {
+      if (ref !== null) stops.push(appAtomRegistry.subscribe(boardThreadAtom(refKey(ref)), check));
+    }
+    check();
+  });
+}
 
 /** Several refs' threads as one string, so a reader renders only when one of them changes. */
 const boardThreadsAtom = Atom.family((keys: string) =>

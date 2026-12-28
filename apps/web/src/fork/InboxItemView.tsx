@@ -55,7 +55,7 @@ import {
   useQuietThreadShells,
   useThreadShell,
 } from "~/state/entities";
-import { useEnvironments } from "~/state/environments";
+import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 import { useProjectIconFallbacks } from "~/state/projects";
 import { textDirection } from "~/textDirection";
 import { useRouter } from "@tanstack/react-router";
@@ -76,7 +76,12 @@ import {
   rewriteBoardThreadLinks,
   type BoardItemRow,
 } from "./board.logic";
-import { boardAnswerMessage, boardAnswerPreview, boardItemAnswers } from "./boardAnswer.logic";
+import {
+  boardAnswerMessage,
+  boardAnswerPreview,
+  boardItemAnswers,
+  boardRoutingRefs,
+} from "./boardAnswer.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import { AskBoardLinks } from "./BoardItemLink";
@@ -120,7 +125,9 @@ import {
   rememberBoardMessage,
   reviseBoardSentAnswer,
   useAnsweredBoardData,
+  useBoardAnswerRoute,
 } from "./boardSentAnswers";
+import { useBoardThreads } from "./boardThreads";
 import { clearBoardNewThreadChoice } from "./boardNewThread";
 import {
   inboxScrollPlace,
@@ -656,7 +663,19 @@ export function InboxAskPanel(props: {
   // Decided as it opens: an answer that starts a thread must not pull this card over to it.
   const split = useInboxSplit();
   const [overThread, setOverThread] = useState<boolean | null>(null);
-  if (overThread === null && row !== null) {
+  const [override] = useBoardAnswerRoute(itemKey, row?.item.thread ?? null, row !== null);
+  const connectedIds = useConnectedEnvironmentIds();
+  const refs = row === null || sent !== null ? [] : boardRoutingRefs(row, override);
+  const findThread = useBoardThreads(refs);
+  const lookingUp =
+    !split &&
+    refs.some(
+      (ref) =>
+        ref !== null &&
+        connectedIds.some((id) => id === ref.environmentId) &&
+        findThread(ref) === undefined,
+    );
+  if (overThread === null && row !== null && !lookingUp) {
     setOverThread(!split && inboxItemThread(row, environments, sent) !== null);
   }
   const openOverThread = useStableCallback(() => {

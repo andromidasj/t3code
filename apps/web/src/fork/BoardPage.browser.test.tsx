@@ -21,6 +21,7 @@ import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import "~/components/ChatView";
 import "./BoardPage";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { refreshArchivedThreadsForEnvironment } from "~/lib/archivedThreadsState";
 import { getRouter } from "~/router";
 import { readComposerDraftPrompt } from "~/composerDraftStore";
 import { useRightPanelStore } from "~/rightPanelStore";
@@ -1456,6 +1457,8 @@ it("sends a gone thread's answers to a new thread in the desk, and an escaped id
   using _archived = answerRpc(ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot, () =>
     Effect.succeed({ projects: [], threads: [{ id: "archived-thread" }] }),
   );
+  // An earlier test's archive read is cached, still waiting for an answer.
+  refreshArchivedThreadsForEnvironment(ENVIRONMENT_ID);
   const item = (id: string, ask: string, threadId: string) => ({
     id,
     ask,

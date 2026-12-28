@@ -4425,49 +4425,69 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // The editor is memoized; fresh closures here re-render it on every parent
   // render, which during a stream is every delta.
   const onComposerPasteStable = useStableCallback(onComposerPaste);
+  /** True once the clipboard's text is in the draft as a file. */
   const attachClipboardText = useStableCallback(
-    (text: string, selection: { start: number; end: number }, promptAtRead: string) => {
-      if (speechInput.freezesEditor) return;
+    (text: string, selection: { start: number; end: number }, promptAtRead: string): boolean => {
       if (text.length === 0) {
         toastManager.add({
           type: "info",
           title: m(msg("The clipboard has no text to attach.")),
           data: { hideCopyButton: true },
         });
-        return;
+        return false;
       }
-      foldPastedText(
-        text,
-        false,
-        // Typing during the read moves the offsets, so take the caret again.
-        promptRef.current === promptAtRead ? selection : readLiveComposerSelection(),
-        { forceAttachment: true },
-      );
+      // Typing during the read moves the offsets. Insert at the caret then, replacing nothing.
+      let insertAt = selection;
+      if (promptRef.current !== promptAtRead) {
+        const { end } = readLiveComposerSelection();
+        insertAt = { start: end, end };
+      }
+      const filesBefore = getComposerDraft(attachmentDraftTarget)?.files.length ?? 0;
+      foldPastedText(text, false, insertAt, { forceAttachment: true });
+      return (getComposerDraft(attachmentDraftTarget)?.files.length ?? 0) > filesBefore;
     },
+  );
+  const isPasteTargetCurrent = useStableCallback(
+    (draftKey: string) =>
+      composerMountedRef.current &&
+      attachmentTargetKeyRef.current === draftKey &&
+      !speechInput.freezesEditor,
   );
   const pasteTextAsFile = useStableCallback(() => {
     if (speechInput.freezesEditor || isRevertingCheckpointRef.current || !activeThreadId) return;
     const draftKey = attachmentTargetKeyRef.current;
     const promptAtRead = promptRef.current;
     const selection = readLiveComposerSelection();
-    // Read in the same tick as the key or click: some browsers require the gesture.
-    void readTextFromClipboard().then(
-      (text) => {
-        // The text was meant for the chat that asked for it.
-        if (!composerMountedRef.current || attachmentTargetKeyRef.current !== draftKey) return;
-        attachClipboardText(text, selection, promptAtRead);
-      },
-      (error: unknown) => {
-        console.error(error);
-        toastManager.add({
-          type: "error",
-          title: m(msg("Couldn't read the clipboard")),
-          description: isClipboardReadUnavailable(error)
-            ? m(msg("Open T3 Code over HTTPS or on this computer to use the clipboard."))
-            : m(msg("Allow clipboard access, then try again.")),
-          data: { hideCopyButton: true },
-        });
-      },
+    // Claimed until the read ends, so a send cannot leave the file behind. The read itself starts
+    // in the same tick as the key or click: some browsers require the gesture.
+    void pendingDraftWork.stageAttachment(draftKey, () =>
+      readTextFromClipboard().then(
+        (text) => {
+          if (isPasteTargetCurrent(draftKey)) {
+            return attachClipboardText(text, selection, promptAtRead);
+          }
+          toastManager.add({
+            type: "error",
+            title: m(
+              msg("The message changed while reading the clipboard, so nothing was attached."),
+            ),
+            data: { hideCopyButton: true },
+          });
+          return false;
+        },
+        (error: unknown) => {
+          console.error(error);
+          toastManager.add({
+            type: "error",
+            title: m(msg("Couldn't read the clipboard")),
+            description: isClipboardReadUnavailable(error)
+              ? m(msg("Open T3 Code over HTTPS or on this computer to use the clipboard."))
+              : m(msg("Allow clipboard access, then try again.")),
+            data: { hideCopyButton: true },
+          });
+          return false;
+        },
+      ),
     );
   });
   const onPasteAsFileKeyDown = (event: React.KeyboardEvent<HTMLFormElement>) => {

@@ -32,6 +32,9 @@ describe("isPasteAsFileShortcut", () => {
   it("follows the V key on non-Latin layouts, and leaves AltGr characters to be typed", () => {
     expect(isPasteAsFileShortcut(press({ ctrlKey: true, key: "м" }), false)).toBe(true);
     expect(isPasteAsFileShortcut(press({ ctrlKey: true, key: "@" }), false)).toBe(false);
+    const altGr = { ctrlKey: true, getModifierState: () => true };
+    expect(isPasteAsFileShortcut(press({ ...altGr, key: "œ" }), false)).toBe(false);
+    expect(isPasteAsFileShortcut(press(altGr), false)).toBe(true);
     expect(isPasteAsFileShortcut(press({ ctrlKey: true, key: "b", code: "KeyB" }), false)).toBe(
       false,
     );

@@ -1836,6 +1836,47 @@ it("attaches short clipboard text as a file, from the shortcut and the attach me
   expect(read).toHaveBeenCalledTimes(2);
 });
 
+it("holds a send until the clipboard is read, and says when the chat was left meanwhile", async () => {
+  const thread = threadWithHistory("paste-as-file-slow", 1);
+  const other = threadWithHistory("paste-as-file-slow-other", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread, other], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  let finishRead = (_text: string) => {};
+  using _read = vi.spyOn(navigator.clipboard, "readText").mockImplementation(
+    () =>
+      new Promise<string>((resolve) => {
+        finishRead = resolve;
+      }),
+  );
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await insertText("see this");
+
+  await pressPasteAsFile();
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(page.getByText("Still bringing attached context into this message."))
+    .toBeVisible();
+  expect(dispatchedCommands().map((sent) => sent.type)).not.toContain("message.dispatch");
+  await act(async () => finishRead("late text"));
+  await expect.element(editor.getByText("pasted-text.txt")).toBeVisible();
+
+  await pressPasteAsFile();
+  await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
+  await expect.element(page.getByText(`Answer 0 for ${other.id}.`)).toBeVisible();
+  await act(async () => finishRead("for the first chat"));
+  await expect
+    .element(
+      page.getByText("The message changed while reading the clipboard, so nothing was attached."),
+    )
+    .toBeVisible();
+  expect(draftFilesOf(threadRef).map((file) => file.name)).toEqual(["pasted-text.txt"]);
+  expect(draftFilesOf(scopeThreadRef(ENVIRONMENT_ID, other.id))).toEqual([]);
+});
+
 it("says why nothing was attached when the clipboard is empty or unreadable", async () => {
   const thread = threadWithHistory("paste-as-file-empty", 1);
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);

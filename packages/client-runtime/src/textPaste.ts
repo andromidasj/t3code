@@ -28,12 +28,14 @@ export function isPasteAsTextShortcut(
 export function isPasteAsFileShortcut(
   event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> & {
     readonly code?: string;
+    readonly getModifierState?: (key: "AltGraph") => boolean;
   },
   macPlatform: boolean,
 ): boolean {
   if (!isVKey(event) || !event.altKey || event.shiftKey) return false;
   if (macPlatform) return event.metaKey && !event.ctrlKey;
-  // Windows reports AltGr as Ctrl+Alt, and AltGr+V types "@" on Czech, Hungarian and other layouts.
+  // Windows reports AltGr as Ctrl+Alt, and AltGr+V types "@" on Czech layouts, "œ" on Colemak.
+  if (event.getModifierState?.("AltGraph") && !/^[a-z]$/i.test(event.key)) return false;
   return event.ctrlKey && !event.metaKey && /^\p{L}$/u.test(event.key);
 }
 

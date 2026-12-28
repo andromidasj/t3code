@@ -16,6 +16,7 @@ import {
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { questionAttachmentDraftId } from "../../questionAttachments";
+import { toastManager } from "../ui/toast";
 import { readComposerImageBytes } from "./composerAttachmentFiles";
 import { MAX_COMPRESSIBLE_SOURCE_BYTES } from "../../lib/imageCompression";
 import {
@@ -394,13 +395,8 @@ it("keeps an edited copy of a file restored after reload without its bytes", asy
   expect(await Promise.all(files.map((file) => file.file?.text()))).toEqual([undefined, "gold"]);
 });
 
-it("names folded pastes from the draft's current files", async () => {
-  const target = DraftId.make("intake-folded-paste-names");
-  const store = useComposerDraftStore.getState();
-  using _draft = { [Symbol.dispose]: () => store.clearComposerContent(target) };
-  let rejectNext = false;
-  const added: string[] = [];
-  const input = {
+const pasteInput = (target: DraftId) =>
+  ({
     activeThreadId: ThreadId.make("thread"),
     activePendingProgress: null,
     activePendingIsResponding: false,
@@ -423,13 +419,24 @@ it("names folded pastes from the draft's current files", async () => {
     countReservedAttachments: () => 0,
     addComposerImage: (image) => [image.id],
     addComposerImagesToDraft: () => [],
+    addComposerFilesToDraft: () => ({ addedIds: [], committedIds: [] }),
+    removeComposerImageFromDraft: () => {},
+    insertAttachmentReferences: () => false,
+  }) satisfies IntakeInput;
+
+it("names folded pastes from the draft's current files", async () => {
+  const target = DraftId.make("intake-folded-paste-names");
+  const store = useComposerDraftStore.getState();
+  using _draft = { [Symbol.dispose]: () => store.clearComposerContent(target) };
+  let rejectNext = false;
+  const added: string[] = [];
+  const input = {
+    ...pasteInput(target),
     addComposerFilesToDraft: (files) => {
       added.push(...files.map((file) => file.name));
       if (rejectNext) return { addedIds: [], committedIds: [] };
       return store.addFiles(target, files);
     },
-    removeComposerImageFromDraft: () => {},
-    insertAttachmentReferences: () => false,
   } satisfies IntakeInput;
   let intake!: Intake;
   await using _screen = await render(
@@ -476,6 +483,37 @@ it("names folded pastes from the draft's current files", async () => {
   );
   await act(async () => void editIntake.foldPastedText(largeText, false));
   expect(added).toEqual(["pasted-text-2.txt"]);
+});
+
+it.each([
+  ["no attachment slot", { countReservedAttachments: () => PROVIDER_SEND_TURN_MAX_ATTACHMENTS }],
+  ["over the upload limit", { fileStagingLimit: 4 }],
+  ["no file support", { fileStagingLimit: null }],
+  ["a literal answer", { isLiteralPendingAnswer: true }],
+] as const)("says why a paste asked for as a file was refused (%s)", async (_, refusal) => {
+  const target = DraftId.make("intake-forced-paste-refused");
+  const added = vi.fn(() => ({ addedIds: [], committedIds: [] }));
+  const notify = vi.spyOn(toastManager, "add");
+  using _notify = { [Symbol.dispose]: () => notify.mockRestore() };
+  let intake!: Intake;
+  await using _screen = await render(
+    <Harness
+      input={{ ...pasteInput(target), addComposerFilesToDraft: added, ...refusal }}
+      ready={(value) => {
+        intake = value;
+      }}
+    />,
+  );
+
+  // The same short text left to the ordinary paste goes in inline.
+  expect(intake.foldPastedText("short text", false)).toBe(false);
+  expect(notify).not.toHaveBeenCalled();
+
+  expect(intake.foldPastedText("short text", false, undefined, { forceAttachment: true })).toBe(
+    true,
+  );
+  expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: "error" }));
+  expect(added).not.toHaveBeenCalled();
 });
 
 function oversizedFile(name: string, sizeBytes: number, type = "application/x-7z-compressed") {

@@ -188,6 +188,8 @@ export function useComposerAttachmentIntake(input: {
       readonly focus?: boolean;
       /** Opened by a caller whose own preparation (a recording, a file read) came first. */
       readonly addition?: AttachmentAddition;
+      /** A short text the user attached on purpose, so its notice says nothing about large pastes. */
+      readonly shortPaste?: boolean;
     },
   ): Promise<{ readonly inserted: boolean; readonly staged: number }> => {
     const notStaged = { inserted: false, staged: 0 };
@@ -374,12 +376,17 @@ export function useComposerAttachmentIntake(input: {
       const storedFiles = addFilesToDraft(acceptedFiles, options?.selection, { addition });
       if (options?.source?._tag === "pasted-text" && storedFiles.length > 0) {
         const attached = storedFiles[0]!;
+        const size = formatAttachmentSize(attached.sizeBytes, m, getFormattingLocale());
         toastManager.add({
           type: "info",
-          title: m(msg`Large paste attached as ${{ name: attached.name }}`),
-          description: m(
-            msg`${{ size: formatAttachmentSize(attached.sizeBytes, m, getFormattingLocale()) }} · Use ${{ shortcut: isMacPlatform(navigator.platform) ? "⌘⇧V" : "Ctrl+Shift+V" }} to keep a large paste inline.`,
-          ),
+          title: options.shortPaste
+            ? m(msg`Pasted text attached as ${{ name: attached.name }}`)
+            : m(msg`Large paste attached as ${{ name: attached.name }}`),
+          description: options.shortPaste
+            ? size
+            : m(
+                msg`${{ size }} · Use ${{ shortcut: isMacPlatform(navigator.platform) ? "⌘⇧V" : "Ctrl+Shift+V" }} to keep a large paste inline.`,
+              ),
           data: { hideCopyButton: true },
         });
       }
@@ -668,12 +675,28 @@ export function useComposerAttachmentIntake(input: {
     removeComposerImageFromDraft(imageId);
   };
 
+  /**
+   * Turns pasted text into a file when it is long, or at any length with `forceAttachment`.
+   * False leaves the text to the ordinary paste, which a forced one never does: it says why.
+   */
   const foldPastedText = (
     plainText: string,
     bypassAutoAttachment: boolean,
     selectionOverride?: { start: number; end: number },
+    options?: { readonly forceAttachment?: boolean },
   ): boolean => {
-    if (isLiteralPendingAnswer) return false;
+    const forceAttachment = options?.forceAttachment === true;
+    const refuse = (title: string, description?: string): true => {
+      toastManager.add({
+        type: "error",
+        title,
+        ...(description === undefined ? {} : { description }),
+        data: { hideCopyButton: true },
+      });
+      return true;
+    };
+    const questionRefusal = () => refuse(m(msg("This question cannot accept attachments.")));
+    if (isLiteralPendingAnswer) return forceAttachment && questionRefusal();
     const questionCanAttach =
       pendingUserInputs.length === 0 ||
       (supportsQuestionAttachments &&
@@ -693,6 +716,7 @@ export function useComposerAttachmentIntake(input: {
         bypassAutoAttachment,
         wouldExceedInputLimit,
         canAttach: true,
+        forceAttachment,
       }) === "attachment";
     if (!shouldFold) {
       return false;
@@ -704,16 +728,27 @@ export function useComposerAttachmentIntake(input: {
       questionCanAttach &&
       hasAttachmentSlot;
     if (!canStageAttachment || fileStagingLimit === null) {
+      if (forceAttachment) {
+        if (!questionCanAttach) return questionRefusal();
+        if (fileStagingLimit === null) {
+          return refuse(m(msg("This server does not support file attachments.")));
+        }
+        if (!hasAttachmentSlot) {
+          return refuse(
+            m(
+              msg`You can attach up to ${{ max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }} files per message.`,
+            ),
+          );
+        }
+        return refuse(m(msg("Pasted text can't be attached right now.")));
+      }
       if (!wouldExceedInputLimit) {
         return false;
       }
-      toastManager.add({
-        type: "error",
-        title: m(msg("Pasted text is too large for this message")),
-        description: m(msg("Remove some text or an attachment, then paste again.")),
-        data: { hideCopyButton: true },
-      });
-      return true;
+      return refuse(
+        m(msg("Pasted text is too large for this message")),
+        m(msg("Remove some text or an attachment, then paste again.")),
+      );
     }
 
     // The store, unlike composerFilesRef, already holds a paste folded earlier in this tick.
@@ -726,19 +761,18 @@ export function useComposerAttachmentIntake(input: {
       type: "text/plain;charset=utf-8",
     });
     if (foldedFile.size > fileStagingLimit) {
-      if (!wouldExceedInputLimit) return false;
-      toastManager.add({
-        type: "error",
-        title: m(msg("Pasted text is too large to attach")),
-        description: m(msg("Reduce the clipboard contents or save a smaller excerpt as a file.")),
-        data: { hideCopyButton: true },
-      });
-      return true;
+      if (!wouldExceedInputLimit && !forceAttachment) return false;
+      return refuse(
+        m(msg("Pasted text is too large to attach")),
+        m(msg("Reduce the clipboard contents or save a smaller excerpt as a file.")),
+      );
     }
 
     void addComposerAttachments([foldedFile], {
       source: { _tag: "pasted-text" },
       ...(selection ? { selection } : {}),
+      shortPaste:
+        forceAttachment && pastedTextDisposition({ text: plainText, canAttach: true }) === "inline",
     });
     return true;
   };

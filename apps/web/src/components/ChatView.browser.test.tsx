@@ -9,6 +9,7 @@ import {
   BearerConnectionRegistration,
   BearerConnectionTarget,
 } from "@t3tools/client-runtime/connection";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   EnvironmentId,
@@ -62,6 +63,7 @@ import {
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { isMacPlatform } from "~/lib/utils";
 import {
   addPreparingComposerImages,
   removePreparingComposerImages,
@@ -1795,4 +1797,142 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
     expect(document.querySelector('[data-mobile="true"][data-open]')).not.toBeNull(),
   );
   await expect.element(search).not.toBeInTheDocument();
+});
+
+// Fork: paste the clipboard as a text file.
+const pasteMod = () => (isMacPlatform(navigator.platform) ? "Meta" : "Control");
+const pressPasteAsFile = () => userEvent.keyboard(`{${pasteMod()}>}{Alt>}v{/Alt}{/${pasteMod()}}`);
+const draftFilesOf = (threadRef: ScopedThreadRef) =>
+  useComposerDraftStore.getState().getComposerDraft(threadRef)?.files ?? [];
+const pasteEvent = (text: string) => {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", text);
+  return new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true });
+};
+
+it("attaches short clipboard text as a file, from the shortcut and the attach menu", async () => {
+  const thread = threadWithHistory("paste-as-file", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread]);
+  using _uploads = acceptAttachmentUploads();
+  using read = vi.spyOn(navigator.clipboard, "readText").mockResolvedValue("a short note");
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await insertText("see ");
+
+  await pressPasteAsFile();
+  await expect.element(editor.getByText("pasted-text.txt")).toBeVisible();
+  await expect.element(page.getByText("Pasted text attached as pasted-text.txt")).toBeVisible();
+  const [attached] = draftFilesOf(threadRef);
+  expect(attached).toMatchObject({ name: "pasted-text.txt", source: { _tag: "pasted-text" } });
+  expect(await attached!.file!.text()).toBe("a short note");
+  expect(editor.element().textContent).not.toContain("a short note");
+
+  await userEvent.click(page.getByRole("button", { name: /^Attach/ }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Paste text as file" }));
+  await expect.element(editor.getByText("pasted-text-2.txt")).toBeVisible();
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("says why nothing was attached when the clipboard is empty or unreadable", async () => {
+  const thread = threadWithHistory("paste-as-file-empty", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread]);
+  using read = vi.spyOn(navigator.clipboard, "readText").mockResolvedValue("");
+  using _log = vi.spyOn(console, "error").mockImplementation(() => {});
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await userEvent.click(page.getByTestId("composer-editor"));
+
+  await pressPasteAsFile();
+  await expect.element(page.getByText("The clipboard has no text to attach.")).toBeVisible();
+
+  read.mockRejectedValue(new DOMException("denied", "NotAllowedError"));
+  await pressPasteAsFile();
+  await expect.element(page.getByText("Couldn't read the clipboard")).toBeVisible();
+  expect(draftFilesOf(threadRef)).toEqual([]);
+});
+
+it("leaves ordinary pastes inline and the shortcut to whatever else has focus", async () => {
+  const thread = threadWithHistory("paste-as-file-scope", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread]);
+  using read = vi.spyOn(navigator.clipboard, "readText").mockResolvedValue("not for here");
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+
+  await act(async () => void editor.element().dispatchEvent(pasteEvent("typed short text")));
+  await expect.element(editor).toHaveTextContent("typed short text");
+  await act(async () => {
+    editor.element().dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "V",
+        code: "KeyV",
+        shiftKey: true,
+        ctrlKey: !isMacPlatform(navigator.platform),
+        metaKey: isMacPlatform(navigator.platform),
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    editor.element().dispatchEvent(pasteEvent(` kept inline ${"x".repeat(33 * 1024)}`));
+  });
+  await expect.element(editor).toHaveTextContent("kept inline");
+
+  // Stands in for the terminal, which takes Ctrl+Alt+V itself on Windows.
+  const terminal = document.body.appendChild(document.createElement("textarea"));
+  using _terminal = { [Symbol.dispose]: () => terminal.remove() };
+  let prevented: boolean | undefined;
+  terminal.addEventListener("keydown", (event) => {
+    if (event.code === "KeyV") prevented = event.defaultPrevented;
+  });
+  terminal.focus();
+  await pressPasteAsFile();
+  expect(prevented).toBe(false);
+  expect(read).not.toHaveBeenCalled();
+  expect(draftFilesOf(threadRef)).toEqual([]);
+});
+
+it("attaches the clipboard as a file from a thread's own window", async () => {
+  const thread = threadWithHistory("paste-as-file-popout", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread]);
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+
+  expect(await openThreadPopout(threadRef, () => import("./threadPopoutChat"))).toBe(true);
+  const popoutWindow = threadPopoutWindow(threadRef)! as typeof window;
+  const editor = await vi.waitFor(() => {
+    const element = popoutWindow.document.querySelector('[data-testid="composer-editor"]');
+    expect(element).not.toBeNull();
+    return element!;
+  });
+  // Only the window with the keyboard may read its clipboard.
+  using _focus = vi.spyOn(popoutWindow.document, "hasFocus").mockReturnValue(true);
+  using read = vi
+    .spyOn(popoutWindow.navigator.clipboard, "readText")
+    .mockResolvedValue("from the pop-out");
+  await act(async () => {
+    editor.dispatchEvent(
+      new popoutWindow.KeyboardEvent("keydown", {
+        key: "v",
+        code: "KeyV",
+        altKey: true,
+        ctrlKey: !isMacPlatform(navigator.platform),
+        metaKey: isMacPlatform(navigator.platform),
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+
+  await vi.waitFor(() =>
+    expect(draftFilesOf(threadRef).map((file) => file.name)).toEqual(["pasted-text.txt"]),
+  );
+  expect(read).toHaveBeenCalledOnce();
 });

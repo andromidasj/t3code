@@ -721,6 +721,11 @@ and nothing on the page moves while it is idle.
 
 ## Patches
 
+**Paste text as a file.** `⌘⌥V` on macOS, `Ctrl+Alt+V` on Windows and Linux, or **Paste text as file**
+in the attach menu, attaches the clipboard's text as `pasted-text.txt` however short it is; the
+reverse of `⌘⇧V`. The shortcut works only with focus in the composer, so a terminal keeps its own
+`Ctrl+Alt+V`.
+
 Base: `v0.1.18`. Every patch is kept: v0.1.18 still turns off macOS cursor auto-hide and has no
 Thread details open-by-default setting, right panel tab shortcuts, single-tilde opt-out for
 assistant Markdown, swipe-navigation toggle, background-thread nesting, routine-turn folding,
@@ -827,3 +832,4 @@ most 64 series in local storage. Mobile keeps upstream's screens.
 | Closed sidebar's button counts what needs you               | Better T3 (MIT)            | upstream shows a count there            |
 | Usage page, limit views and meters from Better T3           | better-t3 `6563db03`       | upstream ships limit forecasts          |
 | Backport: rows no longer crash the desktop window           | PR #64462                  | the stable contains #64462              |
+| Paste the clipboard as a text file (⌘⌥V, attach menu)       | none (fork-only)           | upstream attaches a short paste         |

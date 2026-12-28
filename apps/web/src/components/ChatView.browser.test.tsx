@@ -1876,7 +1876,7 @@ it("holds a send until the clipboard is read, and says when the chat was left me
   await insertText(" now");
   await act(async () => finishRead("too late"));
   await expect.poll(changed).toBe(1);
-  await expect.element(editor).toHaveTextContent("now");
+  await expect.element(editor).toMatchTextContent("now");
 
   await pressPasteAsFile();
   await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });

@@ -4571,6 +4571,7 @@
   "5b681c83871339b8": "This ask has no answer buttons. Type your answer below.",
   "733f55d72b0d6859": "Add this option once the thread's question is answered.",
   "826029d599c9cadc": "This answer is still sending.",
+  "8368da03b6cdf821": "No se pueden adjuntar carpetas a una respuesta.",
   "327961e42b12c4dd": "This ask's answers go to another thread now. Open it again from the Inbox.",
   "b045cb751631bad4": "This ask changed. Read it again before you answer.",
   "f8c21b359e7ef6a1": "(see attached)",
@@ -13561,6 +13562,7 @@
   "5f40ec7550bff8d1": "a thread this Mac hasn't loaded",
   "f5a65f97d97639b3": "The item's thread",
   "7640238a0373f142": [["desk"], "'s main thread"],
+  "7d4abcf346b1532d": ["Un mensaje admite hasta ", ["max"], " archivos. El resto se queda donde estaba."],
   "e36bc3ef1d1bde74": ["Sent ", { "t": "SentTime", "i": 1 }, " to"],
   "ca0d658216ea979d": ["you answered ", { "t": "SentTime", "i": 1 }],
   "3264cb0e1d522e2d": ["Changed since ", { "t": "AnsweredLink", "i": 1 }, ":"],
@@ -13839,6 +13841,7 @@
   "33380b9169377aba": "Live approval",
   "73cfee9ec713f76d": "Input needed",
   "07d225dd405d3055": "Plan ready",
+  "4ac5ab0b21253ca3": "El contexto añadido se queda en el hilo. Un hilo nuevo solo admite texto y archivos aquí.",
   "f90ca88af5954846": "Conéctate al proyecto del tablero o elige otro.",
   "b8665b9ca10dd41c": "No se pudo leer el archivo del tablero. Comprueba la conexión y la ruta.",
   "e69c07ce4cb31623": "El archivo del tablero supera el límite de lectura del servidor.",
@@ -13994,6 +13997,5 @@
   "71936b40ab6f8d52": "Volver a Pospuestos",
   "b46767faa751a539": [["position"], " of ", ["count"]],
   "346b82f4c1606d4f": "Open the link in the ask again to show this file.",
-  "49522e637c87d0d1": "Los archivos adjuntos se quedan en el hilo. Un hilo nuevo solo admite texto aquí.",
   "d8a95dd12af74f19": "Search the list"
 }

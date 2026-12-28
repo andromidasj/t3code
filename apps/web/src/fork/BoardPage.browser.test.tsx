@@ -10,7 +10,7 @@ import {
 } from "@t3tools/shared/keybindings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -23,7 +23,7 @@ import "./BoardPage";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { refreshArchivedThreadsForEnvironment } from "~/lib/archivedThreadsState";
 import { getRouter } from "~/router";
-import { readComposerDraftPrompt } from "~/composerDraftStore";
+import { DraftId, readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   ENVIRONMENT_ID,
@@ -1668,6 +1668,51 @@ it("renders bare and backticked t3-board:// URIs as clickable board links and st
   // The fenced code block stays literal text, not a link.
   const preText = document.querySelector("pre")?.textContent ?? "";
   expect(preText).toContain("t3-board://studio/budget");
+});
+
+it("gives a file dropped on an item's linked card to that card alone", async () => {
+  const thread = `t3-thread://v2/${ENVIRONMENT_ID}/${DESK_THREAD.id}`;
+  const item = (id: string, ask: string, details: string) => ({
+    id,
+    ask,
+    details,
+    type: "decide",
+    when: "now",
+    options: ["Yes", "No"],
+    thread,
+  });
+  const items = [
+    item("outer", "Ship it?", "[Set the limit](t3-board://render/inner)"),
+    item("inner", "Set the limit?", ""),
+  ];
+  using _board = declareBoard(() => ({ desks: [{ name: "Render", slug: "render", items }] }));
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  onTestFinished(() => {
+    useComposerDraftStore.setState({ draftsByThreadKey: {} });
+  });
+  const { app } = await mountBoard();
+  await using _app = app;
+  await page.getByRole("button", { name: /Ship it\?/ }).click();
+  const linked = () => document.querySelector<HTMLElement>("[data-fork-board-card]");
+  await vi.waitFor(() => expect(linked()).not.toBeNull());
+  linked()!.querySelector<HTMLElement>("button[aria-expanded]")!.click();
+  await vi.waitFor(() => expect(linked()!.querySelector("form")).not.toBeNull());
+
+  const held = (id: string) =>
+    useComposerDraftStore
+      .getState()
+      .getComposerDraft(DraftId.make(`fork-board-reply-render%2F${id}`))
+      ?.files.map(({ name }) => name) ?? [];
+  const drop = (over: Element, name: string) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([name], name, { type: "text/markdown" }));
+    over.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
+  };
+  drop(linked()!, "inner.md");
+  await vi.waitFor(() => expect(held("inner")).toEqual(["inner.md"]));
+  drop(linked()!.parentElement!, "outer.md");
+  await vi.waitFor(() => expect(held("outer")).toEqual(["outer.md"]));
+  expect(held("inner")).toEqual(["inner.md"]);
 });
 
 it("keeps the Work stage across profile and environment changes without showing reader data", async () => {

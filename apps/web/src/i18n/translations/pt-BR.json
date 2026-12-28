@@ -4535,6 +4535,7 @@
   "5b681c83871339b8": "This ask has no answer buttons. Type your answer below.",
   "733f55d72b0d6859": "Add this option once the thread's question is answered.",
   "826029d599c9cadc": "This answer is still sending.",
+  "8368da03b6cdf821": "Não é possível anexar pastas a uma resposta.",
   "327961e42b12c4dd": "This ask's answers go to another thread now. Open it again from the Inbox.",
   "b045cb751631bad4": "This ask changed. Read it again before you answer.",
   "f8c21b359e7ef6a1": "(see attached)",
@@ -13521,6 +13522,7 @@
   "5f40ec7550bff8d1": "a thread this Mac hasn't loaded",
   "f5a65f97d97639b3": "The item's thread",
   "7640238a0373f142": [["desk"], "'s main thread"],
+  "7d4abcf346b1532d": ["Uma mensagem aceita até ", ["max"], " arquivos. Os demais ficam onde estavam."],
   "e36bc3ef1d1bde74": ["Sent ", { "t": "SentTime", "i": 1 }, " to"],
   "ca0d658216ea979d": ["you answered ", { "t": "SentTime", "i": 1 }],
   "3264cb0e1d522e2d": ["Changed since ", { "t": "AnsweredLink", "i": 1 }, ":"],
@@ -13799,6 +13801,7 @@
   "33380b9169377aba": "Live approval",
   "73cfee9ec713f76d": "Input needed",
   "07d225dd405d3055": "Plan ready",
+  "4ac5ab0b21253ca3": "O contexto adicionado fica na thread. Uma nova thread só aceita texto e arquivos aqui.",
   "f90ca88af5954846": "Conecte-se ao projeto do quadro ou escolha outro.",
   "b8665b9ca10dd41c": "Não foi possível ler o arquivo do quadro. Verifique a conexão e o caminho do arquivo.",
   "e69c07ce4cb31623": "O arquivo do quadro excede o limite de leitura do servidor.",
@@ -13954,6 +13957,5 @@
   "71936b40ab6f8d52": "Voltar para Adiadas",
   "b46767faa751a539": [["position"], " of ", ["count"]],
   "346b82f4c1606d4f": "Open the link in the ask again to show this file.",
-  "49522e637c87d0d1": "Os anexos ficam na thread. Uma nova thread só aceita texto aqui.",
   "d8a95dd12af74f19": "Search the list"
 }

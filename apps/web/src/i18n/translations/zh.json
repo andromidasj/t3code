@@ -3680,6 +3680,7 @@
   "5b681c83871339b8": "This ask has no answer buttons. Type your answer below.",
   "733f55d72b0d6859": "Add this option once the thread's question is answered.",
   "826029d599c9cadc": "This answer is still sending.",
+  "8368da03b6cdf821": "无法在回答中附加文件夹。",
   "327961e42b12c4dd": "This ask's answers go to another thread now. Open it again from the Inbox.",
   "b045cb751631bad4": "This ask changed. Read it again before you answer.",
   "f8c21b359e7ef6a1": "(see attached)",
@@ -12588,6 +12589,7 @@
   "5f40ec7550bff8d1": "a thread this Mac hasn't loaded",
   "f5a65f97d97639b3": "The item's thread",
   "7640238a0373f142": [["desk"], "'s main thread"],
+  "7d4abcf346b1532d": ["一条消息最多可包含 ", ["max"], " 个文件。其余文件会留在原处。"],
   "e36bc3ef1d1bde74": ["Sent ", { "t": "SentTime", "i": 1 }, " to"],
   "ca0d658216ea979d": ["you answered ", { "t": "SentTime", "i": 1 }],
   "3264cb0e1d522e2d": ["Changed since ", { "t": "AnsweredLink", "i": 1 }, ":"],
@@ -12866,6 +12868,7 @@
   "33380b9169377aba": "Live approval",
   "73cfee9ec713f76d": "Input needed",
   "07d225dd405d3055": "Plan ready",
+  "4ac5ab0b21253ca3": "添加的上下文会保留在原会话中。新会话在此处仅支持文本和文件。",
   "f90ca88af5954846": "请连接到看板项目或选择其他项目。",
   "b8665b9ca10dd41c": "无法读取看板文件。请检查连接和文件路径。",
   "e69c07ce4cb31623": "看板文件超过服务器读取上限。",
@@ -13021,6 +13024,5 @@
   "71936b40ab6f8d52": "返回稍后处理",
   "b46767faa751a539": [["position"], " of ", ["count"]],
   "346b82f4c1606d4f": "Open the link in the ask again to show this file.",
-  "49522e637c87d0d1": "附件会保留在原会话中。新会话在此处仅支持文本。",
   "d8a95dd12af74f19": "Search the list"
 }

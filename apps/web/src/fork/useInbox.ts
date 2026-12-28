@@ -503,7 +503,7 @@ export function useOpenInboxItem() {
             EnvironmentId.make(location.params.environmentId),
             ThreadId.make(location.params.threadId),
           );
-    if (sent === null) bringReply(row.key, threadRef, options.changed);
+    bringReply(row.key, threadRef, options.changed);
     if (isInboxAskInProgress(row.item, sent)) {
       useInboxUiStore.setState({ expandedKey: row.key });
     }

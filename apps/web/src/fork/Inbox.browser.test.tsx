@@ -306,8 +306,13 @@ function declareBoard(
 
 /** Accepts every attachment upload without sending its bytes, until disposed. */
 function acceptAttachmentUploads(): Disposable {
+  let uploads = 0;
   const mint = answerRpc(WS_METHODS.attachmentsCreateUploadUrl, () =>
-    Effect.succeed({ attachmentId: "upload-1", relativeUrl: "/upload", expiresAt: 0 }),
+    Effect.succeed({
+      attachmentId: `upload-${(uploads += 1)}`,
+      relativeUrl: "/upload",
+      expiresAt: 0,
+    }),
   );
   const verify = answerRpc(WS_METHODS.assetsCreateUrl, () =>
     Effect.succeed({ relativeUrl: "/upload-1", expiresAt: 0 }),
@@ -3879,31 +3884,44 @@ it.each(["full", "split"] as const)(
   },
 );
 
-it("leaves a typed reply's attachments with its thread at Change to a new one, whole again over any thread", async () => {
+const imageFile = (name: string) => new File([PNG], name, { type: "image/png" });
+
+/** Pastes files and text into a field; true when the field is left to type the text itself. */
+function paste(field: ReturnType<typeof page.getByRole>, files: ReadonlyArray<File>, text = "") {
+  const clipboardData = new DataTransfer();
+  for (const file of files) clipboardData.items.add(file);
+  if (text !== "") clipboardData.setData("text/plain", text);
+  return field
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+}
+
+/** What an ask's reply field is attaching, by name. */
+const attachedNames = () =>
+  [
+    ...document.querySelectorAll('[data-board-reply-attachments] button[aria-label^="Remove "]'),
+  ].map((button) => button.getAttribute("aria-label")!.replace("Remove ", ""));
+
+it("carries a typed reply's attachments through Change: to a new thread, back, and over another", async () => {
   onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
   await using _env = await mountInbox({ view: "inbox", board: RENDER_DESK_BOARD });
   await mainRow(/Send the launch note\?/).click();
   await userEvent.click(itemEditor());
   await insertText("Use ");
-  const promptOver = (threadId: ThreadId) =>
-    readComposerDraftPrompt(
-      queuedRunEditDraftId({ environmentId: ENVIRONMENT_ID, threadId }, "inbox:studio/copy"),
-    );
+  const draftOver = (threadId: ThreadId) =>
+    queuedRunEditDraftId({ environmentId: ENVIRONMENT_ID, threadId }, "inbox:studio/copy");
+  const promptOver = (threadId: ThreadId) => readComposerDraftPrompt(draftOver(threadId));
+  const heldOver = (threadId: ThreadId) => {
+    const draft = useComposerDraftStore.getState().getComposerDraft(draftOver(threadId));
+    return [...(draft?.images ?? []), ...(draft?.files ?? [])].map(({ name }) => name);
+  };
   for (const file of [
-    new File([PNG], "shot.png", { type: "image/png" }),
+    imageFile("shot.png"),
     new File(["Notes"], "notes.md", { type: "text/markdown" }),
   ]) {
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(file);
-    itemEditor()
-      .element()
-      .dispatchEvent(
-        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
-      );
+    paste(itemEditor(), [file]);
     await vi.waitFor(() => expect(promptOver(DESK_THREAD.id)).toContain(`[${file.name}](`));
   }
-  const image = page.getByRole("img", { name: "shot.png" }).first();
-  await expect.element(image).toBeVisible();
   await insertText("for the header");
   await vi.waitFor(() => expect(promptOver(DESK_THREAD.id)).toMatch(/for the header$/));
   const typed = promptOver(DESK_THREAD.id);
@@ -3915,24 +3933,36 @@ it("leaves a typed reply's attachments with its thread at Change to a new one, w
         /^Use shot\.png\s+notes\.md\s+for the header$/,
       ),
     );
-    await expect.element(page.getByText(/^Attachments stay with the thread/).first()).toBeVisible();
+    await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png", "notes.md"]));
+    expect(heldOver(DESK_THREAD.id)).toEqual([]);
   };
 
   await toNewThread();
   await changeDestination(new RegExp(`Thread ${DESK_THREAD.id}`));
-  await expect.element(image).toBeVisible();
   await vi.waitFor(() => expect(promptOver(DESK_THREAD.id)).toBe(typed));
+  expect(heldOver(DESK_THREAD.id)).toEqual(["shot.png", "notes.md"]);
 
-  // Named in another order in the field: each still comes back once, where its name now stands.
+  // Attached in the field too, and named in another order: each comes over once.
   await toNewThread();
   await reply.fill("Read notes.md, then shot.png");
+  // Another version of the notes, which only its bytes tell apart.
+  paste(reply, [imageFile("late.png"), new File(["Nodes"], "notes.md", { type: "text/markdown" })]);
+  await vi.waitFor(() => expect(attachedNames()).toHaveLength(4));
   await changeDestination(new RegExp(`Thread ${OTHER_THREAD.id}`));
-  await expect.element(image).toBeVisible();
+  await expect.element(page.getByRole("img", { name: "late.png" }).first()).toBeVisible();
   await vi.waitFor(() =>
     expect(promptOver(OTHER_THREAD.id)).toMatch(
-      /^Read \[notes\.md\]\([^)]+\), then !\[shot\.png\]\([^)]+\)$/,
+      /Read \[notes\.md\]\([^)]+\), then !\[shot\.png\]\([^)]+\)$/,
     ),
   );
+  // Typing on keeps them all: a composer drops a file its text doesn't name.
+  await userEvent.click(itemEditor());
+  await insertText("!");
+  await vi.waitFor(() => expect(promptOver(OTHER_THREAD.id)).toContain("!"));
+  await vi.waitFor(() =>
+    expect(heldOver(OTHER_THREAD.id)).toEqual(["shot.png", "late.png", "notes.md", "notes.md"]),
+  );
+  expect(page.getByText(/takes only text/).query()).toBeNull();
 });
 
 it("keeps a typed reply in its field in Split as the Board changes, for an ask whose thread is hidden", async () => {
@@ -4322,6 +4352,9 @@ it("keeps a new-thread reply typed after reopening its ask while the first one w
   await open("studio/budget");
   await openFromList(router, /Send the launch note/);
   await open("studio/copy");
+  // Nor can the answer going out be routed elsewhere meanwhile.
+  await changeDestination(new RegExp(`Thread ${DESK_THREAD.id}`));
+  await expect.element(page.getByText("This answer is still sending.").first()).toBeVisible();
   await reply().fill("Second thoughts");
   launch();
   await vi.waitFor(() =>
@@ -4368,6 +4401,128 @@ it("keeps a new-thread ask's unsent reply when one of its answer buttons goes ou
     ).toHaveProperty(["studio/copy"]),
   );
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null")).toBe("Check first");
+});
+
+it("starts an ask's new thread with what its reply pasted, dropped and picked", async () => {
+  const draftKey = "t3code:fork:board-reply:studio/copy";
+  onTestFinished(() => localStorage.removeItem(draftKey));
+  await using _env = await mountInbox({ view: "inbox" });
+  const launches: OrchestrationV2ThreadLaunchInput[] = [];
+  using _launch = recordLaunches(launches);
+  routeToNewThread("studio/copy");
+  await mainRow(/Send the launch note\?/).click();
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await reply.fill("Like this");
+  paste(reply, [imageFile("shot.png")]);
+  await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png"]));
+  await expect.element(page.getByRole("img", { name: "shot.png" }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Remove shot.png" }).click();
+  // As Copy Snapshot puts it on the clipboard: the image, and its chip as text.
+  expect(
+    paste(reply, [imageFile("shot.png")], "![shot.png](t3-context://v1/image/image_one)"),
+  ).toBe(false);
+  await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png"]));
+  // Text alone is the field's own to take, and nothing attaches.
+  expect(paste(reply, [], "plain words")).toBe(true);
+
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(new File(["Notes"], "notes.md", { type: "text/markdown" }));
+  page
+    .getByRole("article", { name: "Ask" })
+    .element()
+    .dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png", "notes.md"]));
+  await userEvent.upload(
+    dockedReply()!.querySelector<HTMLElement>('input[type="file"]')!,
+    imageFile("picked.png"),
+  );
+  await vi.waitFor(() => expect(attachedNames()).toHaveLength(3));
+
+  await userEvent.click(reply);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launches).toHaveLength(1));
+  expect(launches[0]!.initialMessage).toMatchObject({
+    text: "Board copy: Like this",
+    attachments: [
+      { type: "image", id: "upload-2", name: "shot.png" },
+      { type: "image", id: "upload-4", name: "picked.png" },
+      { type: "file", id: "upload-3", name: "notes.md" },
+    ],
+  });
+  await vi.waitFor(() =>
+    expect(
+      Object.keys(useComposerDraftStore.getState().draftsByThreadKey).filter((key) =>
+        key.startsWith("fork-board-reply-"),
+      ),
+    ).toEqual([]),
+  );
+});
+
+it("keeps a new-thread reply's image through leaving, a failed send and an answer button", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  routeToNewThread("studio/copy", "studio/budget");
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  const send = () => dockedReply()!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  await mainRow(/Send the launch note\?/).click();
+  paste(reply, [imageFile("wrong.png")]);
+  await vi.waitFor(() => expect(attachedNames()).toEqual(["wrong.png"]));
+  await page.getByRole("button", { name: "Remove wrong.png" }).click();
+  await vi.waitFor(() => expect(attachedNames()).toEqual([]));
+  expect(send().getAttribute("aria-disabled")).toBe("true");
+  paste(reply, [imageFile("shot.png")]);
+  await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png"]));
+
+  // The image is that ask's alone, and there again when it opens again.
+  await openFromList(env.router, /How much budget/);
+  await expect.element(reply).toBeVisible();
+  expect(attachedNames()).toEqual([]);
+  await openFromList(env.router, /Send the launch note/);
+  await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png"]));
+
+  // An image is an answer by itself.
+  const failed: unknown[] = [];
+  {
+    using _launch = answerRpc(
+      ORCHESTRATION_V2_WS_METHODS.launchThread,
+      (input: OrchestrationV2ThreadLaunchInput) => {
+        failed.push(input.initialMessage);
+        return Effect.die("gone");
+      },
+    );
+    send().click();
+    await vi.waitFor(() => expect(failed).toHaveLength(1));
+    expect(failed[0]).toMatchObject({
+      text: "Board copy: (see attached)",
+      attachments: [{ type: "image", name: "shot.png" }],
+    });
+    await vi.waitFor(() => expect(dockedReply()?.textContent).not.toMatch(/Sending/));
+  }
+  expect(attachedNames()).toEqual(["shot.png"]);
+
+  // A button sends its own words; the image waits, as it does in an ask's composer.
+  const launches: OrchestrationV2ThreadLaunchInput[] = [];
+  using _launch = recordLaunches(launches);
+  await page.getByRole("article", { name: "Ask" }).getByRole("button", { name: /^Hold/ }).click();
+  await vi.waitFor(() => expect(launches).toHaveLength(1));
+  expect(launches[0]!.initialMessage).toMatchObject({ text: "Board copy: Hold", attachments: [] });
+  const kept = useComposerDraftStore
+    .getState()
+    .getComposerDraft(DraftId.make("fork-board-reply-studio%2Fcopy"));
+  expect(kept?.images.map(({ name }) => name)).toEqual(["shot.png"]);
+
+  // Opened again it is over the thread that button's answer went to, with the image to follow up.
+  const copy = readLatestBoardSnapshot().data!.desks[0]!.items.find(({ id }) => id === "copy")!;
+  rememberBoardSentAnswer("studio/copy", {
+    answer: "Hold",
+    ...boardSentAsk(copy),
+    sentAt: "2026-12-18T18:00:00.000Z",
+    environmentId: ENVIRONMENT_ID,
+    threadId: OTHER_THREAD.id,
+  });
+  await tab(/^Running/).click();
+  await mainRow(/Send the launch note\?/).click();
+  await expect.element(itemEditor()).toBeVisible();
+  await expect.element(page.getByRole("img", { name: "shot.png" }).first()).toBeVisible();
 });
 
 const REASONING_CODEX = {

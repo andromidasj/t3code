@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import {
   Fragment,
-  useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
@@ -44,7 +43,13 @@ import {
 import { Spinner } from "~/components/ui/spinner";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
-import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
+import {
+  type ComposerThreadTarget,
+  composerDraftHasUserContent,
+  DraftId,
+  readComposerDraftPrompt,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
 import { useComposerHandleContext } from "~/composerHandleContext";
 import {
   readLocalStorageValue,
@@ -67,6 +72,7 @@ import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environment
 
 import { matchDeskProjects } from "./board.logic";
 import {
+  ATTACHED_ANSWER,
   BOARD_FALLBACK_ENVIRONMENT,
   boardAnswerChoices,
   boardAnswerMessage,
@@ -84,6 +90,7 @@ import {
 import { useSendBoardAnswer } from "./boardAnswerSend";
 import type { BoardDesk, BoardItem, BoardItemOption } from "./boardData";
 import { BoardNewThreadControls } from "./BoardNewThreadControls";
+import { useBoardReplyAttachments } from "./BoardReplyAttachments";
 import { useBoardThreads } from "./boardThreads";
 import {
   boardSentAsk,
@@ -104,7 +111,14 @@ import {
   questionTakesInboxAnswerKey,
 } from "./inboxShortcuts.logic";
 import { inboxComposerItem } from "./inboxView";
-import { REPLY_DRAFT_KEY, ReplyDraft } from "./inboxReply";
+import {
+  moveReplyAttachments,
+  REPLY_DRAFT_KEY,
+  replyAttachmentsDraftId,
+  ReplyDraft,
+  saveReply,
+  toastMessageFull,
+} from "./inboxReply";
 import { ASK_LINK_CLASS, SentAnswerLink, SentTime } from "./SentAnswerLink";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
@@ -123,9 +137,16 @@ const REPLY_FIELD_STYLE = {
   scrollPaddingBlock: "calc(var(--spacing) - 1px)",
 } as const;
 
-/** Whether a typed reply for this item is saved on this device. */
+/** The chat composer's look while a file is held over it. */
+const DROP_CLASS = "bg-accent/45 ring-1 ring-inset ring-primary/70";
+
+/** Whether a reply for this item, typed or attached, is saved on this device. */
 export function hasBoardReplyDraft(itemKey: string): boolean {
-  return readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft) !== null;
+  const { getComposerDraft } = useComposerDraftStore.getState();
+  return (
+    readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft) !== null ||
+    composerDraftHasUserContent(getComposerDraft(replyAttachmentsDraftId(itemKey)))
+  );
 }
 
 /** Adds `text` to the end of this item's typed reply, as a quote from a file its ask links. */
@@ -187,10 +208,9 @@ export function BoardItemAnswer({
   const [override, setOverride] = useBoardAnswerRoute(itemKey, item.thread);
   const [pasting, setPasting] = useState(false);
   // Kept like a chat composer draft, across navigation and restarts, until sent or added to a message.
-  const [savedReply, saveReply] = useLocalStorage(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft);
+  const [savedReply] = useLocalStorage(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft);
   const reply = savedReply ?? "";
-  const setReply = (text: string) => saveReply(text === "" ? null : text);
-  const formRef = useRef<HTMLFormElement>(null);
+  const setReply = (text: string) => saveReply(itemKey, text === "" ? null : text);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sendAnswer = useSendBoardAnswer();
@@ -219,6 +239,7 @@ export function BoardItemAnswer({
   const readChoices = () =>
     boardAnswerChoices(routing, matchDeskProjects(props.desk, projects), threads);
   const pickDestination = (destination: BoardAnswerDestination | null) => {
+    if (attached.busy()) return;
     const same =
       destination !== null &&
       (defaultTarget.kind === "thread" || defaultTarget.kind === "new") &&
@@ -236,16 +257,31 @@ export function BoardItemAnswer({
   const working = item.status === "working";
   const locked = sent !== null || pending !== null || !connected || working;
   const linkEnvironmentId = props.markdownEnvironmentId ?? targetEnvironmentId;
+  const docked = props.dock !== undefined;
+  const collapsed = props.collapseWhenSent === true && (sent !== null || pending !== null);
+  const replyShown =
+    !props.oneLine && (docked ? props.dock != null : !collapsed && !props.optionsOnly);
+  const attached = useBoardReplyAttachments({
+    itemKey,
+    environmentId: targetEnvironmentId,
+    shown: replyShown,
+    accepting: replyShown && !locked,
+    onError: setError,
+  });
+  const { formRef } = attached;
+  // As the chat composer has an attachment that goes out without a word.
+  const replyText = reply.trim() === "" && attached.count > 0 ? ATTACHED_ANSWER : reply;
 
-  /** Sends `answer`; `fromReply` when it is the Reply field's text, which goes once it is sent. */
+  /** Sends `answer`; `fromReply` when it is the Reply field's, which clears once it is sent. */
   const send = async (answer: string, fromReply = false) => {
     const text = answer.trim();
-    if (text === "" || locked) return;
+    if (text === "" || locked || (fromReply && attached.busy())) return;
     const result = await sendAnswer({
       itemKey,
       item,
       target,
       text,
+      attachmentsFrom: fromReply && attached.count > 0 ? attached.draftId : undefined,
       onStart: () => {
         setPending(text);
         setError(null);
@@ -263,7 +299,12 @@ export function BoardItemAnswer({
         return;
     }
     // Text typed since, after the ask was opened again while this went out, stays a draft.
-    if (fromReply) saveReply((current) => (current === answer ? null : current));
+    if (
+      fromReply &&
+      readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft) === answer
+    ) {
+      saveReply(itemKey, null);
+    }
     const field = formRef.current;
     if (field?.contains(document.activeElement)) {
       focusItem(field.closest<HTMLElement>(BOARD_KEYS_REGION));
@@ -283,7 +324,7 @@ export function BoardItemAnswer({
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void send(reply, true);
+    void send(replyText, true);
   };
   // Enter sends or adds a line as in the chat composer (composerSubmissionIntentForKey). Escape
   // leaves the field for the item, where J/K and Escape work again.
@@ -301,7 +342,7 @@ export function BoardItemAnswer({
       const plain = !event.metaKey && !event.ctrlKey;
       if (plain && (onSoftwareKeyboard || composerRequiresModifier(sendShortcut, reply))) return;
       event.preventDefault();
-      if (!event.repeat) void send(reply, true);
+      if (!event.repeat) void send(replyText, true);
       return;
     }
     if (event.key !== "Escape") return;
@@ -460,7 +501,8 @@ export function BoardItemAnswer({
     : onOpenDraft
       ? target.kind === "thread" && connected
       : composerRef !== null && panelThreadRef !== null;
-  const addToMessage = (answer: string) => {
+  /** Adds `answer` to the message being written; `onAdded` gets that message's draft. */
+  const addToMessage = (answer: string, onAdded?: (draft: ComposerThreadTarget) => void) => {
     if (onAddToDraft) return onAddToDraft(answer);
     const message = boardAnswerMessage(item.id, answer);
     const suffix = (prompt: string) =>
@@ -484,6 +526,7 @@ export function BoardItemAnswer({
     if (openHere) {
       const composer = composerRef?.current;
       const context = composer?.getSendContext();
+      const draftKey = composer?.getAttachmentTargetKey();
       if (
         context &&
         !context.answeringPendingUserInput &&
@@ -493,6 +536,7 @@ export function BoardItemAnswer({
           : composer?.insertTextAtEnd(answer, { ensureLeadingBoundary: true }))
       ) {
         useRightPanelStore.getState().setMaximized(panelThreadRef, false);
+        if (draftKey !== undefined) onAdded?.(DraftId.make(draftKey));
         return true;
       }
     } else if (targetRef) {
@@ -501,6 +545,7 @@ export function BoardItemAnswer({
       const prompt = readComposerDraftPrompt(targetRef);
       if (thread && !thread.deletedAt && !thread.archivedAt && prompt !== null) {
         useComposerDraftStore.getState().setPrompt(targetRef, prompt + suffix(prompt));
+        onAdded?.(targetRef);
         const title = thread.title.trim() === "" ? gt`Untitled thread` : thread.title;
         if (onOpenDraft) onOpenDraft(targetRef);
         else toastManager.add({ type: "success", title: gt`Added to your draft in ${{ title }}` });
@@ -514,10 +559,13 @@ export function BoardItemAnswer({
     });
     return false;
   };
-  const replyDisabled = locked || reply.trim() === "";
+  const replyDisabled = locked || replyText.trim() === "";
   const addReply = () => {
-    if (replyDisabled) return;
-    if (addToMessage(reply)) setReply("");
+    if (replyDisabled || attached.busy()) return;
+    const added = addToMessage(replyText, (draft) => {
+      if (moveReplyAttachments(itemKey, draft)) toastMessageFull(gt);
+    });
+    if (added) setReply("");
   };
   // Like the chat composer's Send turning into Queue: holding ⌘ (Ctrl elsewhere) adds instead.
   const showAdd = canDraft && modifierHeld;
@@ -563,7 +611,6 @@ export function BoardItemAnswer({
       </Group>
     );
   };
-  const collapsed = props.collapseWhenSent === true && (sent !== null || pending !== null);
   // Where the choices were, so an answered ask never looks unanswered.
   const pick = collapsed ? sent : null;
   const isPicked = (label: string) =>
@@ -575,7 +622,6 @@ export function BoardItemAnswer({
     props.pendingQuestion && questionTakesInboxAnswerKey(inboxShortcuts, navigator.platform)
   );
 
-  const docked = props.dock !== undefined;
   const field = {
     rows: 1,
     value: reply,
@@ -585,7 +631,10 @@ export function BoardItemAnswer({
     readOnly: pending !== null,
     onChange: (event: ChangeEvent<HTMLTextAreaElement>) => setReply(event.currentTarget.value),
     onKeyDown: onReplyKeyDown,
+    onPaste: attached.onPaste,
   };
+  // Held still while it goes out, as the text is.
+  const attachments = attached.strip && <div inert={pending !== null}>{attached.strip}</div>;
 
   return (
     <section aria-label={gt`Answer`} className="flex flex-col gap-2">
@@ -708,9 +757,18 @@ export function BoardItemAnswer({
           })}
         </div>
       )}
-      {collapsed || props.optionsOnly || props.oneLine || docked ? null : (
-        <form ref={formRef} className="flex items-end gap-1.5" onSubmit={onSubmit}>
+      {docked || !replyShown ? null : (
+        <form
+          ref={attached.bindForm}
+          className={cn(
+            "flex flex-wrap items-end gap-1.5 rounded-md",
+            attached.dragActive && DROP_CLASS,
+          )}
+          onSubmit={onSubmit}
+        >
+          {attachments && <div className="w-full">{attachments}</div>}
           <Textarea size="sm" className="min-w-0 flex-1" style={REPLY_FIELD_STYLE} {...field} />
+          {attached.button}
           {withDraftMenu(
             <Button
               type="submit"
@@ -742,7 +800,15 @@ export function BoardItemAnswer({
             <>
               <ComposerSurface.Shell>
                 <ComposerSurface.Host>
-                  <form ref={formRef} className="relative z-10 flex flex-col" onSubmit={onSubmit}>
+                  <form
+                    ref={attached.bindForm}
+                    className={cn(
+                      "relative z-10 flex flex-col rounded-2xl",
+                      attached.dragActive && DROP_CLASS,
+                    )}
+                    onSubmit={onSubmit}
+                  >
+                    {attachments && <div className="px-3.5 pt-3">{attachments}</div>}
                     <textarea
                       className="field-sizing-content max-h-[calc(8lh+1rem)] min-h-[2lh] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-base text-foreground outline-none wrap-anywhere placeholder:text-muted-foreground/70 disabled:opacity-64 sm:text-sm"
                       {...field}
@@ -751,6 +817,7 @@ export function BoardItemAnswer({
                       <div className="@container/answer-route flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 ps-1 text-muted-foreground text-xs">
                         {status}
                       </div>
+                      <div className="flex h-8 shrink-0 items-center">{attached.button}</div>
                       <button
                         type="submit"
                         // Not `disabled`: focus stays here through its own send.

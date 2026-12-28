@@ -31,13 +31,13 @@ const boardThreadAtom = Atom.family((key: string) => {
     const found = get(
       orchestrationEnvironment.threadLinkMetadata({ environmentId, input: { threadIds } }),
     );
-    if (!AsyncResult.isSuccess(found)) return undefined;
-    const threadId = threadIds.find((id) => found.value[id] !== undefined);
-    if (threadId === undefined) return null;
+    // Read with the lookup above, not after it, so neither drops the other between their answers.
     const archived = get(
       orchestrationEnvironment.archivedShellSnapshot({ environmentId, input: {} }),
     );
-    if (AsyncResult.isInitial(archived)) return undefined;
+    if (!AsyncResult.isSuccess(found)) return undefined;
+    const threadId = threadIds.find((id) => found.value[id] !== undefined);
+    if (threadId === undefined) return null;
     return AsyncResult.isSuccess(archived) &&
       archived.value.threads.some((thread) => thread.id === threadId)
       ? null

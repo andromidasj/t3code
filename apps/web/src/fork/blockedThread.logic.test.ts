@@ -42,6 +42,7 @@ it.each<[string, boolean, EnvironmentThreadShell, Record<string, string>?]>([
   ["running again", false, { ...blocked, latestRun: { ...run, status: "running" } }],
   ["settled", false, { ...blocked, settledOverride: "settled" }],
   ["snoozed", false, { ...blocked, snoozedUntil: "2026-11-29T00:00:00.000Z", snoozedAt: NOW }],
+  ["whose subagent is asking", false, { ...blocked, pendingSubagentRequest: "approval" }],
   ["archived", false, { ...blocked, archivedAt: NOW }],
   ["on a server that doesn't say", false, { ...blocked, source: base.source }],
 ])("a blocked thread %s needs the user: %s", (_name, needs, thread, localLastVisitedAt = {}) => {

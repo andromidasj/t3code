@@ -1221,8 +1221,7 @@ export function inboxThreadWaits(
     (candidate) => candidate.environmentId === ref.environmentId && candidate.id === ref.threadId,
   );
   return (
-    thread !== undefined &&
-    (inboxThreadRequest(thread) !== null || isBlockedUnseen(thread, rules))
+    thread !== undefined && (inboxThreadRequest(thread) !== null || isBlockedUnseen(thread, rules))
   );
 }
 
@@ -1439,10 +1438,7 @@ export function resolveInboxFilter(
  */
 export function nextInboxAsk<
   T extends Pick<InboxItemEntry, "key"> & { readonly request?: InboxRequestEntry["request"] },
->(
-  asks: ReadonlyArray<T>,
-  answeredKey: string,
-): T | null {
+>(asks: ReadonlyArray<T>, answeredKey: string): T | null {
   const rows = asks.filter((entry) => entry.key === answeredKey || entry.request !== "blocked");
   const index = rows.findIndex((entry) => entry.key === answeredKey);
   if (index < 0) return rows[0] ?? null;

@@ -865,13 +865,7 @@ function InboxMainList(props: {
             stuck={stuck}
             thread={runningThreadTitle(entry)}
             // Its thread waits on the user, not the bot.
-            waiting={inboxAskThreadWaits(
-              shells,
-              entry.row,
-              environments,
-              entry.sent,
-              blockedRules,
-            )}
+            waiting={inboxAskThreadWaits(shells, entry.row, environments, entry.sent, blockedRules)}
             shown={shown}
             onOpen={() => void openItem(entry.row, { tab })}
           />

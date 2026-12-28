@@ -79,7 +79,9 @@ import { useClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { readSettleCascade, readSettleCascadeVia } from "../fork/settleCascade";
+import { isBlockedUnseen } from "../fork/blockedThread.logic";
 import { isWaitingOnUser, sidebarThreadKey } from "../fork/sidebarHierarchy";
+import { readBlockedThreadRules } from "../fork/useBlockedThreadRules";
 import {
   clearSettleWhenDone,
   clearSettleWhenDoneFor,
@@ -1096,8 +1098,9 @@ export function useThreadActions() {
 
   // Fork: a parent's background lanes settle with it and join its Undo group. Lanes still
   // running are never stopped: they're marked to settle once they finish (see settleWhenDone).
-  // Lanes waiting on the user stay open. `owners` are the marks `parent` itself depended on; a
-  // quiet cascade (a marked lane settling on its own) settles only clean finishes.
+  // Lanes waiting on the user, or blocked and not opened since, stay open. `owners` are the marks
+  // `parent` itself depended on; a quiet cascade (a marked lane settling on its own) settles only
+  // clean finishes.
   const settleLanes = async (
     parent: ScopedThreadRef,
     owners: readonly string[],
@@ -1109,13 +1112,15 @@ export function useThreadActions() {
       readonly isCurrent?: () => boolean;
     },
   ) => {
-    const waiting = lanes.filter(isWaitingOnUser);
-    const running = lanes.filter(settlesWhenDone);
+    const waiting = lanes.filter(
+      (lane) => isWaitingOnUser(lane) || isBlockedUnseen(lane, readBlockedThreadRules()),
+    );
+    const running = lanes.filter((lane) => settlesWhenDone(lane) && !waiting.includes(lane));
     const marked = new Set(running.map(sidebarThreadKey));
     const cancelMarks = () => clearSettleWhenDone(marked);
     const outcomes = await Promise.all(
       lanes
-        .filter((lane) => !isWaitingOnUser(lane) && !marked.has(sidebarThreadKey(lane)))
+        .filter((lane) => !waiting.includes(lane) && !marked.has(sidebarThreadKey(lane)))
         .filter((lane) => !options.quiet || finishedCleanly(lane))
         .map(async (lane) => {
           const ref = scopeThreadRef(lane.environmentId, lane.id);

@@ -3,6 +3,8 @@ import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { makeThreadFixture } from "~/test-fixtures";
+
 import { toastManager } from "../components/ui/toast";
 import { useThreadUndoNotice } from "../hooks/showThreadUndoNotice";
 import { useThreadActions } from "../hooks/useThreadActions";
@@ -17,6 +19,7 @@ const cascade = vi.hoisted(() => ({
     latestRun?: { status: string };
     source?: object;
     hasPendingUserInput?: boolean;
+    [field: string]: unknown;
   }>,
 }));
 vi.mock("./settleCascade", () => ({
@@ -50,7 +53,11 @@ vi.mock("../hooks/useHandleNewThread", () => ({ useNewThreadHandler: () => async
 vi.mock("../composerDraftStore", () => ({ useComposerDraftStore: () => vi.fn() }));
 vi.mock("../lib/composerDraftUploads", () => ({ releaseComposerDraftUploads: vi.fn() }));
 vi.mock("../terminalUiStateStore", () => ({ useTerminalUiStateStore: () => vi.fn() }));
-vi.mock("../uiStateStore", () => ({ useUiStateStore: () => vi.fn() }));
+vi.mock("../uiStateStore", () => ({
+  useUiStateStore: Object.assign(() => vi.fn(), {
+    getState: () => ({ threadLastVisitedAtById: {} }),
+  }),
+}));
 vi.mock("../lib/announce", () => ({ announce: vi.fn(), cancelAnnouncement: vi.fn() }));
 vi.mock("../lib/archivedThreadsState", () => ({ refreshArchivedThreadsForEnvironment: vi.fn() }));
 vi.mock("../state/entities", async (original) => ({
@@ -280,6 +287,26 @@ describe("settling a parent", () => {
     ];
     await useThreadActions().settleThread(parent);
     expect(settledIds(commands.settle)).toEqual(["parent", "finished-lane"]);
+    expect(toasts).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ title: "1 background thread stayed open" }),
+    );
+    toasts.mockRestore();
+  });
+
+  it("leaves a blocked lane open until the user has opened it", async () => {
+    const toasts = vi.spyOn(toastManager, "add");
+    const blocked = (id: string, lastVisitedAt: string | null) => ({
+      ...makeThreadFixture({ environmentId: env, id: ThreadId.make(id) }),
+      source: { latestRunPermissionDenied: true },
+      latestRun: { status: "completed", completedAt: "2026-11-28T11:00:00.000Z" },
+      lastVisitedAt,
+    });
+    cascade.children = [
+      blocked("blocked-lane", null),
+      blocked("seen-lane", "2026-11-28T12:00:00.000Z"),
+    ];
+    await useThreadActions().settleThread(parent);
+    expect(settledIds(commands.settle)).toEqual(["parent", "seen-lane"]);
     expect(toasts).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ title: "1 background thread stayed open" }),
     );

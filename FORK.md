@@ -166,8 +166,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Writing in it, pinning, snoozing or moving it, unsettling the parent, or the settle's Undo
      cancels that. The app does this, not the server, so it happens only while T3 Code is open
      on this Mac: the pending settles are kept on this Mac, and lanes that finished while it was
-     closed settle when it next opens. Lanes waiting on you stay open, and a toast says how
-     many. A lane you pinned (including to a Space's grid), snoozed, wrote in or moved to the main sidebar stays put, and so do its lanes. Settling over MCP
+     closed settle when it next opens. Lanes waiting on you, or blocked and not opened
+     since, stay open, and a toast says how many. A lane you pinned (including to a Space's
+     grid), snoozed, wrote in or moved to the main sidebar stays put, and so do its lanes. Settling over MCP
      (`t3_thread_organize`) settles only that thread. Tasks
      delegated from a listed thread, which upstream shows only inside it, nest the same way:
      those from a linked environment's thread (`delegatedFrom`) and `delegate_task` tasks

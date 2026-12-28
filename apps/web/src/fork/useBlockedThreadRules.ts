@@ -7,6 +7,12 @@ import { useUiStateStore } from "~/uiStateStore";
 import type { BlockedThreadRules } from "./blockedThread.logic";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 
+/** The same rules read once, for a click. */
+export const readBlockedThreadRules = (): BlockedThreadRules => ({
+  now: new Date().toISOString(),
+  localLastVisitedAt: useUiStateStore.getState().threadLastVisitedAtById,
+});
+
 /**
  * What isBlockedUnseen reads besides the threads. It follows only the visits that can change its
  * answer for `threads`: the open thread's moves while it streams.

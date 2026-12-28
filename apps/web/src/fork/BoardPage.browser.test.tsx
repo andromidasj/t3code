@@ -31,6 +31,7 @@ import {
   answerRpc,
   installFakeEnvironment,
   dispatchedCommands,
+  shellOf,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
@@ -1455,7 +1456,7 @@ it("sends a gone thread's answers to a new thread in the desk, and an escaped id
       ),
   );
   using _archived = answerRpc(ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot, () =>
-    Effect.succeed({ projects: [], threads: [{ id: "archived-thread" }] }),
+    Effect.succeed({ projects: [], threads: [shellOf(threadWithHistory("archived-thread", 1))] }),
   );
   // An earlier test's archive read is cached, still waiting for an answer.
   refreshArchivedThreadsForEnvironment(ENVIRONMENT_ID);

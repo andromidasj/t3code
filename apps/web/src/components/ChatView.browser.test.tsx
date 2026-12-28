@@ -15,6 +15,8 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  RuntimeRequestId,
+  NodeId,
   ProjectId,
   ProviderThreadId,
   RunId,
@@ -1885,6 +1887,118 @@ it("holds a send until the clipboard is read, and says when the chat was left me
   await expect.poll(changed).toBe(2);
   expect(draftFilesOf(threadRef).map((file) => file.name)).toEqual(["pasted-text.txt"]);
   expect(draftFilesOf(scopeThreadRef(ENVIRONMENT_ID, other.id))).toEqual([]);
+});
+
+it("leaves the keyboard where it went during a slow clipboard read", async () => {
+  const thread = threadWithHistory("paste-as-file-focus", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread]);
+  using _uploads = acceptAttachmentUploads();
+  let finishRead = (_text: string) => {};
+  using _read = vi.spyOn(navigator.clipboard, "readText").mockImplementation(
+    () =>
+      new Promise<string>((resolve) => {
+        finishRead = resolve;
+      }),
+  );
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await pressPasteAsFile();
+
+  // Stands in for another chat's editor or the terminal.
+  const elsewhere = document.body.appendChild(document.createElement("textarea"));
+  using _elsewhere = { [Symbol.dispose]: () => elsewhere.remove() };
+  elsewhere.focus();
+  await act(async () => finishRead("late text"));
+  await expect.element(editor.getByText("pasted-text.txt")).toBeVisible();
+  await expect.element(page.getByText("Pasted text attached as pasted-text.txt")).toBeVisible();
+  await userEvent.keyboard("still typing");
+  expect(elsewhere.value).toBe("still typing");
+  expect(draftFilesOf(threadRef).map((file) => file.name)).toEqual(["pasted-text.txt"]);
+});
+
+it("keeps a slow paste out of a question answered with an option meanwhile", async () => {
+  const history = threadWithHistory("paste-as-file-question", 1);
+  const at = DateTime.makeUnsafe("2026-03-17T19:13:00.000Z");
+  const requestId = RuntimeRequestId.make("paste-question");
+  const nodeId = NodeId.make("paste-question-node");
+  const thread: typeof history = {
+    ...history,
+    items: [
+      ...history.items,
+      {
+        id: TurnItemId.make("paste-question-item"),
+        threadId: history.id,
+        runId: null,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        status: "completed",
+        title: null,
+        startedAt: at,
+        completedAt: at,
+        updatedAt: at,
+        type: "user_input_request",
+        requestId,
+        responseMode: "message",
+        questions: [
+          {
+            id: "next",
+            header: "Next",
+            question: "Which region first?",
+            required: true,
+            allowCustomAnswer: true,
+            options: [
+              { label: "East", value: "east", description: "" },
+              { label: "West", value: "west", description: "" },
+            ],
+          },
+        ],
+      },
+    ],
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input",
+        status: "pending",
+        responseCapability: { type: "message" },
+        createdAt: at,
+        resolvedAt: null,
+      },
+    ],
+  };
+  using _environment = installFakeEnvironment([thread]);
+  let finishRead = (_text: string) => {};
+  using _read = vi.spyOn(navigator.clipboard, "readText").mockImplementation(
+    () =>
+      new Promise<string>((resolve) => {
+        finishRead = resolve;
+      }),
+  );
+  using notify = vi.spyOn(toastManager, "add");
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText("Which region first?")).toBeVisible();
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await pressPasteAsFile();
+
+  await userEvent.click(page.getByRole("button", { name: /East/ }));
+  await act(async () => finishRead("late text"));
+  await expect
+    .poll(() => notify.mock.calls.map(([toast]) => toast.title))
+    .toContain("The message changed while reading the clipboard, so nothing was attached.");
+  expect(
+    Object.values(useComposerDraftStore.getState().draftsByThreadKey).flatMap(
+      (draft) => draft.files,
+    ),
+  ).toEqual([]);
 });
 
 it("says why nothing was attached when the clipboard is empty or unreadable", async () => {

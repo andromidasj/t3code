@@ -683,7 +683,7 @@ export function useComposerAttachmentIntake(input: {
     plainText: string,
     bypassAutoAttachment: boolean,
     selectionOverride?: { start: number; end: number },
-    options?: { readonly forceAttachment?: boolean },
+    options?: { readonly forceAttachment?: boolean; readonly focus?: boolean },
   ): boolean => {
     const forceAttachment = options?.forceAttachment === true;
     const refuse = (title: string, description?: string): true => {
@@ -771,6 +771,7 @@ export function useComposerAttachmentIntake(input: {
     void addComposerAttachments([foldedFile], {
       source: { _tag: "pasted-text" },
       ...(selection ? { selection } : {}),
+      ...(options?.focus === false ? { focus: false } : {}),
       shortPaste:
         forceAttachment && pastedTextDisposition({ text: plainText, canAttach: true }) === "inline",
     });

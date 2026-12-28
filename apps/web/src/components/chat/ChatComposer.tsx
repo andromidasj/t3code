@@ -29,6 +29,7 @@ import {
   readPastedPlainText,
 } from "../composerInlineTokenPaste";
 import {
+  holdQuestionAttachmentPreparation,
   createPendingUserInputVoicePersistentDraft,
   hasActiveVoiceInputForQuestionRequest,
   questionAttachmentDraftId,
@@ -4437,7 +4438,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return false;
       }
       const filesBefore = getComposerDraft(attachmentDraftTarget)?.files.length ?? 0;
-      foldPastedText(text, false, selection, { forceAttachment: true });
+      // A slow read must not pull the keyboard back from another chat or a terminal.
+      const form = composerFormRef.current;
+      const focused = form?.ownerDocument.activeElement;
+      const focus =
+        !focused ||
+        focused === form.ownerDocument.body ||
+        form.contains(focused) ||
+        focused.closest('[role="menu"]') !== null;
+      foldPastedText(text, false, selection, { forceAttachment: true, focus });
       return (getComposerDraft(attachmentDraftTarget)?.files.length ?? 0) > filesBefore;
     },
   );
@@ -4454,12 +4463,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const draftKey = attachmentTargetKeyRef.current;
     const promptAtRead = promptRef.current;
     const selection = readLiveComposerSelection();
+    // An option picked during the read replaces the answer, which ends this hold.
+    const answer = questionAttachmentTarget
+      ? holdQuestionAttachmentPreparation(questionAttachmentTarget)
+      : null;
+    // Released before attaching, since the hold counts as an attachment slot.
+    const endAnswerHold = () => {
+      const kept = answer?.owns() ?? true;
+      answer?.release();
+      return kept;
+    };
     // Claimed until the read ends, so a send cannot leave the file behind. The read itself starts
     // in the same tick as the key or click: some browsers require the gesture.
     void pendingDraftWork.stageAttachment(draftKey, () =>
       readTextFromClipboard().then(
         (text) => {
-          if (isPasteTargetCurrent(draftKey, promptAtRead)) {
+          const answerKept = endAnswerHold();
+          if (answerKept && isPasteTargetCurrent(draftKey, promptAtRead)) {
             return attachClipboardText(text, selection);
           }
           toastManager.add({
@@ -4472,6 +4492,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           return false;
         },
         (error: unknown) => {
+          endAnswerHold();
           console.error(error);
           toastManager.add({
             type: "error",

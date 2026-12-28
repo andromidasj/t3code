@@ -14,11 +14,9 @@ export interface BlockedThreadRules {
 }
 
 /**
- * The thread's latest run ended on tool calls its provider blocked, so the work is unfinished, and
- * the user hasn't opened it since: not one running again, archived, settled or snoozed. It has
- * nothing to approve or answer, so isWaitingOnUser leaves it out; a real request comes first, a
- * subagent's included. Background work the run left going doesn't hold it back, as in upstream's
- * status. Side chats, workflow steps and a provider's own subagents never count.
+ * A live thread whose latest run ended on tool calls its provider blocked, not opened since. It has
+ * nothing to answer, so isWaitingOnUser leaves it out; a real request, a subagent's too, comes
+ * first. Background work the run left going doesn't hold it back, as in upstream's status.
  */
 export function isBlockedUnseen(thread: EnvironmentThreadShell, rules: BlockedThreadRules) {
   return (

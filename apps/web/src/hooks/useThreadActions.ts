@@ -1096,11 +1096,10 @@ export function useThreadActions() {
     return { result, publish };
   };
 
-  // Fork: a parent's background lanes settle with it and join its Undo group. Lanes still
-  // running are never stopped: they're marked to settle once they finish (see settleWhenDone).
-  // Lanes waiting on the user, or blocked and not opened since, stay open. `owners` are the marks
-  // `parent` itself depended on; a quiet cascade (a marked lane settling on its own) settles only
-  // clean finishes.
+  // Fork: a parent's background lanes settle with it and join its Undo group. Running ones are
+  // marked to settle once they finish (see settleWhenDone); ones waiting on the user, or blocked
+  // and unopened, stay open. `owners` are the marks `parent` itself depended on; a quiet cascade
+  // (a marked lane settling on its own) settles only clean finishes.
   const settleLanes = async (
     parent: ScopedThreadRef,
     owners: readonly string[],

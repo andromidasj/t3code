@@ -4428,11 +4428,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const onComposerPasteStable = useStableCallback(onComposerPaste);
   /** True once the clipboard's text is in the draft as a file. */
   const attachClipboardText = useStableCallback(
-    (
-      text: string,
-      selection: { start: number; end: number },
-      askedFrom: Element | null | undefined,
-    ): boolean => {
+    (text: string, selection: { start: number; end: number }): boolean => {
       if (text.length === 0) {
         toastManager.add({
           type: "info",
@@ -4442,10 +4438,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return false;
       }
       const filesBefore = getComposerDraft(attachmentDraftTarget)?.files.length ?? 0;
-      // Take the keyboard only if it has not moved since the paste was asked for: after a slow
-      // read, the next Enter belongs to whatever it moved to, even another composer control.
-      const focus = composerFormRef.current?.ownerDocument.activeElement === askedFrom;
-      foldPastedText(text, false, selection, { forceAttachment: true, focus });
+      // Never move focus here: after a slow read the keyboard may be anywhere, and the next
+      // Enter belongs to it.
+      foldPastedText(text, false, selection, { forceAttachment: true, focus: false });
       return (getComposerDraft(attachmentDraftTarget)?.files.length ?? 0) > filesBefore;
     },
   );
@@ -4462,7 +4457,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const draftKey = attachmentTargetKeyRef.current;
     const promptAtRead = promptRef.current;
     const selection = readLiveComposerSelection();
-    const askedFrom = composerFormRef.current?.ownerDocument.activeElement;
     // An option picked during the read replaces the answer, which ends this hold.
     const answer = questionAttachmentTarget
       ? holdQuestionAttachmentPreparation(questionAttachmentTarget)
@@ -4480,7 +4474,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         (text) => {
           const answerKept = endAnswerHold();
           if (answerKept && isPasteTargetCurrent(draftKey, promptAtRead)) {
-            return attachClipboardText(text, selection, askedFrom);
+            return attachClipboardText(text, selection);
           }
           toastManager.add({
             type: "error",
@@ -4507,6 +4501,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ),
     );
   });
+  // The menu took the keyboard, so give it back now, while the user is still asking.
+  const pasteTextAsFileFromMenu = () => {
+    // Reads the selection before the focus call can move it.
+    pasteTextAsFile();
+    composerEditorRef.current?.focus();
+  };
   const onPasteAsFileKeyDown = (event: React.KeyboardEvent<HTMLFormElement>) => {
     // React also bubbles keys from portals, which sit outside the form on screen.
     if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
@@ -5174,7 +5174,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onAddSecret={
           canStorePastedSecrets && !requiresSelections ? () => openAddSecret() : undefined
         }
-        onPasteAsFile={isLiteralPendingAnswer ? undefined : pasteTextAsFile}
+        onPasteAsFile={isLiteralPendingAnswer ? undefined : pasteTextAsFileFromMenu}
       />
     ) : null;
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.

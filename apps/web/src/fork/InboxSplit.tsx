@@ -40,11 +40,9 @@ export type InboxSplitSelection =
     };
 
 /**
- * The thread an open ask shows over, or null for a card alone: where it would open now, kept while
- * it stays open, as the Full layout's route keeps it, so an answer or an edit on the Board doesn't
- * swap the thread under it, unless that thread turns out to be gone or
- * spelled another way. Opening it again
- * (`splitOpens`) looks again.
+ * The thread an open ask shows over, or null for a card alone: kept while the ask stays open, so
+ * an answer or a Board edit doesn't swap it, unless its lookup says it is gone or spelled another
+ * way. Opening it again (`splitOpens`) looks again.
  */
 function useAskThread(row: BoardItemRow | null): ScopedThreadRef | null {
   const opens = useInboxUiStore((state) => state.splitOpens);

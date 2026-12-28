@@ -156,6 +156,7 @@ export function appendBoardReplyDraft(itemKey: string, text: string) {
     (reply) => (reply === null ? text : `${reply.trimEnd()} ${text}`),
     null,
     ReplyDraft,
+    { keepRejected: true },
   );
 }
 
@@ -239,7 +240,7 @@ export function BoardItemAnswer({
   const readChoices = () =>
     boardAnswerChoices(routing, matchDeskProjects(props.desk, projects), threads);
   const pickDestination = (destination: BoardAnswerDestination | null) => {
-    if (attached.busy()) return;
+    if (attached.busyToMove()) return;
     const same =
       destination !== null &&
       (defaultTarget.kind === "thread" || defaultTarget.kind === "new") &&

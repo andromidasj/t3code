@@ -3944,7 +3944,7 @@ it("carries a typed reply's attachments through Change: to a new thread, back, a
 
   // Attached in the field too, and named in another order: each comes over once.
   await toNewThread();
-  await reply.fill("Read notes.md, then shot.png");
+  await reply.fill("Read notes.md, then shot.png:\n```\ncat notes.md\n```");
   // Another version of the notes, which only its bytes tell apart.
   paste(reply, [imageFile("late.png"), new File(["Nodes"], "notes.md", { type: "text/markdown" })]);
   await vi.waitFor(() => expect(attachedNames()).toHaveLength(4));
@@ -3952,13 +3952,13 @@ it("carries a typed reply's attachments through Change: to a new thread, back, a
   await expect.element(page.getByRole("img", { name: "late.png" }).first()).toBeVisible();
   await vi.waitFor(() =>
     expect(promptOver(OTHER_THREAD.id)).toMatch(
-      /Read \[notes\.md\]\([^)]+\), then !\[shot\.png\]\([^)]+\)$/,
+      /Read \[notes\.md\]\([^)]+\), then !\[shot\.png\]\([^)]+\):\n```\ncat notes\.md\n```$/,
     ),
   );
   // Typing on keeps them all: a composer drops a file its text doesn't name.
   await userEvent.click(itemEditor());
-  await insertText("!");
-  await vi.waitFor(() => expect(promptOver(OTHER_THREAD.id)).toContain("!"));
+  await insertText("please");
+  await vi.waitFor(() => expect(promptOver(OTHER_THREAD.id)).toContain("please"));
   await vi.waitFor(() =>
     expect(heldOver(OTHER_THREAD.id)).toEqual(["shot.png", "late.png", "notes.md", "notes.md"]),
   );

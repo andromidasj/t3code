@@ -1670,7 +1670,8 @@ it("renders bare and backticked t3-board:// URIs as clickable board links and st
   expect(preText).toContain("t3-board://studio/budget");
 });
 
-it("gives a file dropped on an item's linked card to that card alone", async () => {
+it("gives a dropped or pasted file to the one card it is meant for", async () => {
+  using _environment = installFakeEnvironment([THREAD, DESK_THREAD]);
   const thread = `t3-thread://v2/${ENVIRONMENT_ID}/${DESK_THREAD.id}`;
   const item = (id: string, ask: string, details: string) => ({
     id,
@@ -1685,7 +1686,8 @@ it("gives a file dropped on an item's linked card to that card alone", async () 
     item("outer", "Ship it?", "[Set the limit](t3-board://render/inner)"),
     item("inner", "Set the limit?", ""),
   ];
-  using _board = declareBoard(() => ({ desks: [{ name: "Render", slug: "render", items }] }));
+  const desks = [{ name: "Render scenarios", slug: "render", items }];
+  using _board = declareBoard(() => ({ desks }));
   useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
   onTestFinished(() => {
     useComposerDraftStore.setState({ draftsByThreadKey: {} });
@@ -1713,6 +1715,21 @@ it("gives a file dropped on an item's linked card to that card alone", async () 
   drop(linked()!.parentElement!, "outer.md");
   await vi.waitFor(() => expect(held("outer")).toEqual(["outer.md"]));
   expect(held("inner")).toEqual(["inner.md"]);
+
+  // Pasted with nothing focused, a file goes to the open item, and not once its tab is hidden.
+  const paste = (name: string) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([name], name, { type: "text/markdown" }));
+    (document.activeElement as HTMLElement | null)?.blur();
+    return document.body.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+    );
+  };
+  expect(paste("pasted.md")).toBe(false);
+  await vi.waitFor(() => expect(held("outer")).toEqual(["outer.md", "pasted.md"]));
+  await page.getByRole("tab", { name: "Bot chat" }).click();
+  await vi.waitFor(() => expect(activeTab()).toBe("Bot chat"));
+  expect(paste("hidden.md")).toBe(true);
 });
 
 it("keeps the Work stage across profile and environment changes without showing reader data", async () => {

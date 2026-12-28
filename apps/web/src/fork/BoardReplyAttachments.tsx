@@ -45,7 +45,7 @@ import {
   buildAttachmentVideoPreview,
   type ExpandedImagePreview,
 } from "~/components/chat/ExpandedImagePreview";
-import { notifyIfDraftWorkPending } from "~/components/chat/pendingDraftWork";
+import { notifyIfDraftWorkPending, pendingDraftWork } from "~/components/chat/pendingDraftWork";
 import { usePreparingComposerImages } from "~/components/chat/preparingComposerImages";
 import { useComposerAttachmentIntake } from "~/components/chat/useComposerAttachmentIntake";
 import {
@@ -78,7 +78,7 @@ import { useEnvironment } from "~/state/environments";
 import { useEnvironmentScope, usePreparedConnection } from "~/state/session";
 
 import { boardAnswerSending } from "./boardAnswerSend";
-import { hasWords, replyAttachmentsDraftId, saveReplyImages } from "./inboxReply";
+import { askDraftKeys, hasWords, replyAttachmentsDraftId, saveReplyImages } from "./inboxReply";
 
 /** The intake reports its errors by thread; the field's have only its own error line. */
 const FIELD_THREAD_ID = ThreadId.make("board-reply");
@@ -179,6 +179,12 @@ export function useBoardReplyAttachments(input: {
   };
   /** Says why the reply can't go out or move yet: it is sending, or still taking in a file. */
   const busy = () => sending() || notifyIfDraftWorkPending(draftKey, m);
+  /** busy, for a move, which a copied file still downloading over a thread would miss. */
+  const busyToMove = () =>
+    busy() ||
+    askDraftKeys(itemKey).some(
+      (key) => pendingDraftWork.has(key) && notifyIfDraftWorkPending(key, m),
+    );
   const addImages = (added: ComposerImageAttachment[], addition?: AttachmentAddition) => {
     const taken = store().addImages(draftId, added, addition ? { addition } : undefined);
     void saveReplyImages(draftId);
@@ -294,6 +300,8 @@ export function useBoardReplyAttachments(input: {
   const onStrayPaste = useStableCallback((event: ClipboardEvent) => {
     const clipboard = event.clipboardData;
     if (!accepting || clipboard === null || linkedCard() !== null) return;
+    // Mounted still under the panel's other tabs.
+    if (!formRef.current?.checkVisibility()) return;
     if (!shouldPasteToFocusComposer(event)) return;
     if (clipboard.getData("text/plain") !== "" || !takePaste(clipboard)) return;
     event.preventDefault();
@@ -435,5 +443,16 @@ export function useBoardReplyAttachments(input: {
         <ComposerAttachButton onOpenPicker={() => pickerRef.current?.click()} />
       </>
     );
-  return { draftId, count, strip, button, busy, dragActive, formRef, bindForm, onPaste };
+  return {
+    draftId,
+    count,
+    strip,
+    button,
+    busy,
+    busyToMove,
+    dragActive,
+    formRef,
+    bindForm,
+    onPaste,
+  };
 }

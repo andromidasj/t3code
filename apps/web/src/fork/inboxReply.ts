@@ -16,6 +16,7 @@ import { useGT } from "gt-react";
 import { useEffect } from "react";
 
 import { serializeComposerImages } from "~/components/chat/composerImagePersistence";
+import { pendingDraftWork } from "~/components/chat/pendingDraftWork";
 import {
   movePreparingComposerImagesToThread,
   preparingComposerImageTargets,
@@ -137,12 +138,19 @@ function splitPrompt(prompt: string) {
 function joinPrompt(text: string, chips: string) {
   const references = collectComposerContextReferences(chips);
   const placed: Array<{ source: string; start: number; end: number }> = [];
-  const find = (label: string, asWord: boolean) => {
+  // A chip in a code block is only text, so a name there stays as it is.
+  const readsAt = (chip: { contextId: string; source: string }, start: number, end: number) =>
+    collectComposerContextReferences(text.slice(0, start) + chip.source + text.slice(end)).some(
+      ({ contextId }) => contextId === chip.contextId,
+    );
+  const find = (chip: (typeof references)[number], asWord: boolean) => {
+    const { label } = chip;
     for (let start = text.indexOf(label); start >= 0; start = text.indexOf(label, start + 1)) {
       const end = start + label.length;
       if (placed.some((other) => start < other.end && other.start < end)) continue;
       const around = `${text.slice(0, start).at(-1) ?? ""}${text[end] ?? ""}`;
-      if (!asWord || !/[\p{L}\p{N}_]/u.test(around)) return { start, end };
+      if (asWord && /[\p{L}\p{N}_]/u.test(around)) continue;
+      if (readsAt(chip, start, end)) return { start, end };
     }
     return null;
   };
@@ -150,8 +158,8 @@ function joinPrompt(text: string, chips: string) {
   const byLength = references.toSorted((a, b) => b.label.length - a.label.length);
   const loose = new Set(references);
   for (const reference of byLength) {
-    const { label, source } = reference;
-    const at = find(label, true) ?? find(label, false);
+    const { source } = reference;
+    const at = find(reference, true) ?? find(reference, false);
     if (at === null) continue;
     placed.push({ source, ...at });
     loose.delete(reference);
@@ -162,11 +170,25 @@ function joinPrompt(text: string, chips: string) {
     joined += text.slice(from, start) + source;
     from = end;
   }
-  return [...[...loose].map(({ source }) => source), joined + text.slice(from)].join(" ");
+  joined += text.slice(from);
+  // On a code fence's own line a chip would undo the fence.
+  const gap = /^\s*(?:```|~~~)/.test(joined) ? "\n" : " ";
+  const front = [...loose].map(({ source }) => source).join(" ");
+  return front === "" ? joined : front + gap + joined;
 }
 
 /** An ask's own part of its composer drafts' keys, one draft per thread it opened over. */
 const askDraftSuffix = (itemKey: string) => encodeURIComponent(`inbox:${itemKey}`);
+
+/** The composer drafts holding anything for an ask, one per thread it opened over. */
+export function askDraftKeys(itemKey: string): DraftId[] {
+  const drafts = useComposerDraftStore.getState().draftsByThreadKey;
+  const written = Object.keys(drafts).filter((key) => composerDraftHasUserContent(drafts[key]));
+  // An image still compressing is in no draft yet.
+  return [...new Set([...written, ...preparingComposerImageTargets()])].filter((key) =>
+    key.endsWith(`:${askDraftSuffix(itemKey)}`),
+  ) as DraftId[];
+}
 
 const askDraftSuffixes = sharedResult(
   (drafts: ReturnType<typeof useComposerDraftStore.getState>["draftsByThreadKey"]) =>
@@ -200,8 +222,10 @@ export function useHasInboxReply(itemKey: string): boolean {
  */
 function bringInboxReply(itemKey: string, target: ScopedThreadRef | null) {
   const nothing = { moved: false, context: false, full: false };
-  // What is going out can't also move on to a second message.
-  if (boardAnswerSending(itemKey)) return nothing;
+  // What is going out can't also move on to a second message, nor what is still downloading move.
+  const typedKeys = askDraftKeys(itemKey);
+  if (boardAnswerSending(itemKey) || typedKeys.some((key) => pendingDraftWork.has(key)))
+    return nothing;
   const shell = target === null ? null : readThreadShell(target);
   if (target !== null && shell === null) return nothing;
   // An ask over a thread that is deleted, or that the app hides, shows as its card alone.
@@ -217,12 +241,7 @@ function bringInboxReply(itemKey: string, target: ScopedThreadRef | null) {
   const card = replyAttachmentsDraftId(itemKey);
   const saved = readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft);
   const here = thread === null ? null : queuedRunEditDraftId(thread, `inbox:${itemKey}`);
-  const suffix = `:${askDraftSuffix(itemKey)}`;
-  const written = Object.keys(drafts).filter((key) => composerDraftHasUserContent(drafts[key]));
-  // An image still compressing is in no draft yet.
-  const others = [...new Set([...written, ...preparingComposerImageTargets()])].filter(
-    (key) => key !== here && key.endsWith(suffix),
-  ) as DraftId[];
+  const others = typedKeys.filter((key) => key !== here);
   const elsewhere = others.find((key) => hasWords(promptOf(key))) ?? others[0];
   const typed = elsewhere === undefined ? "" : promptOf(elsewhere);
   if (thread === null || here === null) {

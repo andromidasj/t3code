@@ -4427,7 +4427,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const onComposerPasteStable = useStableCallback(onComposerPaste);
   /** True once the clipboard's text is in the draft as a file. */
   const attachClipboardText = useStableCallback(
-    (text: string, selection: { start: number; end: number }, promptAtRead: string): boolean => {
+    (text: string, selection: { start: number; end: number }): boolean => {
       if (text.length === 0) {
         toastManager.add({
           type: "info",
@@ -4436,21 +4436,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         });
         return false;
       }
-      // Typing during the read moves the offsets. Insert at the caret then, replacing nothing.
-      let insertAt = selection;
-      if (promptRef.current !== promptAtRead) {
-        const { end } = readLiveComposerSelection();
-        insertAt = { start: end, end };
-      }
       const filesBefore = getComposerDraft(attachmentDraftTarget)?.files.length ?? 0;
-      foldPastedText(text, false, insertAt, { forceAttachment: true });
+      foldPastedText(text, false, selection, { forceAttachment: true });
       return (getComposerDraft(attachmentDraftTarget)?.files.length ?? 0) > filesBefore;
     },
   );
+  // Changed text moves the offsets, and a changed target is another message.
   const isPasteTargetCurrent = useStableCallback(
-    (draftKey: string) =>
+    (draftKey: string, promptAtRead: string) =>
       composerMountedRef.current &&
       attachmentTargetKeyRef.current === draftKey &&
+      promptRef.current === promptAtRead &&
       !speechInput.freezesEditor,
   );
   const pasteTextAsFile = useStableCallback(() => {
@@ -4463,8 +4459,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     void pendingDraftWork.stageAttachment(draftKey, () =>
       readTextFromClipboard().then(
         (text) => {
-          if (isPasteTargetCurrent(draftKey)) {
-            return attachClipboardText(text, selection, promptAtRead);
+          if (isPasteTargetCurrent(draftKey, promptAtRead)) {
+            return attachClipboardText(text, selection);
           }
           toastManager.add({
             type: "error",

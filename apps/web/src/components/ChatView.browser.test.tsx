@@ -63,6 +63,7 @@ import {
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { toastManager } from "~/components/ui/toast";
 import { isMacPlatform } from "~/lib/utils";
 import {
   addPreparingComposerImages,
@@ -1864,15 +1865,24 @@ it("holds a send until the clipboard is read, and says when the chat was left me
   await act(async () => finishRead("late text"));
   await expect.element(editor.getByText("pasted-text.txt")).toBeVisible();
 
+  // Typing during the read moves the place the file was asked for.
+  using notify = vi.spyOn(toastManager, "add");
+  const changed = () =>
+    notify.mock.calls.filter(
+      ([toast]) =>
+        toast.title === "The message changed while reading the clipboard, so nothing was attached.",
+    ).length;
+  await pressPasteAsFile();
+  await insertText(" now");
+  await act(async () => finishRead("too late"));
+  await expect.poll(changed).toBe(1);
+  await expect.element(editor).toHaveTextContent("now");
+
   await pressPasteAsFile();
   await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
   await expect.element(page.getByText(`Answer 0 for ${other.id}.`)).toBeVisible();
   await act(async () => finishRead("for the first chat"));
-  await expect
-    .element(
-      page.getByText("The message changed while reading the clipboard, so nothing was attached."),
-    )
-    .toBeVisible();
+  await expect.poll(changed).toBe(2);
   expect(draftFilesOf(threadRef).map((file) => file.name)).toEqual(["pasted-text.txt"]);
   expect(draftFilesOf(scopeThreadRef(ENVIRONMENT_ID, other.id))).toEqual([]);
 });

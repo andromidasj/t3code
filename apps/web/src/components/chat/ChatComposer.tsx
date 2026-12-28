@@ -4428,7 +4428,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const onComposerPasteStable = useStableCallback(onComposerPaste);
   /** True once the clipboard's text is in the draft as a file. */
   const attachClipboardText = useStableCallback(
-    (text: string, selection: { start: number; end: number }): boolean => {
+    (
+      text: string,
+      selection: { start: number; end: number },
+      askedFrom: Element | null | undefined,
+    ): boolean => {
       if (text.length === 0) {
         toastManager.add({
           type: "info",
@@ -4438,14 +4442,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return false;
       }
       const filesBefore = getComposerDraft(attachmentDraftTarget)?.files.length ?? 0;
-      // A slow read must not pull the keyboard back from another chat or a terminal.
+      // A slow read must not pull the keyboard from wherever it has gone since.
       const form = composerFormRef.current;
       const focused = form?.ownerDocument.activeElement;
       const focus =
         !focused ||
         focused === form.ownerDocument.body ||
-        form.contains(focused) ||
-        focused.closest('[role="menu"]') !== null;
+        focused === askedFrom ||
+        form.contains(focused);
       foldPastedText(text, false, selection, { forceAttachment: true, focus });
       return (getComposerDraft(attachmentDraftTarget)?.files.length ?? 0) > filesBefore;
     },
@@ -4463,6 +4467,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const draftKey = attachmentTargetKeyRef.current;
     const promptAtRead = promptRef.current;
     const selection = readLiveComposerSelection();
+    // The editor, or the attach menu's item, which sits outside the form.
+    const askedFrom = composerFormRef.current?.ownerDocument.activeElement;
     // An option picked during the read replaces the answer, which ends this hold.
     const answer = questionAttachmentTarget
       ? holdQuestionAttachmentPreparation(questionAttachmentTarget)
@@ -4480,7 +4486,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         (text) => {
           const answerKept = endAnswerHold();
           if (answerKept && isPasteTargetCurrent(draftKey, promptAtRead)) {
-            return attachClipboardText(text, selection);
+            return attachClipboardText(text, selection, askedFrom);
           }
           toastManager.add({
             type: "error",

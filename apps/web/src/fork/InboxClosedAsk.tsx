@@ -10,11 +10,13 @@ import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import {
+  useProjects,
   useThreadHistory,
   useThreadShell,
   useThreadStatus,
   useThreadVisibleTurnItems,
 } from "~/state/entities";
+import { useEnvironments } from "~/state/environments";
 
 import { AskRounds } from "./AskTurns";
 import { askRounds } from "./askTurns.logic";
@@ -24,9 +26,16 @@ import {
   plainBoardText,
   rewriteBoardThreadLinks,
 } from "./board.logic";
-import { boardAnswerMessage, readableBoardAnswer } from "./boardAnswer.logic";
+import {
+  boardAnswerMessage,
+  boardItemRouting,
+  boardRoutingRefs,
+  readableBoardAnswer,
+  resolveBoardAnswerTarget,
+} from "./boardAnswer.logic";
 import { toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
 import { retireBoardSentAnswer, reviseBoardSentAnswer } from "./boardSentAnswers";
+import { useBoardThreads } from "./boardThreads";
 import { useForkSettings } from "./forkSettings";
 import {
   closedAskEvidence,
@@ -250,6 +259,26 @@ export function InboxClosedAskPanel(props: {
     ((threadStatus !== "live" && threadStatus !== "deleted") || history.loading);
   // Only a verified answer routes to its own thread; otherwise the done row's thread.
   const target = entry === null ? null : answered === null ? entry.thread : thread;
+  // Reopen goes where an open ask's answers would once that thread is gone.
+  const { environments } = useEnvironments();
+  const projects = useProjects();
+  const reopenRow = entry === null ? null : { item: { thread: null }, desk: entry.desk };
+  const reopenPick = target === null ? null : ({ kind: "thread", ...target } as const);
+  const findThread = useBoardThreads(
+    reopenRow === null ? [] : boardRoutingRefs(reopenRow, reopenPick),
+  );
+  const reopenTarget =
+    reopenRow === null || reopenPick === null
+      ? null
+      : resolveBoardAnswerTarget(
+          boardItemRouting(reopenRow, reopenPick, {
+            environments,
+            projects,
+            threads: [],
+            findThread,
+          }),
+        );
+  const canReopen = reopenTarget?.kind === "thread" || reopenTarget?.kind === "new";
   const revision =
     evidence.kind === "withdrawn"
       ? null
@@ -296,12 +325,12 @@ export function InboxClosedAskPanel(props: {
     );
   };
   const reopen = async () => {
-    if (entry === null || target === null || itemId === null) return;
+    if (entry === null || reopenTarget === null || itemId === null) return;
     const spaceId = readActiveSpaceViewKey();
     const result = await sendAnswer({
       itemKey: entry.key,
       item: { id: itemId, ask: entry.ask },
-      target: { kind: "thread", ...target },
+      target: reopenTarget,
       // oxlint-disable-next-line t3code/no-untranslated-copy -- the bot desks' Board protocol, never shown
       text: "Reopen",
     });
@@ -362,7 +391,7 @@ export function InboxClosedAskPanel(props: {
           <Button
             size="xs"
             variant="ghost-muted"
-            disabled={target === null || itemId === null}
+            disabled={!canReopen || itemId === null}
             onClick={() => void reopen()}
           >
             <Undo2Icon />

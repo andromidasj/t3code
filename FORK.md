@@ -274,7 +274,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      `thread`, else the desk's main thread (board.json's `thread`), else a new thread titled with
      the ask in the desk's own project (the project at the desk's folder, else one whose folder or
      title is the desk's name), else in the Drommy project on `bots`; a hub desk's busiest or
-     pinned thread is never picked for it. Change,
+     pinned thread is never picked for it. A thread its machine says is gone is passed over, a
+     Change pick's too; one on a machine that can't be asked is kept. Change,
      beside "Answers go to", sends one item's answers elsewhere on this Mac (the desk's main
      thread, its project's pinned or latest thread, a new thread in its project, any pinned
      thread, one of the 12 latest threads or a pasted thread link) until the bot moves the item. The list is read when the menu opens and

@@ -95,7 +95,7 @@ function decodedId(id: string): string {
   }
 }
 
-type BoardLinkRef = { readonly environmentId: string; readonly threadId: string };
+export type BoardLinkRef = { readonly environmentId: string; readonly threadId: string };
 
 /** Whether this client holds the thread, so a link's id as written can name it. */
 export type HeldThread = (ref: BoardLinkRef) => boolean;
@@ -126,10 +126,52 @@ export function boardThreadLinkRef(href: string | null, held?: HeldThread): Boar
     : { environmentId: ref.environmentId, threadId };
 }
 
-/** A `t3-thread://` (or desktop `t3code://threads/`) link as a destination, or null. */
-export function threadLinkDestination(href: string | null): BoardAnswerDestination | null {
-  const ref = boardThreadLinkRef(href);
-  return ref === null ? null : { kind: "thread", ...ref };
+/** The ids a link's thread can have: as written, then decoded. */
+export const boardLinkThreadIds = (writtenId: string): ReadonlyArray<string> => [
+  ...new Set([writtenId, decodedId(writtenId)]),
+];
+
+/**
+ * The id of the thread a ref names, as written or decoded: null once no such thread is left,
+ * undefined while this client can't tell.
+ */
+export type FindBoardThread = (ref: BoardLinkRef) => string | null | undefined;
+
+/** A link's thread as the link writes it, or null for no thread link. */
+export const writtenThreadRef = (href: string | null): BoardLinkRef | null =>
+  boardThreadLinkRef(href, () => true);
+
+/**
+ * A `t3-thread://` (or desktop `t3code://threads/`) link as a destination: null for no thread
+ * link, "gone" once its thread is.
+ */
+export function threadLinkDestination(
+  href: string | null,
+  findThread?: FindBoardThread,
+): BoardAnswerDestination | "gone" | null {
+  const written = writtenThreadRef(href);
+  if (written === null) return null;
+  const threadId = findThread?.(written);
+  if (threadId === null) return "gone";
+  return {
+    kind: "thread",
+    environmentId: written.environmentId,
+    threadId: threadId ?? decodedId(written.threadId),
+  };
+}
+
+const presentDestination = (destination: BoardAnswerDestination | "gone" | null) =>
+  destination === "gone" ? null : destination;
+
+/** A pick for an item's answers, or null once its thread is gone. */
+function presentPick(
+  pick: BoardAnswerDestination | null,
+  findThread: FindBoardThread | undefined,
+): BoardAnswerDestination | null {
+  if (pick?.kind !== "thread") return pick;
+  const threadId = findThread?.(pick);
+  if (threadId === null) return null;
+  return threadId === undefined || threadId === pick.threadId ? pick : { ...pick, threadId };
 }
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.toLowerCase();
@@ -188,7 +230,19 @@ export interface BoardAnswerRouting {
   readonly deskLiveThread: BoardThreadRef | null;
   /** Drommy on bots, the last resort. */
   readonly fallback: BoardAnswerDestination | null;
+  /** Leaves out threads that are gone; without it every link's thread counts as there. */
+  readonly findThread?: FindBoardThread | undefined;
 }
+
+/** The threads an item's routing looks up. */
+export const boardRoutingRefs = (
+  row: { readonly item: Pick<BoardItem, "thread">; readonly desk: Pick<BoardDesk, "thread"> },
+  override: BoardAnswerDestination | null,
+): ReadonlyArray<BoardLinkRef | null> => [
+  override?.kind === "thread" ? override : null,
+  writtenThreadRef(row.item.thread),
+  writtenThreadRef(row.desk.thread),
+];
 
 /** The places an item's answers can go, as this client sees its projects and threads. */
 export function boardItemRouting(
@@ -201,6 +255,7 @@ export function boardItemRouting(
     }>;
     readonly projects: ReadonlyArray<BoardProjectInput>;
     readonly threads: ReadonlyArray<BoardThreadInput>;
+    readonly findThread?: FindBoardThread | undefined;
   },
 ): BoardAnswerRouting {
   const project = matchDeskProjects(row.desk, context.projects)[0];
@@ -222,21 +277,26 @@ export function boardItemRouting(
       return findDeskThreadRef(row.desk, context.projects, context.threads);
     },
     fallback: fallbackDestination(context.environments, context.projects, row.desk.environmentId),
+    findThread: context.findThread,
   };
 }
 
 /**
  * Where an answer goes: this Mac's pick, else the item's thread, else the desk's board.json
- * thread, else a new thread in the desk's project, else a new thread in Drommy on bots. Never a
- * thread neither names: whatever was busy last in a hub desk's project isn't its thread.
+ * thread, else a new thread in the desk's project, else a new thread in Drommy on bots. A thread
+ * that is gone is passed over. Never a thread neither names: whatever was busy last in a hub
+ * desk's project isn't its thread.
  */
 export function resolveBoardAnswerTarget(routing: BoardAnswerRouting): BoardAnswerTarget {
-  if (routing.override !== null) return routing.override;
+  const pick = presentPick(routing.override, routing.findThread);
+  if (pick !== null) return pick;
   if (routing.itemThread !== null) {
-    return threadLinkDestination(routing.itemThread) ?? { kind: "bad-link" };
+    const own = threadLinkDestination(routing.itemThread, routing.findThread);
+    if (own === null) return { kind: "bad-link" };
+    if (own !== "gone") return own;
   }
   return (
-    threadLinkDestination(routing.deskThread) ??
+    presentDestination(threadLinkDestination(routing.deskThread, routing.findThread)) ??
     routing.deskProject ??
     routing.fallback ?? { kind: "none" }
   );
@@ -306,8 +366,8 @@ export function boardAnswerChoices(
     { kind: "thread", environmentId: thread.environmentId, threadId: thread.id },
   ];
   const candidates: Array<[BoardAnswerChoiceRole, BoardAnswerDestination | null]> = [
-    ["item", threadLinkDestination(routing.itemThread)],
-    ["desk", threadLinkDestination(routing.deskThread)],
+    ["item", presentDestination(threadLinkDestination(routing.itemThread, routing.findThread))],
+    ["desk", presentDestination(threadLinkDestination(routing.deskThread, routing.findThread))],
     [
       "deskLatest",
       routing.deskLiveThread === null ? null : { kind: "thread", ...routing.deskLiveThread },

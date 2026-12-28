@@ -460,7 +460,7 @@ function pendingRequestsOf(
   return entries.length === 0 ? {} : { pendingRequests: entries };
 }
 
-function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
+export function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const latest = thread.runs.at(-1);
   const modelSelection = thread.modelSelection ?? MODEL;
   const activeAt = thread.activeAt === undefined ? AT : DateTime.makeUnsafe(thread.activeAt);

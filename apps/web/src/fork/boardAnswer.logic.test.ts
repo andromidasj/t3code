@@ -6,6 +6,7 @@ import {
   boardAnswerChoices,
   boardAnswerMessage,
   boardItemAnswers,
+  boardLinkThreadIds,
   fallbackDestination,
   readableBoardAnswer,
   resolveBoardAnswerTarget,
@@ -107,6 +108,63 @@ describe("resolveBoardAnswerTarget", () => {
       environmentId: "env-bots",
       projectId: "p-drommy",
       projectTitle: "Drommy",
+    });
+  });
+
+  describe("with threads looked up", () => {
+    const project = {
+      kind: "new",
+      environmentId: "env-bots",
+      projectId: "p-studio",
+      projectTitle: "Studio",
+    } as const;
+    const threads = (...ids: ReadonlyArray<string>): BoardAnswerRouting => ({
+      ...routing,
+      deskProject: project,
+      findThread: (ref) => boardLinkThreadIds(ref.threadId).find((id) => ids.includes(id)) ?? null,
+    });
+
+    it("starts a new thread in the desk once the item's thread is gone", () => {
+      const item = "t3-thread://v2/env-bots/old";
+      const desk = "t3-thread://v2/env-bots/desk";
+      expect(resolveBoardAnswerTarget({ ...threads(), itemThread: item })).toBe(project);
+      expect(
+        resolveBoardAnswerTarget({ ...threads("desk"), itemThread: item, deskThread: desk }),
+      ).toMatchObject({ kind: "thread", threadId: "desk" });
+      expect(resolveBoardAnswerTarget({ ...threads("old"), itemThread: item })).toMatchObject({
+        kind: "thread",
+        threadId: "old",
+      });
+      expect(boardAnswerChoices({ ...threads(), itemThread: item }, [], [])).toEqual([
+        expect.objectContaining({ role: "fallback" }),
+      ]);
+    });
+
+    it("passes over a pick whose thread is gone", () => {
+      const override = { kind: "thread", environmentId: "env-bots", threadId: "picked" } as const;
+      expect(resolveBoardAnswerTarget({ ...threads(), override })).toBe(project);
+      expect(resolveBoardAnswerTarget({ ...threads("picked"), override })).toBe(override);
+    });
+
+    it("keeps the item's thread while its machine can't say whether it is there", () => {
+      const itemThread = "t3-thread://v2/env-bots/old";
+      const unknown = { ...threads(), itemThread, findThread: () => undefined };
+      expect(resolveBoardAnswerTarget(unknown)).toMatchObject({ kind: "thread", threadId: "old" });
+    });
+
+    it("finds a thread whose own id holds an escape", () => {
+      const id = "thread:project:mcp%3Aabc:def";
+      const itemThread = `t3-thread://v2/env-bots/${id}`;
+      expect(resolveBoardAnswerTarget({ ...threads(id), itemThread })).toMatchObject({
+        kind: "thread",
+        threadId: id,
+      });
+      expect(
+        resolveBoardAnswerTarget({
+          ...threads("mcp:abc"),
+          itemThread: "t3-thread://v2/env-bots/mcp%3Aabc",
+        }),
+      ).toMatchObject({ kind: "thread", threadId: "mcp:abc" });
     });
   });
 

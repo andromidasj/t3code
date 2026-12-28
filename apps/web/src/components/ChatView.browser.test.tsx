@@ -1919,6 +1919,16 @@ it("leaves the keyboard where it went during a slow clipboard read", async () =>
   await userEvent.keyboard("still typing");
   expect(elsewhere.value).toBe("still typing");
   expect(draftFilesOf(threadRef).map((file) => file.name)).toEqual(["pasted-text.txt"]);
+
+  // Moving on within the composer counts too: Enter belongs to the control, not to Send.
+  await userEvent.click(editor);
+  await pressPasteAsFile();
+  const attach = page.getByRole("button", { name: /^Attach/ }).element() as HTMLButtonElement;
+  attach.focus();
+  await act(async () => finishRead("second log"));
+  await expect.element(editor.getByText("pasted-text-2.txt")).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("menuitem", { name: "Paste text as file" })).toBeVisible();
 });
 
 it("keeps a slow paste out of a question answered with an option meanwhile", async () => {

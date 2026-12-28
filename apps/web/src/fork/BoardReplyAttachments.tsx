@@ -149,6 +149,8 @@ export function useBoardReplyAttachments(input: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- uploads what the draft holds to the machine its answer goes to, as that changes
   useEffect(() => {
     if (!shown || environmentId === null || !supportsAttachmentUploads || !canOperate) return;
+    // An answer going out uploads for itself; a bot that moves its ask meanwhile sends no file on.
+    if (boardAnswerSending(itemKey)) return;
     for (const attachment of [...images, ...files]) {
       if (
         attachment.type === "file" &&
@@ -165,6 +167,7 @@ export function useBoardReplyAttachments(input: {
     environmentId,
     files,
     images,
+    itemKey,
     maxFileAttachmentBytes,
     shown,
     supportsAttachmentUploads,
@@ -219,7 +222,12 @@ export function useBoardReplyAttachments(input: {
     composerFilesRef: filesRef,
     composerEditorRef: editorRef,
     isRevertingCheckpointRef: revertingRef,
-    setThreadError: (_, error) => onError(error),
+    setThreadError: (_, error) => {
+      // An image can turn out unreadable after its card closed, which then has nowhere to say it.
+      if (error !== null && formRef.current === null) {
+        toastManager.add({ type: "error", title: error });
+      } else onError(error);
+    },
     countReservedAttachments: () => countDraftAttachments(draftId),
     addComposerImage: (image, addition) => addImages([image], addition),
     addComposerImagesToDraft: addImages,

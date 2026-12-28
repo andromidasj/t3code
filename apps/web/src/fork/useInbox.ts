@@ -30,6 +30,7 @@ import { environmentThreadDetails, environmentThreadShells } from "~/state/threa
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useUiStateStore } from "~/uiStateStore";
 
+import { askReturnMark } from "./askTurns.logic";
 import { askTextRevision, boardForSpace, findBoardItem, type BoardItemRow } from "./board.logic";
 import {
   boardDestinationKey,
@@ -353,7 +354,9 @@ export function boardAnswerRecheck(
     const target = resolveInboxItemTarget(at, environments);
     return target.kind === "thread" || target.kind === "new" ? boardDestinationKey(target) : null;
   };
-  const revision = askTextRevision(row.item);
+  // A bot's new reply is what the ask now asks, though its own words stay.
+  const revision = (item: BoardItemRow["item"]) => askTextRevision(item) + askReturnMark(item);
+  const asked = revision(row.item);
   const goingTo = place(row);
   return () => {
     const latest = findBoardItem(readAnsweredBoardData(), row.key);
@@ -363,7 +366,7 @@ export function boardAnswerRecheck(
     if (place(latest) !== goingTo) {
       return gt`This ask's answers go somewhere else now. Check where, then send it again.`;
     }
-    return askTextRevision(latest.item) === revision
+    return revision(latest.item) === asked
       ? null
       : gt`This ask changed. Read it again before you answer.`;
   };

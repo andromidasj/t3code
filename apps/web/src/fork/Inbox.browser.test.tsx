@@ -4539,6 +4539,7 @@ const cardImages = () => {
 
 it.each([
   ["rewritten", /This ask changed\. Read it again before you answer\./],
+  ["replied to by its bot", /This ask changed\. Read it again before you answer\./],
   ["rerouted", /This ask's answers go somewhere else now\./],
   ["closed", /This ask is no longer on the board\./],
   ["answered", /This ask is already answered\./],
@@ -4585,6 +4586,11 @@ it.each([
       }
       if (change === "taken up by its bot") items[at]!.status = "working";
       if (change === "closed") items.splice(at, 1);
+      if (change === "replied to by its bot") {
+        setTurns(board, "copy", "josh", [
+          turnEntry("bot", "reply", "Send only the redacted version.", 9),
+        ]);
+      }
       const before = readLatestBoardSnapshot().data;
       await refreshBoard();
       await vi.waitFor(() => expect(readLatestBoardSnapshot().data).not.toBe(before));
@@ -4619,6 +4625,30 @@ it("says so when a new-thread answer's upload fails after its ask was left", asy
   upload!.dispatchEvent(new ProgressEvent("error"));
   await expect.element(page.getByText("Couldn't send the answer.").first()).toBeVisible();
   expect(cardImages().held).toEqual(["shot.png"]);
+});
+
+it("says so when an image of a new-thread answer turns out unreadable after its ask was left", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const launches: OrchestrationV2ThreadLaunchInput[] = [];
+  using _launch = recordLaunches(launches);
+  let read = (_: ArrayBuffer) => {};
+  const held = new Promise<ArrayBuffer>((resolve) => (read = resolve));
+  routeToNewThread("studio/copy");
+  await mainRow(/Send the launch note\?/).click();
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await expect.element(reply).toBeVisible();
+  using bytes = vi.spyOn(Blob.prototype, "arrayBuffer").mockReturnValue(held);
+  paste(reply, [new File([PNG], "photo.heic", { type: "image/heic" })]);
+  await vi.waitFor(() => expect(bytes).toHaveBeenCalled());
+  await userEvent.click(reply);
+  await userEvent.keyboard("{Enter}");
+  await openFromList(env.router, /How much budget/);
+  await vi.waitFor(() => expect(dockedReply()).toBeUndefined());
+  read(new ArrayBuffer(16));
+  await expect
+    .element(page.getByText("'photo.heic' could not be read as an image.").first())
+    .toBeVisible();
+  expect(launches).toEqual([]);
 });
 
 it("saves a new-thread reply's image that is still being taken in as its ask closes", async () => {

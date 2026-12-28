@@ -67,7 +67,7 @@ import { AskBotTurn, AskFold, AskRounds, AskTurnLine } from "./AskTurns";
 import { askBack, askOpenRound, askReply } from "./askTurns.logic";
 import { askDetails, splitAskQuestions } from "./askQuestions.logic";
 import {
-  boardAskRevision,
+  askTextRevision,
   boardItemDomain,
   boardTodayContext,
   findBoardItem,
@@ -112,7 +112,6 @@ import {
   inboxShortcutLabel,
   matchesInboxShortcut,
 } from "./inboxShortcuts.logic";
-import type { BoardItem } from "./boardData";
 import type { ForkBoardAnswer } from "./inboxAnswer";
 import {
   boardSentAsk,
@@ -678,6 +677,8 @@ export function InboxAskPanel(props: {
   if (overThread === null && row !== null && !lookingUp) {
     setOverThread(!split && inboxItemThread(row, environments, sent) !== null);
   }
+  // Opened by its address, no list brought along what was typed over the thread it had.
+  useInboxReplyHere(!split && overThread === false ? row : null, null);
   const openOverThread = useStableCallback(() => {
     if (row !== null) void openItem(row, { replace: true });
   });
@@ -1344,9 +1345,6 @@ export function InboxItemPane(props: {
     </div>
   );
 }
-
-/** The ask as a message typed on it reads it: its bot starting or stopping work changes nothing. */
-const askTextRevision = (item: BoardItem) => boardAskRevision({ ...item, status: null });
 
 /**
  * Above the composer: the Latest ask bar while the card's answers are scrolled away. Owns the

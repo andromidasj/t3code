@@ -300,6 +300,8 @@ export function moveDraftAttachments(
   from: ComposerThreadTarget,
   to: ComposerThreadTarget,
   ids?: ReadonlySet<string>,
+  /** Fork: `allowDuplicates` keeps two versions of a file that only their bytes tell apart. */
+  options?: { readonly allowDuplicates?: boolean },
 ): string[] {
   const store = useComposerDraftStore.getState();
   const draft = store.getComposerDraft(from);
@@ -308,8 +310,8 @@ export function moveDraftAttachments(
   const files = draft?.files.filter(wanted) ?? [];
   const attachments = [...images, ...files];
   if (!draft || attachments.length === 0) return [];
-  store.addImages(to, images);
-  store.addFiles(to, files);
+  store.addImages(to, images, options);
+  store.addFiles(to, files, options);
   const destination = useComposerDraftStore.getState().getComposerDraft(to);
   const arrived = new Set(
     [...(destination?.images ?? []), ...(destination?.files ?? [])].map(({ id }) => id),
@@ -322,7 +324,7 @@ export function moveDraftAttachments(
 }
 
 /** The files and images `draft` holds or is still compressing; each takes a send slot. */
-function countDraftAttachments(draft: ComposerThreadTarget): number {
+export function countDraftAttachments(draft: ComposerThreadTarget): number {
   const current = useComposerDraftStore.getState().getComposerDraft(draft);
   return (
     (current?.images.length ?? 0) +

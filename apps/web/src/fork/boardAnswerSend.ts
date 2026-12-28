@@ -8,13 +8,32 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { useMessages, type useGT } from "gt-react";
+import { msg, useMessages, type useGT } from "gt-react";
 import { resolveDefaultWorktreeBaseBranch } from "~/components/BranchToolbar.logic";
+import { prepareTurnAttachments } from "~/components/chat/chatViewSend";
+import {
+  environmentFileUploadLimit,
+  fileAttachmentCapabilityBlockReason,
+} from "~/components/chat/composerAttachmentFiles";
+import { holdComposerSend } from "~/components/chat/preparingComposerImages";
 import { toastManager } from "~/components/ui/toast";
+import {
+  composerFileNeedsReattach,
+  type DraftId,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
+import {
+  readAttachmentUpload,
+  releaseDraftAttachments,
+  retryAttachmentUpload,
+  startAttachmentUpload,
+} from "~/lib/attachmentUploadQueue";
 
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readProject, readThreadShell } from "~/state/entities";
+import { readEnvironment } from "~/state/environments";
+import { readPreparedConnection } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { vcsEnvironment } from "~/state/vcs";
@@ -59,6 +78,8 @@ export type BoardAnswerSendResult =
   | { readonly kind: "skipped" }
   /** A new thread's project has no model to start it with. */
   | { readonly kind: "no-model"; readonly projectTitle: string }
+  /** The ask changed while the answer waited to go out; `message` says how. */
+  | { readonly kind: "blocked"; readonly message: string }
   /** `message` is the server's reason, if it gave one. */
   | { readonly kind: "failed"; readonly interrupted: boolean; readonly message: string | null };
 
@@ -78,6 +99,64 @@ const commandFailure = (
   isAtomCommandInterrupted(result)
     ? INTERRUPTED
     : sendFailure(thrownErrorMessage(squashAtomCommandFailure(result), messages) ?? null);
+
+/**
+ * Uploads the reply field's attachments as the chat composer does for a message, once those still
+ * compressing are done. The field shows by itself when that was called off.
+ */
+async function sendableAttachments(
+  environmentId: EnvironmentId,
+  draftTarget: DraftId,
+  messages: ReturnType<typeof useMessages>,
+) {
+  const held = await holdComposerSend(draftTarget);
+  if (held?.status === "cancelled") return INTERRUPTED;
+  const draft = useComposerDraftStore.getState().getComposerDraft(draftTarget);
+  const attachments = [...(draft?.images ?? []), ...(draft?.files ?? [])];
+  const config = readEnvironment(environmentId)?.serverConfig ?? null;
+  const missing = draft?.files.filter(composerFileNeedsReattach).length ?? 0;
+  const blocked =
+    fileAttachmentCapabilityBlockReason(
+      {
+        files: draft?.files ?? [],
+        environmentId,
+        attachmentUploadsCapabilityKnown: config !== null,
+        supportsAttachmentUploads: config !== null,
+        ...environmentFileUploadLimit(config, readPreparedConnection(environmentId)),
+      },
+      messages,
+    ) ??
+    (missing === 0
+      ? null
+      : missing === 1
+        ? messages(msg("Attach the interrupted file again or remove it"))
+        : messages(msg("Attach the interrupted files again or remove them")));
+  if (blocked !== null) return sendFailure(blocked);
+  for (const image of attachments) {
+    const failed = readAttachmentUpload(image.id)?.status === "failed";
+    const upload = failed ? retryAttachmentUpload : startAttachmentUpload;
+    upload({ environmentId, image, draftTarget });
+  }
+  return prepareTurnAttachments({
+    environmentId,
+    attachments,
+    usesAttachmentUploads: true,
+    draftTarget,
+  }).then(
+    (uploaded) => ({ kind: "ready" as const, uploaded, attachments }),
+    (error: unknown) => sendFailure(thrownErrorMessage(error, messages) ?? null),
+  );
+}
+
+/** Drops from the reply field what its answer took along; anything added since stays. */
+function clearSentAttachments(
+  draftTarget: DraftId,
+  sent: Parameters<typeof releaseDraftAttachments>[0],
+) {
+  releaseDraftAttachments(sent);
+  const { removeFile, removeImage } = useComposerDraftStore.getState();
+  for (const { type, id } of sent) (type === "image" ? removeImage : removeFile)(draftTarget, id);
+}
 
 /** The worktree a new thread starts in, null for the project folder, or why it can't have one. */
 async function newThreadWorktree(
@@ -154,6 +233,10 @@ export function useSendBoardAnswer() {
     readonly item: Pick<BoardItem, "id" | "ask">;
     readonly target: BoardAnswerTarget;
     readonly text: string;
+    /** The reply field's attachments, which go along and leave the field once sent. */
+    readonly attachmentsFrom?: DraftId | undefined;
+    /** Why it may not go out after all, asked last, once its files are up and its worktree set. */
+    readonly recheck?: (() => string | null) | undefined;
     /** Runs once the send is reserved, before it goes out. */
     readonly onStart?: () => void;
   }): Promise<BoardAnswerSendResult> => {
@@ -171,6 +254,12 @@ export function useSendBoardAnswer() {
     reserveBoardAnswer(itemKey);
     input.onStart?.();
     const send = async (): Promise<BoardAnswerSendResult> => {
+      const { attachmentsFrom } = input;
+      const ready =
+        attachmentsFrom === undefined
+          ? undefined
+          : await sendableAttachments(environmentId, attachmentsFrom, messages);
+      if (ready?.kind === "failed") return ready;
       const worktree =
         newThread?.worktree && projectId !== null
           ? await newThreadWorktree(
@@ -180,13 +269,15 @@ export function useSendBoardAnswer() {
             )
           : null;
       if (worktree?.kind === "failed") return worktree;
+      const blocked = input.recheck?.() ?? null;
+      if (blocked !== null) return { kind: "blocked", message: blocked };
       const threadId = target.kind === "thread" ? ThreadId.make(target.threadId) : newThreadId();
       const createdAt = new Date().toISOString();
       const message = {
         messageId: newMessageId(),
         role: "user" as const,
         text: boardAnswerMessage(item.id, text),
-        attachments: [],
+        attachments: ready?.uploaded ?? [],
       };
       const shared = { threadId, message, createdAt, resendUntilAnswered: true as const };
       let turn: Parameters<typeof startTurn>[0]["input"];
@@ -227,6 +318,9 @@ export function useSendBoardAnswer() {
       const result = await startTurn({ environmentId, input: turn });
       if (result._tag === "Failure") return commandFailure(result, messages);
       clearBoardNewThreadChoice(itemKey);
+      if (attachmentsFrom !== undefined && ready !== undefined) {
+        clearSentAttachments(attachmentsFrom, ready.attachments);
+      }
       return {
         kind: "sent",
         environmentId,

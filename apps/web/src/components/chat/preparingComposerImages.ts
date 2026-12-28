@@ -100,6 +100,10 @@ export function getPreparingComposerImages(
   return usePreparingComposerImageStore.getState().byTargetKey[targetKey] ?? NO_PREPARING_IMAGES;
 }
 
+/** Fork: every draft with an image still compressing. */
+export const preparingComposerImageTargets = (): ReadonlyArray<string> =>
+  Object.keys(usePreparingComposerImageStore.getState().byTargetKey);
+
 export function countPreparingComposerImages(targetKey: string): number {
   return getPreparingComposerImages(targetKey).length;
 }

@@ -54,6 +54,7 @@ import "~/index.css";
 import { AppRoot } from "~/AppRoot";
 // Routes load lazily; their first transform would eat the test's timeout.
 import "~/components/ChatView";
+import { pendingDraftWork } from "~/components/chat/pendingDraftWork";
 import {
   DraftId,
   queuedRunEditDraftId,
@@ -97,6 +98,7 @@ import {
   __resetBoardDataForTests,
   readLatestBoardSnapshot,
 } from "./boardData";
+import { appendBoardReplyDraft } from "./BoardItemAnswer";
 import { buildBoardJobs } from "./boardJobs";
 import {
   boardAnswerFingerprint,
@@ -112,6 +114,7 @@ import {
   type InboxLayout,
 } from "./forkSettings";
 import { DEFAULT_INBOX_SHORTCUTS, type InboxShortcuts } from "./inboxShortcuts.logic";
+import { saveReply } from "./inboxReply";
 import { inboxMoveAnswer, inboxSnoozeTimes } from "./inboxMoves.logic";
 import { InboxWidgetSlot } from "./InboxProjects";
 import { useInboxUiStore } from "./inboxUiStore";
@@ -306,8 +309,13 @@ function declareBoard(
 
 /** Accepts every attachment upload without sending its bytes, until disposed. */
 function acceptAttachmentUploads(): Disposable {
+  let uploads = 0;
   const mint = answerRpc(WS_METHODS.attachmentsCreateUploadUrl, () =>
-    Effect.succeed({ attachmentId: "upload-1", relativeUrl: "/upload", expiresAt: 0 }),
+    Effect.succeed({
+      attachmentId: `upload-${(uploads += 1)}`,
+      relativeUrl: "/upload",
+      expiresAt: 0,
+    }),
   );
   const verify = answerRpc(WS_METHODS.assetsCreateUrl, () =>
     Effect.succeed({ relativeUrl: "/upload-1", expiresAt: 0 }),
@@ -3879,31 +3887,44 @@ it.each(["full", "split"] as const)(
   },
 );
 
-it("leaves a typed reply's attachments with its thread at Change to a new one, whole again over any thread", async () => {
+const imageFile = (name: string) => new File([PNG], name, { type: "image/png" });
+
+/** Pastes files and text into a field; true when the field is left to type the text itself. */
+function paste(field: ReturnType<typeof page.getByRole>, files: ReadonlyArray<File>, text = "") {
+  const clipboardData = new DataTransfer();
+  for (const file of files) clipboardData.items.add(file);
+  if (text !== "") clipboardData.setData("text/plain", text);
+  return field
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+}
+
+/** What an ask's reply field is attaching, by name. */
+const attachedNames = () =>
+  [
+    ...document.querySelectorAll('[data-board-reply-attachments] button[aria-label^="Remove "]'),
+  ].map((button) => button.getAttribute("aria-label")!.replace("Remove ", ""));
+
+it("carries a typed reply's attachments through Change: to a new thread, back, and over another", async () => {
   onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
   await using _env = await mountInbox({ view: "inbox", board: RENDER_DESK_BOARD });
   await mainRow(/Send the launch note\?/).click();
   await userEvent.click(itemEditor());
   await insertText("Use ");
-  const promptOver = (threadId: ThreadId) =>
-    readComposerDraftPrompt(
-      queuedRunEditDraftId({ environmentId: ENVIRONMENT_ID, threadId }, "inbox:studio/copy"),
-    );
+  const draftOver = (threadId: ThreadId) =>
+    queuedRunEditDraftId({ environmentId: ENVIRONMENT_ID, threadId }, "inbox:studio/copy");
+  const promptOver = (threadId: ThreadId) => readComposerDraftPrompt(draftOver(threadId));
+  const heldOver = (threadId: ThreadId) => {
+    const draft = useComposerDraftStore.getState().getComposerDraft(draftOver(threadId));
+    return [...(draft?.images ?? []), ...(draft?.files ?? [])].map(({ name }) => name);
+  };
   for (const file of [
-    new File([PNG], "shot.png", { type: "image/png" }),
+    imageFile("shot.png"),
     new File(["Notes"], "notes.md", { type: "text/markdown" }),
   ]) {
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(file);
-    itemEditor()
-      .element()
-      .dispatchEvent(
-        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
-      );
+    paste(itemEditor(), [file]);
     await vi.waitFor(() => expect(promptOver(DESK_THREAD.id)).toContain(`[${file.name}](`));
   }
-  const image = page.getByRole("img", { name: "shot.png" }).first();
-  await expect.element(image).toBeVisible();
   await insertText("for the header");
   await vi.waitFor(() => expect(promptOver(DESK_THREAD.id)).toMatch(/for the header$/));
   const typed = promptOver(DESK_THREAD.id);
@@ -3915,24 +3936,36 @@ it("leaves a typed reply's attachments with its thread at Change to a new one, w
         /^Use shot\.png\s+notes\.md\s+for the header$/,
       ),
     );
-    await expect.element(page.getByText(/^Attachments stay with the thread/).first()).toBeVisible();
+    await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png", "notes.md"]));
+    expect(heldOver(DESK_THREAD.id)).toEqual([]);
   };
 
   await toNewThread();
   await changeDestination(new RegExp(`Thread ${DESK_THREAD.id}`));
-  await expect.element(image).toBeVisible();
   await vi.waitFor(() => expect(promptOver(DESK_THREAD.id)).toBe(typed));
+  expect(heldOver(DESK_THREAD.id)).toEqual(["shot.png", "notes.md"]);
 
-  // Named in another order in the field: each still comes back once, where its name now stands.
+  // Attached in the field too, and named in another order: each comes over once.
   await toNewThread();
-  await reply.fill("Read notes.md, then shot.png");
+  await reply.fill("Read notes.md, then shot.png:\n```\ncat notes.md\n```");
+  // Another version of the notes, which only its bytes tell apart.
+  paste(reply, [imageFile("late.png"), new File(["Nodes"], "notes.md", { type: "text/markdown" })]);
+  await vi.waitFor(() => expect(attachedNames()).toHaveLength(4));
   await changeDestination(new RegExp(`Thread ${OTHER_THREAD.id}`));
-  await expect.element(image).toBeVisible();
+  await expect.element(page.getByRole("img", { name: "late.png" }).first()).toBeVisible();
   await vi.waitFor(() =>
     expect(promptOver(OTHER_THREAD.id)).toMatch(
-      /^Read \[notes\.md\]\([^)]+\), then !\[shot\.png\]\([^)]+\)$/,
+      /Read \[notes\.md\]\([^)]+\), then !\[shot\.png\]\([^)]+\):\n```\ncat notes\.md\n```$/,
     ),
   );
+  // Typing on keeps them all: a composer drops a file its text doesn't name.
+  await userEvent.click(itemEditor());
+  await insertText("please");
+  await vi.waitFor(() => expect(promptOver(OTHER_THREAD.id)).toContain("please"));
+  await vi.waitFor(() =>
+    expect(heldOver(OTHER_THREAD.id)).toEqual(["shot.png", "late.png", "notes.md", "notes.md"]),
+  );
+  expect(page.getByText(/takes only text/).query()).toBeNull();
 });
 
 it("keeps a typed reply in its field in Split as the Board changes, for an ask whose thread is hidden", async () => {
@@ -4322,6 +4355,9 @@ it("keeps a new-thread reply typed after reopening its ask while the first one w
   await open("studio/budget");
   await openFromList(router, /Send the launch note/);
   await open("studio/copy");
+  // Nor can the answer going out be routed elsewhere meanwhile.
+  await changeDestination(new RegExp(`Thread ${DESK_THREAD.id}`));
+  await expect.element(page.getByText("This answer is still sending.").first()).toBeVisible();
   await reply().fill("Second thoughts");
   launch();
   await vi.waitFor(() =>
@@ -4368,6 +4404,344 @@ it("keeps a new-thread ask's unsent reply when one of its answer buttons goes ou
     ).toHaveProperty(["studio/copy"]),
   );
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null")).toBe("Check first");
+});
+
+it("starts an ask's new thread with what its reply pasted, dropped and picked", async () => {
+  const draftKey = "t3code:fork:board-reply:studio/copy";
+  onTestFinished(() => localStorage.removeItem(draftKey));
+  await using _env = await mountInbox({ view: "inbox" });
+  const launches: OrchestrationV2ThreadLaunchInput[] = [];
+  using _launch = recordLaunches(launches);
+  routeToNewThread("studio/copy");
+  await mainRow(/Send the launch note\?/).click();
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await reply.fill("Like this");
+  paste(reply, [imageFile("shot.png")]);
+  await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png"]));
+  await expect.element(page.getByRole("img", { name: "shot.png" }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Remove shot.png" }).click();
+  // As Copy Snapshot puts it on the clipboard: the image, and its chip as text.
+  expect(
+    paste(reply, [imageFile("shot.png")], "![shot.png](t3-context://v1/image/image_one)"),
+  ).toBe(false);
+  await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png"]));
+  // Text alone is the field's own to take, and nothing attaches.
+  expect(paste(reply, [], "plain words")).toBe(true);
+
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(new File(["Notes"], "notes.md", { type: "text/markdown" }));
+  page
+    .getByRole("article", { name: "Ask" })
+    .element()
+    .dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png", "notes.md"]));
+  await userEvent.upload(
+    dockedReply()!.querySelector<HTMLElement>('input[type="file"]')!,
+    imageFile("picked.png"),
+  );
+  await vi.waitFor(() => expect(attachedNames()).toHaveLength(3));
+
+  await userEvent.click(reply);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launches).toHaveLength(1));
+  expect(launches[0]!.initialMessage).toMatchObject({
+    text: "Board copy: Like this",
+    attachments: [
+      { type: "image", id: "upload-2", name: "shot.png" },
+      { type: "image", id: "upload-4", name: "picked.png" },
+      { type: "file", id: "upload-3", name: "notes.md" },
+    ],
+  });
+  await vi.waitFor(() =>
+    expect(
+      Object.keys(useComposerDraftStore.getState().draftsByThreadKey).filter((key) =>
+        key.startsWith("fork-board-reply-"),
+      ),
+    ).toEqual([]),
+  );
+});
+
+it("keeps a new-thread reply's image through leaving, a failed send and an answer button", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  routeToNewThread("studio/copy", "studio/budget");
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  const send = () => dockedReply()!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  await mainRow(/Send the launch note\?/).click();
+  paste(reply, [imageFile("wrong.png")]);
+  await vi.waitFor(() => expect(attachedNames()).toEqual(["wrong.png"]));
+  await page.getByRole("button", { name: "Remove wrong.png" }).click();
+  await vi.waitFor(() => expect(attachedNames()).toEqual([]));
+  expect(send().getAttribute("aria-disabled")).toBe("true");
+  paste(reply, [imageFile("shot.png")]);
+  await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png"]));
+
+  // The image is that ask's alone, and there again when it opens again.
+  await openFromList(env.router, /How much budget/);
+  await expect.element(reply).toBeVisible();
+  expect(attachedNames()).toEqual([]);
+  await openFromList(env.router, /Send the launch note/);
+  await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png"]));
+
+  // An image is an answer by itself.
+  const failed: unknown[] = [];
+  {
+    using _launch = answerRpc(
+      ORCHESTRATION_V2_WS_METHODS.launchThread,
+      (input: OrchestrationV2ThreadLaunchInput) => {
+        failed.push(input.initialMessage);
+        return Effect.die("gone");
+      },
+    );
+    send().click();
+    await vi.waitFor(() => expect(failed).toHaveLength(1));
+    expect(failed[0]).toMatchObject({
+      text: "Board copy: (see attached)",
+      attachments: [{ type: "image", name: "shot.png" }],
+    });
+    await vi.waitFor(() => expect(dockedReply()?.textContent).not.toMatch(/Sending/));
+  }
+  expect(attachedNames()).toEqual(["shot.png"]);
+
+  // A button sends its own words; the image waits, as it does in an ask's composer.
+  const launches: OrchestrationV2ThreadLaunchInput[] = [];
+  using _launch = recordLaunches(launches);
+  await page.getByRole("article", { name: "Ask" }).getByRole("button", { name: /^Hold/ }).click();
+  await vi.waitFor(() => expect(launches).toHaveLength(1));
+  expect(launches[0]!.initialMessage).toMatchObject({ text: "Board copy: Hold", attachments: [] });
+  const kept = useComposerDraftStore
+    .getState()
+    .getComposerDraft(DraftId.make("fork-board-reply-studio%2Fcopy"));
+  expect(kept?.images.map(({ name }) => name)).toEqual(["shot.png"]);
+
+  // Opened again it is over the thread that button's answer went to, with the image to follow up.
+  const copy = readLatestBoardSnapshot().data!.desks[0]!.items.find(({ id }) => id === "copy")!;
+  rememberBoardSentAnswer("studio/copy", {
+    answer: "Hold",
+    ...boardSentAsk(copy),
+    sentAt: "2026-12-18T18:00:00.000Z",
+    environmentId: ENVIRONMENT_ID,
+    threadId: OTHER_THREAD.id,
+  });
+  await tab(/^Running/).click();
+  await mainRow(/Send the launch note\?/).click();
+  await expect.element(itemEditor()).toBeVisible();
+  await expect.element(page.getByRole("img", { name: "shot.png" }).first()).toBeVisible();
+});
+
+const CARD_DRAFT = DraftId.make("fork-board-reply-studio%2Fcopy");
+const cardImages = () => {
+  const draft = useComposerDraftStore.getState().getComposerDraft(CARD_DRAFT);
+  return {
+    held: draft?.images.map(({ name }) => name) ?? [],
+    saved: draft?.persistedAttachments.map(({ name }) => name) ?? [],
+  };
+};
+
+it.each([
+  ["rewritten", /This ask changed\. Read it again before you answer\./],
+  ["replied to by its bot", /This ask changed\. Read it again before you answer\./],
+  ["rerouted", /This ask's answers go somewhere else now\./],
+  ["closed", /This ask is no longer on the board\./],
+  ["answered", /This ask is already answered\./],
+  ["taken up by its bot", /The bot is working on your answer\./],
+] as const)(
+  "sends no new-thread answer once its ask is %s while its image uploads",
+  async (change, reason) => {
+    const draftKey = "t3code:fork:board-reply:studio/copy";
+    onTestFinished(() => localStorage.removeItem(draftKey));
+    const board = structuredClone(BOARD);
+    await using _env = await mountInbox({ view: "inbox", board });
+    const launches: OrchestrationV2ThreadLaunchInput[] = [];
+    using _launch = recordLaunches(launches);
+    let upload: XMLHttpRequest | null = null;
+    vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (this: XMLHttpRequest) {
+      upload = this;
+    });
+    routeToNewThread("studio/copy");
+    await mainRow(/Send the launch note\?/).click();
+    const reply = page.getByRole("textbox", { name: "Reply" });
+    await reply.fill("Launch approved");
+    paste(reply, [imageFile("shot.png")]);
+    await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png"]));
+    await userEvent.click(reply);
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(upload).not.toBeNull());
+
+    const items: Array<{ id: string; ask: string; status?: string; thread?: string }> =
+      board.desks[0]!.items;
+    const at = items.findIndex(({ id }) => id === "copy");
+    if (change === "answered") {
+      const copy = readLatestBoardSnapshot().data!.desks[0]!.items.find(({ id }) => id === "copy")!;
+      rememberBoardSentAnswer("studio/copy", {
+        answer: "Hold",
+        ...boardSentAsk(copy),
+        sentAt: "2026-12-18T18:00:00.000Z",
+        environmentId: ENVIRONMENT_ID,
+        threadId: OTHER_THREAD.id,
+      });
+    } else {
+      if (change === "rewritten") items[at]!.ask = "Send the launch note to every customer?";
+      if (change === "rerouted") {
+        items[at]!.thread = `t3-thread://v2/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
+      }
+      if (change === "taken up by its bot") items[at]!.status = "working";
+      if (change === "closed") items.splice(at, 1);
+      if (change === "replied to by its bot") {
+        setTurns(board, "copy", "josh", [
+          turnEntry("bot", "reply", "Send only the redacted version.", 9),
+        ]);
+      }
+      const before = readLatestBoardSnapshot().data;
+      await refreshBoard();
+      await vi.waitFor(() => expect(readLatestBoardSnapshot().data).not.toBe(before));
+    }
+    upload!.dispatchEvent(new ProgressEvent("load"));
+    await expect.element(page.getByText(reason).first()).toBeVisible();
+    await expect.element(page.getByText("Couldn't send the answer.").first()).toBeVisible();
+    expect(launches).toEqual([]);
+    expect(messageDispatches()).toEqual([]);
+    expect(JSON.parse(localStorage.getItem(draftKey) ?? "null")).toBe("Launch approved");
+    expect(cardImages().held).toEqual(["shot.png"]);
+  },
+);
+
+it("says so when a new-thread answer's upload fails after its ask was left", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  await using env = await mountInbox({ view: "inbox" });
+  let upload: XMLHttpRequest | null = null;
+  vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (this: XMLHttpRequest) {
+    upload = this;
+  });
+  routeToNewThread("studio/copy");
+  await mainRow(/Send the launch note\?/).click();
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  paste(reply, [imageFile("shot.png")]);
+  await vi.waitFor(() => expect(attachedNames()).toEqual(["shot.png"]));
+  await userEvent.click(reply);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(upload).not.toBeNull());
+  await openFromList(env.router, /How much budget/);
+  await vi.waitFor(() => expect(dockedReply()).toBeUndefined());
+  upload!.dispatchEvent(new ProgressEvent("error"));
+  await expect.element(page.getByText("Couldn't send the answer.").first()).toBeVisible();
+  expect(cardImages().held).toEqual(["shot.png"]);
+});
+
+it("says so when an image of a new-thread answer turns out unreadable after its ask was left", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  const launches: OrchestrationV2ThreadLaunchInput[] = [];
+  using _launch = recordLaunches(launches);
+  let read = (_: ArrayBuffer) => {};
+  const held = new Promise<ArrayBuffer>((resolve) => (read = resolve));
+  routeToNewThread("studio/copy");
+  await mainRow(/Send the launch note\?/).click();
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await expect.element(reply).toBeVisible();
+  using bytes = vi.spyOn(Blob.prototype, "arrayBuffer").mockReturnValue(held);
+  paste(reply, [new File([PNG], "photo.heic", { type: "image/heic" })]);
+  await vi.waitFor(() => expect(bytes).toHaveBeenCalled());
+  await userEvent.click(reply);
+  await userEvent.keyboard("{Enter}");
+  await openFromList(env.router, /How much budget/);
+  await vi.waitFor(() => expect(dockedReply()).toBeUndefined());
+  read(new ArrayBuffer(16));
+  await expect
+    .element(page.getByText("'photo.heic' could not be read as an image.").first())
+    .toBeVisible();
+  expect(launches).toEqual([]);
+});
+
+it("saves a new-thread reply's image that is still being taken in as its ask closes", async () => {
+  await using env = await mountInbox({ view: "inbox" });
+  routeToNewThread("studio/copy");
+  await mainRow(/Send the launch note\?/).click();
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await expect.element(reply).toBeVisible();
+  paste(reply, [imageFile("shot.png")]);
+  await act(() => env.router.navigate({ to: "/inbox", search: {} }));
+  await vi.waitFor(() => expect(cardImages()).toEqual({ held: ["shot.png"], saved: ["shot.png"] }));
+});
+
+it("moves or sends a reply only once a file it is taking in has come", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  await using _env = await mountInbox({ view: "inbox", board: RENDER_DESK_BOARD });
+  const launches: OrchestrationV2ThreadLaunchInput[] = [];
+  using _launch = recordLaunches(launches);
+  const overThread = queuedRunEditDraftId(
+    { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id },
+    "inbox:studio/copy",
+  );
+  await mainRow(/Send the launch note\?/).click();
+  await userEvent.click(itemEditor());
+  await insertText("Use this");
+  await vi.waitFor(() => expect(readComposerDraftPrompt(overThread)).toBe("Use this"));
+
+  // As a file pasted from another chat does while it downloads.
+  pendingDraftWork.begin(overThread);
+  await changeDestination(/^New thread in render/);
+  await expect
+    .element(page.getByText("Still bringing attached context into this message.").first())
+    .toBeVisible();
+  expect(dockedReply()).toBeUndefined();
+  expect(readComposerDraftPrompt(overThread)).toBe("Use this");
+  pendingDraftWork.end(overThread);
+  await changeDestination(/^New thread in render/);
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await expect.element(reply).toHaveValue("Use this");
+
+  pendingDraftWork.begin(CARD_DRAFT);
+  await userEvent.click(reply);
+  await userEvent.keyboard("{Enter}");
+  await expect.element(reply).toHaveValue("Use this");
+  await reply.fill("Use that");
+  pendingDraftWork.end(CARD_DRAFT);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launchTexts(launches)).toEqual(["Board copy: Use that"]));
+});
+
+it("keeps a reply that moves to a new thread, and a quote added to it, when the browser's storage is full", async () => {
+  const draftKey = "t3code:fork:board-reply:studio/copy";
+  await using _env = await mountInbox({ view: "inbox", board: RENDER_DESK_BOARD });
+  await mainRow(/Send the launch note\?/).click();
+  await userEvent.click(itemEditor());
+  await insertText("Use this");
+  const setItem = Storage.prototype.setItem;
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+    this: Storage,
+    key,
+    value,
+  ) {
+    if (key === draftKey) throw new DOMException("Full", "QuotaExceededError");
+    setItem.call(this, key, value);
+  });
+  onTestFinished(() => {
+    full.mockRestore();
+    saveReply("studio/copy", null);
+  });
+  await changeDestination(/^New thread in render/);
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await expect.element(reply).toHaveValue("Use this");
+  act(() => appendBoardReplyDraft("studio/copy", "> quoted"));
+  await expect.element(reply).toHaveValue("Use this > quoted");
+});
+
+it("brings what was typed over a thread to the ask's card when its address opens it", async () => {
+  onTestFinished(() => localStorage.removeItem("t3code:fork:board-reply:studio/copy"));
+  await using env = await mountInbox({ view: "inbox" });
+  useComposerDraftStore
+    .getState()
+    .setPrompt(
+      queuedRunEditDraftId(
+        { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id },
+        "inbox:studio/copy",
+      ),
+      "Wait for the numbers",
+    );
+  routeToNewThread("studio/copy");
+  await act(() => env.router.navigate({ to: "/inbox", search: { inboxItem: "studio/copy" } }));
+  await expect
+    .element(page.getByRole("textbox", { name: "Reply" }))
+    .toHaveValue("Wait for the numbers");
 });
 
 const REASONING_CODEX = {

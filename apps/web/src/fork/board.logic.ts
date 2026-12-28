@@ -273,6 +273,10 @@ export const boardAskRevision = (item: RevisedBoardItem) => {
   return FOLDS_REVISION_MARK + JSON.stringify([...revisionFields(item), folds]);
 };
 
+/** The ask as a message typed on it reads it: its bot starting or stopping work changes nothing. */
+export const askTextRevision = (item: RevisedBoardItem) =>
+  boardAskRevision({ ...item, status: null });
+
 /** The revision as builds before folds counted wrote it, to read the records they left. */
 export const legacyBoardAskRevision = (item: RevisedBoardItem) =>
   JSON.stringify(revisionFields(item));

@@ -1879,9 +1879,10 @@ it("leaves ordinary pastes inline and the shortcut to whatever else has focus", 
         cancelable: true,
       }),
     );
-    editor.element().dispatchEvent(pasteEvent(` kept inline ${"x".repeat(33 * 1024)}`));
+    // Words, since one 33 KiB token takes the editor seconds to lay out.
+    editor.element().dispatchEvent(pasteEvent(` kept inline ${"word ".repeat(7_000)}`));
   });
-  await expect.element(editor).toHaveTextContent("kept inline");
+  await expect.poll(() => readComposerDraftPrompt(threadRef)).toContain("kept inline word");
 
   // Stands in for the terminal, which takes Ctrl+Alt+V itself on Windows.
   const terminal = document.body.appendChild(document.createElement("textarea"));

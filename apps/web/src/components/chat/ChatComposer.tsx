@@ -4503,9 +4503,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   // The menu took the keyboard, so give it back now, while the user is still asking.
   const pasteTextAsFileFromMenu = () => {
-    // Reads the selection before the focus call can move it.
     pasteTextAsFile();
-    composerEditorRef.current?.focus();
+    // A frame later: the closing menu still focuses its item, then its button.
+    composerFormRef.current?.ownerDocument.defaultView?.requestAnimationFrame(() =>
+      composerEditorRef.current?.focus(),
+    );
   };
   const onPasteAsFileKeyDown = (event: React.KeyboardEvent<HTMLFormElement>) => {
     // React also bubbles keys from portals, which sit outside the form on screen.

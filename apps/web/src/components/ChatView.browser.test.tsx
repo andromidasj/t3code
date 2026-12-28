@@ -1938,6 +1938,7 @@ it("leaves the keyboard where it went during a slow clipboard read", async () =>
   // From the menu the keyboard is back on the message before the read ends.
   await userEvent.click(menuItem);
   await expect.element(menuItem).not.toBeInTheDocument();
+  await expect.poll(() => document.activeElement).toBe(editor.element());
   await act(async () => finishRead("third log"));
   await expect.element(editor.getByText("pasted-text-3.txt")).toBeVisible();
   await userEvent.keyboard("abc");

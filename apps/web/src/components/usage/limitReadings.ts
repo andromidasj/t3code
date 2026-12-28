@@ -3,10 +3,12 @@ import type {
   ServerProviderUsageWindow,
   UsageLimitSourceSnapshots,
 } from "@t3tools/contracts/providerUsageLimits";
+import { isProviderAvailable, type ServerProvider } from "@t3tools/contracts/server";
 import {
   collectLimitPools,
   displayLimitWindows,
   exhaustedUsageWindow,
+  instanceHubs,
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
@@ -103,6 +105,35 @@ export const httpReads = (sources: UsageLimitSourceSnapshots): readonly LimitRea
     (quotaAccounts ?? []).map(({ windows }) => ({ checkedAt, windows })),
   );
 
+/**
+ * Fork: a hub lists every account it holds, whichever computer asks. Only the ones an agent on the
+ * computer is sent through that hub for are its own to spend.
+ */
+const spendableSources = (
+  providers: readonly ServerProvider[],
+  sources: UsageLimitSourceSnapshots,
+): UsageLimitSourceSnapshots => {
+  const usable = providers.filter(
+    (provider) => provider.enabled && provider.installed && isProviderAvailable(provider),
+  );
+  return sources.flatMap((source) => {
+    // HTTP quota sources route no agents, so nothing tells whose they are.
+    if (source.kind !== "cliproxy") return [source];
+    const drivers = new Set(
+      usable
+        // An agent whose routing could not be read may use any hub.
+        .filter(
+          (provider) =>
+            provider.auth.endpointUnknown === true || instanceHubs(provider, [source]).length > 0,
+        )
+        .map(({ driver }) => driver),
+    );
+    if (drivers.size === 0) return [];
+    const accounts = source.accounts.filter(({ driver }) => drivers.has(driver));
+    return accounts.length === 0 && source.accounts.length > 0 ? [] : [{ ...source, accounts }];
+  });
+};
+
 /** The computers and providers the page's filters leave. */
 export function visibleLimits<Presentation extends LimitPresentation>(
   presentations: ReadonlyMap<EnvironmentId, Presentation>,
@@ -117,11 +148,17 @@ export function visibleLimits<Presentation extends LimitPresentation>(
     [...presentations].flatMap(([id, presentation]) => {
       if (environmentIds !== null && !environmentIds.has(id)) return [];
       const config = presentation.serverConfig;
-      if (hidden.size === 0 || config === null) return [[id, presentation] as const];
+      if (config === null || (hidden.size === 0 && environmentIds === null)) {
+        return [[id, presentation] as const];
+      }
+      const sources =
+        environmentIds === null || !config.usageLimitSources
+          ? config.usageLimitSources
+          : spendableSources(config.providers, config.usageLimitSources);
       const serverConfig = {
         ...config,
         providers: config.providers.filter(isVisible),
-        usageLimitSources: config.usageLimitSources?.flatMap((source) => {
+        usageLimitSources: sources?.flatMap((source) => {
           const accounts = source.accounts.filter(isVisible);
           // A hub left without accounts by the filter has nothing to report missing.
           return accounts.length === 0 && source.accounts.length > 0

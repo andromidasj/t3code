@@ -1,9 +1,17 @@
-import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
-import { type LimitAccount, collectLimitPools } from "@t3tools/shared/usageLimits";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UsageLimitSourceSnapshot } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
+import {
+  type LimitAccount,
+  collectLimitAccounts,
+  collectLimitPools,
+} from "@t3tools/shared/usageLimits";
 import { expect, it } from "vite-plus/test";
 
 import { accountLabel } from "./accountLabel";
-import { blockedUntil, limitFamilies, mainWindow, readPool } from "./limitReadings";
+import { blockedUntil, limitFamilies, mainWindow, readPool, visibleLimits } from "./limitReadings";
 
 const NOW = Date.parse("2026-12-26T12:00:00.000Z");
 const iso = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
@@ -126,4 +134,70 @@ it("names an account by as much as tells it from the ones beside it", () => {
     (one, _, all) => accountLabel(one, all, () => "Account AE"),
   );
   expect(hidden).toEqual(["Account AE · #111111", "Account AE · Team"]);
+});
+
+it("shows a chosen computer only the accounts its agents can spend", () => {
+  const laptop = EnvironmentId.make("laptop");
+  const server = EnvironmentId.make("server");
+  const agent = (
+    driver: string,
+    auth: Partial<ServerProvider["auth"]>,
+    own?: string,
+  ): ServerProvider => ({
+    instanceId: ProviderInstanceId.make(driver),
+    driver: ProviderDriverKind.make(driver),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated", ...(own ? { email: `${own}@example.com` } : {}), ...auth },
+    checkedAt: iso(-2),
+    models: [],
+    slashCommands: [],
+    skills: [],
+    ...(own ? { usageLimits: account(own, driver, [["weekly", 20, 600]]).limits } : {}),
+  });
+  const hub = (
+    origin: string,
+    ...accounts: ReadonlyArray<readonly [name: string, driver: string]>
+  ): UsageLimitSourceSnapshot => ({
+    id: UsageLimitSourceId.make(new URL(origin).hostname),
+    kind: "cliproxy",
+    label: origin,
+    origin,
+    endpoint: origin,
+    checkedAt: iso(-2),
+    accounts: accounts.map(([name, driver]) => ({
+      id: `${name}.json`,
+      driver: ProviderDriverKind.make(driver),
+      email: `${name}@example.com`,
+      usageLimits: account(name, driver, [["weekly", 20, 600]]).limits,
+    })),
+  });
+  const work = hub("https://work.example", ["office", "claudeAgent"], ["spare", "claudeAgent"]);
+  const shared = hub("https://shared.example", ["home", "claudeAgent"], ["personal", "codex"]);
+  const computer = (label: string, providers: ServerProvider[]) => ({
+    entry: { target: { label } },
+    serverConfig: { providers, usageLimitSources: [work, shared] },
+  });
+  const shown = (claude: Partial<ServerProvider["auth"]>, chosen: EnvironmentId | null) =>
+    collectLimitAccounts(
+      visibleLimits(
+        new Map([
+          [laptop, computer("Laptop", [agent("claudeAgent", claude), agent("codex", {}, "job")])],
+          [server, computer("Server", [])],
+        ]),
+        chosen && new Set([chosen]),
+        new Set(),
+      ),
+    )
+      .map(({ email }) => email?.split("@")[0])
+      .sort();
+
+  const routed = { endpoint: "https://work.example" };
+  expect(shown(routed, laptop)).toEqual(["job", "office", "spare"]);
+  expect(shown(routed, server)).toEqual([]);
+  expect(shown(routed, null)).toEqual(["home", "job", "office", "personal", "spare"]);
+  // Routing that could not be read hides none of that agent's accounts.
+  expect(shown({ endpointUnknown: true }, laptop)).toEqual(["home", "job", "office", "spare"]);
 });

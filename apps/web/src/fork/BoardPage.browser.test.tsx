@@ -10,7 +10,7 @@ import {
 } from "@t3tools/shared/keybindings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -23,7 +23,12 @@ import "./BoardPage";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { refreshArchivedThreadsForEnvironment } from "~/lib/archivedThreadsState";
 import { getRouter } from "~/router";
-import { readComposerDraftPrompt } from "~/composerDraftStore";
+import {
+  DraftId,
+  queuedRunEditDraftId,
+  readComposerDraftPrompt,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   ENVIRONMENT_ID,
@@ -1668,6 +1673,130 @@ it("renders bare and backticked t3-board:// URIs as clickable board links and st
   // The fenced code block stays literal text, not a link.
   const preText = document.querySelector("pre")?.textContent ?? "";
   expect(preText).toContain("t3-board://studio/budget");
+});
+
+it("gives a dropped or pasted file to the one card it is meant for", async () => {
+  using _environment = installFakeEnvironment([THREAD, DESK_THREAD]);
+  const thread = `t3-thread://v2/${ENVIRONMENT_ID}/${DESK_THREAD.id}`;
+  const item = (id: string, ask: string, details: string) => ({
+    id,
+    ask,
+    details,
+    type: "decide",
+    when: "now",
+    options: ["Yes", "No"],
+    thread,
+  });
+  const items = [
+    item("outer", "Ship it?", "[Set the limit](t3-board://render/inner)"),
+    item("inner", "Set the limit?", ""),
+  ];
+  const desks = [{ name: "Render scenarios", slug: "render", items }];
+  using _board = declareBoard(() => ({ desks }));
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  onTestFinished(() => {
+    useComposerDraftStore.setState({ draftsByThreadKey: {} });
+  });
+  const { app } = await mountBoard();
+  await using _app = app;
+  await page.getByRole("button", { name: /Ship it\?/ }).click();
+  const linked = () => document.querySelector<HTMLElement>("[data-fork-board-card]");
+  await vi.waitFor(() => expect(linked()).not.toBeNull());
+  linked()!.querySelector<HTMLElement>("button[aria-expanded]")!.click();
+  await vi.waitFor(() => expect(linked()!.querySelector("form")).not.toBeNull());
+
+  const held = (id: string) =>
+    useComposerDraftStore
+      .getState()
+      .getComposerDraft(DraftId.make(`fork-board-reply-render%2F${id}`))
+      ?.files.map(({ name }) => name) ?? [];
+  const drop = (over: Element, name: string) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([name], name, { type: "text/markdown" }));
+    over.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
+  };
+  drop(linked()!, "inner.md");
+  await vi.waitFor(() => expect(held("inner")).toEqual(["inner.md"]));
+  drop(linked()!.parentElement!, "outer.md");
+  await vi.waitFor(() => expect(held("outer")).toEqual(["outer.md"]));
+  expect(held("inner")).toEqual(["inner.md"]);
+
+  // Pasted with nothing focused, a file goes to the open item, and not once its tab is hidden.
+  const paste = (name: string) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([name], name, { type: "text/markdown" }));
+    (document.activeElement as HTMLElement | null)?.blur();
+    return document.body.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+    );
+  };
+  expect(paste("pasted.md")).toBe(false);
+  await vi.waitFor(() => expect(held("outer")).toEqual(["outer.md", "pasted.md"]));
+  await page.getByRole("tab", { name: "Bot chat" }).click();
+  await vi.waitFor(() => expect(activeTab()).toBe("Bot chat"));
+  expect(paste("hidden.md")).toBe(true);
+});
+
+it("brings an answer typed over a thread in the Inbox along as Change moves it, or says it stays", async () => {
+  using _environment = installFakeEnvironment([THREAD, DESK_THREAD]);
+  const item = {
+    id: "release",
+    ask: "Ship it?",
+    type: "decide",
+    when: "now",
+    options: ["Yes", "No"],
+    thread: `t3-thread://v2/${ENVIRONMENT_ID}/${DESK_THREAD.id}`,
+  };
+  const desks = [{ name: "Render scenarios", slug: "render", items: [item] }];
+  using _board = declareBoard(() => ({ desks }));
+  useBoardPanelStore.setState({ open: false, selection: null, choices: {} });
+  onTestFinished(() => {
+    useComposerDraftStore.setState({ draftsByThreadKey: {} });
+    localStorage.removeItem("t3code:fork:board-reply:render/release");
+    localStorage.removeItem("t3code:fork:board-answer-routes");
+  });
+  const { app } = await mountBoard();
+  await using _app = app;
+  const overThread = queuedRunEditDraftId(
+    { environmentId: ENVIRONMENT_ID, threadId: DESK_THREAD.id },
+    "inbox:render/release",
+  );
+  const store = useComposerDraftStore.getState;
+  const file = new File(["Notes"], "notes.md", { type: "text/markdown" });
+  store().setPrompt(overThread, "Wait for the numbers");
+  store().addFiles(overThread, [
+    {
+      type: "file",
+      id: "notes",
+      name: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      file,
+    },
+  ]);
+  const change = async (name: RegExp) => {
+    await page.getByRole("button", { name: "Change where answers go" }).first().click();
+    await page.getByRole("menuitemradio", { name }).first().click();
+  };
+
+  await page.getByRole("button", { name: /Ship it\?/ }).click();
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await expect.element(reply).toHaveValue("");
+  await change(/^New thread in /);
+  await expect.element(reply).toHaveValue("Wait for the numbers");
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-board-reply-attachments]")?.textContent).toContain(
+      "notes.md",
+    ),
+  );
+
+  store().setPrompt(overThread, "Another take");
+  await change(new RegExp(`Thread ${DESK_THREAD.id}`));
+  await expect
+    .element(page.getByText(/Another answer typed for this ask stays where it was/).first())
+    .toBeVisible();
+  await expect.element(reply).toHaveValue("Wait for the numbers");
+  expect(readComposerDraftPrompt(overThread)).toBe("Another take");
 });
 
 it("keeps the Work stage across profile and environment changes without showing reader data", async () => {

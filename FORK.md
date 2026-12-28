@@ -267,7 +267,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      An item's details open with its summary; its History, Background and For … sections sit
      folded below the rest. Under the summary, one button per answer (the bot's recommended one
      filled; a `do` item with none gets Done, Snooze and Can't) and a reply box that grows with
-     its text (Enter and Shift+Enter work as in the chat composer) each post
+     its text (Enter and Shift+Enter work as in the chat composer) and takes images and files each post
      `Board <id>: <answer>` through the normal send, queued behind a running turn rather than
      steering it. Sending closes the item and puts focus back on its row in the list (the
      Board's panel closes; a thread's Board tab goes back to its list). Answers go to the item's
@@ -560,8 +560,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      "Following up on: <ask> · …"; only its tooltip shows
      the `Board <id>:` prefix and the thread's model, and the provider's predicted next prompt stays off there. An ask
      without answer buttons says to type the answer. What is typed on an ask follows it when its answers go
-     elsewhere, to a thread's composer or a new thread's reply field; that field takes only text, so attachments
-     leave their names in it and stay with the thread, and a notice says so. Under the full conversation the card sits
+     elsewhere, to a thread's composer or a new thread's reply field, attachments included; other context a
+     composer holds (terminal snippets, reviews) stays with the thread, and a notice says so. **Change** on the
+     Board brings it to the item's own reply field. An answer whose ask is rewritten, rerouted, answered or
+     closed while its files upload stays unsent, with a notice why. Under the full conversation the card sits
      on its own tinted surface labelled **Your ask**. A `## Your questions` section in the ask's
      details (one `### <question> · <time>` per follow-up its bot answered, the answer under it)
      shows as a section of its own just above the answers, long answers clamped with Show all; one
@@ -575,7 +577,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      shows the text on the open card, else opens the ask in its Space and tab, or its closed view,
      else says it's gone. Wherever your answer shows, a quote in it reads as “its words” (your
      comment), an image as [image], and any other attachment, file or thread by its name. An ask whose answers start a new thread has the same layout, with a reply field where the
-     composer would be that says where answers go (Change picks elsewhere); a link to an ask's page opens it over its
+     composer would be that says where answers go (Change picks elsewhere) and takes pasted, dropped or picked
+     images and files as the composer does; a link to an ask's page opens it over its
      thread as its row does. Neither that ask nor the Board offers Cite, having no composer. Right after an answer, a "Sent to
      <thread>" bar, the thread's name its link, floats just above the composer of the ask the Inbox
      advanced to (for a card-alone ask, above its reply field), out of the

@@ -2,7 +2,7 @@ import type { RefObject } from "react";
 
 import { toastManager } from "~/components/ui/toast";
 
-import { boardAnswerMessage } from "./boardAnswer.logic";
+import { ATTACHED_ANSWER, boardAnswerMessage } from "./boardAnswer.logic";
 
 /** What the composer needs to answer the open Inbox item instead of sending a plain message. */
 export interface ForkBoardAnswer {
@@ -54,5 +54,5 @@ export function forkBoardAnswerBlockedAtDispatch(answer: ForkBoardAnswer): strin
 
 /** `Board <id>: <text>`; an answer that is only attachments still names the item. */
 export function forkBoardAnswerText(answer: ForkBoardAnswer, text: string): string {
-  return boardAnswerMessage(answer.itemId, text.trim() === "" ? "(see attached)" : text);
+  return boardAnswerMessage(answer.itemId, text.trim() === "" ? ATTACHED_ANSWER : text);
 }

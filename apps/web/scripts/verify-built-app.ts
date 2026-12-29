@@ -284,7 +284,11 @@ interface Step {
 
 /** What the check opens, in order, without a reload between them. Edit the texts when a design moves them. */
 const steps = (thread: (id: string) => string): ReadonlyArray<Step> => [
-  { name: "inbox", path: "/inbox", shows: ["Send the 34 winter storage invoices?"] },
+  {
+    name: "front-desk",
+    path: "/inbox",
+    shows: ["Front desk", "New work in", "Send the 34 winter storage invoices?"],
+  },
   {
     name: "ask",
     path: "/inbox?inboxItem=harbour-hub/double-booking",
@@ -424,9 +428,34 @@ async function check(server: RunningServer) {
         }
       });
       // Every later step needs a connected app too, and would only wait out its own timeout.
-      if (name === "inbox" && problems.length > 0) return problems;
+      if (name === "front-desk" && problems.length > 0) return problems;
     }
+    await step("front-desk-answer", async () => {
+      await page.goto(`${origin}/inbox?inboxItem=harbour-hub/booking-shape`);
+      await page.getByText("Per berth").filter({ visible: true }).first().waitFor();
+      await page.getByTestId("composer-editor").click();
+      await page.keyboard.insertText("Per booking, and keep the old table for a month.");
+      await page.keyboard.press("Enter");
+      await until("the desk's thread to take the answer", async () =>
+        (await threadText(server, "harbour-desk")).includes("keep the old table for a month")
+          ? true
+          : null,
+      );
+    });
+    await step("front-desk-reply", async () => {
+      await page.goto(`${origin}/inbox?deskThread=${environmentId}:overdue-letters`);
+      await page.getByText("Reply to").filter({ visible: true }).first().waitFor();
+      await page.getByTestId("composer-editor").click();
+      await page.keyboard.insertText("Sign it from the front desk.");
+      await page.keyboard.press("Enter");
+      await until("the thread to take the reply", async () =>
+        (await threadText(server, "overdue-letters")).includes("Sign it from the front desk")
+          ? true
+          : null,
+      );
+    });
     await step("send-a-message", async () => {
+      await page.goto(`${origin}${thread("overdue-letters")}`);
       await page.getByRole("textbox", { name: /^Message/ }).click();
       await page.keyboard.insertText("One more thing: sign it from the whole library.");
       await page.keyboard.press("Enter");

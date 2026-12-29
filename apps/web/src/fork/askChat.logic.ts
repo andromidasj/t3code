@@ -60,6 +60,7 @@ const EXPLAIN_PROMPT = `Explain this question so I can answer it without reading
 - What has changed since you asked, if anything
 - What happens with each choice
 - What you'd pick and why
+
 Only explain. This is not an answer or an approval, so don't change or start anything.`;
 
 export const askExplainPrompt = (ask: ThreadAsk): string =>

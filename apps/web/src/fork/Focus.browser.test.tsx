@@ -39,6 +39,7 @@ import {
 } from "../../test/fakeEnvironment";
 import { act, render } from "../../test/render";
 import { __isBoardReadingForTests, __resetBoardDataForTests } from "./boardData";
+import { releaseHeldAnswer, undoHeldAnswer } from "./focusHold";
 import { useFocusStore } from "./focusView";
 import { DEFAULT_FORK_SETTINGS, updateForkSettings, type InboxLayout } from "./forkSettings";
 import { useInboxUiStore } from "./inboxUiStore";
@@ -224,6 +225,7 @@ async function mountFocus(
   }
   localStorage.setItem("t3code:fork:r1:needs-view", JSON.stringify("focus"));
   useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
+  undoHeldAnswer();
   useFocusStore.setState(useFocusStore.getInitialState(), true);
   useInboxUiStore.setState(useInboxUiStore.getInitialState(), true);
   updateForkSettings({
@@ -245,6 +247,8 @@ async function mountFocus(
   // The app starts it as it loads.
   stack.defer(startWorkspaceFocusIn(document));
   stack.use(await render(<AppRoot router={router} />, { router: false }));
+  // Not one that would go out as the page closes.
+  stack.defer(() => void undoHeldAnswer());
   stack.defer(() =>
     vi.waitFor(() => expect(__isBoardReadingForTests()).toBe(false), { timeout: 5000 }),
   );
@@ -270,6 +274,8 @@ const sentTexts = () =>
   dispatchedCommands().flatMap((command) =>
     command.type === "message.dispatch" && "text" in command ? [command.text] : [],
   );
+/** Ends the moment an answer can be taken back in. */
+const letGo = () => act(() => releaseHeldAnswer());
 const decisions = () =>
   dispatchedCommands().filter((command) => command.type === "runtime-request.respond");
 const editor = () => page.getByRole("textbox", { name: /^Message/ });
@@ -365,16 +371,22 @@ it("opens on the first decision, and an answer brings the next with the tray whe
 
   await userEvent.keyboard("1");
   await expect.element(card(NOTE)).toBeVisible();
-  expect(sentTexts()).toEqual(["Board cover: Harbor photo"]);
   expect(progress()).toBe("2 of 3");
   expect(trayBox()).toEqual(box);
-  await expect.element(tray().getByText("Sent “Harbor photo”")).toBeVisible();
+  await expect.element(tray().getByText("Answered “Harbor photo”")).toBeVisible();
+  expect(sentTexts()).toEqual([]);
 
   // No options, one button for the reply: still the same tray.
   await userEvent.keyboard("2");
   await expect.element(card(HOURS)).toBeVisible();
   expect(trayBox()).toEqual(box);
-  expect(sentTexts()).toEqual(["Board cover: Harbor photo", "Board note: Hold"]);
+  // The second answer sends the first; its own moment is still on.
+  await vi.waitFor(() => expect(sentTexts()).toEqual(["Board cover: Harbor photo"]));
+  await letGo();
+  await vi.waitFor(() =>
+    expect(sentTexts()).toEqual(["Board cover: Harbor photo", "Board note: Hold"]),
+  );
+  await expect.element(tray().getByText("Sent “Hold”")).toBeVisible();
 });
 
 it("folds the evidence at its first heading, names it and opens it with E", async () => {
@@ -394,7 +406,8 @@ it("sends once for a double click and for a held key, and answers nothing on the
     .getByRole("button", { name: /Harbor photo/ })
     .dblClick();
   await expect.element(card(NOTE)).toBeVisible();
-  expect(sentTexts()).toEqual(["Board cover: Harbor photo"]);
+  await letGo();
+  await vi.waitFor(() => expect(sentTexts()).toEqual(["Board cover: Harbor photo"]));
 
   const press = (autoRepeat: boolean) =>
     cdp().send("Input.dispatchKeyEvent", {
@@ -408,13 +421,64 @@ it("sends once for a double click and for a held key, and answers nothing on the
   // Past the moment that drops a second press of the click's own.
   await vi.waitFor(async () => {
     await press(false);
-    expect(sentTexts()).toHaveLength(2);
+    expect(card(HOURS).query()).not.toBeNull();
   });
   await press(true);
   await press(true);
   await cdp().send("Input.dispatchKeyEvent", { type: "keyUp", key: "1", code: "Digit1" });
   await expect.element(card(HOURS)).toBeVisible();
-  expect(sentTexts()).toEqual(["Board cover: Harbor photo", "Board note: Send it"]);
+  await letGo();
+  await vi.waitFor(() =>
+    expect(sentTexts()).toEqual(["Board cover: Harbor photo", "Board note: Send it"]),
+  );
+});
+
+it("takes the last answer back with Z, in its place and unsent", async () => {
+  await using _env = await mountFocus();
+  await expect.element(card(COVER)).toBeVisible();
+  await userEvent.keyboard("2");
+  await expect.element(card(NOTE)).toBeVisible();
+  await userEvent.keyboard("z");
+  await expect.element(card(COVER)).toBeVisible();
+  expect(progress()).toBe("1 of 3");
+  await expect.element(tray().getByRole("button", { name: /Harbor photo/ })).toBeVisible();
+  await letGo();
+  expect(sentTexts()).toEqual([]);
+});
+
+it("asks again when an answer doesn't go out", async () => {
+  await using _env = await mountFocus({
+    holdCommand: (command) => command.type === "message.dispatch",
+  });
+  await expect.element(card(COVER)).toBeVisible();
+  await userEvent.keyboard("1");
+  await expect.element(card(NOTE)).toBeVisible();
+  expect(progress()).toBe("2 of 3");
+  await letGo();
+  await vi.waitFor(() => expect(sentTexts()).toHaveLength(1));
+  await act(() => rejectPendingCommand("The machine is full"));
+  await expect.element(page.getByText("The machine is full")).toBeVisible();
+  // Still on the next one: it waits in its own place, and is offered again.
+  await expect.element(card(NOTE)).toBeVisible();
+  await page.getByRole("button", { name: /up next/ }).click();
+  await expect.element(page.getByRole("menuitem", { name: COVER })).toBeVisible();
+});
+
+it("brings an answer a closed window left unsent back as a draft", async () => {
+  localStorage.setItem(
+    "t3code:fork:r1:held-answer",
+    JSON.stringify({ key: "bakery/note", answer: "Hold", until: 0 }),
+  );
+  await using _env = await mountFocus();
+  await expect.element(page.getByText("Your last answer wasn't sent")).toBeVisible();
+  expect(localStorage.getItem("t3code:fork:r1:held-answer")).toBeNull();
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await expect.element(card(NOTE)).toBeVisible();
+  await tray()
+    .getByRole("button", { name: /^Draft/ })
+    .click();
+  await expect.element(editor()).toMatchTextContent("Hold");
+  expect(sentTexts()).toEqual([]);
 });
 
 it("writes a reply in the ask's own chat with R, and Escape brings the answers back with the draft kept", async () => {
@@ -627,7 +691,8 @@ it("lists what can wait with its answers inline, answered rows keeping their pla
   await list.getByRole("button", { name: "Serif" }).click();
   await expect.element(list.getByText("You answered: Serif")).toBeVisible();
   expect(rows()).toEqual(order);
-  expect(sentTexts()).toEqual(["Board font: Serif"]);
+  await letGo();
+  await vi.waitFor(() => expect(sentTexts()).toEqual(["Board font: Serif"]));
 
   // One opened from here comes back here.
   await list

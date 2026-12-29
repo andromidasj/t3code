@@ -26,6 +26,7 @@ export const INBOX_SHORTCUT_IDS = [
   "reply",
   "later",
   "unfold",
+  "undo",
 ] as const;
 
 export type InboxShortcutId = (typeof INBOX_SHORTCUT_IDS)[number];
@@ -68,6 +69,7 @@ export const DEFAULT_INBOX_SHORTCUTS: InboxShortcuts = {
   reply: "r",
   later: "s",
   unfold: "e",
+  undo: "z",
 };
 
 /** Whether a value can be the action's shortcut; a digit key takes any digit 1–9, kept as given. */
@@ -358,6 +360,7 @@ const YIELDS_TO: Readonly<Record<InboxShortcutId, (command: string) => boolean>>
   reply: () => false,
   later: () => false,
   unfold: () => false,
+  undo: () => false,
 };
 
 /** The app commands each action deliberately takes over while the Inbox is shown. */
@@ -379,6 +382,7 @@ const TAKES_OVER: Readonly<Record<InboxShortcutId, (command: string) => boolean>
   reply: () => false,
   later: () => false,
   unfold: () => false,
+  undo: () => false,
 };
 
 /**

@@ -28,6 +28,8 @@ import {
   useBoardSentAnswers,
 } from "./boardSentAnswers";
 import { useBoardThreads } from "./boardThreads";
+import { holdAnswer, useFocusHold } from "./focusHold";
+import { useFocusStore } from "./focusView";
 import { boardAnswerRecheck } from "./useInbox";
 
 /** Where an ask's answers go now, and a way to send them elsewhere (as BoardItemAnswer has it). */
@@ -79,7 +81,9 @@ export function useFocusAnswer(
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sent = findBoardSentAnswer(sentAnswers, row.key, row.item);
-  const open = sent === null && row.item.status !== "working";
+  const held = useFocusHold((state) => (state.held?.key === row.key ? state.held.answer : null));
+  const leaving = useFocusHold((state) => state.going.includes(row.key));
+  const open = sent === null && row.item.status !== "working" && held === null && !leaving;
   const { placed, connected } = destination;
   const locked = !open || pending !== null || !connected;
 
@@ -93,44 +97,20 @@ export function useFocusAnswer(
     };
   }, []);
 
-  const problem = (result: Exclude<BoardAnswerSendResult, { readonly kind: "sent" }>) => {
-    switch (result.kind) {
-      case "skipped":
-        return gt`Another answer for this ask is still sending.`;
-      case "no-model":
-        return gt`${{ project: result.projectTitle }} has no model to start a thread with.`;
-      case "blocked":
-        return result.message;
-      case "failed":
-        return result.interrupted ? null : (result.message ?? gt`Couldn't send the answer.`);
-    }
-  };
-
-  const send = async (answer: string) => {
-    // Read synchronously: a second press can come before the first one renders.
-    if (locked || placed === null || going.current) return;
-    going.current = true;
-    const recheck = boardAnswerRecheck(row, environments, gt);
-    setPending(answer);
-    setError(null);
-    await catchUp(row.desk.environmentId ?? null);
+  /** Sends the answer held for a moment, as it read at the press; false leaves the ask unanswered. */
+  const deliver = async (
+    answer: string,
+    target: NonNullable<typeof placed>,
+    recheck: () => string | null,
+  ): Promise<boolean> => {
     const changed = recheck();
     const result: BoardAnswerSendResult =
       changed !== null
         ? { kind: "blocked", message: changed }
-        : await sendAnswer({
-            itemKey: row.key,
-            item: row.item,
-            target: placed,
-            text: answer,
-            recheck,
-          });
-    going.current = false;
-    setPending(null);
+        : await sendAnswer({ itemKey: row.key, item: row.item, target, text: answer, recheck });
     if (result.kind !== "sent") {
-      if (mounted.current) setError(problem(result));
-      else toastBoardSendFailure(result, gt);
-      return;
+      toastBoardSendFailure(result, gt);
+      return false;
     }
     setSentAnswers((current) =>
       recordBoardSentAnswer(current, row.key, {
@@ -142,7 +122,28 @@ export function useFocusAnswer(
         messageId: result.messageId,
       }),
     );
+    useFocusStore.setState({ sent: { key: row.key, at: Date.now() } });
+    return true;
+  };
+
+  const send = async (answer: string) => {
+    // Read synchronously: a second press can come before the first one renders.
+    if (locked || placed === null || going.current) return;
+    going.current = true;
+    const recheck = boardAnswerRecheck(row, environments, gt);
+    setPending(answer);
+    setError(null);
+    await catchUp(row.desk.environmentId ?? null);
+    going.current = false;
+    setPending(null);
+    const changed = recheck();
+    if (changed !== null) {
+      if (mounted.current) setError(changed);
+      else toastBoardSendFailure({ kind: "blocked", message: changed }, gt);
+      return;
+    }
+    holdAnswer(row.key, answer, () => deliver(answer, placed, recheck));
     onSent();
   };
-  return { send, sent, pending, error, locked, open };
+  return { send, sent, held, pending, error, locked, open };
 }

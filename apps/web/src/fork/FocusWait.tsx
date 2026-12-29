@@ -14,7 +14,7 @@ import { boardItemDomain, findBoardItem, plainBoardText } from "./board.logic";
 import { boardAnswerPreview, boardItemAnswers } from "./boardAnswer.logic";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { inlineOptions, stableRows, type FocusRow } from "./focus.logic";
-import { useDestinationName } from "./FocusTray";
+import { FocusUndoButton, useDestinationName } from "./FocusTray";
 import { inboxMovePlace, type InboxItemEntry } from "./inbox.logic";
 import { InboxGroup, InboxListRow, InboxRowLines, InboxRowMenu, InboxRows } from "./InboxListRow";
 import { InboxEmpty, InboxListBody, useInboxListProps } from "./InboxListShell";
@@ -231,15 +231,17 @@ function FocusWaitAnswers(props: {
   const place = inboxMovePlace(props.focus.all, row.key);
   const owner = scopedLinkRef(row.item.thread ?? row.desk.thread);
   const options = inlineOptions(boardItemAnswers(row.item));
+  const given = answer.held ?? answer.sent?.answer;
   if (!answer.open) {
     return (
       <span className="relative flex w-80 shrink-0 items-center justify-end gap-1.5 pe-3 text-muted-foreground text-xs @max-3xl/inbox:hidden">
         <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
         <span className="min-w-0 truncate">
-          {answer.sent === null
+          {given === undefined
             ? gt`Answered`
-            : gt`You answered: ${{ answer: boardAnswerPreview(answer.sent.answer) }}`}
+            : gt`You answered: ${{ answer: boardAnswerPreview(given) }}`}
         </span>
+        {answer.held === null ? null : <FocusUndoButton />}
       </span>
     );
   }

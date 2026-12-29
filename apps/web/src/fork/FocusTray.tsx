@@ -19,7 +19,8 @@ import { boardAnswerPreview, boardDestinationKey, boardItemAnswers } from "./boa
 import { AnswerRouteMenu } from "./BoardItemAnswer";
 import { BoardNewThreadControls } from "./BoardNewThreadControls";
 import { useBoardSentAnswers } from "./boardSentAnswers";
-import { useFocusStore } from "./focusView";
+import { useFocusHold } from "./focusHold";
+import { focusPageActions, useFocusStore } from "./focusView";
 import { useForkSettings } from "./forkSettings";
 import type { InboxModel, InboxMovePlace } from "./inbox.logic";
 import { InboxMoveMenuItems } from "./InboxMoveMenu";
@@ -322,7 +323,11 @@ export function FocusAskTray(props: {
         )
       }
     >
-      {answer.sent !== null ? (
+      {answer.held !== null ? (
+        <FocusTrayNote action={<FocusNextButton onNext={props.onNext} />}>
+          {gt`You answered: ${{ answer: boardAnswerPreview(answer.held) }}`}
+        </FocusTrayNote>
+      ) : answer.sent !== null ? (
         <FocusTrayNote action={<FocusNextButton onNext={props.onNext} />}>
           {gt`You answered: ${{ answer: boardAnswerPreview(answer.sent.answer) }}`}
         </FocusTrayNote>
@@ -381,12 +386,49 @@ export function FocusDestination(props: { readonly target: FocusTarget }) {
   );
 }
 
+/** "Answered "Harbor photo"  Undo": the answer before this decision, while it can be taken back. */
+function FocusHeldLine(props: { readonly answer: string }) {
+  const gt = useGT();
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <CheckIcon aria-hidden className="size-3.5 shrink-0" />
+      <span className="min-w-0 truncate">
+        {gt`Answered “${{ answer: boardAnswerPreview(props.answer) }}”`}
+      </span>
+      <FocusUndoButton />
+    </span>
+  );
+}
+
+/** Takes the held answer back, and opens its ask again. */
+export function FocusUndoButton() {
+  const { inboxShortcuts } = useForkSettings();
+  const keyLabel = inboxShortcutLabel(inboxShortcuts, "undo", navigator.platform);
+  return (
+    <button
+      type="button"
+      data-focus-undo
+      className={cn("shrink-0 cursor-pointer", ASK_LINK_CLASS)}
+      aria-keyshortcuts={inboxAriaKeyShortcut(inboxShortcuts, "undo", navigator.platform)}
+      onClick={() => focusPageActions()?.undo()}
+    >
+      <T context="takes back the answer just given">Undo</T>
+      {keyLabel === null ? null : (
+        <Kbd aria-hidden className="ms-1.5">
+          {keyLabel}
+        </Kbd>
+      )}
+    </button>
+  );
+}
+
 /** How long the line for an answer that went out stays. */
 const SENT_LINE_MS = 8_000;
 
 /** "Sent "Harbor photo" to Reader survey": the answer before this decision, for a moment. */
 export function FocusSentLine() {
   const gt = useGT();
+  const held = useFocusHold((state) => state.held);
   const notice = useFocusStore((state) => state.sent);
   const [sentAnswers] = useBoardSentAnswers();
   const at = notice?.at ?? null;
@@ -400,6 +442,7 @@ export function FocusSentLine() {
     return () => clearTimeout(timer);
   }, [at]);
   const entry = notice === null ? undefined : sentAnswers[notice.key];
+  if (held !== null) return <FocusHeldLine answer={held.answer} />;
   if (entry === undefined) return null;
   return (
     <span data-focus-sent className="flex min-w-0 items-center gap-1.5">

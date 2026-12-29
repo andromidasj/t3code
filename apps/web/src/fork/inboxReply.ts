@@ -214,6 +214,14 @@ export function useHasInboxReply(itemKey: string): boolean {
   return overThread || attached || onCard;
 }
 
+/** useHasInboxReply, read now. */
+export const hasInboxReply = (itemKey: string): boolean =>
+  askDraftKeys(itemKey).length > 0 ||
+  composerDraftHasUserContent(
+    useComposerDraftStore.getState().draftsByThreadKey[replyAttachmentsDraftId(itemKey)],
+  ) ||
+  readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft) !== null;
+
 /**
  * Brings what is typed or attached for an ask to where it opens now: over `thread`, or its card
  * alone (null). It stays put when the new place has text of its own or isn't a thread this client

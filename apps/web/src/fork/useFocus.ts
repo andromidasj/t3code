@@ -13,6 +13,7 @@ import {
   splitFocus,
   type FocusRow,
 } from "./focus.logic";
+import { useFocusHold } from "./focusHold";
 import { useFocusStore, writeFocusQueue } from "./focusView";
 import type { InboxModel } from "./inbox.logic";
 import { useActiveSpaceViewKey } from "./inboxView";
@@ -43,7 +44,14 @@ export function useFocus(active: boolean) {
   const split = splitShown(all, now, focusWaiting(stored).join("\n"));
   const { wait } = split;
   // A request answered here is over, though its thread takes a moment to say so.
-  const today = split.today.filter((row) => !(now - (acted[row.key] ?? 0) < ACTED_MS));
+  const leaving = useFocusHold((state) => state.going);
+  const heldKey = useFocusHold((state) => state.held?.key ?? null);
+  const today = split.today.filter(
+    (row) =>
+      row.key !== heldKey &&
+      !leaving.includes(row.key) &&
+      !(now - (acted[row.key] ?? 0) < ACTED_MS),
+  );
   const unsure = (key: string) => {
     // A request's key starts with its thread's environment (inboxRequestKey), an ask's never does.
     const environmentId = key.slice(0, Math.max(0, key.indexOf(":")));
@@ -67,7 +75,7 @@ export function useFocus(active: boolean) {
   useEffect(() => {
     if (changed) writeFocusQueue(spaceKey, queue);
   }, [changed, queue, spaceKey]);
-  const rows = new Map<string, FocusRow>([...today, ...wait].map((row) => [row.key, row]));
+  const rows = new Map<string, FocusRow>([...split.today, ...wait].map((row) => [row.key, row]));
   const waiting = focusWaiting(queue).flatMap((key) => rows.get(key) ?? []);
   return {
     all,

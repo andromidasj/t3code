@@ -24,6 +24,7 @@ import {
 } from "~/components/ui/empty";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { SidebarInset } from "~/components/ui/sidebar";
+import { toastManager } from "~/components/ui/toast";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
@@ -55,6 +56,7 @@ import {
   FocusTray,
   FocusTrayNote,
 } from "./FocusTray";
+import { leftAnswerDelay, releaseHeldAnswer, takeLeftAnswer, undoHeldAnswer } from "./focusHold";
 import { FocusWait } from "./FocusWait";
 import {
   focusPageActions,
@@ -70,7 +72,7 @@ import { useInboxItemScope } from "./InboxItemScope";
 import { InboxAskScroll, useMarkInboxAskRead } from "./InboxItemView";
 import { inboxKeyActs } from "./inboxKeys";
 import { InboxFindAsk } from "./InboxPage";
-import { useInboxReplyHere } from "./inboxReply";
+import { hasInboxReply, saveReply, useInboxReplyHere } from "./inboxReply";
 import { useInboxRequestLabels } from "./InboxRequestBar";
 import { useInboxRequestThread } from "./inboxRequests";
 import { InboxRightPanel, useInboxPanelRef } from "./InboxRightPanel";
@@ -282,10 +284,47 @@ export function FocusPage() {
     const row = today[place - 1];
     if (row !== undefined) void openKey(row.key);
   });
+  const undo = useStableCallback(() => {
+    const key = undoHeldAnswer();
+    if (key !== null && !inWait) void openKey(key);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an answer still held goes out as its Space or this page leaves, where Undo no longer shows
+  useEffect(
+    () => releaseHeldAnswer,
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- another Space is another page of answers
+    [spaceKey],
+  );
+  const bringBack = useStableCallback((left: { readonly key: string; readonly answer: string }) => {
+    if (!hasInboxReply(left.key)) saveReply(left.key, left.answer);
+    const row = focus.rows.get(left.key);
+    toastManager.add({
+      type: "info",
+      title: gt`Your last answer wasn't sent`,
+      description: gt`T3 Code closed before it went out. It is kept as a draft.`,
+      ...(row === undefined
+        ? {}
+        : {
+            actionProps: {
+              children: gt({ context: "opens the ask whose answer wasn't sent" })`Open`,
+              onClick: () => void openKey(left.key),
+            },
+          }),
+    });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an answer a closed window left unsent comes back once, when no window can still be sending it
+  useEffect(() => {
+    const delay = ready ? leftAnswerDelay() : null;
+    if (delay === null) return;
+    const timer = setTimeout(() => {
+      const left = takeLeftAnswer();
+      if (left !== null) bringBack(left);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [bringBack, ready]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- answers, moves and keys outside this page act through it while it shows
   useLayoutEffect(
-    () => registerFocusPage({ advance, back, step, jump }),
-    [advance, back, step, jump],
+    () => registerFocusPage({ advance, back, step, undo, jump }),
+    [advance, back, step, undo, jump],
   );
 
   const reply = useStableCallback(() => {
@@ -318,6 +357,7 @@ export function FocusPage() {
       matchesInboxShortcut(event, inboxShortcuts, id, platform);
     if (matches("reply")) press("reply", "[data-focus-tray] [data-focus-reply]");
     else if (matches("later")) press("later", "[data-focus-tray] [data-focus-later]");
+    else if (matches("undo")) press("undo", "[data-focus-undo]");
     else if (matches("unfold")) press("unfold", "[data-focus-evidence]");
     else if (matches("conversation")) press("conversation", "[data-focus-conversation]");
     else if (matches("back") && (expanded || replying || inWait)) {

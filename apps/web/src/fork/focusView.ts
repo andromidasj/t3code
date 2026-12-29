@@ -73,6 +73,8 @@ interface FocusPageActions {
   /** One step back out: the reply or conversation, else the list a row was opened from. */
   readonly back: () => void;
   readonly step: (step: 1 | -1) => void;
+  /** Takes back the answer just given, and opens its ask again. */
+  readonly undo: () => void;
   /** Opens the row at a place, from 1. */
   readonly jump: (place: number) => void;
 }

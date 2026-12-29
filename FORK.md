@@ -671,9 +671,11 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      when a sitting starts: what arrives joins the end, an urgent one also says so in the header, and half
      an hour away starts a new sitting. Digits answer, R replies in the ask's own chat, S moves it, E opens
      the rest of the ask, ⌘G shows the whole conversation; all act only outside a field and can be
-     changed in Keybindings. The tray never changes height. A Board copy older than a poll is read again
+     changed in Keybindings. The tray never changes height. An option waits four seconds, in which Z
+     or Undo takes it back (`focusHold.ts`): one at a time, the next answer sending the one before, and one
+     a closed window left unsent comes back as a draft. A Board copy older than a poll is read again
      before an answer goes, and an ask that changed keeps what was typed and sends nothing. An approval
-     shows its whole command and takes no digit; a secret, a link, a plan or several questions open the
+     shows its whole command and takes no digit, and goes at once; a secret, a link, a plan or several questions open the
      thread. The list's suites run with the view set to the list (`test/browserSetup.ts`).
    - Artifacts: the pages, plans and images your bots make, with every version of each. Its row is
      under Projects in the Inbox's places, or under Board with Spaces off, and its number is how

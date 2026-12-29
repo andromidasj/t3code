@@ -280,6 +280,20 @@ interface Step {
   readonly path: string;
   /** Text that proves the step rendered the seeded data. */
   readonly shows: ReadonlyArray<string>;
+  /** What to press once it has, before the picture. */
+  readonly press?: (page: Page) => Promise<unknown>;
+}
+
+/** Opens the thread's crew with its finished lanes unfolded. */
+async function openCrew(page: Page) {
+  const crew = page.locator("[data-crew-panel]");
+  const button = page.getByRole("button", { name: /^Crew/ }).first();
+  await button.waitFor({ timeout: STEP_TIMEOUT_MS });
+  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
+  await crew.waitFor({ timeout: STEP_TIMEOUT_MS });
+  const finished = crew.getByRole("button", { name: /^Finished/, expanded: false });
+  if ((await finished.count()) > 0) await finished.click();
+  return crew;
 }
 
 /** What the check opens, in order, without a reload between them. Edit the texts when a design moves them. */
@@ -301,6 +315,27 @@ const steps = (thread: (id: string) => string): ReadonlyArray<Step> => [
     name: "thread-with-children",
     path: thread("winter-storage"),
     shows: ["Winter storage invoices"],
+  },
+  {
+    name: "crew",
+    path: thread("winter-storage"),
+    shows: ["Winter storage invoices"],
+    press: openCrew,
+  },
+  {
+    name: "crew-lane",
+    path: thread("winter-storage"),
+    shows: ["Winter storage invoices"],
+    press: async (page) => {
+      const crew = await openCrew(page);
+      await crew
+        .getByRole("button", { name: /in main view$/ })
+        .first()
+        .press("Enter", { timeout: STEP_TIMEOUT_MS });
+      await page
+        .getByRole("button", { name: "Back to Winter storage invoices" })
+        .waitFor({ timeout: STEP_TIMEOUT_MS });
+    },
   },
   { name: "approval", path: thread("story-hour"), shows: ["Story hour sign-up"] },
   {
@@ -413,7 +448,7 @@ async function check(server: RunningServer) {
       console.log(`  ${name} (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`);
     };
     const thread = (id: string) => `/${environmentId}/${id}`;
-    for (const { name, path, shows } of steps(thread)) {
+    for (const { name, path, shows, press } of steps(thread)) {
       await step(name, async () => {
         await page.goto(`${origin}${path}`);
         for (const text of shows) {
@@ -423,6 +458,7 @@ async function check(server: RunningServer) {
             .first()
             .waitFor({ timeout: STEP_TIMEOUT_MS });
         }
+        await press?.(page);
       });
       // Every later step needs a connected app too, and would only wait out its own timeout.
       if (name === "inbox" && problems.length > 0) return problems;

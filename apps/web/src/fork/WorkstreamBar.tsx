@@ -1,14 +1,17 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, ListTreeIcon } from "lucide-react";
 import { Fragment, useEffect } from "react";
 
 import { Button } from "~/components/ui/button";
+import { useThreadActions } from "~/hooks/useThreadActions";
 import { cn } from "~/lib/utils";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
+import { useEnvironmentScope } from "~/state/session";
 
 import { publishCrew } from "./crewPresence";
 import { InboxDetailBar } from "./InboxDetailToolbar";
@@ -35,6 +38,8 @@ export function WorkstreamBar(props: {
   const above = useThreadAbove(key);
   const { environments } = useEnvironments();
   const openThread = useOpenThread();
+  const { settleThread } = useThreadActions();
+  const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
   const words = useWorkCounts();
   const label = useWorkLabel();
   const rules = useWorkRules();
@@ -94,6 +99,12 @@ export function WorkstreamBar(props: {
           <WorkDot state={own.state} />
           <span className={WORK_TEXT_CLASS[own.state]}>{label(own)}</span>
         </span>
+      )}
+      {/* A failure stands until the lane runs again, which the composer does, or is settled. */}
+      {own?.state !== "failed" || own.offline || !canOperate ? null : (
+        <Button size="xs" variant="outline" onClick={() => void settleThread(threadRef)}>
+          {gt({ context: "puts a finished thread away" })`Settle`}
+        </Button>
       )}
       {members.length === 0 ? null : (
         <Button

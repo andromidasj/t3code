@@ -6,7 +6,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import type { ChatComposerHandle } from "~/components/chat/ChatComposer";
@@ -308,6 +308,7 @@ function Options(props: {
   readonly onOpen: () => void;
 }) {
   const gt = useGT();
+  const id = useId();
   const question = props.question.questions[0]!;
   return (
     <div className="flex flex-col gap-2">
@@ -319,26 +320,28 @@ function Options(props: {
         className="text-foreground/85"
       />
       <div role="group" aria-label={question.question} className="flex flex-wrap gap-x-2 gap-y-1.5">
-        {/* An option that doesn't fit beside the last takes a line of its own. */}
         {question.options.map((option) => {
           const value = option.value ?? option.label;
+          const about = option.description === option.label ? "" : (option.description ?? "");
+          const aboutId = `${id}:${value}`;
           return (
-            <span key={value} className="flex min-w-0 max-w-full items-baseline gap-2">
+            <span key={value} className="flex min-w-0 max-w-64 flex-col items-start gap-1">
               <Button
                 size="xs"
                 variant="outline"
                 disabled={props.disabled}
+                aria-describedby={about === "" ? undefined : aboutId}
                 onClick={(event) => {
                   if (event.detail < 2) props.onPick(question.id, value);
                 }}
               >
                 {option.label}
               </Button>
-              {option.description && option.description !== option.label ? (
-                <span className="me-1.5 min-w-0 text-2xs text-muted-foreground">
-                  {option.description}
+              {about === "" ? null : (
+                <span id={aboutId} className="min-w-0 px-1 text-2xs text-muted-foreground">
+                  {about}
                 </span>
-              ) : null}
+              )}
             </span>
           );
         })}

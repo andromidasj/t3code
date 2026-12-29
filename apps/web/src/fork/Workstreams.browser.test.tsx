@@ -86,6 +86,7 @@ describe("the overview", () => {
     await vi.waitFor(() =>
       expect(world.router.state.location.pathname).toBe(worldThreadPath("tides-backfill")),
     );
+    await expect.element(page.getByRole("button", { name: "Settle", exact: true })).toBeVisible();
     await page.getByRole("button", { name: /^Back to Tide alerts/ }).click();
     await vi.waitFor(() =>
       expect(world.router.state.location.pathname).toBe(worldThreadPath("tide-alerts")),
@@ -432,6 +433,13 @@ describe("a child's request", () => {
       }
     }
     expect(approvals()).toHaveLength(1);
+  });
+
+  it("says what an option means under it, as its description", async () => {
+    await using _world = await openWorld(worldThreadPath("berth-calendar"));
+    await expect
+      .element(card().getByRole("button", { name: "Yes, go ahead" }), WAIT)
+      .toHaveAccessibleDescription("The usual way");
   });
 
   it("offers no approval for a request that doesn't say what it would do", async () => {

@@ -319,7 +319,7 @@ function Options(props: {
         lineBreaks
         className="text-foreground/85"
       />
-      <div role="group" aria-label={question.question} className="flex flex-wrap gap-x-2 gap-y-1.5">
+      <div role="group" aria-label={question.question} className="flex flex-wrap items-start gap-2">
         {question.options.map((option) => {
           const value = option.value ?? option.label;
           const about = option.description === option.label ? "" : (option.description ?? "");

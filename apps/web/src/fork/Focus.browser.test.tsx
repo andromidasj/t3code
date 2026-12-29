@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
 import type { ProjectReadFileInput } from "@t3tools/contracts/project";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
@@ -558,6 +559,7 @@ it("asks where an answer should go once the thread it was for is gone", async ()
       ? { ...item, thread: `t3-thread://v2/${ENVIRONMENT_ID}/thread-long-gone` }
       : item,
   );
+  using _titles = answerRpc(ORCHESTRATION_V2_WS_METHODS.getThreadTitles, () => Effect.succeed({}));
   await using _env = await mountFocus({ board: boardOf(items) });
   await expect.element(card(COVER)).toBeVisible();
   await expect.element(tray().getByText(/The thread this answer was for is gone/)).toBeVisible();

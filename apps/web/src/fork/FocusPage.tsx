@@ -133,9 +133,6 @@ const focusArticle = (node: HTMLElement | null) => {
   node.focus({ preventScroll: true });
 };
 
-/** The chat composer's editor, or the field an ask without a thread is answered in. */
-const REPLY_FIELD = '[contenteditable="true"], [data-focus-reply-dock] textarea';
-
 /** What was answered goes with it: a reply or conversation left open must not open on the next. */
 const closeChat = () => {
   useFocusStore.setState({ replyKey: null });
@@ -370,7 +367,8 @@ export function FocusPage() {
     if (shown === null) return;
     armInboxScroll(readActiveSpaceViewKey(), inboxScrollPlace({ item: shown.key }));
     useFocusStore.setState({ replyKey: shown.key });
-    if (shown.kind === "item") requestWorkspaceFocus({ area: "composer", selector: REPLY_FIELD });
+    if (shown.kind === "item")
+      requestWorkspaceFocus({ area: "composer", selector: '[contenteditable="true"]' });
   });
 
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
@@ -688,6 +686,13 @@ function FocusAsk(props: {
   // With its thread gone the tray stands in for the reply until another place is picked.
   const docked = props.replying && threadRef === null && !(destination.gone && answer.open);
   const [dock, setDock] = useState<HTMLElement | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the field shows only once its place has mounted, and leaves the focus nowhere as it goes
+  useEffect(() => {
+    if (!docked || dock === null) return;
+    dock.querySelector("textarea")?.focus({ preventScroll: true });
+    return () =>
+      focusArticle(document.getElementById(titleId)?.closest<HTMLElement>("article") ?? null);
+  }, [dock, docked, titleId]);
   useMarkInboxAskRead(row);
   useInboxReplyHere(threadRef === null && !props.over ? row : null, null);
   const quotes = threadRef === null && answer.open && !props.over ? row.key : null;
@@ -760,7 +765,7 @@ function FocusAsk(props: {
             props.onCloseReply();
           }}
         >
-          <div ref={setDock} data-focus-reply-dock />
+          <div ref={setDock} />
           <BoardItemAnswer
             key={row.key}
             itemKey={row.key}

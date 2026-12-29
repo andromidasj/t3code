@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  heldAnswerOut,
   HOLD_MS,
   holdAnswer,
   leftAnswerDelay,
@@ -90,6 +91,32 @@ it("holds one at a time: the next one sends the one before", () => {
   expect(first).toHaveBeenCalledOnce();
   expect(second).not.toHaveBeenCalled();
   expect(undoHeldAnswer()).toBe("b");
+});
+
+it("holds back what is decided next until the held answer went out, but not for long", async () => {
+  const order: string[] = [];
+  let arrive = () => {};
+  holdAnswer(
+    "a",
+    "Yes",
+    () =>
+      new Promise((resolve) => {
+        arrive = () => resolve(true);
+      }),
+  );
+  void heldAnswerOut().then(() => order.push("next"));
+  await vi.advanceTimersByTimeAsync(100);
+  expect(order).toEqual([]);
+  // The one after waits for it too, though it was let go before.
+  void heldAnswerOut().then(() => order.push("after"));
+  arrive();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(order).toEqual(["next", "after"]);
+  holdAnswer("b", "No", () => new Promise(() => {}));
+  void heldAnswerOut().then(() => order.push("slow"));
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(order).toEqual(["next", "after", "slow"]);
+  useFocusHold.setState({ going: [] });
 });
 
 it("puts an ask back when its answer doesn't go out", async () => {

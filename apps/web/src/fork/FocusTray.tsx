@@ -2,7 +2,7 @@ import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchem
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { T, useGT } from "gt-react";
 import { AlarmClockIcon, ArrowRightIcon, CheckIcon, ReplyIcon, SquarePenIcon } from "lucide-react";
-import { useEffect, type ComponentProps, type ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { ComposerSurface } from "~/components/chat/ComposerSurface";
 import { Button } from "~/components/ui/button";
@@ -32,6 +32,7 @@ import {
   type InboxShortcutId,
 } from "./inboxShortcuts.logic";
 import { inboxThreadTitle } from "./InboxSidebar";
+import { useActiveSpaceViewKey } from "./inboxView";
 import { ASK_LINK_CLASS, SentAnswerLink } from "./SentAnswerLink";
 import type { useAskDestination, useFocusAnswer } from "./useFocusAnswer";
 import { useMoveInboxAsk } from "./useInbox";
@@ -294,7 +295,7 @@ export function FocusAskTray(props: {
                 : gt({ context: "verb, opens the field to write an answer" })`Reply`}
             </FocusTrayButton>
           )}
-          {props.place === null || !answer.open ? null : (
+          {props.place === null || !answer.open || destination.gone ? null : (
             <Menu>
               <MenuTrigger
                 render={<FocusTrayButton shortcut="later" data-focus-later />}
@@ -481,26 +482,15 @@ export function FocusUndoButton(props: { readonly named?: boolean }) {
   );
 }
 
-/** How long the line for an answer that went out stays. */
-const SENT_LINE_MS = 8_000;
-
 /** "Sent "Harbor photo" to Reader survey": the answer before this decision, for a moment. */
 export function FocusSentLine() {
   const gt = useGT();
   const held = useFocusHold((state) => state.held);
   const notice = useFocusStore((state) => state.sent);
   const [sentAnswers] = useBoardSentAnswers();
-  const at = notice?.at ?? null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one timer for how long the line shows
-  useEffect(() => {
-    if (at === null) return;
-    const timer = setTimeout(
-      () => useFocusStore.setState((state) => (state.sent?.at === at ? { sent: null } : state)),
-      Math.max(0, at + SENT_LINE_MS - Date.now()),
-    );
-    return () => clearTimeout(timer);
-  }, [at]);
-  const entry = notice === null ? undefined : sentAnswers[notice.key];
+  const space = useActiveSpaceViewKey();
+  // Another Space's line would name an answer that isn't its own.
+  const entry = notice === null || notice.space !== space ? undefined : sentAnswers[notice.key];
   if (held !== null) return <FocusHeldLine answer={held.answer} />;
   if (entry === undefined) return null;
   return (

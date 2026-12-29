@@ -1113,7 +1113,7 @@ function createBoardDataStore(
     getSnapshot: () => snapshot,
     refresh: () => void load(true),
     catchUp: async (environmentId) => {
-      const recent = Date.now() - lastEndedAt <= REFRESH_INTERVAL_MS + READ_TIMEOUT_MS;
+      const recent = Date.now() - lastEndedAt <= REFRESH_INTERVAL_MS;
       if (!recent || (environmentId !== null && snapshot.failed.includes(environmentId))) {
         await load();
       }
@@ -1145,15 +1145,17 @@ function storeFor(scope: BoardScope): BoardDataStore {
 const noSubscription = () => () => {};
 const emptySnapshot = () => EMPTY_SNAPSHOT;
 const noRefresh = () => {};
-const noCatchUp = async () => {};
 
 export interface BoardDataHandle extends BoardDataSnapshot {
   readonly refresh: () => void;
-  /**
-   * Before a send: reads again when the last read missed its turn, or failed on `environmentId`, and
-   * resolves once that read is over.
-   */
-  readonly catchUp: (environmentId: string | null) => Promise<void>;
+}
+
+/**
+ * Before a send: reads the shown Boards again when their last read is over 30 seconds old, or
+ * failed on `environmentId`, and resolves once that read is over.
+ */
+export async function catchUpBoard(environmentId: string | null): Promise<void> {
+  await Promise.all([...stores.values()].map((store) => store.catchUp(environmentId)));
 }
 
 /** Connected environments this client may read files on, primary first, as a store scope. */
@@ -1203,9 +1205,5 @@ export function useBoardData(active: boolean): BoardDataHandle {
     store?.getSnapshot ?? emptySnapshot,
     emptySnapshot,
   );
-  return {
-    ...snapshot,
-    refresh: store?.refresh ?? noRefresh,
-    catchUp: store?.catchUp ?? noCatchUp,
-  };
+  return { ...snapshot, refresh: store?.refresh ?? noRefresh };
 }

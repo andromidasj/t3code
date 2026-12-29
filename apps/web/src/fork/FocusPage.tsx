@@ -75,6 +75,7 @@ import {
 import { FocusWait } from "./FocusWait";
 import {
   focusPageActions,
+  noteFocusSent,
   readFocusQueue,
   registerFocusPage,
   useFocusStore,
@@ -274,14 +275,13 @@ export function FocusPage() {
   // The sitting as it can be gone through now: a row whose machine is away is stepped over.
   const shownQueue = (queue = readFocusQueue(spaceKey)) =>
     shownFocusQueue(queue, (key) => key === currentKey || focus.rows.has(key));
-  const heldKey = useFocusHold((state) => state.held?.key ?? null);
   const left = useRef(false);
   const advance = useStableCallback((key: string) => {
     // An answer can go through after the page, or the ask, was left: the user is elsewhere now.
     if (left.current || key !== currentKey) return;
     const sent = readBoardSentAnswers()[key];
     if (sent !== undefined && Date.now() - Date.parse(sent.sentAt) < 60_000) {
-      useFocusStore.setState({ sent: { key, at: Date.now() } });
+      noteFocusSent(key);
     }
     dropSecondPress();
     if (inWait) {
@@ -376,6 +376,8 @@ export function FocusPage() {
     useFocusStore.setState({ replyKey: shown.key });
     if (shown.kind === "item")
       requestWorkspaceFocus({ area: "composer", selector: '[contenteditable="true"]' });
+    // The thread's own panel answers it without asking here first.
+    else releaseHeldAnswer();
   });
 
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
@@ -436,10 +438,7 @@ export function FocusPage() {
             context: "names the decision after this one",
           })`Next: ${{ title: nameOf(followingRow) }}`;
   // A chat, the list and an ask that can't be read have no tray to offer it in.
-  const undoHere =
-    shown !== null
-      ? replying || expanded
-      : routeKey !== null || (inWait && !wait.some((row) => row.key === heldKey));
+  const undoHere = shown !== null ? replying || expanded : routeKey !== null || inWait;
   const otherUrgent = focus.urgent.filter((row) => row.key !== currentKey);
 
   return (
@@ -554,7 +553,11 @@ export function FocusPage() {
           ) : !ready || routeKey !== null || adopted !== null ? (
             <FocusGhost />
           ) : inWait ? (
-            <FocusWait focus={focus} onOpen={(row) => void open(row, row.kind === "item")} />
+            <FocusWait
+              key={spaceKey}
+              focus={focus}
+              onOpen={(row) => void open(row, row.kind === "item")}
+            />
           ) : (
             <FocusEnd
               focus={focus}

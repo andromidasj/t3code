@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -21,7 +21,8 @@ import {
   useSendBoardAnswer,
   type BoardAnswerSendResult,
 } from "./boardAnswerSend";
-import { useBoardData } from "./boardData";
+import { catchUpBoard } from "./boardData";
+import { readBoardNewThread } from "./boardNewThread";
 import {
   boardSentAsk,
   findBoardSentAnswer,
@@ -31,8 +32,7 @@ import {
 } from "./boardSentAnswers";
 import { useBoardThreads } from "./boardThreads";
 import { holdAnswer, releaseHeldAnswer, useFocusHold } from "./focusHold";
-import { focusPageActions, useFocusStore } from "./focusView";
-import { readInboxMoveAt } from "./inboxMoves";
+import { focusPageActions, noteFocusSent } from "./focusView";
 import { readActiveSpaceViewKey } from "./inboxView";
 import { boardAnswerRecheck } from "./useInbox";
 
@@ -85,7 +85,6 @@ export function useFocusAnswer(
 ) {
   const gt = useGT();
   const { environments } = useEnvironments();
-  const { catchUp } = useBoardData(true);
   const sendAnswer = useSendBoardAnswer();
   const [sentAnswers, setSentAnswers] = useBoardSentAnswers();
   const [pending, setPending] = useState<string | null>(null);
@@ -114,6 +113,7 @@ export function useFocusAnswer(
     recheck: () => string | null,
     space: string | null,
   ): Promise<boolean> => {
+    await catchUpBoard(row.desk.environmentId ?? null);
     const changed = recheck();
     const result: BoardAnswerSendResult =
       changed !== null
@@ -133,43 +133,64 @@ export function useFocusAnswer(
         messageId: result.messageId,
       }),
     );
-    // Another Space's line would name an answer that isn't its own.
-    if (readActiveSpaceViewKey() === space) {
-      useFocusStore.setState({ sent: { key: row.key, at: Date.now() } });
-    }
+    noteFocusSent(row.key, space);
     return true;
   };
 
-  const send = async (answer: string) => {
+  /** Resolves to why nothing is sent, for a surface that shows no `error` of its own. */
+  const send = async (answer: string): Promise<string | null> => {
     // Read synchronously: a second press can come before the first one renders.
-    if (locked || placed === null || going.current) return;
-    if (boardAnswerSending(row.key)) {
-      setError(gt`Another answer for this ask is still sending.`);
-      return;
+    if (going.current || pending !== null) return null;
+    if (!open || boardAnswerSending(row.key)) {
+      const busy = gt`Another answer for this ask is still sending.`;
+      setError(busy);
+      return busy;
+    }
+    if (placed === null || !connected) {
+      return destination.gone
+        ? gt`The thread this answer was for is gone. Pick where it should go.`
+        : placed === null
+          ? gt`Nowhere to send answers yet`
+          : gt`Its machine is offline. Your answer can go once it is back.`;
     }
     going.current = true;
     const space = readActiveSpaceViewKey();
-    const movedAt = readInboxMoveAt(row.key);
+    // The settings a new thread would start with now, which can be changed while the answer is held.
+    const setup = () =>
+      placed.kind === "new"
+        ? JSON.stringify(
+            readBoardNewThread(
+              row.key,
+              EnvironmentId.make(placed.environmentId),
+              ProjectId.make(placed.projectId),
+            ),
+          )
+        : null;
+    const pressed = setup();
     const unchanged = boardAnswerRecheck(row, environments, gt);
     const recheck = () =>
-      readInboxMoveAt(row.key) === movedAt
+      setup() === pressed
         ? unchanged()
-        : gt`You moved this ask, so your answer wasn't sent.`;
+        : gt`The new thread's settings changed. Check them, then send it again.`;
     setPending(answer);
     setError(null);
-    await catchUp(row.desk.environmentId ?? null);
+    await catchUpBoard(row.desk.environmentId ?? null);
     going.current = false;
     setPending(null);
     const changed = recheck();
     if (changed !== null) {
-      if (mounted.current) setError(changed);
-      else toastBoardSendFailure({ kind: "blocked", message: changed }, gt);
-      return;
+      if (mounted.current) {
+        setError(changed);
+        return changed;
+      }
+      toastBoardSendFailure({ kind: "blocked", message: changed }, gt);
+      return null;
     }
     holdAnswer(row.key, answer, () => deliver(answer, placed, recheck, space));
     // Left meanwhile: Undo shows nowhere, so nothing is held for it.
     if (focusPageActions() === null || readActiveSpaceViewKey() !== space) releaseHeldAnswer();
     else onSent();
+    return null;
   };
   return { send, sent, held, pending, error, locked, open };
 }

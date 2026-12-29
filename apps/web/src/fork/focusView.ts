@@ -5,7 +5,7 @@ import { readLocalStorageValue, useLocalStorage } from "~/hooks/useLocalStorage"
 
 import { EMPTY_FOCUS_QUEUE, type FocusQueue } from "./focus.logic";
 import type { InboxTab } from "./inbox.logic";
-import { readInboxMode, useInboxMode, useRouteInboxTab } from "./inboxView";
+import { readActiveSpaceViewKey, readInboxMode, useInboxMode, useRouteInboxTab } from "./inboxView";
 
 const NEEDS_VIEW_KEY = "t3code:fork:r1:needs-view";
 const NeedsViewSchema = Schema.Literals(["focus", "list"]);
@@ -41,8 +41,12 @@ interface FocusState {
   readonly replyKey: string | null;
   /** The row whose folded part is open. */
   readonly unfoldedKey: string | null;
-  /** The answer that last went out, for the line that says so; `at` tells two apart. */
-  readonly sent: { readonly key: string; readonly at: number } | null;
+  /** The answer that last went out, for the line that says so in its Space. */
+  readonly sent: { readonly key: string; readonly space: string | null } | null;
+  /** Each request's answer on its way, or why it failed, kept while other decisions show. */
+  readonly answering: Readonly<
+    Record<string, { readonly pending: string | null; readonly error: string | null }>
+  >;
   /** When each request answered here went out, for the moment before its thread says so. */
   readonly acted: Readonly<Record<string, number>>;
   /** Today opened without a Board that is slow to answer, whose asks join the end. */
@@ -54,9 +58,22 @@ export const useFocusStore = create<FocusState>(() => ({
   replyKey: null,
   unfoldedKey: null,
   sent: null,
+  answering: {},
   acted: {},
   started: false,
 }));
+
+/** How long the line for an answer that went out stays. */
+const SENT_LINE_MS = 8_000;
+
+export function noteFocusSent(key: string, space = readActiveSpaceViewKey()): void {
+  const sent = { key, space };
+  useFocusStore.setState({ sent });
+  setTimeout(
+    () => useFocusStore.setState((state) => (state.sent === sent ? { sent: null } : state)),
+    SENT_LINE_MS,
+  );
+}
 
 export const readFocusQueue = (space: string): FocusQueue =>
   useFocusStore.getState().queues[space] ?? EMPTY_FOCUS_QUEUE;

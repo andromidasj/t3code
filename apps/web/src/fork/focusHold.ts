@@ -37,7 +37,7 @@ const writeRecord = (record: typeof HeldRecord.Type) =>
 const readRecord = (key: string) => readLocalStorageValue(key, null, HeldRecord);
 
 /** One window at a time sends for an ask; the next then finds it answered. */
-const sendAlone = (key: string, send: () => Promise<boolean>): Promise<boolean> =>
+export const sendAlone = <Result>(key: string, send: () => Promise<Result>): Promise<Result> =>
   // Plain http has no locks.
   navigator.locks === undefined
     ? send()
@@ -57,6 +57,9 @@ function reopenFocusRow(key: string) {
   }));
 }
 
+/** Every answer let go so far, whether it went out or not. */
+let released: Promise<unknown> = Promise.resolve();
+
 /** Sends the held answer now. One that doesn't go out puts its ask back. */
 export function releaseHeldAnswer(): void {
   const { held } = useFocusHold.getState();
@@ -73,7 +76,7 @@ export function releaseHeldAnswer(): void {
   // Gone from the disk before it goes out: a reload must never offer what may have been sent.
   writeRecord(null);
   useFocusHold.setState((state) => ({ held: null, going: [...state.going, held.key] }));
-  void sendAlone(held.key, send)
+  const out = sendAlone(held.key, send)
     .catch(() => false)
     .then((sent) => {
       if (!sent) reopenFocusRow(held.key);
@@ -81,6 +84,16 @@ export function releaseHeldAnswer(): void {
         going: state.going.filter((key) => key !== held.key),
       }));
     });
+  released = Promise.all([released, out]);
+}
+
+/** A machine that takes longer than this holds up no other decision. */
+const ORDER_MS = 2_000;
+
+/** Lets the held answer go and waits for it, so what is decided after it also arrives after it. */
+export function heldAnswerOut(): Promise<unknown> {
+  releaseHeldAnswer();
+  return Promise.race([released, new Promise((resolve) => setTimeout(resolve, ORDER_MS))]);
 }
 
 /** Answers go out in the order given: the held one before `key`'s, unless that one was itself held. */

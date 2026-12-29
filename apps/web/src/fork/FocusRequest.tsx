@@ -17,6 +17,7 @@ import { useEnvironments } from "~/state/environments";
 
 import { FocusMeta, FocusQuestion, FocusSource } from "./FocusCard";
 import {
+  focusAnswersCut,
   FocusDestination,
   FocusNextButton,
   FocusOptions,
@@ -140,11 +141,16 @@ function ApprovalBody(props: { readonly approval: ThreadPendingApproval }) {
   );
 }
 
-/** A question's options with what each one means, where any says more than its label. */
+/** A question's options in full with what each one means, where the tray says less. */
 function OptionDetails(props: {
   readonly options: ReadonlyArray<{ readonly label: string; readonly description: string }>;
 }) {
-  if (!props.options.some((option) => option.description !== option.label)) return null;
+  if (
+    !props.options.some((option) => option.description !== option.label) &&
+    !focusAnswersCut(props.options.map((option) => option.label))
+  ) {
+    return null;
+  }
   return (
     <ol className="flex list-decimal flex-col gap-2 ps-5 text-sm marker:text-muted-foreground">
       {props.options.map((option, index) => (

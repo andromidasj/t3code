@@ -12,9 +12,9 @@ import { useEnvironments } from "~/state/environments";
 import { askListLine } from "./askTurns.logic";
 import { boardItemDomain, findBoardItem, plainBoardText } from "./board.logic";
 import { boardAnswerPreview, boardItemAnswers } from "./boardAnswer.logic";
-import { useAnsweredBoardData } from "./boardSentAnswers";
+import { findBoardSentAnswer, useAnsweredBoardData } from "./boardSentAnswers";
 import { inlineOptions, stableRows, type FocusRow } from "./focus.logic";
-import { FocusUndoButton, useDestinationName } from "./FocusTray";
+import { useDestinationName } from "./FocusTray";
 import { inboxMovePlace, type InboxItemEntry } from "./inbox.logic";
 import { InboxGroup, InboxListRow, InboxRowLines, InboxRowMenu, InboxRows } from "./InboxListRow";
 import { InboxEmpty, InboxListBody, useInboxListProps } from "./InboxListShell";
@@ -61,7 +61,9 @@ export function FocusWait(props: {
   // One answered here holds its place, said to be answered; one that went elsewhere leaves.
   const rows = stableRows(kept, waiting, (row) => {
     const item = findBoardItem(answered.data, row.key);
-    if (item === null || answered.sent[row.key] === undefined) return null;
+    if (item === null || findBoardSentAnswer(answered.sent, row.key, item.item) === null) {
+      return null;
+    }
     return item.item === row.row.item ? row : { ...row, row: item };
   });
   if (rows !== kept) setKept(rows);
@@ -228,7 +230,7 @@ function FocusWaitAnswers(props: {
   const name = useDestinationName(placed);
   const moveAsk = useMoveInboxAsk(props.focus.all);
   const openThread = useOpenThread();
-  const place = inboxMovePlace(props.focus.all, row.key);
+  const place = destination.gone ? null : inboxMovePlace(props.focus.all, row.key);
   const owner = scopedLinkRef(row.item.thread ?? row.desk.thread);
   // Opened, it says where the answer can go instead.
   const options = destination.gone ? null : inlineOptions(boardItemAnswers(row.item));
@@ -242,7 +244,6 @@ function FocusWaitAnswers(props: {
             ? gt`Answered`
             : gt`You answered: ${{ answer: boardAnswerPreview(given) }}`}
         </span>
-        {answer.held === null ? null : <FocusUndoButton />}
       </span>
     );
   }

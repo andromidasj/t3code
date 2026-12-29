@@ -9,8 +9,8 @@ import { useProjects } from "~/state/entities";
 
 import { boardForSpace } from "./board.logic";
 import { useAnsweredBoardData } from "./boardSentAnswers";
-import { splitFocus } from "./focus.logic";
-import { useFocusMode } from "./focusView";
+import { EMPTY_FOCUS_QUEUE, focusWaiting, splitFocus } from "./focus.logic";
+import { useFocusMode, useFocusStore } from "./focusView";
 import { buildInbox } from "./inbox.logic";
 import { useInboxMoveRecords } from "./inboxMoves";
 import { useInboxMode } from "./inboxView";
@@ -27,6 +27,7 @@ const NO_VISITS: Readonly<Record<string, string>> = {};
 function useSpacesWaiting(view: ForkSpacesView | null): ReadonlySet<string> {
   const inboxMode = useInboxMode();
   const focus = useFocusMode();
+  const queues = useFocusStore((state) => state.queues);
   const board = useAnsweredBoardData(inboxMode && view !== null);
   const projects = useProjects();
   const moves = useInboxMoveRecords();
@@ -53,7 +54,10 @@ function useSpacesWaiting(view: ForkSpacesView | null): ReadonlySet<string> {
       rules: { now, localLastVisitedAt: NO_VISITS },
     });
     // With Focus, by its own count: what can wait flags nothing.
-    const rows = focus ? splitFocus(inbox, Date.parse(now)).today : inbox.needs;
+    const rows = focus
+      ? splitFocus(inbox, Date.parse(now), focusWaiting(queues[space.id] ?? EMPTY_FOCUS_QUEUE))
+          .today
+      : inbox.needs;
     if (rows.length > 0) waiting.add(space.id);
   }
   return waiting;

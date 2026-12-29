@@ -103,6 +103,7 @@ import {
   type BoardAnswerRelease,
   type BoardSentMessage,
 } from "./boardSentAnswers";
+import { readFocusTab } from "./focusView";
 import { useForkSettings } from "./forkSettings";
 import {
   inboxAnswerLabel,
@@ -120,7 +121,7 @@ import {
   toastMessageFull,
   useBringInboxReply,
 } from "./inboxReply";
-import { boardAnswerRecheck } from "./useInbox";
+import { boardAnswerRecheck, sendFocusAnswer } from "./useInbox";
 import { ASK_LINK_CLASS, SentAnswerLink, SentTime } from "./SentAnswerLink";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
@@ -286,17 +287,36 @@ export function BoardItemAnswer({
   const send = async (answer: string, fromReply = false) => {
     const text = answer.trim();
     if (text === "" || locked || (fromReply && attached.busy())) return;
-    const result = await sendAnswer({
-      itemKey,
-      item,
-      target,
-      text,
-      attachmentsFrom: fromReply && attached.count > 0 ? attached.draftId : undefined,
-      recheck: boardAnswerRecheck({ key: itemKey, ...row }, environments, gt),
-      onStart: () => {
-        setPending(text);
-        setError(null);
-      },
+    const asked = { key: itemKey, ...row };
+    // Read as it was at the press, which can wait for the Board to be read again.
+    const recheck = boardAnswerRecheck(asked, environments, gt);
+    if (readFocusTab("needs")) setPending(text);
+    const result = await sendFocusAnswer(asked, async () => {
+      const sending = await sendAnswer({
+        itemKey,
+        item,
+        target,
+        text,
+        attachmentsFrom: fromReply && attached.count > 0 ? attached.draftId : undefined,
+        recheck,
+        onStart: () => {
+          setPending(text);
+          setError(null);
+        },
+      });
+      if (sending.kind === "sent") {
+        setSentAnswers((current) =>
+          recordBoardSentAnswer(current, itemKey, {
+            answer: text,
+            ...boardSentAsk(item),
+            sentAt: sending.sentAt,
+            environmentId: sending.environmentId,
+            threadId: sending.threadId,
+            messageId: sending.messageId,
+          }),
+        );
+      }
+      return sending;
     });
     setPending(null);
     switch (result.kind) {
@@ -325,16 +345,6 @@ export function BoardItemAnswer({
     if (field?.contains(document.activeElement)) {
       focusItem(field.closest<HTMLElement>(BOARD_KEYS_REGION));
     }
-    setSentAnswers((current) =>
-      recordBoardSentAnswer(current, itemKey, {
-        answer: text,
-        ...boardSentAsk(item),
-        sentAt: result.sentAt,
-        environmentId: result.environmentId,
-        threadId: result.threadId,
-        messageId: result.messageId,
-      }),
-    );
     props.onSent?.();
   };
 

@@ -282,7 +282,7 @@ const sentTexts = () =>
     command.type === "message.dispatch" && "text" in command ? [command.text] : [],
   );
 /** Ends the moment an answer can be taken back in. */
-const letGo = () => act(() => releaseHeldAnswer());
+const letGo = () => act(() => void releaseHeldAnswer());
 const decisions = () =>
   dispatchedCommands().filter((command) => command.type === "runtime-request.respond");
 const editor = () => page.getByRole("textbox", { name: /^Message/ });
@@ -569,6 +569,11 @@ it("asks where an answer should go once the thread it was for is gone", async ()
       .getByRole("button", { name: /Harbor photo/ })
       .query(),
   ).toBeNull();
+  expect(
+    tray()
+      .getByRole("button", { name: /^Later/ })
+      .query(),
+  ).toBeNull();
   await tray().getByRole("button", { name: /^Use / }).click();
   await expect.element(tray().getByRole("button", { name: /Harbor photo/ })).toBeVisible();
   await expect.element(tray()).toMatchTextContent(`To Thread ${DESK_THREAD.id}`);
@@ -634,6 +639,13 @@ it("shows an approval's whole command, focuses neither answer, and goes on only 
   await approve.click();
   await vi.waitFor(() => expect(decisions()).toHaveLength(1));
   await expect.element(card("Run this command?")).toBeVisible();
+  // Skipped and come back to, it is still on its way and can't go out twice.
+  await tray().getByRole("button", { name: /^Skip/ }).click();
+  await expect.element(card(COVER)).toBeVisible();
+  await page.getByRole("button", { name: /up next/ }).click();
+  await page.getByRole("menuitem", { name: /Needs approval/ }).click();
+  await expect.element(tray().getByText("Sending…")).toBeVisible();
+  await expect.element(approve).toBeDisabled();
   await act(() => rejectPendingCommand("The session is gone"));
   await expect.element(tray().getByRole("alert")).toMatchTextContent("The session is gone");
   await expect.element(card("Run this command?")).toBeVisible();
@@ -820,6 +832,7 @@ it("lists what can wait with its answers inline, answered rows keeping their pla
   expect(order).toHaveLength(2);
   await list.getByRole("button", { name: "Serif" }).click();
   await expect.element(list.getByText("You answered: Serif")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^Undo “Serif”/ })).toBeVisible();
   expect(rows()).toEqual(order);
   await letGo();
   await vi.waitFor(() => expect(sentTexts()).toEqual(["Board font: Serif"]));
@@ -835,6 +848,19 @@ it("lists what can wait with its answers inline, answered rows keeping their pla
   await userEvent.keyboard("{Escape}");
   await expect.element(card(COVER)).toBeVisible();
   expect(env.router.state.location.search).not.toHaveProperty("inboxWait");
+});
+
+it("leaves the rows of the Space it was opened in behind with a Space switch", async () => {
+  await using _env = await mountFocus();
+  await page.getByRole("button", { name: "2 can wait" }).click();
+  await page.getByRole("button", { name: "Serif" }).click();
+  await expect.element(page.getByText("You answered: Serif")).toBeVisible();
+  await act(() => updateForkSettings({ activeSpaceId: "elsewhere" }));
+  await expect.element(page.getByText("Nothing is waiting")).toBeVisible();
+  expect(page.getByText("You answered: Serif").query()).toBeNull();
+  expect(document.querySelector("[data-focus-sent]")).toBeNull();
+  // Leaving let it go.
+  await vi.waitFor(() => expect(sentTexts()).toEqual(["Board font: Serif"]));
 });
 
 it("ends on the replies to read, then on first light with what can wait", async () => {

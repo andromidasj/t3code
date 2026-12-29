@@ -18,7 +18,6 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import { useGT } from "gt-react";
-import { useRef, useState } from "react";
 
 import { countPreparingComposerImages } from "~/components/chat/preparingComposerImages";
 import { selectPendingRequests } from "~/components/chat/threadSelections";
@@ -30,7 +29,7 @@ import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { releaseHeldAnswer } from "./focusHold";
+import { heldAnswerOut } from "./focusHold";
 import { useFocusStore } from "./focusView";
 import type { InboxRequestEntry } from "./inbox.logic";
 
@@ -84,6 +83,13 @@ function useQuestionDrafted(entry: InboxRequestEntry, shown: FocusRequestShown):
   return typed || attached || (draftId !== null && countPreparingComposerImages(draftId) > 0);
 }
 
+const IDLE = { pending: null, error: null };
+const readAnswering = (key: string) => useFocusStore.getState().answering[key] ?? IDLE;
+const noteAnswering = (key: string, pending: string | null, error: string | null) =>
+  useFocusStore.setState((state) => ({
+    answering: { ...state.answering, [key]: { pending, error } },
+  }));
+
 /**
  * The open request, read from its own thread by its id, and its answers. An approval or an answer
  * goes to the request as shown: one the thread no longer lists sends nothing.
@@ -104,9 +110,7 @@ export function useFocusRequest(entry: InboxRequestEntry, onAnswered: () => void
   const respondToUserInput = useAtomCommand(threadEnvironment.respondToUserInput, {
     reportFailure: false,
   });
-  const [pending, setPending] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const going = useRef(false);
+  const { pending, error } = useFocusStore((state) => state.answering[entry.key]) ?? IDLE;
 
   const shown = ((): FocusRequestShown => {
     if (!readable) return { kind: "thread" };
@@ -133,15 +137,11 @@ export function useFocusRequest(entry: InboxRequestEntry, onAnswered: () => void
     send: () => Promise<AtomCommandResult<unknown, unknown>>,
   ) => {
     // Read synchronously: a second press can come before the first one renders.
-    if (locked || going.current) return undefined;
-    going.current = true;
-    // Answers go out in the order they were given.
-    releaseHeldAnswer();
-    setPending(label);
-    setError(null);
+    if (locked || readAnswering(entry.key).pending !== null) return undefined;
+    noteAnswering(entry.key, label, null);
+    await heldAnswerOut();
     const result = await send();
-    going.current = false;
-    setPending(null);
+    noteAnswering(entry.key, null, null);
     if (result._tag === "Success") {
       useFocusStore.setState((state) => ({
         acted: { ...state.acted, [entry.key]: Date.now() },
@@ -149,7 +149,11 @@ export function useFocusRequest(entry: InboxRequestEntry, onAnswered: () => void
       onAnswered();
     } else if (!isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
-      setError(failure instanceof Error && failure.message !== "" ? failure.message : failed);
+      noteAnswering(
+        entry.key,
+        null,
+        failure instanceof Error && failure.message !== "" ? failure.message : failed,
+      );
     }
     return result;
   };

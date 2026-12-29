@@ -77,6 +77,7 @@ import {
   boardItemAnswers,
   boardRoutingRefs,
 } from "./boardAnswer.logic";
+import { toastBoardSendFailure } from "./boardAnswerSend";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import { AskBoardLinks } from "./BoardItemLink";
@@ -966,7 +967,12 @@ function FocusChatAnswers(props: ComponentProps<typeof InboxAnswerButtons>) {
   const answer = useFocusAnswer(row, useAskDestination(row), () =>
     inbox.advanceRef.current?.(row.key),
   );
-  return <InboxAnswerButtons {...props} onAnswer={(option) => void answer.send(option)} />;
+  const gt = useGT();
+  const send = async (option: string) => {
+    const message = await answer.send(option);
+    if (message !== null) toastBoardSendFailure({ kind: "blocked", message }, gt);
+  };
+  return <InboxAnswerButtons {...props} onAnswer={(option) => void send(option)} />;
 }
 
 /**

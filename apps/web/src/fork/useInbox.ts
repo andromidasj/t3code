@@ -65,6 +65,7 @@ import { inboxKeyActs, pressedShortcut } from "./inboxKeys";
 import { useBringInboxReply } from "./inboxReply";
 import { dropSecondPress } from "./inboxSecondPress";
 import { inboxDigitFromEvent, matchesInboxShortcut } from "./inboxShortcuts.logic";
+import { rememberAnswerPlace } from "./frontDeskStore";
 import {
   buildInbox,
   EMPTY_INBOX,
@@ -536,7 +537,11 @@ export function useOpenInboxItem() {
             EnvironmentId.make(location.params.environmentId),
             ThreadId.make(location.params.threadId),
           );
-    bringReply(row.key, threadRef, options.changed);
+    // Front desk holds what was typed for an ask where it was going (useDeskAsk) until the user moves it.
+    if (options.changed === true || !(tab === "needs" && readFrontDesk())) {
+      rememberAnswerPlace(row.key, null);
+      bringReply(row.key, threadRef, options.changed);
+    }
     if (isInboxAskInProgress(row.item, sent)) {
       useInboxUiStore.setState({ expandedKey: row.key });
     }
@@ -978,12 +983,21 @@ export function useMoveInboxAsk(
       at: new Date().toISOString(),
     });
     const leavesTab = inboxAskTab(model, latest.key) !== MOVE_TAB[move.kind];
+    const recheck = boardAnswerRecheck(latest, environments, gt);
     const result = await sendAnswer({
       itemKey: latest.key,
       item: latest.item,
       target,
       text: inboxMoveAnswer(move),
-      recheck: boardAnswerRecheck(latest, environments, gt),
+      recheck: () => {
+        const blocked = recheck();
+        if (blocked !== null) return blocked;
+        // A bot's new check alone ends the move (standingInboxMove), so it goes out on neither.
+        const read = findBoardItem(readAnsweredBoardData(), latest.key);
+        return read === null || inboxMoveFingerprint(read.item) === fingerprint
+          ? null
+          : gt`This ask changed, or you left it, before the move went out.`;
+      },
     });
     settle(result.kind === "sent");
     if (result.kind === "sent") {
@@ -1020,7 +1034,15 @@ const splitChatHasKeys = (event: KeyboardEvent) =>
  * thread.previous/next) and jump to its Nth ask, while its list or one of its asks is in the main
  * panel. Ahead of upstream's thread jumps and steps, which keep these keys everywhere else.
  */
-export function useInboxStepKeys(model: InboxModel) {
+export function useInboxStepKeys(
+  model: InboxModel,
+  /** Front desk's own rows, which its keys step in place of the tab's. */
+  desk?: {
+    readonly rows: ReadonlyArray<{ readonly key: string }>;
+    readonly currentKey: string | null;
+    readonly open: (key: string) => void;
+  },
+) {
   const tab = useRouteInboxTab();
   const routeItem = useRouteInboxItem();
   const routeRequest = useRouteInboxRequest();
@@ -1096,6 +1118,11 @@ export function useInboxStepKeys(model: InboxModel) {
     }
     event.preventDefault();
     event.stopPropagation();
+    if (desk !== undefined) {
+      const nextRow = stepInbox(desk.rows, desk.currentKey, id === "next" ? 1 : -1);
+      if (nextRow !== null) desk.open(nextRow);
+      return;
+    }
     const nextKey = stepInbox(sequence, currentKey, id === "next" ? 1 : -1);
     const entry = sequence.find((candidate) => candidate.key === nextKey);
     if (entry !== undefined) void openEntry(entry, tab);

@@ -292,7 +292,7 @@ const steps = (thread: (id: string) => string): ReadonlyArray<Step> => [
   {
     name: "ask",
     path: "/inbox?inboxItem=harbour-hub/double-booking",
-    shows: ["What the second skipper sees"],
+    shows: ["It happened eleven times last summer."],
   },
   {
     name: "running",
@@ -431,6 +431,9 @@ async function check(server: RunningServer) {
       if (name === "front-desk" && problems.length > 0) return problems;
     }
     await step("front-desk-answer", async () => {
+      // An ask opens only in its own Space, which opening a thread of it shows.
+      await page.goto(`${origin}${thread("winter-storage")}`);
+      await page.getByText("Winter storage invoices").filter({ visible: true }).first().waitFor();
       await page.goto(`${origin}/inbox?inboxItem=harbour-hub/booking-shape`);
       await page.getByText("Per berth").filter({ visible: true }).first().waitFor();
       await page.getByTestId("composer-editor").click();

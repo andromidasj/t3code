@@ -290,11 +290,36 @@ export interface DeskHold {
 
 const DESK_SECTIONS = ["needs", "back", "moving"] as const;
 
-/** What a row is about, the same in every section: an answered ask is one row of Moving. */
+/** What a row is about, the same in every section: an answered ask or thread is one row of Moving. */
 const deskRowSubject = (row: DeskRow): string => {
   const only = row.kind === "moving" && row.parts.length === 1 ? row.parts[0]! : null;
-  return only?.kind === "ask" ? only.entry.key : row.key;
+  if (only?.kind === "ask") return only.entry.key;
+  return only?.kind === "thread" ? only.key : row.key;
 };
+
+/**
+ * The holds with each open Moving row whose work came back turned into what it is now, an ask that
+ * needs the user again or a thread's answer, in the same place. The same map when none did.
+ */
+export function turnDeskHolds(
+  live: DeskSections,
+  holds: ReadonlyMap<string, DeskHold>,
+): ReadonlyMap<string, DeskHold> {
+  let turned = false;
+  const next = [...holds].map(([key, hold]) => {
+    const { row } = hold;
+    if (row.kind !== "moving" || live.moving.some((entry) => entry.key === row.key)) {
+      return [key, hold] as const;
+    }
+    const now =
+      live.needs.find((entry) => entry.key === deskRowSubject(row)) ??
+      live.back.find((entry) => `thread:${entry.key}` === row.key);
+    if (now === undefined) return [key, hold] as const;
+    turned = true;
+    return [now.key, { ...hold, row: now }] as const;
+  });
+  return turned ? new Map(next) : holds;
+}
 
 /**
  * The page's rows with the open ones held where they were opened: a row that is answered, read or

@@ -1773,6 +1773,13 @@ export function useComposerSend(input: ComposerSendInput) {
       });
       if (compactResult._tag === "Failure") {
         failure = compactResult;
+      } else if (forkBoardAnswer) {
+        // Fork: the ask may have changed again while the compaction was accepted.
+        const recheck = await settlePromise(async () => {
+          const blocked = await forkBoardAnswerBlockedAtDispatch(forkBoardAnswer);
+          if (blocked !== null) throw new Error(blocked);
+        });
+        if (recheck._tag === "Failure") failure = recheck;
       }
     }
 

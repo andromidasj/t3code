@@ -177,6 +177,18 @@ function joinPrompt(text: string, chips: string) {
   return front === "" ? joined : front + gap + joined;
 }
 
+/** What an ask's own reply field holds, text and files, as one composer draft to move elsewhere. */
+export function replyFieldDraft(itemKey: string): DraftId {
+  const draftId = replyAttachmentsDraftId(itemKey);
+  const saved = readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft);
+  if (saved !== null) {
+    const { getComposerDraft, setPrompt } = useComposerDraftStore.getState();
+    setPrompt(draftId, joinPrompt(saved, getComposerDraft(draftId)?.prompt ?? ""));
+    saveReply(itemKey, null);
+  }
+  return draftId;
+}
+
 /** An ask's own part of its composer drafts' keys, one draft per thread it opened over. */
 const askDraftSuffix = (itemKey: string) => encodeURIComponent(`inbox:${itemKey}`);
 

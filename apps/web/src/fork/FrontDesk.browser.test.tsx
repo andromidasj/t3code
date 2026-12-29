@@ -621,11 +621,16 @@ it("drops an approval answered elsewhere, and never puts the thread's next one i
       id: RuntimeRequestId.make("asks-request-2"),
     },
   } as FakeThread;
-  act(() => updateFakeThread(next));
+  await userEvent.click(editor());
+  await typeTo(/Answer\s*Thread asks/, "Only on staging");
+  act(() => updateFakeThread(next, { detail: true }));
   await vi.waitFor(() => expect(target()).toMatch(/Reply to\s*Thread asks/));
   expect(dockButtons(/Approve/)).toEqual([]);
+  await expect.element(page.getByText(/What you wrote for it is still here/)).toBeVisible();
+  expect(typed()).toBe("");
   await page.getByRole("button", { name: "Show it" }).click();
   await vi.waitFor(() => {
+    expect(typed()).toBe("");
     expect(target()).toMatch(/Answer\s*Thread asks/);
     expect(document.querySelector("[data-desk-dock]")!.textContent).toContain("rm -rf build");
     expect(dockButtons(/Approve/)).toHaveLength(1);
@@ -649,10 +654,44 @@ it("keeps an answer that was to start a thread when the ask names one, until the
   await refreshBoard();
   await expect.element(page.getByText(/answers go somewhere else now/)).toBeVisible();
   await expect.element(page.getByText("Only on Friday")).toBeVisible();
+  // Leaving it and coming back is no yes to the new place.
+  await row(/Thread reply/).click();
+  await vi.waitFor(() => expect(target()).toMatch(/Reply to/));
+  await row(/Send the launch note\?/).click();
+  await expect.element(page.getByText(/answers go somewhere else now/)).toBeVisible();
+  expect(typed()).toBe("");
   expect(messages()).toEqual([]);
   await page.getByRole("button", { name: "Answer there" }).click();
   await vi.waitFor(() => expect(typed()).toBe("Only on Friday"));
   expect(messages()).toEqual([]);
+});
+
+it("offers what was typed for an ask that starts a thread to new work once the ask closes", async () => {
+  const board = structuredClone(BOARD) as {
+    desks: Array<Omit<(typeof BOARD)["desks"][number], "thread"> & { thread?: string }>;
+  };
+  delete board.desks[0]!.thread;
+  board.desks[0]!.name = "render";
+  await using _env = await mountDesk({ board });
+  await row(/Send the launch note\?/).click();
+  await expect.element(page.getByRole("textbox", { name: "Reply" })).toHaveFocus();
+  await userEvent.keyboard("Only on Friday");
+  board.desks[0]!.items.splice(1, 1);
+  await refreshBoard();
+  await expect.element(page.getByText(/This ask closed while you were writing/)).toBeVisible();
+  await page.getByRole("button", { name: "Use it for new work" }).click();
+  await vi.waitFor(() => {
+    expect(target()).toMatch(/New work in\s*render/);
+    expect(typed()).toBe("Only on Friday");
+  });
+  expect(messages()).toEqual([]);
+});
+
+it("sends an answer though another Board on its machine can't be read", async () => {
+  await using _env = await mountDesk({ secondBoard: () => null });
+  await row(/Send the launch note\?/).click();
+  await page.getByRole("button", { name: /^Send it/ }).click();
+  await vi.waitFor(() => expect(sentTexts()).toEqual(["Board copy: Send it"]), { timeout: 5000 });
 });
 
 it("holds an answer when its thread goes, though the desk has another", async () => {

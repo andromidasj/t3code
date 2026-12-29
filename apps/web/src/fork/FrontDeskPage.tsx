@@ -60,8 +60,15 @@ import {
   type DeskSection,
   type DeskSections,
   type DeskTarget,
+  turnDeskHolds,
 } from "./frontDesk.logic";
-import { DeskAskDock, DeskNewDock, DeskThreadDock, useDeskAsk } from "./FrontDeskDock";
+import {
+  DeskAskDock,
+  deskRequestDraftId,
+  DeskNewDock,
+  DeskThreadDock,
+  useDeskAsk,
+} from "./FrontDeskDock";
 import {
   DeskAskBody,
   DeskMovingBody,
@@ -106,6 +113,7 @@ import { isLiveThread } from "./liveThreads.logic";
 import { lineageProjectKey } from "./sidebarLineage";
 import { useDeskScroll } from "./useDeskScroll";
 import { retryInboxRequestCards, useInboxRequestThreadRef } from "./inboxRequests";
+import { inAnotherInboxRow } from "./inboxRow";
 import { filterSpaceThreads } from "./spacesView.logic";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 import {
@@ -215,7 +223,6 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
     if (readHub !== null) rememberKnownHub(spaceKey, readHub);
   }, [readHub, spaceKey]);
   const returning = useInboxUiStore((state) => state.spaceReturn);
-  useInboxStepKeys(model);
 
   // A Space switch shows this page before the sidebar opens the Space's own place.
   const routed = returning?.waitingFor === null ? NEW_WORK : deskTargetFromSearch(search);
@@ -228,7 +235,9 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
   const target: DeskTarget = elsewhere ? NEW_WORK : routed;
 
   // Open rows, held where they were opened until they are closed.
-  const [holds, setHolds] = useState(NO_HOLDS);
+  const [heldRows, setHolds] = useState(NO_HOLDS);
+  const holds = turnDeskHolds(live, heldRows);
+  if (holds !== heldRows) setHolds(holds);
   const targetRow = deskTargetRow(holdDeskRows(live, holds), target);
   const targetKey = targetRow?.row.key ?? null;
   // A link, Back or a step key chose it, so it opens too: once, as the user can close it again.
@@ -249,6 +258,18 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
     void navigate({ to: INBOX_PATH, search: deskTargetSearch(next) });
   };
   const goNew = () => go(NEW_WORK, { focus: true });
+  const steps = [...sections.needs, ...sections.back, ...sections.moving].filter(
+    (row) => deskRowTarget(row) !== null,
+  );
+  useInboxStepKeys(model, {
+    rows: steps,
+    currentKey: targetKey,
+    open: (key) => {
+      const row = steps.find((entry) => entry.key === key);
+      const next = row === undefined ? null : deskRowTarget(row);
+      if (next !== null) go(next);
+    },
+  });
   const closeRow = (key: string) => {
     const next = new Map(holds);
     next.delete(key);
@@ -312,11 +333,17 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
     hub.hub?.environmentId ??
     connected[0] ??
     environments[0]?.environmentId;
-  const hostRef = inboxAskPanelRef(
-    machine ?? EnvironmentId.make("none"),
-    "desk",
-    spaceKey ?? "all",
-  );
+  const hostOn = (environmentId: EnvironmentId | undefined) =>
+    inboxAskPanelRef(environmentId ?? EnvironmentId.make("none"), "desk", spaceKey ?? "all");
+  const hostRef = hostOn(machine);
+  // A row left open keeps its own machine's panel, which choosing something in it makes the page's.
+  const rowHost = (row: DeskRow) => {
+    if (row.key === targetKey) return hostRef;
+    if (row.kind === "reply") return hostOn(row.thread.environmentId);
+    if (row.kind !== "item") return hostRef;
+    const own = askThreadRef(row.row)?.environmentId ?? row.row.desk.environmentId;
+    return own == null ? hostRef : hostOn(EnvironmentId.make(own));
+  };
   const side = useRightPanelStore((state) =>
     selectThreadRightPanelState(state.byThreadKey, hostRef),
   );
@@ -326,7 +353,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
   const sideOpen = side.isOpen && (sideLink || target.kind !== "new");
   const conversationOpen = sideOpen && !sideLink;
   const closeSide = () => useRightPanelStore.getState().close(hostRef);
-  const showConversation = () => useRightPanelStore.getState().openInboxAsk(hostRef);
+  const showConversation = (at = hostRef) => useRightPanelStore.getState().openInboxAsk(at);
   const [conversation, setConversation] = useState<HTMLElement | null>(null);
   const [layoutElement, setLayoutElement] = useState<HTMLElement | null>(null);
   const dockRef = useRef<HTMLDivElement>(null);
@@ -338,7 +365,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
 
   useClosedSidebarOnFirstDesk();
   const deskThread = deskTargetSearch(target).deskThread ?? null;
-  const lastThread = useRef(deskThread);
+  const lastThread = useRef<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Back and Forward change the route with no handler here, and the Space opens again on the thread it last showed
   useEffect(() => {
     if (lastThread.current === deskThread) return;
@@ -353,8 +380,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
     const digit = inboxDigitFromEvent(event, inboxShortcuts, navigator.platform, "answer");
     if (digit === null || target.kind !== "ask") return;
     // Focus inside another open row reads that one, so its digits never answer this ask.
-    const row = event.target instanceof Element && event.target.closest("[data-desk-row]");
-    if (row && row.getAttribute("data-desk-row") !== targetKey) return;
+    if (inAnotherInboxRow(event.target)) return;
     if (!inboxKeyActs(event, "answer", inboxShortcuts, { router, surface: dockRef.current }))
       return;
     event.preventDefault();
@@ -437,7 +463,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
     switch (row.kind) {
       case "item": {
         const latest = findBoardItem(answered.data, row.key) ?? row.row;
-        return <DeskAskBody row={latest} panelRef={hostRef} />;
+        return <DeskAskBody row={latest} panelRef={rowHost(row)} />;
       }
       case "request":
         return <DeskRequestBody entry={row} waiting={findInboxRequest(model, row.key) !== null} />;
@@ -445,7 +471,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
         return (
           <DeskReplyBody
             threadRef={scopeThreadRef(row.thread.environmentId, row.thread.id)}
-            onConversation={showConversation}
+            onConversation={() => showConversation(rowHost(row))}
           />
         );
       case "moving":
@@ -501,7 +527,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
   const page = {
     hostRef,
     spaceKey,
-    seen: conversationOpen || targetRow?.row.kind === "reply",
+    seen: conversationOpen || (targetRow?.row.kind === "reply" && holds.has(targetRow.row.key)),
     onApproval:
       approval === undefined
         ? null
@@ -683,9 +709,13 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
               title: shell === null ? gt`Conversation` : inboxThreadTitle(shell.title, gt),
               threadRef: targetThread,
               draftTarget:
-                targetThread !== null && askKey !== null
-                  ? queuedRunEditDraftId(targetThread, `inbox:${askKey}`)
-                  : targetThread,
+                targetThread === null
+                  ? null
+                  : askKey !== null
+                    ? queuedRunEditDraftId(targetThread, `inbox:${askKey}`)
+                    : target.kind === "request" && requestOpen
+                      ? deskRequestDraftId(targetThread, target.key)
+                      : targetThread,
               replyTo: targetThread === null && !ask.moved ? askKey : null,
             }}
           >

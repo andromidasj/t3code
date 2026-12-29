@@ -712,8 +712,9 @@ export function readAnsweredBoardData(): BoardData | null {
 
 /** Makes sure an ask's Board was just read (freshenBoard) before an answer goes by what it says. */
 export async function freshenAsk(itemKey: string): Promise<boolean> {
-  const environmentId = findBoardItem(readAnsweredBoardData(), itemKey)?.desk.environmentId;
-  return environmentId == null || (await freshenBoard(environmentId));
+  const desk = findBoardItem(readAnsweredBoardData(), itemKey)?.desk;
+  if (desk?.environmentId == null || desk.source === undefined) return true;
+  return await freshenBoard(desk.environmentId, desk.source);
 }
 
 const DestinationSchema = Schema.Union([

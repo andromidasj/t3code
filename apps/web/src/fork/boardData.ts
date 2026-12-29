@@ -743,7 +743,7 @@ interface BoardDataStore {
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => BoardDataSnapshot;
   readonly refresh: () => void;
-  /** Reads again as the poll does, joining a read already out; false when it can't read this one. */
+  /** Reads one environment again, joining a read of it already out; false when it can't read it. */
   readonly recheck: (environmentId: string) => boolean;
 }
 
@@ -991,6 +991,8 @@ function createBoardDataStore(
   };
   const listeners = new Set<() => void>();
   let inflight = false;
+  // Environments whose own part of a read is still out: a poll waits for the slowest of them.
+  const reading = new Set<string>();
   let lastStartedAt = 0;
   let interval: ReturnType<typeof setInterval> | null = null;
   let firstLoad: ReturnType<typeof setTimeout> | null = null;
@@ -1021,46 +1023,54 @@ function createBoardDataStore(
     publish({ ...known, boards: read.boards, lastFetchedAt });
   };
 
+  const readEnvironments = async (environments: BoardScope["environments"]) => {
+    for (const { environmentId } of environments) reading.add(environmentId);
+    readsOut += 1;
+    try {
+      const { readBoardDeclaration } = await import("./readBoardFile");
+      await loadBoards(
+        { ...scope, environments },
+        results,
+        {
+          declaration: (environmentId) =>
+            withTimeout(
+              readBoardDeclaration(environmentId).catch(() => null),
+              null,
+            ),
+          board: async (source, projectKey) => {
+            const m = await getMessages();
+            return withTimeout(readBoard(source, projectKey), {
+              ok: false as const,
+              error: m(msg("The environment didn't answer in time.")),
+            });
+          },
+        },
+        (environmentId) => {
+          reading.delete(environmentId);
+          const live = listeners.size > 0;
+          shareResult(results, environmentId, live);
+          if (!live) return;
+          publishRead();
+          for (const listener of readListeners) listener(environmentId);
+        },
+      );
+    } finally {
+      for (const { environmentId } of environments) reading.delete(environmentId);
+      readsOut -= 1;
+    }
+  };
+
   const load = (asked = false) => {
     if (asked && !snapshot.loading) publish({ loading: true });
     if (inflight) return;
     inflight = true;
-    readsOut += 1;
     lastStartedAt = Date.now();
-    void (async () => {
-      try {
-        const { readBoardDeclaration } = await import("./readBoardFile");
-        await loadBoards(
-          scope,
-          results,
-          {
-            declaration: (environmentId) =>
-              withTimeout(
-                readBoardDeclaration(environmentId).catch(() => null),
-                null,
-              ),
-            board: async (source, projectKey) => {
-              const m = await getMessages();
-              return withTimeout(readBoard(source, projectKey), {
-                ok: false as const,
-                error: m(msg("The environment didn't answer in time.")),
-              });
-            },
-          },
-          (environmentId) => {
-            const live = listeners.size > 0;
-            shareResult(results, environmentId, live);
-            if (!live) return;
-            publishRead();
-            for (const listener of readListeners) listener(environmentId);
-          },
-        );
-      } finally {
-        inflight = false;
-        readsOut -= 1;
-        if (snapshot.loading) publish({ loading: false });
-      }
-    })();
+    void readEnvironments(
+      scope.environments.filter(({ environmentId }) => !reading.has(environmentId)),
+    ).finally(() => {
+      inflight = false;
+      if (snapshot.loading) publish({ loading: false });
+    });
   };
 
   const onFocus = () => {
@@ -1112,8 +1122,9 @@ function createBoardDataStore(
     getSnapshot: () => snapshot,
     refresh: () => load(true),
     recheck: (environmentId) => {
-      if (!scope.environments.some((entry) => entry.environmentId === environmentId)) return false;
-      load();
+      const environment = scope.environments.find((entry) => entry.environmentId === environmentId);
+      if (environment === undefined) return false;
+      if (!reading.has(environmentId)) void readEnvironments([environment]);
       return true;
     },
   };
@@ -1144,18 +1155,17 @@ function storeFor(scope: BoardScope): BoardDataStore {
 const RECHECK_TIMEOUT_MS = 12_000;
 
 /**
- * Makes sure an environment's Boards were read, without error, within the last poll, reading them
- * again when they weren't. False when they can't be: its machine is away, or the read failed.
+ * Makes sure one Board (`source`) was read, without error, within the last poll, reading its
+ * environment again when it wasn't. False when it can't be: its machine is away, or the read failed.
  */
-export async function freshenBoard(environmentId: string): Promise<boolean> {
+export async function freshenBoard(environmentId: string, source: string): Promise<boolean> {
   const fresh = () => {
-    const last = lastResults.get(environmentId);
+    const last = lastResults.get(environmentId)?.statuses.find((entry) => entry.source === source);
     return (
       last !== undefined &&
-      last.errors.length === 0 &&
-      last.statuses.every(
-        ({ readAt }) => readAt !== null && Date.now() - readAt < REFRESH_INTERVAL_MS,
-      )
+      last.error === null &&
+      last.readAt !== null &&
+      Date.now() - last.readAt < REFRESH_INTERVAL_MS
     );
   };
   // Nothing polls a Board while nothing shows one, as before the first read.

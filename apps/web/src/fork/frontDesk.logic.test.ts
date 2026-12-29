@@ -19,7 +19,9 @@ import {
   type DeskHold,
   type DeskMovingEntry,
   type DeskSections,
+  turnDeskHolds,
 } from "./frontDesk.logic";
+import { showsWholeApproval } from "./dockedRequests";
 import { boardProjectEntries } from "./homeProjects.logic";
 import { buildInbox, type InboxItemEntry, type InboxReplyEntry } from "./inbox.logic";
 
@@ -187,6 +189,39 @@ describe("holdDeskRows", () => {
       back: [],
       moving: [],
     });
+  });
+});
+
+describe("turnDeskHolds", () => {
+  const [running] = moving([thread("survey", { latestRun: run("running") })]);
+  const holds = new Map([[running!.key, { section: "moving", index: 0, row: running! } as const]]);
+
+  it("shows an open Moving row's answer in its place once the thread is back", () => {
+    const back = reply("survey");
+    const live: DeskSections = { needs: [], back: [reply("other"), back], moving: [] };
+    const turned = turnDeskHolds(live, holds);
+    const shown = holdDeskRows(live, turned);
+    expect(shown.moving).toEqual([back]);
+    expect(shown.back.map((row) => row.key)).toEqual(["env:other"]);
+    expect([...turned.keys()]).toEqual([back.key]);
+  });
+
+  it("leaves the row while its work still moves, or is only gone", () => {
+    const back = [reply("survey")];
+    expect(turnDeskHolds({ needs: [], back, moving: [running!] }, holds)).toBe(holds);
+    expect(turnDeskHolds({ needs: [], back: [], moving: [] }, holds)).toBe(holds);
+  });
+});
+
+describe("showsWholeApproval", () => {
+  it.each([
+    ["a command", { requestKind: "command", detail: "vp build" }, true],
+    ["a command with no text", { requestKind: "command", reason: "It must build" }, false],
+    ["a blank command", { requestKind: "command", detail: " \n " }, false],
+    ["a command cut in the middle", { requestKind: "command", detail: "x".repeat(200_000) }, false],
+    ["a file change with its reason", { requestKind: "file-change", reason: "Edit a.ts" }, true],
+  ])("%s", (_name, approval, whole) => {
+    expect(showsWholeApproval(approval)).toBe(whole);
   });
 });
 

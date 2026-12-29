@@ -25,6 +25,7 @@ import {
 import type { InboxRequestEntry } from "./inbox.logic";
 import { InboxAskInPlace } from "./InboxItemView";
 import { InboxListRow, InboxRowLines, InboxRowStatus } from "./InboxListRow";
+import { useInboxRequestCard } from "./inboxRequests";
 import { useAskThread } from "./InboxSplit";
 import { Age, inboxThreadTitle } from "./InboxSidebar";
 import { RUNNING_DOT_CLASS, RUNNING_TEXT_CLASS } from "./runningLook";
@@ -46,27 +47,31 @@ export function DeskRequestBody(props: {
   const gt = useGT();
   const { entry } = props;
   const openThread = useOpenThread();
+  const card = useInboxRequestCard(entry.key);
+  const partial = entry.title === null || card?.partial === true;
+  const text = card?.text ?? entry.title;
   const hint = {
     approval:
       entry.title === null
         ? gt`It came without its details. Open the thread to see what it asks.`
-        : gt`Approve or decline it in the message box.`,
+        : partial
+          ? gt`The message box can't show all it would approve. Open the thread to answer it.`
+          : gt`Approve or decline it in the message box.`,
     question: gt`Answer it in the message box.`,
     plan: gt`Reply in the message box, or open the thread to read the whole plan.`,
     secret: gt`Open the thread to enter it.`,
     link: gt`Open the thread to link the machine.`,
     action: gt`Open the thread to see what it needs.`,
   }[entry.request];
-  const elsewhere =
-    props.waiting && (entry.title === null || !["approval", "question"].includes(entry.request));
+  const elsewhere = props.waiting && (partial || !["approval", "question"].includes(entry.request));
   return (
     <>
-      {entry.title === null ? null : entry.request === "approval" ? (
-        <code className="whitespace-pre-wrap font-mono text-xs leading-relaxed wrap-anywhere">
-          {entry.title}
+      {text === null ? null : entry.request === "approval" ? (
+        <code className="max-h-60 overflow-y-auto whitespace-pre-wrap font-mono text-xs leading-relaxed wrap-anywhere">
+          {text.slice(0, 4000)}
         </code>
       ) : (
-        <p className="text-sm leading-relaxed wrap-anywhere">{entry.title}</p>
+        <p className="whitespace-pre-wrap text-sm leading-relaxed wrap-anywhere">{text}</p>
       )}
       <p className="text-muted-foreground text-sm">
         {props.waiting ? hint : gt`This was already answered.`}

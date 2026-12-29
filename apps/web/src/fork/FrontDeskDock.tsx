@@ -1,4 +1,8 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  parseScopedThreadKey,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -39,15 +43,29 @@ import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environment
 
 import { boardProjectKey, plainBoardText, type BoardItemRow } from "./board.logic";
 import { boardDestinationKey } from "./boardAnswer.logic";
+import { boardAnswerSending } from "./boardAnswerSend";
 import { findBoardSentAnswer, useAnsweredBoardData } from "./boardSentAnswers";
 import { matchDeskThreads, type DeskHubChoice } from "./frontDesk.logic";
-import { rememberDeskDraft, useDeskDrafts, useDeskFocus } from "./frontDeskStore";
+import {
+  rememberAnswerPlace,
+  rememberDeskDraft,
+  useAnswerPlace,
+  useDeskDrafts,
+  useDeskFocus,
+} from "./frontDeskStore";
 import { isInboxAskInProgress } from "./inbox.logic";
 import { InboxDockAnswers, useHasDockAnswers } from "./InboxItemView";
-import { REPLY_DRAFT_KEY, ReplyDraft, useHasInboxReply, useInboxReplyHere } from "./inboxReply";
+import {
+  REPLY_DRAFT_KEY,
+  replyAttachmentsDraftId,
+  ReplyDraft,
+  replyFieldDraft,
+  useHasInboxReply,
+  useInboxReplyHere,
+} from "./inboxReply";
 import { useAskThread } from "./InboxSplit";
 import { InboxSplitChat } from "./InboxSplitChat";
-import { countSplitOpen, useInboxUiStore } from "./inboxUiStore";
+import { countSplitOpen } from "./inboxUiStore";
 import { inboxThreadTitle } from "./InboxSidebar";
 import { resolveInboxItemTarget, useInboxMessageBlock, useOpenThread } from "./useInbox";
 
@@ -203,6 +221,10 @@ function ApprovalNote(props: { readonly onOpen: () => void }) {
   );
 }
 
+/** What is typed for one of a thread's requests, apart from its reply and its next request. */
+export const deskRequestDraftId = (threadRef: ScopedThreadRef, requestKey: string): DraftId =>
+  queuedRunEditDraftId(threadRef, `request:${requestKey}`);
+
 /** Writes to a thread: a reply, or an answer to what it asks for. */
 export function DeskThreadDock(props: {
   readonly page: DeskDockPage;
@@ -217,6 +239,8 @@ export function DeskThreadDock(props: {
   const machine = useMachine(threadRef.environmentId);
   const title = shell === null ? gt`this thread` : inboxThreadTitle(shell.title, gt);
   const reply = requestKey === null || (shell !== null && !props.waiting);
+  const requestDraft = requestKey === null ? null : deskRequestDraftId(threadRef, requestKey);
+  const draftTarget = reply ? null : requestDraft;
   return (
     <>
       <TargetLine
@@ -240,19 +264,65 @@ export function DeskThreadDock(props: {
         <span className="min-w-0 truncate font-medium text-foreground">{title}</span>
         <Machine environmentId={threadRef.environmentId} />
       </TargetLine>
+      {reply && requestDraft !== null ? (
+        <AnsweredRequestNotice from={requestDraft} threadRef={threadRef} />
+      ) : null}
       {page.onApproval === null ? null : <ApprovalNote onOpen={page.onApproval} />}
       <div className="flex min-w-0">
         <InboxSplitChat
-          key={scopedThreadKey(threadRef)}
+          key={`${scopedThreadKey(threadRef)}|${draftTarget ?? ""}`}
           threadRef={threadRef}
           hostRef={page.hostRef}
           itemKey={null}
           requestKey={requestKey}
-          dock={{ conversation: page.conversation, seen: page.seen, onComposer: page.onComposer }}
+          dock={{
+            conversation: page.conversation,
+            seen: page.seen,
+            draftTarget,
+            onComposer: page.onComposer,
+          }}
           fallback={<GoneDraft from={threadRef} page={page} />}
         />
       </div>
     </>
+  );
+}
+
+/** What was typed for a request that is answered by now, which no one but the user sends on. */
+function AnsweredRequestNotice(props: {
+  readonly from: DraftId;
+  readonly threadRef: ScopedThreadRef;
+}) {
+  const gt = useGT();
+  const { from, threadRef } = props;
+  const kept = useComposerDraftStore((store) => store.getComposerDraft(from)?.prompt ?? "");
+  const hasDraft = useHasDraft(from);
+  const taken = useHasDraft(threadRef);
+  if (!hasDraft) return null;
+  return (
+    <>
+      <TargetNotice
+        action={
+          // A reply already being written there is never written over.
+          taken ? undefined : (
+            <Button size="xs" variant="outline" onClick={() => moveDraft(from, threadRef)}>
+              {gt`Use it as a reply`}
+            </Button>
+          )
+        }
+      >
+        {gt`This request was answered. What you wrote for it is still here.`}
+      </TargetNotice>
+      <KeptText text={kept} />
+    </>
+  );
+}
+
+function KeptText(props: { readonly text: string }) {
+  return props.text.trim() === "" ? null : (
+    <p className="chat-content-lane mb-2 line-clamp-4 whitespace-pre-wrap rounded-2xl border border-border bg-card p-4 text-muted-foreground text-sm wrap-anywhere">
+      {props.text}
+    </p>
   );
 }
 
@@ -312,8 +382,9 @@ export interface DeskAsk {
 
 /**
  * Pins where an ask's answers go while something is typed for it, whether to a thread or to a new
- * one in a project: a Board edit or a thread that is gone never takes the text along. Until then it
- * follows the ask, as it does once the user opens it again (`countSplitOpen`).
+ * one in a project: a Board edit or a thread that is gone never takes the text along, nor does
+ * leaving the ask or the app. It follows the ask while nothing is typed, and once the user says so
+ * (`answerThere`).
  */
 export function useDeskAsk(itemKey: string | null, listed: BoardItemRow | null): DeskAsk {
   const [held, setHeld] = useState(listed);
@@ -326,39 +397,49 @@ export function useDeskAsk(itemKey: string | null, listed: BoardItemRow | null):
   }
   const row = listed ?? (held?.key === itemKey ? held : null);
   const now = useAskThread(row);
-  const opens = useInboxUiStore((state) => state.splitOpens);
   const { environments } = useEnvironments();
   const { sent } = useAnsweredBoardData(row !== null);
   const drafted = useHasInboxReply(row?.key ?? "");
-  const [pin, setPin] = useState<{
-    readonly open: string;
-    readonly place: string | null;
-    readonly threadRef: ScopedThreadRef | null;
-  } | null>(null);
-  if (row === null) return { row, threadRef: null, moved: false, joins: null, starts: false };
-  const open = `${opens}:${row.key}`;
-  const starts = now === null ? resolveInboxItemTarget(row, environments) : null;
+  const pinned = useAnswerPlace(row?.key ?? null);
+  const starts = row === null || now !== null ? null : resolveInboxItemTarget(row, environments);
   const place =
     now !== null
       ? scopedThreadKey(now)
       : starts?.kind === "new" || starts?.kind === "thread"
         ? boardDestinationKey(starts)
         : null;
+  const answered = row !== null && findBoardSentAnswer(sent, row.key, row.item) !== null;
+  const key = row?.key ?? null;
+  const pin = useStableCallback(() => {
+    // One on its way comes back to where it was going if it fails.
+    if (key === null || boardAnswerSending(key)) return;
+    if (!drafted || answered) {
+      if (pinned !== null) rememberAnswerPlace(key, null);
+    } else if (pinned === null && place !== null) rememberAnswerPlace(key, place);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the composer's draft store says when something is first typed for the ask, or nothing is any more, and where it was going is kept with it from then
+  useEffect(pin, [pin, key, drafted, answered, pinned, place]);
+  if (row === null) return { row, threadRef: null, moved: false, joins: null, starts: false };
+  if (pinned !== null && drafted && !answered) {
+    const toNew = pinned.startsWith("new:") || pinned.startsWith("thread:");
+    return {
+      row,
+      threadRef: toNew ? null : parseScopedThreadKey(pinned),
+      // Nowhere to go says nothing yet: the Board or its projects may still be coming.
+      moved: place !== null && pinned !== place,
+      joins: null,
+      starts: toNew,
+    };
+  }
   // It was to start a thread, and names one by now: with nothing typed it opens over that one.
   const joins = starts?.kind === "thread" ? place : null;
-  const pinned =
-    pin !== null &&
-    pin.open === open &&
-    // Nowhere to go isn't a place to hold: the Board or its projects are still coming.
-    pin.place !== null &&
-    drafted &&
-    findBoardSentAnswer(sent, row.key, row.item) === null;
-  if (pinned) {
-    const moved = pin.place !== place;
-    return { row, threadRef: pin.threadRef, moved, joins: null, starts: pin.threadRef === null };
-  }
-  if (pin?.open !== open || pin.place !== place) setPin({ open, place, threadRef: now });
   return { row, threadRef: now, moved: false, joins, starts: starts?.kind === "new" };
+}
+
+/** Takes what is typed for an ask to where its answers go now. */
+function answerThere(itemKey: string): void {
+  rememberAnswerPlace(itemKey, null);
+  countSplitOpen();
 }
 
 /** Answers an ask, over the thread it was opened with: that never changes under what is typed. */
@@ -439,7 +520,7 @@ export function DeskAskDock(props: {
       {questionFirst ? null : (
         <span className="min-w-0 truncate font-medium text-foreground">{ask}</span>
       )}
-      {starts ? (
+      {starts && answersShow ? (
         <span className="shrink-0">{gt`· starts a new thread`}</span>
       ) : threadRef === null || answersShow ? null : (
         // Its answers say where they go, and let that be changed.
@@ -461,7 +542,13 @@ export function DeskAskDock(props: {
     return (
       <>
         {line}
-        {moved ? <HeldReply itemKey={itemKey} /> : answers}
+        {props.row === null && loaded ? (
+          <HeldReply itemKey={itemKey} page={page} why="closed" />
+        ) : moved ? (
+          <HeldReply itemKey={itemKey} page={page} why="moved" />
+        ) : (
+          (answers ?? <HeldReply itemKey={itemKey} page={page} why="busy" />)
+        )}
         <div ref={setSlot} className="chat-composer-lane pb-4 sm:pb-5" />
       </>
     );
@@ -546,26 +633,47 @@ function ClosedAskNotice(props: {
   );
 }
 
-/** What was typed for an ask that was to start a thread, now that its answers go elsewhere. */
-function HeldReply(props: { readonly itemKey: string }) {
+/** What was typed for an ask that was to start a thread, now that it can't be sent as it was. */
+function HeldReply(props: {
+  readonly itemKey: string;
+  readonly page: DeskDockPage;
+  /** Its answers go elsewhere, it closed, or it takes no answer while its bot works. */
+  readonly why: "moved" | "closed" | "busy";
+}) {
   const gt = useGT();
-  const [text] = useLocalStorage(REPLY_DRAFT_KEY + props.itemKey, null, ReplyDraft);
+  const { itemKey, page, why } = props;
+  const [text] = useLocalStorage(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft);
+  const files = useHasDraft(replyAttachmentsDraftId(itemKey));
+  const kept = text !== null || files;
+  if (!kept && why !== "closed") return null;
+  const startNewWithIt = () => {
+    pendingCarry.current = { from: replyFieldDraft(itemKey), spaceKey: page.spaceKey };
+    page.onNew();
+  };
   return (
     <div className="chat-composer-lane">
       <TargetNotice
         action={
-          <Button size="xs" variant="outline" onClick={countSplitOpen}>
-            {gt`Answer there`}
-          </Button>
+          why === "moved" ? (
+            <Button size="xs" variant="outline" onClick={() => answerThere(itemKey)}>
+              {gt`Answer there`}
+            </Button>
+          ) : kept ? (
+            <Button size="xs" variant="outline" onClick={startNewWithIt}>
+              {gt`Use it for new work`}
+            </Button>
+          ) : undefined
         }
       >
-        {gt`This ask's answers go somewhere else now. Your text is still here.`}
+        {why === "moved"
+          ? gt`This ask's answers go somewhere else now. Your text is still here.`
+          : why === "busy"
+            ? gt`This ask takes no answer right now. Your text is still here.`
+            : kept
+              ? gt`This ask closed while you were writing. Your text is still here.`
+              : gt`This ask closed.`}
       </TargetNotice>
-      {text === null ? null : (
-        <p className="chat-content-lane line-clamp-4 whitespace-pre-wrap rounded-2xl border border-border bg-card p-4 text-muted-foreground text-sm wrap-anywhere">
-          {text}
-        </p>
-      )}
+      <KeptText text={text ?? ""} />
     </div>
   );
 }
@@ -591,7 +699,7 @@ function MovedAskNotice(props: {
   return (
     <TargetNotice
       action={
-        <Button size="xs" variant="outline" onClick={countSplitOpen}>
+        <Button size="xs" variant="outline" onClick={() => answerThere(row.key)}>
           {gt`Answer there`}
         </Button>
       }

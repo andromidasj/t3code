@@ -22,6 +22,7 @@ import { environmentThreadDetails, environmentThreadShells } from "~/state/threa
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 
+import { showsWholeApproval } from "./dockedRequests";
 import {
   firstLine,
   inboxRequestKey,
@@ -77,7 +78,11 @@ function inboxRequestCard(item: OrchestrationV2TurnItem | null): InboxRequestCar
     case "link_request":
       return { kind: "link", ...asked(item.label?.trim() || item.url) };
     case "approval_request":
-      return { kind: "approval", ...asked(item.prompt?.trim() || item.reason) };
+      return {
+        kind: "approval",
+        ...asked(item.prompt?.trim() || item.reason),
+        ...(showsWholeApproval({ ...item, detail: item.prompt }) ? {} : { partial: true }),
+      };
     case "user_input_request":
       return { kind: "question", ...asked(item.questions[0]?.question) };
     default:

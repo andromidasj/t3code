@@ -106,6 +106,8 @@ export function useForkInboxHome(): boolean {
 function useSidebarSection(
   spaceId: string | null,
   model: InboxModel,
+  /** `model` before the lists' filters, which Front desk doesn't take. */
+  all: InboxModel,
   space: SpaceScope | null,
   onNewThread: () => void,
 ) {
@@ -119,6 +121,10 @@ function useSidebarSection(
   const openRequest = useOpenInboxRequest();
   const board = useAnsweredBoardData(useInboxMode());
   const router = useRouter();
+  const tabItems = (tab: InboxTab) =>
+    tab === "needs" && readFrontDesk()
+      ? [...inboxTabItems(all, "needs"), ...inboxTabItems(all, "running")]
+      : inboxTabItems(model, tab);
   // The tab's list where its open ask closed or left it puts focus near it (focusInboxList). A
   // Space switch also brings back where that place was scrolled. Either way a remembered ask its
   // Board hasn't read yet (or failed to) stays the place: its list shows meanwhile, under the
@@ -127,9 +133,10 @@ function useSidebarSection(
     const left = readSidebarViewRoute(spaceId);
     const tab = readInboxTab(left.inbox?.tab) ?? "needs";
     const key = left.inbox?.item ?? null;
-    const ask = inboxTabItems(model, tab).find((entry) => entry.key === key);
+    const ask = tabItems(tab).find((entry) => entry.key === key);
     // A thread request is Needs you's while its thread still waits; else the list.
-    const request = tab === "needs" && key !== null ? findInboxRequest(model, key) : null;
+    const request =
+      tab === "needs" && key !== null ? findInboxRequest(readFrontDesk() ? all : model, key) : null;
     if (request !== null) {
       void openRequest(request, { replace });
       return null;
@@ -187,7 +194,7 @@ function useSidebarSection(
   const waitedState =
     waitingFor === null
       ? null
-      : inboxTabItems(model, waitingFor.tab).some((entry) => entry.key === waitingFor.key)
+      : tabItems(waitingFor.tab).some((entry) => entry.key === waitingFor.key)
         ? "listed"
         : boardAskState(board, waitingFor.key);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the Inbox place of the Space a switch just showed, once its Inbox is the one this renders, then the ask it waits on once its Board answers
@@ -298,6 +305,7 @@ export function InboxSections(props: {
   const { shown, choose, openNeedsYou } = useSidebarSection(
     props.spaceId,
     model,
+    all,
     space,
     props.onNewThread,
   );

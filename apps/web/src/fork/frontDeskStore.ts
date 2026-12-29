@@ -16,6 +16,7 @@ const HUB_KEY = `${PREFIX}hub`;
 const KNOWN_KEY = `${PREFIX}hub-known`;
 const THREAD_KEY = `${PREFIX}thread`;
 const DRAFT_KEY = `${PREFIX}new-draft`;
+const ANSWER_KEY = `${PREFIX}answer-to`;
 const SIDEBAR_KEY = `${PREFIX}sidebar-closed`;
 
 const LandingSchema = Schema.Literals(["desk", "inbox"]);
@@ -69,6 +70,16 @@ export const rememberDeskThread = (spaceKey: string | null, thread: string | nul
 
 export const readDeskThread = (spaceKey: string | null): string | undefined =>
   readLocalStorageValue(THREAD_KEY, NONE, BySpace)[place(spaceKey)];
+
+/**
+ * Where an ask's unsent answer was going as it was typed (useDeskAsk's `place`), kept with the
+ * draft so nothing but the user's own choice sends it elsewhere; null with nothing typed.
+ */
+export const useAnswerPlace = (itemKey: string | null): string | null =>
+  useLocalStorage(ANSWER_KEY, NONE, BySpace)[0][itemKey ?? ""] ?? null;
+
+export const rememberAnswerPlace = (itemKey: string, place: string | null): void =>
+  setIn(ANSWER_KEY, itemKey, place);
 
 /** The new-work drafts of a Space's project, newest first: one still going out keeps its place. */
 export function useDeskDrafts(at: string): ReadonlyArray<DraftId> {

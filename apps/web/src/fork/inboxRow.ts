@@ -9,6 +9,9 @@ export const OPEN_INBOX_ROW = '[data-inbox-row][aria-current="true"]';
  * list, what is open leaves the answer digits alone there.
  */
 export function inAnotherInboxRow(target: EventTarget | null): boolean {
+  // Front desk opens rows in place, with their details beside the list item, and several at once.
+  const open = target instanceof Element ? target.closest("[data-desk-row]") : null;
+  if (open !== null) return !open.hasAttribute("data-desk-open");
   const row = target instanceof Element ? target.closest(`${INBOX_LIST} [role="listitem"]`) : null;
   return row !== null && row.querySelector(OPEN_INBOX_ROW) === null;
 }

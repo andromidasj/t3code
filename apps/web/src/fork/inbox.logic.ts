@@ -457,6 +457,8 @@ export interface InboxRequestCard {
   readonly title: string | null;
   /** All it asks, when that is more than its first line. */
   readonly text?: string;
+  /** An approval whose own controls can't show all it approves (showsWholeApproval). */
+  readonly partial?: true;
 }
 
 /** A thread request's key: its thread's (sidebarThreadKey), then its own (inboxThreadRequest). */

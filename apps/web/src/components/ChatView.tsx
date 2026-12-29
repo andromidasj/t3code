@@ -557,6 +557,7 @@ const EMPTY_RUNS: ThreadStructure["runs"] = [];
 const EMPTY_AUTO_UPDATE_ENVIRONMENTS: ReadonlyArray<EnvironmentPresentation> = [];
 const EMPTY_COMPOSER_BANNER_ITEMS: ReadonlyArray<ComposerBannerStackItem> = [];
 const EMPTY_PENDING_USER_INPUTS: PendingUserInput[] = [];
+const EMPTY_PILL_ROWS: ReturnType<typeof selectPillRows> = [];
 /** Fork: about what the message box sends next, so they stay on it. */
 const DOCKED_NOTICE_IDS: ReadonlySet<string> = new Set([
   "fork-inbox-answer",
@@ -578,6 +579,8 @@ interface ForkChatDock {
   readonly conversation: HTMLElement | null;
   /** What the thread last said is on screen, so its reply counts as read. */
   readonly seen: boolean;
+  /** Where its message is written instead of the thread's own draft: a request's. */
+  readonly draftTarget?: DraftId | null;
   /** Runs once this chat's composer can take focus. */
   readonly onComposer: () => void;
 }
@@ -768,7 +771,9 @@ export default function ChatView(props: ChatViewProps) {
         : routeInboxRequest;
   const forkInboxRequest = forkInboxRequestKey !== null;
   const baseComposerDraftTarget: ScopedThreadRef | DraftId =
-    forkInbox?.draftTarget ?? (routeKind === "server" ? routeThreadRef : props.draftId);
+    forkInbox?.draftTarget ??
+    forkDock?.draftTarget ??
+    (routeKind === "server" ? routeThreadRef : props.draftId);
   const draftThread = useComposerDraftStore((store) =>
     routeKind === "server"
       ? store.getDraftSessionByRef(routeThreadRef)
@@ -1829,7 +1834,9 @@ export default function ChatView(props: ChatViewProps) {
         ? serverPendingRequests
         : dockedRequests(serverPendingRequests, routeThreadKey, forkInboxRequestKey),
     supportsQuestionAttachments,
-    composerDraftTarget,
+    // Fork: text a chosen option sets aside is the thread's, never an ask's or a request's draft.
+    composerDraftTarget:
+      forkDock !== undefined && routeKind === "server" ? routeThreadRef : composerDraftTarget,
     setComposerDraftPrompt,
     promptRef,
     composerRef,
@@ -3486,7 +3493,8 @@ export default function ChatView(props: ChatViewProps) {
     threadRef: routeThreadRef,
     overAsk: forkInbox !== null,
     projection: serverProjection,
-    visibleTurnItems: pillRows,
+    // Fork: Front desk's message box offers no card of the thread's: those are answered in the thread.
+    visibleTurnItems: forkDock === undefined ? pillRows : EMPTY_PILL_ROWS,
     namedRequestId: activeThreadShell?.source.pendingRuntimeRequest?.id ?? null,
     movedOnAt: activeThreadShell?.latestUserAuthoredMessageAt ?? null,
     pendingApprovals,
@@ -3686,6 +3694,8 @@ export default function ChatView(props: ChatViewProps) {
       "chat.find": () => {
         if (!isServerThread || serverConfig?.threadFind !== true || activeThreadKey === null)
           return false;
+        // Fork: Front desk shows the conversation, and its search, only in its right side.
+        if (forkDock?.conversation === null) return false;
         openThreadFind(activeThreadKey);
       },
       "composer.cycleHost": ({ event }) => {

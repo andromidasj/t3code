@@ -34,6 +34,7 @@ const state = vi.hoisted(() => ({
       rootThreadId: ThreadId;
       sideChat?: boolean;
     };
+    source?: { createdBy: "user"; creationSource: "web" };
     session: { status: "ready" | "stopped" } | null;
     runtime?: null;
     latestTurn: null;
@@ -351,6 +352,7 @@ beforeEach(() => {
       title: "Thread",
       worktreePath: null,
       lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: target.threadId },
+      source: { createdBy: "user", creationSource: "web" },
       session: null,
       latestTurn: null,
     },

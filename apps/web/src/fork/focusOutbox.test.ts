@@ -211,13 +211,21 @@ it.each([
 });
 
 it("without locks, sends nothing after its window slept past the time another one takes it back", async () => {
-  enter("a", { hold: true });
+  vi.resetModules();
+  const own = await import("./focusOutbox");
+  const turn = own.enterOutbox({
+    key: "a",
+    answer: "Yes",
+    hold: true,
+    onLate: (started) => late.push(["a", started]),
+  })!;
   vi.setSystemTime(Date.now() + 120_000);
   await vi.advanceTimersByTimeAsync(HOLD_MS);
-  expect(out).toEqual([]);
+  expect(await turn.ready).toBe(true);
+  expect(turn.start()).toBe(false);
   expect(late).toEqual([["a", false]]);
-  expect(stages()).toEqual([]);
-  expect(done()).toEqual(["b"]);
+  expect(own.useFocusOutbox.getState().entries).toEqual([]);
+  expect(kept()).toEqual([]);
 });
 
 it("without locks, brings an answer back once its window could no longer send it", async () => {

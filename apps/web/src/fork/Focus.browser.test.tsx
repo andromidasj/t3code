@@ -822,7 +822,6 @@ it("keeps what is typed in a question's thread while its option is on the way", 
   await vi.waitFor(() => expect(outbox()).toEqual([expect.stringMatching(/ sending$/)]));
   const key = userInputDraftKey(ENVIRONMENT_ID, thread.id, thread.pendingRuntimeRequest!.id);
   usePendingUserInputAnswers.setState({ [key]: { region: { customAnswer: "South first" } } });
-  await act(() => acceptPendingCommand());
   await act(() =>
     updateFakeThread(
       {
@@ -843,6 +842,8 @@ it("keeps what is typed in a question's thread while its option is on the way", 
     useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, thread.id))
       ?.prompt,
   ).toContain("South first");
+  await act(() => acceptPendingCommand());
+  await expect.element(card(COVER)).toBeVisible();
 });
 
 it("answers with the option picked where two read alike", async () => {

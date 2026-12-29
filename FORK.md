@@ -739,7 +739,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      to go on with yours, then "Answered", and says when it wasn't used or couldn't be confirmed. Until it knows, the
      question takes no second answer, in any view (`workflowDecisions.tsx`). An answer or reason that no run used
      stays under the list, to copy or dismiss, once its question closed. Reloading forgets them.
-     A question's choices show their whole name and description; more than fit scroll above the reason.
+     A question's choices are one full-width row each (`choiceRow.tsx`, the ask panel's look), with the whole name
+     and description; more than fit scroll above the reason.
 
    - A workflow step's thread you wrote in lists as any other, with its workflow's name on the row, in every
      mode; the other steps stay hidden. `writtenSteps.ts` clears the shell's step mark where the web

@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
+import { WorkflowChoiceRow } from "~/fork/choiceRow";
 import { useWorkflowsOfSpace } from "~/fork/useSpaceWorkflows";
 import {
   choiceUnderway,
@@ -1871,40 +1872,20 @@ function InboxPreview({
           </p>
         ) : (
           <>
-            {/* Fork: choices show whole; more than fit scroll, so the question and the reason stay. */}
-            <div className="grid max-h-[40dvh] gap-2 overflow-y-auto p-px sm:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
-              {view.choices.map((choice, index) => {
-                const isArmed = choice.value === armed;
-                const isPending = choice.value === pending;
-                return (
-                  <button
-                    key={choice.value}
-                    type="button"
-                    disabled={locked}
-                    aria-pressed={isArmed}
-                    onClick={() => onSubmit(choice)}
-                    className={cn(
-                      "flex cursor-pointer flex-col items-start gap-0.5 rounded-lg border px-2.5 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none disabled:cursor-default disabled:opacity-60",
-                      isArmed
-                        ? "border-primary bg-primary/8 ring-1 ring-primary"
-                        : "hover:border-foreground/25 hover:bg-accent/50",
-                    )}
-                  >
-                    <span className="flex w-full items-start gap-2 text-sm font-medium">
-                      <Kbd variant="outline">{index + 1}</Kbd>
-                      <span dir="auto" className="min-w-0 flex-1 wrap-anywhere">
-                        {choice.value}
-                      </span>
-                      {isPending ? <Spinner className="size-3.5" /> : null}
-                    </span>
-                    {choice.description === null ? null : (
-                      <span dir="auto" className="text-xs wrap-anywhere text-muted-foreground">
-                        {choice.description}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+            {/* Fork: a row per choice, shown whole; more than fit scroll, so the reason stays. */}
+            <div className="flex max-h-[40dvh] flex-col gap-1 overflow-y-auto">
+              {view.choices.map((choice, index) => (
+                <WorkflowChoiceRow
+                  key={choice.value}
+                  place={index + 1}
+                  name={choice.value}
+                  description={choice.description}
+                  armed={choice.value === armed}
+                  pending={choice.value === pending}
+                  disabled={locked}
+                  onChoose={() => onSubmit(choice)}
+                />
+              ))}
             </div>
             <Textarea
               ref={reasonRef}

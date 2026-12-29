@@ -29,6 +29,7 @@ import {
   type UnsentPick,
 } from "./askPanel.logic";
 import { AskWordsField } from "./AskWordsField";
+import { choiceRowClass } from "./choiceRow";
 
 // Longer choices read better as a column of rows than as wrapping buttons.
 const INLINE_CHOICE_LENGTH = 44;
@@ -323,12 +324,7 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
                 type="button"
                 aria-pressed={picked}
                 onClick={() => props.onChoose(row, index)}
-                className={cn(
-                  "flex min-h-8 max-w-full cursor-pointer items-center gap-2 rounded-lg border px-2 py-1 text-start text-foreground text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-11",
-                  picked
-                    ? "border-primary/60 bg-primary/12"
-                    : "border-input bg-popover hover:bg-accent dark:bg-input/32 dark:hover:bg-input/64",
-                )}
+                className={cn(choiceRowClass(picked), "max-w-full items-center")}
               >
                 {index < 9 || picked ? (
                   <span className="shrink-0 whitespace-nowrap">

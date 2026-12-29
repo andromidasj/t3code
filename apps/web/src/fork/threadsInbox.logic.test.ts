@@ -91,10 +91,11 @@ describe("what needs the user", () => {
     ).toBeNull();
   });
 
-  it("a bot's own thread needs the user only for what it asks them", () => {
+  it("a bot's own thread needs the user only for what it asks them, until they write in it", () => {
     const base = shell();
     const bots = { ...base, source: { ...base.source, createdBy: "agent" as const } };
-    expect(need(bots)).toBeNull();
+    expect(need({ ...bots, latestUserMessageAt: BEFORE })).toBeNull();
+    expect(need({ ...bots, latestUserAuthoredMessageAt: BEFORE })?.kind).toBe("reply");
     expect(need(shell("failed"), { lane: true })).toBeNull();
     expect(need(bots, { lane: true, asks: [ask] })?.kind).toBe("ask");
   });

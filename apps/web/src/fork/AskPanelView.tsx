@@ -353,7 +353,7 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
                   {choice.label}
                 </span>
                 {choice.recommended ? (
-                  <span className="ms-auto shrink-0 ps-1 text-muted-foreground text-xs">
+                  <span className="ms-auto shrink-0 ps-1 text-info-foreground text-xs">
                     {gt`Recommended`}
                   </span>
                 ) : null}

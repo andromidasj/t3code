@@ -180,6 +180,7 @@ function parseForkSettings(raw: string | null): ForkSettings {
   }
   if (typeof parsed !== "object" || parsed === null) return DEFAULT_FORK_SETTINGS;
   const record = parsed as Record<string, unknown>;
+  const panelSizeShortcuts = normalizePanelSizeShortcuts(record.panelSizeShortcuts);
   return {
     boardEnabled: resolveBoardEnabled(record),
     boardUrl:
@@ -223,8 +224,12 @@ function parseForkSettings(raw: string | null): ForkSettings {
       typeof record.openInSidePanelOnClick === "boolean"
         ? record.openInSidePanelOnClick
         : DEFAULT_FORK_SETTINGS.openInSidePanelOnClick,
-    panelSizeShortcuts: normalizePanelSizeShortcuts(record.panelSizeShortcuts),
-    inboxShortcuts: normalizeInboxShortcuts(record.inboxShortcuts, record.inboxShortcutDefaults),
+    panelSizeShortcuts,
+    inboxShortcuts: normalizeInboxShortcuts(
+      record.inboxShortcuts,
+      record.inboxShortcutDefaults,
+      Object.values(panelSizeShortcuts),
+    ),
     inboxLayout:
       record.inboxLayout === "full" || record.inboxLayout === "split"
         ? record.inboxLayout

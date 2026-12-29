@@ -27,12 +27,14 @@ import "~/index.css";
 import { AppRoot } from "~/AppRoot";
 // Routes load lazily; their first transform would eat the test's timeout.
 import "~/components/ChatView";
+import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { startWorkspaceFocusIn } from "~/lib/workspaceFocus";
 import {
   holdQuestionAttachmentPreparation,
   questionAttachmentDraftId,
+  usePendingUserInputAnswers,
 } from "~/questionAttachments";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
@@ -296,6 +298,8 @@ const sentTexts = () =>
   dispatchedCommands().flatMap((command) =>
     command.type === "message.dispatch" && "text" in command ? [command.text] : [],
   );
+/** An ask in the header's menu, whose name has its kind and age beside its words. */
+const menuAsk = (name: string) => page.getByRole("menuitem", { name, exact: false });
 const outbox = () => useFocusOutbox.getState().entries.map(({ key, stage }) => `${key} ${stage}`);
 /** Ends the moment an answer can be taken back in. */
 const letGo = () => act(() => void releaseHeldAnswer());
@@ -501,7 +505,7 @@ it("asks again when an answer doesn't go out", async () => {
   // Still on the next one: it waits in its own place, and is offered again.
   await expect.element(card(NOTE)).toBeVisible();
   await page.getByRole("button", { name: /show them all/ }).click();
-  await expect.element(page.getByRole("menuitem", { name: COVER })).toBeVisible();
+  await expect.element(menuAsk(COVER)).toBeVisible();
 });
 
 it("brings an answer that hadn't gone out when the app closed back as a draft", async () => {
@@ -672,7 +676,7 @@ it("sends an answer, a typed reply and a move one at a time, in the order given"
 
   // A move made meanwhile waits for the reply.
   await page.getByRole("button", { name: /show them all/ }).click();
-  await page.getByRole("menuitem", { name: HOURS }).click();
+  await menuAsk(HOURS).click();
   await tray()
     .getByRole("button", { name: /^Later/ })
     .click();
@@ -697,10 +701,10 @@ it("keeps a reply on its way as it was sent when its card is opened again", asyn
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(launches.texts).toEqual(["Board cover: Harbor please"]));
   await page.getByRole("button", { name: /show them all/ }).click();
-  await page.getByRole("menuitem", { name: NOTE }).click();
+  await menuAsk(NOTE).click();
   await expect.element(card(NOTE)).toBeVisible();
   await page.getByRole("button", { name: /show them all/ }).click();
-  await page.getByRole("menuitem", { name: COVER }).click();
+  await menuAsk(COVER).click();
   await expect.element(tray().getByText("Sending…")).toBeVisible();
   await tray()
     .getByRole("button", { name: /^(Draft|Reply)/ })
@@ -792,7 +796,7 @@ it("goes on after an approval lands, and never offers it again while its thread 
   await expect.element(card(COVER)).toBeVisible();
   expect(decisions()).toMatchObject([{ decision: "accept" }]);
   await page.getByRole("button", { name: /show them all/ }).click();
-  await expect.element(page.getByRole("menuitem", { name: NOTE })).toBeVisible();
+  await expect.element(menuAsk(NOTE)).toBeVisible();
   expect(page.getByRole("menuitem", { name: /Needs approval/ }).query()).toBeNull();
 });
 
@@ -806,6 +810,38 @@ it("answers a plain question in the tray by its digit", async () => {
   await userEvent.keyboard("2");
   await expect.element(card(COVER)).toBeVisible();
   expect(decisions()).toMatchObject([{ answers: { region: "West" } }]);
+});
+
+it("keeps what is typed in a question's thread while its option is on the way", async () => {
+  const thread = askingThread("late-words", { kind: "question", options: ["East", "West"] });
+  await using _env = await mountFocus({
+    threads: [thread],
+    holdCommand: (command) => command.type === "runtime-request.respond",
+  });
+  await tray().getByRole("button", { name: /West/ }).click();
+  await vi.waitFor(() => expect(outbox()).toEqual([expect.stringMatching(/ sending$/)]));
+  const key = userInputDraftKey(ENVIRONMENT_ID, thread.id, thread.pendingRuntimeRequest!.id);
+  usePendingUserInputAnswers.setState({ [key]: { region: { customAnswer: "South first" } } });
+  await act(() => acceptPendingCommand());
+  await act(() =>
+    updateFakeThread(
+      {
+        ...thread,
+        pendingRuntimeRequest: null,
+        items: thread.items.map((item) =>
+          item.type === "user_input_request"
+            ? { ...item, status: "completed", answers: { region: "West" } }
+            : item,
+        ),
+      },
+      { detail: true },
+    ),
+  );
+  await vi.waitFor(() => expect(usePendingUserInputAnswers.getState()[key]).toBeUndefined());
+  expect(
+    useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, thread.id))
+      ?.prompt,
+  ).toContain("South first");
 });
 
 it("answers with the option picked where two read alike", async () => {
@@ -837,7 +873,7 @@ it("keeps an answer started in a question's thread: its options wait for it", as
   expect(tray().getByRole("button", { name: /West/ }).query()).toBeNull();
 });
 
-it.each(["types", "attaches", "is still attaching"] as const)(
+it.each(["types", "picks", "attaches", "is still attaching"] as const)(
   "drops an option still in line when the user %s an answer of their own",
   async (does) => {
     // A thread of its own, as a question's draft outlives its test.
@@ -871,6 +907,13 @@ it.each(["types", "attaches", "is still attaching"] as const)(
       const field = page.getByRole("textbox").last();
       await field.click();
       await insertText("South, then East");
+    } else if (does === "picks") {
+      const key = userInputDraftKey(ENVIRONMENT_ID, thread.id, thread.pendingRuntimeRequest!.id);
+      await act(() =>
+        usePendingUserInputAnswers.setState({
+          [key]: { region: { selectedOptionValues: ["East"] } },
+        }),
+      );
     } else if (does === "attaches") {
       const file = new File(["map"], "map.txt", { type: "text/plain" });
       useComposerDraftStore.getState().addFiles(draftId, [
@@ -955,9 +998,7 @@ it("reads the ask again before an answer when its copy is old, and stops if it c
   expect(sentTexts()).toEqual([]);
   // It waits in its own place, as it reads now.
   await page.getByRole("button", { name: /show them all/ }).click();
-  await expect
-    .element(page.getByRole("menuitem", { name: "Which cover should the spring survey use?" }))
-    .toBeVisible();
+  await expect.element(menuAsk("Which cover should the spring survey use?")).toBeVisible();
 });
 
 it("keeps a card that closes while it is open, says so, and goes on from there", async () => {
@@ -1207,8 +1248,8 @@ it("lists every decision in its place with its kind, the open one ticked and off
   await using env = await mountFocus({
     threads: [askingThread("deploys", { kind: "command", prompt: "bun run deploy" })],
   });
-  await expect.element(card(COVER)).toBeVisible();
-  await page.getByRole("button", { name: /show them all/ }).click();
+  await expect.element(tray().getByRole("button", { name: "Approve" })).toBeVisible();
+  await openMenu();
   await vi.waitFor(() => expect(menuRows()).toHaveLength(4));
   const names = menuRows().map((row) => row.dataset.focusMenuRow!);
   await menuRows()[names.indexOf("bakery/note")]!.click();
@@ -1363,6 +1404,12 @@ it("closes what an ask's links opened as it is answered, and leaves a thread's o
   expect(panel()).not.toBeNull();
   await userEvent.keyboard("{ControlOrMeta>}{Shift>}[[{/Shift}{/ControlOrMeta}");
   await expect.element(card(COVER)).toBeVisible();
+  // Over its thread's chat too, its links are Focus's.
+  await userEvent.keyboard("r");
+  await expect.element(editor()).toBeVisible();
+  await card(COVER).getByRole("link", { name: "the report" }).click();
+  expect(deskPanel()).toEqual(kept);
+  await page.getByRole("button", { name: /Back to the answers/ }).click();
 
   await tray()
     .getByRole("button", { name: /Harbor photo/ })
@@ -1376,21 +1423,28 @@ it("closes what an ask's links opened as it is answered, and leaves a thread's o
   expect(others.flatMap(([, state]) => state.surfaces)).toEqual([]);
 });
 
-/** The parts of a row that show, left to right, and whether any two of them touch or leave it. */
-const clear = (parts: ReadonlyArray<Element>, within: Element) => {
+/** The parts of a row that show and touch another, or leave the box they belong in. */
+const crowded = (parts: ReadonlyArray<Element>, within: Element) => {
   const bounds = within.getBoundingClientRect();
-  const boxes = parts
-    .map((part) => part.getBoundingClientRect())
-    .filter((box) => box.width > 0 && box.height > 0);
-  for (const [index, box] of boxes.entries()) {
-    if (box.left < bounds.left - 1 || box.right > bounds.right + 1) return false;
-    for (const other of boxes.slice(index + 1)) {
-      const across = Math.min(box.right, other.right) - Math.max(box.left, other.left);
-      const down = Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top);
-      if (across > 0.5 && down > 0.5) return false;
-    }
-  }
-  return true;
+  const shown = parts
+    .map((part) => ({
+      name: part.textContent || part.ariaLabel,
+      box: part.getBoundingClientRect(),
+    }))
+    .filter(({ box }) => box.width > 0 && box.height > 0);
+  return shown.flatMap(({ name, box }, index) => [
+    ...(box.left < bounds.left - 1 || box.right > bounds.right + 1
+      ? [`${name} leaves by ${bounds.left - box.left} or ${box.right - bounds.right}`]
+      : []),
+    ...shown
+      .slice(index + 1)
+      .filter(
+        ({ box: other }) =>
+          Math.min(box.right, other.right) - Math.max(box.left, other.left) > 0.5 &&
+          Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top) > 0.5,
+      )
+      .map((other) => `${name} touches ${other.name}`),
+  ]);
 };
 
 it("keeps the tray's and the header's parts apart at every width", async () => {
@@ -1411,18 +1465,18 @@ it("keeps the tray's and the header's parts apart at every width", async () => {
     main.style.width = `${width}px`;
     const route = document.querySelector("[data-focus-route]")!;
     const actions = document.querySelector("[data-focus-actions]")!;
-    const row = route.parentElement!;
+    const card = route.closest("section")!;
     const parts = [
       ...route.querySelectorAll("[data-focus-destination], button"),
       ...actions.querySelectorAll("button"),
     ];
     expect(parts.length, `parts at ${width}`).toBeGreaterThan(4);
-    expect(clear(parts, row), `tray at ${width}`).toBe(true);
+    expect(crowded(parts, card), `tray at ${width}`).toEqual([]);
     const header = main.querySelector("header")!;
     const top = header.querySelectorAll(
       "h1, button, [data-focus-marks], [data-focus-done], [data-focus-wait]",
     );
-    expect(clear([...new Set(top)], header), `header at ${width}`).toBe(true);
+    expect(crowded([...new Set(top)], header), `header at ${width}`).toEqual([]);
   }
 });
 

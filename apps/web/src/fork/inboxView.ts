@@ -165,6 +165,7 @@ const ViewRouteSchema = Schema.Struct({
       closed: Schema.optional(Schema.String),
       run: Schema.optional(Schema.String),
       project: Schema.optional(Schema.String),
+      wait: Schema.optional(Schema.Literal(true)),
     }),
   ),
   /** By tab, the row last selected in its list (or the ask open from it) and where it sat. */
@@ -217,6 +218,7 @@ function routePlace(router: Pick<AnyRouter, "state">): {
           ...(closed === null ? {} : { closed }),
           ...(run === null ? {} : { run }),
           ...(project === null ? {} : { project }),
+          ...(tab === "needs" && search.inboxWait === true ? { wait: true as const } : {}),
         },
       },
     };

@@ -138,23 +138,31 @@ const sameShortcut = (value: unknown, other: string) => {
 /** The old key saved as a default moves to the new one, unless another action has that. */
 function fromOpenInboxDefault(
   record: Readonly<Record<string, unknown>>,
+  taken: ReadonlyArray<string>,
 ): Readonly<Record<string, unknown>> {
   const { openInbox, ...others } = record;
   const next = DEFAULT_INBOX_SHORTCUTS.openInbox;
   return sameShortcut(openInbox, OLD_OPEN_INBOX) &&
-    !Object.values(others).some((value) => sameShortcut(value, next))
+    ![...Object.values(others), ...taken].some((value) => sameShortcut(value, next))
     ? { ...others, openInbox: next }
     : record;
 }
 
-/** Stored shortcuts that parse, else the default for that action; an empty string stays unbound. */
-export function normalizeInboxShortcuts(raw: unknown, defaults?: unknown): InboxShortcuts {
+/**
+ * Stored shortcuts that parse, else the default for that action; an empty string stays unbound.
+ * `taken` are the fork's other saved shortcuts, which a new default never lands on.
+ */
+export function normalizeInboxShortcuts(
+  raw: unknown,
+  defaults?: unknown,
+  taken: ReadonlyArray<string> = [],
+): InboxShortcuts {
   const saved =
     typeof raw === "object" && raw !== null ? (raw as Readonly<Record<string, unknown>>) : {};
   const read = fromJumpToAskDefault(
     "quickAnswer" in saved ? fromQuickAnswerSettings(saved) : saved,
   );
-  const record = defaults === INBOX_SHORTCUT_DEFAULTS ? read : fromOpenInboxDefault(read);
+  const record = defaults === INBOX_SHORTCUT_DEFAULTS ? read : fromOpenInboxDefault(read, taken);
   const pick = (id: InboxShortcutId) => {
     const value = record[id];
     if (value === "") return "";

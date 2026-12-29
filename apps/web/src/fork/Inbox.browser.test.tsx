@@ -9779,13 +9779,13 @@ it("lists the Space's projects in groups, by priority, due date and name, each c
     threads: [BEACON_THREAD],
   });
   const { router } = env;
+  await expect.element(tab(/^Projects/)).toMatchTextContent(chipCount(5));
   expect(
     [...sections().element().querySelectorAll("li button")].map((button) =>
       button.textContent?.replace(/\d+$/, ""),
     ),
   ).toEqual(["Needs you", "Running", "Snoozed", "Artifacts", "Projects"]);
   expect(sections().element().parentElement!.querySelector('[role="separator"]')).toBeNull();
-  await expect.element(tab(/^Projects/)).toMatchTextContent(chipCount(5));
   await tab(/^Projects/).click();
   await vi.waitFor(() => expect(router.state.location.search).toEqual({ inboxTab: "projects" }));
   await vi.waitFor(() => expect(rowKeys(projectsList())).toEqual(PROJECT_ORDER));

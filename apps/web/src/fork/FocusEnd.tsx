@@ -10,6 +10,7 @@ import type { BoardDesk } from "./boardData";
 import { FOCUS_ARTICLE_CLASS } from "./FocusCard";
 import { FocusBurst } from "./FocusReward";
 import { FocusSentLine, FocusUndoButton } from "./FocusTray";
+import { useFocusStore } from "./focusView";
 import { inboxClosedDay, inboxTabCount, isClosedAsk } from "./inbox.logic";
 import { InboxGroup } from "./InboxListRow";
 import { InboxBoardFailed, InboxTabEmpty, InboxThreadRow } from "./InboxPage";
@@ -37,7 +38,8 @@ export function FocusEnd(props: {
   const failed = board.failed.length > 0;
   const unread = desks.filter((desk) => !deskAsksRead(desk));
   const allRead = !failed && unread.length === 0 && (board.data?.desks.length ?? 0) > 0;
-  const cleared = focusClearedToday(focus, new Date(focus.now));
+  const acted = useFocusStore((state) => state.acted);
+  const cleared = focusClearedToday(focus, acted, new Date(focus.now));
   if (replies.length === 0 && allRead) {
     return (
       <div className="relative min-h-0 flex-1 overflow-y-auto">

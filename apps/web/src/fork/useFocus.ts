@@ -103,17 +103,30 @@ export type FocusModel = ReturnType<typeof useFocus>;
 
 /**
  * How many decisions were made today: asks that closed, answers a bot is still acting on, and what
- * this sitting is done with, less what it only snoozed.
+ * this sitting is done with, less what it only snoozed. A request leaves no answer behind, so the
+ * ones answered here count by when they went out.
  */
-export function focusClearedToday(focus: FocusModel, now: Date): number {
-  const { all, queue } = focus;
+export function focusClearedToday(
+  focus: FocusModel,
+  acted: Readonly<Record<string, number>>,
+  now: Date,
+): number {
+  const { all, queue, space } = focus;
   const today = (at: string | null) => at !== null && inboxClosedDay(at, now) === "today";
+  const actedToday = (key: string) => today(new Date(acted[key]!).toISOString());
   const snoozed = new Set(all.snoozed.map((entry) => entry.key));
   return new Set([
     ...all.closed.flatMap((entry) => (isClosedAsk(entry) && today(entry.at) ? [entry.key] : [])),
     ...[...all.inflight.acting, ...all.inflight.stuck].flatMap((entry) =>
       today(entry.sent?.sentAt ?? null) ? [entry.key] : [],
     ),
-    ...queue.done.filter((key) => !snoozed.has(key)),
+    ...queue.done.filter(
+      (key) => !snoozed.has(key) && (acted[key] === undefined || actedToday(key)),
+    ),
+    ...Object.keys(acted).filter(
+      (key) =>
+        actedToday(key) &&
+        (space === null || space.threadKeys.has(key.slice(0, key.lastIndexOf(":")))),
+    ),
   ]).size;
 }

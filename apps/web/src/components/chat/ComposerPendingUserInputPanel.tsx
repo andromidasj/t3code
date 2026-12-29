@@ -209,6 +209,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     if (!activeQuestion || shortcutOptionCount === 0) return;
     const handler = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      // Behind a maximized panel.
+      if (optionsRef.current?.closest("[inert]")) return;
       const digit = pendingQuestionShortcutDigit(event);
       if (digit === null) return;
       const optionIndex = digit - 1;

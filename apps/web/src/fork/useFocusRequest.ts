@@ -25,6 +25,8 @@ import { toastManager } from "~/components/ui/toast";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import {
   countQuestionAttachments,
+  hasActiveVoiceInputForQuestionRequest,
+  noteAnsweredElsewhere,
   questionAttachmentDraftId,
   usePendingUserInputAnswers,
 } from "~/questionAttachments";
@@ -88,7 +90,19 @@ function useQuestionDrafted(entry: InboxRequestEntry, shown: FocusRequestShown):
   return typed || attached || (draftId !== null && countPreparingComposerImages(draftId) > 0);
 }
 
-/** The same, read now: its answer going out would delete what was typed or attached meanwhile. */
+/** The options picked for it in its thread. */
+const readQuestionPicks = (
+  { environmentId, id: threadId }: InboxRequestEntry["thread"],
+  requestId: RuntimeRequestId,
+  questionId: string,
+): string =>
+  JSON.stringify(
+    usePendingUserInputAnswers.getState()[userInputDraftKey(environmentId, threadId, requestId)]?.[
+      questionId
+    ]?.selectedOptionValues ?? [],
+  );
+
+/** The same, read now: its answer going out would delete what was typed, said or attached meanwhile. */
 function readQuestionDrafted(
   { environmentId, id: threadId }: InboxRequestEntry["thread"],
   requestId: RuntimeRequestId,
@@ -99,6 +113,9 @@ function readQuestionDrafted(
   const draftId = questionAttachmentDraftId(environmentId, threadId, requestId, questionId);
   return (
     typed.trim() !== "" ||
+    hasActiveVoiceInputForQuestionRequest(environmentId, threadId, requestId, [
+      { id: questionId },
+    ]) ||
     countQuestionAttachments([draftId]) + countPreparingComposerImages(draftId) > 0
   );
 }
@@ -222,15 +239,23 @@ export function useFocusRequest(entry: InboxRequestEntry, onAnswered: () => void
         [question.id]: togglePendingUserInputOptionSelection(question, undefined, value),
       });
       if (answers === null) return;
+      const { requestId } = input;
+      const picks = readQuestionPicks(entry.thread, requestId, question.id);
       await respond(
         value,
         gt`Couldn't send the answer.`,
-        () =>
-          respondToUserInput({
+        async () => {
+          const forget = noteAnsweredElsewhere({ environmentId, threadId, requestId });
+          const result = await respondToUserInput({
             environmentId,
-            input: { threadId, requestId: input.requestId, answers },
-          }),
-        () => readQuestionDrafted(entry.thread, input.requestId, question.id),
+            input: { threadId, requestId, answers },
+          });
+          if (result._tag !== "Success") forget();
+          return result;
+        },
+        () =>
+          readQuestionDrafted(entry.thread, requestId, question.id) ||
+          readQuestionPicks(entry.thread, requestId, question.id) !== picks,
       );
     },
   };

@@ -19,7 +19,7 @@ import { FORK_SIDEBAR_ICON, FORK_SIDEBAR_TEXT, ForkSidebarMenu } from "./ForkSid
 import { InboxCountChip } from "./InboxCountChip";
 import { useHiddenProjects } from "./hiddenProjects";
 import { activeProjectCount } from "./homeProjects.logic";
-import { useFocusMode, useFocusStore } from "./focusView";
+import { readFocusTab, useFocusMode, useFocusStore } from "./focusView";
 import { useFocus } from "./useFocus";
 import { useForkSettings } from "./forkSettings";
 import {
@@ -109,7 +109,8 @@ export function useForkInboxHome(): boolean {
  */
 function useSidebarSection(
   spaceId: string | null,
-  model: InboxModel,
+  all: InboxModel,
+  picked: InboxModel,
   space: SpaceScope | null,
   onNewThread: () => void,
 ) {
@@ -131,6 +132,10 @@ function useSidebarSection(
     const left = readSidebarViewRoute(spaceId);
     const tab = readInboxTab(left.inbox?.tab) ?? "needs";
     const key = left.inbox?.item ?? null;
+    // Focus goes through every ask, also those the list's filter leaves out.
+    const focused = readFocusTab(tab);
+    const model = focused ? all : picked;
+    const wait = focused && left.inbox?.wait === true;
     const ask = inboxTabItems(model, tab).find((entry) => entry.key === key);
     // A thread request is Needs you's while its thread still waits; else the list.
     const request = tab === "needs" && key !== null ? findInboxRequest(model, key) : null;
@@ -142,7 +147,7 @@ function useSidebarSection(
       armInboxScroll(spaceId, inboxScrollPlace(ask === undefined ? { tab } : { item: ask.key }));
     }
     if (ask !== undefined) {
-      void openItem(ask.row, { tab, replace });
+      void openItem(ask.row, { tab, replace, wait });
       return null;
     }
     if (
@@ -152,7 +157,7 @@ function useSidebarSection(
     ) {
       void navigate({
         to: INBOX_PATH,
-        search: { ...inboxTabSearch(tab), inboxItem: key },
+        search: { ...inboxTabSearch(tab), inboxItem: key, ...(wait ? { inboxWait: true } : {}) },
         replace,
       });
       return { tab, key };
@@ -177,6 +182,7 @@ function useSidebarSection(
         ...(keepClosed ? { inboxClosed: closed } : {}),
         ...(keepRun ? { inboxRun: run } : {}),
         ...(keepProject ? { inboxProject: project } : {}),
+        ...(wait ? { inboxWait: true } : {}),
       },
       replace,
     });
@@ -188,7 +194,7 @@ function useSidebarSection(
   const waitedState =
     waitingFor === null
       ? null
-      : inboxTabItems(model, waitingFor.tab).some((entry) => entry.key === waitingFor.key)
+      : inboxTabItems(picked, waitingFor.tab).some((entry) => entry.key === waitingFor.key)
         ? "listed"
         : boardAskState(board, waitingFor.key);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the Inbox place of the Space a switch just showed, once its Inbox is the one this renders, then the ask it waits on once its Board answers
@@ -302,6 +308,7 @@ export function InboxSections(props: {
   const { all, model, space } = useInbox(inboxMode);
   const { shown, choose, openNeedsYou } = useSidebarSection(
     props.spaceId,
+    all,
     model,
     space,
     props.onNewThread,

@@ -79,7 +79,12 @@ import {
   writeFocusQueue,
 } from "./focusView";
 import { useForkSettings } from "./forkSettings";
-import { findInboxRequest, inboxMovePlace, type InboxRequestEntry } from "./inbox.logic";
+import {
+  findInboxRequest,
+  inboxMovePlace,
+  NO_INBOX_FILTER,
+  type InboxRequestEntry,
+} from "./inbox.logic";
 import { InboxToolbarButton } from "./InboxDetailToolbar";
 import { useInboxItemScope } from "./InboxItemScope";
 import { InboxAskScroll, useMarkInboxAskRead } from "./InboxItemView";
@@ -96,13 +101,15 @@ import {
 } from "./inboxShortcuts.logic";
 import { useInboxTabLabels } from "./InboxSidebar";
 import { InboxSplitChat } from "./InboxSplitChat";
-import { useInboxUiStore } from "./inboxUiStore";
+import { inboxSearchKey, setInboxSearch, useInboxUiStore } from "./inboxUiStore";
 import {
   armInboxScroll,
   INBOX_PATH,
   inboxScrollPlace,
   readActiveSpaceViewKey,
   toggleInboxConversation,
+  useActiveSpaceViewKey,
+  useInboxFilter,
 } from "./inboxView";
 import { useFocus, type FocusModel } from "./useFocus";
 import { useAskDestination, useFocusAnswer } from "./useFocusAnswer";
@@ -235,6 +242,8 @@ export function FocusPage() {
 
   const adopted = unnamed && !returning ? currentKey : null;
   const toList = useRef(false);
+  const activeSpace = useActiveSpaceViewKey();
+  const [, setFilter] = useInboxFilter(activeSpace);
   const adopt = useStableCallback(() => {
     if (toList.current) return;
     const row = currentKey === null ? undefined : focus.rows.get(currentKey);
@@ -248,6 +257,9 @@ export function FocusPage() {
     // The list opens on its rows, not on the decision this address names.
     toList.current = true;
     closeChat();
+    // All of them, as its label counts.
+    setFilter(NO_INBOX_FILTER);
+    setInboxSearch(inboxSearchKey(activeSpace, "needs"), null);
     await goTo({});
     useFocusStore.setState({ asList: true });
   };
@@ -414,7 +426,8 @@ export function FocusPage() {
     if (covered !== null) {
       // The panel is in front: nothing answers what it covers, and Back uncovers it.
       if (!matchesInboxShortcut(event, inboxShortcuts, "back", platform)) return;
-      if (!inboxKeyActs(event, "back", inboxShortcuts, { router, surface: page })) return;
+      const surface = page.parentElement;
+      if (!inboxKeyActs(event, "back", inboxShortcuts, { router, surface })) return;
       event.preventDefault();
       setCovered(null);
       return;

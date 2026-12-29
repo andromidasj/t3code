@@ -200,6 +200,13 @@ export function enterOutbox(input: {
     ready: promise,
     start: () => {
       if (!mine()) return false;
+      // This window slept past the time another one waits: that one has brought the answer back.
+      if (lock !== "held" && unsent.has(key) && Date.now() >= unsentUntil) {
+        remove(key, false);
+        record.onLate(false);
+        advanceOutbox();
+        return false;
+      }
       record.started = true;
       forgetUnsent(key);
       return true;

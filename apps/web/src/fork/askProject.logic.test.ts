@@ -42,6 +42,14 @@ it("finds the one project an ask's thread, names or Linear link point to, and no
   expect(find([survey, owner], row({ labels: ["reader survey"] }))).toBe(owner.key);
 
   expect(find([survey, menu], row({ labels: ["reader survey", "holiday menu"] }))).toBeNull();
+  // Two of a stronger sign settle it as unclear, whatever a weaker one says.
+  const linked = project("Spring print", { linear });
+  expect(
+    find(
+      [project("Reader survey"), menu, linked],
+      row({ labels: ["reader survey", "holiday menu"], body: linear }),
+    ),
+  ).toBeNull();
   const theirs = project("Reader survey", { desk: "studio" });
   expect(find([theirs, survey], row({ labels: ["reader survey"] }))).toBe(survey.key);
   expect(find([theirs], row({ labels: ["reader survey"] }))).toBe(theirs.key);

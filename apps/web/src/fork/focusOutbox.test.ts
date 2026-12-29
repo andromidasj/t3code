@@ -210,6 +210,16 @@ it.each([
   expect(back).toEqual([]);
 });
 
+it("without locks, sends nothing after its window slept past the time another one takes it back", async () => {
+  enter("a", { hold: true });
+  vi.setSystemTime(Date.now() + 120_000);
+  await vi.advanceTimersByTimeAsync(HOLD_MS);
+  expect(out).toEqual([]);
+  expect(late).toEqual([["a", false]]);
+  expect(stages()).toEqual([]);
+  expect(done()).toEqual(["b"]);
+});
+
 it("without locks, brings an answer back once its window could no longer send it", async () => {
   vi.setSystemTime(1_000_000);
   localStorage.setItem(

@@ -452,12 +452,48 @@ function returnUnsentAnswersToThreadDraft(
   for (const [key] of questionDrafts) clearQuestionAttachmentDraft(DraftId.make(key), movedIds);
 }
 
+interface AnsweredElsewhere {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly requestId: RuntimeRequestId;
+}
+const answeredElsewhere = new Set<AnsweredElsewhere>();
+
+/**
+ * An answer from outside the question's own composer is going out, over a draft that is empty now:
+ * anything drafted before it lands is newer, and is kept as an unsent answer would be. Call the
+ * result if it fails.
+ */
+export function noteAnsweredElsewhere(request: AnsweredElsewhere): () => void {
+  answeredElsewhere.add(request);
+  return () => answeredElsewhere.delete(request);
+}
+
+/** The requests noted as answered elsewhere that are over now, each once. */
+function takeAnsweredElsewhere(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  pendingRequestIds: ReadonlyArray<RuntimeRequestId>,
+): ReadonlyArray<RuntimeRequestId> {
+  const over = [...answeredElsewhere].filter(
+    (request) =>
+      request.environmentId === environmentId &&
+      request.threadId === threadId &&
+      !pendingRequestIds.includes(request.requestId),
+  );
+  for (const request of over) answeredElsewhere.delete(request);
+  return over.map(({ requestId }) => requestId);
+}
+
 // Resolution can come from anywhere: another device, an interrupt, the turn
 // ending, or a reload over drafts for requests resolved meanwhile. One listener,
 // so unsent answers and their chips are read before their drafts are pruned.
 onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unansweredRequestIds }) => {
   pruneResolvedTrackedPendingRequests(environmentId, threadId, pendingRequestIds);
-  returnUnsentAnswersToThreadDraft(environmentId, threadId, unansweredRequestIds);
+  const elsewhere = takeAnsweredElsewhere(environmentId, threadId, pendingRequestIds);
+  returnUnsentAnswersToThreadDraft(environmentId, threadId, [
+    ...new Set([...unansweredRequestIds, ...elsewhere]),
+  ]);
   usePendingUserInputAnswers.setState(
     (existing) =>
       pruneResolvedUserInputDrafts(existing, environmentId, threadId, pendingRequestIds),

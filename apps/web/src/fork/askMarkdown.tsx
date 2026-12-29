@@ -26,11 +26,11 @@ export function useAskMarkdown(props: {
   /** Where its links open; the thread it shows over, if any. */
   readonly environmentId: EnvironmentId | null;
   readonly threadRef: ScopedThreadRef | undefined;
-  /** The Inbox page's right panel, beside an ask without a thread. */
+  /** The Inbox page's right panel, where its links open before any thread's. */
   readonly panelRef?: ScopedThreadRef | null;
 }) {
   const { item, desk } = props.row;
-  const panelRef = props.threadRef ?? props.panelRef ?? null;
+  const panelRef = props.panelRef ?? props.threadRef ?? null;
   const linkClicks = useInboxPanelLink(panelRef);
   const folder = askFileFolder(item.path);
   const resolved = new Map<string, AskItemTarget>();

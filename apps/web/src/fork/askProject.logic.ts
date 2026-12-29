@@ -25,22 +25,23 @@ export function askProject(
   row: BoardItemRow,
 ): InboxProjectEntry | null {
   const { item, desk } = row;
-  const only = (fits: (entry: InboxProjectEntry) => boolean): InboxProjectEntry | null => {
+  /** The one that fits; null when several do, undefined when none does. */
+  const only = (fits: (entry: InboxProjectEntry) => boolean) => {
     const all = projects.filter(fits);
     const own = all.filter((entry) => entry.project.desk.slug === desk.slug);
     const found = own.length > 0 ? own : all;
-    return found.length === 1 ? found[0]! : null;
+    return found.length > 1 ? null : found[0];
   };
   const reached = only((entry) => entry.asks.some((ask) => ask.key === row.key));
-  if (reached !== null) return reached;
+  if (reached !== undefined) return reached;
   const names = new Set([...item.labels, ...item.unblocks].map(slug));
   names.delete("");
   const named = only((entry) => names.has(slug(entry.project.name)));
-  if (named !== null) return named;
+  if (named !== undefined) return named;
   const linked = linearProjects([item.summary, item.body, ...item.unblocks].join("\n"));
   return linked.size === 0
     ? null
-    : only((entry) =>
+    : (only((entry) =>
         [...linearProjects(entry.project.plan.linear ?? "")].some((id) => linked.has(id)),
-      );
+      ) ?? null);
 }

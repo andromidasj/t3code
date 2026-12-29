@@ -64,7 +64,7 @@ import {
   updateForkSettings,
 } from "./forkSettings";
 import { FORK_SETTINGS_STORAGE_KEY } from "./forkSettingsKey";
-import { DEFAULT_INBOX_SHORTCUTS } from "./inboxShortcuts.logic";
+import { DEFAULT_INBOX_SHORTCUTS, INBOX_SHORTCUT_DEFAULTS } from "./inboxShortcuts.logic";
 import { DEFAULT_PANEL_SIZE_SHORTCUTS } from "./panelSizeShortcuts.logic";
 
 const ENV = EnvironmentId.make("env-1");
@@ -374,7 +374,10 @@ describe("fork settings storage", () => {
       usageDither: true,
     };
     expect(readForkSettings(storage)).toEqual(expected);
-    expect(JSON.parse(storage.values.get(FORK_SETTINGS_STORAGE_KEY) ?? "null")).toEqual(expected);
+    expect(JSON.parse(storage.values.get(FORK_SETTINGS_STORAGE_KEY) ?? "null")).toEqual({
+      ...expected,
+      inboxShortcutDefaults: INBOX_SHORTCUT_DEFAULTS,
+    });
   });
   it("keeps the routine bot update folding switch", () => {
     const storage = memoryStorage();

@@ -124,7 +124,7 @@ export function FocusCard(props: {
     row,
     environmentId,
     threadRef,
-    ...(threadRef === undefined ? { panelRef: props.panelRef } : {}),
+    panelRef: props.panelRef,
   });
   const returned = askBack(item);
   const reason = focusReason(

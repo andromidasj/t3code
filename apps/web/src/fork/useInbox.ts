@@ -365,7 +365,6 @@ function focusBlock(
   environments: Parameters<typeof resolveInboxItemTarget>[1],
   gt: ReturnType<typeof useGT>,
 ): string | null {
-  if (!readFocusTab("needs")) return null;
   if (readLatestBoardSnapshot().failed.includes(row.desk.environmentId ?? "")) {
     return gt`The Board can't be read now, so nothing was sent.`;
   }
@@ -391,9 +390,11 @@ export function boardAnswerRecheck(
   const revision = (item: BoardItemRow["item"]) => askTextRevision(item) + askReturnMark(item);
   const asked = revision(row.item);
   const goingTo = place(row);
+  // Focus's own checks hold for what was answered in it, also once its list is opened.
+  const focus = readFocusTab("needs");
   return () => {
     const latest = findBoardItem(readAnsweredBoardData(), row.key);
-    const blocked = focusBlock(latest ?? row, environments, gt);
+    const blocked = focus ? focusBlock(latest ?? row, environments, gt) : null;
     if (blocked !== null) return blocked;
     if (latest === null) return gt`This ask is no longer on the board.`;
     if (standingAnswer(latest, undefined) !== null) return gt`This ask is already answered.`;

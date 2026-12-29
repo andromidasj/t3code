@@ -86,6 +86,7 @@ import { useAskMarkdown } from "./askMarkdown";
 import { boardItemTypeLabel } from "./boardRows";
 import { FOCUS_ARTICLE_CLASS, FocusAnswerList, FocusCard } from "./FocusCard";
 import { focusAnswersCut } from "./FocusTray";
+import { useInboxPanelRef } from "./InboxRightPanel";
 import { useFocusTab } from "./focusView";
 import { useAskDestination, useFocusAnswer } from "./useFocusAnswer";
 import { useForkSettings } from "./forkSettings";
@@ -414,6 +415,7 @@ export function InboxItemCard(props: {
   const messageBlock = useInboxMessageBlock(row, props.threadRef, sentAnswers);
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
   const focusTab = useFocusTab();
+  const panelRef = useInboxPanelRef();
   const focus = focusTab && !expanded;
   const Answers = focusTab ? FocusChatAnswers : InboxAnswerButtons;
   const titleId = useId();
@@ -475,7 +477,7 @@ export function InboxItemCard(props: {
   );
   const content = focus ? (
     <>
-      <FocusCard row={row} titleId={titleId} threadRef={props.threadRef} panelRef={null} />
+      <FocusCard row={row} titleId={titleId} threadRef={props.threadRef} panelRef={panelRef} />
       {focusAnswersCut(labels) ? <FocusAnswerList labels={labels} /> : null}
       {answers}
     </>

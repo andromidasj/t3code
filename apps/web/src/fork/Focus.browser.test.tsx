@@ -1521,7 +1521,9 @@ it("holds the reward still for someone who asked for less motion", async () => {
   });
   await using _env = await mountFocus();
   await expect.element(card(COVER)).toBeVisible();
-  await userEvent.keyboard("1");
+  await tray()
+    .getByRole("button", { name: /Harbor photo/ })
+    .click();
   await expect.element(card(NOTE)).toBeVisible();
   const shown = flash();
   if (shown !== null) expect(getComputedStyle(shown).display).toBe("none");

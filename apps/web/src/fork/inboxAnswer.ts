@@ -3,6 +3,9 @@ import type { RefObject } from "react";
 import { toastManager } from "~/components/ui/toast";
 
 import { ATTACHED_ANSWER, boardAnswerMessage } from "./boardAnswer.logic";
+import { abandonBoardAnswer, boardAnswerSending, reserveBoardAnswer } from "./boardAnswerSend";
+import { enterOutbox, type OutboxTurn } from "./focusOutbox";
+import { readFocusTab } from "./focusView";
 
 /** What the composer needs to answer the open Inbox item instead of sending a plain message. */
 export interface ForkBoardAnswer {
@@ -19,6 +22,10 @@ export interface ForkBoardAnswer {
    * answer goes out, past the send's own reservation.
    */
   readonly blockedReason: (options?: { readonly ownSend?: boolean }) => string | null;
+  /** Reads the ask's Board again when its copy is old, for a send in Focus. */
+  readonly refresh: () => Promise<void>;
+  /** What a send that ran out of time says. */
+  readonly lateReason: string;
   /** Runs once the answer went out, with the thread it went to. */
   readonly onSent: (sent: {
     readonly environmentId: string;
@@ -42,12 +49,51 @@ export function readyForkBoardAnswer(answer: ForkBoardAnswer | null): ForkBoardA
   return null;
 }
 
+const reserved = new WeakMap<
+  ForkBoardAnswer,
+  { readonly release: () => void; readonly turn: OutboxTurn | null }
+>();
+
+/**
+ * Takes the item's one in-flight answer for the composer, in Focus with its place in line; false
+ * while one is on its way.
+ */
+export function reserveForkBoardAnswer(answer: ForkBoardAnswer): boolean {
+  const { itemKey } = answer;
+  if (boardAnswerSending(itemKey)) return false;
+  // The composer keeps its own message until it has gone, and says what became of it.
+  const onLate = () => abandonBoardAnswer(itemKey);
+  const turn = readFocusTab("needs")
+    ? enterOutbox({ key: itemKey, answer: "", slow: true, onLate })
+    : null;
+  const release = reserveBoardAnswer(itemKey);
+  if (release === null) return false;
+  reserved.set(answer, { release, turn });
+  return true;
+}
+
+export function releaseForkBoardAnswer(answer: ForkBoardAnswer): void {
+  const held = reserved.get(answer);
+  reserved.delete(answer);
+  held?.release();
+  held?.turn?.end(true);
+}
+
 /**
  * Why the answer must not go out after all, after saying so: the ask changed, closed or moved
- * while the send prepared. Null to send.
+ * while the send prepared. Null to send. In Focus it waits for its turn first.
  */
-export function forkBoardAnswerBlockedAtDispatch(answer: ForkBoardAnswer): string | null {
-  const reason = answer.blockedReason({ ownSend: true });
+export async function forkBoardAnswerBlockedAtDispatch(
+  answer: ForkBoardAnswer,
+): Promise<string | null> {
+  const turn = reserved.get(answer)?.turn ?? null;
+  const readReason = () => answer.blockedReason({ ownSend: true });
+  const reason = await (async () => {
+    if (turn === null) return readReason();
+    if (!(await turn.ready)) return answer.lateReason;
+    await answer.refresh();
+    return readReason() ?? (turn.start() ? null : answer.lateReason);
+  })();
   if (reason !== null) toastManager.add({ type: "info", title: reason });
   return reason;
 }

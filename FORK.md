@@ -672,11 +672,14 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      an hour away starts a new sitting. Digits answer, R replies in the ask's own chat, S moves it, E opens
      the rest of the ask, ⌘G shows the whole conversation; all act only outside a field and can be
      changed in Keybindings. The tray never changes height. An option waits four seconds, in which Z
-     or Undo takes it back (`focusHold.ts`): one at a time, the next answer sending the one before, and one
-     a closed window left unsent comes back as a draft. A Board copy older than a poll is read again
-     before an answer goes, and an ask that changed keeps what was typed and sends nothing; nor does one
-     whose Board can't be read. An ask whose own thread is gone asks where its answer should go instead of
-     passing on to the desk's. One window at a time sends for an ask (a Web Lock, where there is https). An approval
+     or Undo takes it back. Everything decided in Focus goes through one line (`focusOutbox.ts`): an answer,
+     a reply, a move or an approval joins it at the press, as it was then, and one per ask; the next press lets
+     the held option go. One goes out at a time, in order; one that takes too long comes back as a draft
+     with a notice, and the line moves on. An option that hadn't gone out when the app closed comes back as a
+     draft too. Before each goes, its machine's Board is read again if its last good read is over 30 seconds
+     old, and an ask that changed keeps what was typed and sends nothing; nor does one whose Board can't be
+     read. An ask whose thread is gone follows the usual route, named in the tray ("New thread in" its desk);
+     only a desk with no thread or project of its own asks where to send it. An approval
      shows its whole command and takes no digit, and is never held; a secret, a link, a plan or several questions open the
      thread. The list's suites run with the view set to the list (`test/browserSetup.ts`).
    - Artifacts: the pages, plans and images your bots make, with every version of each. Its row is

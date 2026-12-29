@@ -66,12 +66,12 @@ import {
   FocusUndoButton,
 } from "./FocusTray";
 import {
-  leftAnswerDelay,
+  heldEntry,
   releaseHeldAnswer,
-  takeLeftAnswers,
+  takeUnsentAnswers,
   undoHeldAnswer,
-  useFocusHold,
-} from "./focusHold";
+  useFocusOutbox,
+} from "./focusOutbox";
 import { FocusWait } from "./FocusWait";
 import {
   focusPageActions,
@@ -329,7 +329,7 @@ export function FocusPage() {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- another Space is another page of answers
     [spaceKey],
   );
-  const bringBack = useStableCallback((unsent: ReturnType<typeof takeLeftAnswers>[number]) => {
+  const bringBack = useStableCallback((unsent: ReturnType<typeof takeUnsentAnswers>[number]) => {
     // Something typed for the ask stays its draft, and the answer is only named.
     const drafted = hasInboxReply(unsent.key);
     if (!drafted) saveReply(unsent.key, unsent.answer);
@@ -351,14 +351,9 @@ export function FocusPage() {
           }),
     });
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an answer a closed window left unsent comes back once, when no window can still be sending it
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an answer that hadn't gone out when the app closed comes back once
   useEffect(() => {
-    const delay = ready ? leftAnswerDelay() : null;
-    if (delay === null) return;
-    const timer = setTimeout(() => {
-      for (const unsent of takeLeftAnswers()) bringBack(unsent);
-    }, delay);
-    return () => clearTimeout(timer);
+    if (ready) for (const unsent of takeUnsentAnswers()) bringBack(unsent);
   }, [bringBack, ready]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- answers, moves and keys outside this page act through it while it shows
   useLayoutEffect(() => {
@@ -404,7 +399,7 @@ export function FocusPage() {
     else if (matches("later")) press("later", "[data-focus-tray] [data-focus-later]");
     else if (matches("undo")) {
       // Not through its button: it works wherever the page shows, while an answer is held.
-      if (useFocusHold.getState().held === null) return;
+      if (heldEntry(useFocusOutbox.getState()) === null) return;
       if (!inboxKeyActs(event, "undo", inboxShortcuts, scope)) return;
       event.preventDefault();
       if (!event.repeat) undo();

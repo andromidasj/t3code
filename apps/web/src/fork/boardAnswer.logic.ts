@@ -305,11 +305,18 @@ export function resolveBoardAnswerTarget(routing: BoardAnswerRouting): BoardAnsw
   );
 }
 
-/** The place this ask names, or was sent to by hand, is gone: anywhere else is a new choice. */
-export const boardAnswerPlaceGone = (routing: BoardAnswerRouting): boolean =>
-  routing.override === null
+/**
+ * The thread this ask names, or was sent to by hand, is gone and its desk has no thread or project
+ * to take its answers instead: anywhere else is a new choice.
+ */
+export const boardAnswerNeedsPlace = (routing: BoardAnswerRouting): boolean =>
+  (routing.override === null
     ? threadLinkDestination(routing.itemThread, routing.findThread) === "gone"
-    : presentPick(routing.override, routing.findThread) === null;
+    : presentPick(routing.override, routing.findThread) === null) &&
+  ![routing.itemThread, routing.deskThread].some(
+    (href) => presentDestination(threadLinkDestination(href, routing.findThread)) !== null,
+  ) &&
+  routing.deskProject === null;
 
 export type BoardAnswerChoiceRole =
   | "item"

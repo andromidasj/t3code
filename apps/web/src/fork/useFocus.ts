@@ -13,7 +13,7 @@ import {
   splitFocus,
   type FocusRow,
 } from "./focus.logic";
-import { useFocusHold } from "./focusHold";
+import { useFocusOutbox } from "./focusOutbox";
 import { useFocusStore, writeFocusQueue } from "./focusView";
 import type { InboxModel } from "./inbox.logic";
 import { useActiveSpaceViewKey } from "./inboxView";
@@ -44,13 +44,10 @@ export function useFocus(active: boolean) {
   const split = splitShown(all, now, focusWaiting(stored).join("\n"));
   const { wait } = split;
   // A request answered here is over, though its thread takes a moment to say so.
-  const leaving = useFocusHold((state) => state.going);
-  const heldKey = useFocusHold((state) => state.held?.key ?? null);
+  const entries = useFocusOutbox((state) => state.entries);
+  const given = new Set(entries.flatMap((entry) => (entry.left ? [entry.key] : [])));
   const today = split.today.filter(
-    (row) =>
-      row.key !== heldKey &&
-      !leaving.includes(row.key) &&
-      !(now - (acted[row.key] ?? 0) < ACTED_MS),
+    (row) => !given.has(row.key) && !(now - (acted[row.key] ?? 0) < ACTED_MS),
   );
   const unsure = (key: string) => {
     // A request's key starts with its thread's environment (inboxRequestKey), an ask's never does.

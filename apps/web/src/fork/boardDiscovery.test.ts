@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   __resetBoardDataForTests,
   boardSnapshot,
+  boardsOld,
   loadBoards,
   seedResults,
   shareResult,
@@ -526,4 +527,29 @@ describe("machines", () => {
     ]);
     expect(boardForEnvironment(merged, WORK)?.desks.map((d) => d.slug)).toEqual(["work"]);
   });
+});
+
+it("takes a machine's copy as old by its own last good read", () => {
+  const read = (readAt: number | null, errors: string[] = []): EnvironmentBoards => ({
+    known: true,
+    boards: [],
+    statuses: [
+      {
+        source: environmentBoardSource(WORK, "/work"),
+        environmentId: WORK,
+        environmentLabel: "work",
+        legacy: false,
+        error: null,
+        readAt,
+      },
+    ],
+    errors,
+  });
+  const now = 100_000;
+  expect(boardsOld(read(now - 30_000), now)).toBe(false);
+  expect(boardsOld(read(now - 30_001), now)).toBe(true);
+  // Never read, or its latest read failed: what it shows may be stale however recent.
+  expect(boardsOld(read(null), now)).toBe(true);
+  expect(boardsOld(read(now, ["work: no answer"]), now)).toBe(true);
+  expect(boardsOld(undefined, now)).toBe(true);
 });

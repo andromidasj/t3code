@@ -103,7 +103,8 @@ import {
   type BoardAnswerRelease,
   type BoardSentMessage,
 } from "./boardSentAnswers";
-import { readFocusTab } from "./focusView";
+import { useOutboxEntry } from "./focusOutbox";
+import { sendBoardMessage } from "./focusSend";
 import { useForkSettings } from "./forkSettings";
 import {
   inboxAnswerLabel,
@@ -121,7 +122,7 @@ import {
   toastMessageFull,
   useBringInboxReply,
 } from "./inboxReply";
-import { boardAnswerRecheck, sendFocusAnswer } from "./useInbox";
+import { boardAnswerRecheck } from "./useInbox";
 import { ASK_LINK_CLASS, SentAnswerLink, SentTime } from "./SentAnswerLink";
 
 const BOARD_KEYS_REGION = "[data-board-keys]";
@@ -219,7 +220,10 @@ export function BoardItemAnswer({
   const [savedReply] = useLocalStorage(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft);
   const reply = savedReply ?? "";
   const setReply = (text: string) => saveReply(itemKey, text === "" ? null : text);
-  const [pending, setPending] = useState<string | null>(null);
+  const [sending, setPending] = useState<string | null>(null);
+  // On its way from another card too, as one opened again while its answer waits its turn.
+  const inLine = useOutboxEntry(itemKey);
+  const pending = inLine?.answer ?? sending;
   const [error, setError] = useState<string | null>(null);
   const sendAnswer = useSendBoardAnswer();
   const bringReply = useBringInboxReply();
@@ -288,35 +292,37 @@ export function BoardItemAnswer({
     const text = answer.trim();
     if (text === "" || locked || (fromReply && attached.busy())) return;
     const asked = { key: itemKey, ...row };
-    // Read as it was at the press, which can wait for the Board to be read again.
+    const attachmentsFrom = fromReply && attached.count > 0 ? attached.draftId : undefined;
     const recheck = boardAnswerRecheck(asked, environments, gt);
-    if (readFocusTab("needs")) setPending(text);
-    const result = await sendFocusAnswer(asked, async () => {
-      const sending = await sendAnswer({
+    const slow = target.kind === "new" || attachmentsFrom !== undefined;
+    const line = { row: asked, answer: text, recheck, gt, slow };
+    const result = await sendBoardMessage(line, async (turn) => {
+      const result = await sendAnswer({
         itemKey,
         item,
         target,
         text,
-        attachmentsFrom: fromReply && attached.count > 0 ? attached.draftId : undefined,
+        attachmentsFrom,
         recheck,
+        ...turn,
         onStart: () => {
           setPending(text);
           setError(null);
         },
       });
-      if (sending.kind === "sent") {
+      if (result.kind === "sent") {
         setSentAnswers((current) =>
           recordBoardSentAnswer(current, itemKey, {
             answer: text,
             ...boardSentAsk(item),
-            sentAt: sending.sentAt,
-            environmentId: sending.environmentId,
-            threadId: sending.threadId,
-            messageId: sending.messageId,
+            sentAt: result.sentAt,
+            environmentId: result.environmentId,
+            threadId: result.threadId,
+            messageId: result.messageId,
           }),
         );
       }
-      return sending;
+      return result;
     });
     setPending(null);
     switch (result.kind) {

@@ -43,10 +43,8 @@ interface FocusState {
   readonly unfoldedKey: string | null;
   /** The answer that last went out, for the line that says so in its Space. */
   readonly sent: { readonly key: string; readonly space: string | null } | null;
-  /** Each request's answer on its way, or why it failed, kept while other decisions show. */
-  readonly answering: Readonly<
-    Record<string, { readonly pending: string | null; readonly error: string | null }>
-  >;
+  /** Why each request's last answer failed, kept while other decisions show. */
+  readonly failed: Readonly<Record<string, string>>;
   /** When each request answered here went out, for the moment before its thread says so. */
   readonly acted: Readonly<Record<string, number>>;
   /** Today opened without a Board that is slow to answer, whose asks join the end. */
@@ -58,7 +56,7 @@ export const useFocusStore = create<FocusState>(() => ({
   replyKey: null,
   unfoldedKey: null,
   sent: null,
-  answering: {},
+  failed: {},
   acted: {},
   started: false,
 }));

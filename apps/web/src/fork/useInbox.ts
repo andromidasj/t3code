@@ -33,7 +33,7 @@ import { useUiStateStore } from "~/uiStateStore";
 import { askReturnMark } from "./askTurns.logic";
 import { askTextRevision, boardForSpace, findBoardItem, type BoardItemRow } from "./board.logic";
 import {
-  boardAnswerPlaceGone,
+  boardAnswerNeedsPlace,
   boardDestinationKey,
   boardItemRouting,
   boardRoutingRefs,
@@ -47,7 +47,6 @@ import type { HeldThread } from "./boardAnswer.logic";
 import { boardAnswerSending, toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
 import {
   boardRunStepStatuses,
-  catchUpBoard,
   readLatestBoardSnapshot,
   type BoardData,
   type BoardDesk,
@@ -68,7 +67,7 @@ import {
   type BoardSentAnswers,
 } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
-import { heldAnswerOut, sendAlone } from "./focusHold";
+import { sendBoardMessage } from "./focusSend";
 import { focusPageActions, readFocusTab } from "./focusView";
 import { inboxKeyActs, pressedShortcut } from "./inboxKeys";
 import { useBringInboxReply } from "./inboxReply";
@@ -98,7 +97,6 @@ import {
 import {
   forgetInboxMoves,
   holdInboxMove,
-  readInboxMoveAt,
   resolveInboxSnooze,
   useInboxMoveRecords,
   type InboxSnoozeChoice,
@@ -359,7 +357,7 @@ const readInboxItemRouting = (
 
 /**
  * Why Focus sends nothing for an ask, or null: the machine whose Board failed may have moved on,
- * and one whose thread is gone goes elsewhere only once the user says so.
+ * and one whose thread is gone from a desk with no project has nowhere to go until the user says.
  */
 function focusBlock(
   row: BoardItemRow,
@@ -370,25 +368,9 @@ function focusBlock(
   if (readLatestBoardSnapshot().failed.includes(row.desk.environmentId ?? "")) {
     return gt`The Board can't be read now, so nothing was sent.`;
   }
-  return boardAnswerPlaceGone(readInboxItemRouting(row, environments))
+  return boardAnswerNeedsPlace(readInboxItemRouting(row, environments))
     ? gt`The thread this answer was for is gone. Pick where it should go.`
     : null;
-}
-
-/**
- * Runs an ask's send the way Focus does: after the answer given before it, one window at a time,
- * over a Board just read. The list sends at once, as it always has.
- */
-export async function sendFocusAnswer<Result>(
-  row: BoardItemRow,
-  send: () => Promise<Result>,
-): Promise<Result> {
-  if (!readFocusTab("needs")) return send();
-  await heldAnswerOut();
-  return sendAlone(row.key, async () => {
-    await catchUpBoard(row.desk.environmentId ?? null);
-    return send();
-  });
 }
 
 /**
@@ -399,8 +381,6 @@ export function boardAnswerRecheck(
   row: BoardItemRow,
   environments: Parameters<typeof resolveInboxItemTarget>[1],
   gt: ReturnType<typeof useGT>,
-  /** It is a move that is going out, so that one stops nothing. */
-  moving = false,
 ): () => string | null {
   const place = (at: BoardItemRow) => {
     const target = resolveInboxItemTarget(at, environments);
@@ -410,14 +390,10 @@ export function boardAnswerRecheck(
   const revision = (item: BoardItemRow["item"]) => askTextRevision(item) + askReturnMark(item);
   const asked = revision(row.item);
   const goingTo = place(row);
-  const movedAt = readInboxMoveAt(row.key);
   return () => {
     const latest = findBoardItem(readAnsweredBoardData(), row.key);
     const blocked = focusBlock(latest ?? row, environments, gt);
     if (blocked !== null) return blocked;
-    if (!moving && readFocusTab("needs") && readInboxMoveAt(row.key) !== movedAt) {
-      return gt`You moved this ask, so your answer wasn't sent.`;
-    }
     if (latest === null) return gt`This ask is no longer on the board.`;
     if (standingAnswer(latest, undefined) !== null) return gt`This ask is already answered.`;
     if (latest.item.status === "working") return gt`The bot is working on your answer.`;
@@ -1005,78 +981,10 @@ export function useMoveInboxAsk(
     const target = resolveInboxItemTarget(row, environments);
     return target.kind === "thread" || target.kind === "new" ? boardDestinationKey(target) : null;
   };
-  /** Sends a move for the ask as it was when picked (`at`). */
-  const sendMove = async (
-    row: BoardItemRow,
-    move: InboxMove,
-    at: {
-      readonly from: string;
-      readonly fingerprint: string;
-      readonly routedTo: string | null;
-      readonly movedAt: string | null;
-    },
-  ): Promise<void> => {
-    const latest = findBoardItem(readAnsweredBoardData(), row.key);
-    const target = latest === null ? null : resolveInboxItemTarget(latest, environments);
-    const block = latest === null ? null : inboxAnswerBlock(latest, threadRef, { environments });
-    const focusBlocked = focusBlock(latest ?? row, environments, gt);
-    if (
-      focusBlocked !== null ||
-      (readFocusTab("needs") && readInboxMoveAt(row.key) !== at.movedAt) ||
-      latest === null ||
-      target === null ||
-      (target.kind !== "thread" && target.kind !== "new") ||
-      block !== null ||
-      !readInboxShown(router) ||
-      origin(latest.key) !== at.from ||
-      inboxMoveFingerprint(latest.item) !== at.fingerprint ||
-      destination(latest) !== at.routedTo
-    ) {
-      toastManager.add({
-        type: "info",
-        title: gt`Nothing was sent.`,
-        description:
-          focusBlocked ??
-          (block === "answered"
-            ? gt`This ask is already answered.`
-            : block === "working"
-              ? gt`The bot is working on your answer.`
-              : block === "sending"
-                ? gt`Another answer for this ask is still sending.`
-                : gt`This ask changed, or you left it, before the move went out.`),
-      });
-      return;
-    }
-    const recheck = readFocusTab("needs")
-      ? boardAnswerRecheck(latest, environments, gt, true)
-      : undefined;
-    const settle = holdInboxMove(latest.key, {
-      ...move,
-      fingerprint: at.fingerprint,
-      at: new Date().toISOString(),
-    });
-    const leavesTab = inboxAskTab(model, latest.key) !== MOVE_TAB[move.kind];
-    const result = await sendAnswer({
-      itemKey: latest.key,
-      item: latest.item,
-      target,
-      text: inboxMoveAnswer(move),
-      recheck,
-    });
-    settle(result.kind === "sent");
-    if (result.kind === "sent") {
-      if (leavesTab && card !== null && mounted.current && cardStillShown(router, spaceId)) {
-        advance(latest.key);
-      }
-      return;
-    }
-    toastBoardSendFailure(result, gt);
-  };
   return async (row: BoardItemRow, choice: InboxMoveChoice): Promise<void> => {
     const from = origin(row.key);
     const fingerprint = inboxMoveFingerprint(row.item);
     const routedTo = destination(row);
-    const movedAt = readInboxMoveAt(row.key);
     const move: InboxMove | null =
       choice.kind === "snooze"
         ? await resolveInboxSnooze(
@@ -1085,7 +993,67 @@ export function useMoveInboxAsk(
           ).then((until) => (until === null ? null : { kind: "snooze", until }))
         : choice;
     if (move === null) return;
-    await sendFocusAnswer(row, () => sendMove(row, move, { from, fingerprint, routedTo, movedAt }));
+    const latest = findBoardItem(readAnsweredBoardData(), row.key);
+    const target = latest === null ? null : resolveInboxItemTarget(latest, environments);
+    const block = latest === null ? null : inboxAnswerBlock(latest, threadRef, { environments });
+    if (
+      latest === null ||
+      target === null ||
+      (target.kind !== "thread" && target.kind !== "new") ||
+      block !== null ||
+      !readInboxShown(router) ||
+      origin(latest.key) !== from ||
+      inboxMoveFingerprint(latest.item) !== fingerprint ||
+      destination(latest) !== routedTo
+    ) {
+      toastManager.add({
+        type: "info",
+        title: gt`Nothing was sent.`,
+        description:
+          block === "answered"
+            ? gt`This ask is already answered.`
+            : block === "working"
+              ? gt`The bot is working on your answer.`
+              : block === "sending"
+                ? gt`Another answer for this ask is still sending.`
+                : gt`This ask changed, or you left it, before the move went out.`,
+      });
+      return;
+    }
+    const settle = holdInboxMove(latest.key, {
+      ...move,
+      fingerprint,
+      at: new Date().toISOString(),
+    });
+    const leavesTab = inboxAskTab(model, latest.key) !== MOVE_TAB[move.kind];
+    const text = inboxMoveAnswer(move);
+    const result = await sendBoardMessage(
+      {
+        row: latest,
+        answer: text,
+        recheck: boardAnswerRecheck(latest, environments, gt),
+        gt,
+        slow: target.kind === "new",
+      },
+      async (inLine) => {
+        const sending = await sendAnswer({
+          itemKey: latest.key,
+          item: latest.item,
+          target,
+          text,
+          ...inLine,
+        });
+        settle(sending.kind === "sent");
+        return sending;
+      },
+    );
+    if (result.kind === "sent") {
+      if (leavesTab && card !== null && mounted.current && cardStillShown(router, spaceId)) {
+        advance(latest.key);
+      }
+      return;
+    }
+    toastBoardSendFailure(result, gt);
   };
 }
 

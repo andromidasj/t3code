@@ -32,6 +32,7 @@ import {
   ENVIRONMENT_ID,
   answerRpc,
   installFakeEnvironment,
+  acceptPendingCommand,
   rejectPendingCommand,
   threadWithHistory,
   updateFakeThread,
@@ -44,7 +45,7 @@ import {
   __resetBoardDataForTests,
   readLatestBoardSnapshot,
 } from "./boardData";
-import { releaseHeldAnswer, undoHeldAnswer } from "./focusHold";
+import { __resetFocusOutboxForTests, releaseHeldAnswer } from "./focusOutbox";
 import { useFocusStore } from "./focusView";
 import { DEFAULT_FORK_SETTINGS, updateForkSettings, type InboxLayout } from "./forkSettings";
 import { REPLY_DRAFT_KEY } from "./inboxReply";
@@ -231,7 +232,7 @@ async function mountFocus(
   }
   localStorage.setItem("t3code:fork:r1:needs-view", JSON.stringify("focus"));
   useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
-  undoHeldAnswer();
+  __resetFocusOutboxForTests();
   useFocusStore.setState(useFocusStore.getInitialState(), true);
   useInboxUiStore.setState(useInboxUiStore.getInitialState(), true);
   updateForkSettings({
@@ -255,7 +256,7 @@ async function mountFocus(
   stack.defer(startWorkspaceFocusIn(document));
   stack.use(await render(<AppRoot router={router} />, { router: false }));
   // Not one that would go out as the page closes.
-  stack.defer(() => void undoHeldAnswer());
+  stack.defer(__resetFocusOutboxForTests);
   stack.defer(() =>
     vi.waitFor(() => expect(__isBoardReadingForTests()).toBe(false), { timeout: 5000 }),
   );
@@ -288,6 +289,7 @@ const decisions = () =>
 const editor = () => page.getByRole("textbox", { name: /^Message/ });
 const insertText = (text: string) => cdp().send("Input.insertText", { text });
 
+const UNSENT_KEY = "t3code:fork:r1:unsent-answers";
 const COVER = "Which cover should the reader survey use?";
 const NOTE = "Send the launch note?";
 const HOURS = "What should the holiday hours say?";
@@ -481,14 +483,11 @@ it("asks again when an answer doesn't go out", async () => {
   await expect.element(page.getByRole("menuitem", { name: COVER })).toBeVisible();
 });
 
-it("brings an answer a closed window left unsent back as a draft", async () => {
-  localStorage.setItem(
-    "t3code:fork:r1:held-answer:closed",
-    JSON.stringify({ key: "bakery/note", answer: "Hold", until: 0 }),
-  );
+it("brings an answer that hadn't gone out when the app closed back as a draft", async () => {
+  localStorage.setItem(UNSENT_KEY, JSON.stringify({ "bakery/note": "Hold" }));
   await using _env = await mountFocus();
   await expect.element(page.getByText("Your last answer wasn't sent")).toBeVisible();
-  expect(localStorage.getItem("t3code:fork:r1:held-answer:closed")).toBeNull();
+  expect(localStorage.getItem(UNSENT_KEY)).not.toContain("Hold");
   await page.getByRole("button", { name: "Open", exact: true }).click();
   await expect.element(card(NOTE)).toBeVisible();
   await tray()
@@ -498,11 +497,8 @@ it("brings an answer a closed window left unsent back as a draft", async () => {
   expect(sentTexts()).toEqual([]);
 });
 
-it("keeps what was typed for an ask over the answer a closed window left unsent, and names that", async () => {
-  localStorage.setItem(
-    "t3code:fork:r1:held-answer:closed",
-    JSON.stringify({ key: "bakery/note", answer: "Hold", until: 0 }),
-  );
+it("keeps what was typed for an ask over an answer left unsent, and names that", async () => {
+  localStorage.setItem(UNSENT_KEY, JSON.stringify({ "bakery/note": "Hold" }));
   localStorage.setItem(`${REPLY_DRAFT_KEY}bakery/note`, JSON.stringify("Wait for Ana"));
   await using _env = await mountFocus();
   await expect.element(page.getByText(/closed before “Hold” went out/)).toBeVisible();
@@ -548,20 +544,45 @@ it("sends nothing while the Board can't be read, and says so", async () => {
     .toMatchTextContent("The Board can't be read now, so nothing was sent.");
   await expect.element(card(COVER)).toBeVisible();
   readable = true;
+  // The press itself asks for the Board again, so the next one goes.
+  await tray()
+    .getByRole("button", { name: /Harbor photo/ })
+    .click();
+  await vi.waitFor(() => expect(readLatestBoardSnapshot().failed).toHaveLength(0));
   await tray()
     .getByRole("button", { name: /Harbor photo/ })
     .click();
   await expect.element(card(NOTE)).toBeVisible();
 });
 
-it("asks where an answer should go once the thread it was for is gone", async () => {
-  const items = ITEMS.map((item) =>
-    item.id === "cover"
-      ? { ...item, thread: `t3-thread://v2/${ENVIRONMENT_ID}/thread-long-gone` }
-      : item,
-  );
+const goneThread = (id: string) => `t3-thread://v2/${ENVIRONMENT_ID}/${id}`;
+const coverIn = (thread: string) =>
+  ITEMS.map((item) => (item.id === "cover" ? { ...item, thread } : item));
+
+it("answers in a new thread in the desk once the ask's own thread is gone, and says so", async () => {
   using _titles = answerRpc(ORCHESTRATION_V2_WS_METHODS.getThreadTitles, () => Effect.succeed({}));
-  await using _env = await mountFocus({ board: boardOf(items) });
+  await using _env = await mountFocus({
+    board: boardOf(coverIn(goneThread("thread-long-gone")), null),
+  });
+  await expect.element(card(COVER)).toBeVisible();
+  await expect.element(tray()).toMatchTextContent("New thread in Bakery");
+  await expect.element(tray().getByRole("button", { name: /^Change/ })).toBeVisible();
+  await expect.element(tray().getByRole("button", { name: /^Later/ })).toBeVisible();
+  await userEvent.keyboard("1");
+  await expect.element(card(NOTE)).toBeVisible();
+  await letGo();
+  await vi.waitFor(() =>
+    expect(JSON.stringify(dispatchedCommands())).toContain("Board cover: Harbor photo"),
+  );
+  await expect.element(tray().getByText("Sent “Harbor photo”")).toBeVisible();
+});
+
+it("asks where an answer goes when its thread is gone and its desk has no project", async () => {
+  using _titles = answerRpc(ORCHESTRATION_V2_WS_METHODS.getThreadTitles, () => Effect.succeed({}));
+  const board = boardOf(coverIn(goneThread("thread-long-gone")), null);
+  board.desks[0]!.name = "Orchard";
+  board.desks[0]!.slug = "orchard";
+  await using _env = await mountFocus({ board, path: "/inbox?inboxItem=orchard%2Fcover" });
   await expect.element(card(COVER)).toBeVisible();
   await expect.element(tray().getByText(/The thread this answer was for is gone/)).toBeVisible();
   expect(
@@ -569,14 +590,53 @@ it("asks where an answer should go once the thread it was for is gone", async ()
       .getByRole("button", { name: /Harbor photo/ })
       .query(),
   ).toBeNull();
-  expect(
-    tray()
-      .getByRole("button", { name: /^Later/ })
-      .query(),
-  ).toBeNull();
-  await tray().getByRole("button", { name: /^Use / }).click();
-  await expect.element(tray().getByRole("button", { name: /Harbor photo/ })).toBeVisible();
-  await expect.element(tray()).toMatchTextContent(`To Thread ${DESK_THREAD.id}`);
+  await expect.element(tray().getByRole("button", { name: /^Change/ })).toBeVisible();
+});
+
+it("sends one answer at a time, in the order given", async () => {
+  await using _env = await mountFocus({
+    holdCommand: (command) => command.type === "message.dispatch",
+  });
+  await expect.element(card(COVER)).toBeVisible();
+  await tray()
+    .getByRole("button", { name: /Harbor photo/ })
+    .click();
+  await tray().getByRole("button", { name: /Hold/ }).click();
+  await expect.element(card(HOURS)).toBeVisible();
+  await letGo();
+  await vi.waitFor(() => expect(sentTexts()).toEqual(["Board cover: Harbor photo"]));
+  await act(() => acceptPendingCommand());
+  await vi.waitFor(() =>
+    expect(sentTexts()).toEqual(["Board cover: Harbor photo", "Board note: Hold"]),
+  );
+  await act(() => acceptPendingCommand());
+});
+
+it("keeps a reply on its way as it was sent when its card is opened again", async () => {
+  await using _env = await mountFocus({
+    board: boardOf(ITEMS, null),
+    holdCommand: () => true,
+  });
+  await expect.element(tray()).toMatchTextContent("New thread in Bakery");
+  await userEvent.keyboard("r");
+  const field = page.getByRole("textbox", { name: /answer|reply/i });
+  await vi.waitFor(() => expect(document.activeElement).toBe(field.element()));
+  await insertText("Harbor please");
+  await userEvent.keyboard("{Enter}");
+  const sent = () => JSON.stringify(dispatchedCommands()).split("Harbor please").length - 1;
+  await vi.waitFor(() => expect(sent()).toBe(1));
+  await page.getByRole("button", { name: /up next/ }).click();
+  await page.getByRole("menuitem", { name: NOTE }).click();
+  await expect.element(card(NOTE)).toBeVisible();
+  await page.getByRole("button", { name: /up next/ }).click();
+  await page.getByRole("menuitem", { name: COVER }).click();
+  await expect.element(tray().getByText("Sending…")).toBeVisible();
+  await tray()
+    .getByRole("button", { name: /^(Draft|Reply)/ })
+    .click();
+  await expect.element(field).toHaveAttribute("readonly");
+  await userEvent.keyboard("{Enter}");
+  expect(sent()).toBe(1);
 });
 
 it("writes a reply in the ask's own chat with R, and Escape brings the answers back with the draft kept", async () => {
@@ -609,7 +669,7 @@ it("writes a reply in the ask's own chat with R, and Escape brings the answers b
 
 it("starts a new thread's reply in the tray's place where the ask has no thread", async () => {
   await using _env = await mountFocus({ board: boardOf(ITEMS, null) });
-  await expect.element(tray()).toMatchTextContent(/To a new thread in/);
+  await expect.element(tray()).toMatchTextContent("New thread in Bakery");
   await userEvent.keyboard("r");
   const field = page.getByRole("textbox", { name: /answer|reply/i });
   await vi.waitFor(() => expect(document.activeElement).toBe(field.element()));
@@ -751,11 +811,17 @@ it("reads the ask again before an answer when its copy is old, and stops if it c
   await tray()
     .getByRole("button", { name: /Harbor photo/ })
     .click();
+  await expect.element(card(NOTE)).toBeVisible();
+  await letGo();
   await expect
-    .element(tray().getByRole("alert"))
-    .toMatchTextContent("This ask changed. Read it again before you answer.");
-  await expect.element(card("Which cover should the spring survey use?")).toBeVisible();
+    .element(page.getByText("This ask changed. Read it again before you answer."))
+    .toBeVisible();
   expect(sentTexts()).toEqual([]);
+  // It waits in its own place, as it reads now.
+  await page.getByRole("button", { name: /up next/ }).click();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Which cover should the spring survey use?" }))
+    .toBeVisible();
 });
 
 it("keeps a card that closes while it is open, says so, and goes on from there", async () => {

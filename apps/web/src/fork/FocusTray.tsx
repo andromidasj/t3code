@@ -19,7 +19,7 @@ import { boardAnswerPreview, boardDestinationKey, boardItemAnswers } from "./boa
 import { AnswerRouteMenu } from "./BoardItemAnswer";
 import { BoardNewThreadControls } from "./BoardNewThreadControls";
 import { useBoardSentAnswers } from "./boardSentAnswers";
-import { useFocusHold } from "./focusHold";
+import { heldEntry, useFocusOutbox } from "./focusOutbox";
 import { focusPageActions, useFocusStore } from "./focusView";
 import { useForkSettings } from "./forkSettings";
 import type { InboxModel, InboxMovePlace } from "./inbox.logic";
@@ -273,7 +273,7 @@ export function FocusAskTray(props: {
           </>
         ) : (
           <>
-            <FocusDestination target={placed} />
+            <FocusDestination target={placed} desk={destination.inDesk ? desk.name : undefined} />
             {answer.open ? routeMenu : null}
             {placed.kind === "new" && connected && answer.open ? (
               <BoardNewThreadControls
@@ -287,7 +287,7 @@ export function FocusAskTray(props: {
       }
       actions={
         <>
-          {destination.gone || answer.held !== null ? null : (
+          {destination.gone || answer.given !== null ? null : (
             <FocusTrayButton shortcut="reply" data-focus-reply onClick={props.onReply}>
               {draft && answer.open ? <SquarePenIcon /> : <ReplyIcon />}
               {draft && answer.open
@@ -299,7 +299,7 @@ export function FocusAskTray(props: {
             <Menu>
               <MenuTrigger
                 render={<FocusTrayButton shortcut="later" data-focus-later />}
-                disabled={answer.pending !== null}
+                disabled={answer.pending}
               >
                 <AlarmClockIcon />
                 {gt({ context: "verb, opens a menu of times to bring an ask back" })`Later`}
@@ -326,14 +326,14 @@ export function FocusAskTray(props: {
               ? gt`Its machine is offline. Your answer can go once it is back.`
               : gt`${{ machine }} is offline. Your answer can go once it is back.`}
           </span>
-        ) : answer.pending !== null ? (
+        ) : answer.pending ? (
           <span>{gt`Sending…`}</span>
         ) : null
       }
     >
-      {answer.held !== null ? (
+      {answer.given !== null ? (
         <FocusTrayNote action={<FocusNextButton onNext={props.onNext} />}>
-          {gt`You answered: ${{ answer: boardAnswerPreview(answer.held) }}`}
+          {gt`You answered: ${{ answer: boardAnswerPreview(answer.given) }}`}
         </FocusTrayNote>
       ) : answer.sent !== null ? (
         <FocusTrayNote action={<FocusNextButton onNext={props.onNext} />}>
@@ -363,13 +363,9 @@ export function FocusAskTray(props: {
       ) : (
         <FocusOptions
           options={options}
-          pending={
-            answer.pending === null
-              ? null
-              : options.findIndex((option) => option.label === answer.pending)
-          }
+          pending={null}
           locked={answer.locked}
-          onPick={(index) => void answer.send(options[index]!.label)}
+          onPick={(index) => answer.send(options[index]!.label)}
         />
       )}
     </FocusTray>
@@ -420,8 +416,21 @@ export function useDestinationName(target: FocusTarget | null): string {
 }
 
 /** "To Reader survey": where the tray's answers go. */
-export function FocusDestination(props: { readonly target: FocusTarget }) {
-  const name = useDestinationName(props.target);
+export function FocusDestination(props: {
+  readonly target: FocusTarget;
+  /** The desk a new thread starts in, in its own project. */
+  readonly desk?: string | undefined;
+}) {
+  const gt = useGT();
+  const { target, desk } = props;
+  const name = useDestinationName(target);
+  if (target.kind === "new") {
+    return (
+      <span data-focus-destination className="min-w-0 truncate text-foreground">
+        {gt`New thread in ${{ project: desk ?? target.projectTitle }}`}
+      </span>
+    );
+  }
   return (
     <span data-focus-destination className="min-w-0 truncate">
       <T context="before the thread an answer goes to">To</T>{" "}
@@ -449,7 +458,7 @@ function FocusHeldLine(props: { readonly answer: string }) {
  */
 export function FocusUndoButton(props: { readonly named?: boolean }) {
   const gt = useGT();
-  const held = useFocusHold((state) => state.held);
+  const held = useFocusOutbox(heldEntry);
   const { inboxShortcuts } = useForkSettings();
   const keyLabel = inboxShortcutLabel(inboxShortcuts, "undo", navigator.platform);
   if (held === null) return null;
@@ -485,7 +494,7 @@ export function FocusUndoButton(props: { readonly named?: boolean }) {
 /** "Sent "Harbor photo" to Reader survey": the answer before this decision, for a moment. */
 export function FocusSentLine() {
   const gt = useGT();
-  const held = useFocusHold((state) => state.held);
+  const held = useFocusOutbox(heldEntry);
   const notice = useFocusStore((state) => state.sent);
   const [sentAnswers] = useBoardSentAnswers();
   const space = useActiveSpaceViewKey();

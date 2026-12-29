@@ -44,29 +44,33 @@ import { readWorktreeBaseBranch } from "~/worktreeRepositoryChoiceStore";
 import { plainBoardText } from "./board.logic";
 import { boardAnswerMessage, type BoardAnswerTarget } from "./boardAnswer.logic";
 import type { BoardItem } from "./boardData";
-import { releaseHeldBefore } from "./focusHold";
+import { inFocusOutbox, type OutboxTurn } from "./focusOutbox";
 import {
   clearBoardNewThreadChoice,
   readBoardNewThread,
   type BoardNewThread,
 } from "./boardNewThread";
 
-// Read synchronously, so a double click or a held Enter can't start a second send.
-const sendingItems = new Set<string>();
+// Read synchronously, so a double click or a held Enter can't start a second send. Each send holds
+// its item by its own mark, so one that ran out of time can't let go of the one after it.
+const sendingItems = new Map<string, object>();
 
-/** Takes an item's one in-flight answer, for the Inbox's composer; false while one is going out. */
-export function reserveBoardAnswer(itemKey: string): boolean {
-  releaseHeldBefore(itemKey);
-  if (sendingItems.has(itemKey)) return false;
-  sendingItems.add(itemKey);
-  return true;
+/** Takes an item's one in-flight answer; what lets go of it, or null while one is going out. */
+export function reserveBoardAnswer(itemKey: string): (() => void) | null {
+  if (sendingItems.has(itemKey)) return null;
+  const mark = {};
+  sendingItems.set(itemKey, mark);
+  return () => {
+    if (sendingItems.get(itemKey) === mark) sendingItems.delete(itemKey);
+  };
 }
 
-export function releaseBoardAnswer(itemKey: string): void {
-  sendingItems.delete(itemKey);
-}
+/** One is going out, or stands in Focus's line. */
+export const boardAnswerSending = (itemKey: string): boolean =>
+  sendingItems.has(itemKey) || inFocusOutbox(itemKey);
 
-export const boardAnswerSending = (itemKey: string): boolean => sendingItems.has(itemKey);
+/** Lets go of an item whose send ran out of time, so it can be answered again. */
+export const abandonBoardAnswer = (itemKey: string): void => void sendingItems.delete(itemKey);
 
 export type BoardAnswerSendResult =
   | {
@@ -111,9 +115,12 @@ async function sendableAttachments(
   draftTarget: DraftId,
   messages: ReturnType<typeof useMessages>,
 ) {
+  const readDraft = () => useComposerDraftStore.getState().getComposerDraft(draftTarget);
+  // As pressed, unless images were still compressing then.
+  const pressed = readDraft();
   const held = await holdComposerSend(draftTarget);
   if (held?.status === "cancelled") return INTERRUPTED;
-  const draft = useComposerDraftStore.getState().getComposerDraft(draftTarget);
+  const draft = held === null ? pressed : readDraft();
   const attachments = [...(draft?.images ?? []), ...(draft?.files ?? [])];
   const config = readEnvironment(environmentId)?.serverConfig ?? null;
   const missing = draft?.files.filter(composerFileNeedsReattach).length ?? 0;
@@ -241,9 +248,11 @@ export function useSendBoardAnswer() {
     readonly recheck?: (() => string | null) | undefined;
     /** Runs once the send is reserved, before it goes out. */
     readonly onStart?: () => void;
+    /** Its place in Focus's line, and the Board's reading again just before it goes. */
+    readonly turn?: (OutboxTurn & { readonly refresh: () => Promise<void> }) | undefined;
   }): Promise<BoardAnswerSendResult> => {
     const { itemKey, item, target, text } = input;
-    if (boardAnswerSending(itemKey)) return { kind: "skipped" };
+    if (sendingItems.has(itemKey)) return { kind: "skipped" };
     if (target.kind !== "thread" && target.kind !== "new") return { kind: "skipped" };
     const environmentId = EnvironmentId.make(target.environmentId);
     const projectId = target.kind === "new" ? ProjectId.make(target.projectId) : null;
@@ -253,7 +262,7 @@ export function useSendBoardAnswer() {
       return { kind: "no-model", projectTitle: target.projectTitle };
     }
     // Nothing was awaited since the check above, so this always takes the hold.
-    reserveBoardAnswer(itemKey);
+    const release = reserveBoardAnswer(itemKey);
     input.onStart?.();
     const send = async (): Promise<BoardAnswerSendResult> => {
       const { attachmentsFrom } = input;
@@ -262,6 +271,7 @@ export function useSendBoardAnswer() {
           ? undefined
           : await sendableAttachments(environmentId, attachmentsFrom, messages);
       if (ready?.kind === "failed") return ready;
+      if (input.turn !== undefined && !(await input.turn.ready)) return INTERRUPTED;
       const worktree =
         newThread?.worktree && projectId !== null
           ? await newThreadWorktree(
@@ -271,8 +281,10 @@ export function useSendBoardAnswer() {
             )
           : null;
       if (worktree?.kind === "failed") return worktree;
+      await input.turn?.refresh();
       const blocked = input.recheck?.() ?? null;
       if (blocked !== null) return { kind: "blocked", message: blocked };
+      if (input.turn?.start() === false) return INTERRUPTED;
       const threadId = target.kind === "thread" ? ThreadId.make(target.threadId) : newThreadId();
       const createdAt = new Date().toISOString();
       const message = {
@@ -331,6 +343,6 @@ export function useSendBoardAnswer() {
         messageId: message.messageId,
       };
     };
-    return send().finally(() => releaseBoardAnswer(itemKey));
+    return send().finally(() => release?.());
   };
 }

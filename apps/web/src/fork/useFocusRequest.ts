@@ -29,7 +29,7 @@ import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { heldAnswerOut } from "./focusHold";
+import { enterOutbox, useOutboxEntry } from "./focusOutbox";
 import { useFocusStore } from "./focusView";
 import type { InboxRequestEntry } from "./inbox.logic";
 
@@ -83,12 +83,13 @@ function useQuestionDrafted(entry: InboxRequestEntry, shown: FocusRequestShown):
   return typed || attached || (draftId !== null && countPreparingComposerImages(draftId) > 0);
 }
 
-const IDLE = { pending: null, error: null };
-const readAnswering = (key: string) => useFocusStore.getState().answering[key] ?? IDLE;
-const noteAnswering = (key: string, pending: string | null, error: string | null) =>
-  useFocusStore.setState((state) => ({
-    answering: { ...state.answering, [key]: { pending, error } },
-  }));
+const noteFailed = (key: string, reason: string | null) =>
+  useFocusStore.setState((state) => {
+    const failed = { ...state.failed };
+    if (reason === null) delete failed[key];
+    else failed[key] = reason;
+    return { failed };
+  });
 
 /**
  * The open request, read from its own thread by its id, and its answers. An approval or an answer
@@ -110,7 +111,8 @@ export function useFocusRequest(entry: InboxRequestEntry, onAnswered: () => void
   const respondToUserInput = useAtomCommand(threadEnvironment.respondToUserInput, {
     reportFailure: false,
   });
-  const { pending, error } = useFocusStore((state) => state.answering[entry.key]) ?? IDLE;
+  const pending = useOutboxEntry(entry.key)?.answer ?? null;
+  const error = useFocusStore((state) => state.failed[entry.key]) ?? null;
 
   const shown = ((): FocusRequestShown => {
     if (!readable) return { kind: "thread" };
@@ -136,22 +138,32 @@ export function useFocusRequest(entry: InboxRequestEntry, onAnswered: () => void
     failed: string,
     send: () => Promise<AtomCommandResult<unknown, unknown>>,
   ) => {
-    // Read synchronously: a second press can come before the first one renders.
-    if (locked || readAnswering(entry.key).pending !== null) return undefined;
-    noteAnswering(entry.key, label, null);
-    await heldAnswerOut();
+    if (locked) return undefined;
+    // In line at the press; null for a second one, which can come before the first one renders.
+    const turn = enterOutbox({
+      key: entry.key,
+      answer: label,
+      onLate: () =>
+        noteFailed(entry.key, gt`No word back yet. Check its thread before you answer again.`),
+    });
+    if (turn === null) return undefined;
+    noteFailed(entry.key, null);
+    if (!(await turn.ready) || !turn.start()) return undefined;
     const result = await send();
-    noteAnswering(entry.key, null, null);
     if (result._tag === "Success") {
+      noteFailed(entry.key, null);
       useFocusStore.setState((state) => ({
         acted: { ...state.acted, [entry.key]: Date.now() },
       }));
+      turn.end(true);
       onAnswered();
-    } else if (!isAtomCommandInterrupted(result)) {
+      return result;
+    }
+    turn.end(false);
+    if (!isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
-      noteAnswering(
+      noteFailed(
         entry.key,
-        null,
         failure instanceof Error && failure.message !== "" ? failure.message : failed,
       );
     }

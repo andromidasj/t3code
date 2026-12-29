@@ -78,6 +78,7 @@ import {
   boardRoutingRefs,
 } from "./boardAnswer.logic";
 import { toastBoardSendFailure } from "./boardAnswerSend";
+import { catchUpBoard } from "./boardData";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import { AskBoardLinks } from "./BoardItemLink";
@@ -968,11 +969,11 @@ function FocusChatAnswers(props: ComponentProps<typeof InboxAnswerButtons>) {
     inbox.advanceRef.current?.(row.key),
   );
   const gt = useGT();
-  const send = async (option: string) => {
-    const message = await answer.send(option);
+  const send = (option: string) => {
+    const message = answer.send(option);
     if (message !== null) toastBoardSendFailure({ kind: "blocked", message }, gt);
   };
-  return <InboxAnswerButtons {...props} onAnswer={(option) => void send(option)} />;
+  return <InboxAnswerButtons {...props} onAnswer={send} />;
 }
 
 /**
@@ -1388,6 +1389,8 @@ export function InboxItemComposerBar(props: {
           itemId: row.item.id,
           followUp,
           blockedReason: blockedReason(row.key, askTextRevision(row.item)),
+          refresh: () => catchUpBoard(row.desk.environmentId ?? null),
+          lateReason: gt`This answer took too long to send. Try again.`,
           onSent: (answer) => {
             rememberBoardMessage(row.key, row.item, {
               answer: answer.answer.trim() === "" ? gt`(see attached)` : answer.answer.trim(),

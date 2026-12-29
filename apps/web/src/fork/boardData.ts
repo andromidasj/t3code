@@ -976,6 +976,15 @@ export function boardSnapshot(
   };
 }
 
+/**
+ * Whether a machine's Boards need reading again before an answer goes: by its own last good read,
+ * as how long another machine takes says nothing of this one's copy.
+ */
+export const boardsOld = (last: EnvironmentBoards | undefined, now: number): boolean =>
+  last === undefined ||
+  last.errors.length > 0 ||
+  last.statuses.some(({ readAt }) => readAt === null || now - readAt > REFRESH_INTERVAL_MS);
+
 /** One poller per scope, shared by the sidebar row, the Board page, Home and board cards. */
 function createBoardDataStore(
   scope: BoardScope,
@@ -989,9 +998,8 @@ function createBoardDataStore(
     loading: true,
   };
   const listeners = new Set<() => void>();
-  let inflight: Promise<void> | null = null;
+  let inflight = false;
   let lastStartedAt = 0;
-  let lastEndedAt = 0;
   let interval: ReturnType<typeof setInterval> | null = null;
   let firstLoad: ReturnType<typeof setTimeout> | null = null;
 
@@ -1021,51 +1029,54 @@ function createBoardDataStore(
     publish({ ...known, boards: read.boards, lastFetchedAt });
   };
 
+  /** Reads the Boards of `environments` again, publishing each as it answers. */
+  const read = async (environments: BoardScope["environments"]) => {
+    readsOut += 1;
+    try {
+      const { readBoardDeclaration } = await import("./readBoardFile");
+      await loadBoards(
+        { ...scope, environments },
+        results,
+        {
+          declaration: (environmentId) =>
+            withTimeout(
+              readBoardDeclaration(environmentId).catch(() => null),
+              null,
+            ),
+          board: async (source, projectKey) => {
+            const m = await getMessages();
+            return withTimeout(readBoard(source, projectKey), {
+              ok: false as const,
+              error: m(msg("The environment didn't answer in time.")),
+            });
+          },
+        },
+        (environmentId) => {
+          const live = listeners.size > 0;
+          shareResult(results, environmentId, live);
+          if (!live) return;
+          publishRead();
+          for (const listener of readListeners) listener(environmentId);
+        },
+      );
+    } finally {
+      readsOut -= 1;
+    }
+  };
+
   const load = (asked = false) => {
     if (asked && !snapshot.loading) publish({ loading: true });
-    if (inflight !== null) return inflight;
-    readsOut += 1;
+    if (inflight) return;
+    inflight = true;
     lastStartedAt = Date.now();
-    inflight = (async () => {
-      try {
-        const { readBoardDeclaration } = await import("./readBoardFile");
-        await loadBoards(
-          scope,
-          results,
-          {
-            declaration: (environmentId) =>
-              withTimeout(
-                readBoardDeclaration(environmentId).catch(() => null),
-                null,
-              ),
-            board: async (source, projectKey) => {
-              const m = await getMessages();
-              return withTimeout(readBoard(source, projectKey), {
-                ok: false as const,
-                error: m(msg("The environment didn't answer in time.")),
-              });
-            },
-          },
-          (environmentId) => {
-            const live = listeners.size > 0;
-            shareResult(results, environmentId, live);
-            if (!live) return;
-            publishRead();
-            for (const listener of readListeners) listener(environmentId);
-          },
-        );
-      } finally {
-        inflight = null;
-        lastEndedAt = Date.now();
-        readsOut -= 1;
-        if (snapshot.loading) publish({ loading: false });
-      }
-    })();
-    return inflight;
+    void read(scope.environments).finally(() => {
+      inflight = false;
+      if (snapshot.loading) publish({ loading: false });
+    });
   };
 
   const onFocus = () => {
-    if (Date.now() - lastStartedAt >= FOCUS_MIN_GAP_MS) void load();
+    if (Date.now() - lastStartedAt >= FOCUS_MIN_GAP_MS) load();
   };
 
   const stopInterval = () => {
@@ -1076,13 +1087,13 @@ function createBoardDataStore(
     stopInterval();
     if (document.visibilityState === "hidden") return;
     if (firstLoad === null) onFocus();
-    interval = setInterval(() => void load(), REFRESH_INTERVAL_MS);
+    interval = setInterval(() => load(), REFRESH_INTERVAL_MS);
   };
 
   const start = () => {
     firstLoad = setTimeout(() => {
       firstLoad = null;
-      void load();
+      load();
     }, FIRST_LOAD_DELAY_MS);
     onVisibility();
     window.addEventListener("focus", onFocus);
@@ -1111,12 +1122,14 @@ function createBoardDataStore(
       };
     },
     getSnapshot: () => snapshot,
-    refresh: () => void load(true),
+    refresh: () => load(true),
     catchUp: async (environmentId) => {
-      const recent = Date.now() - lastEndedAt <= REFRESH_INTERVAL_MS;
-      if (!recent || (environmentId !== null && snapshot.failed.includes(environmentId))) {
-        await load();
-      }
+      const old = scope.environments.filter(
+        (environment) =>
+          (environmentId === null || environment.environmentId === environmentId) &&
+          boardsOld(results.get(environment.environmentId), Date.now()),
+      );
+      if (old.length > 0) await read(old);
     },
   };
   return store;
@@ -1151,8 +1164,8 @@ export interface BoardDataHandle extends BoardDataSnapshot {
 }
 
 /**
- * Before a send: reads the shown Boards again when their last read is over 30 seconds old, or
- * failed on `environmentId`, and resolves once that read is over.
+ * Before a send: reads the Boards of `environmentId` again when its last good read is over 30
+ * seconds old or its latest failed, and resolves once that read is over.
  */
 export async function catchUpBoard(environmentId: string | null): Promise<void> {
   await Promise.all([...stores.values()].map((store) => store.catchUp(environmentId)));

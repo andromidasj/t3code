@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { MenuItem, MenuSeparator } from "~/components/ui/menu";
-import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
@@ -234,7 +233,7 @@ function FocusWaitAnswers(props: {
   const owner = scopedLinkRef(row.item.thread ?? row.desk.thread);
   // Opened, it says where the answer can go instead.
   const options = destination.gone ? null : inlineOptions(boardItemAnswers(row.item));
-  const given = answer.held ?? answer.sent?.answer;
+  const given = answer.given ?? answer.sent?.answer;
   if (!answer.open) {
     return (
       <span className="relative flex w-80 shrink-0 items-center justify-end gap-1.5 pe-3 text-muted-foreground text-xs @max-3xl/inbox:hidden">
@@ -267,10 +266,9 @@ function FocusWaitAnswers(props: {
               // Not `disabled`: focus stays on the button that sent.
               aria-disabled={answer.locked || undefined}
               onClick={(event) => {
-                if (event.detail < 2) void answer.send(option.label);
+                if (event.detail < 2) answer.send(option.label);
               }}
             >
-              {answer.pending === option.label ? <Spinner size="sm" aria-hidden /> : null}
               {option.label}
             </Button>
           ))
@@ -305,7 +303,9 @@ function FocusWaitAnswers(props: {
             : placed === null
               ? gt`Nowhere to send answers yet`
               : destination.connected
-                ? gt`To ${{ thread: name }}`
+                ? destination.inDesk
+                  ? gt`New thread in ${{ project: row.desk.name }}`
+                  : gt`To ${{ thread: name }}`
                 : gt`Its machine is offline`)}
       </span>
     </div>

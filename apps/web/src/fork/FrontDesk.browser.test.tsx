@@ -694,6 +694,31 @@ it("sends an answer though another Board on its machine can't be read", async ()
   await vi.waitFor(() => expect(sentTexts()).toEqual(["Board copy: Send it"]), { timeout: 5000 });
 });
 
+it("asks before an answer goes out on a Board it can't read, and keeps what was typed", async () => {
+  const board: typeof BOARD & { toJSON?: () => unknown } = structuredClone(BOARD);
+  await using _env = await mountDesk({ board });
+  await row(/Send the launch note\?/).click();
+  await typeTo(/Answer/, "Only on Friday");
+  board.toJSON = () => undefined;
+  clockAhead += 60_000;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => new Date().getTime() + clockAhead);
+  onTestFinished(() => clock.mockRestore());
+  const dialog = page.getByRole("alertdialog", { name: "Send without checking this ask?" });
+
+  await userEvent.keyboard("{Enter}");
+  await expect.element(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await vi.waitFor(() => expect(typed()).toBe("Only on Friday"));
+  expect(messages()).toEqual([]);
+
+  // A button's answer asks as well, and goes out once.
+  await page.getByRole("button", { name: /^Send it/ }).click();
+  await expect.element(dialog).toBeVisible();
+  expect(messages()).toEqual([]);
+  await dialog.getByRole("button", { name: "Send anyway" }).click();
+  await vi.waitFor(() => expect(sentTexts()).toEqual(["Board copy: Send it"]), { timeout: 5000 });
+});
+
 it("holds an answer when its thread goes, though the desk has another", async () => {
   const board = structuredClone(BOARD);
   const link = `t3-thread://v2/${ENVIRONMENT_ID}/${REPLY_THREAD.id}`;

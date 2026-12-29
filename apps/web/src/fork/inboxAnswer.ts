@@ -20,7 +20,9 @@ export interface ForkBoardAnswer {
    * answer goes out, past the send's own reservation.
    */
   readonly blockedReason: (options?: { readonly ownSend?: boolean }) => string | null;
-  /** What to say when the ask couldn't be read again before an answer. */
+  /** Asks whether to send though the ask couldn't be read again. */
+  readonly confirmUnchecked: () => Promise<boolean>;
+  /** What the composer says once the user keeps such an answer back. */
   readonly uncheckedReason: string;
   /** Runs once the answer went out, with the thread it went to. */
   readonly onSent: (sent: {
@@ -54,7 +56,8 @@ export async function forkBoardAnswerBlockedAtDispatch(
 ): Promise<string | null> {
   // A follow-up is a message to its bot, whatever the ask says by now.
   const read = answer.followUp || (await freshenAsk(answer.itemKey));
-  const reason = read ? answer.blockedReason({ ownSend: true }) : answer.uncheckedReason;
+  if (!read && !(await answer.confirmUnchecked())) return answer.uncheckedReason;
+  const reason = answer.blockedReason({ ownSend: true });
   if (reason !== null) toastManager.add({ type: "info", title: reason });
   return reason;
 }

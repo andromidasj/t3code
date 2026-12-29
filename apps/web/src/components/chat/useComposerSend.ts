@@ -2037,7 +2037,8 @@ export function useComposerSend(input: ComposerSendInput) {
         const failedText =
           standaloneReferences.length === 0
             ? sendSnapshot.draftText
-            : `${sendSnapshot.draftText}\n${standaloneReferences.join(" ")}`;
+            : `${hasText ? `${sendSnapshot.draftText}\n` : ""}${standaloneReferences.join(" ")}`;
+        const canCopy = failedText.trim().length > 0;
         const failedFragment =
           failedRecords.length === 0
             ? null
@@ -2046,20 +2047,19 @@ export function useComposerSend(input: ComposerSendInput) {
                 source: { environmentId, threadId: threadIdForSend },
                 records: failedRecords,
               });
-        // An image-only message has nothing to copy, but its failure still needs a notice.
         toastManager.add(
           stackedThreadToast({
             type: "error",
             title: isAtomCommandInterrupted(failure)
               ? m(msg("Message may not have been sent"))
               : m(msg("Message not sent")),
-            description: hasText
+            description: canCopy
               ? m(msg("Your new draft was kept. Copy the failed message to send it again."))
               : m(msg("Your new draft was kept.")),
             // The toast holds the only trace of the failed message, so it stays until dismissed.
             timeout: 0,
             data: { hideCopyButton: true },
-            ...(hasText
+            ...(canCopy
               ? {
                   actionProps: {
                     children: m(msg("Copy message")),

@@ -17,6 +17,7 @@ import {
 } from "~/components/chat/composerAttachmentFiles";
 import { holdComposerSend } from "~/components/chat/preparingComposerImages";
 import { toastManager } from "~/components/ui/toast";
+import { requestConfirmDialog } from "~/confirmDialog";
 import {
   composerFileNeedsReattach,
   type DraftId,
@@ -83,6 +84,20 @@ export type BoardAnswerSendResult =
   | { readonly kind: "blocked"; readonly message: string }
   /** `message` is the server's reason, if it gave one. */
   | { readonly kind: "failed"; readonly interrupted: boolean; readonly message: string | null };
+
+/** Asks whether an answer goes out though its ask couldn't be read again. */
+export async function confirmUncheckedAnswer(
+  messages: ReturnType<typeof useMessages>,
+): Promise<boolean> {
+  const question = messages(msg("Send without checking this ask?"));
+  const why = messages(
+    msg("Its Board can't be read right now, so the ask may have changed since you last saw it."),
+  );
+  const asked = requestConfirmDialog(`${question}\n${why}`, {
+    confirmLabel: messages(msg("Send anyway")),
+  });
+  return (await asked) ?? false;
+}
 
 type BoardAnswerSendFailure = Extract<BoardAnswerSendResult, { readonly kind: "failed" }>;
 
@@ -251,6 +266,10 @@ export function useSendBoardAnswer() {
     if (target.kind === "new" && newThread === null) {
       return { kind: "no-model", projectTitle: target.projectTitle };
     }
+    const shell =
+      target.kind === "thread"
+        ? readThreadShell(scopeThreadRef(environmentId, ThreadId.make(target.threadId)))
+        : null;
     // Nothing was awaited since the check above, so this always takes the hold.
     reserveBoardAnswer(itemKey);
     input.onStart?.();
@@ -270,11 +289,12 @@ export function useSendBoardAnswer() {
             )
           : null;
       if (worktree?.kind === "failed") return worktree;
-      if (input.recheck !== undefined && !(await freshenAsk(itemKey))) {
-        return {
-          kind: "blocked",
-          message: messages(msg("Could not check this ask for changes. Nothing was sent.")),
-        };
+      if (
+        input.recheck !== undefined &&
+        !(await freshenAsk(itemKey)) &&
+        !(await confirmUncheckedAnswer(messages))
+      ) {
+        return INTERRUPTED;
       }
       const blocked = input.recheck?.() ?? null;
       if (blocked !== null) return { kind: "blocked", message: blocked };
@@ -289,7 +309,6 @@ export function useSendBoardAnswer() {
       const shared = { threadId, message, createdAt, resendUntilAnswered: true as const };
       let turn: Parameters<typeof startTurn>[0]["input"];
       if (newThread === null || projectId === null) {
-        const shell = readThreadShell(scopeThreadRef(environmentId, threadId));
         turn = {
           ...shared,
           // The server keeps the thread's own model; these only matter to a thread it must

@@ -3,7 +3,7 @@ import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/pro
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { formatModelSlugName } from "@t3tools/shared/model";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import {
   AlarmClockIcon,
   ArrowUpRightIcon,
@@ -83,6 +83,7 @@ import {
   boardItemAnswers,
   boardRoutingRefs,
 } from "./boardAnswer.logic";
+import { confirmUncheckedAnswer } from "./boardAnswerSend";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import { AskBoardLinks } from "./BoardItemLink";
@@ -1373,6 +1374,7 @@ function usePublishInboxAnswer(
   advance: ((answeredKey: string) => void) | null,
 ) {
   const gt = useGT();
+  const messages = useMessages();
   const { row, sent } = useInboxItem(props.inbox.itemKey);
   const { environments } = useEnvironments();
   // Reads the Board at send time: a detached send can run after a refresh closed the item, and
@@ -1407,7 +1409,8 @@ function usePublishInboxAnswer(
           itemId: row.item.id,
           followUp,
           blockedReason: blockedReason(row.key, askRevision(row.item)),
-          uncheckedReason: gt`Could not check this ask for changes. Your answer is still here.`,
+          confirmUnchecked: () => confirmUncheckedAnswer(messages),
+          uncheckedReason: gt`Not sent. Your answer is still here.`,
           onSent: (answer) => {
             rememberBoardMessage(row.key, row.item, {
               answer: answer.answer.trim() === "" ? gt`(see attached)` : answer.answer.trim(),

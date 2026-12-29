@@ -862,6 +862,8 @@ export function installFakeEnvironment(
       Pick<OrchestrationProjectShell, "id" | "title"> &
         Partial<Pick<OrchestrationProjectShell, "repositoryIdentity" | "updatedAt">>
     >;
+    /** The environment's whole project list, instead of the render project and `extraProjects`. */
+    readonly projects?: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
     /** Commands left unanswered even when accepting, until `rejectPendingCommand` or `acceptPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
@@ -898,13 +900,14 @@ export function installFakeEnvironment(
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
-  projects = [
+  const listed = (extra: Pick<OrchestrationProjectShell, "id" | "title">) => ({
+    ...project,
+    ...extra,
+    workspaceRoot: `/workspace/${extra.title}`,
+  });
+  projects = options?.projects?.map(listed) ?? [
     { ...project, repositoryIdentity: options?.repositoryIdentity ?? null },
-    ...(options?.extraProjects ?? []).map((extra) => ({
-      ...project,
-      ...extra,
-      workspaceRoot: `/workspace/${extra.title}`,
-    })),
+    ...(options?.extraProjects ?? []).map(listed),
   ];
   publishSnapshots();
   holdCommand = options?.holdCommand ?? (() => false);

@@ -335,6 +335,17 @@ export function FocusPage() {
   const connectBoard = () => void navigate({ to: "/settings/labs" });
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const progress = focusProgress(focus.queue, currentKey);
+  const following = nextFocus(focus.queue, currentKey);
+  const followingRow = following === null ? undefined : focus.rows.get(following);
+  const nameOf = useFocusRowName();
+  const idle =
+    inWait || progress.place === null
+      ? null
+      : followingRow === undefined
+        ? gt`The last one for today`
+        : gt({
+            context: "names the decision after this one",
+          })`Next: ${{ title: nameOf(followingRow) }}`;
   const otherUrgent = focus.urgent.filter((row) => row.key !== currentKey);
 
   return (
@@ -357,7 +368,13 @@ export function FocusPage() {
               </WorkspaceBreadcrumbItem>
             </WorkspaceBreadcrumb>
             {inWait || progress.left === 0 || !ready ? null : (
-              <FocusProgressLine {...progress} current={currentKey} queue={focus.queue} />
+              <FocusProgressLine
+                {...progress}
+                current={currentKey}
+                queue={focus.queue}
+                rows={today}
+                onOpen={(key) => void openKey(key)}
+              />
             )}
             <div className="min-w-0 flex-1" />
             <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
@@ -367,13 +384,6 @@ export function FocusPage() {
                     {gt`${{ count: otherUrgent.length }} urgent`}
                   </Badge>
                 </Button>
-              )}
-              {inWait || !ready ? null : (
-                <FocusUpNext
-                  rows={today}
-                  current={currentKey}
-                  onOpen={(key) => void openKey(key)}
-                />
               )}
               {!ready ? null : inWait ? (
                 <Button size="xs" variant="ghost-muted" onClick={() => void openKey(null)}>
@@ -413,6 +423,7 @@ export function FocusPage() {
                 over={over}
                 focus={focus}
                 wait={inWait}
+                idle={idle}
                 panelRef={panelRef}
                 replying={replying}
                 expanded={expanded}
@@ -426,6 +437,7 @@ export function FocusPage() {
                 key={shown.key}
                 entry={shown.entry}
                 over={over}
+                idle={idle}
                 last={today.length < 2}
                 panelRef={panelRef}
                 open={replying}
@@ -459,24 +471,66 @@ export function FocusPage() {
   );
 }
 
-/** "3 of 7", and a mark for each: done, open, to do. Past a dozen, one line that fills. */
+/** A decision by name: the ask itself, or what a thread's request needs. */
+function useFocusRowName() {
+  const gt = useGT();
+  const labels = useInboxRequestLabels();
+  return (row: FocusRow): string =>
+    row.kind === "item"
+      ? plainBoardText(row.row.item.ask)
+      : `${labels[row.request]}: ${row.title ?? inboxThreadTitle(row.thread.title, gt)}`;
+}
+
+/**
+ * "3 of 7", which opens the others by name, and a mark for each: done, open, to do. Past a dozen,
+ * one line that fills.
+ */
 function FocusProgressLine(props: {
   readonly place: number | null;
   readonly total: number;
   readonly left: number;
   readonly current: string | null;
   readonly queue: FocusModel["queue"];
+  readonly rows: FocusModel["today"];
+  readonly onOpen: (key: string) => void;
 }) {
   const gt = useGT();
+  const nameOf = useFocusRowName();
   const { place, total, left, queue } = props;
   const done = total - left;
+  const others = props.rows.filter((row) => row.key !== props.current);
+  const count =
+    place === null
+      ? gt`${{ count: left }} for today`
+      : gt({ context: "a decision's place among today's" })`${{ place }} of ${{ total }}`;
   return (
-    <div className="flex min-w-0 items-center gap-3 text-muted-foreground text-xs">
-      <span data-focus-progress className="shrink-0 tabular-nums">
-        {place === null
-          ? gt`${{ count: left }} for today`
-          : gt({ context: "a decision's place among today's" })`${{ place }} of ${{ total }}`}
-      </span>
+    <div className="flex min-w-0 items-center gap-2 text-muted-foreground text-xs [-webkit-app-region:no-drag]">
+      {others.length === 0 ? (
+        <span data-focus-progress className="shrink-0 px-2 tabular-nums">
+          {count}
+        </span>
+      ) : (
+        <Menu>
+          <MenuTrigger
+            render={<Button size="xs" variant="ghost-muted" />}
+            aria-label={gt({
+              context: "opens a menu of the other decisions",
+            })`${{ count }}, up next`}
+          >
+            <span data-focus-progress className="tabular-nums">
+              {count}
+            </span>
+            <ChevronDownIcon />
+          </MenuTrigger>
+          <MenuPopup align="start" className="max-w-96">
+            {others.map((row) => (
+              <MenuItem key={row.key} onClick={() => props.onOpen(row.key)}>
+                <span className="min-w-0 truncate">{nameOf(row)}</span>
+              </MenuItem>
+            ))}
+          </MenuPopup>
+        </Menu>
+      )}
       {total < 2 ? null : total <= 12 ? (
         <span aria-hidden className="flex items-center gap-1 @max-md/inbox:hidden">
           {queue.order.map((key) => (
@@ -504,39 +558,7 @@ function FocusProgressLine(props: {
           />
         </span>
       )}
-      <span className="sr-only">{gt`${{ count: left }} left`}</span>
     </div>
-  );
-}
-
-/** Today's decisions by name, to go straight to one. */
-function FocusUpNext(props: {
-  readonly rows: FocusModel["today"];
-  readonly current: string | null;
-  readonly onOpen: (key: string) => void;
-}) {
-  const gt = useGT();
-  const labels = useInboxRequestLabels();
-  const rows = props.rows.filter((row) => row.key !== props.current);
-  if (rows.length === 0) return null;
-  return (
-    <Menu>
-      <MenuTrigger render={<Button size="xs" variant="ghost-muted" />}>
-        {gt({ context: "menu of the decisions after this one" })`Up next`}
-        <ChevronDownIcon />
-      </MenuTrigger>
-      <MenuPopup align="end" className="max-w-96">
-        {rows.map((row) => (
-          <MenuItem key={row.key} onClick={() => props.onOpen(row.key)}>
-            <span className="min-w-0 truncate">
-              {row.kind === "item"
-                ? plainBoardText(row.row.item.ask)
-                : `${labels[row.request]}: ${row.title ?? inboxThreadTitle(row.thread.title, gt)}`}
-            </span>
-          </MenuItem>
-        ))}
-      </MenuPopup>
-    </Menu>
   );
 }
 
@@ -550,6 +572,7 @@ function FocusAsk(props: {
   readonly over: boolean;
   readonly focus: FocusModel;
   readonly wait: boolean;
+  readonly idle: string | null;
   readonly panelRef: ScopedThreadRef | null;
   readonly replying: boolean;
   readonly expanded: boolean;
@@ -656,6 +679,7 @@ function FocusAsk(props: {
         </div>
       ) : (
         <FocusAskTray
+          idle={props.idle}
           row={row}
           destination={destination}
           answer={answer}
@@ -710,6 +734,7 @@ function FocusConversationButton(props: { readonly itemKey: string; readonly exp
 function FocusThreadRequest(props: {
   readonly entry: InboxRequestEntry;
   readonly over: boolean;
+  readonly idle: string | null;
   readonly last: boolean;
   readonly panelRef: ScopedThreadRef | null;
   readonly open: boolean;
@@ -757,6 +782,7 @@ function FocusThreadRequest(props: {
         </article>
       </InboxAskScroll>
       <FocusRequestTray
+        idle={props.idle}
         entry={entry}
         request={request}
         over={props.over}

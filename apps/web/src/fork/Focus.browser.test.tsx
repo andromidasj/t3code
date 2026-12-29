@@ -356,6 +356,7 @@ it("opens on the first decision, and an answer brings the next with the tray whe
     expect(env.router.state.location.search).toMatchObject({ inboxItem: "bakery/cover" }),
   );
   expect(progress()).toBe("1 of 3");
+  await expect.element(tray().getByText(`Next: ${NOTE}`)).toBeVisible();
   await expect.element(tray()).toMatchTextContent(`To Thread ${DESK_THREAD.id}`);
   const box = trayBox();
 
@@ -420,6 +421,12 @@ it("writes a reply in the ask's own chat with R, and Escape brings the answers b
   await expect.element(editor()).toBeVisible();
   await vi.waitFor(() => expect(editor().element().contains(document.activeElement)).toBe(true));
   await expect.element(card(COVER)).toBeVisible();
+  // The card reads as it did over the answers, which the composer stands in for.
+  expect(
+    card(COVER)
+      .getByRole("button", { name: /Harbor photo/ })
+      .query(),
+  ).toBeNull();
   await insertText("Harbor, but crop the boat");
   await userEvent.keyboard("{Escape}");
   await expect.element(tray().getByRole("button", { name: /^Draft/ })).toBeVisible();
@@ -479,7 +486,7 @@ it("goes on after an approval lands, and never offers it again while its thread 
   await tray().getByRole("button", { name: "Approve", exact: true }).click();
   await expect.element(card(COVER)).toBeVisible();
   expect(decisions()).toMatchObject([{ decision: "accept" }]);
-  await page.getByRole("button", { name: "Up next" }).click();
+  await page.getByRole("button", { name: /up next/ }).click();
   await expect.element(page.getByRole("menuitem", { name: NOTE })).toBeVisible();
   expect(page.getByRole("menuitem", { name: /Needs approval/ }).query()).toBeNull();
 });

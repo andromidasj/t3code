@@ -170,6 +170,7 @@ export function FocusRequestTray(props: {
   readonly last: boolean;
   /** It was answered elsewhere, or its thread went on without it. */
   readonly over: boolean;
+  readonly idle: string | null;
   readonly onOpen: () => void;
   readonly onSkip: () => void;
   readonly onNext: () => void;
@@ -193,6 +194,7 @@ export function FocusRequestTray(props: {
   const note = (text: ReactNode) => <FocusTrayNote action={openHere}>{text}</FocusTrayNote>;
   return (
     <FocusTray
+      idle={props.idle}
       destination={
         <FocusDestination
           target={{

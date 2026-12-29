@@ -82,7 +82,8 @@ import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import { AskBoardLinks } from "./BoardItemLink";
 import { useAskMarkdown } from "./askMarkdown";
 import { boardItemTypeLabel } from "./boardRows";
-import { FOCUS_ARTICLE_CLASS, FocusCard } from "./FocusCard";
+import { FOCUS_ARTICLE_CLASS, FocusAnswerList, FocusCard } from "./FocusCard";
+import { focusAnswersCut } from "./FocusTray";
 import { useFocusTab } from "./focusView";
 import { useForkSettings } from "./forkSettings";
 import {
@@ -437,6 +438,8 @@ export function InboxItemCard(props: {
       </div>
     );
   }
+  // In Focus the composer stands where the answers were, so the card stays as it read over them.
+  const labels = focus ? boardItemAnswers(row.item).map((option) => option.label) : [];
   const answers = (
     <>
       {props.pendingApproval && !expanded ? (
@@ -450,23 +453,26 @@ export function InboxItemCard(props: {
           </Button>
         </p>
       ) : null}
-      <div ref={resetVisibility} data-ask-chrome>
-        <InboxAnswerButtons
-          answersRef={observeAnswers}
-          row={row}
-          sent={sentAnswers}
-          inbox={props.inbox}
-          threadRef={props.threadRef}
-          composerRef={props.composerRef}
-          pendingQuestion={props.pendingQuestion}
-        />
-      </div>
+      {focus ? null : (
+        <div ref={resetVisibility} data-ask-chrome>
+          <InboxAnswerButtons
+            answersRef={observeAnswers}
+            row={row}
+            sent={sentAnswers}
+            inbox={props.inbox}
+            threadRef={props.threadRef}
+            composerRef={props.composerRef}
+            pendingQuestion={props.pendingQuestion}
+          />
+        </div>
+      )}
     </>
   );
   const content = focus ? (
     <>
       <FocusCard row={row} titleId={titleId} threadRef={props.threadRef} panelRef={null} />
-      <div className="flex flex-col gap-3">{answers}</div>
+      {focusAnswersCut(labels) ? <FocusAnswerList labels={labels} /> : null}
+      {answers}
     </>
   ) : (
     <>

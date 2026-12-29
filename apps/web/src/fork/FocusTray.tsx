@@ -44,6 +44,8 @@ export function FocusTray(props: {
   readonly destination: ReactNode;
   readonly actions: ReactNode;
   readonly status: ReactNode;
+  /** What the status line says while nothing just happened. */
+  readonly idle?: string | null;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
@@ -68,10 +70,13 @@ export function FocusTray(props: {
             </div>
             <div
               role="status"
-              className="flex h-5 min-w-0 items-center gap-1.5 ps-1 text-muted-foreground text-xs"
+              className="peer flex h-5 min-w-0 items-center gap-1.5 ps-1 text-muted-foreground text-xs empty:hidden"
             >
               {props.status}
             </div>
+            <p className="hidden h-5 min-w-0 items-center ps-1 text-muted-foreground text-xs peer-empty:flex">
+              <span className="truncate">{props.idle}</span>
+            </p>
           </section>
         </ComposerSurface.Host>
       </ComposerSurface.Shell>
@@ -224,6 +229,7 @@ export function FocusAskTray(props: {
   readonly model: InboxModel;
   /** Where it is listed, for the times it can move to; null while it can't move. */
   readonly place: InboxMovePlace | null;
+  readonly idle: string | null;
   readonly onReply: () => void;
   readonly onRouted: () => void;
   readonly onNext: () => void;
@@ -241,6 +247,7 @@ export function FocusAskTray(props: {
   )?.label;
   return (
     <FocusTray
+      idle={props.idle}
       destination={
         placed === null ? (
           <span className="truncate">{gt`Nowhere to send answers yet`}</span>

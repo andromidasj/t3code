@@ -2,11 +2,12 @@ import { useGT } from "gt-react";
 import { ListTodoIcon } from "lucide-react";
 
 import { Button } from "~/components/ui/button";
-import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
+import { cn } from "~/lib/utils";
 import { useEnvironments } from "~/state/environments";
 
 import { deskAsksRead } from "./board.logic";
 import type { BoardDesk } from "./boardData";
+import { FOCUS_ARTICLE_CLASS } from "./FocusCard";
 import { FocusSentLine } from "./FocusTray";
 import { inboxClosedDay, inboxTabCount, isClosedAsk } from "./inbox.logic";
 import { InboxGroup } from "./InboxListRow";
@@ -58,8 +59,8 @@ export function FocusEnd(props: {
     );
   }
   return (
-    <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
-      <WorkspacePageContainer width="expanded" className="min-h-full gap-5">
+    <div className="chat-composer-lane min-h-0 flex-1 overflow-y-auto">
+      <div className={cn(FOCUS_ARTICLE_CLASS, "min-h-full")}>
         {board.error === null ? null : (
           <InboxBoardFailed
             machines={board.failed.map(machineOf)}
@@ -86,41 +87,47 @@ export function FocusEnd(props: {
           />
         ) : (
           <>
-            <header className="flex flex-col gap-1 px-3">
-              <h2 className="font-semibold text-2xl tracking-tight">
+            {/* The question's place on the card before it. */}
+            <header className="flex min-w-0 flex-col gap-2.5">
+              <p role="status" className="flex h-4 items-center text-muted-foreground text-xs">
+                <FocusSentLine />
+              </p>
+              <h2 className="font-semibold text-2xl leading-tight tracking-tight">
                 {allRead
                   ? gt`That's every decision for today`
                   : gt`Nothing else to decide that could be read`}
               </h2>
-              <p role="status" className="flex min-h-5 items-center text-muted-foreground text-sm">
-                <FocusSentLine />
-              </p>
             </header>
-            <InboxGroup
-              label={gt({ context: "group of the threads whose reply is unread" })`Replies to read`}
-              rows={replies.map((entry, index) => (
-                <InboxThreadRow
-                  key={entry.key}
-                  index={index}
-                  entry={entry}
-                  source={machineOf(entry.thread.environmentId)}
-                  onOpen={({ environmentId, id }) =>
-                    void openThread({ environmentId, threadId: id })
-                  }
-                />
-              ))}
-            />
+            {/* Rows are inset for their hover; their text lines up with the heading. */}
+            <div className="-mx-3">
+              <InboxGroup
+                label={gt({
+                  context: "group of the threads whose reply is unread",
+                })`Replies to read`}
+                rows={replies.map((entry, index) => (
+                  <InboxThreadRow
+                    key={entry.key}
+                    index={index}
+                    entry={entry}
+                    source={machineOf(entry.thread.environmentId)}
+                    onOpen={({ environmentId, id }) =>
+                      void openThread({ environmentId, threadId: id })
+                    }
+                  />
+                ))}
+              />
+            </div>
           </>
         )}
         {wait.length === 0 ? null : (
-          <div className="flex px-1.5">
+          <div className="-mx-2 flex">
             <Button size="xs" variant="ghost-muted" onClick={props.onWait}>
               <ListTodoIcon />
               {gt`${{ count: wait.length }} can wait`}
             </Button>
           </div>
         )}
-      </WorkspacePageContainer>
+      </div>
     </div>
   );
 }

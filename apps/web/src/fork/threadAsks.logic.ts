@@ -77,10 +77,16 @@ function withoutFencedCode(text: string): string {
     .join("\n");
 }
 
-/** The text without the emphasis that wraps all of it. */
-function unwrapped(text: string): string {
-  const trimmed = text.trim();
-  return /^(\*\*|__)(?!\s)([\s\S]*\S)\1$/u.exec(trimmed)?.[2]?.trim() ?? trimmed;
+/**
+ * One line without its emphasis, code marks and link targets. The panel shows it as it is and the
+ * answer repeats it, so what goes out as the user's words is what they read.
+ */
+function plainLine(text: string): string {
+  return text
+    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/gu, "$1")
+    .replace(/(\*\*|__)(?!\s)(.+?)(?<!\s)\1/gu, "$2")
+    .replace(/`([^`]+)`/gu, "$1")
+    .trim();
 }
 
 function parseAskBody(id: string, body: string): Omit<ThreadAsk, "messageId" | "since"> {
@@ -88,7 +94,7 @@ function parseAskBody(id: string, body: string): Omit<ThreadAsk, "messageId" | "
   const first = lines.findIndex((line) => line.trim() !== "");
   if (first < 0) return { id, question: id, reason: null, choices: [] };
   const headless = NUMBERED.test(lines[first]!);
-  const question = headless ? id : unwrapped(lines[first]!);
+  const question = headless ? id : plainLine(lines[first]!);
   const reason: string[] = [];
   const choices: string[] = [];
   let inChoice = false;
@@ -114,7 +120,7 @@ function parseAskBody(id: string, body: string): Omit<ThreadAsk, "messageId" | "
     choices: choices
       .filter((choice) => choice !== "")
       .map((choice) => ({
-        label: unwrapped(choice.replace(RECOMMENDED, "")),
+        label: plainLine(choice.replace(RECOMMENDED, "")),
         recommended: RECOMMENDED.test(choice),
       })),
   };
@@ -132,7 +138,6 @@ export function parseAskEvents(text: string): readonly AskEvent[] {
     // With no end marker the ask runs to the next marker, or the message's end.
     const body = source
       .slice(marker.index + whole.length, markers[index + 1]?.index)
-      // A comment shows nowhere, and the answer repeats the question as the user's words.
       .replace(/<!--[\s\S]*?(?:-->|$)/gu, "");
     return [{ type: "asked", ask: parseAskBody(id, body) }];
   });
@@ -209,8 +214,6 @@ export interface AskAnswer {
 // The marker names an ask only where the message builder puts it.
 const withoutMarkers = (text: string) => text.replaceAll("(ask:", "(ask ");
 
-const LINK = /!?\[([^\]\n]*)\]\([^)\n]*\)/gu;
-
 /**
  * One ordinary message that names each question and its answer in words, with the ask's id for the
  * bot, then whatever the user typed along.
@@ -218,7 +221,7 @@ const LINK = /!?\[([^\]\n]*)\]\([^)\n]*\)/gu;
 export function askAnswerMessage(answers: readonly AskAnswer[], note = ""): string {
   const parts = answers.map(
     ({ ask, answer }) =>
-      `**${withoutMarkers(ask.question.replace(LINK, "$1"))}**\n${withoutMarkers(answer.trim())} (ask:${ask.id})`,
+      `**${withoutMarkers(ask.question)}**\n${withoutMarkers(answer.trim())} (ask:${ask.id})`,
   );
   return [...parts, ...(note.trim() === "" ? [] : [note.trim()])].join("\n\n");
 }

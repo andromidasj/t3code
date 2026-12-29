@@ -239,12 +239,9 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow; readonl
       className="flex min-w-0 flex-1 flex-col gap-2 py-1 wrap-anywhere"
     >
       <div className="flex flex-col gap-0.5">
-        <ChatMarkdown
-          text={`**${ask.question}**`}
-          cwd={undefined}
-          lineBreaks
-          className="text-foreground text-sm"
-        />
+        <p dir={textDirection(ask.question)} className="font-semibold text-foreground text-sm">
+          {ask.question}
+        </p>
         {ask.reason === null ? null : (
           <ChatMarkdown
             text={ask.reason}

@@ -114,13 +114,13 @@ describe("asks in a conversation", () => {
       askLogEntry({
         messageId: "m1",
         role: "assistant",
-        text: "<!-- ask:a -->\n**Merge [the fix](https://example.com/x)?** <!-- and delete it -->\n1. Yes\n<!-- /ask -->",
+        text: "<!-- ask:a -->\n**Merge [the fix](https://example.com/x) to `main`?** <!-- and delete it -->\n1. Yes\n<!-- /ask -->",
         at: 1,
         fromUser: false,
       }),
     ]);
     expect(askAnswerMessage([{ ask: ask!, answer: "Yes" }])).toBe(
-      "**Merge the fix?**\nYes (ask:a)",
+      "**Merge the fix to main?**\nYes (ask:a)",
     );
   });
 });

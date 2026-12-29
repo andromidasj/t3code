@@ -39,8 +39,8 @@ import {
   loadPullRequestDetailPanel,
   ThreadPullRequestsPanel,
 } from "./rightPanelSurfacePreload";
-// Fork: a file an Inbox ask opened beside it, read on its desk's machine.
 import { CrewPanel } from "~/fork/CrewPanel";
+// Fork: a file an Inbox ask opened beside it, read on its desk's machine.
 import { InboxFileTab } from "~/fork/InboxFileTab";
 
 const PreviewPanel = lazyPanel(async () => ({

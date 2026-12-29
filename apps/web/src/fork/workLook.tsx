@@ -1,5 +1,5 @@
 import { part, plural, useGT, useMessages } from "gt-react";
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { resolvePullRequestState } from "~/components/pullRequest/pullRequestPresentation";
 import { cn } from "~/lib/utils";
@@ -102,10 +102,14 @@ export function WorkFacts(props: { readonly stream: Workstream }) {
     return count === 0 ? [] : [{ state, text: words(state, count) }];
   });
   return facts.map(({ state, text }, index) => (
-    <Fragment key={state}>
+    // A narrow list keeps the room for what isn't finished.
+    <span
+      key={state}
+      className={cn(state === "done" && facts.length > 1 && "@max-md/inbox:hidden")}
+    >
       {index === 0 ? null : <span aria-hidden> · </span>}
       <span className={cn("tabular-nums", WORK_TEXT_CLASS[state])}>{text}</span>
-    </Fragment>
+    </span>
   ));
 }
 

@@ -14,7 +14,7 @@ import { PendingApprovalCard } from "~/components/chat/TimelinePendingApprovalRo
 import { usePendingThreadRequests } from "~/components/chat/usePendingThreadRequests";
 import { Button, InlineButton } from "~/components/ui/button";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import type { PendingUserInput } from "~/session-logic";
+import type { PendingApproval, PendingUserInput } from "~/session-logic";
 import { useChildThreadInputs, useQuietThreadProjection } from "~/state/entities";
 import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
@@ -94,7 +94,7 @@ function Requests(props: {
     <section
       data-crew-request={request.id}
       aria-label={gt`Request from ${{ title }}`}
-      className="mb-2 rounded-xl border border-border bg-background shadow-xs/5"
+      className="@container/request mb-2 rounded-xl border border-border bg-background shadow-xs/5"
     >
       <header className="flex h-9 min-w-0 items-center gap-2 ps-3 pe-1.5 text-xs">
         <WorkDot state="needs" />
@@ -107,7 +107,9 @@ function Requests(props: {
               {machine}
             </span>
           )}
-          <span className="shrink-0 text-2xs text-muted-foreground">{labels[request.kind]}</span>
+          <span className="shrink-0 text-2xs text-muted-foreground @max-sm/request:hidden">
+            {labels[request.kind]}
+          </span>
         </span>
         {requests.length === 1 ? null : (
           <span className="flex shrink-0 items-center">
@@ -205,6 +207,13 @@ function Answerable(props: { readonly request: CrewRequest; readonly onOpen: () 
   if (approval === undefined && question === undefined) {
     return <InThread onOpen={props.onOpen}>{gt`Loading what it asks…`}</InThread>;
   }
+  if (approval !== undefined && !saysWhat(approval)) {
+    return (
+      <InThread onOpen={props.onOpen}>
+        {gt`This request doesn't say what it would do. Check its thread before you answer.`}
+      </InThread>
+    );
+  }
   return (
     <>
       {approval !== undefined ? (
@@ -250,6 +259,12 @@ function Answerable(props: { readonly request: CrewRequest; readonly onOpen: () 
     </>
   );
 }
+
+/** An approval that came without its text reads as only its kind, which is nothing to approve. */
+const saysWhat = (approval: PendingApproval) =>
+  approval.pushHooks !== undefined ||
+  Boolean(approval.reason?.trim()) ||
+  !["", approval.requestKind].includes((approval.detail ?? "").trim());
 
 /** One question with options to pick one of; anything else needs its thread's own form. */
 const hasPlainOptions = (request: PendingUserInput) =>

@@ -514,7 +514,7 @@ function WorkstreamRow(props: {
             </span>
             <RowAge at={stream.at} />
           </span>
-          <span className="flex min-w-0 items-center gap-x-1.5 overflow-hidden text-2xs text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-x-1 overflow-hidden text-2xs text-muted-foreground">
             <span data-workstream-facts className="shrink-0">
               <WorkFacts stream={stream} />
             </span>
@@ -571,7 +571,11 @@ function RowAge(props: { readonly at: number; readonly className?: string }) {
         props.className,
       )}
     >
-      {props.at === 0 ? null : <Age at={new Date(props.at).toISOString()} />}
+      {props.at === 0 ? null : (
+        <span>
+          <Age at={new Date(props.at).toISOString()} />
+        </span>
+      )}
     </span>
   );
 }
@@ -600,6 +604,8 @@ function ThreadMenu(props: {
   );
 }
 
+/** In a narrow list a lane's age leaves its room to the title, all but what its menu takes. */
+const AGE_AS_GUTTER = "@max-md/inbox:w-5 @max-md/inbox:*:hidden";
 const LANE_ROW_CLASS =
   "group/row relative flex h-8 items-center rounded-md hover:bg-accent/60 has-aria-current:bg-accent";
 const LANE_BUTTON_CLASS =
@@ -680,7 +686,7 @@ function LaneRow(props: {
         >
           {label(member)}
         </span>
-        <RowAge at={member.at} />
+        <RowAge at={member.at} className={AGE_AS_GUTTER} />
       </button>
       <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 has-focus-visible:pointer-events-auto has-focus-visible:opacity-100 has-data-popup-open:pointer-events-auto has-data-popup-open:opacity-100 any-pointer-coarse:pointer-events-auto any-pointer-coarse:opacity-100">
         <ThreadMenu stream={member} title={whole} actions={actions} />
@@ -723,11 +729,13 @@ function AskRow(props: {
         <span className="ms-auto shrink-0 whitespace-nowrap ps-2 text-2xs text-warning-foreground">
           {gt({ context: "a question on the board waiting on the user's answer" })`Your answer`}
         </span>
-        <span className="flex w-14 shrink-0 justify-end whitespace-nowrap text-2xs text-muted-foreground tabular-nums">
+        <span className="flex w-14 shrink-0 justify-end whitespace-nowrap text-2xs text-muted-foreground tabular-nums @max-md/inbox:w-5 @max-md/inbox:*:hidden">
           {ask.at === null ? (
             <ArrowRightIcon aria-hidden className="size-3" />
           ) : (
-            <Age at={ask.at} />
+            <span>
+              <Age at={ask.at} />
+            </span>
           )}
         </span>
       </button>

@@ -45,16 +45,15 @@ export function ActionNeededStrip(props: {
       : approvals > 0
         ? gt`${plural({ count: approvals }, { one: part`${{ count: approvals }} approval`, other: part`${{ count: approvals }} approvals` })}`
         : gt`${plural({ count: inputs }, { one: part`${{ count: inputs }} question`, other: part`${{ count: inputs }} questions` })}`;
+  const title = folds
+    ? gt({
+        context: "sidebar strip of other Spaces' threads waiting on the user",
+      })`In other Spaces`
+    : gt({ context: "sidebar strip of threads waiting on the user" })`Action needed`;
   const heading = (
     <>
       <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
-      <span className="font-medium text-sidebar-foreground">
-        {folds
-          ? gt({
-              context: "sidebar strip of other Spaces' threads waiting on the user",
-            })`In other Spaces`
-          : gt({ context: "sidebar strip of threads waiting on the user" })`Action needed`}
-      </span>
+      <span className="shrink-0 font-medium text-sidebar-foreground">{title}</span>
       <Badge size="sm" variant="warning">
         {rows.length}
       </Badge>
@@ -64,7 +63,7 @@ export function ActionNeededStrip(props: {
   return (
     <section
       data-testid="action-needed-strip"
-      aria-label={gt`Action needed`}
+      aria-label={title}
       // Under the saved views, whose chips can wrap down to it, it keeps the gap it leaves the list.
       className="mx-2 mb-1.5 overflow-hidden [[data-testid=sidebar-filter-bar]+&]:mt-1.5 rounded-lg border border-sidebar-border bg-sidebar-control-surface/50"
     >

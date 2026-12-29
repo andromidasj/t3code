@@ -1112,10 +1112,12 @@ export function useThreadActions() {
   ) => {
     // With Workstreams on, a lane that failed stays open too, as nothing else would show it.
     const keepsFailed = readWorkstreamsMode();
-    // One may have failed or asked something while its parent's own settle was in flight.
-    const lanes = cascade.map(
-      (lane) => readThreadShell(scopeThreadRef(lane.environmentId, lane.id)) ?? lane,
-    );
+    // While its parent's own settle was in flight, one may have failed or asked something, or been
+    // pinned, snoozed or taken over, which takes it out of the cascade.
+    const following = new Set(readSettleCascade(parent).map(sidebarThreadKey));
+    const lanes = cascade
+      .filter((lane) => following.has(sidebarThreadKey(lane)))
+      .map((lane) => readThreadShell(scopeThreadRef(lane.environmentId, lane.id)) ?? lane);
     const staysOpen = (lane: (typeof lanes)[number]) =>
       isWaitingOnUser(lane) || (keepsFailed && lane.latestRun?.status === "failed");
     const waiting = lanes.filter(staysOpen);

@@ -49,7 +49,7 @@ import {
   readBoardNewThread,
   type BoardNewThread,
 } from "./boardNewThread";
-import { freshBoardForSend } from "./inboxAnswer";
+import { closeSendAnywayOffer, freshBoardForSend, offerSendAnyway } from "./inboxAnswer";
 
 // Read synchronously, so a double click or a held Enter can't start a second send.
 const sendingItems = new Set<string>();
@@ -81,6 +81,8 @@ export type BoardAnswerSendResult =
   | { readonly kind: "no-model"; readonly projectTitle: string }
   /** The ask changed while the answer waited to go out; `message` says how. */
   | { readonly kind: "blocked"; readonly message: string }
+  /** Its Board couldn't be read, so whether the ask changed is unknown. */
+  | { readonly kind: "unchecked" }
   /** `message` is the server's reason, if it gave one. */
   | { readonly kind: "failed"; readonly interrupted: boolean; readonly message: string | null };
 
@@ -203,12 +205,20 @@ async function newThreadWorktree(
   };
 }
 
-/** Says why an answer didn't go out, unless it was interrupted (the app left mid-send). */
+/**
+ * Says why an answer didn't go out, unless it was interrupted (the app left mid-send).
+ * `sendAnyway` sends it again without the Board check that stopped it.
+ */
 export function toastBoardSendFailure(
   result: Exclude<BoardAnswerSendResult, { readonly kind: "sent" }>,
   gt: ReturnType<typeof useGT>,
+  sendAnyway?: () => void,
 ) {
   if (result.kind === "failed" && result.interrupted) return;
+  if (result.kind === "unchecked") {
+    if (sendAnyway !== undefined) void offerSendAnyway(sendAnyway);
+    return;
+  }
   toastManager.add({
     type: "error",
     title: gt`Couldn't send the answer.`,
@@ -238,6 +248,8 @@ export function useSendBoardAnswer() {
     readonly attachmentsFrom?: DraftId | undefined;
     /** Why it may not go out after all, asked last, once its files are up and its worktree set. */
     readonly recheck?: (() => string | null) | undefined;
+    /** The user chose Send anyway after its Board couldn't be checked. */
+    readonly unchecked?: boolean;
     /** Runs once the send is reserved, before it goes out. */
     readonly onStart?: () => void;
   }): Promise<BoardAnswerSendResult> => {
@@ -253,6 +265,7 @@ export function useSendBoardAnswer() {
     }
     // Nothing was awaited since the check above, so this always takes the hold.
     reserveBoardAnswer(itemKey);
+    closeSendAnywayOffer();
     input.onStart?.();
     const send = async (): Promise<BoardAnswerSendResult> => {
       const { attachmentsFrom } = input;
@@ -270,9 +283,11 @@ export function useSendBoardAnswer() {
             )
           : null;
       if (worktree?.kind === "failed") return worktree;
-      if (input.recheck !== undefined) await freshBoardForSend();
+      const checked =
+        input.recheck === undefined || input.unchecked || (await freshBoardForSend(itemKey));
       const blocked = input.recheck?.() ?? null;
       if (blocked !== null) return { kind: "blocked", message: blocked };
+      if (!checked) return { kind: "unchecked" };
       const threadId = target.kind === "thread" ? ThreadId.make(target.threadId) : newThreadId();
       const createdAt = new Date().toISOString();
       const message = {

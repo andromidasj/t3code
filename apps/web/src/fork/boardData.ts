@@ -735,9 +735,11 @@ export function onBoardRead(listener: (environmentId: string) => void): () => vo
 let readsOut = 0;
 export const __isBoardReadingForTests = () => readsOut > 0;
 
+// One machine that stops answering mustn't hold up every other machine's Board.
+const READ_TIMEOUT_MS = 10_000;
 const REFRESH_INTERVAL_MS = 30_000;
 /** One poll and the time a read takes. */
-const FRESH_MS = REFRESH_INTERVAL_MS + 5_000;
+const FRESH_MS = REFRESH_INTERVAL_MS + READ_TIMEOUT_MS;
 /** The longest a send waits for a fresh Board. */
 const FRESHEN_WAIT_MS = 5_000;
 const FIRST_LOAD_DELAY_MS = 300;
@@ -747,7 +749,7 @@ interface BoardDataStore {
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => BoardDataSnapshot;
   readonly refresh: () => void;
-  /** Reads again when the last read failed or is older than one poll; settles once read. */
+  /** Reads again while shown; settles once read. */
   readonly freshen: () => Promise<void>;
 }
 
@@ -761,9 +763,6 @@ export interface BoardScope {
   /** This client's primary environment, whose desks keep their own slugs in the merge. */
   readonly primary: string | null;
 }
-
-// One machine that stops answering mustn't hold up every other machine's Board.
-const READ_TIMEOUT_MS = 10_000;
 
 export function withTimeout<T>(
   promise: Promise<T>,
@@ -996,8 +995,6 @@ function createBoardDataStore(
   const listeners = new Set<() => void>();
   let inflight: Promise<void> | null = null;
   let lastStartedAt = 0;
-  // When the last read that no environment failed came in; `lastFetchedAt` skips unchanged ones.
-  let lastGoodAt = -Infinity;
   let interval: ReturnType<typeof setInterval> | null = null;
   let firstLoad: ReturnType<typeof setTimeout> | null = null;
 
@@ -1060,10 +1057,6 @@ function createBoardDataStore(
             for (const listener of readListeners) listener(environmentId);
           },
         );
-        lastGoodAt = boardSnapshot(scope, results).failed.length === 0 ? Date.now() : -Infinity;
-      } catch (error) {
-        lastGoodAt = -Infinity;
-        throw error;
       } finally {
         inflight = null;
         readsOut -= 1;
@@ -1121,8 +1114,7 @@ function createBoardDataStore(
     getSnapshot: () => snapshot,
     refresh: () => load(true),
     freshen: async () => {
-      const failed = boardSnapshot(scope, results).failed.length > 0;
-      if (listeners.size === 0 || (!failed && Date.now() - lastGoodAt <= FRESH_MS)) return;
+      if (listeners.size === 0) return;
       load();
       await inflight;
     },
@@ -1150,16 +1142,32 @@ function storeFor(scope: BoardScope): BoardDataStore {
   return store;
 }
 
+/** Whether the desk's own Board was last read without trouble, within one poll. */
+function isDeskCurrent({ source, environmentId }: BoardDesk): boolean {
+  const result = environmentId ? lastResults.get(environmentId) : undefined;
+  const board = result?.statuses.find((status) => status.source === source);
+  return (
+    board !== undefined &&
+    result?.unasked !== true &&
+    board.error === null &&
+    board.readAt !== null &&
+    Date.now() - board.readAt <= FRESH_MS
+  );
+}
+
 /**
- * For a send that must match what its ask says now: reads the shown Boards again if their last read
- * failed or is older than one poll, waiting only so long on a machine that doesn't answer.
+ * For a send that must match what its ask says now: reads the shown Boards again if the desk's
+ * last read failed or is older than one poll, waiting only so long on a machine that doesn't
+ * answer. False when the desk's Board still couldn't be read.
  */
-export async function freshenBoards(): Promise<void> {
+export async function freshenDesk(desk: BoardDesk): Promise<boolean> {
+  if (isDeskCurrent(desk)) return true;
   const reads = Promise.all([...stores.values()].map((store) => store.freshen()));
   await Promise.race([
     reads.catch(() => undefined),
     new Promise((resolve) => setTimeout(resolve, FRESHEN_WAIT_MS)),
   ]);
+  return isDeskCurrent(desk);
 }
 
 const noSubscription = () => () => {};

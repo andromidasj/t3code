@@ -128,8 +128,10 @@ import {
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import { releaseBoardAnswer, reserveBoardAnswer } from "~/fork/boardAnswerSend";
 import {
+  closeSendAnywayOffer,
   forkBoardAnswerBlockedAtDispatch,
   forkBoardAnswerText,
+  offerSendAnyway,
   readyForkBoardAnswer,
   type ForkBoardAnswer,
   type ForkBoardAnswerRef,
@@ -553,6 +555,7 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     if (!reserveBoardAnswer(answer.itemKey)) return;
+    closeSendAnywayOffer();
     // A promise `finally`: React Compiler can't compile a `try`/`finally` block.
     await sendComposerMessage(
       answer,
@@ -1716,6 +1719,19 @@ export function useComposerSend(input: ComposerSendInput) {
 
     let failure: AtomCommandResult<unknown, unknown> | null = null;
 
+    // Fork: the ask may have changed, gone to its bot or moved while this send prepared.
+    let boardUnchecked = false;
+    const checkForkBoardAnswer = async () => {
+      const block = forkBoardAnswer && (await forkBoardAnswerBlockedAtDispatch(forkBoardAnswer));
+      if (!block) return;
+      boardUnchecked = block.kind === "unchecked";
+      throw new Error(
+        block.kind === "blocked"
+          ? block.reason
+          : m(msg("The Board couldn't be checked, so your answer wasn't sent.")),
+      );
+    };
+
     if (failure === null && isServerThread) {
       const settingsResult = await persistThreadSettingsForNextTurn({
         threadId: threadIdForSend,
@@ -1737,10 +1753,7 @@ export function useComposerSend(input: ComposerSendInput) {
       if (liveFileBlockReason !== null) {
         throw new Error(liveFileBlockReason);
       }
-      // Fork: the ask may have changed, gone to its bot or moved while this send prepared.
-      const boardAnswerBlock =
-        forkBoardAnswer && (await forkBoardAnswerBlockedAtDispatch(forkBoardAnswer));
-      if (boardAnswerBlock) throw new Error(boardAnswerBlock);
+      await checkForkBoardAnswer();
       return turnAttachments;
     });
     if (failure === null && turnAttachmentsResult._tag === "Failure") {
@@ -1771,8 +1784,13 @@ export function useComposerSend(input: ComposerSendInput) {
           waitForSession: true,
         },
       });
-      if (compactResult._tag === "Failure") {
-        failure = compactResult;
+      // Fork: compacting takes long enough for the ask to change under its answer.
+      const checked =
+        compactResult._tag === "Failure"
+          ? compactResult
+          : await settlePromise(checkForkBoardAnswer);
+      if (checked._tag === "Failure") {
+        failure = checked;
       }
     }
 
@@ -2030,7 +2048,7 @@ export function useComposerSend(input: ComposerSendInput) {
         const failedText =
           standaloneReferences.length === 0
             ? sendSnapshot.draftText
-            : `${sendSnapshot.draftText}\n${standaloneReferences.join(" ")}`;
+            : `${hasText ? `${sendSnapshot.draftText}\n` : ""}${standaloneReferences.join(" ")}`;
         const failedFragment =
           failedRecords.length === 0
             ? null
@@ -2039,20 +2057,20 @@ export function useComposerSend(input: ComposerSendInput) {
                 source: { environmentId, threadId: threadIdForSend },
                 records: failedRecords,
               });
-        // An image-only message has nothing to copy, but its failure still needs a notice.
+        const canCopy = hasText || failedFragment !== null;
         toastManager.add(
           stackedThreadToast({
             type: "error",
             title: isAtomCommandInterrupted(failure)
               ? m(msg("Message may not have been sent"))
               : m(msg("Message not sent")),
-            description: hasText
+            description: canCopy
               ? m(msg("Your new draft was kept. Copy the failed message to send it again."))
               : m(msg("Your new draft was kept.")),
             // The toast holds the only trace of the failed message, so it stays until dismissed.
             timeout: 0,
             data: { hideCopyButton: true },
-            ...(hasText
+            ...(canCopy
               ? {
                   actionProps: {
                     children: m(msg("Copy message")),
@@ -2102,6 +2120,21 @@ export function useComposerSend(input: ComposerSendInput) {
           composerImagesRef.current = retryComposerImages;
           composerFilesRef.current = composerFilesSnapshot;
           composerTerminalContextsRef.current = composerTerminalContextsSnapshot;
+        }
+        if (forkBoardAnswer && boardUnchecked) {
+          void offerSendAnyway(() => {
+            if (forkBoardAnswerRef?.current?.itemKey !== forkBoardAnswer.itemKey) {
+              toastManager.add({
+                type: "info",
+                title: m(msg("Open the ask again to send your answer.")),
+              });
+              return;
+            }
+            void onSendLatest(undefined, dispatchMode, submissionIntent, undefined, undefined, {
+              ...forkBoardAnswer,
+              unchecked: true,
+            });
+          });
         }
       }
       if (!isAtomCommandInterrupted(failure)) {

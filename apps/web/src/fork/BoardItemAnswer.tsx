@@ -282,7 +282,7 @@ export function BoardItemAnswer({
   const replyText = reply.trim() === "" && attached.count > 0 ? ATTACHED_ANSWER : reply;
 
   /** Sends `answer`; `fromReply` when it is the Reply field's, which clears once it is sent. */
-  const send = async (answer: string, fromReply = false) => {
+  const send = async (answer: string, fromReply = false, unchecked = false) => {
     const text = answer.trim();
     if (text === "" || locked || (fromReply && attached.busy())) return;
     const result = await sendAnswer({
@@ -292,6 +292,7 @@ export function BoardItemAnswer({
       text,
       attachmentsFrom: fromReply && attached.count > 0 ? attached.draftId : undefined,
       recheck: boardAnswerRecheck({ key: itemKey, ...row }, environments, gt),
+      unchecked,
       onStart: () => {
         setPending(text);
         setError(null);
@@ -305,7 +306,8 @@ export function BoardItemAnswer({
         setError(gt`${{ project: result.projectTitle }} has no model to start a thread with.`);
         return;
       case "blocked":
-        toastBoardSendFailure(result, gt);
+      case "unchecked":
+        toastBoardSendFailure(result, gt, () => void send(answer, fromReply, true));
         return;
       case "failed":
         // An upload can fail long after the card closed, which then has nowhere to say it.

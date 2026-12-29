@@ -62,7 +62,7 @@ import {
   type BoardSentAnswers,
 } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
-import { freshBoardForSend } from "./inboxAnswer";
+import { closeSendAnywayOffer, freshBoardForSend, offerSendAnyway } from "./inboxAnswer";
 import { inboxKeyActs, pressedShortcut } from "./inboxKeys";
 import { useBringInboxReply } from "./inboxReply";
 import { dropSecondPress } from "./inboxSecondPress";
@@ -974,6 +974,8 @@ export function useMoveInboxAsk(
     const from = origin(row.key);
     const fingerprint = inboxMoveFingerprint(row.item);
     const routedTo = destination(row);
+    // Before any wait: a reply that lands while the picker is open must stop the move.
+    const recheck = boardAnswerRecheck(row, environments, gt);
     const move: InboxMove | null =
       choice.kind === "snooze"
         ? await resolveInboxSnooze(
@@ -982,64 +984,74 @@ export function useMoveInboxAsk(
           ).then((until) => (until === null ? null : { kind: "snooze", until }))
         : choice;
     if (move === null) return;
-    await freshBoardForSend();
-    const latest = findBoardItem(readAnsweredBoardData(), row.key);
-    const target = latest === null ? null : resolveInboxItemTarget(latest, environments);
-    const block = latest === null ? null : inboxAnswerBlock(latest, threadRef, { environments });
-    if (
-      latest === null ||
-      target === null ||
-      (target.kind !== "thread" && target.kind !== "new") ||
-      block !== null ||
-      !readInboxShown(router) ||
-      origin(latest.key) !== from ||
-      inboxMoveFingerprint(latest.item) !== fingerprint ||
-      destination(latest) !== routedTo
-    ) {
-      toastManager.add({
-        type: "info",
-        title: gt`Nothing was sent.`,
-        description:
-          block === "answered"
-            ? gt`This ask is already answered.`
-            : block === "working"
-              ? gt`The bot is working on your answer.`
-              : block === "sending"
-                ? gt`Another answer for this ask is still sending.`
-                : gt`This ask changed, or you left it, before the move went out.`,
-      });
-      return;
-    }
-    // Buttons that name no destination never send elsewhere in place of a thread that is gone.
-    if (isAskThreadGone(inboxItemRouting(latest, environments)) && readWorkstreamsMode()) {
-      toastManager.add({
-        type: "info",
-        title: gt`Nothing was sent.`,
-        description: gt`This ask's thread is gone. Open the ask and choose where its answers go.`,
-      });
-      return;
-    }
-    const settle = holdInboxMove(latest.key, {
-      ...move,
-      fingerprint,
-      at: new Date().toISOString(),
-    });
-    const leavesTab = inboxAskTab(model, latest.key) !== MOVE_TAB[move.kind];
-    const result = await sendAnswer({
-      itemKey: latest.key,
-      item: latest.item,
-      target,
-      text: inboxMoveAnswer(move),
-      recheck: boardAnswerRecheck(latest, environments, gt),
-    });
-    settle(result.kind === "sent");
-    if (result.kind === "sent") {
-      if (leavesTab && card !== null && mounted.current && cardStillShown(router, spaceId)) {
-        advance(latest.key);
+    const send = async (unchecked: boolean): Promise<void> => {
+      closeSendAnywayOffer();
+      const checked = unchecked || (await freshBoardForSend(row.key));
+      const latest = findBoardItem(readAnsweredBoardData(), row.key);
+      const target = latest === null ? null : resolveInboxItemTarget(latest, environments);
+      const block = latest === null ? null : inboxAnswerBlock(latest, threadRef, { environments });
+      if (
+        latest === null ||
+        target === null ||
+        (target.kind !== "thread" && target.kind !== "new") ||
+        block !== null ||
+        !readInboxShown(router) ||
+        origin(latest.key) !== from ||
+        inboxMoveFingerprint(latest.item) !== fingerprint ||
+        destination(latest) !== routedTo
+      ) {
+        toastManager.add({
+          type: "info",
+          title: gt`Nothing was sent.`,
+          description:
+            block === "answered"
+              ? gt`This ask is already answered.`
+              : block === "working"
+                ? gt`The bot is working on your answer.`
+                : block === "sending"
+                  ? gt`Another answer for this ask is still sending.`
+                  : gt`This ask changed, or you left it, before the move went out.`,
+        });
+        return;
       }
-      return;
-    }
-    toastBoardSendFailure(result, gt);
+      // Buttons that name no destination never send elsewhere in place of a thread that is gone.
+      if (isAskThreadGone(inboxItemRouting(latest, environments)) && readWorkstreamsMode()) {
+        toastManager.add({
+          type: "info",
+          title: gt`Nothing was sent.`,
+          description: gt`The thread its answers go to is gone. Open the ask and choose where they go.`,
+        });
+        return;
+      }
+      if (!checked) {
+        void offerSendAnyway(sendAnyway);
+        return;
+      }
+      const settle = holdInboxMove(latest.key, {
+        ...move,
+        fingerprint,
+        at: new Date().toISOString(),
+      });
+      const leavesTab = inboxAskTab(model, latest.key) !== MOVE_TAB[move.kind];
+      const result = await sendAnswer({
+        itemKey: latest.key,
+        item: latest.item,
+        target,
+        text: inboxMoveAnswer(move),
+        recheck,
+        unchecked,
+      });
+      settle(result.kind === "sent");
+      if (result.kind === "sent") {
+        if (leavesTab && card !== null && mounted.current && cardStillShown(router, spaceId)) {
+          advance(latest.key);
+        }
+        return;
+      }
+      toastBoardSendFailure(result, gt, sendAnyway);
+    };
+    const sendAnyway = () => void send(true);
+    await send(false);
   };
 }
 

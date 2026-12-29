@@ -44,7 +44,7 @@ export type InboxSplitSelection =
  * an answer or a Board edit doesn't swap it, unless its lookup says it is gone or spelled another
  * way. Opening it again (`splitOpens`) looks again.
  */
-function useAskThread(row: BoardItemRow | null): ScopedThreadRef | null {
+export function useAskThread(row: BoardItemRow | null): ScopedThreadRef | null {
   const opens = useInboxUiStore((state) => state.splitOpens);
   const { environments } = useEnvironments();
   const projects = useProjects();

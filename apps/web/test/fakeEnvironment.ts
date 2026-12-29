@@ -799,6 +799,20 @@ const clientOf = (environmentId: EnvironmentId) =>
     },
   }) as unknown as WsRpcProtocolClient;
 
+let dropped: Deferred.Deferred<never, ConnectionAttemptError> | null = null;
+let refusal: ConnectionAttemptError | null = null;
+
+/** Drops the open connection with `error` and refuses new ones with it, until disposed. */
+export function takeOffline(error: ConnectionAttemptError): Disposable {
+  refusal = error;
+  if (dropped !== null) Effect.runSync(Deferred.fail(dropped, error));
+  return {
+    [Symbol.dispose]: () => {
+      refusal = null;
+    },
+  };
+}
+
 const session: Omit<EnvironmentConnectionLease["session"], "client"> = {
   initialConfig: Effect.sync(serverConfig),
   subscribeServerConfig: subscribeConfig,
@@ -819,8 +833,9 @@ export const fakeDriver = {
     entry: ConnectionCatalogEntry,
   ): Effect.Effect<EnvironmentConnectionLease, ConnectionAttemptError, Scope.Scope> =>
     // Like the real driver, a connection is not up until its session is ready.
-    session.ready.pipe(
-      Effect.as({
+    Effect.suspend(() => (refusal === null ? session.ready : Effect.fail(refusal))).pipe(
+      Effect.map(() => (dropped = Deferred.makeUnsafe<never, ConnectionAttemptError>())),
+      Effect.map((drop) => ({
         prepared: {
           environmentId: entry.target.environmentId,
           label: entry.target.label,
@@ -829,9 +844,13 @@ export const fakeDriver = {
           httpAuthorization: null,
           target: entry.target,
         },
-        session: { ...session, client: clientOf(entry.target.environmentId) },
+        session: {
+          ...session,
+          client: clientOf(entry.target.environmentId),
+          closed: Deferred.await(drop),
+        },
         refusedRouteIds: [],
-      }),
+      })),
     ),
   preflight: () => Effect.succeed(true),
   checkHost: () => Effect.succeed<RouteCheck>("unchecked"),

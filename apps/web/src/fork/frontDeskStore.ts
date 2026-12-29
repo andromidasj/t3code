@@ -80,7 +80,6 @@ export const rememberDeskDraft = (at: string, draftId: DraftId): void => {
   );
 };
 
-/** When the desk was last left in a Space, for what changed since. */
 /** True the first time only: the desk opens with the sidebar closed, and then leaves it to the user. */
 export function takeFirstDeskOpen(): boolean {
   if (readLocalStorageValue(SIDEBAR_KEY, false, Schema.Boolean)) return false;

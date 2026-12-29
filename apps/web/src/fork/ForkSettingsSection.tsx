@@ -30,6 +30,7 @@ import {
   type PanelSizeId,
   type PanelSizeShortcuts,
 } from "./panelSizeShortcuts.logic";
+import { useFrontDeskLanding } from "./frontDeskStore";
 import { ShortcutRecorder } from "./ShortcutRecorder";
 import { renameSidebarFilterPreset } from "./sidebarHierarchy";
 import { resolveSpaces } from "./spaces.logic";
@@ -44,6 +45,7 @@ export function ForkSettingsSection() {
   const alternateKey = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
   const [homeOnLaunch, setHomeOnLaunch] = useHomeOnLaunch();
   const inboxMode = isInboxMode(settings);
+  const [landing, setLanding] = useFrontDeskLanding();
   const boardPages = isBoardPagesMode(settings);
   const boardUrlInvalid =
     settings.boardUrl.trim() !== "" && normalizeBoardUrl(settings.boardUrl) === null;
@@ -217,6 +219,27 @@ export function ForkSettingsSection() {
         />
       ) : null}
       {inboxMode ? (
+        <SettingsRow
+          devicePreference
+          title={gt`Needs you opens as`}
+          description={gt`Front desk keeps what needs you, what came back and a message box on one page. List is the Inbox's own list.`}
+          control={
+            <SettingsSelect
+              label={gt`Needs you opens as`}
+              value={landing}
+              options={[
+                {
+                  value: "desk",
+                  label: gt({ context: "the page Needs you opens as" })`Front desk`,
+                },
+                { value: "inbox", label: gt({ context: "the page Needs you opens as" })`List` },
+              ]}
+              onChange={setLanding}
+            />
+          }
+        />
+      ) : null}
+      {inboxMode && landing === "inbox" ? (
         <SettingsRow
           devicePreference
           title={gt`Inbox layout`}

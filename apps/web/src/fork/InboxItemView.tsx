@@ -232,7 +232,7 @@ export function useAnswerableAskKey(itemKey: string | null): string | null {
 }
 
 /** Marks the ask a card shows as read on this device, as it reads now. */
-function useMarkInboxAskRead(row: BoardItemRow | null) {
+export function useMarkInboxAskRead(row: BoardItemRow | null) {
   const opened = useInboxOpened();
   const unread = row !== null && isInboxAskUnread(opened, row.key, row.item);
   const readMark = row === null ? null : `${row.key} ${inboxReadMark(row.item)}`;
@@ -276,7 +276,7 @@ function Age(props: { at: string | null }) {
  * The item's ask, its domain, type and age, and where it came from: the thread it names, else
  * its desk, never the thread its answers happen to go to.
  */
-function InboxItemHeader(props: { readonly itemKey: string }) {
+export function InboxItemHeader(props: { readonly itemKey: string }) {
   const gt = useGT();
   const { row } = useInboxItem(props.itemKey);
   const ownRef = row === null ? null : scopedLinkRef(row.item.thread);
@@ -519,18 +519,18 @@ export function InboxItemCard(props: {
  * An ask's text on its card, with its links opening beside it (`panelRef` for one with no thread).
  * `children`, its answers, go under that text, and above it while its bot has the ask.
  */
-function InboxAskBody(props: {
+export function InboxAskBody(props: {
   readonly row: BoardItemRow;
   /** Where its links open; the thread it shows over, if any. */
   readonly environmentId: EnvironmentId | null;
   readonly threadRef: ScopedThreadRef | undefined;
-  /** The Inbox page's right panel, beside an ask without a thread. */
+  /** The page's own right panel, for an ask without a thread or beside a list. */
   readonly panelRef?: ScopedThreadRef | null;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
   const { item, desk } = props.row;
-  const panelRef = props.threadRef ?? props.panelRef ?? null;
+  const panelRef = props.panelRef ?? props.threadRef ?? null;
   const linkClicks = useInboxPanelLink(panelRef);
   const folder = askFileFolder(item.path);
   const resolved = new Map<string, AskItemTarget>();
@@ -997,7 +997,7 @@ export function InboxAskSteps(props: { readonly itemKey: string }) {
  * bar (`bar`) one line of them. An item Running lists shows its answer instead; one whose answers
  * now go elsewhere takes none here.
  */
-function InboxAnswerButtons({
+export function InboxAnswerButtons({
   answersRef,
   ...props
 }: {
@@ -1006,7 +1006,7 @@ function InboxAnswerButtons({
   readonly answersRef?: RefCallback<HTMLElement>;
   readonly row: BoardItemRow;
   readonly sent: BoardSentAnswers;
-  readonly inbox: ForkInboxRoute;
+  readonly inbox: Pick<ForkInboxRoute, "advanceRef">;
   readonly threadRef: ScopedThreadRef;
   readonly composerRef: InboxComposerRef;
   readonly pendingQuestion: boolean;
@@ -1093,7 +1093,7 @@ function InboxAnswerButtons({
  * An ask Running lists, in place of its answers: the answer this Mac sent, when and where it went,
  * and that the bot is on it, or that its thread waits on the user (Needs you lists that request).
  */
-function InboxAskProgress(props: {
+export function InboxAskProgress(props: {
   readonly row: BoardItemRow;
   readonly panelThreadRef: ScopedThreadRef | null;
 }) {
@@ -1347,30 +1347,16 @@ export function InboxItemPane(props: {
 }
 
 /**
- * Above the composer: the Latest ask bar while the card's answers are scrolled away. Owns the
- * item view's keys (answers, conversation, steps and jumps, back to the list) and hands the
- * composer the item to answer.
+ * Hands the composer the open ask to answer, and the card's buttons what opens next once it is
+ * answered (`advance`, null to stay on it).
  */
-export function InboxItemComposerBar(props: {
-  readonly inbox: ForkInboxRoute;
-  readonly threadRef: ScopedThreadRef;
-  readonly composerRef: InboxComposerRef;
-  /** The thread shows a provider question, whose options take the bare digits. */
-  readonly pendingQuestion: boolean;
-}) {
+function usePublishInboxAnswer(
+  props: { readonly inbox: ForkInboxRoute; readonly threadRef: ScopedThreadRef },
+  advance: ((answeredKey: string) => void) | null,
+) {
   const gt = useGT();
-  const { itemKey } = props.inbox;
-  const { row, sent, sentAnswers } = useInboxItem(itemKey);
-  const sentBar = useSentBarAnswer(itemKey);
-  const cardVisible = useCardVisibility((state) => state.visible);
-  const model = useInboxModel(true);
-  const advanceWithNotice = useInboxAdvanceWithNotice(model);
-  useInboxStepKeys(useSearchedInboxModel(model));
+  const { row, sent } = useInboxItem(props.inbox.itemKey);
   const { environments } = useEnvironments();
-  const { inboxShortcuts } = useForkSettings();
-  const backToList = useBackToInboxList();
-  const router = useRouter();
-
   // Reads the Board at send time: a detached send can run after a refresh closed the item, and
   // one that waited on uploads must still answer the ask as it was when sent.
   const blockedReason =
@@ -1403,6 +1389,7 @@ export function InboxItemComposerBar(props: {
           itemId: row.item.id,
           followUp,
           blockedReason: blockedReason(row.key, askTextRevision(row.item)),
+          uncheckedReason: gt`Could not check this ask for changes. Your answer is still here.`,
           onSent: (answer) => {
             rememberBoardMessage(row.key, row.item, {
               answer: answer.answer.trim() === "" ? gt`(see attached)` : answer.answer.trim(),
@@ -1423,12 +1410,115 @@ export function InboxItemComposerBar(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the composer's send and the card's buttons, which run outside React, the item they answer and what opens next
   useLayoutEffect(() => {
     sendRef.current = publish();
-    advanceRef.current = advanceWithNotice;
+    advanceRef.current = advance;
     return () => {
       sendRef.current = null;
       advanceRef.current = null;
     };
   });
+}
+
+/** The ask Front desk's docked composer answers. Its card and keys are the page's own. */
+export function InboxDockAnswer(props: {
+  readonly inbox: ForkInboxRoute;
+  readonly threadRef: ScopedThreadRef;
+  readonly pendingQuestion: boolean;
+}) {
+  usePublishInboxAnswer(props, null);
+  // Marks a question of the thread's own, which takes the digits from the ask (see inboxKeys).
+  return props.pendingQuestion ? (
+    <span hidden data-fork-inbox-composer-bar data-pending-question />
+  ) : null;
+}
+
+const NO_ADVANCE: Pick<ForkInboxRoute, "advanceRef"> = { advanceRef: { current: null } };
+
+/**
+ * An ask opened in place on Front desk, under its row: its text, then its answers. `selected` is the
+ * ask the page's message box writes to; one whose answers start a new thread puts its reply field
+ * there itself, in `dock`.
+ */
+export function InboxAskInPlace(props: {
+  readonly row: BoardItemRow;
+  readonly selected: boolean;
+  /** The thread its answers go to; null when they start one. */
+  readonly threadRef: ScopedThreadRef | null;
+  /** The page's right side, where its links open. */
+  readonly panelRef: ScopedThreadRef;
+  readonly composerRef: InboxComposerRef;
+  readonly dock: HTMLElement | null;
+}) {
+  const { row, threadRef, selected } = props;
+  const { sent, sentAnswers } = useInboxItem(row.key);
+  useMarkInboxAskRead(row);
+  const openItem = useOpenInboxItem();
+  const deskEnvironment = row.desk.environmentId;
+  const environmentId =
+    threadRef?.environmentId ??
+    (deskEnvironment == null ? null : EnvironmentId.make(deskEnvironment));
+  const reopen = () => void openItem(row, { replace: true, changed: true });
+  return (
+    <div data-fork-inbox-card className={INBOX_CARD_CLASS}>
+      <AskTurnLine item={row.item} desk={row.desk} />
+      <InboxAskBody
+        row={row}
+        environmentId={environmentId}
+        threadRef={threadRef ?? undefined}
+        panelRef={props.panelRef}
+      >
+        {threadRef !== null ? (
+          <InboxAnswerButtons
+            row={row}
+            sent={sentAnswers}
+            inbox={NO_ADVANCE}
+            threadRef={threadRef}
+            composerRef={props.composerRef}
+            pendingQuestion={false}
+          />
+        ) : isInboxAskInProgress(row.item, sent) ? (
+          <InboxAskProgress row={row} panelThreadRef={null} />
+        ) : (
+          <BoardItemAnswer
+            key={row.key}
+            itemKey={row.key}
+            item={row.item}
+            desk={row.desk}
+            markdownEnvironmentId={environmentId}
+            panelThreadRef={null}
+            dock={selected ? props.dock : null}
+            numbered={selected}
+            // The thread the answer started takes the next message on it.
+            onSent={reopen}
+            onPickDestination={reopen}
+          />
+        )}
+      </InboxAskBody>
+    </div>
+  );
+}
+
+/**
+ * Above the composer: the Latest ask bar while the card's answers are scrolled away. Owns the
+ * item view's keys (answers, conversation, steps and jumps, back to the list) and hands the
+ * composer the item to answer.
+ */
+export function InboxItemComposerBar(props: {
+  readonly inbox: ForkInboxRoute;
+  readonly threadRef: ScopedThreadRef;
+  readonly composerRef: InboxComposerRef;
+  /** The thread shows a provider question, whose options take the bare digits. */
+  readonly pendingQuestion: boolean;
+}) {
+  const { itemKey } = props.inbox;
+  const { row, sent, sentAnswers } = useInboxItem(itemKey);
+  const sentBar = useSentBarAnswer(itemKey);
+  const cardVisible = useCardVisibility((state) => state.visible);
+  const model = useInboxModel(true);
+  usePublishInboxAnswer(props, useInboxAdvanceWithNotice(model));
+  useInboxStepKeys(useSearchedInboxModel(model));
+  const { inboxShortcuts } = useForkSettings();
+  const backToList = useBackToInboxList();
+  const router = useRouter();
 
   const barRef = useRef<HTMLDivElement>(null);
   // The bar has no height of its own, so the composer it is on says whether the ask is on screen.

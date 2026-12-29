@@ -29,6 +29,7 @@ import { INBOX_LIST, OPEN_INBOX_ROW } from "./inboxRow";
 import { INBOX_ROW_HEIGHT } from "./inboxRowDrawing";
 import { isRunKey } from "./inboxRuns.logic";
 import { useInboxUiStore, type InboxListId } from "./inboxUiStore";
+import { readFrontDeskLanding, useFrontDeskLanding } from "./frontDeskStore";
 import { useSidebarSpaceId } from "./sidebarSpace";
 import { resolveSpaces } from "./spaces.logic";
 
@@ -84,6 +85,8 @@ export interface InboxPageSearch extends InboxSearch {
   readonly inboxRun?: string | undefined;
   /** The project Projects shows, by its desk and name (BoardProjectEntry's key). */
   readonly inboxProject?: string | undefined;
+  /** The thread Front desk's composer writes to, as a scoped thread key. */
+  readonly deskThread?: string | undefined;
 }
 
 export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPageSearch {
@@ -96,6 +99,7 @@ export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPa
   // One an older build kept names no Board, so it could be any desk's of that name.
   const run = askedRun !== null && isRunKey(askedRun) ? askedRun : null;
   const project = askKeyFromUrl(search.inboxProject);
+  const deskThread = item === null && request === null ? askKeyFromUrl(search.deskThread) : null;
   return {
     ...inboxTabSearchFromUrl(search),
     ...(item === null ? {} : { inboxItem: item }),
@@ -105,6 +109,7 @@ export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPa
     ...(closed === null ? {} : { inboxClosed: closed }),
     ...(run === null ? {} : { inboxRun: run }),
     ...(project === null ? {} : { inboxProject: project }),
+    ...(deskThread === null ? {} : { deskThread }),
   };
 }
 
@@ -436,15 +441,29 @@ export const useInboxMode = (): boolean => isInboxMode(useForkSettings());
 
 const readInboxMode = (): boolean => isInboxMode(readForkSettings());
 
-/** The Split layout: an open ask shows in a panel beside its list, not in the list's place. */
+/** Front desk stands in for the Needs you list, on this device. */
+export const useFrontDesk = (): boolean => {
+  const [landing] = useFrontDeskLanding();
+  return useInboxMode() && landing === "desk";
+};
+
+export const readFrontDesk = (): boolean => readInboxMode() && readFrontDeskLanding() === "desk";
+
+/**
+ * The Split layout: an open ask shows in a panel beside its list, not in the list's place. Front
+ * desk keeps what it opens on its own page too, whichever layout is picked.
+ */
 const isInboxSplit = (
   settings: Pick<ForkSettings, "spacesEnabled" | "boardEnabled" | "inboxLayout">,
 ) => isInboxMode(settings) && settings.inboxLayout === "split";
 
-export const useInboxSplit = (): boolean => isInboxSplit(useForkSettings());
+export const useInboxSplit = (): boolean => {
+  const split = isInboxSplit(useForkSettings());
+  return useFrontDesk() || split;
+};
 
 /** The Split layout, read now, for a check outside React. */
-export const readInboxSplit = (): boolean => isInboxSplit(readForkSettings());
+export const readInboxSplit = (): boolean => readFrontDesk() || isInboxSplit(readForkSettings());
 
 /** The Board's own pages, Home included: the Board on, outside Inbox mode. */
 export const isBoardPagesMode = (

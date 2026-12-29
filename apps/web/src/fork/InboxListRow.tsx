@@ -22,7 +22,9 @@ export function InboxListRow(props: {
   /** Its place from the first row in sight as the list opens (useInboxRowDrawn). */
   readonly index: number;
   /** The Split layout has it open beside the list. */
-  readonly shown?: boolean;
+  readonly shown?: boolean | undefined;
+  /** For a row that opens in place: whether it is open. */
+  readonly expanded?: boolean | undefined;
   readonly request?: string;
   readonly onOpen: () => void;
   /** The row's lines: an InboxRowLines. */
@@ -58,6 +60,7 @@ export function InboxListRow(props: {
         data-inbox-request={props.request}
         aria-label={drawn ? undefined : props.title}
         aria-current={props.shown || undefined}
+        aria-expanded={props.expanded}
         onClick={props.onOpen}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch px-3 py-2.5 text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-1 focus-visible:after:ring-ring focus-visible:after:ring-inset"
       >
@@ -102,7 +105,7 @@ export function InboxRowLines(props: {
           <span
             data-inbox-row-title
             className={cn(
-              "min-w-0 flex-1 truncate text-sm @max-md/inbox:line-clamp-2 @max-md/inbox:whitespace-normal @max-md/inbox:wrap-anywhere",
+              "min-w-0 flex-1 truncate text-sm group-has-[[aria-expanded=true]]/row:whitespace-normal group-has-[[aria-expanded=true]]/row:wrap-anywhere @max-md/inbox:line-clamp-2 @max-md/inbox:whitespace-normal @max-md/inbox:wrap-anywhere",
               props.unread && "font-semibold",
             )}
           >

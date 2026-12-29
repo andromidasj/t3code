@@ -1,6 +1,6 @@
 // What RedesignShots.browser.test.tsx opens and shoots. Add a state here to get its screenshots.
 import { expect } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { worldThreadPath, type OpenWorldOptions } from "./fakeWorld";
 
@@ -15,6 +15,17 @@ export interface ShotState {
 
 const shows = (text: string | RegExp) =>
   expect.element(page.getByText(text).first(), { timeout: 10_000 }).toBeVisible();
+
+const deskRow = (name: RegExp) =>
+  page.getByRole("region", { name: "Front desk" }).getByRole("button", { name }).first();
+const writesTo = (name: RegExp) =>
+  expect
+    .poll(() => document.querySelector("[data-desk-target]")?.textContent, { timeout: 10_000 })
+    .toMatch(name);
+const loadedReply = () =>
+  expect
+    .poll(() => document.querySelector("[data-desk-answer]"), { timeout: 10_000 })
+    .not.toBeNull();
 
 export const SHOT_STATES: ReadonlyArray<ShotState> = [
   {
@@ -67,5 +78,85 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
     path: worldThreadPath("overdue-letters"),
     options: { space: "library" },
     ready: () => shows(/The first kinder letters go out tonight/),
+  },
+  {
+    name: "desk-draft",
+    path: "/inbox",
+    ready: async () => {
+      await writesTo(/New work in/);
+      await userEvent.click(page.getByTestId("composer-editor"));
+      await userEvent.keyboard("Order new signs for the visitor map");
+    },
+  },
+  {
+    name: "desk-reply",
+    path: "/inbox",
+    ready: async () => {
+      await deskRow(/Winter storage invoices/).click();
+      await writesTo(/Reply to/);
+      await loadedReply();
+    },
+  },
+  {
+    name: "desk-conversation",
+    path: "/inbox",
+    ready: async () => {
+      await deskRow(/Winter storage invoices/).click();
+      await loadedReply();
+      await page.getByRole("button", { name: "Show conversation" }).click();
+      await expect.element(page.getByRole("button", { name: "Hide conversation" })).toBeVisible();
+    },
+  },
+  {
+    name: "desk-request",
+    path: "/inbox",
+    ready: async () => {
+      await deskRow(/Move the old bookings into the new table/).click();
+      await writesTo(/Answer/);
+    },
+  },
+  {
+    name: "desk-moving",
+    path: "/inbox",
+    ready: async () => {
+      await deskRow(/Berth booking calendar/).click();
+      await writesTo(/Reply to/);
+    },
+  },
+  {
+    name: "desk-sidebar",
+    path: "/inbox",
+    ready: async () => {
+      await writesTo(/New work in/);
+      await page
+        .getByRole("button", { name: /sidebar/i })
+        .first()
+        .click();
+      await expect.element(page.getByRole("navigation", { name: "Inbox sections" })).toBeVisible();
+    },
+  },
+  {
+    name: "desk-empty",
+    path: "/inbox",
+    options: {
+      threads: (threads) => threads.filter((thread) => thread.id === "harbour-desk"),
+      board: (board) => ({
+        ...board,
+        desks: board.desks.map((desk) => ({ ...desk, items: [], runs: [], projects: [] })),
+      }),
+    },
+    ready: () => shows("Nothing needs you"),
+  },
+  {
+    name: "desk-pick-project",
+    path: "/inbox",
+    options: { space: "library" },
+    ready: () => shows("Where should new work in this Space start?"),
+  },
+  {
+    name: "desk-board-failed",
+    path: "/inbox",
+    options: { board: () => "not a board" },
+    ready: () => writesTo(/New work in|Where should/),
   },
 ];

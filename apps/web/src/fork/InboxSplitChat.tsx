@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import ChatView from "~/components/ChatView";
 import { PoppedOutThreadState } from "~/components/ThreadPopoutHost";
@@ -28,6 +28,8 @@ export function InboxSplitChat(props: {
   readonly itemKey: string | null;
   readonly requestKey: string | null;
   readonly fallback: ReactNode;
+  /** Front desk's message box: only the composer here, the conversation in the page's right side. */
+  readonly dock?: ComponentProps<typeof ChatView>["forkDock"];
 }) {
   const gt = useGT();
   const { threadRef, hostRef } = props;
@@ -82,6 +84,7 @@ export function InboxSplitChat(props: {
       routeKind="server"
       embedded={parentPanel}
       forkInboxPane={{ itemKey: props.itemKey, requestKey: props.requestKey }}
+      {...(props.dock === undefined ? {} : { forkDock: props.dock })}
     />
   );
 }

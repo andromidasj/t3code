@@ -1,7 +1,13 @@
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { AlarmClockIcon, BotIcon, FolderKanbanIcon, InboxIcon } from "lucide-react";
+import {
+  AlarmClockIcon,
+  BotIcon,
+  ConciergeBellIcon,
+  FolderKanbanIcon,
+  InboxIcon,
+} from "lucide-react";
 import { useEffect, useLayoutEffect } from "react";
 
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
@@ -19,6 +25,7 @@ import { FORK_SIDEBAR_ICON, FORK_SIDEBAR_TEXT, ForkSidebarMenu } from "./ForkSid
 import { InboxCountChip } from "./InboxCountChip";
 import { inboxWidgets, InboxWidgetSlot } from "./InboxProjects";
 import { useForkSettings } from "./forkSettings";
+import { readDeskThread } from "./frontDeskStore";
 import {
   findInboxRequest,
   inboxTabCount,
@@ -41,9 +48,11 @@ import {
   inboxScrollPlace,
   inboxTabSearch,
   locationInboxTab,
+  readFrontDesk,
   readSidebarViewRoute,
   rememberThreadsPlace,
   useActiveSpaceViewKey,
+  useFrontDesk,
   useInboxMode,
   useLastSidebarView,
   useRouteInboxItem,
@@ -84,7 +93,8 @@ export function Age(props: { at: string }) {
 export function useForkInboxHome(): boolean {
   const inboxMode = useInboxMode();
   const view = useLastSidebarView(useActiveSpaceViewKey());
-  return inboxMode && view === "inbox";
+  // Front desk is the app's landing place, whichever section the Space last showed.
+  return useFrontDesk() || (inboxMode && view === "inbox");
 }
 
 /**
@@ -124,6 +134,8 @@ function useSidebarSection(
       void openRequest(request, { replace });
       return null;
     }
+    const deskThread =
+      tab === "needs" && key === null && readFrontDesk() ? readDeskThread(spaceId) : undefined;
     if (spaceSwitch) {
       armInboxScroll(spaceId, inboxScrollPlace(ask === undefined ? { tab } : { item: ask.key }));
     }
@@ -163,6 +175,7 @@ function useSidebarSection(
         ...(keepClosed ? { inboxClosed: closed } : {}),
         ...(keepRun ? { inboxRun: run } : {}),
         ...(keepProject ? { inboxProject: project } : {}),
+        ...(deskThread === undefined ? {} : { deskThread }),
       },
       replace,
     });
@@ -337,6 +350,7 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
   const shown = !useSpacePeeked() && inboxShown;
   const navigate = useNavigate();
   const labels = useInboxTabLabels();
+  const desk = useFrontDesk();
   const { isMobile, setOpenMobile } = useSidebar();
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
   const openProject = useLocation({ select: (location) => location.search.inboxProject ?? null });
@@ -357,8 +371,10 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
   return (
     <nav aria-label={gt`Inbox sections`}>
       <ForkSidebarMenu>
-        {SIDEBAR_TABS.map((id) => {
+        {SIDEBAR_TABS.filter((id) => !desk || id !== "running").map((id) => {
           const count = inboxTabCount(props.all, id);
+          // Front desk shows what runs too, so Running's list opens from there.
+          const label = desk && id === "needs" ? gt`Front desk` : labels[id];
           const active = shown && tab === id && !(id === "projects" && openHasRow);
           // Needs you names Open Needs you's key, which opens the Space's last Inbox place.
           const keyLabel = id === "needs" ? openInboxLabel : null;
@@ -370,8 +386,12 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
           } as const;
           const content = (
             <>
-              {PLACE_ICONS[id]}
-              <span className={cn("min-w-0 flex-1 truncate", FORK_SIDEBAR_TEXT)}>{labels[id]}</span>
+              {desk && id === "needs" ? (
+                <ConciergeBellIcon aria-hidden className={FORK_SIDEBAR_ICON} />
+              ) : (
+                PLACE_ICONS[id]
+              )}
+              <span className={cn("min-w-0 flex-1 truncate", FORK_SIDEBAR_TEXT)}>{label}</span>
               {id === "running" && count > 0 ? (
                 <span
                   aria-hidden
@@ -395,9 +415,11 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
                   </TooltipTrigger>
                   <TooltipPopup side="right">
                     <span className="flex flex-col gap-0.5">
-                      <span>{`${labels[id]} · ${keyLabel}`}</span>
+                      <span>{`${label} · ${keyLabel}`}</span>
                       <span className="text-muted-foreground">
-                        {gt`From Needs you, the same key goes back to your last thread.`}
+                        {desk
+                          ? gt`From Front desk, the same key goes back to your last thread.`
+                          : gt`From Needs you, the same key goes back to your last thread.`}
                       </span>
                     </span>
                   </TooltipPopup>

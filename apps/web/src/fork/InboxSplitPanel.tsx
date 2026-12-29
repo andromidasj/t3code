@@ -83,7 +83,7 @@ const BoardRightPanelTab = lazy(() =>
 
 /** What the Split layout's panel shows beside the list. */
 export interface InboxSplitOpen {
-  readonly kind: "ask" | "request" | "closed" | "run" | "project";
+  readonly kind: "ask" | "request" | "closed" | "run" | "project" | "desk";
   readonly key: string;
   /** Its own panel's entry (inboxAskPanelRef), which holds the tabs its links opened. */
   readonly hostRef: ScopedThreadRef;
@@ -224,9 +224,11 @@ export function InboxSplitPanel(props: {
   /** The row the panel shares with the list, which bounds its width. */
   readonly layoutElement: HTMLElement | null;
   readonly onClose: () => void;
+  /** Shows the tab the store has in front, a link's included, and leaves focus where it is. */
+  readonly asLeft?: boolean;
   readonly children: ReactNode;
 }) {
-  const { open, onClose } = props;
+  const { open, onClose, asLeft = false } = props;
   const { hostRef, threadRef } = open;
   const hostKey = scopedThreadKey(hostRef);
   const guestKey = threadRef === null ? null : scopedThreadKey(threadRef);
@@ -258,7 +260,7 @@ export function InboxSplitPanel(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each open puts the ask's own tab in front in the panel store and moves DOM focus into the panel before paint, so its keys work; leaving it does the same for the next time it shows
   useLayoutEffect(() => {
     const host = parseScopedThreadKey(hostKey);
-    if (host === null) return;
+    if (host === null || asLeft) return;
     useRightPanelStore.getState().openInboxAsk(host);
     const node = pane.current;
     if (node !== null && !node.contains(document.activeElement)) {
@@ -266,6 +268,7 @@ export function InboxSplitPanel(props: {
     }
     return () => useRightPanelStore.getState().openInboxAsk(host);
   }, [
+    asLeft,
     hostKey,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- opening the ask already open counts as an open too, over a link of its own
     opens,

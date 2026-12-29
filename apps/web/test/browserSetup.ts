@@ -1,7 +1,7 @@
 import { beforeEach } from "vite-plus/test";
 import { commands } from "vite-plus/test/browser";
 
-import { FORK_SETTINGS_STORAGE_KEY } from "../src/fork/forkSettingsKey";
+import { FORK_SETTINGS_STORAGE_KEY, FRONT_DESK_LANDING_KEY } from "../src/fork/forkSettingsKey";
 
 declare module "vite-plus/test/browser" {
   interface BrowserCommands {
@@ -49,6 +49,8 @@ beforeEach(async () => {
       disableHistorySwipeNavigation: false,
     }),
   );
+  // The Inbox's own suites read its Needs you list; Front desk's turn the desk on.
+  localStorage.setItem(FRONT_DESK_LANDING_KEY, JSON.stringify("inbox"));
   // The settings are kept in memory, so tell them storage changed, as another window's write does.
   window.dispatchEvent(new StorageEvent("storage", { key: FORK_SETTINGS_STORAGE_KEY }));
 });

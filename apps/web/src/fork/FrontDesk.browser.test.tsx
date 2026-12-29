@@ -1,0 +1,469 @@
+import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
+import { NodeId, RuntimeRequestId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+
+// Routes load lazily; their first transform would eat the test's timeout.
+import "~/components/ChatView";
+import "./InboxPage";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import {
+  ENVIRONMENT_ID,
+  acceptPendingCommand,
+  dispatchedCommands,
+  rejectPendingCommand,
+  takeOffline,
+  threadWithHistory,
+  updateFakeThread,
+  type FakeDriver,
+  type FakeThread,
+} from "../../test/fakeEnvironment";
+import { BOARD, OTHER_THREAD, REPLY_THREAD, mountInbox } from "../../test/inbox";
+import { act } from "../../test/render";
+import { updateForkSettings } from "./forkSettings";
+import { FRONT_DESK_LANDING_KEY } from "./forkSettingsKey";
+
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Inbox suite's harness: a fake driver for the environment's socket
+vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
+  const [actual, { fakeDriver }, Layer] = await Promise.all([
+    importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+    import("../../test/fakeEnvironment"),
+    import("effect/Layer"),
+  ]);
+  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+});
+
+const PNG = Uint8Array.from(
+  atob(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  ),
+  (char) => char.charCodeAt(0),
+);
+
+type MountOptions = NonNullable<Parameters<typeof mountInbox>[0]>;
+
+async function mountDesk(options: MountOptions = {}) {
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith("t3code:fork:r3:")) localStorage.removeItem(key);
+  }
+  localStorage.setItem(FRONT_DESK_LANDING_KEY, JSON.stringify("desk"));
+  const env = await mountInbox({ view: "inbox", ...options });
+  await expect.element(list()).toBeVisible();
+  return env;
+}
+
+const list = () => page.getByRole("region", { name: "Front desk" });
+const row = (name: RegExp) => list().getByRole("button", { name }).first();
+const target = () => document.querySelector<HTMLElement>("[data-desk-target]")?.textContent ?? "";
+const editor = () => page.getByTestId("composer-editor");
+const typed = () =>
+  document.querySelector<HTMLElement>('[data-desk-dock] [data-testid="composer-editor"]')
+    ?.textContent ?? "";
+const inComposer = () =>
+  document.activeElement?.closest('[data-desk-dock] [data-testid="composer-editor"]') !== null &&
+  document.activeElement !== document.body;
+const insertText = (text: string) => cdp().send("Input.insertText", { text });
+const messages = () =>
+  dispatchedCommands().filter((command) => command.type === "message.dispatch");
+const sentTexts = () => messages().map((command) => ("text" in command ? command.text : ""));
+
+/** Waits until the message box writes to `name` and has the cursor, then types. */
+async function typeTo(name: RegExp, text: string) {
+  await vi.waitFor(() => {
+    expect(target()).toMatch(name);
+    expect(inComposer()).toBe(true);
+  });
+  await insertText(text);
+  await vi.waitFor(() => expect(typed()).toContain(text));
+}
+
+function pasteImage(name: string) {
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([PNG], name, { type: "image/png" }));
+  document
+    .querySelector('[data-desk-dock] [data-testid="composer-editor"]')!
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+}
+
+let clockAhead = 0;
+/** Reads the Board again, as coming back to the window does once its last read has aged. */
+async function refreshBoard() {
+  clockAhead += 10_000;
+  using _clock = vi.spyOn(Date, "now").mockReturnValue(new Date().getTime() + clockAhead);
+  window.dispatchEvent(new Event("focus"));
+}
+
+const toNew = async () => {
+  await page.getByRole("button", { name: "Back to new work" }).click();
+  await vi.waitFor(() => expect(target()).toMatch(/New work in/));
+};
+
+it("keeps a draft each for new work, a reply and an answer, with its image and the cursor", async () => {
+  await using _env = await mountDesk();
+  await vi.waitFor(() => expect(target()).toMatch(/New work in\s*render/));
+  await userEvent.click(editor());
+  await typeTo(/New work in/, "Plan the winter list");
+  pasteImage("plan.png");
+  await expect.element(page.getByRole("img", { name: "plan.png" })).toBeVisible();
+
+  await row(/Thread reply/).click();
+  await typeTo(/Reply to\s*Thread reply/, "Good, now the tests");
+  await row(/Send the launch note\?/).click();
+  await typeTo(/Answer\s*Send the launch note\?/, "Only on Friday");
+
+  await row(/Thread reply/).click();
+  await typeTo(/Reply to\s*Thread reply/, ".");
+  expect(typed()).toBe("Good, now the tests.");
+  await toNew();
+  await typeTo(/New work in/, "!");
+  expect(typed()).toContain("Plan the winter list");
+  await expect.element(page.getByRole("img", { name: "plan.png" })).toBeVisible();
+  await row(/Send the launch note\?/).click();
+  await vi.waitFor(() => expect(typed()).toBe("Only on Friday"));
+  expect(messages()).toEqual([]);
+});
+
+it("runs the trial: starts work, answers an ask, continues a thread and finds the draft again", async () => {
+  await using _env = await mountDesk();
+  await userEvent.click(editor());
+  await typeTo(/New work in/, "Sort the mooring list");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(
+      dispatchedCommands().some(
+        (command) => "text" in command && command.text === "Sort the mooring list",
+      ),
+    ).toBe(true),
+  );
+  await vi.waitFor(() => expect(typed()).toBe(""));
+  await vi.waitFor(() => expect(target()).toMatch(/New work in/));
+  await userEvent.click(editor());
+  await typeTo(/New work in/, "Unfinished");
+  pasteImage("sketch.png");
+  await expect.element(page.getByRole("img", { name: "sketch.png" })).toBeVisible();
+
+  await row(/Send the launch note\?/).click();
+  await typeTo(/Answer/, "Send it on Friday");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(sentTexts()).toContain("Board copy: Send it on Friday"));
+
+  await row(/Thread reply/).click();
+  await typeTo(/Reply to/, "Carry on");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(messages()).toContainEqual(
+      expect.objectContaining({ threadId: REPLY_THREAD.id, text: "Carry on" }),
+    ),
+  );
+  await toNew();
+  await vi.waitFor(() => expect(typed()).toContain("Unfinished"));
+  await expect.element(page.getByRole("img", { name: "sketch.png" })).toBeVisible();
+});
+
+it("sends to who it named when Send was pressed, though the target changes while an image uploads", async () => {
+  await using _env = await mountDesk();
+  let upload: XMLHttpRequest | null = null;
+  vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (this: XMLHttpRequest) {
+    upload = this;
+  });
+  await row(/Thread reply/).click();
+  await typeTo(/Reply to/, "See this ");
+  pasteImage("shot.png");
+  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(upload).not.toBeNull());
+
+  await row(/Send the launch note\?/).click();
+  await typeTo(/Answer/, "Not yet sent");
+  act(() => void upload!.dispatchEvent(new ProgressEvent("load")));
+  await vi.waitFor(() => expect(messages()).toHaveLength(1));
+  expect(messages()[0]).toMatchObject({ threadId: REPLY_THREAD.id });
+  expect(typed()).toBe("Not yet sent");
+});
+
+it("keeps who it writes to as rows arrive and leave", async () => {
+  const board = structuredClone(BOARD);
+  await using _env = await mountDesk({ board });
+  await row(/Send the launch note\?/).click();
+  await typeTo(/Answer\s*Send the launch note\?/, "Wait");
+  board.desks[0]!.items.unshift({
+    id: "fresh",
+    type: "decide",
+    ask: "Pick the flag color",
+    when: "now",
+    options: ["Red", "Blue"],
+  } as (typeof board.desks)[0]["items"][0]);
+  act(() => updateFakeThread({ ...OTHER_THREAD, unseenReply: true }));
+  await refreshBoard();
+  await expect.element(row(/Pick the flag color/)).toBeVisible();
+  expect(target()).toMatch(/Answer\s*Send the launch note\?/);
+  expect(typed()).toBe("Wait");
+  expect(inComposer()).toBe(true);
+});
+
+it("stops an answer whose ask changed while it was typed, and shows the new version", async () => {
+  const board = structuredClone(BOARD);
+  await using _env = await mountDesk({ board });
+  await row(/Send the launch note\?/).click();
+  await typeTo(/Answer/, "Yes, that one");
+  board.desks[0]!.items[1]!.ask = "Send the launch note to every customer?";
+  // The page last read the Board over a poll ago, so the send reads it again first.
+  clockAhead += 60_000;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => new Date().getTime() + clockAhead);
+  onTestFinished(() => clock.mockRestore());
+  await userEvent.keyboard("{Enter}");
+  await expect.element(row(/to every customer\?/)).toBeVisible();
+  expect(typed()).toContain("Yes, that one");
+  expect(messages()).toEqual([]);
+});
+
+it("keeps the text when its ask closes, and offers the ask's thread", async () => {
+  const board = structuredClone(BOARD);
+  await using _env = await mountDesk({ board });
+  await row(/Send the launch note\?/).click();
+  await typeTo(/Answer/, "Hold on");
+  board.desks[0]!.items.splice(1, 1);
+  await refreshBoard();
+  await expect.element(page.getByText(/This ask closed while you were writing/)).toBeVisible();
+  expect(typed()).toBe("Hold on");
+  await page.getByRole("button", { name: "Reply to its thread" }).click();
+  await vi.waitFor(() => {
+    expect(target()).toMatch(/Reply to\s*Thread desk/);
+    expect(typed()).toBe("Hold on");
+  });
+  expect(messages()).toEqual([]);
+});
+
+it("keeps the text when its thread is gone, and carries it to new work", async () => {
+  const gone: FakeThread = { ...threadWithHistory("gone", 1), deleted: true };
+  useComposerDraftStore
+    .getState()
+    .setPrompt({ environmentId: ENVIRONMENT_ID, threadId: gone.id }, "Still worth saying");
+  await using env = await mountDesk({ threads: [gone], keepDevice: true });
+  act(
+    () =>
+      void env.router.navigate({
+        to: "/inbox",
+        search: { deskThread: `${ENVIRONMENT_ID}:${gone.id}` },
+      }),
+  );
+  await expect.element(page.getByText(/This thread is gone/)).toBeVisible();
+  await expect.element(page.getByText("Still worth saying")).toBeVisible();
+  await page.getByRole("button", { name: "Use it for new work" }).click();
+  await vi.waitFor(() => {
+    expect(target()).toMatch(/New work in/);
+    expect(typed()).toBe("Still worth saying");
+  });
+  expect(messages()).toEqual([]);
+});
+
+it("keeps each Space's draft through a switch, an upload running or not", async () => {
+  await using _env = await mountDesk();
+  let upload: XMLHttpRequest | null = null;
+  vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (this: XMLHttpRequest) {
+    upload = this;
+  });
+  await row(/Thread reply/).click();
+  await typeTo(/Reply to/, "From Studio ");
+  pasteImage("studio.png");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(upload).not.toBeNull());
+  await toNew();
+  await typeTo(/New work in\s*render/, "Studio's own");
+
+  act(() => updateForkSettings({ activeSpaceId: "elsewhere" }));
+  await vi.waitFor(() => expect(target()).toMatch(/New work in\s*Other/));
+  expect(typed()).toBe("");
+  act(() => void upload!.dispatchEvent(new ProgressEvent("load")));
+  await vi.waitFor(() => expect(messages()).toHaveLength(1));
+  expect(messages()[0]).toMatchObject({ threadId: REPLY_THREAD.id });
+
+  act(() => updateForkSettings({ activeSpaceId: "studio" }));
+  await vi.waitFor(() => {
+    expect(target()).toMatch(/New work in\s*render/);
+    expect(typed()).toBe("Studio's own");
+  });
+});
+
+it("answers once for a double click, and not for a held key", async () => {
+  await using _env = await mountDesk({
+    holdCommand: (command) => "text" in command && command.text.startsWith("Board copy"),
+  });
+  await row(/Send the launch note\?/).click();
+  const send = page.getByRole("button", { name: /^Send it/ });
+  await expect.element(send).toBeVisible();
+  await userEvent.dblClick(send);
+  await vi.waitFor(() => expect(sentTexts()).toEqual(["Board copy: Send it"]));
+  document.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "2", code: "Digit2", repeat: true, bubbles: true }),
+  );
+  await act(acceptPendingCommand);
+  await vi.waitFor(() => expect(list().element().textContent).not.toMatch(/Hold\s*2/));
+  expect(messages()).toHaveLength(1);
+});
+
+it("puts a failed send back in its own target's draft", async () => {
+  await using _env = await mountDesk({
+    holdCommand: (command) => "text" in command && command.text === "Goes nowhere",
+  });
+  await row(/Thread reply/).click();
+  await typeTo(/Reply to/, "Goes nowhere");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(messages()).toHaveLength(1));
+  await row(/Send the launch note\?/).click();
+  await typeTo(/Answer/, "Mine");
+  await act(() => rejectPendingCommand("The machine is full."));
+  await vi.waitFor(() =>
+    expect(
+      useComposerDraftStore.getState().getComposerDraft({
+        environmentId: ENVIRONMENT_ID,
+        threadId: REPLY_THREAD.id,
+      })?.prompt,
+    ).toBe("Goes nowhere"),
+  );
+  expect(typed()).toBe("Mine");
+});
+
+const REQUEST_AT = DateTime.makeUnsafe("2026-03-17T19:13:00.000Z");
+/** A thread whose agent wants to run a command, described or not. */
+function threadAskingApproval(name: string, prompt: string | undefined): FakeThread {
+  const thread = threadWithHistory(name, 1);
+  const requestId = RuntimeRequestId.make(`${name}-request`);
+  const nodeId = NodeId.make(`${name}-node`);
+  return {
+    ...thread,
+    working: "waiting",
+    items: [
+      ...thread.items,
+      {
+        id: TurnItemId.make(`${name}-item`),
+        threadId: thread.id,
+        runId: thread.runs[0]!.id,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        status: "waiting",
+        title: null,
+        startedAt: REQUEST_AT,
+        completedAt: null,
+        updatedAt: REQUEST_AT,
+        type: "approval_request",
+        requestId,
+        requestKind: "command",
+        ...(prompt === undefined ? {} : { prompt }),
+      } as FakeThread["items"][number],
+    ],
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        status: "pending",
+        responseCapability: { type: "message" },
+        createdAt: REQUEST_AT,
+        resolvedAt: null,
+      } as NonNullable<FakeThread["runtimeRequests"]>[number],
+    ],
+    pendingRuntimeRequest: {
+      id: requestId,
+      kind: "command",
+      createdAt: REQUEST_AT,
+      blocking: true,
+    },
+  };
+}
+
+it("shows a whole command to approve in the message box, with neither answer focused", async () => {
+  const command = "rm -rf build && vp build --mode production && rsync -a dist/ /srv/site/";
+  await using _env = await mountDesk({ threads: [threadAskingApproval("asks", command)] });
+  await row(/Thread asks/).click();
+  await vi.waitFor(() => expect(target()).toMatch(/Answer\s*Thread asks/));
+  const dock = () => document.querySelector("[data-desk-dock]")!;
+  await vi.waitFor(() => expect(dock().textContent).toContain(command));
+  const focused = document.activeElement?.textContent ?? "";
+  expect(focused).not.toMatch(/^(Approve|Deny|Decline)/);
+});
+
+it("sends a request with no text to its thread", async () => {
+  await using _env = await mountDesk({ threads: [threadAskingApproval("blank", undefined)] });
+  await row(/Thread blank/).click();
+  await vi.waitFor(() => expect(target()).toMatch(/Answer\s*Thread blank/));
+  await expect.element(list().getByRole("button", { name: "Open thread" }).first()).toBeVisible();
+});
+
+it("never reads a longer answer's row before it is opened, and keeps an opened row in place once read", async () => {
+  await using _env = await mountDesk();
+  expect(document.querySelector("[data-desk-answer]")).toBeNull();
+  const reply = row(/Thread reply/);
+  await reply.click();
+  await vi.waitFor(() => expect(document.querySelector("[data-desk-answer]")).not.toBeNull());
+  const top = reply.element().getBoundingClientRect().top;
+  act(() => updateFakeThread({ ...REPLY_THREAD, unseenReply: undefined } as unknown as FakeThread));
+  await vi.waitFor(() => expect(reply.element().getBoundingClientRect().top).toBe(top));
+  await expect.element(reply).toHaveAttribute("aria-expanded", "true");
+});
+
+it("steps back once per Escape: the side, the message box, then the row", async () => {
+  await using env = await mountDesk();
+  await row(/Thread reply/).click();
+  await typeTo(/Reply to/, "Half a thought");
+  await page.getByRole("button", { name: "Show conversation" }).click();
+  await vi.waitFor(() =>
+    expect(page.getByRole("button", { name: "Hide conversation" }).query()).not.toBeNull(),
+  );
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() =>
+    expect(page.getByRole("button", { name: "Hide conversation" }).query()).toBeNull(),
+  );
+  await vi.waitFor(() => expect(inComposer()).toBe(true));
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() =>
+    expect(document.activeElement?.closest("[data-inbox-row]")).not.toBeNull(),
+  );
+  expect(target()).toMatch(/Reply to/);
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(target()).toMatch(/New work in/));
+  expect(env.router.state.location.pathname).toBe("/inbox");
+  await row(/Thread reply/).click();
+  await vi.waitFor(() => expect(typed()).toBe("Half a thought"));
+});
+
+it("writes nothing to a thread that only looks related until it is picked", async () => {
+  const winch: FakeThread = { ...threadWithHistory("winch", 1), title: "Repair the crane winch" };
+  await using _env = await mountDesk({ threads: [winch] });
+  await userEvent.click(editor());
+  await typeTo(/New work in/, "Order parts for the crane winch");
+  const offer = page.getByRole("button", { name: "Continue a thread?" });
+  await expect.element(offer).toBeVisible();
+  expect(target()).toMatch(/New work in/);
+  await offer.click();
+  await page.getByRole("menuitem", { name: "Repair the crane winch" }).click();
+  await typeTo(/Reply to\s*Repair the crane winch/, "");
+  expect(typed()).toBe("Order parts for the crane winch");
+  await toNew();
+  await vi.waitFor(() => expect(typed()).toBe(""));
+});
+
+it("says a machine is offline, keeps what is typed and sends nothing until it is back", async () => {
+  await using _env = await mountDesk();
+  await row(/Thread reply/).click();
+  await typeTo(/Reply to/, "For later");
+  const offline = takeOffline(
+    new ConnectionTransientError({ reason: "network", detail: "The machine is asleep." }),
+  );
+  onTestFinished(() => offline[Symbol.dispose]());
+  await vi.waitFor(() => expect(target()).toMatch(/\(offline\)/));
+  await userEvent.click(editor());
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(typed()).toBe("For later"));
+  expect(messages()).toEqual([]);
+});

@@ -73,6 +73,7 @@ import {
   type BoardSentAnswers,
 } from "./boardSentAnswers";
 import { updateForkSettings } from "./forkSettings";
+import { FrontDeskPage } from "./FrontDeskPage";
 import { groupProjects, type ProjectGroup } from "./homeProjects.logic";
 import { useSpaceOfDesk } from "./useSpaceScope";
 import {
@@ -161,6 +162,7 @@ import {
   restoreInboxScroll,
   takeInboxScroll,
   useActiveSpaceViewKey,
+  useFrontDesk,
   useInboxMode,
   useInboxSplit,
   useRouteInboxTab,
@@ -193,11 +195,19 @@ type InboxListEntry =
   | InboxRunEntry
   | InboxProjectEntry;
 
+/** The Inbox's page: Front desk for Needs you where that is on, else the list its tab names. */
+export function InboxPage() {
+  const desk = useFrontDesk();
+  const tab = useRouteInboxTab();
+  const { inboxFind } = useSearch({ from: "/_chat/inbox" });
+  return desk && tab === "needs" && inboxFind === undefined ? <FrontDeskPage /> : <InboxListPage />;
+}
+
 /**
  * The Space's Inbox in the main panel, in the pull requests page's shell: one place's list under
  * its toolbar, or what it opened alone (Full) or in the right panel beside the list (Split).
  */
-export function InboxPage() {
+function InboxListPage() {
   const gt = useGT();
   const inboxMode = useInboxMode();
   const split = useInboxSplit();
@@ -620,7 +630,7 @@ function InboxFindAsk(props: {
 }
 
 /** Over the list while a Board's read fails: whose, and a way to try again. */
-function InboxBoardFailed(props: {
+export function InboxBoardFailed(props: {
   readonly machines: ReadonlyArray<string>;
   readonly error: string;
   readonly refreshing: boolean;
@@ -1140,7 +1150,7 @@ function InboxTabEmpty(props: {
 }
 
 /** The thread an ask names as its own, the one its source shows; its desk's name stands in. */
-const askThreadRef = (row: BoardItemRow) => scopedLinkRef(row.item.thread);
+export const askThreadRef = (row: BoardItemRow) => scopedLinkRef(row.item.thread);
 
 /** The thread Open thread opens: the ask's own, else its desk's, whatever this Mac answers in. */
 const askOwnerThreadRef = (row: BoardItemRow) => scopedLinkRef(row.item.thread ?? row.desk.thread);
@@ -1158,7 +1168,7 @@ const REQUEST_GLYPHS: Readonly<Record<InboxRequestEntry["request"], LucideIcon>>
   action: HandIcon,
 };
 
-interface InboxAskRowProps {
+export interface InboxAskRowProps {
   readonly entry: InboxItemEntry;
   readonly index: number;
   /** Its own thread's title, else its desk's name (see InboxMainList). */
@@ -1171,6 +1181,8 @@ interface InboxAskRowProps {
   readonly sentAnswers: BoardSentAnswers;
   /** The Split layout has it open beside the list. */
   readonly shown: boolean;
+  /** Front desk opens it in place: whether it is. */
+  readonly expanded?: boolean | undefined;
   /** False beside Threads, where a list reached by Back offers no moves. */
   readonly movable: boolean;
   readonly onOpen: (entry: InboxItemEntry) => void;
@@ -1190,13 +1202,14 @@ function sameRow<Props extends { readonly entry: object }>(before: Props, after:
   return shallow(old, now);
 }
 
-const InboxAskRow = memo(function InboxAskRow(props: InboxAskRowProps) {
+export const InboxAskRow = memo(function InboxAskRow(props: InboxAskRowProps) {
   return (
     <InboxListRow
       entryKey={props.entry.key}
       title={plainBoardText(props.entry.row.item.ask)}
       index={props.index}
       shown={props.shown}
+      expanded={props.expanded}
       onOpen={() => props.onOpen(props.entry)}
       aside={<InboxAskActions {...props} />}
     >
@@ -1491,21 +1504,27 @@ const InboxEndedRunRow = memo(function InboxEndedRunRow(
 }, sameRow);
 
 /** A thread's row: one with an unseen reply in Needs you, or a settled one in Recently closed. */
-const InboxThreadRow = memo(function InboxThreadRow(props: {
+export const InboxThreadRow = memo(function InboxThreadRow(props: {
   readonly entry: InboxReplyEntry | InboxSettledEntry;
   readonly index: number;
   readonly source: string;
+  readonly shown?: boolean | undefined;
+  readonly expanded?: boolean | undefined;
+  /** Read since it was opened in place: its dot and Reply waiting are over. */
+  readonly seen?: boolean | undefined;
   readonly onOpen: (thread: InboxReplyEntry["thread"]) => void;
 }) {
   const gt = useGT();
   const { entry } = props;
-  const reply = entry.kind === "reply";
+  const reply = entry.kind === "reply" && props.seen !== true;
   const title = inboxThreadTitle(entry.thread.title, gt);
   return (
     <InboxListRow
       entryKey={entry.key}
       title={title}
       index={props.index}
+      shown={props.shown}
+      expanded={props.expanded}
       onOpen={() => props.onOpen(entry.thread)}
     >
       <InboxRowLines
@@ -1527,11 +1546,12 @@ const InboxThreadRow = memo(function InboxThreadRow(props: {
  * A thread waiting on the user, among Needs you's asks: its title, the card's own title, what it
  * asks for, its machine and how long it has waited.
  */
-const InboxRequestRow = memo(function InboxRequestRow(props: {
+export const InboxRequestRow = memo(function InboxRequestRow(props: {
   readonly entry: InboxRequestEntry;
   readonly index: number;
   readonly machine: string;
   readonly shown: boolean;
+  readonly expanded?: boolean | undefined;
   readonly onOpen: (entry: InboxRequestEntry) => void;
 }) {
   const gt = useGT();
@@ -1545,6 +1565,7 @@ const InboxRequestRow = memo(function InboxRequestRow(props: {
       title={title}
       index={props.index}
       shown={props.shown}
+      expanded={props.expanded}
       onOpen={() => props.onOpen(entry)}
     >
       <InboxRowLines

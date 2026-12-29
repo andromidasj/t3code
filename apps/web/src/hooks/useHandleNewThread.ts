@@ -119,6 +119,8 @@ export function createNewThreadHandler(router: AnyRouter) {
        * never the project's ordinary draft, and an ordinary call never opens or changes it.
        */
       group?: ThreadGroup;
+      /** Fork: false only readies the draft, for a composer that shows it where the user is. */
+      open?: boolean;
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
@@ -371,6 +373,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         ) {
           return opened;
         }
+        if (options?.open === false) return opened;
         await router.navigate({
           to: "/draft/$draftId",
           params: { draftId: emptyStoredDraftThread.draftId },
@@ -438,6 +441,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       }
       seedPrompt(draftId);
       defaultEnvMode?.applyProjectFile(draftId);
+      if (options?.open === false) return { draftId, threadId };
       await router.navigate({
         to: "/draft/$draftId",
         params: { draftId },

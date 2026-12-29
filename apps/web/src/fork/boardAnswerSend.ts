@@ -49,6 +49,7 @@ import {
   readBoardNewThread,
   type BoardNewThread,
 } from "./boardNewThread";
+import { freshBoardForSend } from "./inboxAnswer";
 
 // Read synchronously, so a double click or a held Enter can't start a second send.
 const sendingItems = new Set<string>();
@@ -269,6 +270,7 @@ export function useSendBoardAnswer() {
             )
           : null;
       if (worktree?.kind === "failed") return worktree;
+      if (input.recheck !== undefined) await freshBoardForSend();
       const blocked = input.recheck?.() ?? null;
       if (blocked !== null) return { kind: "blocked", message: blocked };
       const threadId = target.kind === "thread" ? ThreadId.make(target.threadId) : newThreadId();

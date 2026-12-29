@@ -1,5 +1,4 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useEffect } from "react";
 
@@ -11,7 +10,7 @@ import { sharedResult } from "./sharedResult";
 import { isThreadRunning, isWaitingOnUser, sidebarThreadKey } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
 import {
-  learnLauncherSenders,
+  readForkLauncherEdges,
   sharedLauncherEdges,
   useForkLauncherEdges,
   useForkLauncherSenders,
@@ -32,7 +31,7 @@ import {
   useReadLaneOwners,
   useUnansweredLanes,
 } from "./workstreamOwnerStore";
-import { useWorkstreamsMode } from "./workstreamsMode";
+import { readWorkstreamsMode, useWorkstreamsMode } from "./workstreamsMode";
 
 type Threads = ReadonlyArray<EnvironmentThreadShell>;
 
@@ -143,27 +142,47 @@ export function WorkstreamOwnerReads() {
 
 function OwnerReads() {
   const threads: Threads = useQuietThreadShells();
-  const owners = useLaneOwners();
   const ownership = useThreadOwnership(threads);
   const launchers = useForkLauncherSenders();
+  const connected = new Set<string>(useConnectedEnvironmentIds());
+  const unanswered = useUnansweredLanes();
   const byKey = new Map(threads.map((thread) => [sidebarThreadKey(thread), thread]));
-  useReadLaneOwners(
-    threads.length === 0
-      ? NO_THREADS
-      : ownersToRead(lookedUp(threads), byKey, ownership, OWNER_READ_BATCH),
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands each lookup's answers to the other's store, so no lane is read twice and settling a parent still finds its own machine's lanes
-  useEffect(() => {
-    learnFromLaunchers(launchers);
-    const senders = new Map<string, ThreadId>();
-    for (const [key, owner] of owners) {
-      const lane = parseScopedThreadKey(key);
-      const above = owner === null ? null : parseScopedThreadKey(owner.key);
-      if (lane !== null && above?.environmentId === lane.environmentId) {
-        senders.set(key, above.threadId);
-      }
-    }
-    learnLauncherSenders(senders);
-  }, [launchers, owners]);
+  const next = (canRead: (thread: EnvironmentThreadShell) => boolean) =>
+    ownersToRead(lookedUp(threads), byKey, ownership, OWNER_READ_BATCH, (thread) => {
+      return connected.has(thread.environmentId) && canRead(thread);
+    });
+  const isUnanswered = (thread: EnvironmentThreadShell) => unanswered.has(sidebarThreadKey(thread));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- takes what the older launcher lookup kept, ahead of the reads below, so no lane is read twice
+  useEffect(() => learnFromLaunchers(launchers), [launchers]);
+  // The unanswered are asked again as they move, in turns of their own.
+  useReadLaneOwners([
+    ...next((thread) => !isUnanswered(thread)),
+    ...(unanswered.size === 0 ? NO_THREADS : next(isUnanswered)),
+  ]);
   return null;
+}
+
+/** The owners on the lane's own machine, which settling a parent takes along with it. */
+const sameMachineEdges = sharedResult(
+  (edges: LauncherEdges): LauncherEdges =>
+    new Map(
+      [...edges].filter(
+        ([lane, owner]) =>
+          parseScopedThreadKey(lane)?.environmentId === parseScopedThreadKey(owner)?.environmentId,
+      ),
+    ),
+);
+
+/** The launchers settling a parent follows down to its lanes, for code outside React. */
+export const readSettleEdges = (threads: Threads): LauncherEdges =>
+  readWorkstreamsMode()
+    ? sameMachineEdges(readOwnerEdges(threads))
+    : readForkLauncherEdges(threads);
+
+/** The same, for the lanes that settle once they finish. */
+export function useSettleEdges(): LauncherEdges {
+  const workstreams = useWorkstreamsMode();
+  const owned = sameMachineEdges(useOwnerEdges(useQuietThreadShells()));
+  const launched = useForkLauncherEdges(!workstreams);
+  return workstreams ? owned : launched;
 }

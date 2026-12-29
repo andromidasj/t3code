@@ -736,6 +736,10 @@ let readsOut = 0;
 export const __isBoardReadingForTests = () => readsOut > 0;
 
 const REFRESH_INTERVAL_MS = 30_000;
+/** One poll and the time a read takes. */
+const FRESH_MS = REFRESH_INTERVAL_MS + 5_000;
+/** The longest a send waits for a fresh Board. */
+const FRESHEN_WAIT_MS = 5_000;
 const FIRST_LOAD_DELAY_MS = 300;
 const FOCUS_MIN_GAP_MS = 5_000;
 
@@ -743,6 +747,8 @@ interface BoardDataStore {
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => BoardDataSnapshot;
   readonly refresh: () => void;
+  /** Reads again when the last read failed or is older than one poll; settles once read. */
+  readonly freshen: () => Promise<void>;
 }
 
 /** What one store looks at: the connected environments (primary first) and the old setting. */
@@ -988,8 +994,10 @@ function createBoardDataStore(
     loading: true,
   };
   const listeners = new Set<() => void>();
-  let inflight = false;
+  let inflight: Promise<void> | null = null;
   let lastStartedAt = 0;
+  // When the last read that no environment failed came in; `lastFetchedAt` skips unchanged ones.
+  let lastGoodAt = -Infinity;
   let interval: ReturnType<typeof setInterval> | null = null;
   let firstLoad: ReturnType<typeof setTimeout> | null = null;
 
@@ -1021,11 +1029,10 @@ function createBoardDataStore(
 
   const load = (asked = false) => {
     if (asked && !snapshot.loading) publish({ loading: true });
-    if (inflight) return;
-    inflight = true;
+    if (inflight !== null) return;
     readsOut += 1;
     lastStartedAt = Date.now();
-    void (async () => {
+    inflight = (async () => {
       try {
         const { readBoardDeclaration } = await import("./readBoardFile");
         await loadBoards(
@@ -1053,8 +1060,9 @@ function createBoardDataStore(
             for (const listener of readListeners) listener(environmentId);
           },
         );
+        if (boardSnapshot(scope, results).failed.length === 0) lastGoodAt = Date.now();
       } finally {
-        inflight = false;
+        inflight = null;
         readsOut -= 1;
         if (snapshot.loading) publish({ loading: false });
       }
@@ -1109,6 +1117,11 @@ function createBoardDataStore(
     },
     getSnapshot: () => snapshot,
     refresh: () => load(true),
+    freshen: async () => {
+      if (listeners.size === 0 || Date.now() - lastGoodAt <= FRESH_MS) return;
+      load();
+      await inflight;
+    },
   };
   return store;
 }
@@ -1131,6 +1144,18 @@ function storeFor(scope: BoardScope): BoardDataStore {
     stores.set(key, store);
   }
   return store;
+}
+
+/**
+ * For a send that must match what its ask says now: reads the shown Boards again if their last read
+ * failed or is older than one poll, waiting only so long on a machine that doesn't answer.
+ */
+export async function freshenBoards(): Promise<void> {
+  const reads = Promise.all([...stores.values()].map((store) => store.freshen()));
+  await Promise.race([
+    reads.catch(() => undefined),
+    new Promise((resolve) => setTimeout(resolve, FRESHEN_WAIT_MS)),
+  ]);
 }
 
 const noSubscription = () => () => {};

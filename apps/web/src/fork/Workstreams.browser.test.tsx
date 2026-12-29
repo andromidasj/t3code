@@ -1,6 +1,6 @@
 // Workstreams on the synthetic world: the overview, the sidebar, the crew and its requests.
 import type * as Context from "effect/Context";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -153,6 +153,40 @@ describe("the overview", () => {
       .toMatchTextContent("Keep the first booking");
   });
 
+  it("keeps an answer back, with its words, when the ask changed since a Board read long ago", async () => {
+    let item: { readonly id: string; ask: string } | undefined;
+    await using world = await openWorld(
+      "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/double-booking",
+      {
+        layout: "split",
+        board: (board) => {
+          item = board.desks
+            .flatMap((desk): ReadonlyArray<NonNullable<typeof item>> => desk.items)
+            .find(({ id }) => id === "double-booking");
+          return board;
+        },
+      },
+    );
+    const composer = page.getByRole("textbox", { name: /^Message / }).first();
+    await composer.click(WAIT);
+    await userEvent.keyboard("Keep the first booking");
+    item!.ask = "Who keeps the berth when three boats booked the same night?";
+    vi.setSystemTime(world.now + 120_000);
+    try {
+      await userEvent.keyboard("{Enter}");
+      await expect
+        .element(page.getByText("This ask changed.", { exact: false }), WAIT)
+        .toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+    await expect
+      .element(page.getByRole("textbox", { name: /^Message / }).first(), WAIT)
+      .toMatchTextContent("Keep the first booking");
+    await expect.element(page.getByText(/three boats booked/).first(), WAIT).toBeVisible();
+    expect(dispatchedCommands().filter(({ type }) => type === "message.dispatch")).toEqual([]);
+  });
+
   it("finds a lane by search and leaves only its effort", async () => {
     await using _world = await openWorld("/inbox?inboxTab=workstreams");
     await expect.element(under("Berth booking calendar"), WAIT).toBeVisible();
@@ -236,7 +270,10 @@ describe("a child's request", () => {
       .first()
       .dblClick();
     await vi.waitFor(() => expect(approvals()).toHaveLength(1));
-    expect(approvals()[0]).toMatchObject({ threadId: "calendar-migrate" });
+    expect(approvals()[0]).toMatchObject({
+      threadId: "calendar-migrate",
+      requestId: "calendar-migrate-request",
+    });
     updateFakeThread(answered(lane!), { detail: true });
     await expect.element(card().getByText(/Who keeps it\?/), WAIT).toBeVisible();
     await expect.poll(() => card().getByText("1 of 2").query()).toBeNull();
@@ -267,6 +304,41 @@ describe("a child's request", () => {
     );
   });
 
+  it("shows a lane's next request in place of one answered elsewhere", async () => {
+    let lane: FakeThread | undefined;
+    await using _world = await openWorld(worldThreadPath("berth-calendar"), {
+      threads: (threads) => {
+        lane = threads.find((thread) => thread.id === "calendar-migrate");
+        return threads;
+      },
+    });
+    await card().getByRole("button", { name: "Next request" }).click(WAIT);
+    await expect
+      .element(card().getByText("--from old --to new", { exact: false }), WAIT)
+      .toBeVisible();
+    const id = RuntimeRequestId.make("calendar-migrate-second");
+    updateFakeThread(
+      {
+        ...lane!,
+        pendingRuntimeRequest: { ...lane!.pendingRuntimeRequest!, id },
+        runtimeRequests: lane!.runtimeRequests!.map((request) => ({ ...request, id })),
+        items: lane!.items.map((item) =>
+          item.type === "approval_request"
+            ? { ...item, requestId: id, prompt: "node scripts/drop-old-table.ts" }
+            : item,
+        ),
+      },
+      { detail: true },
+    );
+    await expect.element(card().getByText("node scripts/drop-old-table.ts"), WAIT).toBeVisible();
+    await card()
+      .getByRole("button", { name: /^Approve/ })
+      .first()
+      .click();
+    await vi.waitFor(() => expect(approvals()).toHaveLength(1));
+    expect(approvals()[0]).toMatchObject({ requestId: "calendar-migrate-second" });
+  });
+
   it("answers once while the key is held down", async () => {
     await using _world = await openWorld(worldThreadPath("berth-calendar"));
     await card().getByRole("button", { name: "Next request" }).click(WAIT);
@@ -277,6 +349,9 @@ describe("a child's request", () => {
     (approve.element() as HTMLElement).focus();
     await userEvent.keyboard("{Enter>4/}");
     await vi.waitFor(() => expect(approvals()).toHaveLength(1));
-    expect(approvals()[0]).toMatchObject({ threadId: "calendar-migrate" });
+    expect(approvals()[0]).toMatchObject({
+      threadId: "calendar-migrate",
+      requestId: "calendar-migrate-request",
+    });
   });
 });

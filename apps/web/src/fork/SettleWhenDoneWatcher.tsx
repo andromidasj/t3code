@@ -14,7 +14,7 @@ import {
   type SettleWhenDoneMark,
 } from "./settleWhenDone";
 import type { LauncherEdges } from "./sidebarLineage";
-import { useForkLauncherEdges } from "./useLaunchedLanes";
+import { useSettleEdges } from "./workstreamOwnership";
 
 // Kept for the app session, so a remount never settles a lane twice at once.
 const applyMark = createSettleWhenDoneRunner();
@@ -29,7 +29,7 @@ export function SettleWhenDone() {
 
 function MarkedLanes({ marks }: { readonly marks: Readonly<Record<string, SettleWhenDoneMark>> }) {
   const { settleFinishedLane } = useThreadActions();
-  const launcherEdges = useForkLauncherEdges();
+  const launcherEdges = useSettleEdges();
   return (
     <>
       {Object.entries(marks).map(([key, mark]) => (

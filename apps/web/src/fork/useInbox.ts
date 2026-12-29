@@ -61,6 +61,7 @@ import {
   type BoardSentAnswers,
 } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
+import { freshBoardForSend } from "./inboxAnswer";
 import { inboxKeyActs, pressedShortcut } from "./inboxKeys";
 import { useBringInboxReply } from "./inboxReply";
 import { dropSecondPress } from "./inboxSecondPress";
@@ -86,6 +87,7 @@ import {
   type InboxModel,
   type InboxRequestEntry,
   type InboxTab,
+  type InboxWork,
 } from "./inbox.logic";
 import {
   forgetInboxMoves,
@@ -125,9 +127,9 @@ import { filterSpaceRequestThreads, filterSpaceThreads, type SpaceScope } from "
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 import { keepSpaceForRoute } from "./useSidebarSpaces";
 import { useSpaceScope } from "./useSpaceScope";
-import { useWorkstreamsOf } from "./useWorkstreams";
-import { workRows, type WorkstreamsModel } from "./workstreams.logic";
-import { readInboxHomeTab } from "./workstreamsMode";
+import { askText, useWorkstreamsOf } from "./useWorkstreams";
+import { searchWorkstreams, workRows, type WorkstreamsModel } from "./workstreams.logic";
+import { readInboxHomeTab, readWorkstreamsMode } from "./workstreamsMode";
 
 const NO_THREADS: ReadonlyArray<never> = [];
 const NO_DESKS: ReadonlyArray<BoardDesk> = [];
@@ -159,7 +161,7 @@ const sharedFilter = sharedValue<InboxFilter>();
 const pickedInbox = sharedResult(filterInbox);
 const workInbox = sharedResult((model: InboxModel, workstreams: WorkstreamsModel): InboxModel => ({
   ...model,
-  work: { rows: workRows(model, workstreams), loose: workstreams.looseAsks },
+  work: { rows: workRows(model, workstreams), loose: workstreams.looseAsks, streams: workstreams },
 }));
 
 /**
@@ -304,6 +306,18 @@ export function useInbox(active: boolean) {
 /** The shown Space's Inbox as its lists show it (see useInbox). */
 export const useInboxModel = (active: boolean): InboxModel => useInbox(active).model;
 
+/** The overview's search, so its steps go only to the rows it left. */
+function searchedWork(model: InboxModel, work: InboxWork, query: string): InboxModel {
+  const rows = workRows(model, searchWorkstreams(work.streams, query, askText));
+  const kept = new Set(rows);
+  return {
+    ...model,
+    needs: model.needs.filter((entry) => kept.has(entry)),
+    requests: model.requests.filter((entry) => kept.has(entry)),
+    work: { ...work, rows },
+  };
+}
+
 /**
  * The model with the shown tab's search applied (searchInbox), as its list, its steps and an
  * ask's place in it read it; the sidebar's counts stay whole.
@@ -313,6 +327,9 @@ export function useSearchedInboxModel(model: InboxModel): InboxModel {
   const query = useInboxSearch(tab);
   const shells = useQuietThreadShells();
   if (query === null || query.trim() === "") return model;
+  if (tab === "workstreams" && model.work !== undefined) {
+    return searchedWork(model, model.work, query);
+  }
   const titles = new Map(
     shells.map((shell) => [`${shell.environmentId}/${shell.id}`, shell.title]),
   );
@@ -958,6 +975,7 @@ export function useMoveInboxAsk(
           ).then((until) => (until === null ? null : { kind: "snooze", until }))
         : choice;
     if (move === null) return;
+    await freshBoardForSend();
     const latest = findBoardItem(readAnsweredBoardData(), row.key);
     const target = latest === null ? null : resolveInboxItemTarget(latest, environments);
     const block = latest === null ? null : inboxAnswerBlock(latest, threadRef, { environments });
@@ -982,6 +1000,20 @@ export function useMoveInboxAsk(
               : block === "sending"
                 ? gt`Another answer for this ask is still sending.`
                 : gt`This ask changed, or you left it, before the move went out.`,
+      });
+      return;
+    }
+    // Buttons that name no destination never start a new thread in place of one that is gone.
+    if (
+      target.kind === "new" &&
+      latest.item.thread !== null &&
+      readBoardAnswerRoute(latest.key, latest.item.thread)?.kind !== "new" &&
+      readWorkstreamsMode()
+    ) {
+      toastManager.add({
+        type: "info",
+        title: gt`Nothing was sent.`,
+        description: gt`This ask's thread is gone. Open the ask and choose where its answers go.`,
       });
       return;
     }

@@ -1,6 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 
-import { inboxThreadRequest, type InboxRequestKind } from "./inbox.logic";
+import { inboxThreadRequests, type InboxRequestKind } from "./inbox.logic";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 
 /** A request of a thread under the open one. */
@@ -18,11 +18,11 @@ export function crewRequests(
 ): ReadonlyArray<CrewRequest> {
   const found = new Map<string, CrewRequest & { readonly at: number }>();
   for (const thread of threads) {
-    const request = inboxThreadRequest(thread);
-    if (request === null) continue;
-    const id = `${sidebarThreadKey(thread)}:${request.id}`;
-    const at = Date.parse(request.at ?? "") || 0;
-    found.set(id, { id, thread, kind: request.kind, requestId: request.requestId, at });
+    for (const request of inboxThreadRequests(thread)) {
+      const id = `${sidebarThreadKey(thread)}:${request.id}`;
+      const at = Date.parse(request.at ?? "") || 0;
+      found.set(id, { id, thread, kind: request.kind, requestId: request.requestId, at });
+    }
   }
   return [...found.values()]
     .toSorted((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))

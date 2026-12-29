@@ -31,6 +31,7 @@ import { page } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
 import { useComposerDraftStore } from "~/composerDraftStore";
+import { resetAnswerOnce } from "~/fork/answerOnce";
 import { __isBoardReadingForTests, __resetBoardDataForTests } from "~/fork/boardData";
 import { DEFAULT_FORK_SETTINGS, updateForkSettings, type InboxLayout } from "~/fork/forkSettings";
 import { useInboxUiStore } from "~/fork/inboxUiStore";
@@ -302,6 +303,7 @@ export async function openWorld(path: string, options: OpenWorldOptions = {}) {
     }
   }
   resetLaneOwners();
+  resetAnswerOnce();
   useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
   useInboxUiStore.setState({
     expandedKey: null,

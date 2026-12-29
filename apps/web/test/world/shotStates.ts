@@ -42,6 +42,18 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
     ready: () => shows("Fill the gap in last year's readings"),
   },
   {
+    name: "ws-overview-closed",
+    path: "/",
+    // With the sidebar closed.
+    ready: async () => {
+      await shows("Fill the gap in last year's readings");
+      await page.getByRole("button", { name: "Toggle main sidebar" }).first().click();
+      await expect
+        .element(page.getByText("In other Spaces").first(), { timeout: 5_000 })
+        .not.toBeInViewport();
+    },
+  },
+  {
     name: "ws-overview-library",
     path: "/",
     options: { space: "library" },

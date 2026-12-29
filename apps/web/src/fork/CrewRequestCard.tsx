@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { approvalTextParts } from "@t3tools/client-runtime/state/thread-requests";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -15,7 +16,11 @@ import { usePendingThreadRequests } from "~/components/chat/usePendingThreadRequ
 import { Button, InlineButton } from "~/components/ui/button";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import type { PendingApproval, PendingUserInput } from "~/session-logic";
-import { useChildThreadInputs, useQuietThreadProjection } from "~/state/entities";
+import {
+  useChildThreadInputs,
+  useQuietThreadProjection,
+  useQuietThreadShells,
+} from "~/state/entities";
 import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
 import { environmentThreadDetails } from "~/state/threads";
@@ -29,6 +34,8 @@ import {
 import { useInboxRequestLabels } from "./InboxRequestBar";
 import { dropSecondPress } from "./inboxSecondPress";
 import { inboxThreadTitle } from "./InboxSidebar";
+import { useAnswerOnce } from "./answerOnce";
+import { sidebarThreadKey } from "./sidebarHierarchy";
 import { useCrew } from "./useWorkstreams";
 import { useWorkstreamsMode } from "./workstreamsMode";
 import { WorkDot } from "./workLook";
@@ -69,9 +76,16 @@ function Requests(props: {
   const { crew } = useCrew(scopedThreadKey(threadRef));
   // The provider's own subagents aren't crew, but they ask here too.
   const children = useChildThreadInputs(threadRef);
+  const shells = useQuietThreadShells();
+  const childKeys = new Set(
+    children.filter((child) => child.hasPendingApprovals).map(sidebarThreadKey),
+  );
   const requests = crewRequests([
     ...crew.flatMap((member) => (member.state === "needs" ? [member.thread] : [])),
-    ...children.filter((child) => child.hasPendingApprovals),
+    // useChildThreadInputs keeps a child's old shell when one approval replaces another.
+    ...(childKeys.size === 0
+      ? []
+      : shells.filter((shell) => childKeys.has(sidebarThreadKey(shell)))),
   ]);
   const [shown, setShown] = useState<CrewRequestPlace>({ id: null, index: 0 });
   const place = crewRequestPlace(requests, shown);
@@ -181,6 +195,7 @@ function Answerable(props: { readonly request: CrewRequest; readonly onOpen: () 
   const pendingRequests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(threadRef));
   const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
   const [error, setError] = useState<string | null>(null);
+  const once = useAnswerOnce(props.request.id);
   const promptRef = useRef("");
   const composerRef = useRef<ChatComposerHandle | null>(null);
   const answers = usePendingThreadRequests({
@@ -193,7 +208,10 @@ function Answerable(props: { readonly request: CrewRequest; readonly onOpen: () 
     setComposerDraftPrompt,
     promptRef,
     composerRef,
-    setThreadError: (_, message) => setError(message),
+    setThreadError: (_, message) => {
+      setError(message);
+      if (message !== null) once.release();
+    },
   });
   const approval = answers.pendingApprovals.find((entry) => entry.requestId === requestId);
   const question = answers.pendingUserInputs.find((entry) => entry.requestId === requestId);
@@ -214,6 +232,13 @@ function Answerable(props: { readonly request: CrewRequest; readonly onOpen: () 
       </InThread>
     );
   }
+  if (approval !== undefined && approvalTextParts(approval.detail ?? "").hiddenLength > 0) {
+    return (
+      <InThread onOpen={props.onOpen}>
+        {gt`This one is too long to show in full here. Read it in its thread before you answer.`}
+      </InThread>
+    );
+  }
   return (
     <>
       {approval !== undefined ? (
@@ -221,10 +246,17 @@ function Answerable(props: { readonly request: CrewRequest; readonly onOpen: () 
           approval={approval}
           environmentId={environmentId}
           canOperateThread={canOperate}
-          respondingRequestIds={answers.respondingRequestIds}
-          onRespondToApproval={(id, decision) => {
+          respondingRequestIds={
+            once.sent
+              ? [...answers.respondingRequestIds, approval.requestId]
+              : answers.respondingRequestIds
+          }
+          onRespondToApproval={async (asked, decision) => {
+            if (!once.take()) return;
             setError(null);
-            return answers.onRespondToApproval(id, decision);
+            const result = await answers.onRespondToApproval(asked, decision);
+            if (result?._tag !== "Success") once.release();
+            return result;
           }}
         />
       ) : question === undefined ? null : !hasPlainOptions(question) ||
@@ -236,13 +268,14 @@ function Answerable(props: { readonly request: CrewRequest; readonly onOpen: () 
         <Options
           question={question}
           threadRef={threadRef}
-          disabled={!canOperate || answers.activePendingIsResponding}
+          disabled={!canOperate || once.sent || answers.activePendingIsResponding}
           onOpen={props.onOpen}
           onPick={(questionId, value) => {
+            if (!once.take()) return;
             setError(null);
             if (answers.onSelectActivePendingUserInputOption(questionId, value)) {
               answers.onAdvanceActivePendingUserInputStable();
-            }
+            } else once.release();
           }}
         />
       )}
@@ -263,7 +296,6 @@ function Answerable(props: { readonly request: CrewRequest; readonly onOpen: () 
 /** An approval that came without its text reads as only its kind, which is nothing to approve. */
 const saysWhat = (approval: PendingApproval) =>
   approval.pushHooks !== undefined ||
-  Boolean(approval.reason?.trim()) ||
   !["", approval.requestKind].includes((approval.detail ?? "").trim());
 
 /** One question with options to pick one of; anything else needs its thread's own form. */

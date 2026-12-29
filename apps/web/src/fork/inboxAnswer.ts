@@ -3,6 +3,8 @@ import type { RefObject } from "react";
 import { toastManager } from "~/components/ui/toast";
 
 import { ATTACHED_ANSWER, boardAnswerMessage } from "./boardAnswer.logic";
+import { freshenBoards } from "./boardData";
+import { readWorkstreamsMode } from "./workstreamsMode";
 
 /** What the composer needs to answer the open Inbox item instead of sending a plain message. */
 export interface ForkBoardAnswer {
@@ -42,11 +44,19 @@ export function readyForkBoardAnswer(answer: ForkBoardAnswer | null): ForkBoardA
   return null;
 }
 
+/** Workstreams compares a send with the Board as it is now, not as an old or failed read left it. */
+export const freshBoardForSend = async (): Promise<void> => {
+  if (readWorkstreamsMode()) await freshenBoards();
+};
+
 /**
  * Why the answer must not go out after all, after saying so: the ask changed, closed or moved
  * while the send prepared. Null to send.
  */
-export function forkBoardAnswerBlockedAtDispatch(answer: ForkBoardAnswer): string | null {
+export async function forkBoardAnswerBlockedAtDispatch(
+  answer: ForkBoardAnswer,
+): Promise<string | null> {
+  await freshBoardForSend();
   const reason = answer.blockedReason({ ownSend: true });
   if (reason !== null) toastManager.add({ type: "info", title: reason });
   return reason;

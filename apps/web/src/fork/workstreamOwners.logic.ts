@@ -206,13 +206,16 @@ export function ownersToRead<T extends OwnedThread>(
   threads: ReadonlyMap<string, T>,
   ownership: ReadonlyMap<string, ThreadOwnership>,
   limit: number,
+  /** Leaves out the lanes no read would answer now, so they never take another's turn. */
+  canRead: (lane: T) => boolean = () => true,
 ): ReadonlyArray<T> {
   const targets = new Map<string, T>();
   for (const thread of wanted) {
     if (targets.size >= limit) break;
     const top = topOwner(sidebarThreadKey(thread), ownership);
     const lane = threads.get(top);
-    if (lane !== undefined && ownership.get(top)?.kind === "unread") targets.set(top, lane);
+    if (lane === undefined || ownership.get(top)?.kind !== "unread") continue;
+    if (canRead(lane)) targets.set(top, lane);
   }
   return [...targets.values()];
 }

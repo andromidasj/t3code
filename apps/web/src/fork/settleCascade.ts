@@ -14,7 +14,7 @@ import {
   lineageAncestorKeys,
   type LauncherEdges,
 } from "./sidebarLineage";
-import { readForkLauncherEdges } from "./useLaunchedLanes";
+import { readSettleEdges } from "./workstreamOwnership";
 
 /**
  * A lane that nests under its parent and follows it when the parent settles: a bot's lane or a
@@ -80,7 +80,7 @@ export function readSettleCascade(target: ScopedThreadRef): readonly Environment
   const threads = readThreadShells();
   return backgroundDescendants(scopedThreadKey(target), threads, {
     placementOverrides: threadPlacementOverrides,
-    launcherEdges: readForkLauncherEdges(threads),
+    launcherEdges: readSettleEdges(threads),
     keptKeys: new Set(spaces.flatMap((space) => space.gridThreadKeys)),
     now: new Date().toISOString(),
   });
@@ -111,5 +111,5 @@ export function readSettleCascadeVia(
   lanes: readonly EnvironmentThreadShell[],
 ): ReadonlyMap<string, readonly string[]> {
   const threads = readThreadShells();
-  return cascadeVia(scopedThreadKey(root), lanes, threads, readForkLauncherEdges(threads));
+  return cascadeVia(scopedThreadKey(root), lanes, threads, readSettleEdges(threads));
 }

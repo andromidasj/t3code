@@ -6,7 +6,8 @@ import { useQuietThreadShells } from "~/state/entities";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { useUiStateStore } from "~/uiStateStore";
 
-import type { InboxItemEntry, InboxModel } from "./inbox.logic";
+import { plainBoardText } from "./board.logic";
+import type { InboxItemEntry, InboxModel, InboxRequestEntry } from "./inbox.logic";
 import { sharedResult } from "./sharedResult";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import { isForkListedLineage } from "./sidebarLineage";
@@ -28,6 +29,10 @@ import { useWorkstreamsMode } from "./workstreamsMode";
 type Threads = ReadonlyArray<EnvironmentThreadShell>;
 const NO_THREADS: Threads = [];
 const NO_ASKS: ReadonlyArray<InboxItemEntry> = [];
+const NO_REQUESTS: ReadonlyArray<InboxRequestEntry> = [];
+
+/** An ask in words, as the overview lists and searches it. */
+export const askText = (ask: InboxItemEntry) => plainBoardText(ask.row.item.ask);
 
 /** The thread an ask is about: its own, unless that is only the thread its desk talks in. */
 function askThreadKey(ask: InboxItemEntry): string | null {
@@ -54,6 +59,7 @@ const sharedWorkstreams = sharedResult(
     rules: WorkRules,
     space: SpaceScope | null,
     asks: ReadonlyArray<InboxItemEntry>,
+    requests: ReadonlyArray<InboxRequestEntry>,
     placing: ReadonlySet<string>,
   ): WorkstreamsModel =>
     buildWorkstreams({
@@ -62,6 +68,7 @@ const sharedWorkstreams = sharedResult(
       rules,
       inSpace: (key) => space === null || space.threadKeys.has(key),
       asks,
+      waiting: requests.map((entry) => entry.thread),
       askThreadKey,
       placing,
     }),
@@ -86,7 +93,15 @@ export function useWorkstreamsOf(
   const placing = useLanesBeingPlaced(threads);
   const rules = useWorkRules();
   return on
-    ? sharedWorkstreams(threads, ownership, rules, space, inbox?.needs ?? NO_ASKS, placing)
+    ? sharedWorkstreams(
+        threads,
+        ownership,
+        rules,
+        space,
+        inbox?.needs ?? NO_ASKS,
+        inbox?.requests ?? NO_REQUESTS,
+        placing,
+      )
     : null;
 }
 

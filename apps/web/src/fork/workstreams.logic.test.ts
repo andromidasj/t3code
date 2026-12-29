@@ -125,6 +125,7 @@ function build(
     readonly unowned?: ReadonlyArray<EnvironmentThreadShell>;
     readonly placing?: ReadonlyArray<EnvironmentThreadShell>;
     readonly asks?: ReadonlyArray<InboxItemEntry>;
+    readonly waiting?: ReadonlyArray<EnvironmentThreadShell>;
     readonly rules?: Partial<WorkRules>;
     readonly inSpace?: (key: string) => boolean;
   } = {},
@@ -141,6 +142,7 @@ function build(
     rules: { ...rules, ...options.rules },
     inSpace: options.inSpace ?? (() => true),
     asks: options.asks ?? [],
+    waiting: options.waiting ?? [],
     askThreadKey: (entry) => entry.key.split("|")[1] ?? null,
     placing: new Set((options.placing ?? []).map(key)),
   });
@@ -231,12 +233,26 @@ describe("buildWorkstreams", () => {
     expect(listed({ ...FAILED, ...SETTLED })).toBe(0);
   });
 
-  it("keeps a lane's failure after it is opened, but not the user's own", () => {
+  it("keeps a failure after it is opened, until the thread runs again or is settled", () => {
     const seen: Fields = { ...FAILED, lastVisitedAt: utc(1) };
-    const [hub, lane] = [mine("hub", seen), agents("lane", seen)];
-    const [effort] = build([hub, lane], { under: [[lane, hub]] }).efforts;
-    expect(effort!.ownState).toBe("done");
-    expect(effort!.state).toBe("failed");
+    const [hub, lane] = [mine("hub"), agents("lane", seen)];
+    const model = build([hub, lane, mine("solo", seen)], { under: [[lane, hub]] });
+    expect(model.efforts.map((effort) => effort.state)).toEqual(["failed", "failed"]);
+    expect(build([mine("solo", { ...seen, ...SETTLED })]).efforts).toEqual([]);
+  });
+
+  it("keeps a snoozed thread listed while it asks the user something itself", () => {
+    const snoozed: Fields = { snoozedUntil: utc(-600), snoozedAt: utc(5) };
+    expect(build([mine("hub", { ...snoozed, ...ASKS })]).efforts).toHaveLength(1);
+  });
+
+  it("lists what waits on the user outside every effort, once", () => {
+    const [hub, side] = [mine("hub", ASKS), mine("side", ASKS)];
+    const model = build([hub], { waiting: [hub, side] });
+    expect(model.looseThreads.map(({ thread }) => thread.id)).toEqual(["side"]);
+    expect(countNeeds(model)).toBe(2);
+    expect(searchWorkstreams(model, "side", () => "").looseThreads).toHaveLength(1);
+    expect(searchWorkstreams(model, "hub", () => "").looseThreads).toEqual([]);
   });
 
   it("groups agents' threads nothing names a launcher for, and only counts those being read", () => {

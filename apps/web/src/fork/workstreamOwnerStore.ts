@@ -108,6 +108,19 @@ async function readOwner(
   return item === null && ref.started !== true ? undefined : null;
 }
 
+/** A read nothing answers counts as failed, so its lane lists without an owner instead of waiting. */
+const READ_TIMEOUT_MS = 10_000;
+function answeredInTime<T>(read: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("The lane's record took too long.")),
+      READ_TIMEOUT_MS,
+    );
+  });
+  return Promise.race([read, late]).finally(() => clearTimeout(timer));
+}
+
 /** The owners read so far, re-rendering as each arrives. */
 export function useLaneOwners(): LaneOwners {
   const current = owners();
@@ -168,7 +181,7 @@ export function useReadLaneOwners(lanes: ReadonlyArray<EnvironmentThreadShell>):
             started,
           },
         ],
-        (ref) => readOwner(registry, ref),
+        (ref) => answeredInTime(readOwner(registry, ref)),
       );
     };
     const asked = readWanted();

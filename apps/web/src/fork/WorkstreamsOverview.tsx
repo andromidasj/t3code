@@ -51,16 +51,23 @@ import {
   takeInboxScroll,
   useActiveSpaceViewKey,
 } from "./inboxView";
-import { useOpenInboxItem, useOpenInboxRequest, useOpenThread } from "./useInbox";
-import { useWorkRules } from "./useWorkstreams";
+import {
+  useOpenInboxItem,
+  useOpenInboxRequest,
+  useOpenLastAnswerKey,
+  useOpenThread,
+} from "./useInbox";
+import { askText, useWorkRules } from "./useWorkstreams";
 import { PullRequestNote, useWorkLabel, WORK_TEXT_CLASS, WorkDot, WorkFacts } from "./workLook";
 import {
   countNeeds,
   isFoldedOneOff,
   listedStreams,
+  pullRequestVerdict,
   searchWorkstreams,
   trimSharedPrefix,
   type CrewMember,
+  type WorkPullRequest,
   type WorkState,
   type Workstream,
   type WorkstreamsModel,
@@ -70,8 +77,6 @@ import {
 /** The working lanes named under an effort where nothing waits or failed. */
 const LANES_SHOWN = 3;
 const PULL_REQUESTS_SHOWN = 2;
-
-const askText = (ask: InboxItemEntry) => plainBoardText(ask.row.item.ask);
 
 /** What a row does, and what it needs to say where it runs. */
 interface OverviewActions {
@@ -171,7 +176,7 @@ export function WorkstreamsOverview(props: {
       }
     />
   );
-  const line = (stream: Workstream) => (
+  const line = (stream: WorkThread) => (
     <LaneRow
       key={stream.key}
       member={stream}
@@ -194,6 +199,7 @@ export function WorkstreamsOverview(props: {
       count: countNeeds(model),
       rows: [
         ...pressing("needs").map(row),
+        ...model.looseThreads.map(line),
         // Asks about no effort's threads wait on the user just as much.
         ...model.looseAsks.map((ask) => (
           <AskRow
@@ -244,12 +250,12 @@ export function WorkstreamsOverview(props: {
       })`Unlinked in ${{ project: actions.projectOf(members[0]!.thread) }}`,
       rows: calm(members)
         .filter((stream) => !folded(stream))
-        .map(line),
+        .map((stream) => (stream.crew.length > 0 ? row(stream) : line(stream))),
       rest: calm(members).filter(folded).map(line),
     })),
   ];
   const shown = groups.filter((group) => group.rows.length + (group.rest?.length ?? 0) > 0);
-  const results = streams.length + model.looseAsks.length;
+  const results = streams.length + model.looseThreads.length + model.looseAsks.length;
   const empty = shown.length === 0;
 
   const clearSearch = () => {
@@ -281,6 +287,9 @@ export function WorkstreamsOverview(props: {
     search: props.search,
     clearSearch,
   });
+
+  // An open ask beside the list has the key.
+  useOpenLastAnswerKey(null, () => (openKey === null ? undefined : null));
 
   const running = inboxTabCount(inbox, "running");
   return (
@@ -428,6 +437,13 @@ function OverviewGroup(props: {
   );
 }
 
+/** Its line already reads Offline. */
+const saysOffline = (thread: WorkThread) => thread.state === "waiting" && !thread.snoozed;
+
+/** A pull request that can't move without a fix, named ahead of the others. */
+const isBlocked = ({ link }: WorkPullRequest) =>
+  ["failing", "conflicts", "changes"].includes(pullRequestVerdict(link));
+
 /** An effort: where it stands and its pull requests, then what under it is worth naming. */
 function WorkstreamRow(props: {
   readonly stream: Workstream;
@@ -479,9 +495,9 @@ function WorkstreamRow(props: {
         : [],
     ),
   ];
-  const openPullRequests = stream.pullRequests.filter(
-    ({ link }) => (link.snapshot?.state ?? "open") === "open",
-  );
+  const openPullRequests = stream.pullRequests
+    .filter(({ link }) => (link.snapshot?.state ?? "open") === "open")
+    .toSorted((a, b) => Number(isBlocked(b)) - Number(isBlocked(a)));
   const pullRequests =
     openPullRequests.length > 0 ? openPullRequests : stream.pullRequests.slice(0, 1);
   const source = [actions.projectOf(thread), props.note].filter(Boolean).join(" · ");
@@ -544,6 +560,10 @@ function WorkstreamRow(props: {
           <span className="flex min-w-0 items-center gap-x-1 overflow-hidden text-2xs text-muted-foreground">
             <span data-workstream-facts className="shrink-0">
               <WorkFacts stream={stream} />
+              {stream.offline &&
+              (stream.crew.length + stream.asks.length > 0 || !saysOffline(stream))
+                ? ` · ${gt({ context: "a thread whose machine isn't connected" })`Offline`}`
+                : null}
             </span>
             <span className="min-w-0 truncate @max-md/inbox:hidden">
               {source === "" ? null : `· ${source}`}
@@ -682,11 +702,12 @@ function LaneRow(props: {
         ) : null}
         {props.where ? (
           <span className="max-w-40 shrink-0 truncate text-2xs text-muted-foreground @max-md/inbox:hidden">
-            {member.offline
-              ? gt({
-                  context: "the machine a thread runs on, which isn't connected",
-                })`${{ machine: props.where }}, offline`
-              : props.where}
+            {props.where}
+          </span>
+        ) : null}
+        {member.offline && !saysOffline(member) ? (
+          <span className="shrink-0 text-2xs text-muted-foreground">
+            {gt({ context: "a thread whose machine isn't connected" })`Offline`}
           </span>
         ) : null}
         <span

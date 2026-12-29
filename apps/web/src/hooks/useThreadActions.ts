@@ -80,6 +80,7 @@ import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { readSettleCascade, readSettleCascadeVia } from "../fork/settleCascade";
 import { isWaitingOnUser, sidebarThreadKey } from "../fork/sidebarHierarchy";
+import { readWorkstreamsMode } from "../fork/workstreamsMode";
 import {
   clearSettleWhenDone,
   clearSettleWhenDoneFor,
@@ -1109,13 +1110,17 @@ export function useThreadActions() {
       readonly isCurrent?: () => boolean;
     },
   ) => {
-    const waiting = lanes.filter(isWaitingOnUser);
+    // With Workstreams on, a lane that failed stays open too, as nothing else would show it.
+    const keepsFailed = readWorkstreamsMode();
+    const staysOpen = (lane: (typeof lanes)[number]) =>
+      isWaitingOnUser(lane) || (keepsFailed && lane.latestRun?.status === "failed");
+    const waiting = lanes.filter(staysOpen);
     const running = lanes.filter(settlesWhenDone);
     const marked = new Set(running.map(sidebarThreadKey));
     const cancelMarks = () => clearSettleWhenDone(marked);
     const outcomes = await Promise.all(
       lanes
-        .filter((lane) => !isWaitingOnUser(lane) && !marked.has(sidebarThreadKey(lane)))
+        .filter((lane) => !staysOpen(lane) && !marked.has(sidebarThreadKey(lane)))
         .filter((lane) => !options.quiet || finishedCleanly(lane))
         .map(async (lane) => {
           const ref = scopeThreadRef(lane.environmentId, lane.id);
@@ -1153,7 +1158,11 @@ export function useThreadActions() {
           title: m(
             msg`${plural({ count: stayedOpen }, { one: part`${{ count: stayedOpen }} background thread`, other: part`${{ count: stayedOpen }} background threads` })} stayed open`,
           ),
-          description: m(msg("They're waiting on you or couldn't be settled.")),
+          description: m(
+            keepsFailed
+              ? msg("They failed, wait on you or couldn't be settled.")
+              : msg("They're waiting on you or couldn't be settled."),
+          ),
         }),
       );
     }

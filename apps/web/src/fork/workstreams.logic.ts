@@ -1,5 +1,4 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { hasUnseenRunFailure } from "@t3tools/client-runtime/state/thread-settled";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
@@ -17,7 +16,7 @@ import {
 } from "./inbox.logic";
 import { isThreadRunning, sidebarThreadKey } from "./sidebarHierarchy";
 import { isDelegatedTaskThread, isForkListedLineage } from "./sidebarLineage";
-import { topOwner, type ThreadOwnership } from "./workstreamOwners.logic";
+import { listedAbove, topOwner, type ThreadOwnership } from "./workstreamOwners.logic";
 
 type Thread = EnvironmentThreadShell;
 
@@ -101,6 +100,8 @@ export interface WorkstreamsModel {
   readonly placing: number;
   /** Asks no effort holds, listed on their own. */
   readonly looseAsks: ReadonlyArray<InboxItemEntry>;
+  /** Threads that wait on the user and aren't crew, as a side chat isn't. */
+  readonly looseThreads: ReadonlyArray<WorkThread>;
 }
 
 export const EMPTY_WORKSTREAMS: WorkstreamsModel = {
@@ -109,6 +110,7 @@ export const EMPTY_WORKSTREAMS: WorkstreamsModel = {
   unlinked: [],
   placing: 0,
   looseAsks: [],
+  looseThreads: [],
 };
 
 export interface WorkRules {
@@ -135,10 +137,8 @@ export function workThread(thread: Thread, rules: WorkRules): WorkThread {
   const offline = !rules.connected.has(thread.environmentId);
   const snoozed = effectiveSnoozed(thread, { now: rules.now });
   const request = inboxThreadRequest(thread);
-  const failed =
-    thread.latestRun?.status === "failed" &&
-    // Opening their own thread is seeing its failure. A lane's stays: nothing else recovers it.
-    (thread.source.createdBy !== "user" || hasUnseenRunFailure(visited));
+  // Opening it doesn't recover it: only another run or settling it does.
+  const failed = thread.latestRun?.status === "failed";
   const running = isThreadRunning(thread);
   const state: WorkState =
     request !== null
@@ -320,7 +320,13 @@ function staysListed(stream: Workstream): boolean {
   if (root.archivedAt !== null || isPutAway(root)) {
     return stream.asks.length > 0 || under !== "done" || stream.ownState === "needs";
   }
-  if (stream.snoozed) return stream.asks.length > 0 || STATE_RANK[under] < STATE_RANK.waiting;
+  if (stream.snoozed) {
+    return (
+      stream.asks.length > 0 ||
+      stream.ownState === "needs" ||
+      STATE_RANK[under] < STATE_RANK.waiting
+    );
+  }
   return true;
 }
 
@@ -336,6 +342,8 @@ export function buildWorkstreams(input: {
   readonly inSpace: (rootKey: string) => boolean;
   /** Needs you's asks of the Space, in its order. */
   readonly asks: ReadonlyArray<InboxItemEntry>;
+  /** The Space's threads that wait on the user, as its Inbox lists them. */
+  readonly waiting?: ReadonlyArray<Thread>;
   /** The key of the thread an ask is about; null when it only names its desk's own thread. */
   readonly askThreadKey: (ask: InboxItemEntry) => string | null;
   /** The lanes whose launcher is on its way (useLanesBeingPlaced). */
@@ -358,11 +366,19 @@ export function buildWorkstreams(input: {
   const oneOffs: Workstream[] = [];
   const unlinked = new Map<string, Workstream[]>();
   const held = new Set<InboxItemEntry>();
+  const byKey = new Map(input.threads.map((thread) => [sidebarThreadKey(thread), thread]));
+  const isListed = (key: string) => {
+    const thread = byKey.get(key);
+    return thread !== undefined && isForkListedLineage(thread);
+  };
+  const shown = new Set<string>();
   let placing = 0;
   for (const thread of input.threads) {
     const key = sidebarThreadKey(thread);
     const above = ownership.get(key);
-    if (above === undefined || above.kind === "owned" || !isForkListedLineage(thread)) continue;
+    if (above === undefined || !isForkListedLineage(thread)) continue;
+    // Under nothing that lists, as when a side chat outlives its parent, it stands on its own.
+    if (above.kind === "owned" && listedAbove(key, ownership, isListed) !== null) continue;
     if (!input.inSpace(key)) continue;
     const users = isUsersThread(thread);
     const own = workThread(thread, rules);
@@ -392,6 +408,7 @@ export function buildWorkstreams(input: {
     };
     if (!staysListed(stream)) continue;
     for (const ask of asks) held.add(ask);
+    for (const member of [own, ...under.crew]) shown.add(member.key);
     if (!users) {
       const projectKey = `${thread.environmentId}:${thread.projectId}`;
       const list = unlinked.get(projectKey);
@@ -419,6 +436,9 @@ export function buildWorkstreams(input: {
       .toSorted((a, b) => byPressing(a.streams[0]!, b.streams[0]!)),
     placing,
     looseAsks: input.asks.filter((ask) => !held.has(ask)),
+    looseThreads: (input.waiting ?? [])
+      .filter((thread) => !shown.has(sidebarThreadKey(thread)))
+      .map((thread) => workThread(thread, rules)),
   };
 }
 
@@ -428,14 +448,15 @@ export function workRows(
   model: WorkstreamsModel,
 ): ReadonlyArray<InboxItemEntry | InboxRequestEntry> {
   const requests = new Map(inbox.requests.map((entry) => [sidebarThreadKey(entry.thread), entry]));
+  const requestOf = ({ key }: WorkThread) => {
+    const request = requests.get(key);
+    return request === undefined ? [] : [request];
+  };
   const rows = listedStreams(model).flatMap((stream) => [
     ...stream.asks,
-    ...[stream, ...stream.crew].flatMap((member) => {
-      const request = requests.get(member.key);
-      return request === undefined ? [] : [request];
-    }),
+    ...[stream, ...stream.crew].flatMap(requestOf),
   ]);
-  return [...rows, ...model.looseAsks];
+  return [...rows, ...model.looseThreads.flatMap(requestOf), ...model.looseAsks];
 }
 
 /** Every effort and thread of the model, in the order the overview lists its groups. */
@@ -447,7 +468,10 @@ export const listedStreams = (model: WorkstreamsModel): ReadonlyArray<Workstream
 
 /** What waits on the user across the model: the one number every Workstreams count shows. */
 export const countNeeds = (model: WorkstreamsModel): number =>
-  listedStreams(model).reduce((sum, stream) => sum + stream.counts.needs, model.looseAsks.length);
+  listedStreams(model).reduce(
+    (sum, stream) => sum + stream.counts.needs,
+    model.looseAsks.length + model.looseThreads.length,
+  );
 
 /**
  * The efforts whose title, crew, asks or pull requests hold the query, any case. One matched only
@@ -485,6 +509,7 @@ export function searchWorkstreams(
       .map((group) => ({ ...group, streams: search(group.streams) }))
       .filter((group) => group.streams.length > 0),
     looseAsks: model.looseAsks.filter((ask) => has(askText(ask))),
+    looseThreads: model.looseThreads.filter(({ thread }) => has(thread.title)),
   };
 }
 

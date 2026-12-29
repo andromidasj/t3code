@@ -57,6 +57,7 @@ import {
   sidebarThreadKey,
 } from "./sidebarHierarchy";
 import { isForkListedLineage, type LauncherEdges } from "./sidebarLineage";
+import type { WorkstreamsModel } from "./workstreams.logic";
 
 /** The Inbox's tabs, in header order. Workstreams is the overview (useWorkstreamsMode). */
 export const INBOX_TABS = [
@@ -255,6 +256,7 @@ export interface InboxWork {
   readonly rows: ReadonlyArray<InboxItemEntry | InboxRequestEntry>;
   /** The asks no effort holds: all that Needs you lists beside it. */
   readonly loose: ReadonlyArray<InboxItemEntry>;
+  readonly streams: WorkstreamsModel;
 }
 
 /** Needs you as it lists: the whole of it, or with Workstreams on only what the overview doesn't. */
@@ -271,6 +273,7 @@ function withKeptWork(model: InboxModel): InboxModel {
   return {
     ...model,
     work: {
+      ...work,
       rows: work.rows.filter((entry) => kept.has(entry)),
       loose: work.loose.filter((entry) => kept.has(entry)),
     },
@@ -363,8 +366,16 @@ const pendingKind = (kind: PendingEntry["kind"]): InboxRequestKind | null => {
  * subagent's roll-up doesn't count; provider-native subagents ask on their parent.
  */
 export function inboxThreadRequest(thread: EnvironmentThreadShell): InboxThreadRequest | null {
+  const queue = inboxThreadRequests(thread);
+  return queue[0] === undefined ? null : { ...queue[0], more: queue.length - 1 };
+}
+
+/** All of a thread's requests its shell names, oldest first; `inboxThreadRequest` is the first. */
+export function inboxThreadRequests(
+  thread: EnvironmentThreadShell,
+): ReadonlyArray<Omit<InboxThreadRequest, "more">> {
   const named = shellThreadRequest(thread);
-  if (named === null) return null;
+  if (named === null) return [];
   const queue =
     named.requestId === null || named.kind === "action"
       ? []
@@ -372,7 +383,7 @@ export function inboxThreadRequest(thread: EnvironmentThreadShell): InboxThreadR
           const kind = pendingKind(entry.kind);
           return kind === null ? [] : [{ kind, requestId: entry.id, id: entry.id, at: entry.at }];
         });
-  return { ...(queue[0] ?? named), more: Math.max(0, queue.length - 1) };
+  return queue.length > 0 ? queue : [named];
 }
 
 const LIVE_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);

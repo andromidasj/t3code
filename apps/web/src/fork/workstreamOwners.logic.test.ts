@@ -234,5 +234,9 @@ describe("ownersToRead", () => {
       ).map((thread) => thread.id);
     expect(read(new Map(), 2)).toEqual(["lane", "x"]);
     expect(read(owned({ [key(lane)]: key(hub), [at("x")]: null }), 9)).toEqual(["y", "z"]);
+    // One no read would answer takes nobody's turn.
+    const canRead = (thread: EnvironmentThreadShell) => thread.id !== "x";
+    const turns = ownersToRead(threads, byKey, resolveOwnership(threads, new Map()), 2, canRead);
+    expect(turns.map((thread) => thread.id)).toEqual(["lane", "y"]);
   });
 });

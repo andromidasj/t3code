@@ -174,11 +174,6 @@ export function readForkLauncherEdges(threads: readonly EnvironmentThreadShell[]
   return sharedLauncherEdges(threads, cache.snapshot());
 }
 
-/** Takes launchers another lookup read (workstreamOwnership.tsx), so they aren't read again here. */
-export function learnLauncherSenders(senders: ReadonlyMap<string, ThreadId>): void {
-  for (const [key, sender] of senders) cache.learn(key, sender);
-}
-
 /** The session's launcher answers so far, re-rendering as each arrives. */
 export function useForkLauncherSenders(): LauncherSenders {
   const current = cache;

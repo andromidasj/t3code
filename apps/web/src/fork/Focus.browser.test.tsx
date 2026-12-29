@@ -549,6 +549,7 @@ it("sends nothing while the Board can't be read, and says so", async () => {
     .element(tray().getByRole("alert"))
     .toMatchTextContent("The Board can't be read now, so nothing was sent.");
   await expect.element(card(COVER)).toBeVisible();
+  await vi.waitFor(() => expect(__isBoardReadingForTests()).toBe(false));
   readable = true;
   // The press itself asks for the Board again, so the next one goes.
   await tray()

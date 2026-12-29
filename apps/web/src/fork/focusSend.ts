@@ -29,7 +29,6 @@ export async function sendBoardMessage(
     readonly answer: string | null;
     /** Why it can't go where it was going any more, or null. */
     readonly recheck: () => string | null;
-    readonly gt: ReturnType<typeof useGT>;
     /** Waits its moment first, with its card left behind. */
     readonly hold?: boolean;
     /** It has files, or a new thread to set up. */
@@ -37,9 +36,10 @@ export async function sendBoardMessage(
     /** Its time ran out, whatever becomes of it. */
     readonly onLate?: () => void;
   },
+  gt: ReturnType<typeof useGT>,
   send: (inLine: Pick<SendInput, "turn" | "recheck">) => Promise<BoardAnswerSendResult>,
 ): Promise<BoardAnswerSendResult> {
-  const { row, answer, recheck, gt } = input;
+  const { row, answer, recheck } = input;
   if (!readFocusTab("needs")) return send({});
   if (boardAnswerSending(row.key)) return { kind: "skipped" };
   const turn = enterOutbox({

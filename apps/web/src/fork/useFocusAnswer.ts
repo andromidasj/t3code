@@ -114,8 +114,8 @@ export function useFocusAnswer(
     setError(null);
     const space = readActiveSpaceViewKey();
     const slow = placed.kind === "new";
-    const line = { row, answer, recheck, gt, hold: true, slow };
-    void sendBoardMessage(line, async (turn) => {
+    const line = { row, answer, recheck, hold: true, slow };
+    void sendBoardMessage(line, gt, async (turn) => {
       const input = { itemKey: row.key, item: row.item, target: placed, text: answer };
       const result = await sendAnswer({ ...input, ...turn });
       if (result.kind === "sent") {

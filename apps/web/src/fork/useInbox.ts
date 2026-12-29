@@ -1032,10 +1032,10 @@ export function useMoveInboxAsk(
         row: latest,
         answer: null,
         recheck: boardAnswerRecheck(latest, environments, gt),
-        gt,
         slow: target.kind === "new",
         onLate: () => settle(false),
       },
+      gt,
       async (inLine) => {
         const sending = await sendAnswer({
           itemKey: latest.key,

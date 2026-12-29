@@ -295,8 +295,8 @@ export function BoardItemAnswer({
     const attachmentsFrom = fromReply && attached.count > 0 ? attached.draftId : undefined;
     const recheck = boardAnswerRecheck(asked, environments, gt);
     const slow = target.kind === "new" || attachmentsFrom !== undefined;
-    const line = { row: asked, answer: text, recheck, gt, slow };
-    const result = await sendBoardMessage(line, async (turn) => {
+    const line = { row: asked, answer: text, recheck, slow };
+    const result = await sendBoardMessage(line, gt, async (turn) => {
       const result = await sendAnswer({
         itemKey,
         item,

@@ -843,7 +843,7 @@ it.each(["types", "attaches", "is still attaching"] as const)(
     await expect.element(card(COVER)).toBeVisible();
     await userEvent.keyboard("1");
     await page.getByRole("button", { name: /up next/ }).click();
-    await page.getByRole("menuitem", { name: "Which region first?" }).click();
+    await page.getByRole("menuitem", { name: /^Has a question/ }).click();
     await tray().getByRole("button", { name: /West/ }).click();
     await vi.waitFor(() =>
       expect(outbox()).toEqual(["bakery/cover sending", expect.stringMatching(/ queued$/)]),

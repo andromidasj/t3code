@@ -306,6 +306,8 @@ export interface DeskAsk {
   readonly moved: boolean;
   /** The thread it goes to now where it was to start one, by its key; null for neither. */
   readonly joins: string | null;
+  /** Its answers start a thread. With no thread either, nowhere takes them yet. */
+  readonly starts: boolean;
 }
 
 /**
@@ -333,7 +335,7 @@ export function useDeskAsk(itemKey: string | null, listed: BoardItemRow | null):
     readonly place: string | null;
     readonly threadRef: ScopedThreadRef | null;
   } | null>(null);
-  if (row === null) return { row, threadRef: null, moved: false, joins: null };
+  if (row === null) return { row, threadRef: null, moved: false, joins: null, starts: false };
   const open = `${opens}:${row.key}`;
   const starts = now === null ? resolveInboxItemTarget(row, environments) : null;
   const place =
@@ -351,9 +353,12 @@ export function useDeskAsk(itemKey: string | null, listed: BoardItemRow | null):
     pin.place !== null &&
     drafted &&
     findBoardSentAnswer(sent, row.key, row.item) === null;
-  if (pinned) return { row, threadRef: pin.threadRef, moved: pin.place !== place, joins: null };
+  if (pinned) {
+    const moved = pin.place !== place;
+    return { row, threadRef: pin.threadRef, moved, joins: null, starts: pin.threadRef === null };
+  }
   if (pin?.open !== open || pin.place !== place) setPin({ open, place, threadRef: now });
-  return { row, threadRef: now, moved: false, joins };
+  return { row, threadRef: now, moved: false, joins, starts: starts?.kind === "new" };
 }
 
 /** Answers an ask, over the thread it was opened with: that never changes under what is typed. */
@@ -368,7 +373,7 @@ export function DeskAskDock(props: {
 }) {
   const gt = useGT();
   const { page, itemKey, loaded } = props;
-  const { row, threadRef, moved, joins } = props.ask;
+  const { row, threadRef, moved, joins, starts } = props.ask;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Board gave the ask a thread while nothing was typed for it: its composer opens over that one, once per thread
   useEffect(() => {
     if (joins !== null) countSplitOpen();
@@ -434,9 +439,9 @@ export function DeskAskDock(props: {
       {questionFirst ? null : (
         <span className="min-w-0 truncate font-medium text-foreground">{ask}</span>
       )}
-      {threadRef === null ? (
+      {starts ? (
         <span className="shrink-0">{gt`· starts a new thread`}</span>
-      ) : answersShow ? null : (
+      ) : threadRef === null || answersShow ? null : (
         // Its answers say where they go, and let that be changed.
         <AskThreadName threadRef={threadRef} />
       )}

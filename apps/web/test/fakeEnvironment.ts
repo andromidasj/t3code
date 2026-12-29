@@ -1023,12 +1023,12 @@ export function updateFakeThread(
   if (shellSubscriber === null) return;
   sequence += 1;
   Effect.runSync(
-    Queue.offer(shellSubscriber, {
-      kind: "thread.updated",
-      sequence,
-      location: "active",
-      thread: shellOf(thread),
-    }),
+    Queue.offer(
+      shellSubscriber,
+      thread.deleted
+        ? { kind: "thread.removed", sequence, location: "active", threadId: thread.id }
+        : { kind: "thread.updated", sequence, location: "active", thread: shellOf(thread) },
+    ),
   );
 }
 

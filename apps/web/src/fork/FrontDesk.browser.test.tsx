@@ -317,7 +317,9 @@ it("keeps each Space's draft through a switch, an upload running or not", async 
 });
 
 it("starts new work in the project it names, each with its own draft", async () => {
-  await using _env = await mountDesk({ oneSpace: true });
+  const board = structuredClone(BOARD);
+  board.desks[0]!.name = "render";
+  await using _env = await mountDesk({ board, oneSpace: true });
   const launched: Array<readonly [string, string]> = [];
   using _launch = answerRpc(
     ORCHESTRATION_V2_WS_METHODS.launchThread,
@@ -466,7 +468,7 @@ function threadAskingApproval(name: string, prompt: string | undefined): FakeThr
         nativeRequestRef: null,
         kind: "command",
         status: "pending",
-        responseCapability: { type: "message" },
+        responseCapability: { type: "live" },
         createdAt: REQUEST_AT,
         resolvedAt: null,
       } as NonNullable<FakeThread["runtimeRequests"]>[number],
@@ -635,6 +637,8 @@ it("keeps an answer that was to start a thread when the ask names one, until the
     desks: Array<Omit<(typeof BOARD)["desks"][number], "thread"> & { thread?: string }>;
   };
   delete board.desks[0]!.thread;
+  // The project an answer of its starts a thread in, matched by name.
+  board.desks[0]!.name = "render";
   await using _env = await mountDesk({ board });
   await row(/Send the launch note\?/).click();
   await vi.waitFor(() => expect(target()).toMatch(/starts a new thread/));
@@ -658,7 +662,7 @@ it("holds an answer when its thread goes, though the desk has another", async ()
   await using _env = await mountDesk({ board });
   await row(/Send the launch note\?/).click();
   await typeTo(/Answer\s*Send the launch note\?/, "Hold it");
-  act(() => updateFakeThread({ ...REPLY_THREAD, deleted: true }));
+  act(() => updateFakeThread({ ...REPLY_THREAD, deleted: true }, { detail: true }));
   await expect.element(page.getByText(/What you wrote is still here/)).toBeVisible();
   await expect.element(page.getByText("Hold it")).toBeVisible();
   await userEvent.keyboard("{Enter}");

@@ -57,7 +57,9 @@ function reopenFocusRow(key: string) {
   }));
 }
 
-/** Every answer let go so far, whether it went out or not. */
+/** A machine that takes longer than this over an answer holds up no other decision. */
+const ORDER_MS = 2_000;
+/** Over once every answer let go so far went out, or had its time to. */
 let released: Promise<unknown> = Promise.resolve();
 
 /** Sends the held answer now. One that doesn't go out puts its ask back. */
@@ -84,16 +86,14 @@ export function releaseHeldAnswer(): void {
         going: state.going.filter((key) => key !== held.key),
       }));
     });
-  released = Promise.all([released, out]);
+  const late = new Promise((resolve) => setTimeout(resolve, ORDER_MS));
+  released = Promise.all([released, Promise.race([out, late])]);
 }
-
-/** A machine that takes longer than this holds up no other decision. */
-const ORDER_MS = 2_000;
 
 /** Lets the held answer go and waits for it, so what is decided after it also arrives after it. */
 export function heldAnswerOut(): Promise<unknown> {
   releaseHeldAnswer();
-  return Promise.race([released, new Promise((resolve) => setTimeout(resolve, ORDER_MS))]);
+  return released;
 }
 
 /** Answers go out in the order given: the held one before `key`'s, unless that one was itself held. */

@@ -69,7 +69,7 @@ it("takes an answer back in its place, unsent", async () => {
   expect(leftAnswerDelay()).toBeNull();
 });
 
-it("keeps holding the next answer while the one before goes out, and lets it go before any other", () => {
+it("keeps holding the next answer while the one before goes out, and lets it go before any other", async () => {
   const next = vi.fn(() => Promise.resolve(true));
   holdAnswer("a", "Yes", () => {
     releaseHeldBefore("a");
@@ -81,6 +81,7 @@ it("keeps holding the next answer while the one before goes out, and lets it go 
   releaseHeldBefore("c");
   expect(next).toHaveBeenCalledOnce();
   useFocusHold.setState({ going: [] });
+  await vi.advanceTimersByTimeAsync(HOLD_MS);
 });
 
 it("holds one at a time: the next one sends the one before", () => {

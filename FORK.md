@@ -677,7 +677,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      before an answer goes, and an ask that changed keeps what was typed and sends nothing; nor does one
      whose Board can't be read. An ask whose own thread is gone asks where its answer should go instead of
      passing on to the desk's. One window at a time sends for an ask (a Web Lock, where there is https). An approval
-     shows its whole command and takes no digit, and goes at once; a secret, a link, a plan or several questions open the
+     shows its whole command and takes no digit, and is never held; a secret, a link, a plan or several questions open the
      thread. The list's suites run with the view set to the list (`test/browserSetup.ts`).
    - Artifacts: the pages, plans and images your bots make, with every version of each. Its row is
      under Projects in the Inbox's places, or under Board with Spaces off, and its number is how

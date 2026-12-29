@@ -8,12 +8,13 @@ import { useEnvironments } from "~/state/environments";
 import { deskAsksRead } from "./board.logic";
 import type { BoardDesk } from "./boardData";
 import { FOCUS_ARTICLE_CLASS } from "./FocusCard";
+import { FocusBurst } from "./FocusReward";
 import { FocusSentLine, FocusUndoButton } from "./FocusTray";
 import { inboxClosedDay, inboxTabCount, isClosedAsk } from "./inbox.logic";
 import { InboxGroup } from "./InboxListRow";
 import { InboxBoardFailed, InboxTabEmpty, InboxThreadRow } from "./InboxPage";
 import { InboxZero } from "./InboxZero";
-import type { FocusModel } from "./useFocus";
+import { focusClearedToday, type FocusModel } from "./useFocus";
 import { useOpenThread } from "./useInbox";
 
 /**
@@ -36,6 +37,7 @@ export function FocusEnd(props: {
   const failed = board.failed.length > 0;
   const unread = desks.filter((desk) => !deskAsksRead(desk));
   const allRead = !failed && unread.length === 0 && (board.data?.desks.length ?? 0) > 0;
+  const cleared = focusClearedToday(focus, new Date(focus.now));
   if (replies.length === 0 && allRead) {
     return (
       <div className="relative min-h-0 flex-1 overflow-y-auto">
@@ -46,6 +48,8 @@ export function FocusEnd(props: {
                 isClosedAsk(entry) && inboxClosedDay(entry.at, new Date(focus.now)) === "today",
             ).length
           }
+          clearedToday={cleared}
+          burst={<FocusBurst />}
           snoozed={inboxTabCount(all, "snoozed")}
           {...(wait.length === 0 ? {} : { wait: { count: wait.length, onOpen: props.onWait } })}
         />
@@ -94,11 +98,15 @@ export function FocusEnd(props: {
             {/* The question's place on the card before it. */}
             <header className="flex min-w-0 flex-col gap-2.5">
               <SentRow />
-              <h2 className="font-semibold text-2xl leading-tight tracking-tight">
+              <h2 className="relative w-fit font-semibold text-2xl leading-tight tracking-tight">
                 {allRead
                   ? gt`That's every decision for today`
                   : gt`Nothing else to decide that could be read`}
+                {allRead ? <FocusBurst /> : null}
               </h2>
+              {cleared === 0 ? null : (
+                <p className="text-muted-foreground text-sm">{gt`${{ count: cleared }} cleared today`}</p>
+              )}
             </header>
             {/* Rows are inset for their hover; their text lines up with the heading. */}
             <div className="-mx-3">

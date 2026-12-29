@@ -1,7 +1,7 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT } from "gt-react";
-import { ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
+import { ArrowUpRightIcon, ChevronRightIcon, FolderKanbanIcon } from "lucide-react";
 import { Fragment, useId, type ReactNode } from "react";
 
 import { Badge } from "~/components/ui/badge";
@@ -12,6 +12,7 @@ import { cn } from "~/lib/utils";
 import { useThreadShell } from "~/state/entities";
 
 import { useAskMarkdown } from "./askMarkdown";
+import { askProject } from "./askProject.logic";
 import { AskQuestions } from "./AskQuestions";
 import { AskReturnedFolds, AskReturnedText } from "./AskReturned";
 import { AskFold, AskTurnLine } from "./AskTurns";
@@ -26,7 +27,9 @@ import { useFocusStore } from "./focusView";
 import { useForkSettings } from "./forkSettings";
 import { Age, inboxThreadTitle } from "./InboxSidebar";
 import { inboxAriaKeyShortcut, inboxShortcutLabel } from "./inboxShortcuts.logic";
-import { scopedLinkRef, useOpenThread } from "./useInbox";
+import { useOpenInboxProject, useProjectName } from "./InboxProjects";
+import { useInboxMode } from "./inboxView";
+import { scopedLinkRef, useInbox, useOpenThread } from "./useInbox";
 
 /** Where a decision's card sits, the same over the tray as over its chat's composer. */
 export const FOCUS_ARTICLE_CLASS = "chat-content-lane flex flex-col gap-6 pt-8 pb-8 outline-none";
@@ -159,6 +162,7 @@ export function FocusCard(props: {
                   {gt({ context: "badge on an ask whose date has come" })`Due`}
                 </Badge>
               ) : null,
+              <AskProjectPill key="project" row={row} />,
             ]}
           />
           <FocusQuestion id={props.titleId}>{plainBoardText(item.ask)}</FocusQuestion>
@@ -201,6 +205,27 @@ export function FocusCard(props: {
         </div>
       </div>
     </AskBoardLinks>
+  );
+}
+
+/** The project an ask is about, where that is plain, and the way to it. */
+function AskProjectPill(props: { readonly row: BoardItemRow }) {
+  const gt = useGT();
+  const project = askProject(useInbox(useInboxMode()).all.projects, props.row);
+  const name = useProjectName(project);
+  const openProject = useOpenInboxProject();
+  if (project === null) return null;
+  return (
+    <button
+      type="button"
+      data-focus-project={project.key}
+      aria-label={gt`Open the project ${{ name }}`}
+      onClick={() => void openProject(project.key)}
+      className="flex h-5 min-w-0 max-w-56 cursor-pointer items-center gap-1 rounded-full bg-foreground/5 px-2 outline-none transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+    >
+      <FolderKanbanIcon aria-hidden className="size-3 shrink-0" />
+      <span className="truncate">{name}</span>
+    </button>
   );
 }
 

@@ -20,7 +20,7 @@ import { AnswerRouteMenu } from "./BoardItemAnswer";
 import { BoardNewThreadControls } from "./BoardNewThreadControls";
 import { useBoardSentAnswers } from "./boardSentAnswers";
 import { heldEntry, useFocusOutbox } from "./focusOutbox";
-import { focusPageActions, useFocusStore } from "./focusView";
+import { focusPageActions, noteFocusPress, useFocusStore } from "./focusView";
 import { useForkSettings } from "./forkSettings";
 import type { InboxModel, InboxMovePlace } from "./inbox.logic";
 import { InboxMoveMenuItems } from "./InboxMoveMenu";
@@ -62,11 +62,22 @@ export function FocusTray(props: {
         <ComposerSurface.Host>
           <section
             aria-label={gt`Answer`}
-            className="relative z-10 flex flex-col gap-1.5 rounded-2xl p-2.5 pb-1.5"
+            className="@container/focus-tray relative z-10 flex flex-col gap-1.5 rounded-2xl p-2.5 pb-1.5"
           >
-            <div className="flex h-8 min-w-0 items-center gap-2 ps-1 text-muted-foreground text-xs sm:h-7">
-              <div className="flex min-w-0 flex-1 items-center gap-1">{props.destination}</div>
-              <div className="flex shrink-0 items-center gap-1">{props.actions}</div>
+            {/* Too narrow for both, the actions take a line of their own. */}
+            <div className="flex min-w-0 items-center gap-2 ps-1 text-muted-foreground text-xs *:h-8 sm:*:h-7 @max-xl/focus-tray:flex-col @max-xl/focus-tray:items-stretch @max-xl/focus-tray:gap-0.5">
+              <div
+                data-focus-route
+                className="@container/answer-route flex min-w-0 flex-1 items-center gap-1 @max-xl/focus-tray:flex-none"
+              >
+                {props.destination}
+              </div>
+              <div
+                data-focus-actions
+                className="flex shrink-0 items-center gap-1 @max-xl/focus-tray:-ms-2.5"
+              >
+                {props.actions}
+              </div>
             </div>
             <div className="flex h-21 min-w-0 flex-col justify-center sm:h-19">
               {props.children}
@@ -169,6 +180,7 @@ export function FocusOptions(props: {
             onClick={(event) => {
               // A double-click's second click was meant for the decision before.
               if (event.detail > 1 || props.locked) return;
+              noteFocusPress(event.currentTarget, option.label);
               props.onPick(index);
             }}
           >

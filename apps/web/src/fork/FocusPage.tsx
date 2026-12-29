@@ -3,13 +3,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import {
-  ArrowLeftIcon,
-  ChevronDownIcon,
-  ListTodoIcon,
-  MessagesSquareIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { ArrowLeftIcon, ListTodoIcon, MessagesSquareIcon, TriangleAlertIcon } from "lucide-react";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   useEffect,
@@ -29,7 +23,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "~/components/ui/empty";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/WorkspaceBreadcrumb";
@@ -39,16 +32,16 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { cn } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
+import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 
 import { askCitationMessageId } from "./askCitation";
-import { findBoardItem, boardAskState, plainBoardText, type BoardItemRow } from "./board.logic";
+import { findBoardItem, boardAskState, type BoardItemRow } from "./board.logic";
 import { boardAnswerPreview, boardItemAnswers } from "./boardAnswer.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardRefreshStatus } from "./boardPanels";
 import { readBoardSentAnswers, useAnsweredBoardData } from "./boardSentAnswers";
 import {
   EMPTY_FOCUS_QUEUE,
-  focusProgress,
   nextFocus,
   shownFocusQueue,
   stepFocus,
@@ -56,7 +49,9 @@ import {
 } from "./focus.logic";
 import { FOCUS_ARTICLE_CLASS, FocusAnswerList, FocusCard } from "./FocusCard";
 import { FocusEnd } from "./FocusEnd";
+import { FocusProgressLine, useFocusRowName } from "./FocusProgress";
 import { FocusRequestCard, FocusRequestTray } from "./FocusRequest";
+import { FocusAnswerFlash, useFocusEntrance } from "./FocusReward";
 import {
   focusAnswersCut,
   FocusAskTray,
@@ -79,6 +74,7 @@ import {
   noteFocusSent,
   readFocusQueue,
   registerFocusPage,
+  rewardFocusAnswer,
   useFocusStore,
   writeFocusQueue,
 } from "./focusView";
@@ -90,7 +86,6 @@ import { InboxAskScroll, useMarkInboxAskRead } from "./InboxItemView";
 import { inboxKeyActs } from "./inboxKeys";
 import { InboxFindAsk } from "./InboxPage";
 import { hasInboxReply, saveReply, useInboxReplyHere } from "./inboxReply";
-import { useInboxRequestLabels } from "./InboxRequestBar";
 import { useInboxRequestThread } from "./inboxRequests";
 import { InboxRightPanel, useInboxPanelRef } from "./InboxRightPanel";
 import { dropSecondPress } from "./inboxSecondPress";
@@ -99,7 +94,7 @@ import {
   matchesInboxShortcut,
   type InboxShortcutId,
 } from "./inboxShortcuts.logic";
-import { inboxThreadTitle, useInboxTabLabels } from "./InboxSidebar";
+import { useInboxTabLabels } from "./InboxSidebar";
 import { InboxSplitChat } from "./InboxSplitChat";
 import { useInboxUiStore } from "./inboxUiStore";
 import {
@@ -142,6 +137,16 @@ const focusArticle = (node: HTMLElement | null) => {
   node.focus({ preventScroll: true });
 };
 
+/** Whether a decision that is over was answered here, not moved or closed by its bot. */
+const answeredNow = (key: string): boolean => {
+  const sentAt = Date.parse(readBoardSentAnswers()[key]?.sentAt ?? "");
+  const at = Math.max(sentAt || 0, useFocusStore.getState().acted[key] ?? 0);
+  return (
+    Date.now() - at < 60_000 ||
+    useFocusOutbox.getState().entries.some((entry) => entry.key === key && entry.left)
+  );
+};
+
 /** What was answered goes with it: a reply or conversation left open must not open on the next. */
 const closeChat = () => {
   useFocusStore.setState({ replyKey: null });
@@ -166,12 +171,20 @@ export function FocusPage() {
   const panelRef = useInboxPanelRef();
   const { inboxShortcuts } = useForkSettings();
   // A Space switch brings back the ask it was left on. One whose Board can't say is not waited for.
+  const leaving = useInboxUiStore((state) => state.threadReturn !== null);
   const returning = useInboxUiStore(
-    (state) => state.spaceReturn !== null && !(ready && state.spaceReturn.waitingFor !== null),
+    (state) =>
+      state.threadReturn !== null ||
+      (state.spaceReturn !== null && !(ready && state.spaceReturn.waitingFor !== null)),
   );
   const answered = useAnsweredBoardData(true);
   const requestThread = useInboxRequestThread();
   const pageRef = useRef<HTMLDivElement>(null);
+  /** The decision the right panel is maximized over, and the width it is kept at there. */
+  const [covered, setCovered] = useState<{
+    readonly key: string | null;
+    readonly width: number;
+  } | null>(null);
   const inWait = inboxWait === true;
   useInboxStepKeys(all);
   useOpenLastAnswerKey(null, () => pageRef.current);
@@ -221,7 +234,9 @@ export function FocusPage() {
   };
 
   const adopted = unnamed && !returning ? currentKey : null;
+  const toList = useRef(false);
   const adopt = useStableCallback(() => {
+    if (toList.current) return;
     const row = currentKey === null ? undefined : focus.rows.get(currentKey);
     if (row !== undefined) void open(row, false);
   });
@@ -229,11 +244,18 @@ export function FocusPage() {
   useEffect(() => {
     if (adopted !== null) adopt();
   }, [adopt, adopted]);
+  const showList = async () => {
+    // The list opens on its rows, not on the decision this address names.
+    toList.current = true;
+    closeChat();
+    await goTo({});
+    useFocusStore.setState({ asList: true });
+  };
   const leaveRequest = useStableCallback(() => void goTo({}));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an address of a request that is over goes to what is waiting now
   useEffect(() => {
-    if (goneRequest) leaveRequest();
-  }, [goneRequest, leaveRequest]);
+    if (goneRequest && !returning) leaveRequest();
+  }, [goneRequest, leaveRequest, returning]);
 
   const shownIn = useRef(spaceKey);
   const enterSpace = useStableCallback((entered: string) => {
@@ -256,7 +278,7 @@ export function FocusPage() {
   const startAgain = useStableCallback(() => {
     const away = Date.now() - lastSeenAt > NEW_SITTING_MS;
     lastSeenAt = Date.now();
-    if (!away || replying || expanded) return;
+    if (!away || replying || expanded || returning) return;
     writeFocusQueue(spaceKey, EMPTY_FOCUS_QUEUE);
     if (!inWait && routeKey !== null && focus.queue.order.includes(routeKey)) void goTo({});
   });
@@ -278,12 +300,18 @@ export function FocusPage() {
   const left = useRef(false);
   const advance = useStableCallback((key: string) => {
     // An answer can go through after the page, or the ask, was left: the user is elsewhere now.
-    if (left.current || key !== currentKey) return;
+    if (left.current || key !== currentKey || useInboxUiStore.getState().threadReturn !== null) {
+      return;
+    }
     const sent = readBoardSentAnswers()[key];
     if (sent !== undefined && Date.now() - Date.parse(sent.sentAt) < 60_000) {
       noteFocusSent(key);
     }
+    if (answeredNow(key)) rewardFocusAnswer(key);
     dropSecondPress();
+    // What its links opened was for this one.
+    if (panelRef !== null) useRightPanelStore.getState().closeAllSurfaces(panelRef);
+    useInboxUiStore.setState({ panelLink: null });
     if (inWait) {
       closeChat();
       void goTo({ inboxWait: true });
@@ -383,6 +411,14 @@ export function FocusPage() {
     const page = pageRef.current;
     if (page === null) return;
     const platform = navigator.platform;
+    if (covered !== null) {
+      // The panel is in front: nothing answers what it covers, and Back uncovers it.
+      if (!matchesInboxShortcut(event, inboxShortcuts, "back", platform)) return;
+      if (!inboxKeyActs(event, "back", inboxShortcuts, { router, surface: page })) return;
+      event.preventDefault();
+      setCovered(null);
+      return;
+    }
     const scope = { router, surface: page };
     const press = (id: InboxShortcutId, selector: string) => {
       const target = page.querySelector<HTMLElement>(selector);
@@ -420,15 +456,24 @@ export function FocusPage() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [onKeyDown]);
 
+  const panelShown = useRightPanelStore((state) => {
+    if (panelRef === null) return false;
+    const panel = selectThreadRightPanelState(state.byThreadKey, panelRef);
+    return panel.isOpen && panel.surfaces.length > 0;
+  });
+  if (covered !== null && (!panelShown || covered.key !== currentKey)) setCovered(null);
+  const maximized = covered !== null;
+  const toggleMaximized = () =>
+    setCovered(maximized ? null : { key: currentKey, width: pageRef.current?.offsetWidth ?? 0 });
+
   const connectBoard = () => void navigate({ to: "/settings/labs" });
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const queue = shownQueue(focus.queue);
-  const progress = focusProgress(queue, currentKey);
   const following = nextFocus(queue, currentKey);
   const followingRow = following === null ? undefined : focus.rows.get(following);
   const nameOf = useFocusRowName();
   const idle =
-    inWait || progress.place === null
+    inWait || currentKey === null || !queue.order.includes(currentKey)
       ? null
       : followingRow === undefined
         ? gt`The last one for today`
@@ -446,7 +491,13 @@ export function FocusPage() {
           ref={pageRef}
           data-focus-page
           data-inbox-main
-          className="@container/inbox flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+          inert={maximized}
+          data-chat-column-maximized-away={maximized || undefined}
+          className={cn(
+            "@container/inbox flex min-h-0 min-w-0 flex-col bg-background",
+            maximized ? "absolute inset-y-0 left-0 max-w-full opacity-0" : "flex-1",
+          )}
+          style={covered === null ? undefined : { width: covered.width }}
         >
           <WorkspacePageHeader electron={isElectron} className="relative bg-background">
             <WorkspaceBreadcrumb ariaLabel={gt`Inbox breadcrumb`} className="shrink-0">
@@ -458,19 +509,19 @@ export function FocusPage() {
                 </h1>
               </WorkspaceBreadcrumbItem>
             </WorkspaceBreadcrumb>
-            {inWait || progress.left === 0 || !ready ? null : (
+            {inWait || today.length === 0 || !ready ? null : (
               <FocusProgressLine
-                {...progress}
-                current={currentKey}
+                focus={focus}
                 queue={queue}
-                rows={today}
+                current={currentKey}
                 onOpen={(key) => void openKey(key)}
+                onList={() => void showList()}
               />
             )}
             <div className="min-w-0 flex-1" />
-            <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+            <div className="flex min-w-0 items-center gap-1 *:shrink-0 [-webkit-app-region:no-drag]">
               {undoHere ? (
-                <span className="flex px-2 text-muted-foreground">
+                <span className="flex min-w-0 shrink! px-2 text-muted-foreground *:min-w-0 *:shrink">
                   <FocusUndoButton named />
                 </span>
               ) : null}
@@ -492,19 +543,24 @@ export function FocusPage() {
                 <Button
                   size="xs"
                   variant="ghost-muted"
+                  data-focus-wait
+                  aria-label={gt`${{ count: wait.length }} can wait`}
                   onClick={() => {
                     closeChat();
                     void goTo({ inboxWait: true });
                   }}
                 >
                   <ListTodoIcon />
-                  {gt`${{ count: wait.length }} can wait`}
+                  <span className="@max-xl/inbox:hidden">{gt`${{ count: wait.length }} can wait`}</span>
+                  <span className="hidden tabular-nums @max-xl/inbox:inline">{wait.length}</span>
                 </Button>
               )}
               <BoardRefreshStatus board={board} onConnect={connectBoard} />
             </div>
           </WorkspacePageHeader>
-          {goneAsk !== null ? (
+          {leaving ? (
+            <FocusGhost />
+          ) : goneAsk !== null ? (
             <InboxFindAsk
               find={{ key: goneAsk, environmentId: null }}
               gone={goneAsk}
@@ -565,100 +621,16 @@ export function FocusPage() {
             />
           )}
         </div>
-        {panelRef === null ? null : <InboxRightPanel hostRef={panelRef} replyTo={replyTo} />}
+        {panelRef === null ? null : (
+          <InboxRightPanel
+            hostRef={panelRef}
+            replyTo={replyTo}
+            maximize={{ maximized, onToggle: toggleMaximized }}
+          />
+        )}
+        <FocusAnswerFlash />
       </div>
     </SidebarInset>
-  );
-}
-
-/** A decision by name: the ask itself, or what a thread's request needs. */
-function useFocusRowName() {
-  const gt = useGT();
-  const labels = useInboxRequestLabels();
-  return (row: FocusRow): string =>
-    row.kind === "item"
-      ? plainBoardText(row.row.item.ask)
-      : `${labels[row.request]}: ${row.title ?? inboxThreadTitle(row.thread.title, gt)}`;
-}
-
-/**
- * "3 of 7", which opens the others by name, and a mark for each: done, open, to do. Past a dozen,
- * one line that fills.
- */
-function FocusProgressLine(props: {
-  readonly place: number | null;
-  readonly total: number;
-  readonly left: number;
-  readonly current: string | null;
-  readonly queue: FocusModel["queue"];
-  readonly rows: FocusModel["today"];
-  readonly onOpen: (key: string) => void;
-}) {
-  const gt = useGT();
-  const nameOf = useFocusRowName();
-  const { place, total, left, queue } = props;
-  const done = total - left;
-  const others = props.rows.filter((row) => row.key !== props.current);
-  const count =
-    place === null
-      ? gt`${{ count: left }} for today`
-      : gt({ context: "a decision's place among today's" })`${{ place }} of ${{ total }}`;
-  return (
-    <div className="flex min-w-0 items-center gap-2 text-muted-foreground text-xs [-webkit-app-region:no-drag]">
-      {others.length === 0 ? (
-        <span data-focus-progress className="shrink-0 px-2 tabular-nums">
-          {count}
-        </span>
-      ) : (
-        <Menu>
-          <MenuTrigger
-            render={<Button size="xs" variant="ghost-muted" />}
-            aria-label={gt({
-              context: "opens a menu of the other decisions",
-            })`${{ count }}, up next`}
-          >
-            <span data-focus-progress className="tabular-nums">
-              {count}
-            </span>
-            <ChevronDownIcon />
-          </MenuTrigger>
-          <MenuPopup align="start" className="max-w-96">
-            {others.map((row) => (
-              <MenuItem key={row.key} onClick={() => props.onOpen(row.key)}>
-                <span className="min-w-0 truncate">{nameOf(row)}</span>
-              </MenuItem>
-            ))}
-          </MenuPopup>
-        </Menu>
-      )}
-      {total < 2 ? null : total <= 12 ? (
-        <span aria-hidden className="flex items-center gap-1 @max-md/inbox:hidden">
-          {queue.order.map((key) => (
-            <span
-              key={key}
-              className={cn(
-                "h-1 w-4 rounded-full",
-                key === props.current
-                  ? "bg-primary"
-                  : queue.done.includes(key)
-                    ? "bg-primary/40"
-                    : "bg-muted-foreground/20",
-              )}
-            />
-          ))}
-        </span>
-      ) : (
-        <span
-          aria-hidden
-          className="h-1 w-32 overflow-hidden rounded-full bg-muted-foreground/20 @max-md/inbox:hidden"
-        >
-          <span
-            className="block h-full rounded-full bg-primary"
-            style={{ width: `${(done / total) * 100}%` }}
-          />
-        </span>
-      )}
-    </div>
   );
 }
 
@@ -684,6 +656,7 @@ function FocusAsk(props: {
   const gt = useGT();
   const titleId = useId();
   const { row, panelRef } = props;
+  const entering = useFocusEntrance();
   const openItem = useOpenInboxItem();
   const destination = useAskDestination(row);
   const answer = useFocusAnswer(row, destination, () => props.advance(row.key));
@@ -726,7 +699,7 @@ function FocusAsk(props: {
         data-ask-message={askCitationMessageId(row)}
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={FOCUS_ARTICLE_CLASS}
+        className={cn(FOCUS_ARTICLE_CLASS, entering && "focus-enter")}
       >
         <FocusCard row={row} titleId={titleId} threadRef={undefined} panelRef={panelRef} />
         {answer.open && focusAnswersCut(labels) ? <FocusAnswerList labels={labels} /> : null}
@@ -862,6 +835,7 @@ function FocusThreadRequest(props: {
   const gt = useGT();
   const titleId = useId();
   const { entry, panelRef } = props;
+  const entering = useFocusEntrance();
   const next = () => props.advance(entry.key);
   const request = useFocusRequest(entry, next);
   if (props.open && panelRef !== null && !props.over) {
@@ -893,7 +867,7 @@ function FocusThreadRequest(props: {
           data-focus-request
           aria-labelledby={titleId}
           tabIndex={-1}
-          className={FOCUS_ARTICLE_CLASS}
+          className={cn(FOCUS_ARTICLE_CLASS, entering && "focus-enter")}
         >
           <FocusRequestCard entry={entry} titleId={titleId} request={request} />
         </article>

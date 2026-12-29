@@ -4,6 +4,7 @@ import {
   DEFAULT_FORK_SETTINGS,
   normalizeThreadPlacementOverrides,
   readForkSettings,
+  updateForkSettings,
 } from "./forkSettings";
 import { FORK_SETTINGS_STORAGE_KEY } from "./forkSettingsKey";
 
@@ -79,8 +80,31 @@ describe("inboxShortcuts", () => {
     expect(saved).toEqual({
       ...DEFAULT_FORK_SETTINGS.inboxShortcuts,
       conversation: "mod+y",
-      openInbox: "mod+alt+shift+i",
+      openInbox: "mod+alt+f",
     });
+  });
+
+  it("moves an untouched ⌥⇧⌘I to Open Needs you's new default once, and leaves every choice", () => {
+    const openInbox = (saved: object, rest: object = {}) =>
+      readForkSettings(storage({ inboxShortcuts: saved, ...rest })).inboxShortcuts.openInbox;
+    expect(openInbox({ openInbox: "mod+alt+shift+i" })).toBe("mod+alt+f");
+    expect(openInbox({ openInbox: "mod+shift+alt+i" })).toBe("mod+alt+f");
+    expect(openInbox({ openInbox: "mod+alt+j" })).toBe("mod+alt+j");
+    expect(openInbox({ openInbox: "" })).toBe("");
+    expect(openInbox({ openInbox: "mod+alt+shift+i", searchList: "mod+alt+f" })).toBe(
+      "mod+alt+shift+i",
+    );
+    // Picked again since, it is a choice.
+    const store = new Map<string, string>();
+    const saves = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    };
+    updateForkSettings(
+      { inboxShortcuts: { ...DEFAULT_FORK_SETTINGS.inboxShortcuts, openInbox: "mod+alt+shift+i" } },
+      saves,
+    );
+    expect(readForkSettings(saves).inboxShortcuts.openInbox).toBe("mod+alt+shift+i");
   });
 });
 

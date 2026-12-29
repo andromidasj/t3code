@@ -10,15 +10,14 @@ import {
   boardProjectEntries,
   chunkProgress,
   formatElapsed,
+  activeProjectCount,
   groupProjects,
   homeProjectLinks,
   homeProjects,
-  pickProjectWidgets,
   projectHealth,
   projectMilestones,
   projectPill,
   projectSearchHit,
-  projectWidgetLine,
   verifiedStage,
 } from "./homeProjects.logic";
 import { sidebarThreadKey } from "./sidebarHierarchy";
@@ -515,6 +514,7 @@ describe("Projects entries", () => {
 
 describe("Projects list", () => {
   const entry = (name: string, extra: object = {}) => ({
+    key: `studio/${name}`,
     project: {
       name,
       plan: parseBoardPayload({
@@ -537,7 +537,34 @@ describe("Projects list", () => {
       ["inProgress", ["Under way 1", "Under way 2"]],
       ["waiting", ["Waiting, with work under way"]],
       ["upNext", ["Rest 1", "Rest 2"]],
+      ["completed", []],
+      ["hidden", []],
     ]);
+  });
+
+  it("sets finished and hidden projects apart, and counts neither", () => {
+    const done = { title: "Draft", state: "done", note: "" };
+    const all = [
+      entry("Finished", { chunks: [done, done] }),
+      entry("Finished, but waiting", {
+        chunks: [done],
+        waiting: { on: "Legal", since: "2026-12-15T18:00:00.000Z" },
+      }),
+      entry("Almost", { chunks: [done, { title: "Ship", state: "todo", note: "" }] }),
+      entry("Put away", { chunks: active }),
+      entry("No steps"),
+    ];
+    const hidden = new Set(["studio/Put away"]);
+    expect(
+      groupProjects(all, hidden).map(({ id, entries }) => [id, entries.map((e) => e.project.name)]),
+    ).toEqual([
+      ["inProgress", []],
+      ["waiting", ["Finished, but waiting"]],
+      ["upNext", ["Almost", "No steps"]],
+      ["completed", ["Finished"]],
+      ["hidden", ["Put away"]],
+    ]);
+    expect(activeProjectCount(all, hidden)).toBe(3);
   });
 
   it("counts a project's chunks, else its checkpoints, else nothing", () => {
@@ -560,42 +587,5 @@ describe("Projects list", () => {
       kind: "milestone",
       title: "Contract",
     });
-  });
-});
-
-describe("project widgets", () => {
-  const entry = (name: string, pinned: boolean) => ({
-    name,
-    project: { plan: { pinned } },
-  });
-
-  it("shows the pinned projects, else the first four by priority", () => {
-    const listed = ["A", "B", "C", "D", "E"].map((name) => entry(name, false));
-    expect(pickProjectWidgets(listed).map((widget) => widget.name)).toEqual(["A", "B", "C", "D"]);
-    const pinned = [entry("A", false), entry("B", true), entry("C", false), entry("D", true)];
-    expect(pickProjectWidgets(pinned).map((widget) => widget.name)).toEqual(["B", "D"]);
-  });
-
-  it("says who it waits on, else its live run, else the active chunk's note, else what's next", () => {
-    const now = Date.parse("2026-12-21T19:00:00.000Z");
-    const waiting = { on: "Legal", since: "2026-12-19T15:00:00.000Z" };
-    const chunks = [
-      { title: "Draft", state: "active", note: "Second pass" },
-      { title: "Review", state: "waiting", note: "With legal" },
-    ] as const;
-    const line = (extra: object, run: string | null = null) =>
-      projectWidgetLine({ chunks: null, waiting: null, next: "Ship", ...extra }, run, now);
-    expect(line({ chunks, waiting }, "Export")).toEqual({
-      kind: "waiting",
-      on: "Legal",
-      elapsed: "2d",
-    });
-    expect(line({ chunks }, "Export")).toEqual({ kind: "run", text: "Export" });
-    expect(line({ chunks })).toEqual({ kind: "note", text: "Second pass" });
-    expect(line({ chunks: [{ title: "Draft", state: "active", note: "" }] })).toEqual({
-      kind: "next",
-      text: "Ship",
-    });
-    expect(line({ next: "" })).toBeNull();
   });
 });

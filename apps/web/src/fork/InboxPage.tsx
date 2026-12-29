@@ -10,6 +10,7 @@ import {
   BotIcon,
   CircleCheckIcon,
   EllipsisIcon,
+  FocusIcon,
   FolderKanbanIcon,
   HandIcon,
   InboxIcon,
@@ -73,9 +74,10 @@ import {
   type BoardSentAnswers,
 } from "./boardSentAnswers";
 import { FocusPage } from "./FocusPage";
-import { useFocusTab } from "./focusView";
+import { useFocusMode, useFocusStore, useFocusTab } from "./focusView";
 import { updateForkSettings } from "./forkSettings";
-import { groupProjects, type ProjectGroup } from "./homeProjects.logic";
+import { useHiddenProjects } from "./hiddenProjects";
+import { groupProjects, isQuietProjectGroup, type ProjectGroup } from "./homeProjects.logic";
 import { useSpaceOfDesk } from "./useSpaceScope";
 import {
   findInboxAsk,
@@ -215,13 +217,22 @@ function InboxListPage() {
     useSearch({ from: "/_chat/inbox" });
   const { all, model: picked, filter, setFilter, data } = useInbox(inboxMode);
   const { environments } = useEnvironments();
-  const spaceReturn = useInboxUiStore((state) => state.spaceReturn);
+  const returning = useInboxUiStore(
+    (state) => state.spaceReturn !== null || state.threadReturn !== null,
+  );
   const model = useSearchedInboxModel(picked);
   useInboxStepKeys(model);
   const search = useInboxSearch(tab);
   const board = useBoardData(inboxMode);
   const navigate = useNavigate();
   const labels = useInboxTabLabels();
+  const { hidden: hiddenProjects } = useHiddenProjects();
+  const focusMode = useFocusMode();
+  // Focus's name is its page's; its list goes by its own.
+  const title =
+    tab === "needs"
+      ? gt({ context: "inbox tab of asks waiting on the user" })`Needs you`
+      : labels[tab];
   const askKey = useInboxItemScope(inboxItem ?? null);
   const replyTo = useAnswerableAskKey(askKey);
   const panelRef = useInboxPanelRef();
@@ -311,7 +322,7 @@ function InboxListPage() {
         <InboxProjectPanel
           key={inboxProject}
           entry={project}
-          sequence={inboxSequence(model, "projects")}
+          sequence={inboxSequence(model, "projects", undefined, hiddenProjects)}
           panelRef={projectPanelRef}
           unknown={boardAskState(board, inboxProject) === "unknown"}
           pending={pending}
@@ -371,7 +382,7 @@ function InboxListPage() {
     inboxItem !== undefined &&
     inboxItem !== shownAsk &&
     askKey === null &&
-    spaceReturn === null &&
+    !returning &&
     boardAskState(board, inboxItem) === "gone"
       ? inboxItem
       : null;
@@ -421,9 +432,22 @@ function InboxListPage() {
           >
             <WorkspaceBreadcrumb ariaLabel={gt`Inbox breadcrumb`}>
               <WorkspaceBreadcrumbItem current>
-                <h1 className="truncate">{labels[tab]}</h1>
+                <h1 className="truncate">{title}</h1>
               </WorkspaceBreadcrumbItem>
             </WorkspaceBreadcrumb>
+            {focusMode && tab === "needs" ? (
+              <span className="flex shrink-0 [-webkit-app-region:no-drag]">
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  data-inbox-to-focus
+                  onClick={() => useFocusStore.setState({ asList: false })}
+                >
+                  <FocusIcon />
+                  {gt({ context: "goes back to showing one decision at a time" })`Focus`}
+                </Button>
+              </span>
+            ) : null}
             <div className="min-w-0 flex-1" />
             {listShown && !zero ? null : (
               <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
@@ -456,7 +480,7 @@ function InboxListPage() {
               projectPanelRef={projectPanelRef}
               model={model}
               tab={tab}
-              label={labels[tab]}
+              label={title}
               filtered={filtered}
               search={search}
               zero={zero}
@@ -718,10 +742,13 @@ function InboxMainList(props: {
     yesterday: gt({ context: "Recently closed group" })`Yesterday`,
     week: gt({ context: "Recently closed group" })`This week`,
   };
+  const { hidden: hiddenProjects } = useHiddenProjects();
   const projectGroups: Readonly<Record<ProjectGroup, string>> = {
     inProgress: gt({ context: "Projects group of the ones being worked on" })`In progress`,
     waiting: gt({ context: "Projects group of the ones held up by someone" })`Waiting on others`,
     upNext: gt({ context: "Projects group of the ones not started" })`Up next`,
+    completed: gt({ context: "Projects group of the ones with everything done" })`Completed`,
+    hidden: gt({ context: "Projects group of the ones put out of the way" })`Hidden`,
   };
   const needsRows = tab === "needs" ? inboxNeedsRows(model, now) : [];
   const groups: ReadonlyArray<{
@@ -729,6 +756,8 @@ function InboxMainList(props: {
     /** Null for the tab's own rows, listed first. */
     readonly label: string | null;
     readonly entries: ReadonlyArray<InboxListEntry>;
+    /** Closed until opened, a search or an open row of its own shows it. */
+    readonly folded?: boolean;
   }> =
     tab === "closed"
       ? (["today", "yesterday", "week"] as const).map((day) => ({
@@ -739,10 +768,11 @@ function InboxMainList(props: {
       : tab === "running"
         ? [{ id: "running", label: null, entries: inboxRunningEntries(model) }]
         : tab === "projects"
-          ? groupProjects(model.projects).map(({ id, entries }) => ({
+          ? groupProjects(model.projects, hiddenProjects).map(({ id, entries }) => ({
               id,
               label: projectGroups[id],
               entries,
+              folded: isQuietProjectGroup(id),
             }))
           : tab === "snoozed"
             ? [{ id: "snoozed", label: null, entries: model.snoozed }]
@@ -978,7 +1008,15 @@ function InboxMainList(props: {
   const lists = shownGroups.map((group) => {
     const rows = group.entries.map(row);
     return group.label !== null ? (
-      <InboxGroup key={group.id} label={group.label} rows={rows} cards={tab === "projects"} />
+      <InboxGroup
+        key={group.id}
+        label={group.label}
+        rows={rows}
+        cards={tab === "projects"}
+        {...(group.folded === true
+          ? { fold: searching || group.entries.some((entry) => entry.key === openKey) }
+          : {})}
+      />
     ) : (
       <InboxRows key={group.id} label={gt`Asks`} rows={rows} cards={tab === "running"} />
     );

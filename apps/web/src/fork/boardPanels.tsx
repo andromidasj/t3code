@@ -28,6 +28,7 @@ import { isTerminalFocused } from "~/lib/terminalFocus";
 import { useDiffPanelStore, type ToolCallDiffTarget } from "~/diffPanelStore";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
 import { cn } from "~/lib/utils";
+import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import {
   hostRightPanel,
   selectThreadRightPanelState,
@@ -197,6 +198,8 @@ export function BoardRightPanel(props: {
   open: boolean;
   labels: Readonly<Record<string, BoardTabLabel>>;
   actions: ReactNode;
+  /** It has the whole row, its page covered. */
+  maximized?: boolean;
   renderTab: (tabId: string) => ReactNode;
 }) {
   const gt = useGT();
@@ -222,6 +225,7 @@ export function BoardRightPanel(props: {
     <PreviewPanelShell
       mode="inline"
       open={props.open}
+      maximized={props.maximized ?? false}
       workspaceArea
       workspaceLabel={gt`Board panel`}
       widthStorageKey="t3code:fork:board-panel-width"
@@ -231,6 +235,7 @@ export function BoardRightPanel(props: {
         className={cn(
           "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 pr-2 pl-2",
           isElectron && "drag-region",
+          props.maximized && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
         )}
         data-right-panel-tabbar
       >
@@ -257,7 +262,8 @@ export function BoardRightPanel(props: {
           {props.actions}
         </div>
       </div>
-      <div className="min-h-0 flex-1">
+      {/* A column, so a file tab, itself a flex item, stops at the panel's height and scrolls. */}
+      <div className="flex min-h-0 flex-1 flex-col">
         {model.selection.kind === "item" && (
           <div
             className="h-full"

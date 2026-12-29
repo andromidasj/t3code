@@ -15,7 +15,7 @@ export type NeedsView = typeof NeedsViewSchema.Type;
 export const useNeedsView = () =>
   useLocalStorage<NeedsView, NeedsView>(NEEDS_VIEW_KEY, "focus", NeedsViewSchema);
 
-/** Focus stands in for Needs you. */
+/** Needs you is set to open as Focus, whichever of the two shows now. */
 export const useFocusMode = (): boolean => {
   const inboxMode = useInboxMode();
   const [view] = useNeedsView();
@@ -23,7 +23,9 @@ export const useFocusMode = (): boolean => {
 };
 
 const readFocusMode = (): boolean =>
-  readInboxMode() && readLocalStorageValue(NEEDS_VIEW_KEY, "focus", NeedsViewSchema) === "focus";
+  !useFocusStore.getState().asList &&
+  readInboxMode() &&
+  readLocalStorageValue(NEEDS_VIEW_KEY, "focus", NeedsViewSchema) === "focus";
 
 /** Whether `tab` opens as Focus, read now. */
 export const readFocusTab = (tab: InboxTab): boolean => tab === "needs" && readFocusMode();
@@ -31,8 +33,18 @@ export const readFocusTab = (tab: InboxTab): boolean => tab === "needs" && readF
 /** Whether the route's tab is Focus. */
 export const useFocusTab = (): boolean => {
   const mode = useFocusMode();
-  return useRouteInboxTab() === "needs" && mode;
+  const asList = useFocusStore((state) => state.asList);
+  return useRouteInboxTab() === "needs" && mode && !asList;
 };
+
+/** Where an answer was pressed, in the window, and its words. */
+interface FocusPress {
+  readonly label: string;
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
 
 interface FocusState {
   /** Each Space's sitting. */
@@ -49,6 +61,14 @@ interface FocusState {
   readonly acted: Readonly<Record<string, number>>;
   /** Today opened without a Board that is slow to answer, whose asks join the end. */
   readonly started: boolean;
+  /** Focus's list was asked for, until Focus is opened again or the app reloads. */
+  readonly asList: boolean;
+  /** The decision just answered, for the moment its reward plays. */
+  readonly reward: {
+    readonly id: number;
+    readonly key: string;
+    readonly press: FocusPress | null;
+  } | null;
 }
 
 export const useFocusStore = create<FocusState>(() => ({
@@ -59,7 +79,35 @@ export const useFocusStore = create<FocusState>(() => ({
   failed: {},
   acted: {},
   started: false,
+  asList: false,
+  reward: null,
 }));
+
+/** Covers the longest of the reward's animations (board.css). */
+const REWARD_MS = 900;
+let rewards = 0;
+let pressed: FocusPress | null = null;
+
+/** Remembers an answer's button as it is pressed: it is gone by the time the answer counts. */
+export function noteFocusPress(button: HTMLElement, label: string): void {
+  const { left, top, width, height } = button.getBoundingClientRect();
+  const press = { label, left, top, width, height };
+  pressed = press;
+  setTimeout(() => {
+    if (pressed === press) pressed = null;
+  }, 1_000);
+}
+
+/** Plays the reward for an answered decision, over the last one's if that still shows. */
+export function rewardFocusAnswer(key: string): void {
+  const reward = { id: ++rewards, key, press: pressed };
+  pressed = null;
+  useFocusStore.setState({ reward });
+  setTimeout(
+    () => useFocusStore.setState((state) => (state.reward === reward ? { reward: null } : state)),
+    REWARD_MS,
+  );
+}
 
 /** How long the line for an answer that went out stays. */
 const SENT_LINE_MS = 8_000;

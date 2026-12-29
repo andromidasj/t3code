@@ -121,22 +121,6 @@ export function stepFocus(queue: FocusQueue, current: string, step: 1 | -1): str
   return place < 0 ? (focusWaiting(queue)[0] ?? null) : (rows[place + step] ?? null);
 }
 
-export interface FocusProgress {
-  /** The current row's place, from 1; null for one outside the sitting. */
-  readonly place: number | null;
-  readonly total: number;
-  readonly left: number;
-}
-
-export function focusProgress(queue: FocusQueue, current: string | null): FocusProgress {
-  const place = current === null ? -1 : queue.order.indexOf(current);
-  return {
-    place: place < 0 ? null : place + 1,
-    total: queue.order.length,
-    left: focusWaiting(queue).length,
-  };
-}
-
 /** What a folded part holds, for its label. */
 export interface FoldedContents {
   readonly tables: number;

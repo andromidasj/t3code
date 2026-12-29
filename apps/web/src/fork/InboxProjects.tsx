@@ -4,6 +4,8 @@ import { useGT } from "gt-react";
 import {
   ArrowRightIcon,
   CalendarIcon,
+  EyeIcon,
+  EyeOffIcon,
   MessageCircleQuestionMarkIcon,
   MilestoneIcon,
 } from "lucide-react";
@@ -11,7 +13,7 @@ import type { ReactNode } from "react";
 
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { Badge } from "~/components/ui/badge";
-import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
+import { Button } from "~/components/ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
@@ -21,30 +23,21 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { plainBoardText } from "./board.logic";
 import type { BoardProjectPlan, BoardRunState } from "./boardData";
 import {
-  pickProjectWidgets,
-  projectHealth,
   projectMilestones,
   projectPill,
   projectSearchHit,
-  projectWidgetLine,
   waitedFor,
   type ProjectHealth,
   type ProjectPullRequest,
 } from "./homeProjects.logic";
-import { FORK_SIDEBAR_ICON, FORK_SIDEBAR_TEXT, ForkSidebarMenu } from "./ForkSidebarMenu";
-import { inboxProjectMatches, type InboxProjectEntry } from "./inbox.logic";
+import { useHiddenProjects } from "./hiddenProjects";
+import type { InboxProjectEntry } from "./inbox.logic";
 import { useInboxRequestLabels } from "./InboxRequestBar";
 import { STATE_DOT, useOpenInboxRun, useRunStateLabels } from "./InboxRuns";
 import { SearchHighlight, useInboxRowsQuery } from "./inboxSearch";
 import { inboxThreadTitle } from "./InboxSidebar";
-import { countSplitOpen, inboxSearchKey, setInboxSearch, useInboxUiStore } from "./inboxUiStore";
-import {
-  INBOX_PATH,
-  inboxTabSearch,
-  readActiveSpaceViewKey,
-  useActiveSpaceViewKey,
-  useInboxFilter,
-} from "./inboxView";
+import { countSplitOpen } from "./inboxUiStore";
+import { INBOX_PATH, inboxTabSearch } from "./inboxView";
 import { useInboxRowDrawn } from "./inboxRowDrawing";
 import { systemTimeZone } from "./inboxZero.logic";
 import { ProjectRing } from "./ProjectRing";
@@ -70,11 +63,6 @@ export function useProjectName(entry: InboxProjectEntry | null): string {
 }
 
 export const nowMs = (minute: string) => Date.parse(`${minute}:00.000Z`);
-
-/** A project's health now, by this Mac's calendar (projectHealth). */
-function useProjectHealth(plan: BoardProjectPlan) {
-  return projectHealth(plan, nowMs(useNowMinute()), systemTimeZone());
-}
 
 function useHealthLabels(): Readonly<Record<ProjectHealth, string>> {
   const gt = useGT();
@@ -302,7 +290,7 @@ export function InboxProjectCard(props: {
       style={style}
       data-inbox-project={entry.key}
       className={cn(
-        "relative rounded-lg border border-border transition-colors",
+        "group/project relative rounded-lg border border-border transition-colors",
         shown ? "bg-accent" : "bg-card hover:bg-accent/50",
       )}
       onFocus={onFocus}
@@ -319,6 +307,11 @@ export function InboxProjectCard(props: {
         {drawn ? <ProjectCardLines entry={entry} name={name} /> : null}
       </button>
       {drawn ? <ProjectChips entry={entry} panelRef={props.panelRef} onOpen={open} /> : null}
+      {drawn ? (
+        <span className="pointer-events-none absolute top-1.5 right-1.5 flex rounded-md bg-card opacity-0 group-hover/project:pointer-events-auto group-hover/project:opacity-100 has-focus-visible:pointer-events-auto has-focus-visible:opacity-100 any-pointer-coarse:hidden">
+          <ProjectHideButton projectKey={entry.key} name={name} />
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -375,137 +368,31 @@ function ProjectCardLines(props: { readonly entry: InboxProjectEntry; readonly n
   );
 }
 
-/** A widget the sidebar's slot shows; only `project` renders so far, other kinds render nothing. */
-export interface InboxWidget {
-  readonly kind: string;
-  readonly key: string;
-}
-
-interface ProjectWidget extends InboxWidget {
-  readonly kind: "project";
-  readonly entry: InboxProjectEntry;
-}
-
-const isProjectWidget = (widget: InboxWidget): widget is ProjectWidget => widget.kind === "project";
-
-/** The Space's sidebar widgets: up to 4 projects (pickProjectWidgets). */
-export function inboxWidgets(projects: ReadonlyArray<InboxProjectEntry>): InboxWidget[] {
-  return pickProjectWidgets(projects).map((entry): ProjectWidget => ({
-    kind: "project",
-    key: `project:${entry.key}`,
-    entry,
-  }));
-}
-
-/** The slot under Projects in the sidebar, one widget per row. */
-export function InboxWidgetSlot(props: {
-  widgets: ReadonlyArray<InboxWidget>;
-  /** The project the main panel shows, whose row is the selected one. */
-  openKey: string | null;
-}) {
+/** Puts a project away on this device, under Projects' Hidden group, or brings it back. */
+export function ProjectHideButton(props: { readonly projectKey: string; readonly name: string }) {
   const gt = useGT();
-  // A kind this build doesn't draw yet shows nothing, rather than an empty frame.
-  const shown = props.widgets.filter(isProjectWidget);
-  if (shown.length === 0) return null;
-  return (
-    <ForkSidebarMenu aria-label={gt`Widgets`} className="mt-1">
-      {shown.map((widget) => (
-        <SidebarMenuItem key={widget.key}>
-          <ProjectWidgetRow entry={widget.entry} open={widget.entry.key === props.openKey} />
-        </SidebarMenuItem>
-      ))}
-    </ForkSidebarMenu>
-  );
-}
-
-/**
- * A project under Projects, in its rows' columns: its ring where they have an icon, then its name
- * and due date. Its status line (projectWidgetLine) is in its tooltip.
- */
-function ProjectWidgetRow(props: { entry: InboxProjectEntry; open: boolean }) {
-  const gt = useGT();
-  const openProject = useOpenInboxProject();
-  const { isMobile, setOpenMobile } = useSidebar();
-  const { entry } = props;
-  const { plan } = entry.project;
-  const run = entry.runs[0]?.run ?? null;
-  const line = projectWidgetLine(plan, run?.title ?? null, nowMs(useNowMinute()));
-  const name = useProjectName(entry);
-  const health = useProjectHealth(plan);
-  const healthLabels = useHealthLabels();
-  const due = useDueDate(plan.due);
-  const [filter, setFilter] = useInboxFilter(useActiveSpaceViewKey());
-  const open = () => {
-    // The list beside it shows its card, through a search or desk pick that would hide it.
-    const searchKey = inboxSearchKey(readActiveSpaceViewKey(), "projects");
-    const query = useInboxUiStore.getState().searches[searchKey];
-    if (query !== undefined && !inboxProjectMatches(entry, query)) {
-      setInboxSearch(searchKey, null);
-    }
-    if (filter.desk !== null && filter.desk !== entry.project.desk.slug) {
-      setFilter({ ...filter, desk: null });
-    }
-    if (isMobile) setOpenMobile(false);
-    void openProject(entry.key);
-  };
-  // "Waiting on …" already says it waits.
-  const word = line?.kind === "waiting" && health === "waiting" ? null : healthLabels[health];
-  const status =
-    line === null
-      ? null
-      : line.kind === "waiting"
-        ? gt({
-            context: "who a project waits on, and for how long",
-          })`Waiting on ${{ name: line.on }} · ${{ time: line.elapsed }}`
-        : plainBoardText(line.text);
+  const { hidden, setHidden } = useHiddenProjects();
+  const isHidden = hidden.has(props.projectKey);
+  const { name } = props;
+  const label = isHidden
+    ? gt({ context: "brings a hidden project back" })`Show ${{ project: name }}`
+    : gt({ context: "puts a project out of the way" })`Hide ${{ project: name }}`;
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          <SidebarMenuButton
-            isActive={props.open}
-            data-project-widget={entry.key}
-            data-project-health={health}
-            aria-current={props.open ? "page" : undefined}
-            onClick={open}
+          <Button
+            data-project-hide
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={label}
+            onClick={() => setHidden(props.projectKey, !isHidden)}
           />
         }
       >
-        <span className={cn("min-w-0 flex-1 truncate", FORK_SIDEBAR_TEXT)}>{name}</span>
-        {/* First to the eye, after the name for a screen reader. */}
-        <ProjectRing
-          small
-          states={projectMilestones(plan).map((step) => step.state)}
-          className={cn("order-first", FORK_SIDEBAR_ICON)}
-        />
-        <span className="sr-only">
-          {word}
-          {status === null ? null : <span data-project-line={line?.kind}> {status}</span>}
-        </span>
-        {run === null || line?.kind !== "run" ? null : <RunDot state={run.state} />}
-        {due === null ? null : (
-          <span
-            data-project-due
-            className={cn(
-              "shrink-0 whitespace-nowrap font-normal text-2xs tabular-nums",
-              health === "overdue" ? "text-destructive-foreground" : FORK_SIDEBAR_TEXT,
-            )}
-          >
-            <span className="sr-only">
-              {gt({ context: "a project's due date" })`Due ${{ date: due }}`}
-            </span>
-            <span aria-hidden>{due}</span>
-          </span>
-        )}
+        {isHidden ? <EyeIcon /> : <EyeOffIcon />}
       </TooltipTrigger>
-      <TooltipPopup side="right">
-        <span className="flex max-w-64 flex-col gap-0.5">
-          <span>{name}</span>
-          <span className="text-muted-foreground">
-            {[word, status].filter((part) => part !== null).join(" · ")}
-          </span>
-        </span>
-      </TooltipPopup>
+      <TooltipPopup side="bottom">{label}</TooltipPopup>
     </Tooltip>
   );
 }

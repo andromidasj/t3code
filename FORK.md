@@ -340,11 +340,13 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      is no Inbox, and Home and the Board return (this Mac keeps Spaces on). Under the Space's
      header the sidebar is one flat list that never changes shape: the Inbox's places **Needs
      you** (its count amber while it holds any), **Running** (a still dot while it holds
-     any), **Snoozed** and **Projects**, each with its whole count (the Inbox page's picks don't
-     narrow it), up to 4 of the Space's projects right under Projects (below), then a plain Threads label (a heading, not a control) and the Space's thread
+     any), **Snoozed**, **Artifacts** and **Projects**, each with its whole count (the Inbox page's
+     picks don't narrow it; Projects counts only the ones with something to do, is muted with none,
+     and gone with no project at all), then a plain Threads label (a heading, not a control) and the Space's thread
      list, its native rows as ever, filling the rest and scrolling; search lists threads in place
-     of the places. Running was In progress; links and places kept from earlier builds open it. A place opens its list in the main panel, a thread its chat. ⌥⇧⌘I (**Inbox: Open Needs
-     you**, `Ctrl+Alt+Shift+I` off macOS; the Needs you row's tooltip shows it) opens, from a
+     of the places. Running was In progress; links and places kept from earlier builds open it. A place opens its list in the main panel, a thread its chat. ⌥⌘F (**Inbox: Open Needs
+     you**, `Ctrl+Alt+F` off macOS; the Needs you row's tooltip shows it; it was ⌥⇧⌘I, and moves
+     once for whoever hadn't changed it) opens, from a
      thread, the Space's last Inbox place (its list, or its open ask while still listed; else
      Needs you); from Running, Snoozed, Projects or Recently closed (their lists, or an ask opened from
      them), the Needs you list on its own selected row and scroll (else its first row); and from
@@ -438,7 +440,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Parked tab of earlier builds opens Snoozed. **Projects** lists the desks' `projects` (the
      bots keep them, BOARD.md `open/projects.json`) as cards in three groups, each by priority, then
      due date, then name: **In progress** (a chunk is active), **Waiting on others** (`waiting` is
-     set, whatever its chunks say) and **Up next** (the rest). A card has a ring with a segment per
+     set, whatever its chunks say) and **Up next** (the rest), then, folded, **Completed** (every step
+     done and no wait) and **Hidden** (put away on this device with the eye on a card or an open
+     project, which brings one back too). A card has a ring with a segment per
      chunk, else per checkpoint, its name and one pill, the next step on a line, the due date, and up
      to three chips, then "+N", for what its project thread's lineage (as Home's) has open: live runs
      (each opens its job view), open asks, and open pull requests, by the newest copy any of its
@@ -446,7 +450,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Under 42rem, as beside an open project, the chips are left out; under
      28rem the pill goes under the name. ↑/↓,
      ⌘↑/⌘↓, ⌘F (names, next steps, chunk titles; a card whose match it doesn't show says which
-     milestone matched) and Escape work as in the other lists. A card, Enter or its widget opens the
+     milestone matched) and Escape work as in the other lists. A card or Enter opens the
      project (`inboxProject` in the route) as a job opens: next step, milestones with their notes, the
      finished ones folded, what it waits on and since when, its links and Linear project, and **Open
      thread**. Health comes from
@@ -454,13 +458,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      days with chunks open), Waiting, Stale
      (unchanged 7 days by board.py's `updatedAt`; never without it), else On track, in that
      order. The pill says it in a word, a wait as "Morgan · 2d", and On track only for a project in
-     progress; one with nothing to flag has none. The sidebar's widget slot renders widgets by kind, only `project`
-     so far (later kinds, from a bot-written file, render nothing here): the Space's pinned
-     projects, else its first 4, in the places' columns: a small ring where they have an icon, the name, and its due date (red when overdue). Who it waits on
-     ("Morgan · 2d"), else its live run, else the active chunk's note, else next, is in its tooltip,
-     and with its health there for a screen reader; a live run shows its dot. One opens its project, clearing a
-     Projects search or bot pick that would hide its card, and is the selected row while it is open,
-     in place of Projects. Needs you lists `urgent` first, then now before
+     progress; one with nothing to flag has none. Needs you lists `urgent` first, then now before
      anytime, then what unblocks the most, then the oldest; that order also drives stepping and
      auto-advance, and its rows sit under two headings: **Now** (urgent, started and now asks, and
      threads waiting on you) and **When you can** (the rest), an empty one hidden. It also lists **Replies** (threads you started or wrote in whose finished
@@ -600,7 +598,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      List**) select and show a list's first or last row without opening it, over a search's
      results from its field too (never in an open ask or another field), ⌘1–⌘9 stay the sidebar's
      thread jumps from the Inbox too (its list, an open ask, the search field, the right panel),
-     opening that thread as a plain chat, from which ⌥⇧⌘I comes back; **Inbox: Open Ask 1–9**,
+     opening that thread as a plain chat, from which ⌥⌘F comes back; **Inbox: Open Ask 1–9**,
      unbound by default, opens the Nth ask of the tab shown instead once given a key (as
      filtered; replies don't count, and a digit past the last ask does nothing), taking over the
      thread jumps only when bound to their own keys, plain 1–9 answer while focus is outside a text field, ⌘G, ⌘⇧[ and ⌘⇧] step through the tab (as do
@@ -671,7 +669,14 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      when a sitting starts: what arrives joins the end, an urgent one also says so in the header, and half
      an hour away starts a new sitting. Digits answer, R replies in the ask's own chat, S moves it, E opens
      the rest of the ask, ⌘G shows the whole conversation; all act only outside a field and can be
-     changed in Keybindings. The tray never changes height. An option waits four seconds, in which Z
+     changed in Keybindings. The header says the open one's place among those left ("1 of 11") and how
+     many are done; its menu lists them all with their kind and age, the open one ticked, and **View all
+     as list** shows Needs you's list until Focus is opened again (its button there, its sidebar row or
+     ⌥⌘F) or the app reloads. A card names the project it is about when its thread, a label, what it
+     unblocks or a Linear link points to exactly one (`askProject`). What a card's links open beside it
+     can take the whole page (⌥⌘E, or Escape back), and closes as the ask is answered or moved. An
+     answer gets one short tick and today's last a burst with how many were cleared; with reduced
+     motion, neither. The tray never changes height. An option waits four seconds, in which Z
      or Undo takes it back. Everything decided in Focus goes through one line (`focusOutbox.ts`): an answer,
      a reply, a move or an approval joins it at the press, as it was then, and one per ask; the next press lets
      the held option go. One goes out at a time, in order; one that takes too long comes back as a draft
@@ -683,7 +688,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      shows its whole command and takes no digit, and is never held; a secret, a link, a plan or several questions open the
      thread. The list's suites run with the view set to the list (`test/browserSetup.ts`).
    - Artifacts: the pages, plans and images your bots make, with every version of each. Its row is
-     under Projects in the Inbox's places, or under Board with Spaces off, and its number is how
+     under Snoozed in the Inbox's places, or under Board with Spaces off, and its number is how
      many changed since you last looked on this device (what a machine had when the page first
      listed it counts as seen). The list follows the active Space and takes the Inbox list's
      search, filter by bot and keys. Each machine lists its own in

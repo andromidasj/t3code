@@ -6,7 +6,8 @@ import { XIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, type MouseEvent } from "react";
 
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
-import { resolveShortcutCommand } from "~/keybindings";
+import { RightPanelMaximizeControl } from "~/components/chat/PanelLayoutControls";
+import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import {
   selectThreadRightPanelState,
   useRightPanelStore,
@@ -194,9 +195,14 @@ export function inboxFileQuote(
  * keys work on it, and it stays open from ask to ask until closed. A file's quote goes to the
  * reply of the ask shown (`replyTo`), and with none there's no quoting.
  */
-export function InboxRightPanel(props: { hostRef: ScopedThreadRef; replyTo: string | null }) {
+export function InboxRightPanel(props: {
+  hostRef: ScopedThreadRef;
+  replyTo: string | null;
+  /** On a page that can give it the whole row. */
+  maximize?: { readonly maximized: boolean; readonly onToggle: () => void };
+}) {
   const gt = useGT();
-  const { hostRef, replyTo } = props;
+  const { hostRef, replyTo, maximize } = props;
   const model = useBoardPanelModel(INBOX_LINKS, hostRef, false);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const open = useRightPanelStore(
@@ -209,6 +215,13 @@ export function InboxRightPanel(props: { hostRef: ScopedThreadRef; replyTo: stri
     const command = resolveShortcutCommand(event, keybindings, {
       context: { ...boardShortcutContext(), rightPanelOpen: shown },
     });
+    if (command === "rightPanel.toggleMaximized") {
+      if (maximize === undefined || !shown) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) maximize.onToggle();
+      return;
+    }
     const action = boardPanelShortcutAction(command, {
       open: shown,
       canOpen: model.tabIds.length > 0,
@@ -239,13 +252,23 @@ export function InboxRightPanel(props: { hostRef: ScopedThreadRef; replyTo: stri
       model={model}
       open
       labels={{}}
+      maximized={maximize?.maximized ?? false}
       actions={
-        <IconAction
-          label={gt`Close panel`}
-          onClick={() => useRightPanelStore.getState().close(hostRef)}
-        >
-          <XIcon />
-        </IconAction>
+        <>
+          {maximize === undefined ? null : (
+            <RightPanelMaximizeControl
+              maximized={maximize.maximized}
+              onToggle={maximize.onToggle}
+              shortcutLabel={shortcutLabelForCommand(keybindings, "rightPanel.toggleMaximized")}
+            />
+          )}
+          <IconAction
+            label={gt`Close panel`}
+            onClick={() => useRightPanelStore.getState().close(hostRef)}
+          >
+            <XIcon />
+          </IconAction>
+        </>
       }
       renderTab={(tabId) => {
         const surface = model.surfaces.find((entry) => entry.id === tabId);

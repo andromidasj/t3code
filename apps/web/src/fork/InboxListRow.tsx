@@ -1,6 +1,6 @@
 import { useGT } from "gt-react";
-import type { LucideIcon } from "lucide-react";
-import { useRef, useState, type ReactElement, type ReactNode } from "react";
+import { ChevronRightIcon, type LucideIcon } from "lucide-react";
+import { useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Menu, MenuPopup } from "~/components/ui/menu";
@@ -296,17 +296,51 @@ export function InboxGroup(props: {
   /** How many the group has, when `rows` are only the first of them. */
   readonly count?: number;
   readonly cards?: boolean;
+  /** Set on a group that starts closed; true holds it open. */
+  readonly fold?: boolean;
 }) {
+  const rowsId = useId();
+  const [opened, setOpened] = useState(false);
+  const shown = props.fold === undefined || props.fold || opened;
+  const heading = (
+    <>
+      <h2 className="min-w-0 truncate">{props.label}</h2>
+      <span className="shrink-0 tabular-nums">{props.count ?? props.rows.length}</span>
+    </>
+  );
+  const headingClass =
+    "flex items-center gap-2 px-3 pb-1 font-medium text-muted-foreground text-xs";
   return (
     <section aria-label={props.label} className="w-full">
-      <div
-        data-inbox-group-header
-        className="flex items-center gap-2 px-3 pb-1 font-medium text-muted-foreground text-xs"
-      >
-        <h2 className="min-w-0 truncate">{props.label}</h2>
-        <span className="shrink-0 tabular-nums">{props.count ?? props.rows.length}</span>
+      {props.fold === undefined ? (
+        <div data-inbox-group-header className={headingClass}>
+          {heading}
+        </div>
+      ) : (
+        <button
+          type="button"
+          data-inbox-group-header
+          aria-expanded={shown}
+          aria-controls={rowsId}
+          disabled={props.fold}
+          className={cn(
+            headingClass,
+            "cursor-pointer rounded-md outline-none transition-colors enabled:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          )}
+          onClick={() => setOpened(!opened)}
+        >
+          {heading}
+          <ChevronRightIcon
+            aria-hidden
+            className={cn("size-3.5 motion-safe:transition-transform", shown && "rotate-90")}
+          />
+        </button>
+      )}
+      <div id={rowsId}>
+        {shown ? (
+          <InboxRows label={props.label} rows={props.rows} cards={props.cards ?? false} />
+        ) : null}
       </div>
-      <InboxRows label={props.label} rows={props.rows} cards={props.cards ?? false} />
     </section>
   );
 }

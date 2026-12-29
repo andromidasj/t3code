@@ -47,10 +47,9 @@ const hasNonShiftModifier = (shortcut: KeybindingShortcut) =>
 export type InboxShortcuts = Readonly<Record<InboxShortcutId, string>>;
 
 // ⌘E is a common thread.settle binding and the editor's inline code; 1Password takes ⌘\.
-// ⌘⌥O and ⌥⇧⌘I are free in T3's defaults, the composer's editor and the desktop menus (whose
-// ⌥⌘I is Developer Tools); so are ⌘↑ and ⌘↓, which act only on a list, never in an ask.
+// ⌘⌥O and ⌘⌥F are free in T3's defaults, the composer's editor and the desktop menus; so are ⌘↑ and ⌘↓, which act only on a list, never in an ask.
 export const DEFAULT_INBOX_SHORTCUTS: InboxShortcuts = {
-  openInbox: "mod+alt+shift+i",
+  openInbox: "mod+alt+f",
   conversation: "mod+g",
   previous: "mod+shift+[",
   next: "mod+shift+]",
@@ -124,13 +123,38 @@ function fromJumpToAskDefault(
     : { ...record, jumpToAsk: "" };
 }
 
+/** Open Needs you's default until settings said which defaults they were saved with. */
+const OLD_OPEN_INBOX = "mod+alt+shift+i";
+/** Saved with the shortcuts, so an old default among them can be told from a later choice of it. */
+export const INBOX_SHORTCUT_DEFAULTS = 2;
+
+const sameShortcut = (value: unknown, other: string) => {
+  const [a, b] = [value, other].map((text) =>
+    typeof text === "string" ? parseKeybindingShortcut(text) : null,
+  );
+  return a != null && b != null && shortcutConflictKey(a) === shortcutConflictKey(b);
+};
+
+/** The old key saved as a default moves to the new one, unless another action has that. */
+function fromOpenInboxDefault(
+  record: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  const { openInbox, ...others } = record;
+  const next = DEFAULT_INBOX_SHORTCUTS.openInbox;
+  return sameShortcut(openInbox, OLD_OPEN_INBOX) &&
+    !Object.values(others).some((value) => sameShortcut(value, next))
+    ? { ...others, openInbox: next }
+    : record;
+}
+
 /** Stored shortcuts that parse, else the default for that action; an empty string stays unbound. */
-export function normalizeInboxShortcuts(raw: unknown): InboxShortcuts {
+export function normalizeInboxShortcuts(raw: unknown, defaults?: unknown): InboxShortcuts {
   const saved =
     typeof raw === "object" && raw !== null ? (raw as Readonly<Record<string, unknown>>) : {};
-  const record = fromJumpToAskDefault(
+  const read = fromJumpToAskDefault(
     "quickAnswer" in saved ? fromQuickAnswerSettings(saved) : saved,
   );
+  const record = defaults === INBOX_SHORTCUT_DEFAULTS ? read : fromOpenInboxDefault(read);
   const pick = (id: InboxShortcutId) => {
     const value = record[id];
     if (value === "") return "";

@@ -1,4 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useLocation, type AnyRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { flushSync } from "react-dom";
@@ -225,12 +226,23 @@ function routePlace(router: Pick<AnyRouter, "state">): {
   return pathname.startsWith("/draft/") ? { view: "threads", route: { thread: null } } : null;
 }
 
+let landed = false;
+
+/** Whether this page load has shown anything yet, so a later visit to "/" isn't its first. */
+export const hasLanded = (): boolean => landed;
+export const noteLanded = (): void => {
+  landed = true;
+};
+
 /**
  * Keeps, for the active Space, the section the route shows and where in it: Threads' thread, the
  * Inbox's tab and ask. The Inbox | Threads switch comes back to them, and "/" to the section.
  */
 export function startSidebarViewTracking(router: AnyRouter): () => void {
-  const record = () => recordSidebarPlace(router);
+  const record = () => {
+    if (router.state.location.pathname !== "/") noteLanded();
+    recordSidebarPlace(router);
+  };
   record();
   return router.subscribe("onResolved", record);
 }
@@ -243,8 +255,60 @@ export function recordSidebarPlace(router: Pick<AnyRouter, "state">): void {
   if (!readInboxMode()) return;
   const place = routePlace(router);
   if (place === null) return;
-  writeSidebarPlace(readActiveSpaceViewKey(), place.view, place.route);
+  const spaceId = readActiveSpaceViewKey();
+  const { href } = router.state.location;
+  if (lastRecorded?.spaceId !== spaceId || lastRecorded.href !== href) {
+    const { thread, inbox } = readSidebarViewRoute(spaceId);
+    const view = readLastSidebarView(spaceId);
+    lastRecorded = { spaceId, href, before: view === null ? null : { view, thread, inbox } };
+  }
+  writeSidebarPlace(spaceId, place.view, place.route);
 }
+
+/** The last recording and what it wrote over, for a route that turns out to be another Space's. */
+let lastRecorded: {
+  readonly spaceId: string | null;
+  readonly href: string;
+  readonly before:
+    | ({ readonly view: SidebarView } & Pick<SidebarViewRoute, "thread" | "inbox">)
+    | null;
+} | null = null;
+
+/**
+ * The open thread took the sidebar from `from` into its own Space, the active one by now: it is
+ * that Space's place, and `from` goes back to where it was left if the thread was recorded there.
+ */
+export function followSidebarPlace(
+  router: Pick<AnyRouter, "state">,
+  from: string | null,
+  threadRef: ScopedThreadRef,
+): void {
+  if (!readInboxMode()) return;
+  const { location } = router.state;
+  if (lastRecorded?.spaceId === from && lastRecorded.href === location.href) {
+    const { before } = lastRecorded;
+    if (before !== null) {
+      const { view, thread, inbox } = before;
+      writeSidebarPlace(from, view, { thread, inbox });
+    }
+  }
+  if (isInboxLocation(location)) recordSidebarPlace(router);
+  else {
+    writeSidebarPlace(readActiveSpaceViewKey(), "threads", { thread: scopedThreadKey(threadRef) });
+  }
+}
+
+/** Whether the app shows, or is already opening, the plain chat of `ref`, with no ask over it. */
+export const routeOpensThread = (
+  router: Pick<AnyRouter, "state" | "buildLocation">,
+  ref: ScopedThreadRef,
+): boolean =>
+  !isInboxLocation(router.state.location) &&
+  router.state.location.pathname ===
+    router.buildLocation({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ref.environmentId, threadId: ref.threadId },
+    }).pathname;
 
 function writeSidebarPlace(spaceId: string | null, view: SidebarView, route: SidebarViewRoute) {
   const key = sidebarViewKey(spaceId);

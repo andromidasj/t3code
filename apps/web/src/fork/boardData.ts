@@ -176,7 +176,7 @@ export interface BoardProjectPlan {
   readonly chunks: ReadonlyArray<BoardProjectChunk> | null;
   /** What the project waits on, since an ISO time; null when nothing blocks it. */
   readonly waiting: BoardProjectWaiting | null;
-  /** Shown among the sidebar's project widgets. */
+  /** Its desk marked it as one to keep in sight. */
   readonly pinned: boolean;
   /** When the entry's content last changed (ISO), as board.py stamps it; null when unstamped. */
   readonly updatedAt: string | null;

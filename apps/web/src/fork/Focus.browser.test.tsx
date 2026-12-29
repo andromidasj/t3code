@@ -1,3 +1,4 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
   NodeId,
@@ -33,10 +34,11 @@ import {
   holdQuestionAttachmentPreparation,
   questionAttachmentDraftId,
 } from "~/questionAttachments";
-import { useRightPanelStore } from "~/rightPanelStore";
+import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import {
   dispatchedCommands,
+  fakeBoardProject,
   ENVIRONMENT_ID,
   answerRpc,
   installFakeEnvironment,
@@ -86,6 +88,8 @@ interface TestItem {
   labels?: string[];
   status?: string;
   thread?: string;
+  /** Its file, which its relative links are written from. */
+  path?: string;
 }
 
 const ITEMS: ReadonlyArray<TestItem> = [
@@ -149,7 +153,7 @@ const boardOf = (items: ReadonlyArray<TestItem>, thread: string | null = DESK_LI
 type TestBoard = ReturnType<typeof boardOf>;
 
 let folders = 0;
-function serveBoard(board: () => TestBoard | null) {
+function serveBoard(board: () => TestBoard | null, files: Readonly<Record<string, string>> = {}) {
   const folder = `/focus-board-${(folders += 1)}`;
   return answerRpc(WS_METHODS.projectsReadFile, (input: ProjectReadFileInput) => {
     const contents =
@@ -157,7 +161,7 @@ function serveBoard(board: () => TestBoard | null) {
         ? JSON.stringify({ boards: [{ folder }] })
         : input.cwd === folder && input.relativePath === "data.json" && board() !== null
           ? JSON.stringify(board())
-          : null;
+          : (files[input.relativePath] ?? files[`${input.cwd}/${input.relativePath}`] ?? null);
     return Effect.succeed({
       relativePath: input.relativePath,
       contents: contents ?? "",
@@ -209,6 +213,7 @@ async function mountFocus(
     readonly threads?: ReadonlyArray<FakeThread>;
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly path?: string;
+    readonly files?: Readonly<Record<string, string>>;
     readonly layout?: InboxLayout;
     readonly uploads?: XMLHttpRequest[];
     readonly size?: readonly [number, number];
@@ -223,7 +228,7 @@ async function mountFocus(
     }),
   );
   const { board = boardOf(ITEMS) } = options;
-  stack.use(serveBoard(typeof board === "function" ? board : () => board));
+  stack.use(serveBoard(typeof board === "function" ? board : () => board, options.files));
   stack.use(acceptUploads(options.uploads ?? null));
   __resetBoardDataForTests();
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, onboardingCompletedAt: AT });
@@ -405,7 +410,7 @@ it("opens on the first decision, and an answer brings the next with the tray whe
 
   await userEvent.keyboard("1");
   await expect.element(card(NOTE)).toBeVisible();
-  expect(progress()).toBe("2 of 3");
+  expect(progress()).toBe("1 of 2");
   expect(trayBox()).toEqual(box);
   await expect.element(tray().getByText("Answered “Harbor photo”")).toBeVisible();
   expect(sentTexts()).toEqual([]);
@@ -488,14 +493,14 @@ it("asks again when an answer doesn't go out", async () => {
   await expect.element(card(COVER)).toBeVisible();
   await userEvent.keyboard("1");
   await expect.element(card(NOTE)).toBeVisible();
-  expect(progress()).toBe("2 of 3");
+  expect(progress()).toBe("1 of 2");
   await letGo();
   await vi.waitFor(() => expect(sentTexts()).toHaveLength(1));
   await act(() => rejectPendingCommand("The machine is full"));
   await expect.element(page.getByText("The machine is full")).toBeVisible();
   // Still on the next one: it waits in its own place, and is offered again.
   await expect.element(card(NOTE)).toBeVisible();
-  await page.getByRole("button", { name: /up next/ }).click();
+  await page.getByRole("button", { name: /show them all/ }).click();
   await expect.element(page.getByRole("menuitem", { name: COVER })).toBeVisible();
 });
 
@@ -666,7 +671,7 @@ it("sends an answer, a typed reply and a move one at a time, in the order given"
   await vi.waitFor(() => expect(sentTexts()[1]).toBe("Board note: Wait a day"));
 
   // A move made meanwhile waits for the reply.
-  await page.getByRole("button", { name: /up next/ }).click();
+  await page.getByRole("button", { name: /show them all/ }).click();
   await page.getByRole("menuitem", { name: HOURS }).click();
   await tray()
     .getByRole("button", { name: /^Later/ })
@@ -691,10 +696,10 @@ it("keeps a reply on its way as it was sent when its card is opened again", asyn
   await insertText("Harbor please");
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(launches.texts).toEqual(["Board cover: Harbor please"]));
-  await page.getByRole("button", { name: /up next/ }).click();
+  await page.getByRole("button", { name: /show them all/ }).click();
   await page.getByRole("menuitem", { name: NOTE }).click();
   await expect.element(card(NOTE)).toBeVisible();
-  await page.getByRole("button", { name: /up next/ }).click();
+  await page.getByRole("button", { name: /show them all/ }).click();
   await page.getByRole("menuitem", { name: COVER }).click();
   await expect.element(tray().getByText("Sending…")).toBeVisible();
   await tray()
@@ -770,7 +775,7 @@ it("shows an approval's whole command, focuses neither answer, and goes on only 
   // Skipped and come back to, it is still on its way and can't go out twice.
   await tray().getByRole("button", { name: /^Skip/ }).click();
   await expect.element(card(COVER)).toBeVisible();
-  await page.getByRole("button", { name: /up next/ }).click();
+  await page.getByRole("button", { name: /show them all/ }).click();
   await page.getByRole("menuitem", { name: /Needs approval/ }).click();
   await expect.element(tray().getByText("Sending…")).toBeVisible();
   await expect.element(approve).toBeDisabled();
@@ -786,7 +791,7 @@ it("goes on after an approval lands, and never offers it again while its thread 
   await tray().getByRole("button", { name: "Approve", exact: true }).click();
   await expect.element(card(COVER)).toBeVisible();
   expect(decisions()).toMatchObject([{ decision: "accept" }]);
-  await page.getByRole("button", { name: /up next/ }).click();
+  await page.getByRole("button", { name: /show them all/ }).click();
   await expect.element(page.getByRole("menuitem", { name: NOTE })).toBeVisible();
   expect(page.getByRole("menuitem", { name: /Needs approval/ }).query()).toBeNull();
 });
@@ -847,7 +852,7 @@ it.each(["types", "attaches", "is still attaching"] as const)(
     });
     await expect.element(card(COVER)).toBeVisible();
     await userEvent.keyboard("1");
-    await page.getByRole("button", { name: /up next/ }).click();
+    await page.getByRole("button", { name: /show them all/ }).click();
     await page.getByRole("menuitem", { name: /^Has a question/ }).click();
     await tray().getByRole("button", { name: /West/ }).click();
     await vi.waitFor(() =>
@@ -949,7 +954,7 @@ it("reads the ask again before an answer when its copy is old, and stops if it c
     .toBeVisible();
   expect(sentTexts()).toEqual([]);
   // It waits in its own place, as it reads now.
-  await page.getByRole("button", { name: /up next/ }).click();
+  await page.getByRole("button", { name: /show them all/ }).click();
   await expect
     .element(page.getByRole("menuitem", { name: "Which cover should the spring survey use?" }))
     .toBeVisible();
@@ -1095,4 +1100,402 @@ it("adds what arrives to the end, so the open decision and its place stay", asyn
   await expect.element(page.getByRole("button", { name: "1 urgent" })).toBeVisible();
   await page.getByRole("button", { name: "1 urgent" }).click();
   await expect.element(card("Turn the oven off?")).toBeVisible();
+});
+
+const spaceDot = (name: RegExp) =>
+  page.getByRole("navigation", { name: "Spaces" }).getByRole("button", { name });
+
+/** The Board with one more desk, whose ask is Elsewhere's. */
+const boardWithElsewhere = (): TestBoard => {
+  const board = boardOf(ITEMS);
+  const theirs = boardOf([{ id: "van", type: "decide", ask: "Book the van?", when: "now" }], null);
+  board.desks.push({ ...theirs.desks[0]!, name: "Other", slug: "other" });
+  return board;
+};
+
+it.each([
+  { elsewhere: "with a decision", board: boardWithElsewhere },
+  { elsewhere: "with nothing waiting", board: () => boardOf(ITEMS) },
+])(
+  "comes back to the thread a Space was left on, and to Focus where that was, every time: Elsewhere $elsewhere",
+  async ({ board }) => {
+    const threadPath = `/${ENVIRONMENT_ID}/${OTHER_THREAD.id}`;
+    await using env = await mountFocus({ board: board(), path: threadPath });
+    const { router } = env;
+    const path = () => router.state.location.pathname;
+    await vi.waitFor(() => expect(path()).toBe(threadPath));
+    await spaceDot(/^Elsewhere/).click();
+    await page.getByRole("button", { name: /^Focus/ }).click();
+    await vi.waitFor(() => expect(path()).toBe("/inbox"));
+
+    // Every place the page goes, so one that is opened late or in passing is caught too.
+    const visited = [path()];
+    const stop = router.history.subscribe(({ location }) => {
+      if (location.pathname !== visited.at(-1)) visited.push(location.pathname);
+    });
+    onTestFinished(stop);
+    const settle = async (name: RegExp, expected: string) => {
+      await spaceDot(name).click();
+      await vi.waitFor(() => {
+        expect(router.state.status).toBe("idle");
+        expect(path()).toBe(expected);
+      });
+      await expect.element(spaceDot(name)).toHaveAttribute("aria-current", "true");
+    };
+    for (let round = 0; round < 5; round += 1) {
+      await settle(/^Shop/, threadPath);
+      await settle(/^Elsewhere/, "/inbox");
+    }
+    expect(visited).toEqual([
+      "/inbox",
+      ...Array.from({ length: 5 }, () => [threadPath, "/inbox"]).flat(),
+    ]);
+    // Faster than a page opens.
+    for (const name of [/^Shop/, /^Elsewhere/, /^Shop/, /^Elsewhere/, /^Shop/]) {
+      await act(() => (spaceDot(name).element() as HTMLElement).click());
+    }
+    await vi.waitFor(() => {
+      expect(router.state.status).toBe("idle");
+      expect(path()).toBe(threadPath);
+    });
+    await settle(/^Elsewhere/, "/inbox");
+    await settle(/^Shop/, threadPath);
+  },
+);
+
+const THIRTEEN = Array.from({ length: 13 }, (_, index): TestItem => ({
+  id: `ask-${index + 1}`,
+  type: (["decide", "send", "do"] as const)[index % 3]!,
+  ask: `Question number ${index + 1}?`,
+  when: "now",
+  options: ["Yes*", "No"],
+}));
+const doneCount = () => document.querySelector("[data-focus-done]")?.textContent;
+const openMenu = () => page.getByRole("button", { name: /show them all/ }).click();
+const menuRows = () => [...document.querySelectorAll<HTMLElement>("[data-focus-menu-row]")];
+
+it("counts places among what is left, and what is done beside them, after leaving and coming back too", async () => {
+  await using env = await mountFocus({ board: boardOf(THIRTEEN) });
+  await expect.element(card("Question number 1?")).toBeVisible();
+  expect(progress()).toBe("1 of 13");
+  expect(doneCount()).toBeUndefined();
+  for (const next of [2, 3]) {
+    await vi.waitFor(async () => {
+      await userEvent.keyboard("1");
+      expect(card(`Question number ${next}?`).query()).not.toBeNull();
+    });
+  }
+  const reads = () => {
+    expect(progress()).toBe("1 of 11");
+    expect(doneCount()).toBe("2 done");
+    const fill = document.querySelector<HTMLElement>("[data-focus-marks] > span")!;
+    expect(parseFloat(fill.style.width)).toBeCloseTo((2 / 13) * 100);
+  };
+  await vi.waitFor(reads);
+  await letGo();
+
+  await act(() => env.router.navigate({ to: `/${ENVIRONMENT_ID}/${OTHER_THREAD.id}` }));
+  await page.getByRole("button", { name: /^Focus/ }).click();
+  await expect.element(card("Question number 3?")).toBeVisible();
+  await vi.waitFor(reads);
+  await openMenu();
+  await vi.waitFor(() => expect(menuRows()).toHaveLength(11));
+  await expect.element(page.getByText("2 done this session")).toBeVisible();
+});
+
+it("lists every decision in its place with its kind, the open one ticked and off, and opens the whole list and comes back", async () => {
+  await using env = await mountFocus({
+    threads: [askingThread("deploys", { kind: "command", prompt: "bun run deploy" })],
+  });
+  await expect.element(card(COVER)).toBeVisible();
+  await page.getByRole("button", { name: /show them all/ }).click();
+  await vi.waitFor(() => expect(menuRows()).toHaveLength(4));
+  const names = menuRows().map((row) => row.dataset.focusMenuRow!);
+  await menuRows()[names.indexOf("bakery/note")]!.click();
+  await expect.element(card(NOTE)).toBeVisible();
+
+  await openMenu();
+  await vi.waitFor(() => expect(menuRows()).toHaveLength(4));
+  expect(menuRows().map((row) => row.dataset.focusMenuRow)).toEqual(names);
+  const states = menuRows().map((row) => ({
+    kind: row.querySelector<SVGElement>("[data-ask-kind]")?.dataset.askKind,
+    ticked: row.querySelector("[data-focus-menu-check]") !== null,
+    off: row.getAttribute("aria-disabled") === "true",
+  }));
+  expect(states.map(({ kind }) => kind).toSorted()).toEqual([
+    "approval",
+    "decide",
+    "decide",
+    "send",
+  ]);
+  expect(states.map(({ ticked }) => ticked)).toEqual(names.map((key) => key === "bakery/note"));
+  expect(states.map(({ off }) => off)).toEqual(names.map((key) => key === "bakery/note"));
+
+  await page.getByRole("menuitem", { name: "View all 6 as list" }).click();
+  const list = page.getByRole("region", { name: "Needs you" });
+  await expect.element(list).toBeVisible();
+  await expect.element(list.getByText("Measure the back shelves")).toBeVisible();
+  expect(env.router.state.location.search).toEqual({});
+  expect(JSON.parse(localStorage.getItem("t3code:fork:r1:needs-view")!)).toBe("focus");
+  await page.elementLocator(document.querySelector("[data-inbox-to-focus]")!).click();
+  await vi.waitFor(() => expect(document.querySelector("[data-focus-page]")).not.toBeNull());
+  await expect.element(tray()).toBeVisible();
+});
+
+const LONG_FILE = `# Numbers\n\n${Array.from(
+  { length: 160 },
+  (_, line) => `Paragraph ${line + 1} of the survey.`,
+).join("\n\n")}\n`;
+const withReport = () => ({
+  board: boardOf(
+    ITEMS.map((item) =>
+      item.id === "cover"
+        ? {
+            ...item,
+            path: "/desks/bakery/open/cover.md",
+            summary: "See [the report](notes/report.md).",
+          }
+        : item,
+    ),
+  ),
+  files: { "/desks/bakery/open/notes/report.md": LONG_FILE },
+});
+const panel = () => document.querySelector<HTMLElement>("[data-preview-panel-mode]");
+const openReport = async () => {
+  await card(COVER).getByRole("link", { name: "the report" }).click();
+  const rendered = page.getByRole("button", { name: "Show rendered markdown" });
+  await expect.element(page.getByRole("button", { name: "Close panel" })).toBeVisible();
+  await vi.waitFor(() =>
+    expect(rendered.query() ?? page.getByText("Paragraph 1 of the survey.").query()).not.toBeNull(),
+  );
+  if (rendered.query() !== null) await rendered.click();
+  await expect.element(page.getByText("Paragraph 1 of the survey.")).toBeVisible();
+};
+/** What scrolls the panel's file, found from its text out. */
+const fileScroller = () => {
+  let node = page.getByText("Paragraph 1 of the survey.").element().parentElement;
+  while (node !== null && node !== panel()) {
+    const { overflowY } = getComputedStyle(node);
+    if (/auto|scroll/.test(overflowY) && node.scrollHeight > node.clientHeight + 1) return node;
+    node = node.parentElement;
+  }
+  return null;
+};
+
+it("scrolls a long Markdown file opened from Focus with the wheel", async () => {
+  using _rendered = { [Symbol.dispose]: () => localStorage.removeItem("t3code.renderMarkdown") };
+  await using _env = await mountFocus(withReport());
+  await expect.element(card(COVER)).toBeVisible();
+  await openReport();
+  await vi.waitFor(() => expect(fileScroller()).not.toBeNull());
+  const scroller = fileScroller()!;
+  expect(Math.round(scroller.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
+    window.innerHeight,
+  );
+  const { left, top, width, height } = scroller.getBoundingClientRect();
+  await cdp().send("Input.dispatchMouseEvent", {
+    type: "mouseWheel",
+    x: left + width / 2,
+    y: top + height / 2,
+    deltaX: 0,
+    deltaY: 600,
+  });
+  await vi.waitFor(() => expect(scroller.scrollTop).toBeGreaterThan(200));
+  scroller.scrollTop = scroller.scrollHeight;
+  await expect.element(page.getByText("Paragraph 160 of the survey.")).toBeInViewport();
+});
+
+it("gives a file the whole page and takes it back, by button, key and Escape, and answers nothing under it", async () => {
+  using _rendered = { [Symbol.dispose]: () => localStorage.removeItem("t3code.renderMarkdown") };
+  await using _env = await mountFocus(withReport());
+  await expect.element(card(COVER)).toBeVisible();
+  await openReport();
+  const main = () => document.querySelector<HTMLElement>("[data-focus-page]")!;
+  const width = () => Math.round(panel()!.getBoundingClientRect().width);
+  const before = width();
+  const mainWidth = main().offsetWidth;
+  const full = () => {
+    expect(width()).toBe(main().parentElement!.offsetWidth);
+    expect(main().inert).toBe(true);
+  };
+  const restored = () => {
+    expect(width()).toBe(before);
+    expect(main().inert).toBe(false);
+    expect(main().offsetWidth).toBe(mainWidth);
+  };
+  await page.getByRole("button", { name: /maximize/i }).click();
+  await vi.waitFor(full);
+  await userEvent.keyboard("1");
+  expect(outbox()).toEqual([]);
+  await page.getByRole("button", { name: /restore/i }).click();
+  await vi.waitFor(restored);
+
+  const toggleKey = "{ControlOrMeta>}{Alt>}e{/Alt}{/ControlOrMeta}";
+  await userEvent.keyboard(toggleKey);
+  await vi.waitFor(full);
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(restored);
+
+  // Closed while it has the page, it opens at its own size again.
+  await userEvent.keyboard(toggleKey);
+  await vi.waitFor(full);
+  await page.getByRole("button", { name: "Close panel" }).click();
+  await vi.waitFor(() => expect(panel()).toBeNull());
+  expect(main().inert).toBe(false);
+  await openReport();
+  await vi.waitFor(restored);
+});
+
+it("closes what an ask's links opened as it is answered, and leaves a thread's own tabs", async () => {
+  using _rendered = { [Symbol.dispose]: () => localStorage.removeItem("t3code.renderMarkdown") };
+  await using _env = await mountFocus(withReport());
+  await expect.element(card(COVER)).toBeVisible();
+  const deskRef = scopeThreadRef(ENVIRONMENT_ID, DESK_THREAD.id);
+  await act(() => useRightPanelStore.getState().open(deskRef, "diff"));
+  const deskPanel = () =>
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, deskRef);
+  const kept = deskPanel();
+  expect(kept.surfaces).toHaveLength(1);
+  await openReport();
+  // Going past it keeps the file.
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}]{/Shift}{/ControlOrMeta}");
+  await expect.element(card(NOTE)).toBeVisible();
+  expect(panel()).not.toBeNull();
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}[[{/Shift}{/ControlOrMeta}");
+  await expect.element(card(COVER)).toBeVisible();
+
+  await tray()
+    .getByRole("button", { name: /Harbor photo/ })
+    .click();
+  await expect.element(card(NOTE)).toBeVisible();
+  await vi.waitFor(() => expect(panel()).toBeNull());
+  expect(deskPanel()).toEqual(kept);
+  const others = Object.entries(useRightPanelStore.getState().byThreadKey).filter(
+    ([key]) => key !== `${ENVIRONMENT_ID}:${DESK_THREAD.id}`,
+  );
+  expect(others.flatMap(([, state]) => state.surfaces)).toEqual([]);
+});
+
+/** The parts of a row that show, left to right, and whether any two of them touch or leave it. */
+const clear = (parts: ReadonlyArray<Element>, within: Element) => {
+  const bounds = within.getBoundingClientRect();
+  const boxes = parts
+    .map((part) => part.getBoundingClientRect())
+    .filter((box) => box.width > 0 && box.height > 0);
+  for (const [index, box] of boxes.entries()) {
+    if (box.left < bounds.left - 1 || box.right > bounds.right + 1) return false;
+    for (const other of boxes.slice(index + 1)) {
+      const across = Math.min(box.right, other.right) - Math.max(box.left, other.left);
+      const down = Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top);
+      if (across > 0.5 && down > 0.5) return false;
+    }
+  }
+  return true;
+};
+
+it("keeps the tray's and the header's parts apart at every width", async () => {
+  using _titles = answerRpc(ORCHESTRATION_V2_WS_METHODS.getThreadTitles, () => Effect.succeed({}));
+  const today = THIRTEEN.slice(0, 12);
+  const wait = Array.from({ length: 10 }, (_, index) => ({
+    ...ITEMS[3]!,
+    id: `later-${index}`,
+    ask: `Some day ${index}?`,
+  }));
+  // Its answers start a thread, which has the most to say on the tray's first line.
+  await using _env = await mountFocus({ board: boardOf([...today, ...wait], null) });
+  await expect.element(card("Question number 1?")).toBeVisible();
+  await expect.element(tray()).toMatchTextContent("New thread in Bakery");
+  const main = document.querySelector<HTMLElement>("[data-focus-page]")!;
+  main.style.flex = "none";
+  for (let width = 340; width <= 1100; width += 20) {
+    main.style.width = `${width}px`;
+    const route = document.querySelector("[data-focus-route]")!;
+    const actions = document.querySelector("[data-focus-actions]")!;
+    const row = route.parentElement!;
+    const parts = [
+      ...route.querySelectorAll("[data-focus-destination], button"),
+      ...actions.querySelectorAll("button"),
+    ];
+    expect(parts.length, `parts at ${width}`).toBeGreaterThan(4);
+    expect(clear(parts, row), `tray at ${width}`).toBe(true);
+    const header = main.querySelector("header")!;
+    const top = header.querySelectorAll(
+      "h1, button, [data-focus-marks], [data-focus-done], [data-focus-wait]",
+    );
+    expect(clear([...new Set(top)], header), `header at ${width}`).toBe(true);
+  }
+});
+
+const flash = () => document.querySelector("[data-focus-flash]");
+
+it("ticks the answer picked, once, without getting in the next one's way, and marks the day clear", async () => {
+  await using _env = await mountFocus({ board: boardOf(ITEMS.slice(0, 2)) });
+  await expect.element(card(COVER)).toBeVisible();
+  await tray()
+    .getByRole("button", { name: /Harbor photo/ })
+    .click();
+  await vi.waitFor(() => expect(flash()?.textContent).toBe("Harbor photo"));
+  expect(getComputedStyle(flash()!).pointerEvents).toBe("none");
+  for (const animation of document.getAnimations()) {
+    const name = "animationName" in animation ? String(animation.animationName) : "";
+    if (name.startsWith("focus-")) {
+      expect(animation.effect!.getComputedTiming().iterations).toBe(1);
+      expect(Number(animation.effect!.getComputedTiming().duration)).toBeLessThanOrEqual(350);
+    }
+  }
+  await expect.element(card(NOTE)).toBeVisible();
+  await vi.waitFor(() => expect(flash()).toBeNull());
+
+  await vi.waitFor(async () => {
+    await userEvent.keyboard("1");
+    expect(document.querySelector("[data-inbox-zero]")).not.toBeNull();
+  });
+  expect(document.querySelector("[data-focus-burst]")).not.toBeNull();
+  await expect.element(page.getByText("2 cleared today")).toBeVisible();
+});
+
+it("holds the reward still for someone who asked for less motion", async () => {
+  await cdp().send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+  });
+  onTestFinished(async () => {
+    await cdp().send("Emulation.setEmulatedMedia", { features: [] });
+  });
+  await using _env = await mountFocus();
+  await expect.element(card(COVER)).toBeVisible();
+  await userEvent.keyboard("1");
+  await expect.element(card(NOTE)).toBeVisible();
+  const shown = flash();
+  if (shown !== null) expect(getComputedStyle(shown).display).toBe("none");
+  expect(
+    document
+      .getAnimations()
+      .filter((entry) => "animationName" in entry && /^focus-/.test(String(entry.animationName))),
+  ).toEqual([]);
+});
+
+it("names the project an ask is about, and opens it", async () => {
+  const board = boardOf(
+    ITEMS.map((item) => (item.id === "cover" ? { ...item, labels: ["Reader survey"] } : item)),
+  );
+  Object.assign(board.desks[0]!, {
+    projects: [
+      fakeBoardProject("Reader Survey", { next: "Print it" }),
+      fakeBoardProject("Holiday menu"),
+    ],
+  });
+  await using env = await mountFocus({ board });
+  await expect.element(card(COVER)).toBeVisible();
+  await card(COVER).getByRole("button", { name: "Open the project Reader Survey" }).click();
+  await vi.waitFor(() =>
+    expect(env.router.state.location.search).toEqual({
+      inboxTab: "projects",
+      inboxProject: "bakery/Reader Survey",
+    }),
+  );
+  await act(() => env.router.navigate({ to: "/inbox" }));
+  await page.getByRole("button", { name: /^Focus/ }).click();
+  await userEvent.keyboard("1");
+  await expect.element(card(NOTE)).toBeVisible();
+  expect(document.querySelector("[data-focus-project]")).toBeNull();
 });

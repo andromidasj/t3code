@@ -411,6 +411,49 @@ async function check(server: RunningServer) {
       await shoot(name);
       console.log(`  ${name} (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`);
     };
+    const visible = (text: string | RegExp) =>
+      page.getByText(text).filter({ visible: true }).first().waitFor({ timeout: STEP_TIMEOUT_MS });
+    /** Focus's menu, and a long file beside a narrow Focus: scrolled, then with the whole page. */
+    const focusSteps = async (look: string) => {
+      const report = page.getByRole("button", { name: "Close panel" });
+      await step(`focus-menu-${look}`, async () => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto(`${origin}/inbox?inboxItem=harbour-hub/double-booking`);
+        await page.getByRole("button", { name: /show them all/ }).click();
+        await page.getByRole("menuitem", { name: /^View all \d+ as list$/ }).waitFor({
+          timeout: STEP_TIMEOUT_MS,
+        });
+      });
+      await step(`focus-narrow-file-${look}`, async () => {
+        await page.keyboard.press("Escape");
+        await page.setViewportSize({ width: 1040, height: 800 });
+        await page.getByRole("link", { name: "the full log" }).click();
+        await report.waitFor({ timeout: STEP_TIMEOUT_MS });
+        const rendered = page.getByRole("button", { name: "Show rendered markdown" });
+        await rendered.or(page.getByText("Booking 1 of the log.")).first().waitFor();
+        if (await rendered.isVisible()) await rendered.click();
+        await visible("Booking 1 of the log.");
+        const box = await page.locator("[data-preview-panel-mode]").boundingBox();
+        if (box === null) throw new Error("The file's panel is gone.");
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.wheel(0, 1_200);
+        await page.getByText("Booking 1 of the log.").waitFor({ state: "visible" });
+        await until("the file to scroll", async () => {
+          const top = await page.getByText("Booking 1 of the log.").boundingBox();
+          return top === null || top.y < 0 ? true : null;
+        });
+      });
+      await step(`focus-full-file-${look}`, async () => {
+        await page.getByRole("button", { name: /^Maximize panel/ }).click();
+        await page.getByRole("button", { name: /^Restore panel size/ }).waitFor();
+      });
+      await step(`focus-closed-file-${look}`, async () => {
+        await page.getByRole("button", { name: /^Restore panel size/ }).click();
+        await report.click();
+        await report.waitFor({ state: "detached" });
+        await page.setViewportSize({ width: 1440, height: 900 });
+      });
+    };
     const thread = (id: string) => `/${environmentId}/${id}`;
     for (const { name, path, shows } of steps(thread)) {
       await step(name, async () => {
@@ -426,6 +469,7 @@ async function check(server: RunningServer) {
       // Every later step needs a connected app too, and would only wait out its own timeout.
       if (name === "inbox" && problems.length > 0) return problems;
     }
+    await focusSteps("light");
     await step("answer-an-ask", async () => {
       await page.goto(`${origin}/inbox?inboxItem=harbour-hub/storage-due-date`);
       await page.getByRole("button", { name: /End of the month/ }).waitFor({
@@ -457,6 +501,7 @@ async function check(server: RunningServer) {
       await page.emulateMedia({ colorScheme: "dark" });
       await page.locator("html.dark").waitFor({ timeout: STEP_TIMEOUT_MS });
     });
+    await focusSteps("dark");
   } finally {
     await browser.close();
   }
@@ -558,10 +603,30 @@ async function main() {
           },
         }),
     };
-    NodeFS.mkdirSync(NodePath.join(home, "board"));
+    const open = NodePath.join(home, "board/open");
+    NodeFS.mkdirSync(open, { recursive: true });
+    NodeFS.writeFileSync(
+      NodePath.join(open, "log.md"),
+      `# Bookings\n\n${Array.from({ length: 150 }, (_, at) => `Booking ${at + 1} of the log.`).join("\n\n")}\n`,
+    );
+    const board = worldBoard(descriptor.environmentId, Date.now());
     NodeFS.writeFileSync(
       NodePath.join(home, "board/data.json"),
-      JSON.stringify(worldBoard(descriptor.environmentId, Date.now())),
+      JSON.stringify({
+        ...board,
+        desks: board.desks.map((desk) => ({
+          ...desk,
+          items: desk.items.map((item) =>
+            item.id === "double-booking"
+              ? {
+                  ...item,
+                  path: NodePath.join(open, "double-booking.md"),
+                  summary: `${item.summary} It is all in [the full log](log.md).`,
+                }
+              : item,
+          ),
+        })),
+      }),
     );
     console.log(`Official T3 ${descriptor.serverVersion} is up on ${origin}, seeding it.`);
     await seed(home, origin, token);

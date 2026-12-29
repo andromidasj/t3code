@@ -5,7 +5,6 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import type { BoardItem } from "./boardData";
 import {
   EMPTY_FOCUS_QUEUE,
-  focusProgress,
   focusReason,
   focusWaiting,
   foldAskBody,
@@ -119,7 +118,8 @@ describe("reconcileFocusQueue", () => {
 
   it("counts an answered row as done, and offers one that comes back at the end", () => {
     const answered = reconcileFocusQueue(start(ask("a"), ask("b"), ask("c")), [ask("b"), ask("c")]);
-    expect(focusProgress(answered, "b")).toEqual({ place: 2, total: 3, left: 2 });
+    expect(answered.done).toEqual(["a"]);
+    expect(focusWaiting(answered)).toEqual(["b", "c"]);
     const back = reconcileFocusQueue(answered, [ask("a"), ask("b"), ask("c")]);
     expect(back).toEqual({ order: ["b", "c", "a"], done: [] });
   });
@@ -130,7 +130,7 @@ describe("reconcileFocusQueue", () => {
     expect(next.order).toEqual(["bots:t1:r1", "bots:t1:r2", "b"]);
     expect(nextFocus(next, "bots:t1:r1")).toBe("bots:t1:r2");
     const only = reconcileFocusQueue(start(request("t1", "r1")), [request("t1", "r2")]);
-    expect(focusProgress(only, "bots:t1:r2")).toEqual({ place: 2, total: 2, left: 1 });
+    expect(focusWaiting(only)).toEqual(["bots:t1:r2"]);
   });
 
   it("doesn't call a row done because its machine stopped answering", () => {
@@ -142,7 +142,6 @@ describe("reconcileFocusQueue", () => {
   it("starts over once everything is done", () => {
     const cleared = reconcileFocusQueue(start(ask("a"), ask("b")), []);
     expect(focusWaiting(cleared)).toEqual([]);
-    expect(focusProgress(cleared, null)).toEqual({ place: null, total: 2, left: 0 });
     expect(reconcileFocusQueue(cleared, [ask("c")])).toEqual({ order: ["c"], done: [] });
   });
 });
@@ -255,6 +254,6 @@ it("steps over a row whose machine is away, which keeps its place for later", ()
   const queue = { order: ["a", "b", "c"], done: [] };
   const shown = shownFocusQueue(queue, (key) => key !== "b");
   expect(nextFocus(shown, "a")).toBe("c");
-  expect(focusProgress(shown, "a")).toMatchObject({ place: 1, total: 2 });
+  expect(shown.order).toEqual(["a", "c"]);
   expect(shownFocusQueue(queue, () => true)).toBe(queue);
 });

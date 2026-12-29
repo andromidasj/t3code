@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { AlarmClockIcon, ChevronRightIcon, ListTodoIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import {
   inboxZeroVariant,
@@ -122,6 +122,10 @@ function InboxZeroScene(props: { readonly variant: InboxZeroVariant }) {
  */
 export function InboxZero(props: {
   readonly closedToday: number;
+  /** Focus's own count of what was decided today, in place of what closed. */
+  readonly clearedToday?: number;
+  /** Drawn around the heading. */
+  readonly burst?: ReactNode;
   readonly snoozed: number;
   /** Focus's asks that aren't for today, and the way to them. */
   readonly wait?: { readonly count: number; readonly onOpen: () => void };
@@ -138,10 +142,13 @@ export function InboxZero(props: {
       <div className="inbox-zero-stage relative w-full">
         <InboxZeroScene variant={variant} />
         <div className="absolute inset-x-0 top-[24%] flex flex-col items-center gap-2 px-4 text-center">
-          <h2 className="inbox-zero-title">
+          <h2 className="inbox-zero-title relative">
             {gt({ context: "the Inbox with nothing waiting on the user" })`Inbox zero`}
+            {props.burst}
           </h2>
-          {props.closedToday === 0 ? null : (
+          {props.clearedToday ? (
+            <p className="inbox-zero-count">{gt`${{ count: props.clearedToday }} cleared today`}</p>
+          ) : props.closedToday === 0 ? null : (
             <p className="inbox-zero-count">{gt`${{ count: props.closedToday }} closed today`}</p>
           )}
         </div>

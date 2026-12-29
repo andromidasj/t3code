@@ -23,6 +23,7 @@ import {
 } from "~/components/sidebar/routeReveal";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { readLocalApi } from "~/localApi";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { useQuietThreadShells } from "~/state/entities";
@@ -37,7 +38,15 @@ import {
   useForkSettings,
 } from "./forkSettings";
 import { useInboxUiStore } from "./inboxUiStore";
-import { isInboxMode, readLastSidebarView, recordSidebarPlace } from "./inboxView";
+import {
+  followSidebarPlace,
+  isInboxMode,
+  readActiveSpaceViewKey,
+  readLastSidebarView,
+  readSidebarViewRoute,
+  recordSidebarPlace,
+  routeOpensThread,
+} from "./inboxView";
 import { readSpaceLastThreads, writeSpaceLastThreads } from "./spaceLastThreads";
 import {
   deleteSpace,
@@ -260,6 +269,16 @@ export function useSidebarSpaces(input: {
   const routeInGrid =
     routeThreadKey !== null && (view?.gridThreadKeys.has(routeThreadKey) ?? false);
 
+  const followRoute = useStableCallback((spaceId: string) => {
+    const from = readActiveSpaceViewKey();
+    const next = setActiveSpace(readSpacesState(), spaceId);
+    updateForkSettings({
+      spaces: next.spaces,
+      defaultSpaceId: next.defaultSpaceId,
+      activeSpaceId: next.activeSpaceId,
+    });
+    if (input.routeThreadRef !== null) followSidebarPlace(router, from, input.routeThreadRef);
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows a route that opened a thread in another Space into this Mac's stored Space, once per route, and settles the reveal of a thread the grid shows
   useEffect(() => {
     if (!enabled || routeThreadKey === null) return;
@@ -276,15 +295,17 @@ export function useSidebarSpaces(input: {
       pendingRouteKeys.delete(routeReveal);
     }
     followedRouteKeys.set(routeReveal, routeThreadKey);
-    if (routeSpaceId !== null) {
-      const next = setActiveSpace(readSpacesState(), routeSpaceId);
-      updateForkSettings({
-        spaces: next.spaces,
-        defaultSpaceId: next.defaultSpaceId,
-        activeSpaceId: next.activeSpaceId,
-      });
-    }
-  }, [enabled, routeInGrid, routeKept, routeOwnerKnown, routeReveal, routeSpaceId, routeThreadKey]);
+    if (routeSpaceId !== null) followRoute(routeSpaceId);
+  }, [
+    enabled,
+    followRoute,
+    routeInGrid,
+    routeKept,
+    routeOwnerKnown,
+    routeReveal,
+    routeSpaceId,
+    routeThreadKey,
+  ]);
 
   const shownSpaceIdForRoute = view?.shownSpace.id ?? null;
   const swiping = swipe !== null;
@@ -297,9 +318,12 @@ export function useSidebarSpaces(input: {
     if (!enabled || !routeInShownSpace || routeThreadKey === null || shownSpaceIdForRoute === null)
       return;
     if (swiping) return;
+    // The switched-to Space's own thread is still opening over this one.
+    const opening = pendingRouteKeys.get(routeReveal);
+    if (opening !== undefined && opening !== routeThreadKey) return;
     const last = readSpaceLastThreads();
     writeSpaceLastThreads(rememberSpaceThread(last, shownSpaceIdForRoute, routeThreadKey), last);
-  }, [enabled, routeInShownSpace, routeThreadKey, shownSpaceIdForRoute, swiping]);
+  }, [enabled, routeInShownSpace, routeReveal, routeThreadKey, shownSpaceIdForRoute, swiping]);
 
   const spaceIdsKey = view?.resolved.spaces.map((space) => space.id).join("\n") ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- forgets the last thread of a deleted Space
@@ -330,6 +354,20 @@ export function useSidebarSpaces(input: {
     playSpaceSlide(frame, pending.direction);
   }, [shownSpaceId]);
 
+  /**
+   * The thread Threads was left on in `id`, itself or a lane under it, while the Space still lists
+   * it. Settled since or not: only a thread that is gone leaves the Space without its place.
+   */
+  const leftThread = (id: string): ScopedThreadRef | null => {
+    const key = readSidebarViewRoute(id).thread ?? null;
+    if (key === null || !view?.spaceIdsByThreadKey.get(key)?.includes(id)) return null;
+    const thread = threads.find(
+      (entry) => scopedThreadKey(scopeThreadRef(entry.environmentId, entry.id)) === key,
+    );
+    return thread === undefined || thread.deletedAt !== null || thread.archivedAt !== null
+      ? null
+      : parseScopedThreadKey(key);
+  };
   const switchTo = (id: string, swiped = false) => {
     setSwipe(null);
     if (view === null || shownSpace === null) return;
@@ -338,44 +376,66 @@ export function useSidebarSpaces(input: {
     const to = spaces.findIndex((space) => space.id === id);
     if (to < 0 || to === from) return;
     // A Space left on its Inbox comes back there: its sidebar opens the place once it shows.
-    const inboxReturn = isInboxMode(settings) && readLastSidebarView(id) === "inbox";
-    const returnKey = inboxReturn
-      ? null
-      : resolveSpaceReturnThread({
-          last: readSpaceLastThreads(),
-          spaceId: id,
-          currentThreadKey: routeThreadKey,
-          spaceIdsByThreadKey: view.spaceIdsByThreadKey,
-          isLive: (key) => {
-            const thread = threads.find(
-              (entry) => scopedThreadKey(scopeThreadRef(entry.environmentId, entry.id)) === key,
-            );
-            return (
-              thread !== undefined &&
-              thread.deletedAt === null &&
-              isLiveThread(thread, new Date().toISOString())
-            );
-          },
-        });
-    const returnRef = returnKey === null ? null : parseScopedThreadKey(returnKey);
+    const inboxMode = isInboxMode(settings);
+    const inboxReturn = inboxMode && readLastSidebarView(id) === "inbox";
+    const left = inboxMode && !inboxReturn ? leftThread(id) : null;
+    const lastKey =
+      inboxReturn || left !== null
+        ? null
+        : resolveSpaceReturnThread({
+            last: readSpaceLastThreads(),
+            spaceId: id,
+            // In Inbox mode what shows may be on its way out (routeOpensThread).
+            currentThreadKey: inboxMode ? null : routeThreadKey,
+            spaceIdsByThreadKey: view.spaceIdsByThreadKey,
+            isLive: (key) => {
+              const thread = threads.find(
+                (entry) => scopedThreadKey(scopeThreadRef(entry.environmentId, entry.id)) === key,
+              );
+              return (
+                thread !== undefined &&
+                thread.deletedAt === null &&
+                isLiveThread(thread, new Date().toISOString())
+              );
+            },
+          });
+    const found = left ?? (lastKey === null ? null : parseScopedThreadKey(lastKey));
+    const returnRef =
+      found === null || (inboxMode && routeOpensThread(router, found)) ? null : found;
     // The open chat stays unless the Space has a thread to return to, and the sidebar must not
     // snap back to the Space of the chat it leaves before the async navigation commits.
     completeSidebarRouteReveal(routeReveal);
     if (routeThreadKey !== null) followedRouteKeys.set(routeReveal, routeThreadKey);
-    if (returnRef !== null && returnKey !== null) pendingRouteKeys.set(routeReveal, returnKey);
-    else pendingRouteKeys.delete(routeReveal);
+    if (returnRef === null) pendingRouteKeys.delete(routeReveal);
+    else {
+      pendingRouteKeys.set(
+        routeReveal,
+        scopedThreadKey(resolveListedAncestorThreadRef(returnRef, threads)),
+      );
+    }
     clearSelection();
     // A swipe already brought the page in.
     pendingSlideRef.current =
       swiped || id === shownSpaceId ? null : { targetId: id, direction: to > from ? 1 : -1 };
-    if (inboxReturn) useInboxUiStore.setState({ spaceReturn: { spaceId: id, waitingFor: null } });
+    const threadReturn = returnRef === null ? null : { threadKey: scopedThreadKey(returnRef) };
+    // Before the Space shows, so a page that is still up opens nothing for it. This also ends what
+    // an earlier switch was still opening.
+    useInboxUiStore.setState({
+      spaceReturn: inboxReturn ? { spaceId: id, waitingFor: null } : null,
+      threadReturn,
+    });
     save(setActiveSpace(state, id));
     if (inboxReturn) return;
     if (returnRef !== null) {
+      // Settles once this or a later navigation lands.
       void navigate({
         to: "/$environmentId/$threadId",
         params: { environmentId: returnRef.environmentId, threadId: returnRef.threadId },
-      });
+      }).finally(() =>
+        useInboxUiStore.setState((current) =>
+          current.threadReturn === threadReturn ? { threadReturn: null } : current,
+        ),
+      );
     } else {
       // The route stays, so no route change records it as the new Space's place.
       recordSidebarPlace(router);
@@ -404,6 +464,7 @@ export function useSidebarSpaces(input: {
     if (to < 0) return;
     const key = scopedThreadKey(resolveListedAncestorThreadRef(ref, threads));
     completeSidebarRouteReveal(routeReveal);
+    useInboxUiStore.setState({ spaceReturn: null, threadReturn: null });
     if (routeThreadKey !== null) followedRouteKeys.set(routeReveal, routeThreadKey);
     pendingRouteKeys.set(routeReveal, key);
     clearSelection();

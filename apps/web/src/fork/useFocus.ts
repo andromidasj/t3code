@@ -15,7 +15,7 @@ import {
 } from "./focus.logic";
 import { useFocusOutbox } from "./focusOutbox";
 import { useFocusStore, writeFocusQueue } from "./focusView";
-import type { InboxModel } from "./inbox.logic";
+import { inboxClosedDay, isClosedAsk, type InboxModel } from "./inbox.logic";
 import { useActiveSpaceViewKey } from "./inboxView";
 import { sharedResult } from "./sharedResult";
 import { useInbox } from "./useInbox";
@@ -100,3 +100,20 @@ export function useFocus(active: boolean) {
 }
 
 export type FocusModel = ReturnType<typeof useFocus>;
+
+/**
+ * How many decisions were made today: asks that closed, answers a bot is still acting on, and what
+ * this sitting is done with, less what it only snoozed.
+ */
+export function focusClearedToday(focus: FocusModel, now: Date): number {
+  const { all, queue } = focus;
+  const today = (at: string | null) => at !== null && inboxClosedDay(at, now) === "today";
+  const snoozed = new Set(all.snoozed.map((entry) => entry.key));
+  return new Set([
+    ...all.closed.flatMap((entry) => (isClosedAsk(entry) && today(entry.at) ? [entry.key] : [])),
+    ...[...all.inflight.acting, ...all.inflight.stuck].flatMap((entry) =>
+      today(entry.sent?.sentAt ?? null) ? [entry.key] : [],
+    ),
+    ...queue.done.filter((key) => !snoozed.has(key)),
+  ]).size;
+}

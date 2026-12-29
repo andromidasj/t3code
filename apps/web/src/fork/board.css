@@ -174,6 +174,104 @@
   }
 }
 
+/* Focus's reward for an answer: each part plays once, under a third of a second but the last. */
+.focus-flash {
+  background: color-mix(in oklab, var(--success) 14%, var(--background));
+  color: var(--success-foreground);
+  box-shadow: inset 0 0 0 1.5px var(--success);
+  animation: focus-flash 320ms ease-out both;
+}
+
+.focus-mark-pop {
+  animation: focus-mark-pop 320ms ease-out;
+}
+
+.focus-enter {
+  animation: focus-enter 240ms ease-out;
+}
+
+.focus-burst {
+  overflow: visible;
+  stroke: var(--success);
+  stroke-linecap: round;
+  fill: none;
+}
+
+.focus-burst-ring {
+  stroke-width: 2;
+  animation: focus-burst-ring 700ms ease-out both;
+}
+
+.focus-burst-ray {
+  stroke-width: 4;
+  animation: focus-burst-ray 700ms ease-out both;
+}
+
+@keyframes focus-flash {
+  0% {
+    transform: scale(0.98);
+  }
+  35% {
+    transform: scale(1.015);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+    opacity: 0;
+  }
+}
+
+@keyframes focus-mark-pop {
+  40% {
+    background-color: var(--success);
+    transform: scaleY(2.25);
+  }
+}
+
+@keyframes focus-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes focus-burst-ring {
+  from {
+    transform: scale(0.4);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(1.3);
+    opacity: 0;
+  }
+}
+
+@keyframes focus-burst-ray {
+  0% {
+    transform: translateY(40px) scaleY(0.4);
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(-14px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .focus-flash,
+  .focus-burst {
+    display: none;
+  }
+
+  .focus-mark-pop,
+  .focus-enter {
+    animation: none;
+  }
+}
+
 .inbox-zero-art {
   background: var(--base);
 }

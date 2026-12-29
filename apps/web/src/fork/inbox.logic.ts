@@ -1168,9 +1168,12 @@ export function inboxSequence(
   model: InboxModel,
   tab: InboxTab,
   now: number = Date.now(),
+  hiddenProjects?: ReadonlySet<string>,
 ): ReadonlyArray<InboxEntry> {
   if (tab === "running") return inboxRunningEntries(model);
-  if (tab === "projects") return groupProjects(model.projects).flatMap((group) => group.entries);
+  if (tab === "projects") {
+    return groupProjects(model.projects, hiddenProjects).flatMap((group) => group.entries);
+  }
   const asks = inboxTabAsks(model, tab, now);
   return tab === "needs" ? [...asks, ...model.replies] : asks;
 }
@@ -1334,11 +1337,6 @@ export function searchInbox(
       };
   }
 }
-
-/** Whether a Projects search for `query` lists the project. */
-export const inboxProjectMatches = (entry: InboxProjectEntry, query: string): boolean =>
-  searchInbox({ ...EMPTY_INBOX, projects: [entry] }, "projects", query, () => undefined).projects
-    .length > 0;
 
 export interface InboxFacets {
   /** Every desk the Inbox's rows come from, with how many of the tab's rows pass the other picks. */

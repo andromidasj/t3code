@@ -14,6 +14,9 @@ interface InboxUiState {
     readonly waitingFor: { readonly tab: InboxTab; readonly key: string } | null;
     readonly keepScroll?: true;
   } | null;
+  /** The thread a Space switch is opening. Until it lands the Inbox page still shows, already in
+   * the new Space, and must open nothing of its own there: that would take the thread's place. */
+  readonly threadReturn: { readonly threadKey: string } | null;
   /** The link an ask opened in the right panel of `hostRef` (its thread's, else the Inbox
    * page's), which stays open beside the next ask the Space shows (useInboxPanelLink). */
   readonly panelLink: {
@@ -46,6 +49,7 @@ interface InboxUiState {
 export const useInboxUiStore = create<InboxUiState>(() => ({
   expandedKey: null,
   spaceReturn: null,
+  threadReturn: null,
   panelLink: null,
   sentNotice: null,
   splitMaximized: false,

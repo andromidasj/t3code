@@ -496,23 +496,47 @@ export const projectMilestones = (
         note: "",
       })));
 
-export type ProjectGroup = "inProgress" | "waiting" | "upNext";
+const PROJECT_GROUPS = ["inProgress", "waiting", "upNext", "completed", "hidden"] as const;
+export type ProjectGroup = (typeof PROJECT_GROUPS)[number];
 
-const projectGroup = (plan: Pick<BoardProjectPlan, "chunks" | "waiting">): ProjectGroup =>
-  plan.waiting !== null
-    ? "waiting"
-    : plan.chunks?.some((chunk) => chunk.state === "active")
-      ? "inProgress"
-      : "upNext";
+/** The groups that are out of the way: folded, and in no count. */
+export const isQuietProjectGroup = (group: ProjectGroup): boolean =>
+  group === "completed" || group === "hidden";
+
+type GroupedPlan = Pick<BoardProjectPlan, "chunks" | "waiting" | "verified">;
+
+const projectGroup = (plan: GroupedPlan): Exclude<ProjectGroup, "hidden"> => {
+  if (plan.waiting !== null) return "waiting";
+  if (plan.chunks?.some((chunk) => chunk.state === "active")) return "inProgress";
+  const steps = projectMilestones(plan);
+  return steps.length > 0 && steps.every((step) => step.state === "done") ? "completed" : "upNext";
+};
+
+const NONE_HIDDEN: ReadonlySet<string> = new Set();
 
 /** Projects' groups in the order the list shows them, each in the order given. */
-export const groupProjects = <T extends { readonly project: Pick<BoardProjectEntry, "plan"> }>(
+export const groupProjects = <
+  T extends { readonly key: string; readonly project: { readonly plan: GroupedPlan } },
+>(
   projects: ReadonlyArray<T>,
+  hidden: ReadonlySet<string> = NONE_HIDDEN,
 ): ReadonlyArray<{ readonly id: ProjectGroup; readonly entries: ReadonlyArray<T> }> =>
-  (["inProgress", "waiting", "upNext"] as const).map((id) => ({
+  PROJECT_GROUPS.map((id) => ({
     id,
-    entries: projects.filter((entry) => projectGroup(entry.project.plan) === id),
+    entries: projects.filter(
+      (entry) => (hidden.has(entry.key) ? "hidden" : projectGroup(entry.project.plan)) === id,
+    ),
   }));
+
+/** How many projects still have something to do and aren't put away. */
+export const activeProjectCount = (
+  projects: Parameters<typeof groupProjects>[0],
+  hidden: ReadonlySet<string>,
+): number =>
+  groupProjects(projects, hidden).reduce(
+    (count, group) => count + (isQuietProjectGroup(group.id) ? 0 : group.entries.length),
+    0,
+  );
 
 /** What a project's pill says: its health, "On track" only once work is under way, else null. */
 export function projectPill(...args: Parameters<typeof projectHealth>) {
@@ -657,35 +681,3 @@ export function boardProjectEntries(
 /** How long a project has waited, in its largest unit: "2d", not "2d 3h". */
 export const waitedFor = (waiting: BoardProjectWaiting, now: number): string =>
   formatElapsed(now - Date.parse(waiting.since)).split(" ")[0]!;
-
-/** How many project widgets the sidebar shows for a Space. */
-const PROJECT_WIDGETS = 4;
-
-/** The projects the sidebar's widgets show: the pinned ones, else the first by priority. */
-export function pickProjectWidgets<
-  T extends { readonly project: { readonly plan: Pick<BoardProjectPlan, "pinned"> } },
->(projects: ReadonlyArray<T>): ReadonlyArray<T> {
-  const pinned = projects.filter((entry) => entry.project.plan.pinned);
-  return (pinned.length > 0 ? pinned : projects).slice(0, PROJECT_WIDGETS);
-}
-
-/**
- * A project widget's one line: who it waits on, else its live run, else its active chunk's note,
- * else its next step.
- */
-export function projectWidgetLine(
-  plan: Pick<BoardProjectPlan, "chunks" | "waiting" | "next">,
-  run: string | null,
-  now: number,
-):
-  | { readonly kind: "waiting"; readonly on: string; readonly elapsed: string }
-  | { readonly kind: "run" | "note" | "next"; readonly text: string }
-  | null {
-  if (plan.waiting !== null) {
-    return { kind: "waiting", on: plan.waiting.on, elapsed: waitedFor(plan.waiting, now) };
-  }
-  if (run !== null) return { kind: "run", text: run };
-  const note = plan.chunks?.find((chunk) => chunk.state === "active" && chunk.note !== "")?.note;
-  if (note !== undefined) return { kind: "note", text: note };
-  return plan.next === "" ? null : { kind: "next", text: plan.next };
-}

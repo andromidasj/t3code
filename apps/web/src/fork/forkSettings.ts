@@ -7,6 +7,7 @@ import {
 } from "./panelSizeShortcuts.logic";
 import {
   DEFAULT_INBOX_SHORTCUTS,
+  INBOX_SHORTCUT_DEFAULTS,
   normalizeInboxShortcuts,
   type InboxShortcuts,
 } from "./inboxShortcuts.logic";
@@ -223,7 +224,7 @@ function parseForkSettings(raw: string | null): ForkSettings {
         ? record.openInSidePanelOnClick
         : DEFAULT_FORK_SETTINGS.openInSidePanelOnClick,
     panelSizeShortcuts: normalizePanelSizeShortcuts(record.panelSizeShortcuts),
-    inboxShortcuts: normalizeInboxShortcuts(record.inboxShortcuts),
+    inboxShortcuts: normalizeInboxShortcuts(record.inboxShortcuts, record.inboxShortcutDefaults),
     inboxLayout:
       record.inboxLayout === "full" || record.inboxLayout === "split"
         ? record.inboxLayout
@@ -277,8 +278,9 @@ export function updateForkSettings(
 ): ForkSettings {
   // Parsed first, so fields older builds saved (sidebarPages, botDockEnabled) drop on this write.
   const next: ForkSettings = { ...parseForkSettings(readRaw(storage)), ...patch };
+  const saved = { ...next, inboxShortcutDefaults: INBOX_SHORTCUT_DEFAULTS };
   try {
-    storage?.setItem(FORK_SETTINGS_STORAGE_KEY, JSON.stringify(next));
+    storage?.setItem(FORK_SETTINGS_STORAGE_KEY, JSON.stringify(saved));
   } catch {
     // Blocked or full storage: keep the app working without saving.
   }

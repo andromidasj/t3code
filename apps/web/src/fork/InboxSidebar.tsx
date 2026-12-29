@@ -17,15 +17,15 @@ import { boardRunState } from "./inboxRuns.logic";
 import { useAnsweredBoardData } from "./boardSentAnswers";
 import { FORK_SIDEBAR_ICON, FORK_SIDEBAR_TEXT, ForkSidebarMenu } from "./ForkSidebarMenu";
 import { InboxCountChip } from "./InboxCountChip";
-import { inboxWidgets, InboxWidgetSlot } from "./InboxProjects";
-import { useFocusMode } from "./focusView";
+import { useHiddenProjects } from "./hiddenProjects";
+import { activeProjectCount } from "./homeProjects.logic";
+import { useFocusMode, useFocusStore } from "./focusView";
 import { useFocus } from "./useFocus";
 import { useForkSettings } from "./forkSettings";
 import {
   findInboxRequest,
   inboxTabCount,
   inboxTabItems,
-  INBOX_TABS,
   readInboxTab,
   type InboxModel,
   type InboxTab,
@@ -39,10 +39,12 @@ import { inboxKeyActs } from "./inboxKeys";
 import {
   armInboxScroll,
   focusInboxList,
+  hasLanded,
   INBOX_PATH,
   inboxScrollPlace,
   inboxTabSearch,
   locationInboxTab,
+  noteLanded,
   readSidebarViewRoute,
   rememberThreadsPlace,
   useActiveSpaceViewKey,
@@ -85,8 +87,6 @@ export function Age(props: { at: string }) {
   return relative.status === "relative" ? <>{relative.label}</> : null;
 }
 
-let landed = false;
-
 /**
  * Whether "/" lands on the shown Space's Inbox: the section it last showed, or with Focus the
  * app's first landing, so the first decision is on screen as it opens.
@@ -95,11 +95,9 @@ export function useForkInboxHome(): boolean {
   const inboxMode = useInboxMode();
   const focus = useFocusMode();
   const view = useLastSidebarView(useActiveSpaceViewKey());
-  const [first] = useState(!landed);
+  const [first] = useState(() => !hasLanded());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the app's first landing is over once "/" has shown, for the rest of this page load
-  useEffect(() => {
-    landed = true;
-  }, []);
+  useEffect(noteLanded, []);
   return inboxMode && (view === "inbox" || (focus && first));
 }
 
@@ -225,13 +223,17 @@ function useSidebarSection(
       ? scopedThreadKey(routeThread)
       : null;
   const peeked = useSpacePeeked();
+  // The chat on screen is still the Space's before a switch.
+  const switching = useInboxUiStore(
+    (state) => state.threadReturn !== null || state.spaceReturn?.waitingFor === null,
+  );
   const staleListed = staleThread !== null && (space === null || space.threadKeys.has(staleThread));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stores a chat whose ask left the Inbox under it as Threads' place, which the route tracking took for the Inbox's
   useEffect(() => {
-    if (staleThread !== null && !peeked) {
+    if (staleThread !== null && !peeked && !switching) {
       rememberThreadsPlace(spaceId, staleListed ? staleThread : null);
     }
-  }, [peeked, spaceId, staleListed, staleThread]);
+  }, [peeked, spaceId, staleListed, staleThread, switching]);
   const choose = useStableCallback((next: SidebarView) => {
     if ((next === "inbox") === shown) return;
     if (next === "inbox") {
@@ -310,10 +312,13 @@ export function InboxSections(props: {
     const scope = { router };
     if (!inboxKeyActs(event, "openInbox", inboxShortcuts, scope)) return;
     event.preventDefault();
+    const { asList } = useFocusStore.getState();
+    useFocusStore.setState({ asList: false });
     // An ask is under the tab it was opened from (its route's inboxTab), a thread request Needs you's.
     if (!shown) choose("inbox");
     else if (locationInboxTab(router.state.location) !== "needs") openNeedsYou();
-    else choose("threads");
+    // From Focus's list, first back to Focus.
+    else if (!asList) choose("threads");
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the window's Open Needs you key, which goes back to the thread from the Inbox, while Inbox mode is on
   useEffect(() => {
@@ -341,9 +346,8 @@ const PLACE_ICONS: Readonly<Record<SidebarTab, React.ReactNode>> = {
 
 /**
  * The Inbox's places, each with its whole count (the main list's picks narrow only that list):
- * Needs you, amber while it holds any, Running, with a dot while it does, Snoozed, and
- * Projects over the Space's project widgets. They open the main panel's list; the row of a project
- * open there stands in for Projects as the selected one.
+ * Needs you, amber while it holds any, Running, with a dot while it does, and Snoozed. Artifacts
+ * is under them, then Projects, muted with none to work on and gone with none at all.
  */
 function InboxSectionRows(props: { readonly all: InboxModel }) {
   const gt = useGT();
@@ -355,10 +359,9 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
   const labels = useInboxTabLabels();
   const { isMobile, setOpenMobile } = useSidebar();
   const onInboxPage = useLocation({ select: (location) => location.pathname === INBOX_PATH });
-  const openProject = useLocation({ select: (location) => location.search.inboxProject ?? null });
-  const openKey = shown && tab === "projects" ? openProject : null;
-  const widgets = inboxWidgets(props.all.projects);
-  const openHasRow = widgets.some((widget) => widget.key === `project:${openKey}`);
+  const { hidden } = useHiddenProjects();
+  const { projects } = props.all;
+  const activeProjects = activeProjectCount(projects, hidden);
   const focusMode = useFocusMode();
   const focus = useFocus(focusMode);
   const { inboxShortcuts } = useForkSettings();
@@ -366,6 +369,7 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
   const openInboxAria = inboxAriaKeyShortcut(inboxShortcuts, "openInbox", navigator.platform);
   const openTab = async (next: InboxTab) => {
     if (isMobile) setOpenMobile(false);
+    if (next === "needs") useFocusStore.setState({ asList: false });
     const listShown = onInboxPage && tab === next;
     await navigate({ to: INBOX_PATH, search: inboxTabSearch(next) });
     // The list's own focus runs as it opens on a tab, once its asks are read; a link to the tab
@@ -375,23 +379,35 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
   return (
     <nav aria-label={gt`Inbox sections`}>
       <ForkSidebarMenu>
-        {SIDEBAR_TABS.map((id) => {
+        {SIDEBAR_ROWS.map((id) => {
+          if (id === "artifacts") return <SidebarArtifactsRow key={id} />;
+          const active = shown && tab === id;
+          if (id === "projects" && projects.length === 0 && !active) return null;
+          const muted = id === "projects" && activeProjects === 0;
           // Focus counts today's decisions, as its own page does.
           const count =
-            id === "needs" && focusMode ? focus.today.length : inboxTabCount(props.all, id);
-          const active = shown && tab === id && !(id === "projects" && openHasRow);
+            id === "needs" && focusMode
+              ? focus.today.length
+              : id === "projects"
+                ? activeProjects
+                : inboxTabCount(props.all, id);
           // Needs you names Open Needs you's key, which opens the Space's last Inbox place.
           const keyLabel = id === "needs" ? openInboxLabel : null;
           const rowProps = {
             isActive: active,
             "aria-current": active ? "page" : undefined,
             "aria-keyshortcuts": keyLabel === null ? undefined : openInboxAria,
+            "data-muted": muted || undefined,
             onClick: () => void openTab(id),
           } as const;
           const content = (
             <>
-              {PLACE_ICONS[id]}
-              <span className={cn("min-w-0 flex-1 truncate", FORK_SIDEBAR_TEXT)}>{labels[id]}</span>
+              <span className={cn("contents", muted && "*:opacity-60")}>
+                {PLACE_ICONS[id]}
+                <span className={cn("min-w-0 flex-1 truncate", FORK_SIDEBAR_TEXT)}>
+                  {labels[id]}
+                </span>
+              </span>
               {id === "running" && count > 0 ? (
                 <span
                   aria-hidden
@@ -423,11 +439,9 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
                   </TooltipPopup>
                 </Tooltip>
               )}
-              {id === "projects" ? <InboxWidgetSlot widgets={widgets} openKey={openKey} /> : null}
             </SidebarMenuItem>
           );
         })}
-        <SidebarArtifactsRow />
       </ForkSidebarMenu>
     </nav>
   );
@@ -435,5 +449,11 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
 
 type SidebarTab = Exclude<InboxTab, "closed">;
 
-/** The places the sidebar lists; Closed opens from the main panel's lists. */
-const SIDEBAR_TABS = INBOX_TABS.filter((tab): tab is SidebarTab => tab !== "closed");
+/** The sidebar's rows in order; Closed opens from the main panel's lists. */
+const SIDEBAR_ROWS = [
+  "needs",
+  "running",
+  "snoozed",
+  "artifacts",
+  "projects",
+] as const satisfies ReadonlyArray<SidebarTab | "artifacts">;

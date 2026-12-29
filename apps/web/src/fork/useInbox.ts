@@ -52,6 +52,7 @@ import {
   type BoardDesk,
 } from "./boardData";
 import { boardThreadsKnown, readBoardThread, useBoardThreads } from "./boardThreads";
+import { useHiddenProjects } from "./hiddenProjects";
 import { boardProjectEntries } from "./homeProjects.logic";
 import { inboxEndedRuns, noteSeenRuns, type RunBoard, type SeenRuns } from "./inboxRuns.logic";
 import {
@@ -1102,7 +1103,8 @@ export function useInboxStepKeys(model: InboxModel) {
   const router = useRouter();
   const { inboxShortcuts } = useForkSettings();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const sequence = inboxSequence(model, tab);
+  const { hidden } = useHiddenProjects();
+  const sequence = inboxSequence(model, tab, undefined, hidden);
   const onStepKey = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
     const platform = navigator.platform;

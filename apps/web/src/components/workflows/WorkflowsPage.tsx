@@ -14,6 +14,8 @@ import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { readLocalApi } from "../../localApi";
 import { useFileCopy } from "../files/useFileCopy";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
+import { SpaceWorkflowsBar } from "~/fork/SpaceWorkflowsBar";
+import { useWorkflowsSpace } from "~/fork/useSpaceWorkflows";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import {
@@ -56,6 +58,8 @@ export interface WorkflowsSearch extends WorkflowPaneState {
   readonly file?: string | undefined;
   /** Only what needs you, worked through as a queue, instead of every run. */
   readonly view?: "queue";
+  /** Fork: only the runs of this Space of the sidebar. */
+  readonly space?: string | undefined;
   /** The picked question's run shows in place of the question. */
   readonly detail?: "run";
 }
@@ -97,7 +101,10 @@ export function WorkflowsPage() {
   const go = (next: WorkflowsSearch) => void navigate({ to: "/workflows", search: next });
   // Opening a run or file pins the environment it is on, so the same address never means another.
   const pinned = environmentId ?? search.env;
-  const env = pinned === undefined ? {} : { env: pinned };
+  // Fork: a Space the page is narrowed to stays through every step of it.
+  const forkSpace = useWorkflowsSpace(search.space);
+  const inSpace = forkSpace === null ? {} : { space: forkSpace.id };
+  const env = { ...inSpace, ...(pinned === undefined ? {} : { env: pinned }) };
   const away =
     asked !== null && environmentId === null && !turnedOff && !starting
       ? (environments.find((environment) => environment.environmentId === asked)?.label ?? asked)
@@ -199,7 +206,7 @@ export function WorkflowsPage() {
   // The run stays in the address, so the breadcrumb back to the runs reopens it.
   const openDefinitions = (file: string | null, owner = pinned) => {
     if (search.definitions === "all") {
-      go({ definitions: "all", ...(file === null ? {} : { env: owner, file }) });
+      go({ ...inSpace, definitions: "all", ...(file === null ? {} : { env: owner, file }) });
     } else {
       go({ ...env, ...run, definitions: true, ...(file === null ? {} : { file }) });
     }
@@ -307,10 +314,12 @@ export function WorkflowsPage() {
                 itemToStringValue={(value) => value || "all"}
                 onValueChange={(value) => {
                   if (value === null) return;
-                  if (value === "") select({ definitions: "all" });
+                  if (value === "") select({ ...inSpace, definitions: "all" });
                   else
                     select(
-                      editing ? { env: value, definitions: true } : { env: value, ...scopeView },
+                      editing
+                        ? { ...inSpace, env: value, definitions: true }
+                        : { ...inSpace, env: value, ...scopeView },
                     );
                 }}
               >
@@ -369,6 +378,18 @@ export function WorkflowsPage() {
               </Button>
             )}
           </WorkspacePageHeader>
+          {forkSpace === null || editing ? null : (
+            <SpaceWorkflowsBar
+              space={forkSpace}
+              environmentId={environmentId}
+              runId={search.run ?? null}
+              onPickMachine={(value) => select({ ...inSpace, env: value, ...scopeView })}
+              onOpenRun={(value, runId) => go({ ...inSpace, env: value, run: runId, ...scopeView })}
+              onShowAll={() =>
+                select({ ...(pinned === undefined ? {} : { env: pinned }), ...stay, ...run })
+              }
+            />
+          )}
           {editing && fileEnvironmentId !== null ? (
             <Suspense
               fallback={
@@ -438,8 +459,9 @@ export function WorkflowsPage() {
             />
           ) : (
             <WorkflowInbox
-              key={environmentId}
+              key={`${environmentId}:${forkSpace?.id ?? ""}`}
               environmentId={environmentId}
+              forkSpaceId={forkSpace?.id ?? null}
               scope={queue ? "needs-you" : "all"}
               selectedRunId={search.run ?? null}
               runOpen={runOpen}

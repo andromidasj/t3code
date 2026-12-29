@@ -283,6 +283,11 @@ import { useForkSettings } from "~/fork/forkSettings";
 import { useInboxShown } from "~/fork/InboxItemScope";
 import { overlayOwnsKey } from "~/fork/inboxKeys";
 import { inboxDigitChordLabels } from "~/fork/inboxShortcuts.logic";
+import { NO_THREAD_NEEDS } from "~/fork/threadsInbox.logic";
+import { planThreadsInboxAdvance } from "~/fork/threadsInboxAdvance";
+import { ThreadsInboxNav } from "~/fork/ThreadsInboxNav";
+import { forkRowNeed } from "~/fork/threadsInboxRow";
+import type { SpaceThreadsInbox } from "~/fork/spacesView.logic";
 import { SidebarFilterBar } from "~/fork/SidebarFilterBar";
 import { useForkSidebarNesting } from "~/fork/useForkSidebarNesting";
 import { adjacentRowKey, resolveListedRouteKey } from "~/fork/hybridThreads.logic";
@@ -574,6 +579,8 @@ function useSidebarThreads(input: {
   readonly forkTileParentKeys: ReadonlySet<string>;
   /** Fork: same-environment launched lanes' launchers, which they nest or group under. */
   readonly forkLauncherEdges: LauncherEdges;
+  /** Fork: what needs the user, where the shown Space's threads are its inbox. */
+  readonly forkInbox: SpaceThreadsInbox | null;
   readonly serverConfigs: ReadonlySet<EnvironmentId>;
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
@@ -595,6 +602,7 @@ function useSidebarThreads(input: {
     forkUnlistedChildren,
     forkTileParentKeys,
     forkLauncherEdges,
+    forkInbox,
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
@@ -607,8 +615,8 @@ function useSidebarThreads(input: {
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
-  const workingShelfEnabled =
-    useClientSettings((s) => s.sidebarWorkingShelfEnabled) && folderGroups === null;
+  const workingShelfSetting = useClientSettings((s) => s.sidebarWorkingShelfEnabled);
+  const workingShelfEnabled = forkInbox !== null || (workingShelfSetting && folderGroups === null);
   const inboxReturnsVersion = useSyncExternalStore(
     inboxReturns.subscribe,
     inboxReturns.getSnapshot,
@@ -669,6 +677,8 @@ function useSidebarThreads(input: {
     ),
     tileParentKeys: forkTileParentKeys,
     launcherEdges: forkLauncherEdges,
+    inbox: forkInbox,
+    openThreadKey: routeRowThreadKey,
   });
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
@@ -1339,6 +1349,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
   // Fork: the shown Space's Inbox tree sits above its threads; an Inbox place owns the step keys.
+  const forkInbox = forkSpaces.view?.inbox ?? null;
   const forkInboxSpaceId = forkSpaces.view?.shownSpace.id ?? null;
   const forkInboxActive = useInboxShown() && showThreadList;
   const forkInboxShortcuts = useForkSettings().inboxShortcuts;
@@ -1357,7 +1368,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             : thread,
         );
   // Fork: a delegated task the fork lists is its own row, not its parent's.
-  const forkUnlistedChildren = useForkUnlistedChildren(threads, delegatedUnderParent);
+  const forkUnlistedChildren = useForkUnlistedChildren(
+    threads,
+    delegatedUnderParent,
+    forkInbox !== null,
+  );
   const routeRowThreadKey =
     routeThreadRef === null
       ? null
@@ -1644,6 +1659,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     forkUnlistedChildren,
     forkTileParentKeys: forkSpaces.gridThreadKeys,
     forkLauncherEdges,
+    forkInbox,
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
@@ -1651,12 +1667,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
-    folderGroups: boringSidebarEnabled
-      ? scopedProjectGroups.length === 0
-        ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
-        : scopedProjectGroups
-      : null,
+    // Fork: one flat list where threads are the inbox.
+    folderGroups:
+      boringSidebarEnabled && forkInbox === null
+        ? scopedProjectGroups.length === 0
+          ? // An archived project keeps a folder for its active threads, below the rest.
+            [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+          : scopedProjectGroups
+        : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
   });
@@ -1666,7 +1684,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     useSidebarOutlines({
       sections: [
         ["pinned", pinnedThreads],
-        ["active", projectFolders === null ? activeThreads : []],
+        ["active", projectFolders === null && forkInbox === null ? activeThreads : []],
         ["working", workingShelfExpanded ? visibleWorkingThreads : []],
         ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
         ["settled", settledShelfExpanded ? renderedSettledThreads : []],
@@ -2147,9 +2165,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's settle handler in the module-level settleAndAdvance registry
   useEffect(() => registerSettleAndAdvance(attemptSettleStable), [attemptSettleStable]);
   // Send-and-next stops at the end of the list (new thread) instead of wrapping to the top.
-  const planNextThreadStable = useStableCallback(
-    (threadRef: ScopedThreadRef) =>
-      planForwardNavigation(scopedThreadKey(threadRef), undefined, false) ?? (() => {}),
+  const readForkNeeds = useStableCallback(() => forkInbox?.needs ?? NO_THREAD_NEEDS);
+  const planNextThreadStable = useStableCallback((threadRef: ScopedThreadRef) =>
+    forkInbox === null
+      ? (planForwardNavigation(scopedThreadKey(threadRef), undefined, false) ?? (() => {}))
+      : // Fork: on to the next thread that needs the user, where threads are the inbox.
+        planThreadsInboxAdvance({
+          ref: threadRef,
+          order: orderedRowKeys,
+          readNeeds: readForkNeeds,
+          open: (ref) => void navigateToThread(ref),
+        }),
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's list order in the module-level advanceToNextThread registry
   useEffect(() => registerAdvanceToNextThread(planNextThreadStable), [planNextThreadStable]);
@@ -2235,6 +2261,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // order, so nothing sorts in the list.
   const isContextDrag =
     projectFolders !== null ||
+    // Fork: what needs the user orders the list there.
+    forkInbox !== null ||
     dragState?.contextDrag === true ||
     dragState?.activeSection === "working";
   const dragTargetSection = isContextDrag ? null : (dragState?.targetSection ?? null);
@@ -4114,12 +4142,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </div>
               ) : null}
               <SpaceHeader spaces={forkSpaces} showEnvironments={showProjectEnvironments} />
-              <InboxSections
-                spaceId={forkInboxSpaceId}
-                hidden={!showThreadList}
-                onNewThread={handleNewThreadClick}
-              />
-              <SidebarPagesNav />
+              {forkInbox === null ? (
+                <>
+                  <InboxSections
+                    spaceId={forkInboxSpaceId}
+                    hidden={!showThreadList}
+                    onNewThread={handleNewThreadClick}
+                  />
+                  <SidebarPagesNav />
+                </>
+              ) : (
+                <ThreadsInboxNav hidden={!showThreadList} />
+              )}
               <SpaceGrid
                 spaces={forkSpaces}
                 providerEntriesByEnvironment={providerEntriesByEnvironment}
@@ -4458,6 +4492,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             onAcknowledgeWoke={acknowledgeWoke}
                             onFileDropThreads={handleFileDrop}
                             forkChildPill={forkNesting.rowPill(threadKey)}
+                            forkNeed={forkRowNeed(forkInbox?.needs.get(threadKey))}
                           />
                         );
                       };

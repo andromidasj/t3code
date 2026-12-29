@@ -1,4 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { useState } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 
@@ -17,6 +18,13 @@ import {
   type LauncherEdges,
   type LineageThread,
 } from "./sidebarLineage";
+import type { SpaceThreadsInbox } from "./spacesView.logic";
+import {
+  heldRow,
+  threadsInboxLists,
+  type HeldRow,
+  type ThreadsInboxLists,
+} from "./threadsInbox.logic";
 
 const NO_THREADS: readonly never[] = [];
 const NO_KEYS: ReadonlySet<string> = new Set();
@@ -30,6 +38,42 @@ export interface ForkSidebarHierarchyInput<T> {
   readonly tileParentKeys?: ReadonlySet<string>;
   /** Same-environment launched lanes' launchers. */
   readonly launcherEdges?: LauncherEdges;
+  /** What needs the user in the shown Space, when its threads are its inbox. */
+  readonly inbox?: SpaceThreadsInbox | null;
+  /** The open thread, whose row keeps its place there while it stays open. */
+  readonly openThreadKey?: string | null;
+}
+
+/** The lists of a Space whose threads are its inbox, the open thread's row held where it was. */
+function useThreadsInboxLists<T extends SidebarHierarchyThread>(
+  inbox: SpaceThreadsInbox | null,
+  lists: SidebarPartitionLists<T>,
+  lanes: readonly T[],
+  openThreadKey: string | null,
+): ThreadsInboxLists<T> | null {
+  const [held, setHeld] = useState<HeldRow | null>(null);
+  if (inbox === null) {
+    if (held !== null) setHeld(null);
+    return null;
+  }
+  const arrange = (row: HeldRow | null) =>
+    threadsInboxLists({
+      listed: [...lists.pinnedThreads, ...lists.activeThreads],
+      working: lists.workingThreads,
+      hidden: lanes.filter((thread) => inbox.laneKeys.has(sidebarThreadKey(thread))),
+      needs: inbox.needs,
+      held: row,
+      keyOf: sidebarThreadKey,
+    });
+  const current = held?.key === openThreadKey ? held : null;
+  const arranged = arrange(current);
+  const place =
+    openThreadKey === null ? null : heldRow(arranged, inbox.needs, openThreadKey, sidebarThreadKey);
+  // Settled, snoozed or not listed: it takes its place anew once it is back.
+  if (place === null) {
+    if (held !== null) setHeld(null);
+  } else if (current === null) setHeld(place);
+  return arranged;
 }
 
 /**
@@ -47,10 +91,11 @@ export function useForkSidebarHierarchy<
 ): P & { readonly forkHierarchy: SidebarHierarchyView<T> } {
   const settings = useForkSettings();
   const { sidebarHierarchyEnabled, threadPlacementOverrides } = settings;
-  return withoutThreadsShownAbove(
+  const inbox = input.inbox ?? null;
+  const shown = withoutThreadsShownAbove(
     applyHybridThreads<T, P>(partition, {
       enabled: sidebarHierarchyEnabled,
-      inboxMode: isInboxMode(settings),
+      inboxMode: isInboxMode(settings) || inbox !== null,
       lineageThreads: input.lineageThreads ?? NO_THREADS,
       unlistedChildren: input.unlistedChildren ?? NO_THREADS,
       tileParentKeys: input.tileParentKeys ?? NO_KEYS,
@@ -60,6 +105,26 @@ export function useForkSidebarHierarchy<
     }),
     shownAboveThreadKeys,
   );
+  const lineageThreads = input.lineageThreads ?? NO_THREADS;
+  const listed = new Set(
+    [...shown.pinnedThreads, ...shown.activeThreads, ...shown.workingThreads].map(sidebarThreadKey),
+  );
+  const lists = useThreadsInboxLists<T>(
+    inbox,
+    shown,
+    lineageThreads.filter((thread) => {
+      const key = sidebarThreadKey(thread);
+      return !listed.has(key) && !shownAboveThreadKeys.has(key);
+    }),
+    input.openThreadKey ?? null,
+  );
+  if (lists === null) return shown;
+  return {
+    ...shown,
+    pinnedThreads: [],
+    activeThreads: [...lists.needs, ...lists.rest],
+    workingThreads: lists.working,
+  };
 }
 
 /**
@@ -69,10 +134,14 @@ export function useForkSidebarHierarchy<
 export function useForkUnlistedChildren<T extends EnvironmentThreadShell>(
   threads: readonly T[],
   delegatedUnderParent: ReadonlySet<string>,
+  /** The shown Space's threads are its inbox. */
+  threadsInbox: boolean,
 ): readonly T[] {
   const settings = useForkSettings();
   const nowMinute = useNowMinute();
-  if (!settings.sidebarHierarchyEnabled && !isInboxMode(settings)) return NO_THREADS;
+  if (!settings.sidebarHierarchyEnabled && !isInboxMode(settings) && !threadsInbox) {
+    return NO_THREADS;
+  }
   return selectUnlistedChildren(threads, delegatedUnderParent, `${nowMinute}:00.000Z`);
 }
 

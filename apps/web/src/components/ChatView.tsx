@@ -73,7 +73,9 @@ import {
 } from "~/fork/InboxItemView";
 import { InboxRequestBar } from "~/fork/InboxRequestBar";
 import { errorHasOwnAction, errorRowId, useErrorOutOfView } from "~/fork/errorRow";
-import { StatusPill, StatusPillChip } from "~/fork/StatusPill";
+import { StatusPill, StatusPillChip } from "../fork/StatusPill.tsx";
+import { InboxMomentChip } from "~/fork/InboxMomentChip";
+import { ThreadAskPanel } from "~/fork/ThreadAskPanel";
 import { openPillRequest, useStatusPillStore } from "~/fork/statusPill";
 import { useStatusPill } from "~/fork/useStatusPill";
 import { useInboxMode, useRouteInboxRequest } from "~/fork/inboxView";
@@ -2754,7 +2756,9 @@ export default function ChatView(props: ChatViewProps) {
           if (active !== focusedOnBlur && active?.matches(":focus-visible")) return;
           if (
             !isInSideChatPane(doc.activeElement) &&
-            shouldRefocusComposerOnWindowFocus(doc.activeElement, doc.getSelection())
+            shouldRefocusComposerOnWindowFocus(doc.activeElement, doc.getSelection()) &&
+            // Fork: an open ask takes bare digits, which the composer would type.
+            doc.querySelector('[data-fork-ask-panel="open"]') === null
           ) {
             focusComposerStable();
           }
@@ -4754,6 +4758,7 @@ export default function ChatView(props: ChatViewProps) {
                         : undefined
                     }
                   >
+                    {embedded ? null : <InboxMomentChip />}
                     {forkInbox === null ? null : (
                       <InboxItemComposerBar
                         inbox={forkInbox}
@@ -4767,6 +4772,25 @@ export default function ChatView(props: ChatViewProps) {
                       onOpenThread={onOpenRelatedThreadStable}
                     />
                     {isDraftHeroState ? null : statusPill}
+                    {isServerThread && forkInbox === null && !embedded ? (
+                      <ThreadAskPanel
+                        // Not the status pill's key beside it.
+                        key={`asks:${routeThreadKey}`}
+                        threadRef={routeThreadRef}
+                        blocked={pendingApprovals.length > 0 || pendingUserInputs.length > 0}
+                        settings={{
+                          runtimeMode,
+                          save: (createdAt) =>
+                            persistThreadSettingsForNextTurn({
+                              threadId: routeThreadRef.threadId,
+                              createdAt,
+                              runtimeMode,
+                              interactionMode: DEFAULT_INTERACTION_MODE,
+                            }),
+                        }}
+                        onSendWithMessage={() => composerRef.current?.sendAndNext()}
+                      />
+                    ) : null}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host

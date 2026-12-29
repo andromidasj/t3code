@@ -158,6 +158,7 @@ import {
   isThreadWaiting,
   SidebarWaitingRequest,
 } from "~/fork/SidebarWaitingRequest";
+import { forkNeedStatus, type ForkRowNeed } from "~/fork/threadsInboxRow";
 import {
   SidebarThreadHostPressureIcon,
   SidebarThreadHostPressureLine,
@@ -962,6 +963,8 @@ type SidebarThreadRowProps = {
    * in the row layout (on the title line in one-line rows), in place of the running-subagents badge.
    */
   forkChildPill?: ReactNode;
+  /** Fork: what the thread needs the user for where threads are the inbox, over its own status. */
+  forkNeed?: ForkRowNeed;
 };
 
 // Mounted only while renaming, so each rename starts uncommitted.
@@ -1132,12 +1135,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const { isUnread, status, isWoke, topStatus } = resolveSidebarThreadStatus(
-    thread,
-    lastVisitedAt,
-    props.wokeAt,
-    gt,
-  );
+  const {
+    isUnread,
+    isWoke,
+    status: ownStatus,
+    topStatus: ownTopStatus,
+  } = resolveSidebarThreadStatus(thread, lastVisitedAt, props.wokeAt, gt);
+  const { status, topStatus } = forkNeedStatus(props.forkNeed ?? null, gt) ?? {
+    status: ownStatus,
+    topStatus: ownTopStatus,
+  };
   const shouldRecede = shouldRecedeThreadListRow({
     status,
     isUnread,

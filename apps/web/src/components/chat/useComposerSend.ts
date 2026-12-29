@@ -126,6 +126,7 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
+import { takeAskPicks, type AskPicksSend } from "~/fork/askPicks";
 import { releaseBoardAnswer, reserveBoardAnswer } from "~/fork/boardAnswerSend";
 import {
   forkBoardAnswerBlockedAtDispatch,
@@ -517,6 +518,17 @@ export function useComposerSend(input: ComposerSendInput) {
     pinnedAnswer?: ForkBoardAnswer | null,
   ) => {
     if (forkBoardAnswerRef === null && pinnedAnswer === undefined) {
+      // Fork: send-and-next takes the thread's picked answers along with a plain message.
+      const askPicks =
+        submissionIntent === "next" &&
+        activeThread &&
+        isServerThread &&
+        !directAnnotation &&
+        !queuedRunEdit.isEditing &&
+        !promptRef.current.trimStart().startsWith("/") &&
+        composerRef.current?.getSendContext().multipleModelSelections === null
+          ? takeAskPicks(scopeThreadRef(environmentId, activeThread.id))
+          : null;
       return sendComposerMessage(
         null,
         e,
@@ -524,7 +536,8 @@ export function useComposerSend(input: ComposerSendInput) {
         submissionIntent,
         directAnnotation,
         detachedOverride,
-      );
+        askPicks,
+      ).finally(() => askPicks?.end());
     }
     e?.preventDefault();
     if (directAnnotation) {
@@ -577,6 +590,7 @@ export function useComposerSend(input: ComposerSendInput) {
       readonly prompt: string;
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
     },
+    forkAskPicks: AskPicksSend | null = null,
   ) => {
     e?.preventDefault();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -1334,7 +1348,9 @@ export function useComposerSend(input: ComposerSendInput) {
       effort: ctxSelectedPromptEffort,
       text: forkBoardAnswer
         ? forkBoardAnswerText(forkBoardAnswer, messageTextForSend)
-        : messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+        : forkAskPicks !== null
+          ? forkAskPicks.text(messageTextForSend)
+          : messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
     });
     if (
       isCurrentRouteThread() &&
@@ -1740,6 +1756,8 @@ export function useComposerSend(input: ComposerSendInput) {
       // Fork: the ask may have changed, gone to its bot or moved while this send prepared.
       const boardAnswerBlock = forkBoardAnswer && forkBoardAnswerBlockedAtDispatch(forkBoardAnswer);
       if (boardAnswerBlock) throw new Error(boardAnswerBlock);
+      const askProblem = (await forkAskPicks?.check()) ?? null;
+      if (askProblem !== null) throw new Error(m(askProblem));
       return turnAttachments;
     });
     if (failure === null && turnAttachmentsResult._tag === "Failure") {
@@ -1896,6 +1914,7 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        forkAskPicks?.sent(messageIdForSend);
         // Fork: an Inbox answer's receipt keeps its message, which Show in thread opens.
         forkBoardAnswer?.onSent({
           environmentId,

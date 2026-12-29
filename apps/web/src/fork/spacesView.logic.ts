@@ -19,6 +19,7 @@ import {
 } from "./sidebarHierarchy";
 import {
   indexLineageThreads,
+  isForkListedLineage,
   lineageAncestorKeys,
   lineageProjectKey,
   lineageProjectKeys,
@@ -33,6 +34,8 @@ import {
   type SidebarSpace,
   type SidebarSpacesState,
 } from "./spaces.logic";
+import type { ThreadAsk } from "./threadAsks.logic";
+import { threadNeed, type ThreadNeed, type ThreadNeeds } from "./threadsInbox.logic";
 
 export type SpacesThread = EnvironmentThreadShell;
 export type SpacesGroup = Pick<
@@ -153,7 +156,18 @@ export interface SpacesView<T extends SpacesThread, G extends SpacesGroup> {
   readonly stats: ReadonlyMap<string, SpaceStats>;
   /** The Spaces each loaded thread lists in. */
   readonly spaceIdsByThreadKey: ReadonlyMap<string, ReadonlyArray<string>>;
+  /** What needs the user in the shown Space, when its threads are its inbox; else null. */
+  readonly inbox: SpaceThreadsInbox | null;
 }
+
+export interface SpaceThreadsInbox {
+  /** Every thread that needs the user, whatever its Space. */
+  readonly needs: ThreadNeeds;
+  /** Bots' lanes of this Space that need the user or are open, which its list otherwise leaves out. */
+  readonly laneKeys: ReadonlySet<string>;
+}
+
+const NO_ASKS: readonly ThreadAsk[] = [];
 
 const TICKET_ID = /^[A-Z][A-Z0-9]+-\d+/u;
 
@@ -183,6 +197,8 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   readonly requestLaunchers?: LauncherEdges;
   /** Launched lanes whose launcher is being looked up, whose requests no Space lists meanwhile. */
   readonly unresolvedLanes?: ReadonlySet<string>;
+  /** The threads' open asks, for the Spaces whose threads are their inbox. */
+  readonly asks?: ReadonlyMap<string, readonly ThreadAsk[]>;
 }): SpacesView<T, G> {
   const resolved = resolveSpaces(input.state);
   const projects = indexSpaceProjects(resolved, input.groups);
@@ -219,6 +235,49 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
         input.localLastVisitedAt[sidebarThreadKey(thread)],
       ),
     });
+  const inboxSpaceIds = new Set(
+    resolved.spaces.filter((space) => space.threadsInbox === true).map((space) => space.id),
+  );
+  const inboxNeeds = new Map<string, ThreadNeed>();
+  const inboxLaneKeys = new Set<string>();
+  const inboxCounts = new Map<string, number>();
+  if (inboxSpaceIds.size > 0) {
+    for (const [key, thread] of lineage) {
+      const lane = !isForkListedLineage(thread) || isInboxLane(thread, input.placementOverrides);
+      const need = threadNeed({
+        thread,
+        asks: input.asks?.get(key) ?? NO_ASKS,
+        lastVisitedAt: resolveThreadLastVisitedAt(
+          thread.lastVisitedAt,
+          input.localLastVisitedAt[key],
+        ),
+        lane,
+        now: input.now,
+      });
+      const openLane = lane && key === input.routeThreadKey && isLiveThread(thread, input.now);
+      if (need === null && !openLane) continue;
+      if (need !== null) inboxNeeds.set(key, need);
+      const ofRoot = lane || need?.kind === "approval" || need?.kind === "input";
+      const root = ofRoot
+        ? requestSpaceId(
+            thread,
+            lineage,
+            projects.spaceByRefKey,
+            input.requestLaunchers ?? input.launcherEdges,
+            input.unresolvedLanes,
+          )
+        : undefined;
+      if (lane && root === shownSpace.id) inboxLaneKeys.add(key);
+      if (need === null) continue;
+      const spaceIds = ofRoot
+        ? root === undefined
+          ? []
+          : [root]
+        : (spaceIdsByThreadKey.get(key) ?? []);
+      for (const id of spaceIds) inboxCounts.set(id, (inboxCounts.get(id) ?? 0) + 1);
+    }
+  }
+  const inboxShown = shownSpace.threadsInbox === true;
   const counts = new Map(resolved.spaces.map((space) => [space.id, { needs: 0, unread: 0 }]));
   const lanesNeedMe = new Set<string>();
   const lanesRunning = new Set<string>();
@@ -268,7 +327,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
         space.id,
         {
           projectCount: projects.groupsBySpace.get(space.id)?.length ?? 0,
-          needsCount: count.needs,
+          needsCount: inboxSpaceIds.has(space.id) ? (inboxCounts.get(space.id) ?? 0) : count.needs,
           unreadCount: count.unread,
         },
       ];
@@ -294,12 +353,16 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
       group !== null && tilesPerGroup.get(group.projectKey) === 1
         ? group.displayName
         : conciseThreadLabel(thread.title);
-    const status: SpaceTileStatus =
-      threadNeedsMe(thread, input.placementOverrides, input.launcherEdges) || lanesNeedMe.has(key)
-        ? "needs"
-        : isThreadRunning(thread) || lanesRunning.has(key)
-          ? "working"
-          : "idle";
+    const need = inboxNeeds.get(key);
+    const needs = inboxShown
+      ? need !== undefined && need.kind !== "reply"
+      : threadNeedsMe(thread, input.placementOverrides, input.launcherEdges) ||
+        lanesNeedMe.has(key);
+    const status: SpaceTileStatus = needs
+      ? "needs"
+      : isThreadRunning(thread) || lanesRunning.has(key)
+        ? "working"
+        : "idle";
     return {
       key,
       thread,
@@ -322,6 +385,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
     gridThreadKeys: new Set(gridThreads.map(({ key }) => key)),
     stats,
     spaceIdsByThreadKey,
+    inbox: inboxShown ? { needs: inboxNeeds, laneKeys: inboxLaneKeys } : null,
   };
 }
 

@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
+import { useWorkflowsOfSpace } from "~/fork/useSpaceWorkflows";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -206,6 +207,7 @@ const showsReference = (tab: WorkflowPaneTab | null, reference: WorkflowRunSubje
  */
 export function WorkflowInbox({
   environmentId,
+  forkSpaceId = null,
   scope,
   selectedRunId,
   runOpen,
@@ -219,6 +221,8 @@ export function WorkflowInbox({
   onOpenDefinitions,
 }: {
   readonly environmentId: EnvironmentId;
+  /** Fork: lists only this Space's runs; a run the address names shows whatever its Space. */
+  readonly forkSpaceId?: string | null;
   readonly scope: WorkflowsScope;
   /** The run the address names: the list opens on it, and moves to it when it changes. */
   readonly selectedRunId: string | null;
@@ -243,7 +247,8 @@ export function WorkflowInbox({
 }) {
   const gt = useGT();
   const wide = useMediaQuery("md");
-  const live = useEnvironmentQuery(serverEnvironment.workflowsLive({ environmentId, input: {} }));
+  const every = useEnvironmentQuery(serverEnvironment.workflowsLive({ environmentId, input: {} }));
+  const live = { ...every, data: useWorkflowsOfSpace(every.data, forkSpaceId) };
   const canAnswer = useAtomValue(
     serverEnvironment.answerWorkflowQuestion.permissionAtom(environmentId),
   );

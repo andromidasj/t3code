@@ -62,6 +62,7 @@ import {
   type ThreadPlacementMenuId,
 } from "./threadPlacementMenu";
 import { type SidePanelMenuId, withSidePanelItem } from "./sidePanelLanes";
+import { useOpenAsks } from "./threadAskStore";
 import { toastDeleted } from "./toastDeleted";
 
 export type SpacesThread = EnvironmentThreadShell;
@@ -232,11 +233,13 @@ export function useSidebarSpaces(input: {
   if (storedSwipe !== null && swipe === null) setSwipe(null);
   const routeKept =
     input.routeThreadRef !== null && keptRouteKeys.has(scopedThreadKey(input.routeThreadRef));
-  // Inbox mode has no Pinned Grid: its threads list as any other, and its pins wait for it.
-  const gridOn = !isInboxMode(settings);
+  // Inbox mode has no Pinned Grid, but where threads are the inbox: its threads list as any other,
+  // and its pins wait for it.
+  const inboxMode = isInboxMode(settings);
+  const asks = useOpenAsks();
   const view = enabled
     ? buildSpacesView({
-        state: withShownSpace(gridOn ? state : withoutGrids(state), swipe?.shown),
+        state: withShownSpace(inboxMode ? withoutGrids(state) : state, swipe?.shown),
         groups: input.groups,
         threads,
         routeThreadKey,
@@ -252,7 +255,8 @@ export function useSidebarSpaces(input: {
         now: `${nowMinute}:00.000Z`,
         localLastVisitedAt,
         placementOverrides: settings.threadPlacementOverrides,
-        inboxMode: isInboxMode(settings),
+        inboxMode,
+        asks,
       })
     : null;
   const routeSpaceId = view?.routeSpaceId ?? null;
@@ -338,7 +342,8 @@ export function useSidebarSpaces(input: {
     const to = spaces.findIndex((space) => space.id === id);
     if (to < 0 || to === from) return;
     // A Space left on its Inbox comes back there: its sidebar opens the place once it shows.
-    const inboxReturn = isInboxMode(settings) && readLastSidebarView(id) === "inbox";
+    const threadsInbox = spaces[to]!.threadsInbox === true;
+    const inboxReturn = inboxMode && !threadsInbox && readLastSidebarView(id) === "inbox";
     const returnKey = inboxReturn
       ? null
       : resolveSpaceReturnThread({
@@ -353,7 +358,10 @@ export function useSidebarSpaces(input: {
             return (
               thread !== undefined &&
               thread.deletedAt === null &&
-              isLiveThread(thread, new Date().toISOString())
+              // Where threads are the inbox, a settled one left open comes back too.
+              (threadsInbox
+                ? thread.archivedAt === null
+                : isLiveThread(thread, new Date().toISOString()))
             );
           },
         });
@@ -491,13 +499,15 @@ export function useSidebarSpaces(input: {
             toMain: gt`Move to main sidebar`,
             toBackground: gt`Nest under parent`,
             toRunning: gt`Move to Running`,
+            toHidden: gt`Hide until it needs me`,
           }),
           sidePanel,
           gt`Open in side panel`,
         );
         if (shownSpace === null) return api.contextMenu.show(items, position, source, options);
         const listed = items.filter((item) => item.id !== PROJECT_FILTER_MENU_ID);
-        if (!gridOn) return api.contextMenu.show(listed, position, source, options);
+        if (inboxMode && shownSpace.threadsInbox !== true)
+          return api.contextMenu.show(listed, position, source, options);
         const inGrid = shownSpace.gridThreadKeys.includes(threadKey);
         return api.contextMenu.show<(typeof items)[number]["id"] | typeof GRID_MENU_ID>(
           [
@@ -558,7 +568,9 @@ const NO_THREADS: ReadonlyArray<SpacesThread> = [];
 const withoutGrids = (state: SidebarSpacesState): SidebarSpacesState => ({
   ...state,
   spaces: state.spaces.map((space) =>
-    space.gridThreadKeys.length === 0 ? space : { ...space, gridThreadKeys: [] },
+    space.gridThreadKeys.length === 0 || space.threadsInbox === true
+      ? space
+      : { ...space, gridThreadKeys: [] },
   ),
 });
 

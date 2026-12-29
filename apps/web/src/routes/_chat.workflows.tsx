@@ -26,6 +26,8 @@ export const Route = createFileRoute("/_chat/workflows")({
     // Always set so a number or blank in the URL cannot fall through from the unvalidated search.
     env: sliceParam(raw.env),
     run: sliceParam(raw.run),
+    // Fork: the Space the page is narrowed to.
+    space: sliceParam(raw.space),
     ...readWorkflowPane(raw.pane, raw.tab),
     ...(raw.view === "queue" ? { view: "queue" as const } : {}),
     ...(raw.view === "queue" && raw.detail === "run" ? { detail: "run" as const } : {}),

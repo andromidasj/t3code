@@ -46,7 +46,8 @@ export function useForkActionNeeded<T extends ActionNeededThread>(input: {
   const { hierarchy, nested, spaces, routeThreadKey } = input;
   const view = spaces.view;
 
-  if (!hierarchy.enabled) {
+  // Where threads are the inbox, a waiting lane is in the list and another Space has its dot.
+  if (!hierarchy.enabled || view?.shownSpace.threadsInbox === true) {
     return { rows: [], spaceById: new Map(), open: () => undefined };
   }
   const visibleKeys = new Set([

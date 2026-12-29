@@ -32,6 +32,10 @@ export interface SidebarSpace {
   readonly projectKeys: ReadonlyArray<string>;
   readonly gridThreadKeys: ReadonlyArray<string>;
   readonly gridLabels: Readonly<Record<string, string>>;
+  /** Its threads are the inbox: no Inbox or Board places, and what needs the user leads the list. */
+  readonly threadsInbox?: boolean;
+  /** The tag its workflow runs carry after `space:`, when it isn't the slug of its name. */
+  readonly workflowTag?: string;
 }
 
 export interface SidebarSpacesState {
@@ -88,6 +92,10 @@ export function normalizeSidebarSpaces(raw: unknown): ReadonlyArray<SidebarSpace
       projectKeys,
       gridThreadKeys: uniqueStrings(record.gridThreadKeys),
       gridLabels,
+      ...(record.threadsInbox === true ? { threadsInbox: true } : {}),
+      ...(typeof record.workflowTag === "string" && record.workflowTag.trim() !== ""
+        ? { workflowTag: record.workflowTag.trim() }
+        : {}),
     });
   }
   return spaces;
@@ -189,7 +197,7 @@ export function nextSpaceLook(
 export function updateSpace(
   state: SidebarSpacesState,
   id: string,
-  patch: Partial<Pick<SidebarSpace, "name" | "icon" | "tint">>,
+  patch: Partial<Pick<SidebarSpace, "name" | "icon" | "tint" | "threadsInbox" | "workflowTag">>,
 ): SidebarSpacesState {
   return mapSpace(state, id, (space) => ({ ...space, ...patch }));
 }

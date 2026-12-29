@@ -1,0 +1,82 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import { msg, useMessages } from "gt-react";
+
+import { planAdvanceToNextThread } from "~/advanceToNextThread";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { newMessageId } from "~/lib/utils";
+import { threadEnvironment } from "~/state/threads";
+import { useOrchestrationCommand } from "~/state/use-orchestration-command";
+import { DEFAULT_INTERACTION_MODE } from "~/types";
+
+import { askPanelKey, setAskProblem } from "./askPanelStore";
+import { takeAskPicks } from "./askPicks";
+import { showMoment } from "./threadsInboxAdvance";
+
+/** How the thread's composer is set to run its next message. */
+export interface AskTurnSettings {
+  readonly runtimeMode: RuntimeMode;
+  /** Saves it to the thread, as an ordinary send does first. */
+  readonly save: (createdAt: string) => Promise<AtomCommandResult<void, unknown>>;
+}
+
+/**
+ * Sends the thread's picked answers as one message of their own, behind whatever its bot is
+ * doing, then goes on to the next thread that needs the user unless they left meanwhile.
+ */
+export function useSendAskPicks(
+  ref: ScopedThreadRef,
+  settings: AskTurnSettings,
+  isShown: () => boolean,
+): () => void {
+  const messages = useMessages();
+  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  return useStableCallback(() => {
+    const picks = takeAskPicks(ref);
+    if (picks === null) return;
+    const advance = planAdvanceToNextThread(ref);
+    showMoment({ kind: "sending" });
+    const fail = (result: AsyncResult.Failure<unknown, unknown>) => {
+      const reason = thrownErrorMessage(squashAtomCommandFailure(result), messages);
+      setAskProblem(
+        askPanelKey(ref),
+        reason ?? messages(msg("The answer couldn't be sent. Try again.")),
+      );
+      return false;
+    };
+    const send = async () => {
+      const createdAt = new Date().toISOString();
+      const saved = await settings.save(createdAt);
+      if (saved._tag === "Failure") return fail(saved);
+      if ((await picks.check()) !== null) return false;
+      const messageId = newMessageId();
+      const result = await startTurn({
+        environmentId: ref.environmentId,
+        input: {
+          threadId: ref.threadId,
+          message: { messageId, role: "user", text: picks.text(""), attachments: [] },
+          createdAt,
+          runtimeMode: settings.runtimeMode,
+          interactionMode: DEFAULT_INTERACTION_MODE,
+          dispatchMode: "queue",
+        },
+      });
+      if (result._tag === "Failure") return fail(result);
+      picks.sent(messageId);
+      return true;
+    };
+    void send()
+      .finally(picks.end)
+      .then((sent) => {
+        if (!sent) showMoment(null);
+        else if (advance !== null && isShown()) advance();
+        else showMoment({ kind: "sent" });
+      });
+  });
+}

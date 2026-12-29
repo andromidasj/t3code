@@ -450,7 +450,7 @@ export function isComposerEditorElement(target: EventTarget | null): boolean {
   );
 }
 
-function subscribeToDocumentFocus(doc: Document, onChange: () => void) {
+export function subscribeToDocumentFocus(doc: Document, onChange: () => void) {
   doc.addEventListener("focusin", onChange);
   doc.addEventListener("focusout", onChange);
   return () => {

@@ -663,6 +663,44 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      ask to ask. In a closed ask, a job or a project only the step keys move, not ↑/↓. In a narrow window the
      panel lies over the list and one Escape closes it. With no project open, a Projects card's pull request opens in the page's
      own right panel in both; from an open project in Split it is one of that project's tabs.
+   - Threads are the inbox: a switch per Space (••• next to its name, Edit Space; off by default), kept
+     with the Space on this Mac. Off, the Space works as it does without it. On, its sidebar has no
+     Needs you, Running, Snoozed, Projects or Board: **Workflows** with its count, **Artifacts**, the Pinned Grid,
+     then one list without headings. Threads that need you come first, the oldest wait on top, with what they wait for on
+     the row; then the others; Working, Snoozed and Settled stay folded at the bottom. The open thread's
+     row holds its place until you leave it. Board links and cards in messages keep working.
+     A thread needs you for an open ask, a pending approval or question, a failed run, or an unread
+     reply in a thread you started. Reading clears only the last; snoozing or settling
+     clears all. A bot's hidden lane lists only while it has an ask or a request.
+     Asks come from the messages alone, read again when a thread moves (two at a time, in the Spaces with the
+     switch on, unsettled threads only) and kept on this Mac for the next launch:
+
+     ```
+     <!-- ask:mergeUndo -->
+     **Merge the undo fix to staging?**
+     I'd merge: both reviews are clean.
+     1. Merge it (recommended)
+     2. Hold
+     <!-- /ask -->
+     ```
+
+     The same id later replaces the ask; `<!-- ask:mergeUndo closed -->` withdraws it; no list means
+     an answer in words. Fenced code asks nothing. Any other message leaves it open. An answer is an ordinary
+     message of yours with the question, your choice and `(ask:mergeUndo)` at a line's end, which
+     is what closes it: an ask can stay too long but never vanish.
+     The panel over the message box shows one question at a time. A lone ask sends as you pick;
+     of several, all go in one message after the last pick or skip, or with ⌘Enter ("Send 2 now"). Digits
+     pick (⌥ with a digit while typing). A skipped ask stays open and is passed over by "next"
+     until the app reloads. With a message typed, picks wait for it and go along with ⌘Enter; Enter
+     sends the message alone. Just before sending, the asks are read again, and an answer whose ask
+     changed or closed meanwhile isn't sent. After a send: a tick, then the next thread that needs you,
+     with the side panels closed, or "All clear".
+     Workflows counts the open questions and the runs paused for a person on every connected
+     machine, for runs tagged `space:<name>` (the Space's name in lower case with dashes, or the tag
+     in its settings). Untagged runs, and tags no Space has, are the default Space's. "+" after the count means older
+     waiting runs a machine reports without saying whose they are. It opens Workflows on Needs you with only this Space's
+     runs, one machine at a time, with a button for each. A run that waits marks its Space's dot too.
+
    - Artifacts: the pages, plans and images your bots make, with every version of each. Its row is
      under Projects in the Inbox's places, or under Board with Spaces off, and its number is how
      many changed since you last looked on this device (what a machine had when the page first
@@ -829,4 +867,5 @@ most 64 series in local storage. Mobile keeps upstream's screens.
 | Ask before discarding a recording of 10 s or more           | Better T3 (MIT)            | upstream confirms a long cancel         |
 | Closed sidebar's button counts what needs you               | Better T3 (MIT)            | upstream shows a count there            |
 | Usage page, limit views and meters from Better T3           | better-t3 `6563db03`       | upstream ships limit forecasts          |
+| Threads are the inbox, a switch per Space                   | none (fork-only)           | the Spaces patch is dropped             |
 | Backport: rows no longer crash the desktop window           | PR #64462                  | the stable contains #64462              |

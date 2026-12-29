@@ -57,6 +57,7 @@ import { SidebarArtifactsRow } from "./SidebarArtifactsRow";
 import type { SpaceScope } from "./spacesView.logic";
 import { useInboxShown } from "./InboxItemScope";
 import { useInboxUiStore } from "./inboxUiStore";
+import { useThreadsInboxSpace } from "./threadsInboxMode";
 import { useInbox, useOpenInboxItem, useOpenInboxRequest } from "./useInbox";
 
 export function useInboxTabLabels(): Readonly<Record<InboxTab, string>> {
@@ -84,7 +85,8 @@ export function Age(props: { at: string }) {
 export function useForkInboxHome(): boolean {
   const inboxMode = useInboxMode();
   const view = useLastSidebarView(useActiveSpaceViewKey());
-  return inboxMode && view === "inbox";
+  const threadsInbox = useThreadsInboxSpace() !== null;
+  return inboxMode && !threadsInbox && view === "inbox";
 }
 
 /**

@@ -14,6 +14,7 @@ import { useInboxMoveRecords } from "./inboxMoves";
 import { useInboxMode } from "./inboxView";
 import { spaceProjectKeys } from "./spacesView.logic";
 import type { ForkSidebarSpaces, ForkSpacesView } from "./useSidebarSpaces";
+import { useWorkflowWaits } from "./useSpaceWorkflows";
 
 const FLASH_MS = 1100;
 const NO_VISITS: Readonly<Record<string, string>> = {};
@@ -21,22 +22,27 @@ const NO_VISITS: Readonly<Record<string, string>> = {};
 /**
  * Each Space's asks waiting on the user: threads waiting on them there and, in Inbox mode, the
  * asks its Inbox lists under Needs you before any picks, this Mac's moves and the clock included.
+ * Once some Space's threads are its inbox, workflow runs that wait on them count too.
  */
 function useSpacesWaiting(view: ForkSpacesView | null): ReadonlySet<string> {
   const inboxMode = useInboxMode();
   const board = useAnsweredBoardData(inboxMode && view !== null);
   const projects = useProjects();
   const moves = useInboxMoveRecords();
+  const workflows = useWorkflowWaits();
   const now = `${useNowMinute()}:00.000Z`;
   const waiting = new Set<string>();
   if (view === null) return waiting;
   const { resolved, stats, projects: spaceProjects } = view;
   for (const space of resolved.spaces) {
-    if ((stats.get(space.id)?.needsCount ?? 0) > 0) {
+    if (
+      (stats.get(space.id)?.needsCount ?? 0) > 0 ||
+      (workflows.bySpace.get(space.id)?.count ?? 0) > 0
+    ) {
       waiting.add(space.id);
       continue;
     }
-    if (!inboxMode) continue;
+    if (!inboxMode || space.threadsInbox === true) continue;
     const scope = {
       projectKeys: spaceProjectKeys(spaceProjects, space.id),
       isDefault: space.id === resolved.defaultSpace.id,
@@ -122,7 +128,11 @@ export function SpaceDots(props: { readonly spaces: ForkSidebarSpaces }) {
               id={space.id}
               name={space.name}
               on={space.id === shownSpace.id}
-              asks={waiting.has(space.id)}
+              // The shown Space's own list says it, where that is the inbox.
+              asks={
+                waiting.has(space.id) &&
+                !(space.id === shownSpace.id && space.threadsInbox === true)
+              }
               shortcutDigit={showShortcuts && index < 9 ? index + 1 : null}
               onSwitch={switchTo}
             />

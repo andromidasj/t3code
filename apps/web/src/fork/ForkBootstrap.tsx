@@ -18,6 +18,7 @@ import {
   startSidebarViewTracking,
 } from "./inboxView";
 import { SettleWhenDone } from "./SettleWhenDoneWatcher";
+import { ThreadsInboxSync } from "./ThreadsInboxSync";
 import { useComposerProjectMentionRegistrySync } from "./useComposerProjectMentions";
 
 // Once per app session: leaving the Board and coming back to "/" must not redirect again.
@@ -79,5 +80,10 @@ export function ForkBootstrap() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  return <SettleWhenDone />;
+  return (
+    <>
+      <SettleWhenDone />
+      <ThreadsInboxSync />
+    </>
+  );
 }

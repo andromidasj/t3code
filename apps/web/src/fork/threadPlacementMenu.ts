@@ -8,7 +8,6 @@ import {
   type ThreadPlacement,
   type ThreadPlacementOverrides,
 } from "./forkSettings";
-import { isInboxMode } from "./inboxView";
 import {
   isBackgroundBotThread,
   isInboxLane,
@@ -16,6 +15,7 @@ import {
   type LaunchedLaneKeys,
   type SidebarHierarchyThread,
 } from "./sidebarHierarchy";
+import { hidesInboxLanes, readThreadsInboxSpace } from "./threadsInboxMode";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 
 const MENU_ID = "fork-thread-placement";
@@ -23,7 +23,7 @@ export type ThreadPlacementMenuId = typeof MENU_ID;
 
 /**
  * The thread menu's Move to main sidebar / Nest under parent entry (Move to Running in Inbox mode,
- * which nests nothing), handled by the fork.
+ * Hide until it needs me where threads are the inbox, which nest nothing), handled by the fork.
  */
 export function isThreadPlacementMenuId(value: string): value is typeof MENU_ID {
   return value === MENU_ID;
@@ -59,10 +59,11 @@ export function withThreadPlacementItem<T extends string>(
     readonly toMain: string;
     readonly toBackground: string;
     readonly toRunning: string;
+    readonly toHidden: string;
   },
 ): readonly ContextMenuItem<T | typeof MENU_ID>[] {
   const settings = readForkSettings();
-  const inboxMode = isInboxMode(settings);
+  const inboxMode = hidesInboxLanes(settings);
   if (!input.eligible || (input.thread.group != null && !inboxMode)) return items;
   const target = threadPlacementTarget(
     input.thread,
@@ -70,11 +71,17 @@ export function withThreadPlacementItem<T extends string>(
     readForkLauncherEdges(readThreadShells()),
     inboxMode,
   );
+  const away =
+    readThreadsInboxSpace() !== null
+      ? labels.toHidden
+      : inboxMode
+        ? labels.toRunning
+        : labels.toBackground;
   return [
     ...items,
     {
       id: MENU_ID,
-      label: target === "main" ? labels.toMain : inboxMode ? labels.toRunning : labels.toBackground,
+      label: target === "main" ? labels.toMain : away,
       separatorBefore: true,
     },
   ];
@@ -84,7 +91,7 @@ export function withThreadPlacementItem<T extends string>(
 export function applyThreadPlacement(thread: SidebarHierarchyThread): void {
   const settings = readForkSettings();
   const { threadPlacementOverrides } = settings;
-  const inboxMode = isInboxMode(settings);
+  const inboxMode = hidesInboxLanes(settings);
   const launcherEdges = readForkLauncherEdges(readThreadShells());
   updateForkSettings({
     threadPlacementOverrides: toggleThreadPlacementOverride(

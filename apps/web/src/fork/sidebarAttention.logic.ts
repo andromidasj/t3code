@@ -20,6 +20,7 @@ import {
   sidebarThreadKey,
 } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
+import type { OpenAsksByThread } from "./threadAskCache";
 
 /** Most urgent first: the badge takes the color of the first kind with any threads. */
 const KINDS = ["approval", "input", "request", "failed", "done"] as const;
@@ -49,6 +50,8 @@ export function countSidebarAttention(input: {
   readonly launcherEdges: LauncherEdges;
   /** Inbox mode leaves every bot thread the user never wrote in to Running. */
   readonly inboxMode: boolean;
+  /** Asks still to answer, read from the conversations of Spaces whose threads are the inbox. */
+  readonly asks: OpenAsksByThread;
 }): SidebarAttention {
   const counts = { approval: 0, input: 0, request: 0, failed: 0, done: 0 };
   for (const thread of input.threads) {
@@ -62,6 +65,10 @@ export function countSidebarAttention(input: {
       continue;
     }
     if (!isLiveThread(thread, input.now)) continue;
+    if (input.asks.has(key)) {
+      counts.input += 1;
+      continue;
+    }
     if ((thread.pendingGuestMessageCount ?? 0) > 0) {
       counts.request += 1;
       continue;

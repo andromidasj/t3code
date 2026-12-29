@@ -64,6 +64,7 @@ it("counts what a closed sidebar hides", () => {
       placementOverrides: {},
       launcherEdges: new Map(),
       inboxMode: false,
+      asks: new Map([["env-1:x", []]]),
     }),
   ).toEqual({ approval: 3, input: 0, request: 0, failed: 0, done: 1 });
 });

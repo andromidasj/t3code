@@ -413,6 +413,8 @@ import {
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
+import { hasAskPicks } from "~/fork/askPicks";
+import { sendAskPicksAlone } from "~/fork/askSendRegistry";
 import { composerProjectMentionText } from "~/fork/composerProjectMentions";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
@@ -424,6 +426,8 @@ function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
 }
 
 export interface ChatComposerHandle {
+  /** Fork: sends the message with the thread's picked answers and goes on, as its key does. */
+  sendAndNext: () => void;
   focusAtEnd: () => void;
   focusAt: (cursor: number) => void;
   addDroppedFiles: (files: File[]) => void;
@@ -3070,6 +3074,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly staysInThread?: boolean;
     },
   ) => {
+    // Fork: with answers picked, the send-and-next key sends them along behind the running turn.
+    if (
+      options?.fromShortcut &&
+      (submissionIntent === "next" || submissionIntent === "alternate") &&
+      activePendingProgress === null &&
+      !isEditingQueuedMessage &&
+      hasAskPicks(routeThreadRef)
+    ) {
+      event?.preventDefault();
+      if (
+        promptRef.current.trim() === "" &&
+        !composerDraftHasUserContent(getComposerDraft(composerDraftTarget)) &&
+        countPreparingComposerImages(attachmentTargetKey) === 0
+      ) {
+        return sendAskPicksAlone(routeThreadRef);
+      }
+      return submitComposer(event, "queue", "next");
+    }
     const sendIntent = options?.staysInThread ? "foreground" : submissionIntent;
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
@@ -4670,6 +4692,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   useImperativeHandle(
     composerRef,
     () => ({
+      sendAndNext: () => void submitComposerRef.current("queue", "next"),
       focusAtEnd: () => {
         composerEditorRef.current?.focusAtEnd();
       },

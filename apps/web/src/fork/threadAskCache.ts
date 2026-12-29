@@ -1,0 +1,227 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+
+import { sidebarThreadKey } from "./sidebarHierarchy";
+import { compactAskLog, openAsks, type AskLogEntry, type ThreadAsk } from "./threadAsks.logic";
+
+export interface AskThreadRef {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}
+
+export interface AskReadRequest extends AskThreadRef {
+  /** Moves when a message lands for good: a run started or ended, or the user wrote. */
+  readonly state: string;
+  /** Moves with everything a run adds, a message in the middle of it included. */
+  readonly progress: number;
+  /** How long a read may trail `progress`. */
+  readonly progressEveryMs: number;
+}
+
+/** Reads the thread's messages into a log, joining `known` where it can. */
+export type AskLogReader = (
+  ref: AskThreadRef,
+  known: readonly AskLogEntry[] | null,
+) => Promise<readonly AskLogEntry[]>;
+
+/** A thread's log as kept between app loads, with the thread state it was read at. */
+export interface SavedAskLog {
+  readonly log: readonly AskLogEntry[];
+  readonly state: string;
+  readonly progress: number;
+}
+
+export interface AskLogStorage {
+  readonly load: () => ReadonlyMap<string, SavedAskLog>;
+  readonly save: (key: string, saved: SavedAskLog) => void;
+  readonly removeEnvironment: (environmentId: EnvironmentId) => void;
+}
+
+export type OpenAsksByThread = ReadonlyMap<string, readonly ThreadAsk[]>;
+
+export interface ThreadAskCache {
+  /** Threads with an open ask, by sidebar key; a new map only when one changes. */
+  readonly snapshot: () => OpenAsksByThread;
+  readonly subscribe: (listener: () => void) => () => void;
+  /**
+   * Reads the threads that moved since their last read, a few at a time. The snapshot holds only
+   * `listed`, which may name threads that can't be read now: their last known asks stay.
+   */
+  readonly request: (requests: readonly AskReadRequest[], listed: ReadonlySet<string>) => void;
+  /**
+   * The thread's open asks, from a read that starts now. Rejects when it fails, and the last
+   * known asks stay.
+   */
+  readonly readNow: (ref: AskThreadRef) => Promise<readonly ThreadAsk[]>;
+  /** The messages that did something to the thread's asks, and the newest others. */
+  readonly log: (key: string) => readonly AskLogEntry[] | null;
+  /** Drops failure cooldowns for `environmentId`, so a reconnect retries right away. */
+  readonly retryEnvironment: (environmentId: EnvironmentId) => void;
+  /** Forgets everything read from an environment the user removed, reads still running included. */
+  readonly clearEnvironment: (environmentId: EnvironmentId) => void;
+}
+
+interface ReadState {
+  readonly state: string;
+  readonly progress: number;
+  readonly at: number;
+  readonly failed: boolean;
+}
+
+/**
+ * Every thread's open asks as last read from its messages. A thread row carries no message text,
+ * so each thread that moves is read again; a failed read keeps what the last one found.
+ */
+export function createThreadAskCache(options: {
+  readonly read: AskLogReader;
+  readonly concurrency: number;
+  readonly retryAfterMs: number;
+  readonly storage?: AskLogStorage;
+  readonly now?: () => number;
+}): ThreadAskCache {
+  const now = options.now ?? Date.now;
+  const saved = options.storage?.load() ?? new Map<string, SavedAskLog>();
+  const logs = new Map([...saved].map(([key, { log }]) => [key, log]));
+  const reads = new Map<string, ReadState>(
+    [...saved].map(([key, { state, progress }]) => [
+      key,
+      { state, progress, at: 0, failed: false },
+    ]),
+  );
+  const wanted = new Map<string, AskReadRequest>();
+  const active = new Set<string>();
+  const running = new Map<string, Promise<unknown>>();
+  const listeners = new Set<() => void>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  // Null until the first request says which threads are listed.
+  let scope: ReadonlySet<string> | null = null;
+  const openInScope = (): OpenAsksByThread =>
+    new Map(
+      [...logs].flatMap(([key, log]) => {
+        const asks = scope === null || scope.has(key) ? openAsks(log) : [];
+        return asks.length === 0 ? [] : [[key, asks] as const];
+      }),
+    );
+  let open = openInScope();
+  const emit = () => {
+    for (const listener of listeners) listener();
+  };
+
+  let cleared = 0;
+  const store = (key: string, read: readonly AskLogEntry[]) => {
+    const log = compactAskLog(read);
+    if (JSON.stringify(logs.get(key)) === JSON.stringify(log)) return;
+    logs.set(key, log);
+    if (scope !== null && !scope.has(key)) return;
+    const asks = openAsks(log);
+    if (JSON.stringify(open.get(key) ?? []) === JSON.stringify(asks)) return;
+    const next = new Map(open);
+    if (asks.length === 0) next.delete(key);
+    else next.set(key, asks);
+    open = next;
+    emit();
+  };
+
+  // One read per thread at a time, so an older answer can't land over a newer one.
+  const read = (key: string, ref: AskThreadRef): Promise<readonly AskLogEntry[]> => {
+    const before = cleared;
+    const next = (running.get(key) ?? Promise.resolve()).then(async () => {
+      const log = await options.read(ref, logs.get(key) ?? null);
+      if (before !== cleared) throw new Error("The thread's asks were cleared.");
+      store(key, log);
+      return log;
+    });
+    const settled = next.catch(() => undefined);
+    running.set(key, settled);
+    void settled.then(() => {
+      if (running.get(key) === settled) running.delete(key);
+    });
+    return next;
+  };
+
+  const dueAt = (key: string, request: AskReadRequest): number | null => {
+    const last = reads.get(key);
+    if (last === undefined) return 0;
+    if (last.failed) return last.at + options.retryAfterMs;
+    if (last.state !== request.state) return 0;
+    return last.progress === request.progress ? null : last.at + request.progressEveryMs;
+  };
+
+  const pump = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    let nextDue = Number.POSITIVE_INFINITY;
+    for (const [key, request] of wanted) {
+      if (active.has(key)) continue;
+      const due = dueAt(key, request);
+      if (due === null) continue;
+      if (due > now()) {
+        nextDue = Math.min(nextDue, due);
+        continue;
+      }
+      if (active.size >= options.concurrency) return;
+      active.add(key);
+      const { state, progress } = request;
+      const finish = (failed: boolean) => {
+        active.delete(key);
+        reads.set(key, { state, progress, at: now(), failed });
+        if (!failed) options.storage?.save(key, { log: logs.get(key) ?? [], state, progress });
+        pump();
+      };
+      void read(key, request).then(
+        () => finish(false),
+        () => finish(true),
+      );
+    }
+    if (nextDue !== Number.POSITIVE_INFINITY) {
+      timer = setTimeout(pump, Math.max(0, nextDue - now()));
+    }
+  };
+
+  return {
+    snapshot: () => open,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    request: (requests, listed) => {
+      if (
+        scope === null ||
+        scope.size !== listed.size ||
+        [...listed].some((key) => !scope!.has(key))
+      ) {
+        scope = listed;
+        open = openInScope();
+        emit();
+      }
+      // The list is the whole of what is wanted: a thread since settled is not read again.
+      wanted.clear();
+      for (const request of requests) {
+        const { environmentId, threadId } = request;
+        wanted.set(sidebarThreadKey({ environmentId, id: threadId }), request);
+      }
+      pump();
+    },
+    readNow: async (ref) =>
+      openAsks(
+        await read(sidebarThreadKey({ environmentId: ref.environmentId, id: ref.threadId }), ref),
+      ),
+    log: (key) => logs.get(key) ?? null,
+    retryEnvironment: (environmentId) => {
+      for (const [key, state] of reads) {
+        if (state.failed && key.startsWith(`${environmentId}:`)) reads.delete(key);
+      }
+      pump();
+    },
+    clearEnvironment: (environmentId) => {
+      cleared += 1;
+      for (const keyed of [logs, reads, wanted]) {
+        for (const key of keyed.keys()) {
+          if (key.startsWith(`${environmentId}:`)) keyed.delete(key);
+        }
+      }
+      options.storage?.removeEnvironment(environmentId);
+      open = openInScope();
+      emit();
+    },
+  };
+}

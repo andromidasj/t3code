@@ -21,6 +21,7 @@ import {
   type SidebarAttentionKind,
 } from "./sidebarAttention.logic";
 import { sidebarThreadKey } from "./sidebarHierarchy";
+import { useOpenAsks } from "./threadAskStore";
 import { sharedLauncherEdges, useForkLauncherSenders } from "./useLaunchedLanes";
 
 // The sidebar row's status colors; the badge fills with them.
@@ -74,6 +75,7 @@ function useSidebarAttention(): SidebarAttention {
     placementOverrides: settings.threadPlacementOverrides,
     launcherEdges,
     inboxMode: isInboxMode(settings),
+    asks: useOpenAsks(),
   });
 }
 

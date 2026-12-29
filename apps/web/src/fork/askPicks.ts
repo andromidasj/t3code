@@ -1,8 +1,11 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg, type useMessages } from "gt-react";
 
+import { pendingDraftWork } from "~/components/chat/pendingDraftWork";
+import { composerTargetKey } from "~/composerDraftStore";
+
 import { askFilesItem, readAskFiles } from "./askFiles";
-import { askPanelKey, clearSentPicks, readAskPanel, setAskProblem } from "./askPanelStore";
+import { askPanelKey, clearSentPicks, readAskPanel, setAskProblem, tryAsks } from "./askPanelStore";
 import { holdAsks } from "./askSend";
 import { releaseBoardAnswer, reserveBoardAnswer, sendableAttachments } from "./boardAnswerSend";
 import { replyAttachmentsDraftId } from "./inboxReply";
@@ -14,6 +17,12 @@ const BLOCKED = {
   changed: msg("The question changed or was answered elsewhere, so nothing was sent."),
   unread: msg("Couldn't check that the question is still open, so nothing was sent. Try again."),
   files: msg("The attached files couldn't be uploaded, so nothing was sent. Try again."),
+  adding: msg(
+    "A file was still being added, so nothing was sent. Check your files and send again.",
+  ),
+  repicked: msg(
+    "Your answers changed while your dictation was finishing, so nothing was sent. Check them and send again.",
+  ),
 };
 export type AskSendProblem = (typeof BLOCKED)[keyof typeof BLOCKED];
 
@@ -51,6 +60,31 @@ const picksOf = (ref: ScopedThreadRef) => {
 export const hasAskPicks = (ref: ScopedThreadRef | null): boolean =>
   ref !== null && picksOf(ref).length > 0;
 
+/** A draft that runs a command, not a note: a path starts with a slash too, and has another. */
+export const isCommandDraft = (prompt: string): boolean => /^\s*\/[^\s/]*(?:\s|$)/u.test(prompt);
+
+/** The answers a send pressed now would take, to compare once it goes ahead. */
+export const askPicksNow = (ref: ScopedThreadRef | null): string | null => {
+  const picks = ref === null ? [] : picksOf(ref);
+  return ref === null || picks.length === 0
+    ? null
+    : JSON.stringify(
+        picks.map(({ ask, answer, inWords }) => {
+          const version = askVersion(ask);
+          const files = inWords ? readAskFiles(askPanelKey(ref), version) : [];
+          return [version, answer, files.map(({ id }) => id)];
+        }),
+      );
+};
+
+/** Whether a send that waited since `pressed` would take other answers; says so in the panel. */
+export function askPicksChanged(ref: ScopedThreadRef | null, pressed: string | null): boolean {
+  const now = askPicksNow(ref);
+  if (ref === null || now === null || now === pressed) return false;
+  setAskProblem(askPanelKey(ref), BLOCKED.repicked);
+  return true;
+}
+
 /** Whether the thread's asks were all left for later. */
 export function skippedAllAsks(ref: ScopedThreadRef): boolean {
   const key = askPanelKey(ref);
@@ -71,12 +105,16 @@ export function takeAskPicks(ref: ScopedThreadRef): AskPicksSend | null {
   // The field for words lets no file come or go meanwhile.
   const items = asks.map((ask) => askFilesItem(key, askVersion(ask)));
   for (const item of items) reserveBoardAnswer(item);
-  const parts = answers.map(({ ask, answer, inWords }, index) => ({
-    ask,
-    answer,
-    draft: replyAttachmentsDraftId(items[index]!),
-    files: inWords ? readAskFiles(key, askVersion(ask)) : [],
-  }));
+  const parts = answers.map(({ ask, answer, inWords }, index) => {
+    const draft = replyAttachmentsDraftId(items[index]!);
+    return {
+      ask,
+      answer,
+      draft,
+      files: inWords ? readAskFiles(key, askVersion(ask)) : [],
+      adding: inWords && pendingDraftWork.has(composerTargetKey(draft)),
+    };
+  });
   const total = parts.reduce((count, { files }) => count + files.length, 0);
   let out = false;
   return {
@@ -91,10 +129,13 @@ export function takeAskPicks(ref: ScopedThreadRef): AskPicksSend | null {
       return askAnswerMessage(named, note);
     },
     attachments: async (messages) => {
-      const upload = async ({ draft, files }: (typeof parts)[number]) => {
+      const upload = async ({ draft, files, adding }: (typeof parts)[number]) => {
+        if (adding) throw new Error(messages(BLOCKED.adding));
         if (files.length === 0) return [];
         const ready = await sendableAttachments(ref.environmentId, draft, messages);
         if (ready.kind === "failed") throw new Error(ready.message ?? messages(BLOCKED.files));
+        // One that looked like a repeat joined after the message named its files.
+        if (ready.attachments.length !== files.length) throw new Error(messages(BLOCKED.adding));
         return files.map(({ id }) => {
           const at = ready.attachments.findIndex((attachment) => attachment.id === id);
           const uploaded = ready.uploaded[at];
@@ -116,7 +157,18 @@ export function takeAskPicks(ref: ScopedThreadRef): AskPicksSend | null {
       setAskProblem(key, BLOCKED[blocked]);
       return BLOCKED[blocked];
     },
-    landed: hold.landed,
+    landed: (messageId) => {
+      tryAsks(
+        key,
+        Object.fromEntries(
+          parts.map(({ ask, answer, files }) => [
+            askVersion(ask),
+            { messageId, answer, files: files.length },
+          ]),
+        ),
+      );
+      return hold.landed(messageId);
+    },
     sent: (messageId) => {
       out = true;
       clearSentPicks(key, asks);

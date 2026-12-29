@@ -196,10 +196,6 @@ function parseAnswers({ text, moved }: AskMessage): readonly AskEvent[] {
   return [...answers.values()];
 }
 
-/** What a sent message's log keeps of `answer`: its last line, beside the marker. */
-export const answerAsRead = (answer: string): string =>
-  withoutMarkers(answer.trim()).split("\n").at(-1)!.trimEnd();
-
 const ANSWER_COMMENT = new RegExp(
   `[ \\t]*<!--\\s*ask:${ASK_ID}\\s+answered(?::\\S+)?\\s*-->[ \\t]*$`,
   "gmu",
@@ -207,6 +203,13 @@ const ANSWER_COMMENT = new RegExp(
 /** A sent answer without its hidden markers, as the chat shows it. */
 export const withoutAnswerMarkers = (text: string): string =>
   text.includes("<!--") ? text.replace(ANSWER_COMMENT, "") : text;
+
+const ANSWER_FILES = new RegExp(
+  `(?:^\\(see attached\\)[ \\t]*<!--\\s*ask:${ASK_ID}\\s+answered|<!--\\s*ask:${ASK_ID}\\s+answered(?::\\S+)?\\s*-->[ \\t]*\\nAttached: )`,
+  "mu",
+);
+/** Whether a sent message says which of its files answer an ask. */
+export const namesAnswerFiles = (text: string): boolean => ANSWER_FILES.test(text);
 
 export function askLogEntry(message: AskMessage): AskLogEntry {
   const events: readonly AskEvent[] =
@@ -225,7 +228,12 @@ export function askLogEntry(message: AskMessage): AskLogEntry {
 /** What became of an ask as one message asked it. */
 export type AskOutcome =
   | { readonly state: "open" | "closed" | "replaced" }
-  | { readonly state: "answered"; readonly answer: string | null };
+  | {
+      readonly state: "answered";
+      readonly answer: string | null;
+      /** The message that answered it. */
+      readonly messageId: string;
+    };
 
 /**
  * Plays `log`, the conversation's messages oldest first. An answer ends only the ask it was
@@ -253,7 +261,11 @@ function playAskLog(log: readonly AskLogEntry[]) {
       if (ask === undefined) continue;
       if (event.type === "answered") {
         if (event.askedBy !== undefined && event.askedBy !== ask.messageId) continue;
-        outcomes.set(askVersion(ask), { state: "answered", answer: event.answer ?? null });
+        outcomes.set(askVersion(ask), {
+          state: "answered",
+          answer: event.answer ?? null,
+          messageId: entry.messageId,
+        });
       } else outcomes.set(askVersion(ask), { state: "closed" });
       open.delete(event.id);
     }

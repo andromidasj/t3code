@@ -8,6 +8,7 @@ import {
   type AskPanelModel,
   type AskPanelState,
   type AskPick,
+  type AskTry,
 } from "./askPanel.logic";
 import { dropAskFiles, readAskFiles } from "./askFiles";
 import { sidebarThreadKey } from "./sidebarHierarchy";
@@ -123,13 +124,18 @@ export const setAskProblem = (key: string, problem: string | null): void => patc
 
 function forget(key: string, versions: readonly string[]): void {
   for (const version of versions) dropAskFiles(key, version);
-  const { picks, words, writing } = read(key);
+  const { picks, words, writing, tried } = read(key);
   patch(key, {
     picks: omit(picks, versions),
     words: omit(words, versions),
+    tried: omit(tried, versions),
     writing: new Set([...writing].filter((version) => !versions.includes(version))),
   });
 }
+
+/** Notes what a send that seemed to fail carried for each ask. */
+export const tryAsks = (key: string, tried: Readonly<Record<string, AskTry>>): void =>
+  patch(key, { tried: { ...read(key).tried, ...tried } });
 
 /** Drops an answer that never went out. */
 export const dropPick = (key: string, version: string): void => forget(key, [version]);

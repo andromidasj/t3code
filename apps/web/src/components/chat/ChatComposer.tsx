@@ -413,7 +413,7 @@ import {
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
-import { hasAskPicks } from "~/fork/askPicks";
+import { askPicksChanged, askPicksNow, hasAskPicks } from "~/fork/askPicks";
 import { sendAskPicksAlone } from "~/fork/askSendRegistry";
 import { composerProjectMentionText } from "~/fork/composerProjectMentions";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
@@ -3084,6 +3084,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ) {
       if (
         promptRef.current.trim() === "" &&
+        !voiceInputActive &&
         !composerDraftHasUserContent(getComposerDraft(composerDraftTarget)) &&
         countPreparingComposerImages(attachmentTargetKey) === 0
       ) {
@@ -3116,7 +3117,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         capturedDetachedSend !== null ? (composerRef.current?.getSendContext() ?? null) : null;
       const capturedSubmissionTarget = submissionTarget;
       const pinnedSend = pinForkInboxSend?.() ?? null;
+      const picksAtPress = askPicksNow(routeThreadRef);
       submitAfterDictation((transcribedText) => {
+        if (sendIntent === "next" && askPicksChanged(routeThreadRef, picksAtPress)) return;
         if (composerAttachmentCancelGeneration(queuedOwnerKey) !== cancelGeneration) return;
         const stillLive =
           composerMountedRef.current && attachmentTargetKeyRef.current === queuedOwnerKey;

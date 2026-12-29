@@ -1,11 +1,4 @@
-import { ATTACHED_ANSWER } from "./boardAnswer.logic";
-import {
-  answerAsRead,
-  askVersion,
-  type AskAnswer,
-  type AskOutcome,
-  type ThreadAsk,
-} from "./threadAsks.logic";
+import { askVersion, type AskAnswer, type AskOutcome, type ThreadAsk } from "./threadAsks.logic";
 
 /** What the user settled on as an answer, kept until it is sent. */
 export interface AskPick {
@@ -23,6 +16,13 @@ export interface AskWords {
   readonly question: string;
 }
 
+/** An answer whose send seemed to fail, to know it by should it have arrived all the same. */
+export interface AskTry {
+  readonly messageId: string;
+  readonly answer: string;
+  readonly files: number;
+}
+
 /** A thread's panel: picks and skips are of one ask as asked (askVersion), so a new one is open. */
 export interface AskPanelState {
   readonly picks: Readonly<Record<string, AskPick>>;
@@ -31,6 +31,7 @@ export interface AskPanelState {
   /** The asks whose field for words is open beside the choices. */
   readonly writing: ReadonlySet<string>;
   readonly skipped: ReadonlySet<string>;
+  readonly tried: Readonly<Record<string, AskTry>>;
   /** The ask the user opened, or null to show the first one left. */
   readonly opened: string | null;
   readonly folded: boolean;
@@ -43,6 +44,7 @@ export const NEW_ASK_PANEL: AskPanelState = {
   words: {},
   writing: new Set(),
   skipped: new Set(),
+  tried: {},
   opened: null,
   folded: false,
   problem: null,
@@ -138,6 +140,11 @@ export function panelFolded(
   return state.folded || (open.length > 0 && open.every(([version]) => state.skipped.has(version)));
 }
 
+/** The asks, as asked, that hold a pick or anything written, in an open field or a closed one. */
+export const askDrafts = (state: AskPanelState): readonly string[] => [
+  ...new Set([...Object.keys(state.picks), ...Object.keys(state.words)]),
+];
+
 export interface UnsentPick {
   readonly version: string;
   readonly question: string;
@@ -159,13 +166,18 @@ export const unsentPicks = (
   fileCount: AskFileCount = NO_FILES,
 ): readonly UnsentPick[] => {
   const open = new Set(asks.map(askVersion));
-  const arrived = (version: string, answer: string) => {
+  const arrived = (version: string, answer: string, files: number) => {
     const outcome = outcomes.get(version);
+    const tried = state.tried[version];
     return (
-      outcome?.state === "answered" && outcome.answer === answerAsRead(answer || ATTACHED_ANSWER)
+      outcome?.state === "answered" &&
+      tried !== undefined &&
+      outcome.messageId === tried.messageId &&
+      answer === tried.answer.trim() &&
+      files === tried.files
     );
   };
-  return [...new Set([...Object.keys(state.picks), ...state.writing])].flatMap((version) => {
+  return askDrafts(state).flatMap((version) => {
     if (open.has(version) || sending?.has(version) === true) return [];
     const pick = state.picks[version];
     const words = state.words[version];
@@ -176,7 +188,9 @@ export const unsentPicks = (
         ? { question: words?.question ?? "", answer: words?.text ?? "", files }
         : { question: pick.question, answer: pick.answer, files: pick.choice === null ? files : 0 };
     const empty = unsent.answer.trim() === "" && unsent.files === 0;
-    return empty || arrived(version, unsent.answer.trim()) ? [] : [{ ...unsent, version }];
+    return empty || arrived(version, unsent.answer.trim(), unsent.files)
+      ? []
+      : [{ ...unsent, version }];
   });
 };
 

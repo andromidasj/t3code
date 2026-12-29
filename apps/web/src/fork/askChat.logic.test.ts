@@ -53,8 +53,16 @@ describe("asks in the chat", () => {
     ]);
     expect(askPanelModel(changed, state)).toMatchObject({ answers: [], left: 1 });
     // One the conversation holds arrived, though its send seemed to fail.
-    const arrived = new Map([["ship\nm1", { state: "answered", answer: "No" } as const]]);
-    expect(unsentPicks([name!], state, undefined, arrived)).toEqual([]);
+    const arrived = new Map([
+      ["ship\nm1", { state: "answered", answer: "No", messageId: "m2" } as const],
+    ]);
+    const tried = { "ship\nm1": { messageId: "m2", answer: "No", files: 0 } };
+    expect(unsentPicks([name!], { ...state, tried }, undefined, arrived)).toEqual([]);
+    // The same answer from another device doesn't hide this one.
+    expect(unsentPicks([name!], state, undefined, arrived)).toHaveLength(1);
+    // Nor do words whose field was closed go without a trace when their question does.
+    const closed = { ...state, picks: {}, writing: new Set<string>() };
+    expect(unsentPicks([], closed, undefined, new Map())).toMatchObject([{ answer: "Hold until" }]);
   });
 
   it("lets an open field's words or files, no longer a choice picked before, be the answer", () => {

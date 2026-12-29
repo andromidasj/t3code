@@ -74,6 +74,7 @@ import {
   threadEnvironment,
 } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { namesAnswerFiles } from "~/fork/threadAsks.logic";
 import { useCancelQueuedRun } from "~/fork/useCancelQueuedRun";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type { ChatComposerHandle } from "./ChatComposer";
@@ -166,6 +167,17 @@ async function submitQueuedRunEdit(input: {
       throw new Error((await getMessages())(msg("Retry or remove failed uploads before saving.")));
     return uploaded;
   };
+  // Fork: an answer whose file went would still close its ask, or point at another file.
+  if (
+    editing.existingAttachments.length < editing.originalAttachments.length &&
+    namesAnswerFiles(editText)
+  ) {
+    return m(
+      msg(
+        "This message names its files beside your answers. Put the files back, or delete the message and answer again.",
+      ),
+    );
+  }
   try {
     const uploads = await prepareQueuedEditAttachments({
       existingAttachments: editing.existingAttachments,

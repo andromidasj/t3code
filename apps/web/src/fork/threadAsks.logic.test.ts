@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   ASK_LOG_TAIL,
   askAnswerMessage,
+  namesAnswerFiles,
   askLogEntry,
   askOutcomes,
   askVersion,
@@ -85,7 +86,10 @@ describe("asks in a conversation", () => {
     const late = user(askAnswerMessage([{ ask: ask!, answer: "Merge it" }]));
     expect(openAsks([first, again, late])).toMatchObject([{ messageId: again.messageId }]);
     const outcomes = askOutcomes([first, late, again]);
-    expect(outcomes.get(askVersion(ask!))).toEqual({ state: "answered", answer: "Merge it" });
+    expect(outcomes.get(askVersion(ask!))).toMatchObject({
+      state: "answered",
+      answer: "Merge it",
+    });
   });
 
   it("takes no answer copied from another thread, nor one edited down to its marker", () => {
@@ -99,6 +103,16 @@ describe("asks in a conversation", () => {
     expect(openIds([here, moved])).toEqual([]);
     const emptied = askAnswerMessage([{ ask: ask!, answer: "Merge it" }], "Run the tests.");
     expect(openIds([here, user(emptied.replace("Merge it ", ""))])).toEqual(["mergeUndo"]);
+  });
+
+  it("tells a message that names an answer's files from one that doesn't", () => {
+    const [ask] = openAsks([bot("<!-- ask:csv -->\nWhich figures?\n<!-- /ask -->")]);
+    const said = (answer: string, files?: readonly string[]) =>
+      namesAnswerFiles(askAnswerMessage([{ ask: ask!, answer, ...(files ? { files } : {}) }]));
+    expect(said("", ["sales.csv"])).toBe(true);
+    expect(said("These", ["a.csv (file 1)", "b.csv (file 2)"])).toBe(true);
+    expect(said("These")).toBe(false);
+    expect(namesAnswerFiles("Attached: sales.csv\n(see attached)")).toBe(false);
   });
 
   it("answers several asks in one message, with the user's note after them", () => {

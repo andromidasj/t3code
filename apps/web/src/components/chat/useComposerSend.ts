@@ -126,7 +126,7 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
-import { takeAskPicks, type AskPicksSend } from "~/fork/askPicks";
+import { isCommandDraft, takeAskPicks, type AskPicksSend } from "~/fork/askPicks";
 import { releaseBoardAnswer, reserveBoardAnswer } from "~/fork/boardAnswerSend";
 import {
   forkBoardAnswerBlockedAtDispatch,
@@ -525,7 +525,7 @@ export function useComposerSend(input: ComposerSendInput) {
         isServerThread &&
         !directAnnotation &&
         !queuedRunEdit.isEditing &&
-        !promptRef.current.trimStart().startsWith("/") &&
+        !isCommandDraft(promptRef.current) &&
         composerRef.current?.getSendContext().multipleModelSelections === null
           ? takeAskPicks(scopeThreadRef(environmentId, activeThread.id))
           : null;

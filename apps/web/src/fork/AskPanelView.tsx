@@ -168,9 +168,11 @@ function useSendLabel() {
       : gt({ context: "send the answers" })`Send`;
 }
 
-/** Whether the words' own button is the one that sends: nothing else still wants an answer. */
+/** Whether the words' own button is the one that sends: they count, and no other ask is left. */
 const wordsSend = (model: AskPanelModel, row: AskPanelRow) =>
-  row.writing && !model.rows.some((other) => other !== row && other.state === "left");
+  row.writing &&
+  row.state !== "skipped" &&
+  !model.rows.some((other) => other !== row && other.state === "left");
 
 function AskPanelFooter(
   props: AskPanelViewProps & { readonly many: boolean; readonly shown: AskPanelRow },
@@ -375,7 +377,12 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
           sends={sendsWords}
           onWords={(text) => props.onWords(row, text)}
           onAttach={() => props.onOpenWords(row)}
-          onDone={(now) => props.onWordsDone(row, now || sendsWords)}
+          onDone={() => props.onWordsDone(row, sendsWords)}
+          onSendKey={() => {
+            if (sendsWords && hasWritten(row)) props.onWordsDone(row, true);
+            else if (model.answers.length > 0) props.onSend();
+            else props.onWordsDone(row, false);
+          }}
           onClose={ask.choices.length === 0 ? undefined : closeWords}
           onProblem={props.onProblem}
         />

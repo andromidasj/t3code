@@ -1,10 +1,13 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import type { DragEvent, KeyboardEvent } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
+import { resolveShortcutCommand } from "~/keybindings";
 import { cn } from "~/lib/utils";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import { askFilesItem } from "./askFiles";
 import { hasWritten, type AskPanelRow } from "./askPanel.logic";
@@ -21,13 +24,15 @@ export function AskWordsField(props: {
   readonly sends: boolean;
   readonly onWords: (text: string) => void;
   readonly onAttach: () => void;
-  /** The answer is finished; `now` sends every answer whatever is left. */
-  readonly onDone: (now: boolean) => void;
+  readonly onDone: () => void;
+  /** The send-and-next key, which does what the panel's button beside its name says. */
+  readonly onSendKey: () => void;
   /** Back to the choices; absent without any. */
   readonly onClose: (() => void) | undefined;
   readonly onProblem: (problem: string | null) => void;
 }) {
   const gt = useGT();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { row, disabled, onClose } = props;
   const { ask, version } = row;
   const attached = useBoardReplyAttachments({
@@ -57,7 +62,7 @@ export function AskWordsField(props: {
       )}
       onSubmit={(event) => {
         event.preventDefault();
-        if (hasWritten(row)) props.onDone(false);
+        if (hasWritten(row)) props.onDone();
       }}
       onKeyDown={(event) => {
         // In the chat Escape stops the bot, among others. An image opened from here has its own.
@@ -86,11 +91,22 @@ export function AskWordsField(props: {
           onChange={(event) => props.onWords(event.currentTarget.value)}
           onPaste={attached.onPaste}
           onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
-            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+            if (event.nativeEvent.isComposing) return;
+            const plain =
+              event.key === "Enter" &&
+              !(event.shiftKey || event.metaKey || event.ctrlKey || event.altKey);
+            // Other keys with Enter keep their own meaning, such as steering a queued message.
+            const sends =
+              !plain &&
+              resolveShortcutCommand(event.nativeEvent, keybindings, {
+                context: { composerFocus: true },
+              }) === "composer.sendAndNextThread";
+            if (!plain && !sends) return;
             event.preventDefault();
             event.stopPropagation();
-            if (event.metaKey || event.ctrlKey) props.onDone(true);
-            else if (hasWritten(row)) props.onDone(false);
+            if (event.repeat) return;
+            if (sends) props.onSendKey();
+            else if (hasWritten(row)) props.onDone();
           }}
         />
         {attached.button}

@@ -76,6 +76,11 @@ it("looks for an answer whose send failed, and holds its ask until it knows", as
   const lost = hold.landed("m3");
   await vi.advanceTimersByTimeAsync(1_000);
   expect(await lost).toBe(false);
+  const hung = { ...cache, readNow: () => new Promise<never>(() => {}) };
+  hold.release();
+  const unread = holdAsks(REF, [ship!], hung)!.landed("m4");
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(await unread).toBe(false);
 });
 
 it("keeps a sent answer's asks aside until the conversation shows it, or it never does", async () => {

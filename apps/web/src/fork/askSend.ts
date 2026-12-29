@@ -9,7 +9,9 @@ import { askVersion, type ThreadAsk } from "./threadAsks.logic";
 const CONFIRM_AFTER_MS = [0, 3_000, 15_000, 60_000];
 
 /** When to look for an answer whose send failed, which the machine may still have taken. */
-const LANDED_AFTER_MS = [1_000, 2_000, 3_000, 4_000, 5_000, 5_000];
+const LANDED_AFTER_MS = [1_000, 2_000, 3_000, 4_000, 5_000];
+/** How long that may take, reads that hang included: until then the ask shows nowhere. */
+const LANDED_WITHIN_MS = 20_000;
 
 const threadKeyOf = (ref: ScopedThreadRef) =>
   sidebarThreadKey({ environmentId: ref.environmentId, id: ref.threadId });
@@ -85,10 +87,13 @@ export function holdAsks(
       return versions.every((version) => open.has(version)) ? null : "changed";
     },
     landed: async (messageId) => {
+      const until = Date.now() + LANDED_WITHIN_MS;
       for (const delay of LANDED_AFTER_MS) {
         await wait(delay);
-        const found = await holds(messageId);
+        const late = wait(until - Date.now()).then(() => null);
+        const found = await Promise.race([holds(messageId), late]);
         if (found !== null) return found;
+        if (Date.now() >= until) break;
       }
       return false;
     },

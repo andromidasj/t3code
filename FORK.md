@@ -694,10 +694,12 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      change first. Digits pick (⌥ with a digit while typing). A skipped ask stays open and is passed over by
      "next" until the app reloads; with every one skipped the panel folds to a line, and opens again on a
      press or a new ask. With a message typed, picks wait for it and go along with ⌘Enter; Enter
-     sends the message alone. Just before sending, the asks are read again, and an answer whose ask
+     sends the message alone. A command left there (`/side …`) stays put while the answers go. Words you are
+     still writing go out only once their own button says Send. Just before sending, the asks are read again, and an answer whose ask
      changed or closed meanwhile isn't sent: the panel keeps showing it, to copy or dismiss. **Answer in
      words** is its own field, and takes pasted, dropped and picked files, which go out as attachments named
-     under their question; one that can't be uploaded stops the send. **Back to choices** or Escape closes the field:
+     under their question; one that can't be uploaded stops the send, and a queued answer can't be
+     edited out of its files. **Back to choices** or Escape closes the field:
      what is in it stays a draft but answers nothing. A draft outlasts a switch of question or thread, not a reload.
      **Show in chat** goes to the question in the conversation, however far back, and **Explain** asks the
      bot about it in a side chat, where nothing answers or closes the ask. While the panel is open the

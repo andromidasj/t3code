@@ -11,7 +11,12 @@ import {
   subscribeToDocumentFocus,
 } from "~/components/chat/ComposerPendingUserInputPanel";
 import { isSideChatShortcutTarget } from "~/components/chat/useChatShortcuts";
-import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
+import { usePreparingComposerImages } from "~/components/chat/preparingComposerImages";
+import {
+  composerDraftHasUserContent,
+  composerTargetKey,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { openAssistantCitation } from "~/lib/assistantCitationNavigation";
@@ -24,6 +29,7 @@ import { askExplainPrompt } from "./askChat.logic";
 import { useAskFileCount } from "./askFiles";
 import { AskPanelView, UnsentAnswers } from "./AskPanelView";
 import {
+  askDrafts,
   askPanelModel,
   hasWritten,
   NEW_ASK_PANEL,
@@ -43,6 +49,7 @@ import {
   useAskPanelStore,
   writeAsk,
 } from "./askPanelStore";
+import { isCommandDraft } from "./askPicks";
 import { registerAskSend, sendAskPicksAlone } from "./askSendRegistry";
 import { useAskOutcomes, useOpenAsks, useSendingAsksStore } from "./threadAskStore";
 import { askVersion, type ThreadAsk } from "./threadAsks.logic";
@@ -72,17 +79,20 @@ export function ThreadAskPanel(props: {
   const key = askPanelKey(threadRef);
   const asks = useOpenAsks().get(key) ?? NO_ASKS;
   const state = useAskPanelStore((all) => all[key]) ?? NEW_ASK_PANEL;
-  const withMessage = useComposerDraftStore((store) =>
-    composerDraftHasUserContent(store.getComposerDraft(threadRef)),
-  );
+  // A command left in the composer stays there: the panel sends answers, and runs nothing.
+  const drafted = useComposerDraftStore((store) => {
+    const draft = store.getComposerDraft(threadRef);
+    if (isCommandDraft(draft?.prompt ?? "")) return "command";
+    return composerDraftHasUserContent(draft) ? "message" : null;
+  });
+  const preparing = usePreparingComposerImages(composerTargetKey(threadRef)).length > 0;
+  const withMessage = drafted === "message" || (drafted === null && preparing);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const backgroundThread = use(BackgroundThreadContext);
   const ownerDocument = useOwnerWindow().document;
   const navigate = useNavigate();
   const sending = useSendingAsksStore((all) => all[key]);
-  const versions = [
-    ...new Set([...asks.map(askVersion), ...Object.keys(state.picks), ...state.writing]),
-  ];
+  const versions = [...new Set([...asks.map(askVersion), ...askDrafts(state)])];
   const fileCount = useAskFileCount(key, versions);
   const unsent = unsentPicks(asks, state, sending, useAskOutcomes(threadRef), fileCount);
   const model = askPanelModel(asks, state, fileCount);
@@ -195,7 +205,8 @@ export function ThreadAskPanel(props: {
         onCloseWords={(row) => closeWords(key, row.version)}
         onWords={(row, text) => writeAsk(key, row.ask, text)}
         onWordsDone={(row, sends) => {
-          if (hasWritten(row)) pickAsk(key, asks, row.ask, { answer: row.words, choice: null });
+          if (!hasWritten(row)) return;
+          pickAsk(key, asks, row.ask, { answer: row.words, choice: null });
           if (sends) send();
         }}
         onSkip={(row) => {

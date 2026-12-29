@@ -1,4 +1,5 @@
 import {
+  cancelPreparingComposerImages,
   getPreparingComposerImages,
   usePreparingComposerImageStore,
 } from "~/components/chat/preparingComposerImages";
@@ -32,6 +33,7 @@ export function readAskFiles(key: string, version: string): readonly AskFile[] {
 /** Lets go of them, once they went out or the user drops them. */
 export function dropAskFiles(key: string, version: string): void {
   const draftId = replyAttachmentsDraftId(askFilesItem(key, version));
+  cancelPreparingComposerImages(composerTargetKey(draftId));
   const { getComposerDraft, removeFile, removeImage } = useComposerDraftStore.getState();
   const draft = getComposerDraft(draftId);
   if (!draft) return;

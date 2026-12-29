@@ -13,6 +13,7 @@ import { FRONT_DESK_LANDING_KEY } from "./forkSettingsKey";
 // This build's own keys, so taking it out leaves every key other builds read as it was.
 const PREFIX = "t3code:fork:r3:";
 const HUB_KEY = `${PREFIX}hub`;
+const KNOWN_KEY = `${PREFIX}hub-known`;
 const THREAD_KEY = `${PREFIX}thread`;
 const DRAFT_KEY = `${PREFIX}new-draft`;
 const SIDEBAR_KEY = `${PREFIX}sidebar-closed`;
@@ -54,6 +55,13 @@ export function usePickedHub(spaceKey: string | null) {
     (hub: string) => setIn(HUB_KEY, place(spaceKey), hub),
   ] as const;
 }
+
+/** The project new work started in when the Space's Board was last read. */
+export const useKnownHub = (spaceKey: string | null): string | null =>
+  useLocalStorage(KNOWN_KEY, NONE, BySpace)[0][place(spaceKey)] ?? null;
+
+export const rememberKnownHub = (spaceKey: string | null, hub: string): void =>
+  setIn(KNOWN_KEY, place(spaceKey), hub);
 
 /** The thread each Space's composer was last left on, which the Inbox's own places don't hold. */
 export const rememberDeskThread = (spaceKey: string | null, thread: string | null): void =>

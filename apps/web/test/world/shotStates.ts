@@ -157,6 +157,6 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
     name: "desk-board-failed",
     path: "/inbox",
     options: { board: () => "not a board" },
-    ready: () => writesTo(/New work in|Where should/),
+    ready: () => shows("Where should new work in this Space start?"),
   },
 ];

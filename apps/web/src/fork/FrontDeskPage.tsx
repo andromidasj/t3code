@@ -46,7 +46,6 @@ import {
   deskTargetSearch,
   holdDeskRows,
   NEW_WORK,
-  parseDeskThread,
   type DeskHold,
   type DeskRow,
   type DeskSection,
@@ -63,8 +62,10 @@ import {
 } from "./FrontDeskRows";
 import {
   rememberDeskThread,
+  rememberKnownHub,
   takeFirstDeskOpen,
   useDeskFocus,
+  useKnownHub,
   usePickedHub,
 } from "./frontDeskStore";
 import {
@@ -94,7 +95,8 @@ import { useInboxUiStore } from "./inboxUiStore";
 import { focusInboxList, INBOX_PATH, inboxTabSearch, useActiveSpaceViewKey } from "./inboxView";
 import { isLiveThread } from "./liveThreads.logic";
 import { lineageProjectKey } from "./sidebarLineage";
-import { retryInboxRequestCards } from "./inboxRequests";
+import { useDeskScroll } from "./useDeskScroll";
+import { retryInboxRequestCards, useInboxRequestThreadRef } from "./inboxRequests";
 import { filterSpaceThreads } from "./spacesView.logic";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 import {
@@ -183,14 +185,26 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
   const answered = useAnsweredBoardData(true);
   const { live, model, all, data, threads, projects } = useDeskSections(now);
   const [picked, pickHub] = usePickedHub(spaceKey);
-  const hub = deskHub({ data, projects, picked });
+  const known = useKnownHub(spaceKey);
+  const hub = deskHub({ data, projects, picked, known });
+  const readHub =
+    data === null || hub.hub === null ? null : boardProjectKey(hub.hub.environmentId, hub.hub.id);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the project the Board gave, for the next time the Board can't be read
+  useEffect(() => {
+    if (readHub !== null) rememberKnownHub(spaceKey, readHub);
+  }, [readHub, spaceKey]);
   const returning = useInboxUiStore((state) => state.spaceReturn);
   useInboxStepKeys(model);
 
   // A Space switch shows this page before the sidebar opens the Space's own place.
   const routed = returning?.waitingFor === null ? NEW_WORK : deskTargetFromSearch(search);
   const askInSpace = useInboxItemScope(routed.kind === "ask" ? routed.key : null);
-  const target: DeskTarget = routed.kind === "ask" && askInSpace === null ? NEW_WORK : routed;
+  // Only an ask another Space lists is left out: one that closed keeps its message box and its text.
+  const elsewhere =
+    routed.kind === "ask" &&
+    askInSpace === null &&
+    findBoardItem(answered.data, routed.key) !== null;
+  const target: DeskTarget = elsewhere ? NEW_WORK : routed;
 
   // Open rows, held where they were opened until they are closed.
   const [holds, setHolds] = useState(NO_HOLDS);
@@ -240,7 +254,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
     if (next !== null) go(next, { focus: pointer });
   });
 
-  const targetThread = deskTargetThread(target);
+  const targetThread = useTargetThread(target);
   const shell = useThreadShell(targetThread);
   const askRow = target.kind === "ask" ? findBoardItem(answered.data, target.key) : null;
   // Links read files and pull requests on the panel's own machine, so each machine has its panel.
@@ -272,6 +286,8 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
   const [layoutElement, setLayoutElement] = useState<HTMLElement | null>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  useDeskScroll(listRef, contentRef, targetKey);
 
   useClosedSidebarOnFirstDesk();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each visit reads again the thread requests' cards not read yet from their environments
@@ -368,9 +384,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
         );
       }
       case "request":
-        return (
-          <DeskRequestBody entry={row} selected={selected} onConversation={showConversation} />
-        );
+        return <DeskRequestBody entry={row} />;
       case "reply":
         return (
           <DeskReplyBody
@@ -384,7 +398,6 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
             entry={row}
             target={targetThread === null ? null : scopedThreadKey(targetThread)}
             panelRef={hostRef}
-            onConversation={showConversation}
             onChoose={(part) =>
               go(
                 part.kind === "ask"
@@ -505,9 +518,16 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
             onKeyDownCapture={() => {
               byPointer.current = false;
             }}
-            className="topbar-scroll-fade chat-composer-lane scrollbar-gutter-both min-h-0 flex-1 scroll-pt-(--workspace-titlebar-scroll-fade-height) scroll-pb-2 overflow-y-auto"
+            className={cn(
+              "topbar-scroll-fade chat-composer-lane scrollbar-gutter-both min-h-0 flex-1 scroll-pt-(--workspace-titlebar-scroll-fade-height) scroll-pb-2 overflow-y-auto",
+              // The open row is what stays in place then (useDeskScroll).
+              targetKey !== null && "[overflow-anchor:none]",
+            )}
           >
-            <div className="chat-content-lane flex min-h-full flex-col gap-6 pt-3 pb-6">
+            <div
+              ref={contentRef}
+              className="chat-content-lane flex min-h-full flex-col gap-6 pt-3 pb-6"
+            >
               {board.error === null ? null : (
                 <InboxBoardFailed
                   machines={board.failed.map(
@@ -553,12 +573,17 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
             </div>
           </div>
           <div ref={dockRef} data-desk-dock className="relative flex shrink-0 flex-col">
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 bottom-full h-6 bg-linear-to-t from-background to-transparent"
+            />
             {target.kind === "new" ? (
               <div className="flex flex-col">
                 <DeskNewDock
                   page={page}
                   spaceKey={spaceKey}
                   hub={hub}
+                  pending={firstRead}
                   onPickHub={(project) =>
                     pickHub(boardProjectKey(project.environmentId, project.id))
                   }
@@ -620,13 +645,19 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
 
 const NO_COMPOSER = { current: null };
 
-/** The thread the message box writes to; null for new work and for an ask, which finds its own. */
-function deskTargetThread(target: DeskTarget): ScopedThreadRef | null {
-  return target.kind === "thread"
-    ? { environmentId: target.environmentId, threadId: target.threadId }
-    : target.kind === "request"
-      ? parseDeskThread(target.key)
-      : null;
+/**
+ * The thread the message box writes to; null for new work and for an ask, which finds its own. A
+ * request's thread stays known once it is gone, so what was typed for it can still be kept.
+ */
+function useTargetThread(target: DeskTarget): ScopedThreadRef | null {
+  const named = useInboxRequestThreadRef();
+  const [held, setHeld] = useState<{ key: string; threadRef: ScopedThreadRef } | null>(null);
+  if (target.kind === "thread") {
+    return { environmentId: target.environmentId, threadId: target.threadId };
+  }
+  if (target.kind !== "request") return null;
+  if (named !== null && held?.key !== target.key) setHeld({ key: target.key, threadRef: named });
+  return named ?? (held?.key === target.key ? held.threadRef : null);
 }
 
 /** The page opens with the sidebar closed the first time on a device; its toggle stays the user's. */

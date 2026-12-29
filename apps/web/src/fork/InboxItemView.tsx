@@ -1458,7 +1458,7 @@ export function InboxAskInPlace(props: {
     (deskEnvironment == null ? null : EnvironmentId.make(deskEnvironment));
   const reopen = () => void openItem(row, { replace: true, changed: true });
   return (
-    <div data-fork-inbox-card className={INBOX_CARD_CLASS}>
+    <div data-fork-inbox-card className="flex min-w-0 flex-col gap-3">
       <AskTurnLine item={row.item} desk={row.desk} />
       <InboxAskBody
         row={row}

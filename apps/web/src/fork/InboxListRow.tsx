@@ -105,7 +105,7 @@ export function InboxRowLines(props: {
           <span
             data-inbox-row-title
             className={cn(
-              "min-w-0 flex-1 truncate text-sm group-has-[[aria-expanded=true]]/row:whitespace-normal group-has-[[aria-expanded=true]]/row:wrap-anywhere @max-md/inbox:line-clamp-2 @max-md/inbox:whitespace-normal @max-md/inbox:wrap-anywhere",
+              "min-w-0 flex-1 truncate text-sm group-has-[[data-inbox-row][aria-expanded=true]]/row:whitespace-normal group-has-[[data-inbox-row][aria-expanded=true]]/row:wrap-anywhere @max-md/inbox:line-clamp-2 @max-md/inbox:whitespace-normal @max-md/inbox:wrap-anywhere",
               props.unread && "font-semibold",
             )}
           >
@@ -141,7 +141,11 @@ export function InboxRowLines(props: {
           {props.summary === "" ? null : (
             <span
               data-inbox-row-summary
-              className={cn("min-w-0 flex-1 truncate", props.squeezed && "@max-md/inbox:hidden")}
+              className={cn(
+                // An opened row's text says it in full under it.
+                "min-w-0 flex-1 truncate group-has-[[data-inbox-row][aria-expanded=true]]/row:hidden",
+                props.squeezed && "@max-md/inbox:hidden",
+              )}
             >
               <SearchHighlight text={props.summary} />
             </span>

@@ -7,6 +7,7 @@ import { inboxTabItems } from "./inbox.logic";
 import {
   INBOX_PATH,
   inboxTabSearch,
+  useFrontDesk,
   useInboxMode,
   useInboxSplit,
   useRouteInboxItem,
@@ -27,6 +28,8 @@ export function ForkInboxItemScope(props: { readonly children: ReactNode }) {
   const scoped = useInboxItemScope(routeItem);
   const inboxMode = useInboxMode();
   const split = useInboxSplit();
+  // Front desk keeps an ask that closes, with what was typed for it, until the user leaves it.
+  const frontDesk = useFrontDesk();
   const tab = useRouteInboxTab();
   const routeRequest = useRouteInboxRequest();
   if (split && (scoped !== null || routeRequest !== null)) {
@@ -45,7 +48,7 @@ export function ForkInboxItemScope(props: { readonly children: ReactNode }) {
   return (
     <ScopedInboxItemContext value={scoped}>
       {props.children}
-      {inboxMode && routeItem !== null && scoped === null ? (
+      {inboxMode && !frontDesk && routeItem !== null && scoped === null ? (
         <InboxZeroWhenAskLeaves itemKey={routeItem} />
       ) : null}
     </ScopedInboxItemContext>

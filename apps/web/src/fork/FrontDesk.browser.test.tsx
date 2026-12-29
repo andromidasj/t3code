@@ -313,7 +313,14 @@ it("puts a failed send back in its own target's draft", async () => {
   await row(/Thread reply/).click();
   await typeTo(/Reply to/, "Goes nowhere");
   await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(messages()).toHaveLength(1));
+  await vi.waitFor(
+    () =>
+      expect([typed(), dispatchedCommands().map(({ type }) => type)]).toEqual([
+        "",
+        ["message.dispatch"],
+      ]),
+    { timeout: 5000 },
+  );
   await row(/Send the launch note\?/).click();
   await typeTo(/Answer/, "Mine");
   await act(() => rejectPendingCommand("The machine is full."));
@@ -393,7 +400,7 @@ it("shows a whole command to approve in the message box, with neither answer foc
   expect(focused).not.toMatch(/^(Approve|Deny|Decline)/);
 });
 
-it("sends a request with no text to its thread", async () => {
+it("offers the thread for a request with no text", async () => {
   await using _env = await mountDesk({ threads: [threadAskingApproval("blank", undefined)] });
   await row(/Thread blank/).click();
   await vi.waitFor(() => expect(target()).toMatch(/Answer\s*Thread blank/));

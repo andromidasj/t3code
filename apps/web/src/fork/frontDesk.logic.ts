@@ -372,7 +372,7 @@ export interface DeskHubChoice<P> {
 
 /**
  * The project new work in a Space starts in: the one picked on this device while the Space still
- * has it, else its desks' only project. With several or none it is never guessed.
+ * has it, else its desks' only project, else its only project. Between several it is never guessed.
  */
 export function deskHub<P extends BoardProjectInput>(input: {
   /** The Space's Board; null while unread. */
@@ -380,6 +380,8 @@ export function deskHub<P extends BoardProjectInput>(input: {
   /** The Space's projects. */
   readonly projects: ReadonlyArray<P>;
   readonly picked: string | null;
+  /** What this gave when the Board was last read, for while it can't be. */
+  readonly known: string | null;
 }): DeskHubChoice<P> {
   const { projects, picked } = input;
   const keyOf = (project: P) => boardProjectKey(project.environmentId, project.id);
@@ -388,8 +390,11 @@ export function deskHub<P extends BoardProjectInput>(input: {
   );
   const desks = projects.filter((project) => matched.has(keyOf(project)));
   const choices = [...desks, ...projects.filter((project) => !matched.has(keyOf(project)))];
-  const chosen = projects.find((project) => keyOf(project) === picked);
-  return { hub: chosen ?? (desks.length === 1 ? desks[0]! : null), choices };
+  const chosen =
+    projects.find((project) => keyOf(project) === picked) ??
+    (input.data === null ? projects.find((project) => keyOf(project) === input.known) : undefined);
+  const only = desks.length === 1 ? desks[0]! : projects.length === 1 ? projects[0]! : null;
+  return { hub: chosen ?? only, choices };
 }
 
 // Words that say nothing about which thread is meant.

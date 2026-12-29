@@ -37,53 +37,44 @@ export function DeskAskBody(props: Omit<AskInPlaceProps, "threadRef">) {
   return <InboxAskInPlace {...props} threadRef={useAskThread(props.row)} />;
 }
 
-/** The actions under an opened row that has a thread: its whole conversation beside the page, or its own page. */
-function DeskThreadActions(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly onConversation: () => void;
-}) {
-  const gt = useGT();
-  const openThread = useOpenThread();
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <Button size="xs" variant="outline" onClick={props.onConversation}>
-        <MessagesSquareIcon />
-        {gt`Show conversation`}
-      </Button>
-      <Button size="xs" variant="ghost-muted" onClick={() => void openThread(props.threadRef)}>
-        <ArrowUpRightIcon />
-        {gt`Open thread`}
-      </Button>
-    </div>
-  );
-}
-
 /** What a thread asks for, in words. Its controls are T3's own, in the message box. */
-export function DeskRequestBody(props: {
-  readonly entry: InboxRequestEntry;
-  readonly selected: boolean;
-  readonly onConversation: () => void;
-}) {
+export function DeskRequestBody(props: { readonly entry: InboxRequestEntry }) {
   const gt = useGT();
   const { entry } = props;
+  const openThread = useOpenThread();
   const hint = {
-    approval: gt`Check the full command in the message box, then approve or deny it there.`,
+    approval: gt`Approve or decline it in the message box.`,
     question: gt`Answer it in the message box.`,
     plan: gt`Reply in the message box, or open the thread to read the whole plan.`,
     secret: gt`Open the thread to enter it.`,
     link: gt`Open the thread to link the machine.`,
     action: gt`Open the thread to see what it needs.`,
   }[entry.request];
+  const elsewhere = entry.title === null || !["approval", "question"].includes(entry.request);
   return (
     <>
-      {entry.title === null ? null : (
-        <p className="wrap-anywhere text-sm leading-relaxed">{entry.title}</p>
+      {entry.title === null ? null : entry.request === "approval" ? (
+        <code className="whitespace-pre-wrap font-mono text-xs leading-relaxed wrap-anywhere">
+          {entry.title}
+        </code>
+      ) : (
+        <p className="text-sm leading-relaxed wrap-anywhere">{entry.title}</p>
       )}
       <p className="text-muted-foreground text-sm">{hint}</p>
-      <DeskThreadActions
-        threadRef={scopeThreadRef(entry.thread.environmentId, entry.thread.id)}
-        onConversation={props.onConversation}
-      />
+      {elsewhere ? (
+        <div>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() =>
+              void openThread(scopeThreadRef(entry.thread.environmentId, entry.thread.id))
+            }
+          >
+            <ArrowUpRightIcon />
+            {gt`Open thread`}
+          </Button>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -128,9 +119,15 @@ export function DeskReplyBody(props: {
       {end !== null ? (
         <div data-desk-answer className="min-w-0 text-sm">
           {end.cut ? (
-            <p className="pb-1.5 text-muted-foreground text-xs">
-              {gt`The end of a longer answer.`}
-            </p>
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              className="-ms-2 mb-1"
+              onClick={props.onConversation}
+            >
+              <MessagesSquareIcon />
+              {gt`Show the whole answer`}
+            </Button>
           ) : null}
           <ChatMarkdown
             text={end.text}
@@ -151,7 +148,6 @@ export function DeskReplyBody(props: {
             : gt`This machine is offline, so its reply can't load yet.`}
         </p>
       )}
-      <DeskThreadActions threadRef={threadRef} onConversation={props.onConversation} />
     </>
   );
 }
@@ -256,7 +252,6 @@ export function DeskMovingBody(props: {
   readonly target: string | null;
   readonly panelRef: ScopedThreadRef;
   readonly onChoose: (part: DeskMovingPart) => void;
-  readonly onConversation: () => void;
   /** An answered ask at work here, opened under its line. */
   readonly ask: { readonly key: string; readonly body: ReactNode } | null;
 }) {
@@ -361,9 +356,6 @@ export function DeskMovingBody(props: {
             </li>
           ))}
         </ul>
-      )}
-      {entry.thread === null ? null : (
-        <DeskThreadActions threadRef={entry.thread} onConversation={props.onConversation} />
       )}
     </>
   );

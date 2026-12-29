@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture } from "~/test-fixtures";
 
+import { boardProjectKey } from "./board.logic";
 import { parseBoardPayload } from "./boardData";
 import {
   answerEnd,
@@ -238,22 +239,32 @@ describe("deskHub", () => {
   });
   const [desk, repo] = [project("desk", "/work/bakery"), project("site", "/work/site")];
 
-  it("takes the Space's only desk project, and never guesses between two or none", () => {
+  it("takes the Space's only desk project, else its only project, and never guesses between two", () => {
     const data = board({});
-    expect(deskHub({ data, projects: [repo, desk], picked: null })).toEqual({
+    expect(deskHub({ data, projects: [repo, desk], picked: null, known: null })).toEqual({
       hub: desk,
       choices: [desk, repo],
     });
-    expect(deskHub({ data, projects: [repo], picked: null }).hub).toBeNull();
+    expect(deskHub({ data, projects: [repo], picked: null, known: null }).hub).toBe(repo);
     const twin = project("twin", "/other/bakery");
-    expect(deskHub({ data, projects: [desk, twin], picked: null }).hub).toBeNull();
-    expect(deskHub({ data: null, projects: [desk], picked: null }).hub).toBeNull();
+    expect(deskHub({ data, projects: [desk, twin], picked: null, known: null }).hub).toBeNull();
+    expect(
+      deskHub({ data: null, projects: [desk, repo], picked: null, known: null }).hub,
+    ).toBeNull();
   });
 
   it("keeps the project picked here until the Space no longer has it", () => {
     const data = board({});
-    expect(deskHub({ data, projects: [desk, repo], picked: "env:site" }).hub).toBe(repo);
-    expect(deskHub({ data, projects: [desk], picked: "env:site" }).hub).toBe(desk);
+    const picked = boardProjectKey(env, "site");
+    expect(deskHub({ data, projects: [desk, repo], picked, known: null }).hub).toBe(repo);
+    expect(deskHub({ data, projects: [desk], picked, known: null }).hub).toBe(desk);
+  });
+
+  it("goes by the last read Board's project only while the Board can't be read", () => {
+    const known = boardProjectKey(env, "site");
+    const projects = [desk, repo];
+    expect(deskHub({ data: null, projects, picked: null, known }).hub).toBe(repo);
+    expect(deskHub({ data: board({}), projects, picked: null, known }).hub).toBe(desk);
   });
 });
 

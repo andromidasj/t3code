@@ -287,6 +287,9 @@ export function DeskAskDock(props: {
   if (props.row !== null && props.row !== held) setHeld(props.row);
   const row = props.row ?? held;
   const threadRef = useAskThread(row);
+  // The thread's own question takes the message box, and its Submit, before any ask does.
+  const questionFirst =
+    useThreadShell(threadRef)?.source.pendingRuntimeRequest?.kind === "user_input";
   useInboxReplyHere(props.row, threadRef);
   const { sent } = useAnsweredBoardData(true);
   if (row === null) {
@@ -302,7 +305,13 @@ export function DeskAskDock(props: {
   const line = (
     <TargetLine
       icon={MessageCircleQuestionMarkIcon}
-      spoken={followUp ? gt`Following up on ${{ ask }}` : gt`Answering ${{ ask }}`}
+      spoken={
+        questionFirst
+          ? gt`Answering the thread's own question first`
+          : followUp
+            ? gt`Following up on ${{ ask }}`
+            : gt`Answering ${{ ask }}`
+      }
       actions={
         threadRef === null ? (
           <IconAction icon={XIcon} label={gt`Back to new work`} onClick={page.onNew} />
@@ -311,14 +320,20 @@ export function DeskAskDock(props: {
         )
       }
     >
-      <span className="shrink-0">
-        {followUp ? (
+      <span className={questionFirst ? "min-w-0 truncate" : "shrink-0"}>
+        {questionFirst ? (
+          <T context="over the message box, when the thread an ask's answer goes to has a question of its own waiting; followed by its thread's title">
+            First, the thread's own question
+          </T>
+        ) : followUp ? (
           <T context="over the message box, followed by an ask already answered">Follow up on</T>
         ) : (
           <T context="over the message box, followed by the ask it answers">Answer</T>
         )}
       </span>
-      <span className="min-w-0 truncate font-medium text-foreground">{ask}</span>
+      {questionFirst ? null : (
+        <span className="min-w-0 truncate font-medium text-foreground">{ask}</span>
+      )}
       {threadRef === null ? (
         <span className="shrink-0">{gt`· starts a new thread`}</span>
       ) : (
@@ -475,6 +490,8 @@ export function DeskNewDock(props: {
   readonly spaceKey: string | null;
   readonly hub: DeskHubChoice<EnvironmentProject>;
   readonly onPickHub: (project: EnvironmentProject) => void;
+  /** Its Board hasn't been read yet, so which project that is may still come. */
+  readonly pending: boolean;
   /** The Space's threads new work may already belong to. */
   readonly threads: ReadonlyArray<DeskThreadChoice>;
 }) {
@@ -485,6 +502,7 @@ export function DeskNewDock(props: {
     const at = `${props.spaceKey ?? ""}|${boardProjectKey(hub.environmentId, hub.id)}`;
     return <DeskDraftDock key={at} {...props} at={at} project={hub} />;
   }
+  if (props.pending) return <div aria-hidden className="h-44" />;
   return (
     <div className="chat-composer-lane pb-5">
       <div className="chat-content-lane flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">

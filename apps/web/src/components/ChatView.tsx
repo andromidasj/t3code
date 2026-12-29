@@ -4825,10 +4825,13 @@ export default function ChatView(props: ChatViewProps) {
                         pendingQuestion={pendingUserInputs.length > 0}
                       />
                     )}
-                    <ChildThreadApprovals
-                      threadRef={activeThreadRef}
-                      onOpenThread={onOpenRelatedThreadStable}
-                    />
+                    {/* Fork: over an ask in Front desk, whose own row lists each of these. */}
+                    {forkDock !== undefined && forkInbox !== null ? null : (
+                      <ChildThreadApprovals
+                        threadRef={activeThreadRef}
+                        onOpenThread={onOpenRelatedThreadStable}
+                      />
+                    )}
                     {isDraftHeroState ? null : statusPill}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>

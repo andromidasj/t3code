@@ -12,7 +12,14 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
-import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  MessageId,
+  NodeId,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import {
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -146,29 +153,25 @@ function writeHome(home: string) {
   }
 }
 
-async function seed(home: string, origin: string, token: string) {
-  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
-  const post = async (path: string, body: unknown) => {
-    const response = await fetch(`${origin}${path}`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-    });
-    if (!response.ok) throw new Error(`POST ${path}: ${response.status} ${await response.text()}`);
-    return (await response.json()) as Record<string, unknown>;
-  };
-  const id = () => NodeCrypto.randomUUID();
-  for (const { id: projectId, title } of Object.values(WORLD_PROJECTS)) {
-    await post("/api/projects/mutate", {
-      type: "project.create",
-      commandId: id(),
-      projectId,
-      title,
-      workspaceRoot: NodePath.join(home, "workspace", title),
-    });
-  }
-  const { ticket } = await post("/api/auth/websocket-ticket", {});
-  const snoozedUntil = new Date(Date.now() + 14 * 3_600_000).toISOString();
+const id = () => NodeCrypto.randomUUID();
+
+const poster = (origin: string, token: string) => async (path: string, body: unknown) => {
+  const response = await fetch(`${origin}${path}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`POST ${path}: ${response.status} ${await response.text()}`);
+  return (await response.json()) as Record<string, unknown>;
+};
+
+/** Sends commands one after another over the socket the app itself uses. */
+async function sendAll(
+  origin: string,
+  token: string,
+  commands: ReadonlyArray<OrchestrationV2Command>,
+) {
+  const { ticket } = await poster(origin, token)("/api/auth/websocket-ticket", {});
   const socket = RpcClient.layerProtocolSocket().pipe(
     Layer.provide(
       Socket.layerWebSocket(
@@ -180,58 +183,124 @@ async function seed(home: string, origin: string, token: string) {
   );
   await Effect.gen(function* () {
     const client = yield* RpcClient.make(WsRpcGroup);
-    const send = (command: OrchestrationV2Command) =>
-      client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](command);
-    for (const thread of WORLD_THREADS) {
-      const threadId = ThreadId.make(thread.id);
-      const turn = TURNS[thread.id];
-      const selection = turn ?? { provider: "replay", model: "multi-turn" };
-      const from = { createdBy: "user", creationSource: "web" } as const;
-      yield* send({
-        type: "thread.create",
+    for (const command of commands) {
+      yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](command);
+    }
+  }).pipe(Effect.scoped, Effect.provide(socket), Effect.runPromise);
+}
+
+async function seed(home: string, origin: string, token: string) {
+  const post = poster(origin, token);
+  for (const { id: projectId, title } of Object.values(WORLD_PROJECTS)) {
+    await post("/api/projects/mutate", {
+      type: "project.create",
+      commandId: id(),
+      projectId,
+      title,
+      workspaceRoot: NodePath.join(home, "workspace", title),
+    });
+  }
+  const snoozedUntil = new Date(Date.now() + 14 * 3_600_000).toISOString();
+  const commands: OrchestrationV2Command[] = [];
+  for (const thread of WORLD_THREADS) {
+    const threadId = ThreadId.make(thread.id);
+    const turn = TURNS[thread.id];
+    const selection = turn ?? { provider: "replay", model: "multi-turn" };
+    const from = { createdBy: "user", creationSource: "web" } as const;
+    commands.push({
+      type: "thread.create",
+      ...from,
+      commandId: CommandId.make(id()),
+      threadId,
+      projectId: ProjectId.make(WORLD_PROJECTS[thread.project].id),
+      title: thread.title,
+      titleRenamed: true,
+      modelSelection: {
+        instanceId: ProviderInstanceId.make(selection.provider),
+        model: selection.model,
+      },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+    });
+    if (turn !== undefined) {
+      commands.push({
+        type: "message.dispatch",
         ...from,
         commandId: CommandId.make(id()),
         threadId,
-        projectId: ProjectId.make(WORLD_PROJECTS[thread.project].id),
-        title: thread.title,
-        titleRenamed: true,
-        modelSelection: {
-          instanceId: ProviderInstanceId.make(selection.provider),
-          model: selection.model,
-        },
-        runtimeMode: "approval-required",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
+        messageId: MessageId.make(id()),
+        text: worldTurns(thread)[0]!.user,
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
       });
-      if (turn !== undefined) {
-        yield* send({
-          type: "message.dispatch",
-          ...from,
-          commandId: CommandId.make(id()),
-          threadId,
-          messageId: MessageId.make(id()),
-          text: worldTurns(thread)[0]!.user,
-          attachments: [],
-          dispatchMode: { type: "start_immediately" },
-        });
-      }
-      if (thread.pinned) {
-        yield* send({ type: "thread.pin", commandId: CommandId.make(id()), threadId });
-      }
-      if (thread.state === "settled") {
-        yield* send({ type: "thread.settle", commandId: CommandId.make(id()), threadId });
-      }
-      if (thread.state === "snoozed") {
-        yield* send({
-          type: "thread.snooze",
-          commandId: CommandId.make(id()),
-          threadId,
-          snoozedUntil,
-        });
-      }
     }
-  }).pipe(Effect.scoped, Effect.provide(socket), Effect.runPromise);
+    if (thread.pinned) {
+      commands.push({ type: "thread.pin", commandId: CommandId.make(id()), threadId });
+    }
+    if (thread.state === "settled") {
+      commands.push({ type: "thread.settle", commandId: CommandId.make(id()), threadId });
+    }
+    if (thread.state === "snoozed") {
+      commands.push({
+        type: "thread.snooze",
+        commandId: CommandId.make(id()),
+        threadId,
+        snoozedUntil,
+      });
+    }
+  }
+  await sendAll(origin, token, commands);
+}
+
+const CREW_OWNER = { id: "berth-calendar", title: "Berth booking calendar" };
+const CREW_LANE = "Compare the paper logbook with the calendar";
+
+/** Hands out a real task under the running thread, whose agent then waits for an approval. */
+async function delegate(server: RunningServer, token: string) {
+  const { runs } = await until("the running thread's run", async () => {
+    const response = await server.get(`/api/orchestration/threads/${CREW_OWNER.id}`);
+    const body = (await response.json()) as ProjectedRuns & { readonly projection?: ProjectedRuns };
+    const projected = body.projection ?? body;
+    return projected.runs.some((run) => run.rootNodeId !== null) ? projected : null;
+  });
+  const run = runs.findLast((candidate) => candidate.rootNodeId !== null)!;
+  await sendAll(server.origin, token, [
+    {
+      type: "delegated_task.request",
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make(id()),
+      parentThreadId: ThreadId.make(CREW_OWNER.id),
+      parentRunId: RunId.make(run.id),
+      parentNodeId: NodeId.make(run.rootNodeId!),
+      task: "Compare the paper logbook with the calendar and list what differs.",
+      title: CREW_LANE,
+      modelSelection: { instanceId: ProviderInstanceId.make("replay"), model: "approval" },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+    },
+  ]);
+  await until("the task to ask for its approval", async () => {
+    const response = await server.get("/api/orchestration/shell");
+    const { threads } = (await response.json()) as {
+      readonly threads: ReadonlyArray<{
+        readonly pendingRuntimeRequest: unknown;
+        readonly lineage: { readonly parentThreadId: string | null };
+      }>;
+    };
+    return threads.some(
+      (thread) =>
+        thread.lineage.parentThreadId === CREW_OWNER.id && thread.pendingRuntimeRequest != null,
+    )
+      ? true
+      : null;
+  });
+}
+
+interface ProjectedRuns {
+  readonly runs: ReadonlyArray<{ readonly id: string; readonly rootNodeId: string | null }>;
 }
 
 const threadText = async (server: RunningServer, id: string) =>
@@ -284,15 +353,18 @@ interface Step {
   readonly press?: (page: Page) => Promise<unknown>;
 }
 
-/** Opens the thread's crew with its finished lanes unfolded. */
+/** Opens the crew and waits for the lane that needs the user. */
 async function openCrew(page: Page) {
   const crew = page.locator("[data-crew-panel]");
   const button = page.getByRole("button", { name: /^Crew/ }).first();
   await button.waitFor({ timeout: STEP_TIMEOUT_MS });
   if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
-  await crew.waitFor({ timeout: STEP_TIMEOUT_MS });
-  const finished = crew.getByRole("button", { name: /^Finished/, expanded: false });
-  if ((await finished.count()) > 0) await finished.click();
+  await crew.getByText(CREW_LANE).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page
+    .getByRole("region", { name: `Request from ${CREW_LANE}` })
+    .getByRole("button", { name: /^Approve/ })
+    .first()
+    .waitFor({ timeout: STEP_TIMEOUT_MS });
   return crew;
 }
 
@@ -316,24 +388,18 @@ const steps = (thread: (id: string) => string): ReadonlyArray<Step> => [
     path: thread("winter-storage"),
     shows: ["Winter storage invoices"],
   },
-  {
-    name: "crew",
-    path: thread("winter-storage"),
-    shows: ["Winter storage invoices"],
-    press: openCrew,
-  },
+  { name: "crew", path: thread(CREW_OWNER.id), shows: [CREW_OWNER.title], press: openCrew },
   {
     name: "crew-lane",
-    path: thread("winter-storage"),
-    shows: ["Winter storage invoices"],
+    path: thread(CREW_OWNER.id),
+    shows: [CREW_OWNER.title],
     press: async (page) => {
       const crew = await openCrew(page);
       await crew
-        .getByRole("button", { name: /in main view$/ })
-        .first()
+        .getByRole("button", { name: `Open ${CREW_LANE} in main view` })
         .press("Enter", { timeout: STEP_TIMEOUT_MS });
       await page
-        .getByRole("button", { name: "Back to Winter storage invoices" })
+        .getByRole("button", { name: `Back to ${CREW_OWNER.title}` })
         .waitFor({ timeout: STEP_TIMEOUT_MS });
     },
   },
@@ -586,6 +652,7 @@ async function main() {
     console.log(`Official T3 ${descriptor.serverVersion} is up on ${origin}, seeding it.`);
     await seed(home, origin, token);
     await waitForTurns(server);
+    await delegate(server, token);
     console.log(`Opening ${distDir}`);
     const problems = await check(server);
     if (problems.length > 0) {

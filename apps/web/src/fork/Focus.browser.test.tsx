@@ -38,10 +38,15 @@ import {
   type FakeThread,
 } from "../../test/fakeEnvironment";
 import { act, render } from "../../test/render";
-import { __isBoardReadingForTests, __resetBoardDataForTests } from "./boardData";
+import {
+  __isBoardReadingForTests,
+  __resetBoardDataForTests,
+  readLatestBoardSnapshot,
+} from "./boardData";
 import { releaseHeldAnswer, undoHeldAnswer } from "./focusHold";
 import { useFocusStore } from "./focusView";
 import { DEFAULT_FORK_SETTINGS, updateForkSettings, type InboxLayout } from "./forkSettings";
+import { REPLY_DRAFT_KEY } from "./inboxReply";
 import { useInboxUiStore } from "./inboxUiStore";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Board suites' harness: a fake driver for the environment's socket
@@ -237,6 +242,7 @@ async function mountFocus(
     activeSpaceId: "shop",
   });
   stack.defer(() => {
+    for (const { id } of ITEMS) localStorage.removeItem(`${REPLY_DRAFT_KEY}bakery/${id}`);
     updateForkSettings({ ...DEFAULT_FORK_SETTINGS, spacesEnabled: false });
     useRightPanelStore.setState({ byThreadKey: {} });
   });
@@ -290,7 +296,12 @@ function askingThread(
   name: string,
   request:
     | { readonly kind: "command"; readonly prompt: string | null }
-    | { readonly kind: "question"; readonly options: ReadonlyArray<string> },
+    | {
+        readonly kind: "question";
+        readonly options: ReadonlyArray<
+          string | { readonly label: string; readonly value: string }
+        >;
+      },
 ): FakeThread {
   const thread = threadWithHistory(name, 1);
   const at = DateTime.makeUnsafe(AT);
@@ -334,7 +345,11 @@ function askingThread(
                 id: "region",
                 header: "Region",
                 question: "Which region first?",
-                options: request.options.map((label) => ({ label, description: `Start ${label}` })),
+                options: request.options.map((option) =>
+                  typeof option === "string"
+                    ? { label: option, description: `Start ${option}` }
+                    : { ...option, description: `Start ${option.value}` },
+                ),
               },
             ],
           },
@@ -466,12 +481,12 @@ it("asks again when an answer doesn't go out", async () => {
 
 it("brings an answer a closed window left unsent back as a draft", async () => {
   localStorage.setItem(
-    "t3code:fork:r1:held-answer",
+    "t3code:fork:r1:held-answer:closed",
     JSON.stringify({ key: "bakery/note", answer: "Hold", until: 0 }),
   );
   await using _env = await mountFocus();
   await expect.element(page.getByText("Your last answer wasn't sent")).toBeVisible();
-  expect(localStorage.getItem("t3code:fork:r1:held-answer")).toBeNull();
+  expect(localStorage.getItem("t3code:fork:r1:held-answer:closed")).toBeNull();
   await page.getByRole("button", { name: "Open", exact: true }).click();
   await expect.element(card(NOTE)).toBeVisible();
   await tray()
@@ -479,6 +494,81 @@ it("brings an answer a closed window left unsent back as a draft", async () => {
     .click();
   await expect.element(editor()).toMatchTextContent("Hold");
   expect(sentTexts()).toEqual([]);
+});
+
+it("keeps what was typed for an ask over the answer a closed window left unsent, and names that", async () => {
+  localStorage.setItem(
+    "t3code:fork:r1:held-answer:closed",
+    JSON.stringify({ key: "bakery/note", answer: "Hold", until: 0 }),
+  );
+  localStorage.setItem(`${REPLY_DRAFT_KEY}bakery/note`, JSON.stringify("Wait for Ana"));
+  await using _env = await mountFocus();
+  await expect.element(page.getByText(/closed before “Hold” went out/)).toBeVisible();
+  expect(localStorage.getItem(`${REPLY_DRAFT_KEY}bakery/note`)).toContain("Wait for Ana");
+});
+
+it("keeps Undo in reach while a reply is written", async () => {
+  await using _env = await mountFocus();
+  await expect.element(card(COVER)).toBeVisible();
+  await userEvent.keyboard("1");
+  await expect.element(card(NOTE)).toBeVisible();
+  await userEvent.keyboard("r");
+  await expect.element(editor()).toBeVisible();
+  await page.getByRole("button", { name: /^Undo “Harbor photo”/ }).click();
+  await expect.element(card(COVER)).toBeVisible();
+  await letGo();
+  expect(sentTexts()).toEqual([]);
+});
+
+it("holds an answer picked in the whole conversation too", async () => {
+  await using _env = await mountFocus();
+  await expect.element(card(COVER)).toBeVisible();
+  await page.getByRole("button", { name: "Show full conversation" }).click();
+  await page.getByRole("button", { name: /^Plain blue/ }).click();
+  await expect.element(card(NOTE)).toBeVisible();
+  await expect.element(tray().getByText("Answered “Plain blue”")).toBeVisible();
+  expect(sentTexts()).toEqual([]);
+});
+
+it("sends nothing while the Board can't be read, and says so", async () => {
+  const board = boardOf(ITEMS);
+  let readable = true;
+  await using _env = await mountFocus({ board: () => (readable ? board : null) });
+  await expect.element(card(COVER)).toBeVisible();
+  readable = false;
+  refreshBoard();
+  await vi.waitFor(() => expect(readLatestBoardSnapshot().failed).toHaveLength(1));
+  await tray()
+    .getByRole("button", { name: /Harbor photo/ })
+    .click();
+  await expect
+    .element(tray().getByRole("alert"))
+    .toMatchTextContent("The Board can't be read now, so nothing was sent.");
+  await expect.element(card(COVER)).toBeVisible();
+  readable = true;
+  await tray()
+    .getByRole("button", { name: /Harbor photo/ })
+    .click();
+  await expect.element(card(NOTE)).toBeVisible();
+});
+
+it("asks where an answer should go once the thread it was for is gone", async () => {
+  const items = ITEMS.map((item) =>
+    item.id === "cover"
+      ? { ...item, thread: `t3-thread://v2/${ENVIRONMENT_ID}/thread-long-gone` }
+      : item,
+  );
+  await using _env = await mountFocus({ board: boardOf(items) });
+  await expect.element(card(COVER)).toBeVisible();
+  await expect.element(tray().getByText(/The thread this answer was for is gone/)).toBeVisible();
+  expect(
+    tray()
+      .getByRole("button", { name: /Harbor photo/ })
+      .query(),
+  ).toBeNull();
+  await tray().getByRole("button", { name: /^Use / }).click();
+  await expect.element(tray().getByRole("button", { name: /Harbor photo/ })).toBeVisible();
+  await expect.element(tray()).toMatchTextContent(`To Thread ${DESK_THREAD.id}`);
 });
 
 it("writes a reply in the ask's own chat with R, and Escape brings the answers back with the draft kept", async () => {
@@ -514,8 +604,8 @@ it("starts a new thread's reply in the tray's place where the ask has no thread"
   await expect.element(tray()).toMatchTextContent(/To a new thread in/);
   await userEvent.keyboard("r");
   const field = page.getByRole("textbox", { name: /answer|reply/i });
-  await expect.element(field).toBeVisible();
-  await userEvent.fill(field, "Harbor please");
+  await vi.waitFor(() => expect(document.activeElement).toBe(field.element()));
+  await insertText("Harbor please");
   await userEvent.keyboard("{Escape}");
   await expect.element(tray().getByRole("button", { name: /^Draft/ })).toBeVisible();
 });
@@ -568,6 +658,43 @@ it("answers a plain question in the tray by its digit", async () => {
   await userEvent.keyboard("2");
   await expect.element(card(COVER)).toBeVisible();
   expect(decisions()).toMatchObject([{ answers: { region: "West" } }]);
+});
+
+it("answers with the option picked where two read alike", async () => {
+  const thread = askingThread("region", {
+    kind: "question",
+    options: ["East", { label: "West", value: "west-1" }, { label: "West", value: "west-2" }],
+  });
+  await using _env = await mountFocus({ threads: [thread] });
+  await expect.element(card("Which region first?")).toBeVisible();
+  await expect.element(tray().getByRole("button", { name: /East/ })).toBeVisible();
+  await userEvent.keyboard("3");
+  await vi.waitFor(() => expect(decisions()).toMatchObject([{ answers: { region: "west-2" } }]));
+});
+
+it("keeps an answer started in a question's thread: its options wait for it", async () => {
+  await using _env = await mountFocus({
+    threads: [askingThread("region", { kind: "question", options: ["East", "West"] })],
+  });
+  await expect.element(tray().getByRole("button", { name: /West/ })).toBeVisible();
+  await tray()
+    .getByRole("button", { name: /^Reply/ })
+    .click();
+  const field = page.getByRole("textbox").last();
+  await expect.element(field).toBeVisible();
+  await field.click();
+  await insertText("South, then East");
+  await page.getByRole("button", { name: /Back to the answers/ }).click();
+  await expect.element(tray().getByRole("button", { name: "Continue" })).toBeVisible();
+  expect(tray().getByRole("button", { name: /West/ }).query()).toBeNull();
+});
+
+it("never offers to approve a command it can't show whole", async () => {
+  await using _env = await mountFocus({
+    threads: [askingThread("long", { kind: "command", prompt: `echo ${"x".repeat(120_000)}` })],
+  });
+  await expect.element(tray().getByText(/too long to show whole/)).toBeVisible();
+  expect(tray().getByRole("button", { name: "Approve" }).query()).toBeNull();
 });
 
 it("sends a request that says nothing to its thread, with no way to approve it blind", async () => {

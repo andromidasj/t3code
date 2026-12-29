@@ -288,6 +288,7 @@ export async function openWorld(path: string, options: OpenWorldOptions = {}) {
       localStorage.removeItem(key);
     }
   }
+  localStorage.removeItem("chat_thread_sidebar_open");
   useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
   useFocusStore.setState(useFocusStore.getInitialState(), true);
   useInboxUiStore.setState({

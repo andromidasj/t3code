@@ -12,6 +12,7 @@ import {
   inlineOptions,
   nextFocus,
   reconcileFocusQueue,
+  shownFocusQueue,
   splitFocus,
   stableRows,
   stepFocus,
@@ -248,4 +249,12 @@ describe("the can wait list", () => {
     expect(inlineOptions(options("A", "B", "C", "D"))).toBeNull();
     expect(inlineOptions(options("Go with the harbor photo", "Try another one"))).toBeNull();
   });
+});
+
+it("steps over a row whose machine is away, which keeps its place for later", () => {
+  const queue = { order: ["a", "b", "c"], done: [] };
+  const shown = shownFocusQueue(queue, (key) => key !== "b");
+  expect(nextFocus(shown, "a")).toBe("c");
+  expect(focusProgress(shown, "a")).toMatchObject({ place: 1, total: 2 });
+  expect(shownFocusQueue(queue, () => true)).toBe(queue);
 });

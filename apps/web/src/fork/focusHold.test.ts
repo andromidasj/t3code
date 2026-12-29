@@ -1,23 +1,44 @@
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   HOLD_MS,
   holdAnswer,
   leftAnswerDelay,
   releaseHeldAnswer,
+  takeLeftAnswers,
   undoHeldAnswer,
   useFocusHold,
 } from "./focusHold";
 import { useFocusStore } from "./focusView";
 
+/** The browser's storage, whose stored keys are its own properties. */
+const storage = (): Storage =>
+  Object.create({
+    getItem(this: Record<string, string>, key: string) {
+      return this[key] ?? null;
+    },
+    setItem(this: Record<string, string>, key: string, value: string) {
+      this[key] = value;
+    },
+    removeItem(this: Record<string, string>, key: string) {
+      delete this[key];
+    },
+  });
+
 const queue = () => useFocusStore.getState().queues.shop;
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // As over plain http: without locks a send starts in the same turn.
+  vi.stubGlobal("navigator", {});
+  const localStorage = storage();
+  vi.stubGlobal("localStorage", localStorage);
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { localStorage }));
   useFocusStore.setState({ queues: { shop: { order: ["a", "b", "c"], done: ["a", "b"] } } });
 });
 afterEach(() => {
   undoHeldAnswer();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -62,4 +83,33 @@ it("puts an ask back when its answer doesn't go out", async () => {
   await vi.advanceTimersByTimeAsync(0);
   expect(queue()?.done).toEqual(["b"]);
   expect(useFocusHold.getState().going).toEqual([]);
+});
+
+describe("answers of other windows", () => {
+  const PREFIX = "t3code:fork:r1:held-answer:";
+  const other = (until: number) =>
+    localStorage.setItem(`${PREFIX}other`, JSON.stringify({ key: "z", answer: "Later", until }));
+
+  it("leaves another window's answer alone, and takes one only once its window can't send it", () => {
+    vi.setSystemTime(0);
+    other(HOLD_MS);
+    holdAnswer("a", "Yes", () => Promise.resolve(true));
+    undoHeldAnswer();
+    expect(localStorage.getItem(`${PREFIX}other`)).not.toBeNull();
+    expect(takeLeftAnswers()).toEqual([]);
+    vi.advanceTimersByTime(leftAnswerDelay()!);
+    expect(takeLeftAnswers()).toEqual([{ key: "z", answer: "Later" }]);
+    expect(leftAnswerDelay()).toBeNull();
+  });
+
+  it("sends nothing another window already took back", () => {
+    const send = vi.fn(() => Promise.resolve(true));
+    holdAnswer("a", "Yes", send);
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(PREFIX)) localStorage.removeItem(key);
+    }
+    releaseHeldAnswer();
+    expect(send).not.toHaveBeenCalled();
+    expect(queue()?.done).toEqual(["b"]);
+  });
 });

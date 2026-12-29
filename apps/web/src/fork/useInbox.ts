@@ -25,7 +25,11 @@ import { openAssistantCitation } from "~/lib/assistantCitationNavigation";
 import { isWorkspaceElementVisible } from "~/lib/workspaceFocus";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readProjects, useProjects, useQuietThreadShells } from "~/state/entities";
-import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
+import {
+  readConnectedEnvironmentIds,
+  useConnectedEnvironmentIds,
+  useEnvironments,
+} from "~/state/environments";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useUiStateStore } from "~/uiStateStore";
@@ -35,7 +39,7 @@ import { askTextRevision, boardForSpace, findBoardItem, type BoardItemRow } from
 import {
   boardDestinationKey,
   boardItemRouting,
-  isAskThreadGone,
+  isAnswerPickGone,
   boardRoutingRefs,
   boardThreadLinkRef,
   resolveBoardAnswerTarget,
@@ -990,6 +994,20 @@ export function useMoveInboxAsk(
       const latest = findBoardItem(readAnsweredBoardData(), row.key);
       const target = latest === null ? null : resolveInboxItemTarget(latest, environments);
       const block = latest === null ? null : inboxAnswerBlock(latest, threadRef, { environments });
+      const choose =
+        latest === null || target === null || block !== null || !readWorkstreamsMode()
+          ? null
+          : isAnswerPickGone(inboxItemRouting(latest, environments))
+            ? gt`The thread you chose for its answers is gone. Open the ask and choose where they go.`
+            : target.kind !== "thread" && target.kind !== "new"
+              ? gt`This ask has nowhere to send its answers. Open it and choose where they go.`
+              : readConnectedEnvironmentIds().some((id) => id === target.environmentId)
+                ? null
+                : gt`The machine its answers go to is offline. Open the ask and choose where they go.`;
+      if (choose !== null) {
+        toastManager.add({ type: "info", title: gt`Nothing was sent.`, description: choose });
+        return;
+      }
       if (
         latest === null ||
         target === null ||
@@ -1011,15 +1029,6 @@ export function useMoveInboxAsk(
                 : block === "sending"
                   ? gt`Another answer for this ask is still sending.`
                   : gt`This ask changed, or you left it, before the move went out.`,
-        });
-        return;
-      }
-      // Buttons that name no destination never send elsewhere in place of a thread that is gone.
-      if (isAskThreadGone(inboxItemRouting(latest, environments)) && readWorkstreamsMode()) {
-        toastManager.add({
-          type: "info",
-          title: gt`Nothing was sent.`,
-          description: gt`The thread its answers go to is gone. Open the ask and choose where they go.`,
         });
         return;
       }

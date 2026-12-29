@@ -305,14 +305,9 @@ export function resolveBoardAnswerTarget(routing: BoardAnswerRouting): BoardAnsw
   );
 }
 
-/**
- * The thread picked for the item's answers is gone, or the one it names is and nothing was picked
- * in its place, so an answer would go to a thread or project nobody chose.
- */
-export const isAskThreadGone = (routing: BoardAnswerRouting): boolean =>
-  presentPick(routing.override, routing.findThread) === null &&
-  (routing.override !== null ||
-    threadLinkDestination(routing.itemThread, routing.findThread) === "gone");
+/** The thread picked for the item's answers is gone, so they'd go somewhere else than chosen. */
+export const isAnswerPickGone = (routing: BoardAnswerRouting): boolean =>
+  routing.override !== null && presentPick(routing.override, routing.findThread) === null;
 
 export type BoardAnswerChoiceRole =
   | "item"

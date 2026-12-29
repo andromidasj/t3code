@@ -1,7 +1,10 @@
 // Workstreams on the synthetic world: the overview, the sidebar, the crew and its requests.
 import type * as Context from "effect/Context";
 import { ProviderThreadId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2ThreadLaunchInput,
+} from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -38,6 +41,7 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
 });
 
 const WAIT = { timeout: 10_000 };
+const CRANE_ASK = "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/crane-or-regatta";
 const under = (effort: string) => page.getByRole("list", { name: `Under ${effort}` });
 const group = (name: string) => page.getByRole("region", { name, exact: true });
 const card = () => page.getByRole("region", { name: /^Request from / });
@@ -184,27 +188,63 @@ describe("the overview", () => {
   });
 
   it.each([
-    { left: "its desk's thread", gone: ["crane-schedule"] },
-    { left: "no thread", gone: ["crane-schedule", "harbour-desk"] },
-  ])("snoozes nothing once an ask's thread is gone, with $left left", async ({ gone }) => {
+    { left: "its desk's thread", gone: ["crane-schedule"], sent: ["harbour-desk"], launched: [] },
+    {
+      left: "its desk's project",
+      gone: ["crane-schedule", "harbour-desk"],
+      sent: [],
+      launched: ["Board crane-or-regatta: Park"],
+    },
+  ])("snoozes an ask whose thread is gone through $left", async ({ gone, sent, launched }) => {
     // Its machine says it holds no such thread; without word from it the ask keeps its thread.
     using _titles = answerRpc(ORCHESTRATION_V2_WS_METHODS.getThreadTitles, () =>
       Effect.succeed({}),
     );
-    await using _world = await openWorld(
-      "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/crane-or-regatta",
-      {
-        layout: "split",
-        threads: (threads) =>
-          threads.map((thread) =>
-            gone.includes(thread.id) ? { ...thread, deleted: true } : thread,
-          ),
+    const launches: Array<string | undefined> = [];
+    using _launch = answerRpc(
+      ORCHESTRATION_V2_WS_METHODS.launchThread,
+      (input: OrchestrationV2ThreadLaunchInput) => {
+        launches.push(input.initialMessage?.text);
+        return Effect.never;
       },
     );
+    await using _world = await openWorld(CRANE_ASK, {
+      layout: "split",
+      threads: (threads) =>
+        threads.map((thread) => (gone.includes(thread.id) ? { ...thread, deleted: true } : thread)),
+    });
     await page.getByRole("button", { name: "Snooze", exact: true }).first().click(WAIT);
     await page.getByRole("menuitem", { name: "No wake time" }).click();
+    const messaged = () =>
+      dispatchedCommands().flatMap((command) =>
+        command.type === "message.dispatch" ? [command.threadId] : [],
+      );
+    await vi.waitFor(() => expect([messaged(), launches]).toEqual([sent, launched]), WAIT);
+  });
+
+  it("asks for a new choice when the thread picked for an ask's answers is gone", async () => {
+    using _titles = answerRpc(ORCHESTRATION_V2_WS_METHODS.getThreadTitles, () =>
+      Effect.succeed({}),
+    );
+    await using _world = await openWorld(CRANE_ASK, {
+      layout: "split",
+      threads: changed("visitor-map", () => ({ deleted: true })),
+    });
+    const snooze = page.getByRole("button", { name: "Snooze", exact: true }).first();
+    await expect.element(snooze, WAIT).toBeVisible();
+    localStorage.setItem(
+      "t3code:fork:board-answer-routes",
+      JSON.stringify({
+        "harbour-hub/crane-or-regatta": {
+          destination: { kind: "thread", environmentId: ENVIRONMENT_ID, threadId: "visitor-map" },
+          forThread: `t3-thread://v2/${ENVIRONMENT_ID}/crane-schedule`,
+        },
+      }),
+    );
+    await snooze.click();
+    await page.getByRole("menuitem", { name: "No wake time" }).click();
     await expect
-      .element(page.getByText(/The thread its answers go to is gone\./), WAIT)
+      .element(page.getByText(/The thread you chose for its answers is gone\./), WAIT)
       .toBeVisible();
     expect(dispatchedCommands().filter(({ type }) => type === "message.dispatch")).toEqual([]);
   });
@@ -386,10 +426,10 @@ describe("the overview", () => {
     },
   ])("sends an answer $how only on a second press while the Board is down", async (example) => {
     let down = false;
-    await using world = await openWorld(
-      "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/crane-or-regatta",
-      { layout: "split", board: (board) => () => (down ? "no Board" : board) },
-    );
+    await using world = await openWorld(CRANE_ASK, {
+      layout: "split",
+      board: (board) => () => (down ? "no Board" : board),
+    });
     const messages = () =>
       dispatchedCommands().flatMap((command) =>
         command.type === "message.dispatch" ? [command.text] : [],
@@ -415,18 +455,15 @@ describe("the overview", () => {
 
   it("snoozes nothing when the bot wrote again while the time was being picked", async () => {
     let item: { readonly id: string; turn?: string; turns?: ReadonlyArray<unknown> } | undefined;
-    await using world = await openWorld(
-      "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/crane-or-regatta",
-      {
-        layout: "split",
-        board: (board) => {
-          item = board.desks
-            .flatMap((desk): ReadonlyArray<NonNullable<typeof item>> => desk.items)
-            .find(({ id }) => id === "crane-or-regatta");
-          return board;
-        },
+    await using world = await openWorld(CRANE_ASK, {
+      layout: "split",
+      board: (board) => {
+        item = board.desks
+          .flatMap((desk): ReadonlyArray<NonNullable<typeof item>> => desk.items)
+          .find(({ id }) => id === "crane-or-regatta");
+        return board;
       },
-    );
+    });
     await page.getByRole("button", { name: "Snooze", exact: true }).first().click(WAIT);
     await page.getByRole("menuitem", { name: "Pick a date…", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Custom snooze" });
@@ -455,20 +492,17 @@ describe("the overview", () => {
   it("keeps an answer back when its ask changed while the thread compacted for it", async () => {
     let item: { readonly id: string; ask: string } | undefined;
     const claude = ProviderInstanceId.make("claudeAgent");
-    await using world = await openWorld(
-      "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/crane-or-regatta",
-      {
-        layout: "split",
-        holdCommand: (command) => command.type === "message.dispatch",
-        board: (board) => {
-          item = board.desks
-            .flatMap((desk): ReadonlyArray<NonNullable<typeof item>> => desk.items)
-            .find(({ id }) => id === "crane-or-regatta");
-          return board;
-        },
-        threads: changed("crane-schedule", (thread) => coldOn(claude, thread)),
+    await using world = await openWorld(CRANE_ASK, {
+      layout: "split",
+      holdCommand: (command) => command.type === "message.dispatch",
+      board: (board) => {
+        item = board.desks
+          .flatMap((desk): ReadonlyArray<NonNullable<typeof item>> => desk.items)
+          .find(({ id }) => id === "crane-or-regatta");
+        return board;
       },
-    );
+      threads: changed("crane-schedule", (thread) => coldOn(claude, thread)),
+    });
     const texts = () =>
       dispatchedCommands().flatMap((command) =>
         command.type === "message.dispatch" ? [command.text] : [],

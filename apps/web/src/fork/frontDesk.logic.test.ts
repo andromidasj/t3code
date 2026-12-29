@@ -206,6 +206,22 @@ describe("turnDeskHolds", () => {
     expect([...turned.keys()]).toEqual([back.key]);
   });
 
+  it("shows a one-thread project's answer in its place, and never hides one its row isn't about", () => {
+    const project = { ...running!, key: "project:bakery/survey" };
+    const held = new Map([[project.key, { section: "moving", index: 0, row: project } as const]]);
+    const back = reply("survey");
+    const done: DeskSections = { needs: [], back: [back], moving: [] };
+    const shown = holdDeskRows(done, turnDeskHolds(done, held));
+    expect([shown.back, shown.moving]).toEqual([[], [back]]);
+
+    // The project goes on with another thread, so its row says nothing of the answer.
+    const [next] = moving([thread("cover", { latestRun: run("running") })]);
+    const goesOn: DeskSections = { ...done, moving: [{ ...next!, key: project.key }] };
+    const both = holdDeskRows(goesOn, turnDeskHolds(goesOn, held));
+    expect(both.back).toEqual([back]);
+    expect(both.moving).toEqual(goesOn.moving);
+  });
+
   it("leaves the row while its work still moves, or is only gone", () => {
     const back = [reply("survey")];
     expect(turnDeskHolds({ needs: [], back, moving: [running!] }, holds)).toBe(holds);

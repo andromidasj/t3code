@@ -4,6 +4,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -15,7 +16,7 @@ import "~/index.css";
 // Routes load lazily; their first transform would eat the test's timeout.
 import "~/components/ChatView";
 import "./InboxPage";
-import { useComposerDraftStore } from "~/composerDraftStore";
+import { DraftId, queuedRunEditDraftId, useComposerDraftStore } from "~/composerDraftStore";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
@@ -637,6 +638,90 @@ it("drops an approval answered elsewhere, and never puts the thread's next one i
   });
 });
 
+it("keeps an open approval its own once the thread's history lists an older one first", async () => {
+  const older = threadAskingApproval("asks", "vp build");
+  const newer = threadAskingApproval("asks", "rm -rf build");
+  const newerId = RuntimeRequestId.make("asks-request-2");
+  const history = Promise.withResolvers<void>();
+  const both = {
+    ...older,
+    items: [
+      ...older.items,
+      {
+        ...newer.items.at(-1)!,
+        id: TurnItemId.make("asks-item-2"),
+        requestId: newerId,
+        ordinal: 3,
+      },
+    ],
+    runtimeRequests: [
+      older.runtimeRequests![0]!,
+      {
+        ...newer.runtimeRequests![0]!,
+        id: newerId,
+        createdAt: DateTime.makeUnsafe("2026-03-17T19:14:00.000Z"),
+      },
+    ],
+    pendingRuntimeRequest: { ...newer.pendingRuntimeRequest!, id: newerId },
+    detailHeld: history.promise,
+  } as FakeThread;
+  await using _env = await mountDesk({ threads: [both] });
+  act(() =>
+    useComposerDraftStore
+      .getState()
+      .setPrompt({ environmentId: ENVIRONMENT_ID, threadId: both.id }, "Meant as a reply"),
+  );
+  await row(/Thread asks/).click();
+  await vi.waitFor(() => expect(target()).toMatch(/Answer\s*Thread asks/));
+  history.resolve();
+  await vi.waitFor(() => expect(dockButtons(/Approve/)).toHaveLength(1), { timeout: 5000 });
+  // The list goes on to the older one; the open one still waits, with a draft of its own.
+  await expect.element(page.getByText(/also waits for your approval/)).toBeVisible();
+  expect(document.querySelector("[data-desk-dock]")!.textContent).toContain("rm -rf build");
+  expect(target()).toMatch(/Answer\s*Thread asks/);
+  expect(typed()).toBe("");
+  expect(page.getByText("This was already answered.").query()).toBeNull();
+});
+
+it("keeps an unsent answer where it was going when another device answers elsewhere", async () => {
+  const board = structuredClone(BOARD);
+  await using _env = await mountDesk({ board });
+  await row(/Send the launch note\?/).click();
+  await typeTo(/Answer/, "Only on Friday");
+  const at = "2026-12-01T16:00:00.000Z";
+  Object.assign(board.desks[0]!.items[1]!, {
+    status: "working",
+    turn: "bot",
+    turnSince: at,
+    turns: [
+      {
+        at,
+        by: "josh",
+        kind: "message",
+        text: "Hold",
+        thread: `${ENVIRONMENT_ID}/${OTHER_THREAD.id}`,
+        messageId: "elsewhere",
+      },
+    ],
+  });
+  await refreshBoard();
+  await vi.waitFor(() => expect(target()).toMatch(/Follow up on/));
+  await row(/Thread reply/).click();
+  await vi.waitFor(() => expect(target()).toMatch(/Reply to/));
+  await row(/Send the launch note\?/).click();
+  await expect.element(page.getByText(/answers go to another thread now/)).toBeVisible();
+  const draftOver = (threadId: typeof DESK_THREAD.id) =>
+    useComposerDraftStore
+      .getState()
+      .getComposerDraft(
+        queuedRunEditDraftId({ environmentId: ENVIRONMENT_ID, threadId }, "inbox:studio/copy"),
+      )?.prompt ?? "";
+  expect(draftOver(DESK_THREAD.id)).toBe("Only on Friday");
+  await page.getByRole("button", { name: "Answer there" }).click();
+  await vi.waitFor(() => expect(draftOver(OTHER_THREAD.id)).toBe("Only on Friday"));
+  expect(messages()).toEqual([]);
+});
+
 it("keeps an answer that was to start a thread when the ask names one, until the user moves it", async () => {
   const board = structuredClone(BOARD) as {
     desks: Array<Omit<(typeof BOARD)["desks"][number], "thread"> & { thread?: string }>;
@@ -687,6 +772,58 @@ it("offers what was typed for an ask that starts a thread to new work once the a
   expect(messages()).toEqual([]);
 });
 
+it("leaves a closed ask's text where it is while new work has a draft, also once its row is gone", async () => {
+  const board = structuredClone(BOARD) as {
+    desks: Array<Omit<(typeof BOARD)["desks"][number], "thread"> & { thread?: string }>;
+  };
+  delete board.desks[0]!.thread;
+  board.desks[0]!.name = "render";
+  await using env = await mountDesk({ board });
+  await userEvent.click(editor());
+  await typeTo(/New work in/, "Order paint");
+  await row(/Send the launch note\?/).click();
+  await expect.element(page.getByRole("textbox", { name: "Reply" })).toHaveFocus();
+  await userEvent.keyboard("Only on Friday");
+  board.desks[0]!.items.splice(1, 1);
+  await refreshBoard();
+  await expect.element(page.getByText(/This ask closed while you were writing/)).toBeVisible();
+  await page.getByRole("button", { name: "Use it for new work" }).click();
+  await expect.element(page.getByText(/New work already has a draft/)).toBeVisible();
+  await expect.element(page.getByText("Only on Friday")).toBeVisible();
+  expect(localStorage.getItem("t3code:fork:board-reply:studio/copy")).toContain("Only on Friday");
+
+  await row(/How much budget/).click();
+  await vi.waitFor(() => expect(target()).toMatch(/How much budget/));
+  await act(() => env.router.navigate({ to: "/inbox", search: { inboxItem: "studio/copy" } }));
+  await expect.element(page.getByText("Only on Friday")).toBeVisible();
+  act(() => {
+    const store = useComposerDraftStore.getState();
+    for (const [key, draft] of Object.entries(store.draftsByThreadKey)) {
+      if (draft?.prompt === "Order paint") store.setPrompt(DraftId.make(key), "");
+    }
+  });
+  await page.getByRole("button", { name: "Use it for new work" }).click();
+  await vi.waitFor(() => {
+    expect(target()).toMatch(/New work in\s*render/);
+    expect(typed()).toBe("Only on Friday");
+  });
+  expect(messages()).toEqual([]);
+});
+
+it("asks before an answer goes out once the machine can't say which Boards it has", async () => {
+  await using _env = await mountDesk();
+  await row(/Send the launch note\?/).click();
+  await expect.element(page.getByRole("button", { name: /^Send it/ })).toBeVisible();
+  using _asleep = answerRpc(WS_METHODS.projectsReadFile, () => Effect.die("asleep"));
+  await refreshBoard();
+  await expect.element(page.getByText(/Couldn't load the board/)).toBeVisible();
+  await page.getByRole("button", { name: /^Send it/ }).click();
+  await expect
+    .element(page.getByRole("alertdialog", { name: "Send without checking this ask?" }))
+    .toBeVisible();
+  expect(messages()).toEqual([]);
+});
+
 it("sends an answer though another Board on its machine can't be read", async () => {
   await using _env = await mountDesk({ secondBoard: () => null });
   await row(/Send the launch note\?/).click();
@@ -707,6 +844,10 @@ it("asks before an answer goes out on a Board it can't read, and keeps what was 
 
   await userEvent.keyboard("{Enter}");
   await expect.element(dialog).toBeVisible();
+  // Another ask can be on screen by now, so it says which one, where to and what.
+  for (const part of ["Send the launch note?", "Goes to: Thread desk", "Only on Friday"]) {
+    await expect.element(dialog.getByText(part)).toBeVisible();
+  }
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await vi.waitFor(() => expect(typed()).toBe("Only on Friday"));
   expect(messages()).toEqual([]);
@@ -714,6 +855,7 @@ it("asks before an answer goes out on a Board it can't read, and keeps what was 
   // A button's answer asks as well, and goes out once.
   await page.getByRole("button", { name: /^Send it/ }).click();
   await expect.element(dialog).toBeVisible();
+  await expect.element(dialog.getByText("Your answer: Send it")).toBeVisible();
   expect(messages()).toEqual([]);
   await dialog.getByRole("button", { name: "Send anyway" }).click();
   await vi.waitFor(() => expect(sentTexts()).toEqual(["Board copy: Send it"]), { timeout: 5000 });

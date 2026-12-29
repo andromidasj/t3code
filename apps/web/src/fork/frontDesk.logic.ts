@@ -311,9 +311,10 @@ export function turnDeskHolds(
     if (row.kind !== "moving" || live.moving.some((entry) => entry.key === row.key)) {
       return [key, hold] as const;
     }
+    const subject = deskRowSubject(row);
     const now =
-      live.needs.find((entry) => entry.key === deskRowSubject(row)) ??
-      live.back.find((entry) => `thread:${entry.key}` === row.key);
+      live.needs.find((entry) => entry.key === subject) ??
+      live.back.find((entry) => entry.key === subject || `thread:${entry.key}` === row.key);
     if (now === undefined) return [key, hold] as const;
     turned = true;
     return [now.key, { ...hold, row: now }] as const;
@@ -330,16 +331,19 @@ export function holdDeskRows(
   holds: ReadonlyMap<string, DeskHold>,
 ): DeskSections {
   if (holds.size === 0) return live;
-  const subjects = new Set([...holds.values()].map(({ row }) => deskRowSubject(row)));
+  const open = [...holds.values()].map(({ section, index, row }) => ({
+    section,
+    index,
+    row: live[section].find((entry) => entry.key === row.key) ?? row,
+  }));
+  // By what an open row shows now: a project's may be about another of its threads since.
+  const subjects = new Set(open.map(({ row }) => deskRowSubject(row)));
   const held = (section: DeskSection) => {
     const rows = live[section].filter((row) => !subjects.has(deskRowSubject(row)));
-    const placed = [...holds.values()]
+    const placed = open
       .filter((hold) => hold.section === section)
       .toSorted((a, b) => a.index - b.index);
-    for (const hold of placed) {
-      const now = live[section].find((row) => row.key === hold.row.key);
-      rows.splice(Math.min(hold.index, rows.length), 0, now ?? hold.row);
-    }
+    for (const { index, row } of placed) rows.splice(Math.min(index, rows.length), 0, row);
     return rows;
   };
   return { needs: held("needs"), back: held("back"), moving: held("moving") };

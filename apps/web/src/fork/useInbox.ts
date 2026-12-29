@@ -989,6 +989,12 @@ export function useMoveInboxAsk(
       item: latest.item,
       target,
       text: inboxMoveAnswer(move),
+      saying:
+        move.kind === "park"
+          ? gt`Park`
+          : move.kind === "unpark"
+            ? gt`Unpark`
+            : gt`Snooze until ${{ time: new Date(move.until).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) }}`,
       recheck: () => {
         const blocked = recheck();
         if (blocked !== null) return blocked;

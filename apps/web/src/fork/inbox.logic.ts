@@ -1,5 +1,8 @@
 import type { EnvironmentThreadShell, ThreadStructure } from "@t3tools/client-runtime/state/shell";
-import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
+import {
+  derivePendingThreadRequests,
+  type PendingThreadRequests,
+} from "@t3tools/client-runtime/state/thread-requests";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -337,6 +340,30 @@ export function inboxThreadRequest(thread: EnvironmentThreadShell): InboxThreadR
           return kind === null ? [] : [{ kind, requestId: entry.id, id: entry.id, at: entry.at }];
         });
   return { ...(queue[0] ?? named), more: Math.max(0, queue.length - 1) };
+}
+
+/**
+ * Whether a thread's request (`requestKey`, an inboxRequestKey) still waits, listed first or not. An
+ * approval or question goes by `loaded`, the live history the composer acts on, once that is here.
+ */
+export function requestStillWaits(
+  requestKey: string,
+  thread: EnvironmentThreadShell | null,
+  loaded: PendingThreadRequests | null,
+): boolean {
+  if (thread === null) return false;
+  const isIt = (id: string) => inboxRequestKey(thread, id) === requestKey;
+  if (
+    loaded !== null &&
+    [...loaded.approvals, ...loaded.userInputs].some(({ requestId }) => isIt(requestId))
+  ) {
+    return true;
+  }
+  const first = inboxThreadRequest(thread);
+  if (first !== null && isIt(first.id)) return true;
+  return (thread.source.pendingRequests ?? []).some(
+    ({ id, kind }) => isIt(id) && (loaded === null || kind === "secret" || kind === "link"),
+  );
 }
 
 const LIVE_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);

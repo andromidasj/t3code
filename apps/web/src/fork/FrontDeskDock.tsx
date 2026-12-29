@@ -47,6 +47,7 @@ import { boardAnswerSending } from "./boardAnswerSend";
 import { findBoardSentAnswer, useAnsweredBoardData } from "./boardSentAnswers";
 import { matchDeskThreads, type DeskHubChoice } from "./frontDesk.logic";
 import {
+  readDeskDrafts,
   rememberAnswerPlace,
   rememberDeskDraft,
   useAnswerPlace,
@@ -56,6 +57,7 @@ import {
 import { isInboxAskInProgress } from "./inbox.logic";
 import { InboxDockAnswers, useHasDockAnswers } from "./InboxItemView";
 import {
+  askDraftKeys,
   REPLY_DRAFT_KEY,
   replyAttachmentsDraftId,
   ReplyDraft,
@@ -93,6 +95,8 @@ interface DeskDockPage {
   readonly onToggleConversation: () => void;
   readonly onReply: (threadRef: ScopedThreadRef) => void;
   readonly onNew: () => void;
+  /** Whether new work already has a draft of its own. */
+  readonly newWorkTaken: () => boolean;
   /** Runs once a target's composer is there. */
   readonly onComposer: () => void;
 }
@@ -348,10 +352,8 @@ function GoneDraft(props: { readonly from: ComposerThreadTarget; readonly page: 
           size="sm"
           variant="outline"
           onClick={() => {
-            if (hasDraft) {
-              pendingCarry.current = { from: props.from, spaceKey: props.page.spaceKey };
-            }
-            props.page.onNew();
+            if (hasDraft) carryToNew(props.page, () => props.from, gt);
+            else props.page.onNew();
           }}
         >
           {hasDraft ? gt`Use it for new work` : gt`Start new work`}
@@ -361,10 +363,35 @@ function GoneDraft(props: { readonly from: ComposerThreadTarget; readonly page: 
   );
 }
 
-/** A draft on its way to its Space's new work, whose own draft exists only once that shows. */
+/**
+ * A draft on its way to its Space's new work, whose own draft exists only once that shows. It is
+ * taken from where it was typed (`take`) only as it lands.
+ */
 const pendingCarry: {
-  current: { readonly from: ComposerThreadTarget; readonly spaceKey: string | null } | null;
+  current: { readonly take: () => ComposerThreadTarget; readonly spaceKey: string | null } | null;
 } = { current: null };
+
+function toastNewWorkTaken(gt: ReturnType<typeof useGT>) {
+  toastManager.add({
+    type: "info",
+    title: gt`New work already has a draft. Send or clear that one first.`,
+    description: gt`This text stays where it is.`,
+  });
+}
+
+/** Takes a draft to new work, or leaves both where they are while new work has one of its own. */
+function carryToNew(
+  page: DeskDockPage,
+  take: () => ComposerThreadTarget,
+  gt: ReturnType<typeof useGT>,
+) {
+  if (page.newWorkTaken()) {
+    toastNewWorkTaken(gt);
+    return;
+  }
+  pendingCarry.current = { take, spaceKey: page.spaceKey };
+  page.onNew();
+}
 
 /** An ask the message box answers, and where that goes. */
 export interface DeskAsk {
@@ -383,8 +410,8 @@ export interface DeskAsk {
 /**
  * Pins where an ask's answers go while something is typed for it, whether to a thread or to a new
  * one in a project: a Board edit or a thread that is gone never takes the text along, nor does
- * leaving the ask or the app. It follows the ask while nothing is typed, and once the user says so
- * (`answerThere`).
+ * leaving the ask or the app, nor an answer sent from another device. It follows the ask while
+ * nothing is typed, and once the user says so (`answerThere`).
  */
 export function useDeskAsk(itemKey: string | null, listed: BoardItemRow | null): DeskAsk {
   const [held, setHeld] = useState(listed);
@@ -398,7 +425,6 @@ export function useDeskAsk(itemKey: string | null, listed: BoardItemRow | null):
   const row = listed ?? (held?.key === itemKey ? held : null);
   const now = useAskThread(row);
   const { environments } = useEnvironments();
-  const { sent } = useAnsweredBoardData(row !== null);
   const drafted = useHasInboxReply(row?.key ?? "");
   const pinned = useAnswerPlace(row?.key ?? null);
   const starts = row === null || now !== null ? null : resolveInboxItemTarget(row, environments);
@@ -408,19 +434,18 @@ export function useDeskAsk(itemKey: string | null, listed: BoardItemRow | null):
       : starts?.kind === "new" || starts?.kind === "thread"
         ? boardDestinationKey(starts)
         : null;
-  const answered = row !== null && findBoardSentAnswer(sent, row.key, row.item) !== null;
   const key = row?.key ?? null;
   const pin = useStableCallback(() => {
     // One on its way comes back to where it was going if it fails.
     if (key === null || boardAnswerSending(key)) return;
-    if (!drafted || answered) {
+    if (!drafted) {
       if (pinned !== null) rememberAnswerPlace(key, null);
     } else if (pinned === null && place !== null) rememberAnswerPlace(key, place);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the composer's draft store says when something is first typed for the ask, or nothing is any more, and where it was going is kept with it from then
-  useEffect(pin, [pin, key, drafted, answered, pinned, place]);
+  useEffect(pin, [pin, key, drafted, pinned, place]);
   if (row === null) return { row, threadRef: null, moved: false, joins: null, starts: false };
-  if (pinned !== null && drafted && !answered) {
+  if (pinned !== null && drafted) {
     const toNew = pinned.startsWith("new:") || pinned.startsWith("thread:");
     return {
       row,
@@ -479,9 +504,11 @@ export function DeskAskDock(props: {
     return () => cancelAnimationFrame(frame);
   }, [slot, answersShow, onField]);
   if (row === null) {
-    return (
+    return loaded ? (
+      <LostAsk itemKey={itemKey} page={page} />
+    ) : (
       <p className="chat-content-lane px-1 py-3 text-muted-foreground text-sm">
-        {loaded ? gt`This ask is no longer on the board.` : gt`Loading the board…`}
+        {gt`Loading the board…`}
       </p>
     );
   }
@@ -633,6 +660,45 @@ function ClosedAskNotice(props: {
   );
 }
 
+/** An ask the Board no longer has, opened again: what is still typed for it, by its key alone. */
+function LostAsk(props: { readonly itemKey: string; readonly page: DeskDockPage }) {
+  const gt = useGT();
+  const { itemKey, page } = props;
+  const overThread = useComposerDraftStore(() => askDraftKeys(itemKey)[0] ?? null);
+  const kept = useComposerDraftStore((store) =>
+    overThread === null ? "" : (store.getComposerDraft(overThread)?.prompt ?? ""),
+  );
+  const hasReply = useHasInboxReply(itemKey);
+  if (overThread === null && hasReply) {
+    return <HeldReply itemKey={itemKey} page={page} why="closed" />;
+  }
+  if (overThread === null) {
+    return (
+      <p className="chat-content-lane px-1 py-3 text-muted-foreground text-sm">
+        {gt`This ask is no longer on the board.`}
+      </p>
+    );
+  }
+  return (
+    <div className="chat-composer-lane">
+      <TargetNotice
+        action={
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => carryToNew(page, () => overThread, gt)}
+          >
+            {gt`Use it for new work`}
+          </Button>
+        }
+      >
+        {gt`This ask closed while you were writing. Your text is still here.`}
+      </TargetNotice>
+      <KeptText text={kept} />
+    </div>
+  );
+}
+
 /** What was typed for an ask that was to start a thread, now that it can't be sent as it was. */
 function HeldReply(props: {
   readonly itemKey: string;
@@ -646,10 +712,6 @@ function HeldReply(props: {
   const files = useHasDraft(replyAttachmentsDraftId(itemKey));
   const kept = text !== null || files;
   if (!kept && why !== "closed") return null;
-  const startNewWithIt = () => {
-    pendingCarry.current = { from: replyFieldDraft(itemKey), spaceKey: page.spaceKey };
-    page.onNew();
-  };
   return (
     <div className="chat-composer-lane">
       <TargetNotice
@@ -659,7 +721,11 @@ function HeldReply(props: {
               {gt`Answer there`}
             </Button>
           ) : kept ? (
-            <Button size="xs" variant="outline" onClick={startNewWithIt}>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => carryToNew(page, () => replyFieldDraft(itemKey), gt)}
+            >
               {gt`Use it for new work`}
             </Button>
           ) : undefined
@@ -709,6 +775,38 @@ function MovedAskNotice(props: {
   );
 }
 
+function openNewWorkDraft(
+  store: ReturnType<typeof useComposerDraftStore.getState>,
+  drafts: ReadonlyArray<DraftId>,
+  project: EnvironmentProject,
+): DraftId | null {
+  const open = drafts.filter((id) => {
+    const session = store.getDraftSession(id);
+    return (
+      session !== null &&
+      session.promotedTo == null &&
+      // The app may have handed an empty one on to another project, or another machine's copy.
+      session.environmentId === project.environmentId &&
+      session.projectId === project.id &&
+      readThreadShell(scopeThreadRef(session.environmentId, session.threadId)) === null
+    );
+  });
+  return (
+    open.find((id) => composerDraftHasUserContent(store.getComposerDraft(id))) ?? open[0] ?? null
+  );
+}
+
+const newWorkPlace = (spaceKey: string | null, project: EnvironmentProject) =>
+  `${spaceKey ?? ""}|${boardProjectKey(project.environmentId, project.id)}`;
+
+/** Whether new work in a Space's project already has something written. */
+export function newWorkTaken(spaceKey: string | null, project: EnvironmentProject | null): boolean {
+  if (project === null) return false;
+  const store = useComposerDraftStore.getState();
+  const draftId = openNewWorkDraft(store, readDeskDrafts(newWorkPlace(spaceKey, project)), project);
+  return draftId !== null && composerDraftHasUserContent(store.getComposerDraft(draftId));
+}
+
 /** The draft new work is written in: the newest not sent, or one whose send failed and came back. */
 function useNewWorkDraft(
   at: string,
@@ -718,22 +816,7 @@ function useNewWorkDraft(
   readonly sending: boolean;
 } {
   const drafts = useDeskDrafts(at);
-  const picked = useComposerDraftStore((store) => {
-    const open = drafts.filter((id) => {
-      const session = store.getDraftSession(id);
-      return (
-        session !== null &&
-        session.promotedTo == null &&
-        // The app may have handed an empty one on to another project, or another machine's copy.
-        session.environmentId === project.environmentId &&
-        session.projectId === project.id &&
-        readThreadShell(scopeThreadRef(session.environmentId, session.threadId)) === null
-      );
-    });
-    return (
-      open.find((id) => composerDraftHasUserContent(store.getComposerDraft(id))) ?? open[0] ?? null
-    );
-  });
+  const picked = useComposerDraftStore((store) => openNewWorkDraft(store, drafts, project));
   const sending = useComposerDraftStore((store) =>
     drafts.some((id) => store.getDraftSession(id)?.promotedTo != null),
   );
@@ -755,7 +838,7 @@ export function DeskNewDock(props: {
   const { hub } = props.hub;
   const connected: ReadonlyArray<string> = useConnectedEnvironmentIds();
   if (hub !== null) {
-    const at = `${props.spaceKey ?? ""}|${boardProjectKey(hub.environmentId, hub.id)}`;
+    const at = newWorkPlace(props.spaceKey, hub);
     return <DeskDraftDock key={at} {...props} at={at} project={hub} />;
   }
   if (props.pending) return <div aria-hidden className="h-44" />;
@@ -874,11 +957,8 @@ function DeskDraftDock(
     if (carry === null || draftId === null || carry.spaceKey !== props.spaceKey) return;
     pendingCarry.current = null;
     if (composerDraftHasUserContent(useComposerDraftStore.getState().getComposerDraft(draftId))) {
-      toastManager.add({
-        type: "info",
-        title: gt`New work already has a draft. The text for the thread that is gone stays with it.`,
-      });
-    } else moveDraft(carry.from, draftId);
+      toastNewWorkTaken(gt);
+    } else moveDraft(carry.take(), draftId);
   }, [draftId, gt, props.spaceKey]);
   const parentPanel: SideChatParentPanel = {
     hostRef: page.hostRef,

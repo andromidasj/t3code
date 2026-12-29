@@ -1160,8 +1160,10 @@ const RECHECK_TIMEOUT_MS = 12_000;
  */
 export async function freshenBoard(environmentId: string, source: string): Promise<boolean> {
   const fresh = () => {
-    const last = lastResults.get(environmentId)?.statuses.find((entry) => entry.source === source);
+    const read = lastResults.get(environmentId);
+    const last = read?.statuses.find((entry) => entry.source === source);
     return (
+      read?.unasked !== true &&
       last !== undefined &&
       last.error === null &&
       last.readAt !== null &&

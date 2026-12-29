@@ -8,6 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { msg, useMessages, type useGT } from "gt-react";
 import { resolveDefaultWorktreeBaseBranch } from "~/components/BranchToolbar.logic";
 import { prepareTurnAttachments } from "~/components/chat/chatViewSend";
@@ -85,15 +86,51 @@ export type BoardAnswerSendResult =
   /** `message` is the server's reason, if it gave one. */
   | { readonly kind: "failed"; readonly interrupted: boolean; readonly message: string | null };
 
-/** Asks whether an answer goes out though its ask couldn't be read again. */
+/** Where an answer goes, in words. */
+export function answerPlaceName(
+  messages: ReturnType<typeof useMessages>,
+  target: BoardAnswerTarget,
+): string {
+  if (target.kind === "new") {
+    return messages(msg`a new thread in ${{ project: target.projectTitle }}`);
+  }
+  const shell =
+    target.kind === "thread"
+      ? readThreadShell(
+          scopeThreadRef(EnvironmentId.make(target.environmentId), ThreadId.make(target.threadId)),
+        )
+      : null;
+  return shell?.title.trim() || messages(msg("Untitled thread"));
+}
+
+const QUOTED_CHARS = 200;
+
+/** A text on one line, short enough for a question, with each chip read as its label. */
+function quoted(text: string): string {
+  const line = replaceComposerContextReferences(text, ({ label }) => label)
+    .replace(/\s+/g, " ")
+    .trim();
+  return line.length > QUOTED_CHARS ? `${line.slice(0, QUOTED_CHARS).trimEnd()}…` : line;
+}
+
+/**
+ * Asks whether an answer goes out though its ask couldn't be read again. Several can be on their
+ * way at once, so it names the ask, where the answer goes and what it says.
+ */
 export async function confirmUncheckedAnswer(
   messages: ReturnType<typeof useMessages>,
+  send: { readonly ask: string; readonly to: string; readonly answer: string },
 ): Promise<boolean> {
   const question = messages(msg("Send without checking this ask?"));
+  const what = [
+    messages(msg`Ask: ${{ ask: quoted(plainBoardText(send.ask)) }}`),
+    messages(msg`Goes to: ${{ destination: quoted(send.to) }}`),
+    messages(msg`Your answer: ${{ answer: quoted(send.answer) }}`),
+  ].join("\n");
   const why = messages(
     msg("Its Board can't be read right now, so the ask may have changed since you last saw it."),
   );
-  const asked = requestConfirmDialog(`${question}\n${why}`, {
+  const asked = requestConfirmDialog(`${question}\n${what}\n\n${why}`, {
     confirmLabel: messages(msg("Send anyway")),
   });
   return (await asked) ?? false;
@@ -249,6 +286,8 @@ export function useSendBoardAnswer() {
     readonly item: Pick<BoardItem, "id" | "ask">;
     readonly target: BoardAnswerTarget;
     readonly text: string;
+    /** What it does in the user's words, where `text` is the Board's own wording. */
+    readonly saying?: string | undefined;
     /** The reply field's attachments, which go along and leave the field once sent. */
     readonly attachmentsFrom?: DraftId | undefined;
     /** Why it may not go out after all, asked last, once its files are up and its worktree set. */
@@ -292,7 +331,11 @@ export function useSendBoardAnswer() {
       if (
         input.recheck !== undefined &&
         !(await freshenAsk(itemKey)) &&
-        !(await confirmUncheckedAnswer(messages))
+        !(await confirmUncheckedAnswer(messages, {
+          ask: item.ask,
+          to: answerPlaceName(messages, target),
+          answer: input.saying ?? text,
+        }))
       ) {
         return INTERRUPTED;
       }

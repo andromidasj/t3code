@@ -14,8 +14,10 @@ import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
 import { create } from "zustand";
 
+import { selectPendingRequests } from "~/components/chat/threadSelections";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { useThreadStructureValue } from "~/state/entities";
 import { environmentPresentations } from "~/state/presentation";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 
@@ -27,6 +29,7 @@ import {
   firstLine,
   inboxRequestKey,
   inboxThreadRequest,
+  requestStillWaits,
   withLoadedRequests,
   type InboxRequestCard,
 } from "./inbox.logic";
@@ -242,6 +245,17 @@ export function useInboxRequestThreadRef(): ScopedThreadRef | null {
 export function useInboxRequestThread(): EnvironmentThreadShell | null {
   const key = useInboxRequestThreadKey();
   return useAtomValue(key === null ? NO_THREAD_ATOM : requestThreadAtom(key));
+}
+
+/**
+ * Whether a thread's request still waits (requestStillWaits), read from the same live history the
+ * message box takes its controls from, so a row, its draft and those controls never disagree.
+ */
+export function useRequestWaits(threadRef: ScopedThreadRef | null, requestKey: string | null) {
+  const ref = requestKey === null ? null : threadRef;
+  const thread = useAtomValue(ref === null ? NO_THREAD_ATOM : requestThreadAtom(threadKey(ref)));
+  const loaded = useThreadStructureValue(ref, selectPendingRequests);
+  return requestKey !== null && requestStillWaits(requestKey, thread, loaded);
 }
 
 /** The thread's live state a missing card is read again on: its item count and request. */

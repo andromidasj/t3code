@@ -25,7 +25,7 @@ import {
 import type { InboxRequestEntry } from "./inbox.logic";
 import { InboxAskInPlace } from "./InboxItemView";
 import { InboxListRow, InboxRowLines, InboxRowStatus } from "./InboxListRow";
-import { useInboxRequestCard } from "./inboxRequests";
+import { useInboxRequestCard, useRequestWaits } from "./inboxRequests";
 import { useAskThread } from "./InboxSplit";
 import { Age, inboxThreadTitle } from "./InboxSidebar";
 import { RUNNING_DOT_CLASS, RUNNING_TEXT_CLASS } from "./runningLook";
@@ -39,13 +39,11 @@ export function DeskAskBody(props: Omit<AskInPlaceProps, "threadRef">) {
 }
 
 /** What a thread asks for, in words. Its controls are T3's own, in the message box. */
-export function DeskRequestBody(props: {
-  readonly entry: InboxRequestEntry;
-  /** It still waits: false once answered here or elsewhere. */
-  readonly waiting: boolean;
-}) {
+export function DeskRequestBody(props: { readonly entry: InboxRequestEntry }) {
   const gt = useGT();
   const { entry } = props;
+  const { environmentId, id } = entry.thread;
+  const waiting = useRequestWaits(scopeThreadRef(environmentId, id), entry.key);
   const openThread = useOpenThread();
   const card = useInboxRequestCard(entry.key);
   const partial = entry.title === null || card?.partial === true;
@@ -63,7 +61,7 @@ export function DeskRequestBody(props: {
     link: gt`Open the thread to link the machine.`,
     action: gt`Open the thread to see what it needs.`,
   }[entry.request];
-  const elsewhere = props.waiting && (partial || !["approval", "question"].includes(entry.request));
+  const elsewhere = waiting && (partial || !["approval", "question"].includes(entry.request));
   return (
     <>
       {text === null ? null : entry.request === "approval" ? (
@@ -74,7 +72,7 @@ export function DeskRequestBody(props: {
         <p className="whitespace-pre-wrap text-sm leading-relaxed wrap-anywhere">{text}</p>
       )}
       <p className="text-muted-foreground text-sm">
-        {props.waiting ? hint : gt`This was already answered.`}
+        {waiting ? hint : gt`This was already answered.`}
       </p>
       {elsewhere ? (
         <div>

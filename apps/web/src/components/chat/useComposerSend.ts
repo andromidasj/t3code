@@ -1739,7 +1739,8 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       // Fork: the ask may have changed, gone to its bot or moved while this send prepared.
       const boardAnswerBlock =
-        forkBoardAnswer && (await forkBoardAnswerBlockedAtDispatch(forkBoardAnswer));
+        forkBoardAnswer &&
+        (await forkBoardAnswerBlockedAtDispatch(forkBoardAnswer, messageTextForSend));
       if (boardAnswerBlock) throw new Error(boardAnswerBlock);
       return turnAttachments;
     });
@@ -1776,7 +1777,10 @@ export function useComposerSend(input: ComposerSendInput) {
       } else if (forkBoardAnswer) {
         // Fork: the ask may have changed again while the compaction was accepted.
         const recheck = await settlePromise(async () => {
-          const blocked = await forkBoardAnswerBlockedAtDispatch(forkBoardAnswer);
+          const blocked = await forkBoardAnswerBlockedAtDispatch(
+            forkBoardAnswer,
+            messageTextForSend,
+          );
           if (blocked !== null) throw new Error(blocked);
         });
         if (recheck._tag === "Failure") failure = recheck;

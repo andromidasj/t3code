@@ -67,6 +67,7 @@ import {
   deskRequestDraftId,
   DeskNewDock,
   DeskThreadDock,
+  newWorkTaken,
   useDeskAsk,
 } from "./FrontDeskDock";
 import {
@@ -85,7 +86,6 @@ import {
   usePickedHub,
 } from "./frontDeskStore";
 import {
-  findInboxRequest,
   inboxMovePlace,
   inboxNeedsRows,
   inboxTabCount,
@@ -112,7 +112,7 @@ import { focusInboxList, INBOX_PATH, inboxTabSearch, useActiveSpaceViewKey } fro
 import { isLiveThread } from "./liveThreads.logic";
 import { lineageProjectKey } from "./sidebarLineage";
 import { useDeskScroll } from "./useDeskScroll";
-import { retryInboxRequestCards, useInboxRequestThreadRef } from "./inboxRequests";
+import { retryInboxRequestCards, useInboxRequestThreadRef, useRequestWaits } from "./inboxRequests";
 import { inAnotherInboxRow } from "./inboxRow";
 import { filterSpaceThreads } from "./spacesView.logic";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
@@ -312,7 +312,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
   const namedThread = useTargetThread(target);
   const targetThread = askKey === null ? namedThread : ask.threadRef;
   const shell = useThreadShell(targetThread);
-  const requestOpen = target.kind === "request" && findInboxRequest(model, target.key) !== null;
+  const requestOpen = useRequestWaits(targetThread, target.kind === "request" ? target.key : null);
   // Its approval has a row of its own; over anything else of that thread, the message box says so.
   const approval =
     targetThread === null
@@ -466,7 +466,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
         return <DeskAskBody row={latest} panelRef={rowHost(row)} />;
       }
       case "request":
-        return <DeskRequestBody entry={row} waiting={findInboxRequest(model, row.key) !== null} />;
+        return <DeskRequestBody entry={row} />;
       case "reply":
         return (
           <DeskReplyBody
@@ -537,6 +537,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
     onToggleConversation: () => (conversationOpen ? closeSide() : showConversation()),
     onReply: (threadRef: ScopedThreadRef) => go({ kind: "thread", ...threadRef }, { focus: true }),
     onNew: goNew,
+    newWorkTaken: () => newWorkTaken(spaceKey, hub.hub),
     onComposer: () => {
       if (!useDeskFocus.getState().wanted) return;
       useDeskFocus.setState({ wanted: false });

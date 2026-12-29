@@ -20,8 +20,8 @@ export interface ForkBoardAnswer {
    * answer goes out, past the send's own reservation.
    */
   readonly blockedReason: (options?: { readonly ownSend?: boolean }) => string | null;
-  /** Asks whether to send though the ask couldn't be read again. */
-  readonly confirmUnchecked: () => Promise<boolean>;
+  /** Asks whether to send `answer` though the ask couldn't be read again. */
+  readonly confirmUnchecked: (answer: string) => Promise<boolean>;
   /** What the composer says once the user keeps such an answer back. */
   readonly uncheckedReason: string;
   /** Runs once the answer went out, with the thread it went to. */
@@ -53,16 +53,20 @@ export function readyForkBoardAnswer(answer: ForkBoardAnswer | null): ForkBoardA
  */
 export async function forkBoardAnswerBlockedAtDispatch(
   answer: ForkBoardAnswer,
+  text: string,
 ): Promise<string | null> {
   // A follow-up is a message to its bot, whatever the ask says by now.
   const read = answer.followUp || (await freshenAsk(answer.itemKey));
-  if (!read && !(await answer.confirmUnchecked())) return answer.uncheckedReason;
+  if (!read && !(await answer.confirmUnchecked(attachedAnswer(text))))
+    return answer.uncheckedReason;
   const reason = answer.blockedReason({ ownSend: true });
   if (reason !== null) toastManager.add({ type: "info", title: reason });
   return reason;
 }
 
+const attachedAnswer = (text: string) => (text.trim() === "" ? ATTACHED_ANSWER : text);
+
 /** `Board <id>: <text>`; an answer that is only attachments still names the item. */
 export function forkBoardAnswerText(answer: ForkBoardAnswer, text: string): string {
-  return boardAnswerMessage(answer.itemId, text.trim() === "" ? ATTACHED_ANSWER : text);
+  return boardAnswerMessage(answer.itemId, attachedAnswer(text));
 }

@@ -87,6 +87,9 @@ export function useDeskDrafts(at: string): ReadonlyArray<DraftId> {
   return (drafts[at] ?? []) as ReadonlyArray<DraftId>;
 }
 
+export const readDeskDrafts = (at: string): ReadonlyArray<DraftId> =>
+  (readLocalStorageValue(DRAFT_KEY, NO_DRAFTS, DraftsSchema)[at] ?? []) as ReadonlyArray<DraftId>;
+
 export const rememberDeskDraft = (at: string, draftId: DraftId): void => {
   writeLocalStorageValue(
     DRAFT_KEY,

@@ -83,7 +83,7 @@ import {
   boardItemAnswers,
   boardRoutingRefs,
 } from "./boardAnswer.logic";
-import { confirmUncheckedAnswer } from "./boardAnswerSend";
+import { answerPlaceName, confirmUncheckedAnswer } from "./boardAnswerSend";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import { AskBoardLinks } from "./BoardItemLink";
@@ -145,7 +145,7 @@ import {
   useRouteInboxTab,
 } from "./inboxView";
 import { useInboxOpened } from "./inboxOpened";
-import { useInboxReplyHere } from "./inboxReply";
+import { releaseSentAnswerPlace, useInboxReplyHere } from "./inboxReply";
 import { ASK_LINK_CLASS, SentAnswerLink, SentTime } from "./SentAnswerLink";
 import { useInboxUiStore } from "./inboxUiStore";
 import { askFileFolder, openInboxFile } from "./InboxFileTab";
@@ -1409,7 +1409,16 @@ function usePublishInboxAnswer(
           itemId: row.item.id,
           followUp,
           blockedReason: blockedReason(row.key, askRevision(row.item)),
-          confirmUnchecked: () => confirmUncheckedAnswer(messages),
+          confirmUnchecked: (answer) =>
+            confirmUncheckedAnswer(messages, {
+              ask: row.item.ask,
+              to: answerPlaceName(messages, {
+                kind: "thread",
+                environmentId: props.threadRef.environmentId,
+                threadId: props.threadRef.threadId,
+              }),
+              answer,
+            }),
           uncheckedReason: gt`Not sent. Your answer is still here.`,
           onSent: (answer) => {
             rememberBoardMessage(row.key, row.item, {
@@ -1421,6 +1430,7 @@ function usePublishInboxAnswer(
               messageId: answer.messageId,
             });
             clearBoardNewThreadChoice(row.key);
+            releaseSentAnswerPlace(row.key);
             // Through the mounted item view, so a send that lands after it closed opens nothing.
             // A follow-up's ask stays, showing what went out.
             if (!followUp) props.inbox.advanceRef.current?.(row.key);

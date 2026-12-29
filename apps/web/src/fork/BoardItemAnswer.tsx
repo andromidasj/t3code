@@ -113,6 +113,7 @@ import {
 import { inboxComposerItem } from "./inboxView";
 import {
   moveReplyAttachments,
+  releaseSentAnswerPlace,
   REPLY_DRAFT_KEY,
   replyAttachmentsDraftId,
   ReplyDraft,
@@ -317,6 +318,7 @@ export function BoardItemAnswer({
     ) {
       saveReply(itemKey, null);
     }
+    releaseSentAnswerPlace(itemKey);
     const field = formRef.current;
     if (field?.contains(document.activeElement)) {
       focusItem(field.closest<HTMLElement>(BOARD_KEYS_REGION));

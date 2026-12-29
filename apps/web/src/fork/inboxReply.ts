@@ -50,6 +50,7 @@ import { environmentThreadShells } from "~/state/threads";
 import type { BoardItemRow } from "./board.logic";
 import { boardAnswerSending } from "./boardAnswerSend";
 import { findBoardSentAnswer, readBoardSentAnswers } from "./boardSentAnswers";
+import { rememberAnswerPlace } from "./frontDeskStore";
 import { sharedResult } from "./sharedResult";
 
 /** Where the Board's reply field, and an ask's card alone, keep what is typed for an item. */
@@ -224,6 +225,18 @@ export function useHasInboxReply(itemKey: string): boolean {
   );
   const onCard = useLocalStorage(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft)[0] !== null;
   return overThread || attached || onCard;
+}
+
+/** Lets go of where an ask's answer was going once it is sent, unless more was typed since. */
+export function releaseSentAnswerPlace(itemKey: string): void {
+  const draft = useComposerDraftStore.getState().getComposerDraft(replyAttachmentsDraftId(itemKey));
+  if (
+    askDraftKeys(itemKey).length === 0 &&
+    !composerDraftHasUserContent(draft) &&
+    readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft) === null
+  ) {
+    rememberAnswerPlace(itemKey, null);
+  }
 }
 
 /**

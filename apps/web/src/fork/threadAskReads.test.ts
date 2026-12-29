@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { queuedAskLog } from "./threadAskReads";
+import { askLogFromItems, queuedAskLog } from "./threadAskReads";
 
 it("counts only what still waits in the queue as said", () => {
   type Projection = Parameters<typeof queuedAskLog>[0];
@@ -28,4 +28,32 @@ it("counts only what still waits in the queue as said", () => {
     visibleTurnItems: [{ item: { type: "user_message", messageId: "placed" } }],
   } as unknown as Projection;
   expect(queuedAskLog(projection).map(({ messageId }) => messageId)).toEqual(["waiting"]);
+});
+
+it("reopens an ask whose answer Stop dropped before the bot read it, not one the bot was working on", () => {
+  const said = (messageId: string, status: string) => ({
+    visibility: "local",
+    item: {
+      type: "user_message",
+      messageId,
+      runId: "r1",
+      threadId: "t1",
+      createdBy: "user",
+      text: "Yes (ask:ship)",
+      status,
+      startedAt: null,
+      updatedAt: 0,
+    },
+  });
+  const stop = (message: string) => ({
+    item: { type: "run_interrupt_result", runId: "r1", message },
+  });
+  const items = [said("read", "completed"), said("dropped", "cancelled")];
+  const early = [...items, said("unstarted", "completed")];
+  const read = (message: string) =>
+    askLogFromItems([...early, stop(message)] as unknown as Parameters<
+      typeof askLogFromItems
+    >[0]).map(({ messageId }) => messageId);
+  expect(read("Run interrupted before provider start")).toEqual(["read"]);
+  expect(read("Stopped by the user")).toEqual(["read", "unstarted"]);
 });

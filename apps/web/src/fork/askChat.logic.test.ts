@@ -63,7 +63,7 @@ describe("asks in the chat", () => {
     const arrived = new Map([
       ["ship\nm1", { state: "answered", answer: "No", messageId: "m2" } as const],
     ]);
-    const tried = { "ship\nm1": { messageId: "m2", answer: "No", files: [] } };
+    const tried = { "ship\nm1": { messageId: "m2", choice: "No", words: "", files: [] } };
     expect(unsentPicks([name!], { ...state, tried }, undefined, arrived)).toEqual([]);
     // Nor is one gone from as far back as the conversation is read, once sent.
     expect(unsentPicks([name!], { ...state, tried }, undefined, new Map())).toEqual([]);
@@ -85,13 +85,21 @@ describe("asks in the chat", () => {
       { part: "choice", answer: "No", files: 0 },
       { part: "words", answer: "Wait for QA", files: 1 },
     ]);
+    // Once the choice went out and arrived, neither is news; words changed since are.
+    const taken = new Map([
+      [version, { state: "answered", answer: "No", messageId: "m2" } as const],
+    ]);
+    const draft = { messageId: "m2", choice: "No", words: "Wait for QA", files: ["a"] };
+    const out = { ...state, tried: { [version]: draft } };
+    expect(unsentPicks([], out, undefined, taken, () => ["a"])).toEqual([]);
+    expect(unsentPicks([], out, undefined, taken, () => ["b"])).toMatchObject([{ part: "words" }]);
     const arrived = new Map([
       [version, { state: "answered", answer: null, messageId: "m2" } as const],
     ]);
     const files = {
       ...NEW_ASK_PANEL,
       picks: { [version]: { answer: "", choice: null, question: ship!.question } },
-      tried: { [version]: { messageId: "m2", answer: "", files: ["a"] } },
+      tried: { [version]: { messageId: "m2", choice: null, words: "", files: ["a"] } },
     };
     expect(unsentPicks([], files, undefined, arrived, () => ["a"])).toEqual([]);
     expect(unsentPicks([], files, undefined, arrived, () => ["b"])).toMatchObject([{ files: 1 }]);

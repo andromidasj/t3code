@@ -19,7 +19,7 @@ import {
   useComposerDraftStore,
 } from "~/composerDraftStore";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
+import { shortcutLabelForCommand } from "~/keybindings";
 import { planAdvanceToNextThread } from "~/advanceToNextThread";
 import { openAssistantCitation } from "~/lib/assistantCitationNavigation";
 import { isEditableFocused } from "~/lib/editableFocus";
@@ -52,7 +52,7 @@ import {
   useAskPanelStore,
   writeAsk,
 } from "./askPanelStore";
-import { registerAskPanel } from "./askSendRegistry";
+import { isAskSendKey, registerAskPanel } from "./askSendRegistry";
 import { useAskOutcomes, useOpenAsks, useSendingAsksStore } from "./threadAskStore";
 import { askVersion, type ThreadAsk } from "./threadAsks.logic";
 import { useSendAskPicks, type AskTurnSettings } from "./useSendAskPicks";
@@ -130,10 +130,14 @@ export function ThreadAskPanel(props: {
     advance?.();
     return advance !== null;
   });
+  // Folded by hand, the panel names no answers, so no key sends any.
+  const listens =
+    asks.length > 0 && (!folded || (model.allSkipped && !blocked)) && !backgroundThread;
+  const sendFromEmptyBox = useStableCallback(() => !boxInUse(threadRef) && sendOrGoOn());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets the send-and-next key in an empty message box do what it does here
   useEffect(
-    () => (blocked ? undefined : registerAskPanel(key, sendOrGoOn)),
-    [blocked, key, sendOrGoOn],
+    () => (listens ? registerAskPanel(key, sendFromEmptyBox) : undefined),
+    [key, listens, sendFromEmptyBox],
   );
 
   const choose = useStableCallback((row: AskPanelRow, index: number) => {
@@ -171,14 +175,8 @@ export function ThreadAskPanel(props: {
     ) {
       return;
     }
-    const command = resolveShortcutCommand(event, keybindings, {
-      context: { composerFocus: true },
-    });
-    if (command !== "composer.sendAndNextThread") return;
-    if (sendOrGoOn()) event.preventDefault();
+    if (isAskSendKey(event, keybindings) && sendOrGoOn()) event.preventDefault();
   });
-  const listens =
-    asks.length > 0 && (!folded || (model.allSkipped && !blocked)) && !backgroundThread;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes the document's digit and send keys while an ask can be answered
   useEffect(() => {
     if (!listens) return;

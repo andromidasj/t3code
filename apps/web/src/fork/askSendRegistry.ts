@@ -1,5 +1,7 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
+import { resolveShortcutCommand } from "~/keybindings";
+
 import { askPanelKey } from "./askPanelStore";
 
 const panels = new Map<string, () => boolean>();
@@ -12,6 +14,14 @@ export function registerAskPanel(key: string, send: () => boolean): () => void {
   };
 }
 
-/** The send-and-next key pressed in an empty message box; false when the panel has no use for it. */
+/** Whether the key is the one the panel names, whatever it means while a turn runs. */
+export const isAskSendKey = (
+  event: Parameters<typeof resolveShortcutCommand>[0],
+  keybindings: Parameters<typeof resolveShortcutCommand>[1],
+): boolean =>
+  resolveShortcutCommand(event, keybindings, { context: { composerFocus: true } }) ===
+  "composer.sendAndNextThread";
+
+/** The panel's send key pressed in the message box; false when the panel has no use for it. */
 export const sendFromAskPanel = (ref: ScopedThreadRef | null): boolean =>
   ref !== null && panels.get(askPanelKey(ref))?.() === true;

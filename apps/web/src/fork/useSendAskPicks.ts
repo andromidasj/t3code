@@ -12,12 +12,12 @@ import { msg, useMessages } from "gt-react";
 import { planAdvanceToNextThread } from "~/advanceToNextThread";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { newMessageId } from "~/lib/utils";
-import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { DEFAULT_INTERACTION_MODE } from "~/types";
 
 import { askPanelKey, setAskProblem } from "./askPanelStore";
 import { takeAskPicks } from "./askPicks";
+import { startCheckedTurn } from "./checkedTurn";
 import { showMoment } from "./threadsInboxAdvance";
 
 /** How the thread's composer is set to run its next message. */
@@ -39,7 +39,7 @@ export function useSendAskPicks(
   isBoxInUse: () => boolean,
 ): () => void {
   const messages = useMessages();
-  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const startTurn = useOrchestrationCommand(startCheckedTurn, { reportFailure: false });
   return useStableCallback(() => {
     const picks = takeAskPicks(ref);
     if (picks === null) return;
@@ -64,21 +64,25 @@ export function useSendAskPicks(
       const saved = await settings.save(createdAt);
       if (saved._tag === "Failure") return fail(saved);
       const attachments = await picks.attachments(messages).catch(() => null);
-      if (attachments === null || (await picks.check()) !== null) return false;
+      if (attachments === null) return false;
       const messageId = newMessageId();
       const result = await startTurn({
         environmentId: ref.environmentId,
         input: {
-          threadId: ref.threadId,
-          message: { messageId, role: "user", text: picks.text(), attachments },
-          createdAt,
-          runtimeMode: settings.runtimeMode,
-          interactionMode: DEFAULT_INTERACTION_MODE,
-          dispatchMode: "queue",
-          // Checked just now, so it goes out now or not at all.
-          resendAfterSocketLoss: false,
+          check: picks.check,
+          turn: {
+            threadId: ref.threadId,
+            message: { messageId, role: "user", text: picks.text(), attachments },
+            createdAt,
+            runtimeMode: settings.runtimeMode,
+            interactionMode: DEFAULT_INTERACTION_MODE,
+            dispatchMode: "queue",
+            // Checked just now, so it goes out now or not at all.
+            resendAfterSocketLoss: false,
+          },
         },
       });
+      if (result._tag === "Success" && !result.value) return false;
       if (result._tag === "Failure" && !(await picks.landed(messageId))) return fail(result);
       picks.sent(messageId);
       return true;

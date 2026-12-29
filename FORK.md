@@ -673,8 +673,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      reply in a thread you started or wrote in, whoever started it. Reading clears only the last; snoozing or settling
      clears all. A bot's hidden lane lists only while it has an ask or a request.
      A background command that waits on you, such as a sign-in, counts until you write after it was marked
-     and a run that starts later takes that up, not one still queued; then it reads as plain background work
-     (`spentUserActions.ts`), except on the dot of a Space with the switch off. The server
+     and a run starts after that; then it reads as plain background work (`spentUserActions.ts`), except on the
+     dot of a Space with the switch off. A thread's row doesn't say which run took which message, so one still
+     queued, taken back, or sent into a run at work leaves it counting until your next message starts a run. The server
      dates a mark once, so a later run marking the same command again, never cleared, doesn't count anew.
      Asks come from the messages alone, read again when a thread moves (two at a time, in the Spaces with the
      switch on, unsettled threads only) and kept on this Mac for the next launch:
@@ -699,13 +700,14 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      "next" until the app reloads; with every one skipped the panel folds to a line, and opens again on a
      press or a new ask. The message box and the answers never go out together: with something in the box a pick
      only marks, the panel's Send takes the answers alone and leaves the box and the thread as they are, and ⌘Enter
-     in the box sends the box alone. In an empty box ⌘Enter does what the panel's Send says. Words you are
-     still writing go out only once their own button says Send. Just before sending, the asks are read again (for up
-     to 10 seconds), and an answer whose ask changed or closed meanwhile isn't sent: the panel keeps showing it, to
+     in the box sends the box alone. In an empty box ⌘Enter does what the panel's Send says, unless the panel is folded. Words you are
+     still writing go out only once their own button says Send. As its turn to send comes, behind any message of
+     yours still going out, the asks are read again (for up to 10 seconds), and an answer whose ask changed or closed meanwhile isn't sent: the panel keeps showing it, to
      copy or dismiss. Two devices that answer the same ask within those seconds can still both reach the bot, as the
      server takes no conditional message; the first counts. A sent answer shows as "Sending your answer…" until the
      conversation holds it. One still in the queue can be sent now, moved or removed but not edited; removed, its
-     question comes back with the pick, words and files as they were. No text from the message box answers an ask: a
+     question comes back with the pick, words and files as they were. So does one whose answer you sent into a
+     running turn and then stopped before the bot read it. No text from the message box answers an ask: a
      pasted, recalled or restored message loses its hidden answer comments as it goes (only `(ask:<id>)`, which you
      can see, still counts). **Answer in
      words** is its own field, and takes pasted, dropped and picked files, which go out as attachments named
@@ -733,9 +735,11 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      A run with no agent thread, or one not read yet, has no button. When the run goes on to its next
      question, the open thread says it may not be this question's, and the button opens the new question's.
      The official server accepts an answer to a question another device just answered, and drops it. So the
-     app reads the run after each answer: it says "Sent" until the run is seen to go on with yours, then "Answered",
-     and says when it wasn't used or couldn't be confirmed. A reason you typed stays under the list, to copy or
-     remove, when its question closed without it.
+     app reads the run after each answer, also after one whose request failed: it says "Sent" until the run is seen
+     to go on with yours, then "Answered", and says when it wasn't used or couldn't be confirmed. Until it knows, the
+     question takes no second answer, in any view (`workflowDecisions.tsx`). An answer or reason that no run used
+     stays under the list, to copy or dismiss, once its question closed. Reloading forgets them.
+     A question's choices show their whole name and description; more than fit scroll above the reason.
 
    - A workflow step's thread you wrote in lists as any other, with its workflow's name on the row, in every
      mode; the other steps stay hidden. `writtenSteps.ts` clears the shell's step mark where the web

@@ -19,7 +19,9 @@ import { primaryServerKeybindingsAtom } from "../../state/server";
 import { WorkflowInbox } from "./WorkflowInbox";
 
 const environmentId = EnvironmentId.make("laptop");
-const at = (minute: number) => new Date(Date.UTC(2026, 10, 1, 0, minute)).toISOString();
+// Fork: decisions outlive the page, so each test asks at its own time.
+let round = 0;
+const at = (minute: number) => new Date(Date.UTC(2026, 10, 1, 0, minute, round)).toISOString();
 const run = (runId: string, title: string): WorkflowRun => ({
   runId,
   workflow: "issue-triage",
@@ -63,6 +65,8 @@ const state = vi.hoisted(() => ({
   onAnswer: null as (() => void) | null,
   // Holds the answer's reply until it settles, as on a slow connection.
   reply: null as Promise<void> | null,
+  // Fork: what the run shows became of an answer.
+  fate: null as Promise<"used" | "unused" | "unsure"> | null,
 }));
 const canOperate = Atom.make(true);
 
@@ -85,7 +89,7 @@ vi.mock(import("../../state/server"), async (original) => {
 // Fork: reads a real run back after an answer, which the doubles above have none of.
 vi.mock(import("../../fork/workflowAnswerCheck"), async (original) => ({
   ...(await original()),
-  useCheckWorkflowAnswer: () => () => Promise.resolve("used" as const),
+  useCheckWorkflowAnswer: () => () => state.fate ?? Promise.resolve("used" as const),
 }));
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
@@ -121,7 +125,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
     const result =
       state.fail === null
         ? AsyncResult.success(undefined)
-        : AsyncResult.failure(Cause.fail({ problem: state.fail }));
+        : AsyncResult.failure(Cause.fail(new WorkflowRequestError({ message: state.fail })));
     return (state.reply ?? Promise.resolve()).then(() => result);
   }) as never,
 }));
@@ -207,6 +211,8 @@ function setup() {
   state.references = {};
   state.onAnswer = null;
   state.reply = null;
+  state.fate = null;
+  round += 1;
 }
 
 describe("WorkflowInbox", () => {
@@ -262,6 +268,56 @@ describe("WorkflowInbox", () => {
       { runId: "a", name: "triage", choice: "Bug" },
       { runId: "a", name: "triage", choice: "Bug" },
       { runId: "b", name: "triage", choice: "Intended" },
+    ]);
+  });
+
+  it("holds an unconfirmed choice across a remount, and keeps it when the run used another", async () => {
+    setup();
+    await using _ = await desktop();
+    const asked = question("a", 1);
+    state.snapshot = { workflows: [], runs: [run("a", "#1 Crash")], questions: [asked] };
+    // The request got no reply, so the run is what says whether it arrived.
+    const { promise: fate, resolve } = Promise.withResolvers<"unused">();
+    state.fate = fate;
+    const inbox = () => (
+      <WorkflowInbox
+        environmentId={environmentId}
+        scope="needs-you"
+        selectedRunId={null}
+        runOpen={false}
+        onOpenRunDetail={vi.fn()}
+        onCloseRunDetail={vi.fn()}
+        onOpenRun={vi.fn()}
+        shownTab={null}
+        onOpenReference={vi.fn()}
+        onCloseLinked={vi.fn()}
+        onOpenThread={vi.fn()}
+        onOpenDefinitions={vi.fn()}
+      />
+    );
+    {
+      await using first = await render(inbox());
+      await first.getByRole("textbox", { name: /Reason for/ }).fill("Seen twice");
+      await first.getByRole("button", { name: /Bug/ }).click();
+      await expect.element(first.getByRole("option").getByText("Bug")).toBeVisible();
+      expect(document.querySelector("[role=option] .line-through")).toBeNull();
+    }
+    await using screen = await render(inbox());
+    await screen.getByRole("option").click();
+    await expect
+      .element(screen.getByText("Waiting for the run to take it", { exact: false }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("textbox", { name: /Reason for/ }))
+      .not.toBeInTheDocument();
+
+    state.snapshot = { ...state.snapshot, questions: [] };
+    resolve("unused");
+    const kept = screen.getByRole("list", { name: "Kept answers" });
+    await expect.element(kept.getByText(/^Not used/)).toBeVisible();
+    await expect.element(kept.getByText("Seen twice", { exact: false })).toBeVisible();
+    expect(state.commands).toEqual([
+      { runId: "a", name: "triage", choice: "Bug", reason: "Seen twice" },
     ]);
   });
 

@@ -5,7 +5,14 @@ import { pendingDraftWork } from "~/components/chat/pendingDraftWork";
 import { composerTargetKey } from "~/composerDraftStore";
 
 import { askFilesItem, readAskFiles } from "./askFiles";
-import { askPanelKey, noteSentAsks, readAskPanel, setAskProblem, tryAsks } from "./askPanelStore";
+import {
+  askPanelKey,
+  noteSentAsks,
+  readAskPanel,
+  readAskWords,
+  setAskProblem,
+  tryAsks,
+} from "./askPanelStore";
 import { holdAsks } from "./askSend";
 import { releaseBoardAnswer, reserveBoardAnswer, sendableAttachments } from "./boardAnswerSend";
 import { replyAttachmentsDraftId } from "./inboxReply";
@@ -21,7 +28,6 @@ const BLOCKED = {
     "A file was still being added, so nothing was sent. Check your files and send again.",
   ),
 };
-export type AskSendProblem = (typeof BLOCKED)[keyof typeof BLOCKED];
 
 type SendableAttachment = Extract<
   Awaited<ReturnType<typeof sendableAttachments>>,
@@ -36,8 +42,8 @@ export interface AskPicksSend {
   readonly attachments: (
     messages: ReturnType<typeof useMessages>,
   ) => Promise<readonly SendableAttachment[]>;
-  /** Why they must not go out after all, read from the conversation just before they would. */
-  readonly check: () => Promise<AskSendProblem | null>;
+  /** Whether they may still go out, read from the conversation just before; the panel says why not. */
+  readonly check: () => Promise<boolean>;
   /** Whether they reached the conversation although their send failed. */
   readonly landed: (messageId: string) => Promise<boolean>;
   readonly sent: (messageId: string) => void;
@@ -63,18 +69,29 @@ export function takeAskPicks(ref: ScopedThreadRef): AskPicksSend | null {
     return {
       ask,
       answer,
+      inWords,
       draft,
       files: inWords ? readAskFiles(key, askVersion(ask)) : [],
       adding: inWords && pendingDraftWork.has(composerTargetKey(draft)),
     };
   });
   const total = parts.reduce((count, { files }) => count + files.length, 0);
+  // Read as the message is out: a file still being prepared as it was taken has changed since.
   const carried = (messageId: string) =>
     Object.fromEntries(
-      parts.map(({ ask, answer, files }) => [
-        askVersion(ask),
-        { messageId, answer, files: files.map(({ revision }) => revision) },
-      ]),
+      parts.map(({ ask, answer, inWords }) => {
+        const version = askVersion(ask);
+        const files = readAskFiles(key, version).map(({ revision }) => revision);
+        return [
+          version,
+          {
+            messageId,
+            choice: inWords ? null : answer,
+            words: inWords ? answer : readAskWords(key, version),
+            files,
+          },
+        ];
+      }),
     );
   let out = false;
   return {
@@ -112,9 +129,8 @@ export function takeAskPicks(ref: ScopedThreadRef): AskPicksSend | null {
     },
     check: async () => {
       const blocked = await hold.check();
-      if (blocked === null) return null;
-      setAskProblem(key, BLOCKED[blocked]);
-      return BLOCKED[blocked];
+      if (blocked !== null) setAskProblem(key, BLOCKED[blocked]);
+      return blocked === null;
     },
     landed: (messageId) => {
       tryAsks(key, carried(messageId));
@@ -122,11 +138,7 @@ export function takeAskPicks(ref: ScopedThreadRef): AskPicksSend | null {
     },
     sent: (messageId) => {
       out = true;
-      noteSentAsks(
-        key,
-        carried(messageId),
-        answers.filter(({ inWords }) => !inWords).map(({ ask }) => askVersion(ask)),
-      );
+      noteSentAsks(key, carried(messageId));
       void hold.sent(messageId);
     },
     end: () => {

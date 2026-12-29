@@ -31,20 +31,20 @@ export const hasSpentMark = (thread: {
 }): boolean => thread.pendingBackgroundTasks?.some((task) => marked.has(task)) === true;
 
 /**
- * The tasks without the "waits on you" marks that are spent: the user wrote after the mark and a
- * run that took that up has started since. A message steered into the run that set it leaves the
- * mark, and so do one still queued behind that run and a missing time.
+ * The tasks without the "waits on you" marks that are spent: the user wrote after the mark and the
+ * latest run started after that. A row names no message's run, so one still queued, taken back or
+ * steered into a run leaves the mark, as a missing time does.
  */
 function unspentTasks(
   tasks: readonly Task[],
   wroteAt: number | null,
   lastStartAt: number | null,
 ): readonly Task[] {
-  if (wroteAt === null || lastStartAt === null) return tasks;
+  if (wroteAt === null || lastStartAt === null || lastStartAt < wroteAt) return tasks;
   const spent = ({ needsUserAction, needsUserActionAt }: Task) =>
     needsUserAction === true &&
     needsUserActionAt !== undefined &&
-    Date.parse(needsUserActionAt) < Math.min(wroteAt, lastStartAt);
+    Date.parse(needsUserActionAt) < wroteAt;
   return tasks.some(spent) ? tasks.map((task) => (spent(task) ? asPlainWork(task) : task)) : tasks;
 }
 

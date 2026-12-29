@@ -413,7 +413,7 @@ import {
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
-import { sendFromAskPanel } from "~/fork/askSendRegistry";
+import { isAskSendKey, sendFromAskPanel } from "~/fork/askSendRegistry";
 import { composerProjectMentionText } from "~/fork/composerProjectMentions";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
@@ -3072,18 +3072,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly send?: ChatComposerProps["onSend"];
       readonly sendsQueuedMessage?: boolean;
       readonly staysInThread?: boolean;
+      readonly forkAskSendKey?: boolean;
     },
   ) => {
-    // Fork: with nothing in the message box, the send-and-next key is the ask panel's.
+    // Fork: with nothing in the message box, the ask panel's send key is the panel's.
     if (
-      options?.fromShortcut &&
-      (submissionIntent === "next" || submissionIntent === "alternate") &&
+      options?.forkAskSendKey &&
       activePendingProgress === null &&
       !isEditingQueuedMessage &&
       promptRef.current.trim() === "" &&
-      !voiceInputActive &&
-      !composerDraftHasUserContent(getComposerDraft(composerDraftTarget)) &&
-      countPreparingComposerImages(attachmentTargetKey) === 0 &&
       sendFromAskPanel(forkAsksRef)
     ) {
       event?.preventDefault();
@@ -3470,6 +3467,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             !event.shiftKey &&
             !event.altKey,
           ...(intent === "next" ? readSendAndNextChord(event) : {}),
+          forkAskSendKey: isAskSendKey(event, keybindings),
         }),
       promptSuggestion: offeredPromptSuggestion,
       dismissPromptSuggestion,

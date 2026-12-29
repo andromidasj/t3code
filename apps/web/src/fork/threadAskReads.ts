@@ -84,13 +84,31 @@ const isFromUser = (message: Sent) =>
 const isMovedId = (threadId: string, messageId: string) =>
   messageId.startsWith(`${threadId}:`) && /^\d{6,}$/u.test(messageId.slice(threadId.length + 1));
 
-/** The page's messages of this thread, oldest first; a fork's inherited ones are its source's. */
+// The server's own words, as an ordinary Stop can lack its provider's turn too.
+const NEVER_STARTED = "Run interrupted before provider start";
+
+/**
+ * The page's messages of this thread, oldest first; a fork's inherited ones are its source's. One
+ * its bot never read, as Stop came first, says nothing.
+ */
 export function askLogFromItems(
   items: ReadonlyArray<Pick<OrchestrationV2ProjectedTurnItem, "visibility" | "item">>,
 ): readonly AskLogEntry[] {
+  const unread = new Set<string | undefined>();
+  const newestOfRun = new Map<string | null, string>();
+  for (const { item } of items) {
+    if (item.type === "user_message") {
+      newestOfRun.set(item.runId, item.messageId);
+      if (item.status === "cancelled") unread.add(item.messageId);
+    }
+    if (item.type === "run_interrupt_result" && item.message === NEVER_STARTED) {
+      unread.add(newestOfRun.get(item.runId));
+    }
+  }
   return items.flatMap(({ visibility, item }) => {
     if (visibility === "inherited") return [];
     if (item.type !== "user_message" && item.type !== "assistant_message") return [];
+    if (unread.has(item.messageId)) return [];
     // A message still being written is read again once it is whole.
     if (item.type === "assistant_message" && item.streaming) return [];
     return [

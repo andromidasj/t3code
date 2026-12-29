@@ -105,18 +105,31 @@ it("looks for an answer whose send failed, and holds its ask until it knows", as
 });
 
 it("keeps a sent answer's asks aside until the conversation shows it, or is read twice without it", async () => {
-  const { cache, say } = thread();
+  const { cache, say, fail } = thread();
   say("m1", "assistant", ask("ship", "Ship it?"));
   cache.request([], new Set(["mac:t1"]));
   const [ship] = await cache.readNow(REF);
   const sending = () => askSending(REF, askVersion(ship!));
   const lost = holdAsks(REF, [ship!], cache)!.sent("m2");
-  await vi.advanceTimersByTimeAsync(2_000);
+  await vi.advanceTimersByTimeAsync(4_000);
   expect(sending()).toBe(true);
   await vi.advanceTimersByTimeAsync(1_000);
   await lost;
   expect(sending()).toBe(false);
   expect(cache.snapshot().size).toBe(1);
+
+  // Reads that fail say nothing, and leave its ask to be answered again soon after they don't.
+  fail(true);
+  const dropped = holdAsks(REF, [ship!], cache)!.sent("m2");
+  await vi.advanceTimersByTimeAsync(9_000);
+  fail(false);
+  expect(sending()).toBe(true);
+  await vi.advanceTimersByTimeAsync(6_000);
+  await dropped;
+  expect(sending()).toBe(false);
+  void holdAsks(REF, [ship!], { ...cache, readNow: () => new Promise(() => {}) })!.sent("m2");
+  await vi.advanceTimersByTimeAsync(61_000);
+  expect(sending()).toBe(false);
 
   const landed = holdAsks(REF, [ship!], cache)!.sent("m3");
   say("m3", "user", askAnswerMessage([{ ask: ship!, answer: "Yes" }]));

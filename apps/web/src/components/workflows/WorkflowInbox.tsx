@@ -2,10 +2,6 @@ import * as Schema from "effect/Schema";
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import {
   allWorkflowRunNodes,
   groupWorkflowRuns,
   listedWorkflowRuns,
@@ -37,9 +33,17 @@ import {
 } from "lucide-react";
 import { useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
-import { useCheckWorkflowAnswer } from "~/fork/workflowAnswerCheck";
 import { useWorkflowsOfSpace } from "~/fork/useSpaceWorkflows";
-import { KeptWorkflowReasons, withReason, workflowReasonsAtom } from "~/fork/workflowReasons";
+import {
+  choiceUnderway,
+  choiceUsed,
+  DecisionNote,
+  KeptWorkflowDecisions,
+  useAnswerWorkflowQuestion,
+  withReason,
+  workflowDecisionsAtom,
+  workflowStandingsAtom,
+} from "~/fork/workflowDecisions";
 import {
   askAboutThread,
   leavesAskAbout,
@@ -58,7 +62,6 @@ import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironmentQuery } from "../../state/query";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
 import { WorkflowText, workflowThreadHere } from "~/fork/WorkflowText";
 import { threadShortcutContext } from "../Sidebar.logic";
@@ -145,18 +148,6 @@ function scrollReading(region: HTMLElement, event: KeyboardEvent): boolean {
   return true;
 }
 
-const failureText = (result: {
-  readonly cause: Parameters<typeof squashAtomCommandFailure>[0]["cause"];
-}) => {
-  const failure = squashAtomCommandFailure(result);
-  if (failure !== null && typeof failure === "object") {
-    const { problem, message } = failure as { problem?: unknown; message?: unknown };
-    if (typeof problem === "string" && problem !== "") return problem;
-    if (typeof message === "string" && message !== "") return message;
-  }
-  return String(failure);
-};
-
 type FocusArea =
   /** The list, or nothing focused: every list key. */
   | "list"
@@ -185,14 +176,6 @@ const LETTER_WIDGETS =
 const KEY_AREAS: ReadonlySet<FocusArea> = new Set<FocusArea>(["list", "viewer", "control", "page"]);
 
 const rowId = (key: string) => `workflow-inbox-${encodeURIComponent(key)}`;
-
-interface Answered {
-  /** The question's row as Needs you lists it, so it keeps its place there once answered. */
-  readonly row: WorkflowInboxRow;
-  readonly choice: string;
-  /** Fork: whether the run was seen to go on with it. */
-  readonly outcome: "checking" | "used" | "unknown";
-}
 
 export type WorkflowsScope = "needs-you" | "all";
 
@@ -259,11 +242,7 @@ export function WorkflowInbox({
   const canAnswer = useAtomValue(
     serverEnvironment.answerWorkflowQuestion.permissionAtom(environmentId),
   );
-  const answer = useAtomCommand(serverEnvironment.answerWorkflowQuestion, {
-    label: "workflow answer",
-    reportFailure: false,
-  });
-  const checkAnswer = useCheckWorkflowAnswer(environmentId);
+  const answer = useAnswerWorkflowQuestion(environmentId);
   const [filter, setFilter] = useState<WorkflowInboxFilter>({
     text: "",
     kind: null,
@@ -275,15 +254,15 @@ export function WorkflowInbox({
   const [picked, setPicked] = useState<WorkflowInboxRow | null>(null);
   // On narrow screens the list and the detail take turns; a link to a run opens on the run.
   const [reading, setReading] = useState(selectedRunId !== null || shownTab !== null);
-  // Decisions are kept by question, so a draft or an answer is the same in either scope.
-  const [answered, setAnswered] = useState<ReadonlyMap<string, Answered>>(() => new Map());
-  const [pending, setPending] = useState<ReadonlyMap<string, string>>(() => new Map());
-  const [errors, setErrors] = useState<ReadonlyMap<string, string>>(() => new Map());
+  // The rows given a choice here, as Needs you lists them, so they keep their place there.
+  const [given, setGiven] = useState<ReadonlyMap<string, WorkflowInboxRow>>(() => new Map());
+  // Fork: decisions are kept by question, outside this page, whichever view they are made in.
+  const decisions = useAtomValue(workflowStandingsAtom(environmentId));
   // Read on demand: only the preview shows the draft, so typing re-renders it, not the list.
   const registry = useContext(RegistryContext);
   const reasonFor = (key: string) =>
-    registry.get(workflowReasonsAtom(environmentId)).get(key)?.text.trim() ?? "";
-  const setReasons = useAtomSet(workflowReasonsAtom(environmentId));
+    registry.get(workflowDecisionsAtom(environmentId)).get(key)?.reason.trim() ?? "";
+  const setDecisions = useAtomSet(workflowDecisionsAtom(environmentId));
   const [armed, setArmed] = useState<{ readonly key: string; readonly choice: string } | null>(
     null,
   );
@@ -337,9 +316,16 @@ export function WorkflowInbox({
   const openKeys = new Set(open.map((row) => row.key));
   // Fork: those a Space narrows the page past are still open.
   const everyOpenKey = new Set((every.data?.questions ?? []).map(workflowAskKey));
-  /** A question still to decide here: open on the server and not answered in this session. */
+  /** Whether a choice is out for it: one not confirmed counts until the server lists it no more. */
+  const isGiven = (key: string) => {
+    const state = decisions.get(key)?.sent?.state;
+    return (
+      state === "checking" || state === "used" || (state === "unsure" && !everyOpenKey.has(key))
+    );
+  };
+  /** A question still to decide here: open on the server and with no choice out. */
   const askOpen = (ask: WorkflowInboxAsk | null): ask is WorkflowInboxAsk =>
-    ask !== null && openKeys.has(ask.key) && !answered.has(ask.key);
+    ask !== null && openKeys.has(ask.key) && !isGiven(ask.key);
   const groups =
     snapshot === undefined
       ? null
@@ -361,14 +347,17 @@ export function WorkflowInbox({
   const skipped = snapshot === undefined ? 0 : listedWorkflowRuns(snapshot.runs, false).skipped;
   const workflowNames = groups?.workflows.filter((section) => !section.neverRan) ?? [];
   const section = workflowNames.find((candidate) => candidate.name === workflow) ?? null;
-  const answeredRows = [...answered.values()].map((entry) => entry.row);
+  const answeredRows = [...given].flatMap(([key, row]) => (isGiven(key) ? [row] : []));
+  const answeredCount = [...given.keys()].filter(
+    (key) => choiceUsed(decisions.get(key)) !== null,
+  ).length;
   const closedElsewhere =
     !allRuns &&
     picked !== null &&
     picked.ask !== null &&
     picked.key === picked.ask.key &&
     !openKeys.has(picked.key) &&
-    !answered.has(picked.key)
+    !isGiven(picked.key)
       ? picked
       : null;
   const queue = allRuns
@@ -393,7 +382,7 @@ export function WorkflowInbox({
   const names = (row: WorkflowInboxRow, runId: string | null) =>
     runId !== null &&
     (row.runId === runId || row.runId === rootOf(runId) || row.ask?.question.runId === runId);
-  const waiting = open.filter((row) => !answered.has(row.key)).length;
+  const waiting = open.filter((row) => !isGiven(row.key)).length;
   const shownWaiting = allRuns ? 0 : queue.filter((row) => askOpen(row.ask)).length;
   const hiddenWaiting = waiting - shownWaiting;
   const namedNode = named === null ? undefined : nodeById.get(named);
@@ -499,15 +488,8 @@ export function WorkflowInbox({
   const kindCounts = new Map<string, number>();
   for (const row of open) {
     const kind = row.ask?.kind ?? "";
-    if (!answered.has(row.key)) kindCounts.set(kind, (kindCounts.get(kind) ?? 0) + 1);
+    if (!isGiven(row.key)) kindCounts.set(kind, (kindCounts.get(kind) ?? 0) + 1);
   }
-
-  const setIn = <V,>(map: ReadonlyMap<string, V>, key: string, value: V | undefined) => {
-    const next = new Map(map);
-    if (value === undefined) next.delete(key);
-    else next.set(key, value);
-    return next;
-  };
 
   /** Whether letters typed at `target` are its own: text entry, type-ahead, a widget's keys. */
   const takesLetters = (target: Element) => {
@@ -725,43 +707,18 @@ export function WorkflowInbox({
 
   const submit = async (row: WorkflowInboxRow, choice: WorkflowQuestionChoice) => {
     const question = row.ask;
-    if (!askOpen(question) || pending.has(question.key) || !canAnswer) return;
-    const reason = reasonFor(question.key);
-    if (choice.requireReason && reason === "") {
+    if (!askOpen(question) || choiceUnderway(decisions.get(question.key)) || !canAnswer) return;
+    if (choice.requireReason && reasonFor(question.key) === "") {
       setArmed({ key: question.key, choice: choice.value });
       reasonInput.current?.focus();
       return;
     }
     setArmed(null);
     const picksAtAnswer = picks.current;
-    setErrors((current) => setIn(current, question.key, undefined));
-    setPending((current) => setIn(current, question.key, choice.value));
-    const result = await answer({
-      environmentId,
-      input: {
-        runId: question.question.runId,
-        name: question.question.name,
-        choice: choice.value,
-        ...(reason === "" ? {} : { reason }),
-      },
-    });
-    setPending((current) => setIn(current, question.key, undefined));
-    if (result._tag === "Failure") {
-      if (isAtomCommandInterrupted(result)) return;
-      setErrors((current) => setIn(current, question.key, failureText(result)));
-      return;
-    }
     // Kept as Needs you lists it, whichever scope it was answered in.
     const listed = open.find((candidate) => candidate.key === question.key) ?? row;
-    const given = { row: listed, choice: choice.value };
-    setAnswered((current) => setIn(current, question.key, { ...given, outcome: "checking" }));
-    // Fork: the server accepts an answer that came too late, and drops it.
-    void checkAnswer(question.question, question.view.title, { choice: choice.value, reason }).then(
-      (outcome) =>
-        setAnswered((current) =>
-          setIn(current, question.key, outcome === "lost" ? undefined : { ...given, outcome }),
-        ),
-    );
+    setGiven((current) => new Map(current).set(question.key, listed));
+    if (!(await answer(question.question, question.view.title, choice.value))) return;
     // Needs you is worked through, so it moves on; All runs stays on the run, which goes on.
     if (!allRuns) advance(question.key, picksAtAnswer);
   };
@@ -818,7 +775,7 @@ export function WorkflowInbox({
     const arm = (toList: boolean) => {
       if (!/^[1-9]$/.test(event.key) || !deciding) return false;
       const choice = ask.view.choices[Number(event.key) - 1];
-      if (choice === undefined || pending.has(ask.key)) return false;
+      if (choice === undefined || choiceUnderway(decisions.get(ask.key))) return false;
       event.preventDefault();
       setArmed({ key: ask.key, choice: choice.value });
       if (choice.requireReason && reasonFor(ask.key) === "") {
@@ -1360,7 +1317,8 @@ export function WorkflowInbox({
                 pinnedIndex={currentIndex}
                 onLoad={handleListLoad}
                 renderRow={(row, index, nowMs) => {
-                  const askKey = row.ask?.key ?? "";
+                  const decision = decisions.get(row.ask?.key ?? "");
+                  const unsure = decision?.sent?.state === "unsure";
                   return (
                     <InboxRowItem
                       row={row}
@@ -1368,17 +1326,15 @@ export function WorkflowInbox({
                       count={queue.length}
                       nowMs={nowMs}
                       node={nodeById.get(row.runId) ?? null}
-                      kindLabel={kindLabel(row.ask?.kind ?? "")}
-                      asks={askOpen(row.ask)}
+                      kindLabel={unsure ? gt`Not confirmed` : kindLabel(row.ask?.kind ?? "")}
+                      asks={unsure || askOpen(row.ask)}
                       current={row.key === current?.key}
                       answered={
-                        (answered.get(askKey)?.outcome === "unknown"
-                          ? gt`Not confirmed`
-                          : answered.get(askKey)?.choice) ??
+                        choiceUsed(decision) ??
                         (row.key === closedElsewhere?.key ? gt`Closed elsewhere` : null)
                       }
-                      pending={pending.get(askKey) ?? null}
-                      failed={errors.has(askKey)}
+                      pending={choiceUnderway(decision)}
+                      failed={decision != null && decision.error !== null}
                       onPick={() => pick(row.key)}
                     />
                   );
@@ -1387,9 +1343,9 @@ export function WorkflowInbox({
             </div>
           )}
           {snapshot === undefined ? null : (
-            <KeptWorkflowReasons
+            <KeptWorkflowDecisions
               environmentId={environmentId}
-              canDecide={(key) => everyOpenKey.has(key) && !answered.has(key)}
+              canDecide={(key) => everyOpenKey.has(key)}
             />
           )}
           <footer className="flex shrink-0 items-center gap-3 border-t px-3 py-1.5 text-xs text-muted-foreground">
@@ -1397,7 +1353,7 @@ export function WorkflowInbox({
               {allRuns
                 ? `${gt`${plural({ count: queue.length }, { one: part`${{ count: queue.length }} run`, other: part`${{ count: queue.length }} runs` })}`} · ${gt`${{ count: waiting }} waiting on you`}`
                 : gt`${{ count: shownWaiting }} waiting`}
-              {answered.size === 0 ? null : ` · ${gt`${{ count: answered.size }} answered`}`}
+              {answeredCount === 0 ? null : ` · ${gt`${{ count: answeredCount }} answered`}`}
             </span>
             {allRuns && skipped > 0 ? (
               <Button size="xs" variant="ghost" onClick={() => setShowSkipped(!showSkipped)}>
@@ -1423,7 +1379,7 @@ export function WorkflowInbox({
               <div className="flex-1" />
             ) : (
               <QueueClear
-                answered={answered.size}
+                answered={answeredCount}
                 hiddenWaiting={hiddenWaiting}
                 onShowAll={() => setFilter({ text: "", kind: null, sort: filter.sort })}
               />
@@ -1457,11 +1413,9 @@ export function WorkflowInbox({
               row={selected}
               ask={ask}
               kindLabel={kindLabel(ask.kind)}
-              answered={answered.get(ask.key)?.choice ?? null}
-              outcome={answered.get(ask.key)?.outcome ?? null}
-              closedElsewhere={!openKeys.has(ask.key) && !answered.has(ask.key)}
-              pending={pending.get(ask.key) ?? null}
-              error={errors.get(ask.key) ?? null}
+              decision={decisions.get(ask.key)}
+              given={isGiven(ask.key)}
+              closedElsewhere={!openKeys.has(ask.key) && !isGiven(ask.key)}
               armed={armed?.key === ask.key ? armed.choice : null}
               canAnswer={canAnswer}
               environmentId={environmentId}
@@ -1479,9 +1433,7 @@ export function WorkflowInbox({
               narrow={!wide}
               onBack={() => setReading(false)}
               onReason={(value) =>
-                setReasons((current) =>
-                  withReason(current, ask.key, { text: value, title: ask.view.title }),
-                )
+                setDecisions((current) => withReason(current, ask.key, ask.view.title, value))
               }
               onArm={(choice) => setArmed(choice === null ? null : { key: ask.key, choice })}
               onSubmit={(choice) => void submit(selected, choice)}
@@ -1693,11 +1645,9 @@ function InboxPreview({
   row,
   ask,
   kindLabel,
-  answered,
-  outcome,
+  decision,
+  given,
   closedElsewhere,
-  pending,
-  error,
   armed,
   canAnswer,
   environmentId,
@@ -1724,11 +1674,10 @@ function InboxPreview({
   readonly row: WorkflowInboxRow;
   readonly ask: WorkflowInboxAsk;
   readonly kindLabel: string;
-  readonly answered: string | null;
-  readonly outcome: Answered["outcome"] | null;
+  readonly decision: Parameters<typeof DecisionNote>[0]["decision"];
+  /** A choice is out for it, which takes no other. */
+  readonly given: boolean;
   readonly closedElsewhere: boolean;
-  readonly pending: string | null;
-  readonly error: string | null;
   readonly armed: string | null;
   readonly canAnswer: boolean;
   readonly environmentId: EnvironmentId;
@@ -1760,13 +1709,15 @@ function InboxPreview({
   readonly onAskAbout: ((opener: HTMLButtonElement) => void) | null;
 }) {
   const gt = useGT();
-  const reason = useAtomValue(workflowReasonsAtom(environmentId)).get(ask.key)?.text ?? "";
+  const reason = useAtomValue(workflowDecisionsAtom(environmentId)).get(ask.key)?.reason ?? "";
+  const pending = choiceUnderway(decision);
+  const error = decision?.error ?? null;
   const [reasonFocused, setReasonFocused] = useState(false);
   const { view } = ask;
   const { run } = row;
   const armedChoice = view.choices.find((choice) => choice.value === armed) ?? null;
   const needsReason = armedChoice?.requireReason === true && reason.trim() === "";
-  const locked = answered !== null || closedElsewhere || pending !== null || !canAnswer;
+  const locked = given || closedElsewhere || pending !== null || !canAnswer;
   if (locked && reasonFocused) setReasonFocused(false);
   // Fork: a thread asked about the question takes its own column, or the question's cells.
   const covered = forkAsking && !forkBeside;
@@ -1914,32 +1865,14 @@ function InboxPreview({
               the next one.
             </T>
           </p>
-        ) : answered !== null ? (
+        ) : given ? (
           <p className="flex items-center gap-2 text-sm">
-            {outcome === "used" ? (
-              <>
-                <CheckIcon aria-hidden className="size-4 text-success" />
-                <T>
-                  Answered <Var>{answered}</Var>. The run goes on without you.
-                </T>
-              </>
-            ) : outcome === "checking" ? (
-              <>
-                <Spinner className="size-4" />
-                <T>
-                  Sent <Var>{answered}</Var>. Waiting for the run to take it.
-                </T>
-              </>
-            ) : (
-              <T>
-                Sent <Var>{answered}</Var>, but the run hasn’t shown that it took it. Open the run
-                to check.
-              </T>
-            )}
+            <DecisionNote decision={decision} />
           </p>
         ) : (
           <>
-            <div className="grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
+            {/* Fork: choices show whole; more than fit scroll, so the question and the reason stay. */}
+            <div className="grid max-h-[40dvh] gap-2 overflow-y-auto p-px sm:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
               {view.choices.map((choice, index) => {
                 const isArmed = choice.value === armed;
                 const isPending = choice.value === pending;
@@ -1957,15 +1890,15 @@ function InboxPreview({
                         : "hover:border-foreground/25 hover:bg-accent/50",
                     )}
                   >
-                    <span className="flex w-full items-center gap-2 text-sm font-medium">
+                    <span className="flex w-full items-start gap-2 text-sm font-medium">
                       <Kbd variant="outline">{index + 1}</Kbd>
-                      <span dir="auto" className="min-w-0 flex-1 truncate">
+                      <span dir="auto" className="min-w-0 flex-1 wrap-anywhere">
                         {choice.value}
                       </span>
                       {isPending ? <Spinner className="size-3.5" /> : null}
                     </span>
                     {choice.description === null ? null : (
-                      <span dir="auto" className="line-clamp-2 text-xs text-muted-foreground">
+                      <span dir="auto" className="text-xs wrap-anywhere text-muted-foreground">
                         {choice.description}
                       </span>
                     )}
@@ -1988,18 +1921,8 @@ function InboxPreview({
               onChange={(event) => onReason(event.currentTarget.value)}
             />
             <div className="mt-2 flex min-h-5 items-center gap-2 text-xs" aria-live="polite">
-              {pending !== null ? (
-                <span className="text-muted-foreground">
-                  <T>
-                    Sending <Var>{pending}</Var>…
-                  </T>
-                </span>
-              ) : error !== null ? (
-                <span className="text-destructive-foreground">
-                  <T>
-                    Not answered: <Var>{error}</Var>. Nothing changed; try again.
-                  </T>
-                </span>
+              {pending !== null || error !== null ? (
+                <DecisionNote decision={decision} />
               ) : armedChoice !== null ? (
                 <>
                   <span>
@@ -2029,6 +1952,8 @@ function InboxPreview({
                 <span className="text-muted-foreground">
                   <T>You can read this question but not answer it here.</T>
                 </span>
+              ) : decision?.sent != null ? (
+                <DecisionNote decision={decision} />
               ) : (
                 <span className="text-muted-foreground">
                   {keysHere ? (

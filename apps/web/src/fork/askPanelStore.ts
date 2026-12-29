@@ -27,6 +27,9 @@ export const askPanelKey = (ref: ScopedThreadRef) =>
 
 const read = (key: string) => useAskPanelStore.getState()[key] ?? NEW_ASK_PANEL;
 
+export const readAskWords = (key: string, version: string): string =>
+  read(key).words[version]?.text ?? "";
+
 const patch = (key: string, change: Partial<AskPanelState>) =>
   useAskPanelStore.setState((all) => ({
     ...all,
@@ -159,20 +162,13 @@ export function skipAsk(key: string, asks: readonly ThreadAsk[], version: string
 }
 
 /**
- * The answers went out as `tried` says. Their drafts stay, and show again should the message be
- * withdrawn before its bot takes it; words set aside for a `chosen` answer go.
+ * The answers went out as `tried` says. Their drafts stay, words set aside for a choice too, and
+ * show again should the message be withdrawn before its bot takes it.
  */
-export function noteSentAsks(
-  key: string,
-  tried: Readonly<Record<string, AskTry>>,
-  chosen: readonly string[],
-): void {
-  for (const version of Object.keys(tried)) {
-    if (chosen.includes(version)) dropAskFiles(key, version);
-    else releaseAskFiles(key, version);
-  }
+export function noteSentAsks(key: string, tried: Readonly<Record<string, AskTry>>): void {
+  for (const version of Object.keys(tried)) releaseAskFiles(key, version);
   tryAsks(key, tried);
-  patch(key, { words: omit(read(key).words, chosen), opened: null });
+  patch(key, { opened: null });
 }
 
 /**

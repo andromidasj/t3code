@@ -54,8 +54,14 @@ import { useEnvironmentSessionId } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
-import { useCheckWorkflowAnswer } from "~/fork/workflowAnswerCheck";
-import { withReason, workflowReasonsAtom } from "~/fork/workflowReasons";
+import {
+  choiceUnderway,
+  choiceUsed,
+  DecisionNote,
+  useAnswerWorkflowQuestion,
+  withReason,
+  workflowDecisionsAtom,
+} from "~/fork/workflowDecisions";
 import { WorkflowText, workflowThreadHere } from "~/fork/WorkflowText";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
@@ -1972,21 +1978,19 @@ function WorkflowQuestionCard({
   const view = readWorkflowQuestion(question);
   // Fork: kept apart from the card, which is replaced as the steps load and goes with the question.
   const askKey = workflowAskKey(question);
-  const [reasons, setReasons] = useAtom(workflowReasonsAtom(environmentId));
+  const [decisions, setDecisions] = useAtom(workflowDecisionsAtom(environmentId));
+  const decision = decisions.get(askKey);
   const [adding, setAdding] = useState(false);
-  const reason = reasons.get(askKey)?.text ?? (adding ? "" : null);
+  const reason = decision?.reason || (adding ? "" : null);
   const setReason = (text: string) => {
     setAdding(true);
-    setReasons((current) => withReason(current, askKey, { text, title: view.title }));
+    setDecisions((current) => withReason(current, askKey, view.title, text));
   };
-  const [busy, setBusy] = useState(false);
+  const busy = choiceUnderway(decision) !== null || choiceUsed(decision) !== null;
   const canAnswer = useAtomValue(
     serverEnvironment.answerWorkflowQuestion.permissionAtom(environmentId),
   );
-  const answer = useAtomCommand(serverEnvironment.answerWorkflowQuestion, {
-    label: "workflow answer",
-  });
-  const checkAnswer = useCheckWorkflowAnswer(environmentId);
+  const answer = useAnswerWorkflowQuestion(environmentId);
   const threadEnvironmentId =
     question.thread?.environmentId == null
       ? environmentId
@@ -1994,7 +1998,7 @@ function WorkflowQuestionCard({
   const reachable =
     useWorkflowThreadOpen(environmentId, threadEnvironmentId).open !== "unavailable";
   const [reasonFor, setReasonFor] = useState<string | null>(null);
-  const choose = async (choice: WorkflowQuestionChoice) => {
+  const choose = (choice: WorkflowQuestionChoice) => {
     if (busy) return;
     const given = reason?.trim() ?? "";
     // The server refuses it without a reason, so the field opens and says so instead.
@@ -2003,22 +2007,7 @@ function WorkflowQuestionCard({
       if (reason === null) setReason("");
       return;
     }
-    setBusy(true);
-    const result = await answer({
-      environmentId,
-      input: {
-        runId: question.runId,
-        name: question.name,
-        choice: choice.value,
-        ...(given === "" ? {} : { reason: given }),
-      },
-    });
-    // Fork: the server accepts an answer that came too late, and drops it.
-    if (result._tag === "Success") {
-      await checkAnswer(question, view.title, { choice: choice.value, reason: given });
-    }
-    setBusy(false);
-    reportFailure(gt`Could not answer the question`, result);
+    void answer(question, view.title, choice.value);
   };
   return (
     <FeedCard tone="ask" label={view.title} reveal>
@@ -2067,7 +2056,7 @@ function WorkflowQuestionCard({
               size="sm"
               variant={index === 0 ? "default" : "outline"}
               disabled={busy || !canAnswer}
-              onClick={() => void choose(choice)}
+              onClick={() => choose(choice)}
             >
               {choice.value}
             </Button>
@@ -2077,6 +2066,11 @@ function WorkflowQuestionCard({
           </div>
         ))}
       </div>
+      {decision === undefined || (decision.sent === null && decision.error === null) ? null : (
+        <p className="mt-2 flex items-center gap-2 text-xs" aria-live="polite">
+          <DecisionNote decision={decision} />
+        </p>
+      )}
       {reason === null || (question.thread !== null && reachable) ? (
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {reason === null ? (

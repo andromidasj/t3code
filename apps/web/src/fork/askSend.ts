@@ -5,8 +5,10 @@ import type { ThreadAskCache } from "./threadAskCache";
 import { threadAskCache, useSendingAsksStore } from "./threadAskStore";
 import { askVersion, type ThreadAsk } from "./threadAsks.logic";
 
-/** When to look for a sent answer in its conversation before its asks can be answered again. */
-const CONFIRM_AFTER_MS = [0, 3_000, 15_000, 60_000];
+/** The time between looks for a sent answer in its conversation. */
+const CONFIRM_EVERY_MS = 5_000;
+/** Asks whose answer couldn't be looked for by then can be answered again, checked as any answer. */
+const CONFIRM_WITHIN_MS = 60_000;
 
 /** A check that takes longer says too little by then: the ask may have been answered elsewhere. */
 const CHECK_WITHIN_MS = 10_000;
@@ -104,13 +106,15 @@ export function holdAsks(
       return false;
     },
     sent: async (messageId) => {
+      const until = Date.now() + CONFIRM_WITHIN_MS;
       let missing = 0;
-      for (const delay of CONFIRM_AFTER_MS) {
-        if (delay > 0) await wait(delay);
-        const found = await holds(messageId);
+      while (Date.now() < until) {
+        const late = wait(until - Date.now()).then(() => null);
+        const found = await Promise.race([holds(messageId), late]);
         if (found === false) missing += 1;
         // Read twice without it, the message was taken back out of the queue.
         if (found === true || missing === 2) break;
+        await wait(Math.min(CONFIRM_EVERY_MS, until - Date.now()));
       }
       release();
     },

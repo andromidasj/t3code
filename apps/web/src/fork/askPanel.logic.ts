@@ -16,11 +16,14 @@ export interface AskWords {
   readonly question: string;
 }
 
-/** What was last sent for an ask, to tell the draft it came from, which stays, from a newer one. */
+/** An ask's draft as it was when its answer went out: what still equals it needs no notice. */
 export interface AskTry {
   readonly messageId: string;
-  readonly answer: string;
-  /** Their revisions, since a file edited or put in place of another is not the one that went. */
+  /** The choice sent; null for an answer in words. */
+  readonly choice: string | null;
+  /** The words sent, or those set aside for the choice, and the files beside them. */
+  readonly words: string;
+  /** Their revisions, since a file edited or put in place of another is not the one that was. */
   readonly files: readonly string[];
 }
 
@@ -182,24 +185,21 @@ export const unsentPicks = (
   filesOf: AskFileRevisions = NO_FILES,
 ): readonly UnsentPick[] => {
   const open = new Set(asks.map(askVersion));
-  const arrived = (version: string, answer: string, files: readonly string[]) => {
+  const arrived = (version: string): AskTry | undefined => {
     const outcome = outcomes.get(version);
     const tried = state.tried[version];
-    return (
-      tried !== undefined &&
-      // A conversation no longer read this far back says nothing against it.
-      (outcome === undefined ||
-        (outcome.state === "answered" && outcome.messageId === tried.messageId)) &&
-      answer.trim() === tried.answer.trim() &&
-      files.length === tried.files.length &&
-      files.every((id) => tried.files.includes(id))
-    );
+    // A conversation no longer read this far back says nothing against it.
+    return outcome === undefined ||
+      (outcome.state === "answered" && outcome.messageId === tried?.messageId)
+      ? tried
+      : undefined;
   };
   return askDrafts(state).flatMap((version): readonly UnsentPick[] => {
     if (open.has(version) || sending?.has(version) === true) return [];
     const pick = state.picks[version];
     const words = state.words[version];
     const files = filesOf(version);
+    const sent = arrived(version);
     const picked = pick !== undefined && pick.choice === null ? pick : undefined;
     const said = picked?.answer ?? words?.text ?? "";
     const written = said.trim() !== "" || files.length > 0;
@@ -210,7 +210,7 @@ export const unsentPicks = (
         ? pick
         : undefined;
     return [
-      ...(chosen === undefined || arrived(version, chosen.answer, [])
+      ...(chosen === undefined || sent?.choice === chosen.answer
         ? []
         : [
             {
@@ -221,7 +221,10 @@ export const unsentPicks = (
               files: 0,
             },
           ]),
-      ...(!written || arrived(version, said, files)
+      ...(!written ||
+      (sent?.words.trim() === said.trim() &&
+        files.length === sent.files.length &&
+        files.every((id) => sent.files.includes(id)))
         ? []
         : [
             {

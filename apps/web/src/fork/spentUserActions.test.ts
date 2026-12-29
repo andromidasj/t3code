@@ -57,6 +57,8 @@ describe("a background task that waits on the user", () => {
     expect(status(thread({ wrote: 7, run: 7, marks: [undefined] }))).toBe("action");
     // As it does while the message waits behind that run.
     expect(status(thread({ wrote: 7, run: 5, queued: 7, marks: [6] }))).toBe("action");
+    // One taken back leaves the run before it as the latest, though that started after the mark.
+    expect(status(thread({ wrote: 8, run: 7, marks: [6] }))).toBe("action");
     // As does a mark from the later run, beside a spent one.
     expect(status(thread({ wrote: 7, run: 7, marks: [6, 8] }))).toBe("action");
   });

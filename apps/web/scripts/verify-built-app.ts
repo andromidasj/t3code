@@ -439,8 +439,8 @@ async function check(server: RunningServer) {
       await page.getByTestId("composer-editor").click();
       await page.keyboard.insertText("Per booking, and keep the old table for a month.");
       await page.keyboard.press("Enter");
-      await until("the desk's thread to take the answer", async () =>
-        (await threadText(server, "harbour-desk")).includes("keep the old table for a month")
+      await until("the ask's thread to take the answer", async () =>
+        (await threadText(server, "calendar-migrate")).includes("keep the old table for a month")
           ? true
           : null,
       );

@@ -368,6 +368,9 @@ async function check(server: RunningServer) {
       colorScheme: "light",
     });
     await serveDist(context, origin, problems);
+    // Files served by `serveDist` carry no address, so Chromium takes the page for a public site
+    // and blocks its socket to this machine.
+    await context.grantPermissions(["local-network-access"], { origin });
     const pairing = server.cli("auth", "pairing", "create", "--json");
     if (pairing === null) throw new Error("Could not create a pairing token.");
     const { credential } = JSON.parse(pairing) as { readonly credential: string };
@@ -420,6 +423,8 @@ async function check(server: RunningServer) {
             .waitFor({ timeout: STEP_TIMEOUT_MS });
         }
       });
+      // Every later step needs a connected app too, and would only wait out its own timeout.
+      if (name === "inbox" && problems.length > 0) return problems;
     }
     await step("send-a-message", async () => {
       await page.getByRole("textbox", { name: /^Message/ }).click();

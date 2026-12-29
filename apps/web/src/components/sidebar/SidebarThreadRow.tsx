@@ -962,6 +962,8 @@ type SidebarThreadRowProps = {
    * in the row layout (on the title line in one-line rows), in place of the running-subagents badge.
    */
   forkChildPill?: ReactNode;
+  /** Fork: that toggle says a child waits on the user, so the status is the thread's own. */
+  forkPillAsks?: boolean;
 };
 
 // Mounted only while renaming, so each rename starts uncommitted.
@@ -1133,7 +1135,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     : null;
 
   const { isUnread, status, isWoke, topStatus } = resolveSidebarThreadStatus(
-    thread,
+    props.forkPillAsks === true ? { ...thread, pendingSubagentRequest: null } : thread,
     lastVisitedAt,
     props.wokeAt,
     gt,

@@ -281,9 +281,6 @@ function Options(props: {
 }) {
   const gt = useGT();
   const question = props.question.questions[0]!;
-  const described = question.options.some(
-    (option) => option.description && option.description !== option.label,
-  );
   return (
     <div className="flex flex-col gap-2">
       <ChatMarkdown
@@ -293,14 +290,12 @@ function Options(props: {
         lineBreaks
         className="text-foreground/85"
       />
-      <div role="group" aria-label={question.question} className="flex flex-wrap gap-1.5">
+      <div role="group" aria-label={question.question} className="flex flex-wrap gap-x-2 gap-y-1.5">
+        {/* An option that doesn't fit beside the last takes a line of its own. */}
         {question.options.map((option) => {
           const value = option.value ?? option.label;
           return (
-            <span
-              key={value}
-              className={described ? "flex w-full min-w-0 items-baseline gap-2" : "contents"}
-            >
+            <span key={value} className="flex min-w-0 max-w-full items-baseline gap-2">
               <Button
                 size="xs"
                 variant="outline"
@@ -311,8 +306,10 @@ function Options(props: {
               >
                 {option.label}
               </Button>
-              {described && option.description !== option.label ? (
-                <span className="min-w-0 text-2xs text-muted-foreground">{option.description}</span>
+              {option.description && option.description !== option.label ? (
+                <span className="me-1.5 min-w-0 text-2xs text-muted-foreground">
+                  {option.description}
+                </span>
               ) : null}
             </span>
           );

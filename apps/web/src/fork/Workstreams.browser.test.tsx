@@ -69,6 +69,14 @@ describe("the overview", () => {
     await expect.element(lanes.getByText("Failed")).toBeVisible();
     await expect.element(lanes.getByText("Needs approval")).toBeVisible();
 
+    // What is at work stays in the state line until its effort is opened.
+    const working = lanes.getByText("Compute low water for each pontoon");
+    expect(working.query()).toBeNull();
+    await page.getByRole("button", { name: /more under Tide alerts/ }).click();
+    await expect.element(working).toBeVisible();
+    await page.getByRole("button", { name: /^Show fewer under Tide alerts/ }).click();
+    await expect.poll(() => working.query()).toBeNull();
+
     await lanes.getByRole("button", { name: /^Fill the gap/ }).click();
     await vi.waitFor(() =>
       expect(world.router.state.location.pathname).toBe(worldThreadPath("tides-backfill")),

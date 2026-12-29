@@ -67,8 +67,8 @@ import {
   type WorkThread,
 } from "./workstreams.logic";
 
-/** The lanes an effort names before "N more": enough for a glance, few enough to keep it one. */
-const LANES_SHOWN = 4;
+/** The working lanes named under an effort where nothing waits or failed. */
+const LANES_SHOWN = 3;
 const PULL_REQUESTS_SHOWN = 2;
 
 const askText = (ask: InboxItemEntry) => plainBoardText(ask.row.item.ask);
@@ -446,35 +446,39 @@ function WorkstreamRow(props: {
   // A search lists what matched, the finished ones too.
   const members: ReadonlyArray<CrewMember> = props.all
     ? [...stream.crew, ...stream.putAway]
-    : stream.crew.filter((member) => member.state !== "done" && member.state !== "waiting");
+    : stream.crew.filter((member) => member.state !== "done");
   const titles = trimSharedPrefix(
     members.map((member) => member.thread.title),
     thread.title,
   );
-  // An ask or two never crowd out a thread that failed: each kind keeps its own order.
+  const pressing = (member: CrewMember) => member.state === "needs" || member.state === "failed";
+  const urgent = stream.asks.length + members.filter(pressing).length;
+  // What waits on the user or failed is always named; what is at work stays in the state line.
+  const named = (member: CrewMember, at: number) =>
+    props.all || open || pressing(member) || (urgent === 0 && at < LANES_SHOWN);
+  const folded =
+    members.length - members.filter(pressing).length - (urgent === 0 ? LANES_SHOWN : 0);
+  const folds = !props.all && folded > 0;
   const lanes = [
     ...stream.asks.map((ask) => <AskRow key={ask.key} ask={ask} actions={actions} />),
-    ...members.map((member, at) => (
-      <LaneRow
-        key={member.key}
-        member={member}
-        title={titles[at] ?? null}
-        where={
-          member.thread.environmentId === thread.environmentId
-            ? null
-            : actions.machineOf(member.thread)
-        }
-        actions={actions}
-      />
-    )),
+    ...members.flatMap((member, at) =>
+      named(member, at)
+        ? [
+            <LaneRow
+              key={member.key}
+              member={member}
+              title={titles[at] ?? null}
+              where={
+                member.thread.environmentId === thread.environmentId
+                  ? null
+                  : actions.machineOf(member.thread)
+              }
+              actions={actions}
+            />,
+          ]
+        : [],
+    ),
   ];
-  const urgent = members.filter(
-    (member) => member.state === "needs" || member.state === "failed",
-  ).length;
-  // Nothing that needs the user or failed waits behind "more".
-  const limit = Math.max(LANES_SHOWN, stream.asks.length + urgent);
-  const folds = !props.all && lanes.length > limit;
-  const more = lanes.length - limit;
   const openPullRequests = stream.pullRequests.filter(
     ({ link }) => (link.snapshot?.state ?? "open") === "open",
   );
@@ -490,7 +494,30 @@ function WorkstreamRow(props: {
         shown={actions.openKey !== null && actions.openKey.startsWith(`${stream.key}:`)}
         onOpen={() => actions.openThread(stream)}
         aside={
-          <InboxRowActions menu={<ThreadMenu stream={stream} title={title} actions={actions} />} />
+          <>
+            {folds ? (
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                // Where the state's dot sits, whose color it keeps.
+                className="absolute top-2 left-2"
+                aria-expanded={open}
+                aria-label={
+                  open
+                    ? gt`Show fewer under ${{ title }}`
+                    : gt`${{ count: folded }} more under ${{ title }}`
+                }
+                onClick={() => setOpen(!open)}
+              >
+                <ChevronDownIcon
+                  className={cn(WORK_TEXT_CLASS[stream.state], !open && "-rotate-90")}
+                />
+              </Button>
+            ) : null}
+            <InboxRowActions
+              menu={<ThreadMenu stream={stream} title={title} actions={actions} />}
+            />
+          </>
         }
       >
         {stream.unread ? (
@@ -499,7 +526,7 @@ function WorkstreamRow(props: {
           </span>
         ) : null}
         <span className="mt-1.5 flex w-4 shrink-0 justify-center self-start">
-          <WorkDot state={stream.state} className="size-2" />
+          {folds ? null : <WorkDot state={stream.state} className="size-2" />}
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-start gap-2">
@@ -535,26 +562,10 @@ function WorkstreamRow(props: {
         </span>
       </InboxListRow>
       {lanes.length === 0 ? null : (
-        <div role="listitem" className="pb-1.5">
+        <div role="listitem" className="pb-1">
           <div role="list" aria-label={gt`Under ${{ title }}`} className="flex flex-col">
-            {folds && !open ? lanes.slice(0, limit) : lanes}
+            {lanes}
           </div>
-          {folds ? (
-            <Button
-              size="xs"
-              variant="ghost-muted"
-              className="ms-7"
-              aria-expanded={open}
-              aria-label={
-                open
-                  ? gt`Show fewer under ${{ title }}`
-                  : gt`${{ count: more }} more under ${{ title }}`
-              }
-              onClick={() => setOpen(!open)}
-            >
-              {open ? gt`Show fewer` : gt`${{ count: more }} more`}
-            </Button>
-          ) : null}
         </div>
       )}
     </>
@@ -607,7 +618,7 @@ function ThreadMenu(props: {
 /** In a narrow list a lane's age leaves its room to the title, all but what its menu takes. */
 const AGE_AS_GUTTER = "@max-md/inbox:w-5 @max-md/inbox:*:hidden";
 const LANE_ROW_CLASS =
-  "group/row relative flex h-8 items-center rounded-md hover:bg-accent/60 has-aria-current:bg-accent";
+  "group/row relative flex h-7 items-center rounded-md hover:bg-accent/60 has-aria-current:bg-accent";
 const LANE_BUTTON_CLASS =
   "flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch pe-3 text-left text-xs outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-1 focus-visible:after:ring-ring focus-visible:after:ring-inset";
 

@@ -4458,6 +4458,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             onAcknowledgeWoke={acknowledgeWoke}
                             onFileDropThreads={handleFileDrop}
                             forkChildPill={forkNesting.rowPill(threadKey)}
+                            forkPillAsks={forkNesting.rowPillAsks(threadKey)}
                           />
                         );
                       };

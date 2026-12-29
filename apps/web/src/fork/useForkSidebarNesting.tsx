@@ -27,6 +27,7 @@ import { useForkActionNeeded } from "./useActionNeeded";
 import type { ForkLaneSidePanel } from "./useForkLaneSidePanel";
 import { useForkNestedThreads } from "./useNestedThreads";
 import type { ForkSidebarSpaces } from "./useSidebarSpaces";
+import { useWorkstreamsMode } from "./workstreamsMode";
 
 type Thread = EnvironmentThreadShell;
 
@@ -45,6 +46,8 @@ export interface SpaceGridNesting {
 export interface ForkSidebarNesting {
   /** The toggle for a list row with background children; undefined otherwise. */
   readonly rowPill: (threadKey: string) => ReactNode;
+  /** With Workstreams on, the pill says a child waits on the user, so the row's status needn't. */
+  readonly rowPillAsks: (threadKey: string) => boolean;
   /** The row's children, right below it; null while collapsed or with none. */
   readonly rowChildren: (thread: Thread) => ReactNode;
   /**
@@ -117,6 +120,7 @@ export function useForkSidebarNesting(input: {
   readonly sidePanel: ForkLaneSidePanel;
 }): ForkSidebarNesting {
   const { hierarchy, routeThreadKey } = input;
+  const workstreams = useWorkstreamsMode();
   const renderedRowKeys = [
     ...input.renderedRowKeys,
     ...hierarchy.hiddenParents.map((row) => row.key),
@@ -192,6 +196,10 @@ export function useForkSidebarNesting(input: {
     rowPill: (threadKey) => {
       const entry = rowNested(threadKey);
       return entry === null ? undefined : pill(entry);
+    },
+    rowPillAsks: (threadKey) => {
+      const status = workstreams ? rowNested(threadKey)?.status : null;
+      return status === "approval" || status === "input";
     },
     rowChildren: (thread) => {
       const entry = rowNested(sidebarThreadKey(thread));

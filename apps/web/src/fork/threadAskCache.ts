@@ -149,8 +149,9 @@ export function createThreadAskCache(options: {
     if (last.failed) {
       return last.at + Math.min(options.retryAfterMs, request.progressEveryMs * FAILED_EVERY);
     }
-    // Taking back a queued message moves nothing a row carries.
-    const queued = logs.get(key)?.some((entry) => entry.queued === true) === true;
+    // Taking back a queued answer moves nothing a row carries.
+    const queued =
+      logs.get(key)?.some((entry) => entry.queued === true && entry.events !== undefined) === true;
     return last.progress === request.progress && !queued ? null : last.at + request.progressEveryMs;
   };
 

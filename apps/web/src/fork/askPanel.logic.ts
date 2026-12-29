@@ -1,4 +1,10 @@
-import { askVersion, type AskAnswer, type ThreadAsk } from "./threadAsks.logic";
+import {
+  answerAsRead,
+  askVersion,
+  type AskAnswer,
+  type AskOutcome,
+  type ThreadAsk,
+} from "./threadAsks.logic";
 
 /** What the user means to answer, kept until it is sent. */
 export interface AskPick {
@@ -82,16 +88,25 @@ export interface UnsentPick extends AskPick {
 
 /**
  * Picks and words for asks that are no longer open: the bot asked anew or closed them, or they
- * were answered elsewhere. They never go to the ask that came instead.
+ * were answered elsewhere, but not one the conversation holds after a send that seemed to fail.
+ * They never go to the ask that came instead.
  */
 export const unsentPicks = (
   asks: readonly ThreadAsk[],
   state: AskPanelState,
   sending: ReadonlySet<string> | undefined,
+  outcomes: ReadonlyMap<string, AskOutcome>,
 ): readonly UnsentPick[] => {
   const open = new Set(asks.map(askVersion));
+  const arrived = (version: string, answer: string) => {
+    const outcome = outcomes.get(version);
+    return outcome?.state === "answered" && outcome.answer === answerAsRead(answer);
+  };
   return Object.entries(state.picks).flatMap(([version, pick]) =>
-    pick.answer.trim() === "" || open.has(version) || sending?.has(version) === true
+    pick.answer.trim() === "" ||
+    open.has(version) ||
+    sending?.has(version) === true ||
+    arrived(version, pick.answer)
       ? []
       : [{ ...pick, version }],
   );

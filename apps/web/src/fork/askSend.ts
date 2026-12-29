@@ -8,6 +8,9 @@ import { askVersion, type ThreadAsk } from "./threadAsks.logic";
 /** When to look for a sent answer in its conversation before its asks show again. */
 const CONFIRM_AFTER_MS = [0, 3_000, 15_000, 60_000];
 
+/** When to look for an answer whose send failed, which the machine may still have taken. */
+const LANDED_AFTER_MS = [1_000, 2_000, 3_000, 4_000, 5_000, 5_000];
+
 const threadKeyOf = (ref: ScopedThreadRef) =>
   sidebarThreadKey({ environmentId: ref.environmentId, id: ref.threadId });
 
@@ -30,6 +33,11 @@ export interface AskHold {
    * answer must not go out.
    */
   readonly check: () => Promise<"changed" | "unread" | null>;
+  /**
+   * Whether an answer whose send failed is in the conversation all the same. False too when that
+   * can't be read: a new try is checked against the conversation first.
+   */
+  readonly landed: (messageId: string) => Promise<boolean>;
   /** The answer went out as `messageId`; its asks stay aside until the conversation shows it. */
   readonly sent: (messageId: string) => Promise<void>;
   /** It didn't go out, so its asks can be answered again. */
@@ -55,6 +63,16 @@ export function holdAsks(
     setSending(key, (held) => {
       for (const version of versions) held.delete(version);
     });
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  /** Whether the conversation holds `messageId`; null when it can't be read. */
+  const holds = async (messageId: string): Promise<boolean | null> => {
+    try {
+      await cache.readNow(ref);
+    } catch {
+      return null;
+    }
+    return cache.log(key)?.some((entry) => entry.messageId === messageId) === true;
+  };
   return {
     release,
     check: async () => {
@@ -66,14 +84,18 @@ export function holdAsks(
       }
       return versions.every((version) => open.has(version)) ? null : "changed";
     },
+    landed: async (messageId) => {
+      for (const delay of LANDED_AFTER_MS) {
+        await wait(delay);
+        const found = await holds(messageId);
+        if (found !== null) return found;
+      }
+      return false;
+    },
     sent: async (messageId) => {
       for (const delay of CONFIRM_AFTER_MS) {
-        if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
-        const read = await cache.readNow(ref).then(
-          () => true,
-          () => false,
-        );
-        if (read && cache.log(key)?.some((entry) => entry.messageId === messageId)) break;
+        if (delay > 0) await wait(delay);
+        if (await holds(messageId)) break;
       }
       release();
     },

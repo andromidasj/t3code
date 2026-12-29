@@ -4780,7 +4780,11 @@ export default function ChatView(props: ChatViewProps) {
                         // Not the status pill's key beside it.
                         key={`asks:${routeThreadKey}`}
                         threadRef={routeThreadRef}
-                        blocked={pendingApprovals.length > 0 || pendingUserInputs.length > 0}
+                        blocked={
+                          pendingApprovals.length > 0 ||
+                          pendingUserInputs.length > 0 ||
+                          queuedRunEdit.isEditing
+                        }
                         settings={{
                           runtimeMode,
                           save: (createdAt) =>

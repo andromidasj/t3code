@@ -1125,7 +1125,7 @@ function UserTimelineRow({
         )}
         {copyText && (
           <MessageCopyButton
-            text={contextClipboardFragment ? copyText : plainText}
+            text={withoutAnswerMarkers(contextClipboardFragment ? copyText : plainText)}
             {...(contextClipboardFragment
               ? {
                   extraFlavors: {

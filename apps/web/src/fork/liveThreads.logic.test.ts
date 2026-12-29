@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture } from "~/test-fixtures";
 
-import { isLiveThread, withoutThreadsShownAbove } from "./liveThreads.logic";
+import { canHoldAsk, isLiveThread, withoutThreadsShownAbove } from "./liveThreads.logic";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 
 const bots = EnvironmentId.make("bots");
@@ -129,5 +129,14 @@ describe("live threads", () => {
     expect(
       isLiveThread({ ...thread("archived", "chief"), archivedAt: "2026-11-01T00:00:00.000Z" }, NOW),
     ).toBe(false);
+  });
+
+  it("reads the asks of a workflow's agent, which it doesn't list, but not of a side chat", () => {
+    const step = thread("step", "chief", { subagentOf: "root" });
+    const agent = { ...step, lineage: { ...step.lineage, workflowStep: true as const } };
+    expect([isLiveThread(agent, NOW), canHoldAsk(agent, NOW)]).toEqual([false, true]);
+    expect(canHoldAsk({ ...agent, settledOverride: "settled" }, NOW)).toBe(false);
+    const sideChat = { ...agent, lineage: { ...agent.lineage, sideChat: true as const } };
+    expect(canHoldAsk(sideChat, NOW)).toBe(false);
   });
 });

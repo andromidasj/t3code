@@ -29,7 +29,7 @@ const OPEN_THREAD_EVERY_MS = 3_000;
 const OTHER_THREADS_EVERY_MS = 60_000;
 
 // The version drops logs an older build parsed by other rules.
-const SAVED_PREFIX = "t3code:fork:asks:1:";
+const SAVED_PREFIX = "t3code:fork:asks:2:";
 const MAX_SAVED = 500;
 
 const isSavedLog = (value: unknown): value is SavedAskLog => {

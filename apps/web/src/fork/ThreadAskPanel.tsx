@@ -11,6 +11,7 @@ import {
   pendingQuestionShortcutDigit,
   subscribeToDocumentFocus,
 } from "~/components/chat/ComposerPendingUserInputPanel";
+import { isSideChatShortcutTarget } from "~/components/chat/useChatShortcuts";
 import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
@@ -41,7 +42,7 @@ import {
   writeAsk,
 } from "./askPanelStore";
 import { registerAskSend } from "./askSendRegistry";
-import { useOpenAsks, useSendingAsksStore } from "./threadAskStore";
+import { useAskOutcomes, useOpenAsks, useSendingAsksStore } from "./threadAskStore";
 import type { ThreadAsk } from "./threadAsks.logic";
 import { useSendAskPicks, type AskTurnSettings } from "./useSendAskPicks";
 
@@ -54,7 +55,10 @@ const QUOTE_LENGTH = 500;
  */
 export function ThreadAskPanel(props: {
   readonly threadRef: ScopedThreadRef;
-  /** The thread waits on an approval or a question of its provider, which come first. */
+  /**
+   * The thread waits on an approval or a question of its provider, or the composer holds a queued
+   * message's edit, which its send would save: they come first.
+   */
   readonly blocked: boolean;
   readonly settings: AskTurnSettings;
   /** Sends the composer's message with the picks, and goes on. */
@@ -74,7 +78,7 @@ export function ThreadAskPanel(props: {
   const ownerDocument = useOwnerWindow().document;
   const navigate = useNavigate();
   const sending = useSendingAsksStore((all) => all[key]);
-  const unsent = unsentPicks(asks, state, sending);
+  const unsent = unsentPicks(asks, state, sending, useAskOutcomes(threadRef));
   const model = askPanelModel(asks, state);
   const folded = state.folded || blocked;
   const shownRef = useRef(false);
@@ -91,7 +95,10 @@ export function ThreadAskPanel(props: {
     else sendAlone();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets the composer's send-and-next key send the picks when it holds no message
-  useEffect(() => registerAskSend(key, sendAlone), [key, sendAlone]);
+  useEffect(
+    () => (blocked ? undefined : registerAskSend(key, sendAlone)),
+    [blocked, key, sendAlone],
+  );
 
   /** After a pick or a skip: sends once nothing is left, or goes on when all were skipped. */
   const settle = (next: AskPanelModel) => {
@@ -115,7 +122,9 @@ export function ThreadAskPanel(props: {
     () => isComposerEditorElement(ownerDocument.activeElement),
   );
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing) return;
+    if (event.defaultPrevented || event.isComposing || isSideChatShortcutTarget(event.target)) {
+      return;
+    }
     // Ctrl with a digit is a Space's shortcut, which a provider's question takes and this doesn't.
     const digit = digits === 0 || event.ctrlKey ? null : pendingQuestionShortcutDigit(event);
     if (digit !== null && digit <= digits && current !== undefined) {

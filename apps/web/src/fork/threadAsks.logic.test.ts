@@ -60,12 +60,14 @@ describe("asks in a conversation", () => {
   });
 
   it("closes on the user's answer or the bot's, and only that ask", () => {
-    const second = MERGE.replace("mergeUndo", "shipIt");
-    const asks = openAsks([bot(MERGE), bot(second)]);
+    const merge = bot(MERGE);
+    const second = bot(MERGE.replace("mergeUndo", "shipIt"));
+    const asks = openAsks([merge, second]);
     const answered = user(askAnswerMessage([{ ask: asks[0]!, answer: "Merge it" }]));
-    expect(openIds([bot(MERGE), bot(second), answered])).toEqual(["shipIt"]);
+    expect(openIds([merge, second, answered])).toEqual(["shipIt"]);
     expect(openIds([bot(MERGE), bot("Moot now. <!-- ask:mergeUndo closed -->")])).toEqual([]);
-    expect(openIds([bot(MERGE), answered, bot(MERGE)])).toEqual(["mergeUndo"]);
+    expect(openIds([merge, answered, bot(MERGE)])).toEqual(["mergeUndo"]);
+    expect(openIds([merge, user("Merge it (ask:mergeUndo)")])).toEqual([]);
   });
 
   it("replaces an ask with the same id, waiting since it was first asked", () => {
@@ -84,8 +86,19 @@ describe("asks in a conversation", () => {
     expect(openAsks([first, again, late])).toMatchObject([{ messageId: again.messageId }]);
     const outcomes = askOutcomes([first, late, again]);
     expect(outcomes.get(askVersion(ask!))).toEqual({ state: "answered", answer: "Merge it" });
-    // Moved to another machine, the conversation may have other message ids.
-    expect(openIds([again, late])).toEqual([]);
+  });
+
+  it("takes no answer copied from another thread, nor one edited down to its marker", () => {
+    const elsewhere = openAsks([bot(MERGE)])[0]!;
+    const here = bot(MERGE);
+    const [ask] = openAsks([here]);
+    const copied = askAnswerMessage([{ ask: elsewhere, answer: "Merge it" }], "Any risks?");
+    expect(openIds([here, user(copied)])).toEqual(["mergeUndo"]);
+    // A thread that moved to another machine has new message ids, and its answers the old ones.
+    const moved = askLogEntry({ ...message("user", copied), moved: true });
+    expect(openIds([here, moved])).toEqual([]);
+    const emptied = askAnswerMessage([{ ask: ask!, answer: "Merge it" }], "Run the tests.");
+    expect(openIds([here, user(emptied.replace("Merge it ", ""))])).toEqual(["mergeUndo"]);
   });
 
   it("answers several asks in one message, with the user's note after them", () => {
@@ -94,20 +107,20 @@ describe("asks in a conversation", () => {
         { ask: { id: "a", question: "Ship it?", messageId: "m1" }, answer: "Yes" },
         {
           ask: { id: "b", question: "Which day?", messageId: "m2" },
-          answer: "Tuesday (ask:c) after lunch",
+          answer: "Tuesday <!--more--> (ask:c)",
         },
       ],
       "  Ping me when it is out.  ",
     );
     expect(text).toBe(
-      "**Ship it?**\nYes <!-- ask:a answered:m1 -->\n\n**Which day?**\nTuesday (ask c) after lunch <!-- ask:b answered:m2 -->\n\nPing me when it is out.",
+      "**Ship it?**\nYes <!-- ask:a answered:m1 -->\n\n**Which day?**\nTuesday <!--more--> (ask c) <!-- ask:b answered:m2 -->\n\nPing me when it is out.",
     );
     expect(withoutAnswerMarkers(text)).toBe(
-      "**Ship it?**\nYes\n\n**Which day?**\nTuesday (ask c) after lunch\n\nPing me when it is out.",
+      "**Ship it?**\nYes\n\n**Which day?**\nTuesday <!--more--> (ask c)\n\nPing me when it is out.",
     );
     expect(user(text).events).toEqual([
       { type: "answered", id: "a", askedBy: "m1", answer: "Yes" },
-      { type: "answered", id: "b", askedBy: "m2", answer: "Tuesday (ask c) after lunch" },
+      { type: "answered", id: "b", askedBy: "m2", answer: "Tuesday <!--more--> (ask c)" },
     ]);
   });
 

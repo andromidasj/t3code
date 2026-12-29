@@ -1888,8 +1888,9 @@ export function useComposerSend(input: ComposerSendInput) {
           ...(freshArm === undefined ? {} : { freshContext: true }),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
-          // Fork: an answer checked just now must not wait out a lost connection.
+          // Fork: an answer checked just now goes out now or not at all.
           waitForSession: !forkAskPicks,
+          resendAfterSocketLoss: !forkAskPicks,
           onSent: messageSent.resolve,
         },
       });
@@ -1918,7 +1919,7 @@ export function useComposerSend(input: ComposerSendInput) {
         }
       }
       const startResult = await startPromise;
-      if (startResult._tag === "Failure") {
+      if (startResult._tag === "Failure" && !(await forkAskPicks?.landed(messageIdForSend))) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;

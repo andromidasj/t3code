@@ -3153,6 +3153,7 @@
   "8f2938960fdafc4b": "This ask is already answered.",
   "2bad2aef652ac6f2": "此请求的回答现在会发送到别处。请确认发送位置，然后重新发送。",
   "26fa91c4a8d61a96": "This ask changed, or you left it, before the move went out.",
+  "c2276632fafa32fe": "The connection dropped, so your answer may not have arrived. Try again: it won't go out twice.",
   "dbab2126e09e01b6": "The answer couldn't be sent. Try again.",
   "3d93ceca3e87ae7c": ["Deleted the ", ["space"], " Space"],
   "5516c7d05e9e9565": [["summary"], "，", ["label"]],

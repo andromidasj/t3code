@@ -53,6 +53,8 @@ export interface AskMessage {
   readonly at: number;
   /** The user wrote it; not an agent, a schedule or a linked environment. */
   readonly fromUser: boolean;
+  /** The thread moved here from another machine with it, so its answers name messages of old. */
+  readonly moved?: boolean;
 }
 
 const ASK_ID = "[A-Za-z0-9][\\w.-]*";
@@ -176,30 +178,40 @@ export const parseAskEvents = (text: string): readonly AskEvent[] =>
   askBlocks(text).map(({ event }) => event);
 
 /** The asks a message from the user answers, each once. */
-function parseAnswers(text: string): readonly AskEvent[] {
+function parseAnswers({ text, moved }: AskMessage): readonly AskEvent[] {
   const answers = new Map<string, AskEvent>();
   for (const [, answer = "", marked, askedBy, typed] of text.matchAll(ANSWER)) {
+    // A queued message edited down to its marker answers nothing.
+    if (marked !== undefined && answer === "") continue;
     const id = marked ?? typed!;
     answers.set(id, {
       type: "answered",
       id,
-      ...(askedBy === undefined ? {} : { askedBy }),
+      ...(askedBy === undefined || moved ? {} : { askedBy }),
       ...(answer === "" ? {} : { answer }),
     });
   }
   return [...answers.values()];
 }
 
+/** What a sent message's log keeps of `answer`: its last line, beside the marker. */
+export const answerAsRead = (answer: string): string =>
+  withoutMarkers(answer.trim()).split("\n").at(-1)!.trimEnd();
+
+const ANSWER_COMMENT = new RegExp(
+  `[ \\t]*<!--\\s*ask:${ASK_ID}\\s+answered(?::\\S+)?\\s*-->[ \\t]*$`,
+  "gmu",
+);
 /** A sent answer without its hidden markers, as the chat shows it. */
 export const withoutAnswerMarkers = (text: string): string =>
-  text.includes("ask:") ? text.replace(ANSWER, "$1") : text;
+  text.includes("<!--") ? text.replace(ANSWER_COMMENT, "") : text;
 
 export function askLogEntry(message: AskMessage): AskLogEntry {
   const events: readonly AskEvent[] =
     message.role === "assistant"
       ? parseAskEvents(message.text)
       : message.fromUser
-        ? parseAnswers(message.text)
+        ? parseAnswers(message)
         : [];
   return {
     messageId: message.messageId,
@@ -215,7 +227,8 @@ export type AskOutcome =
 
 /**
  * Plays `log`, the conversation's messages oldest first. An answer ends only the ask it was
- * written for: one that waited in the queue while the bot asked anew leaves the new ask open.
+ * written for: one that waited in the queue while the bot asked anew, or was copied from another
+ * thread, leaves the ask open.
  */
 function playAskLog(log: readonly AskLogEntry[]) {
   const open = new Map<string, ThreadAsk>();
@@ -237,12 +250,7 @@ function playAskLog(log: readonly AskLogEntry[]) {
       const ask = open.get(event.id);
       if (ask === undefined) continue;
       if (event.type === "answered") {
-        const { askedBy } = event;
-        const earlier =
-          askedBy !== undefined &&
-          askedBy !== ask.messageId &&
-          outcomes.has(askVersion({ id: ask.id, messageId: askedBy }));
-        if (earlier) continue;
+        if (event.askedBy !== undefined && event.askedBy !== ask.messageId) continue;
         outcomes.set(askVersion(ask), { state: "answered", answer: event.answer ?? null });
       } else outcomes.set(askVersion(ask), { state: "closed" });
       open.delete(event.id);
@@ -290,9 +298,10 @@ export interface AskAnswer {
   readonly answer: string;
 }
 
-// The markers name an ask only where the message builder puts them.
+// The markers name an ask only where the message builder puts them; anything else stays as typed.
+const TYPED_ANSWER = new RegExp(`\\(ask:(?=${ASK_ID}\\)[ \\t]*$)`, "gmu");
 const withoutMarkers = (text: string) =>
-  text.replaceAll("(ask:", "(ask ").replaceAll("<!--", "<!- -");
+  text.replace(TYPED_ANSWER, "(ask ").replace(/<!--(?=\s*ask:)/gu, "<!- -");
 
 /**
  * One ordinary message that names each question and its answer in words, then whatever the user

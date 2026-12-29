@@ -242,7 +242,10 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   const inboxLaneKeys = new Set<string>();
   const inboxCounts = new Map<string, number>();
   if (inboxSpaceIds.size > 0) {
+    const launchers = input.requestLaunchers ?? input.launcherEdges;
     for (const [key, thread] of lineage) {
+      // Its parent's row and panel show what a side chat waits for.
+      if (thread.lineage.sideChat === true) continue;
       const lane = !isForkListedLineage(thread) || isInboxLane(thread, input.placementOverrides);
       const need = threadNeed({
         thread,
@@ -259,24 +262,23 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
       if (need !== null) inboxNeeds.set(key, need);
       const ofRoot = lane || need?.kind === "approval" || need?.kind === "input";
       const root = ofRoot
-        ? requestSpaceId(
-            thread,
-            lineage,
-            projects.spaceByRefKey,
-            input.requestLaunchers ?? input.launcherEdges,
-            input.unresolvedLanes,
-          )
+        ? requestSpaceId(thread, lineage, projects.spaceByRefKey, launchers, input.unresolvedLanes)
         : undefined;
+      const resolving =
+        ofRoot &&
+        input.unresolvedLanes?.has(
+          sidebarThreadKey(lineageRootThread(thread, lineage, launchers)),
+        ) === true;
+      const shownByRoot =
+        root !== undefined && (need?.kind !== "ask" || inboxSpaceIds.has(root)) ? [root] : null;
       const own = spaceIdsByThreadKey.get(key) ?? [];
-      // A Space that doesn't read asks can't show its bot's lane, so the lane's own Space does.
-      const elsewhere = need?.kind === "ask" && root !== undefined && !inboxSpaceIds.has(root);
+      // A root in no Space, or in one that doesn't read asks, can't show its bot's lane, so the
+      // lane's own Space does.
       const spaceIds = !ofRoot
         ? own
-        : elsewhere
-          ? own.filter((id) => inboxSpaceIds.has(id))
-          : root === undefined
-            ? []
-            : [root];
+        : resolving
+          ? []
+          : (shownByRoot ?? own.filter((id) => inboxSpaceIds.has(id)));
       if (lane && spaceIds.includes(shownSpace.id)) inboxLaneKeys.add(key);
       if (need === null) continue;
       for (const id of spaceIds) inboxCounts.set(id, (inboxCounts.get(id) ?? 0) + 1);

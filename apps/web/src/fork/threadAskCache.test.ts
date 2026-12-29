@@ -160,7 +160,7 @@ describe("thread ask cache", () => {
     cache.request([request("run-1")], LISTED);
     await settle();
     expect(ids(cache)).toEqual([]);
-    queue = [];
+    queue = [{ ...say("c", "user", "Run the tests"), queued: true }];
     await vi.advanceTimersByTimeAsync(1_000);
     expect(ids(cache)).toEqual(["mergeUndo"]);
     expect(vi.getTimerCount()).toBe(0);

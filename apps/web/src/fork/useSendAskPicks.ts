@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
+  isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
@@ -43,7 +44,13 @@ export function useSendAskPicks(
     const advance = planAdvanceToNextThread(ref);
     showMoment({ kind: "sending" });
     const fail = (result: AsyncResult.Failure<unknown, unknown>) => {
-      const reason = thrownErrorMessage(squashAtomCommandFailure(result), messages);
+      const reason = isAtomCommandInterrupted(result)
+        ? messages(
+            msg(
+              "The connection dropped, so your answer may not have arrived. Try again: it won't go out twice.",
+            ),
+          )
+        : thrownErrorMessage(squashAtomCommandFailure(result), messages);
       setAskProblem(
         askPanelKey(ref),
         reason ?? messages(msg("The answer couldn't be sent. Try again.")),
@@ -65,9 +72,11 @@ export function useSendAskPicks(
           runtimeMode: settings.runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
           dispatchMode: "queue",
+          // Checked just now, so it goes out now or not at all.
+          resendAfterSocketLoss: false,
         },
       });
-      if (result._tag === "Failure") return fail(result);
+      if (result._tag === "Failure" && !(await picks.landed(messageId))) return fail(result);
       picks.sent(messageId);
       return true;
     };

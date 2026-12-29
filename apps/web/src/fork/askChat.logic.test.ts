@@ -41,12 +41,15 @@ describe("asks in the chat", () => {
     const model = askPanelModel([ship!, name!], state);
     expect(model.answers.map(({ ask }) => ask.id)).toEqual(["ship"]);
     expect(model.left).toBe(1);
-    expect(unsentPicks([ship!, name!], state, undefined)).toEqual([]);
+    expect(unsentPicks([ship!, name!], state, undefined, new Map())).toEqual([]);
     const changed = [{ ...name!, messageId: "m3" }];
-    expect(unsentPicks(changed, state, new Set(["ship\nm1"]))).toEqual([
+    expect(unsentPicks(changed, state, new Set(["ship\nm1"]), new Map())).toEqual([
       { ...words, version: "name\nm1" },
     ]);
     expect(askPanelModel(changed, state)).toMatchObject({ answers: [], left: 1 });
+    // One the conversation holds arrived, though its send seemed to fail.
+    const arrived = new Map([["ship\nm1", { state: "answered", answer: "No" } as const]]);
+    expect(unsentPicks([name!], state, undefined, arrived)).toEqual([]);
   });
 
   it("explains a question with its reason and choices, and no marker", () => {

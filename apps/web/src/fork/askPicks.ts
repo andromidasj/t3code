@@ -19,6 +19,8 @@ export interface AskPicksSend {
   readonly text: (note: string) => string;
   /** Why they must not go out after all, read from the conversation just before they would. */
   readonly check: () => Promise<AskSendProblem | null>;
+  /** Whether they reached the conversation although their send failed. */
+  readonly landed: (messageId: string) => Promise<boolean>;
   readonly sent: (messageId: string) => void;
   /** Ends the send: picks that didn't go out show again. */
   readonly end: () => void;
@@ -51,6 +53,7 @@ export function takeAskPicks(ref: ScopedThreadRef): AskPicksSend | null {
       setAskProblem(key, BLOCKED[blocked]);
       return BLOCKED[blocked];
     },
+    landed: hold.landed,
     sent: (messageId) => {
       out = true;
       clearSentPicks(key, asks);

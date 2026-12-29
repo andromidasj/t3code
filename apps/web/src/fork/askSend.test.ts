@@ -60,6 +60,24 @@ it("stops an answer whose ask was answered elsewhere, asked anew or can't be che
   expect(await holdAsks(REF, [name!], cache)!.check()).toBe("changed");
 });
 
+it("looks for an answer whose send failed, and holds its ask until it knows", async () => {
+  const { cache, say, fail } = thread();
+  say("m1", "assistant", ask("ship", "Ship it?"));
+  const [ship] = await cache.readNow(REF);
+  const hold = holdAsks(REF, [ship!], cache)!;
+  fail(true);
+  const landed = hold.landed("m2");
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(askSending(REF, askVersion(ship!))).toBe(true);
+  say("m2", "user", askAnswerMessage([{ ask: ship!, answer: "Yes" }]));
+  fail(false);
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(await landed).toBe(true);
+  const lost = hold.landed("m3");
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(await lost).toBe(false);
+});
+
 it("keeps a sent answer's asks aside until the conversation shows it, or it never does", async () => {
   const { cache, say } = thread();
   say("m1", "assistant", ask("ship", "Ship it?"));

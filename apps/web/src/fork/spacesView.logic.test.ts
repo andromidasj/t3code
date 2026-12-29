@@ -152,7 +152,7 @@ const withGrid = (spaceId: string, gridThreadKeys: string[], labels = {}) => {
 };
 
 describe("Space membership", () => {
-  it("lists a lane's ask in its own Space when its launcher's doesn't read asks", () => {
+  it("lists a lane's ask in its own Space when its launcher's can't show it, and no side chat", () => {
     const parent = thread("parent", "chief");
     const lane = thread("lane", "repo", { delegatedFrom: "parent", bot: true });
     const ask = { id: "a", question: "?", reason: null, choices: [], messageId: "m", since: 1 };
@@ -162,12 +162,17 @@ describe("Space membership", () => {
       ...base,
       spaces: base.spaces.map((space) => ({ ...space, threadsInbox: ids.includes(space.id) })),
     });
-    const needing = (ids: readonly string[]) => {
-      const { stats, inbox } = view([parent, lane], { state: inboxIn(ids), asks });
+    const needing = (ids: readonly string[], root = parent, waits = lane) => {
+      const { stats, inbox } = view([root, waits], { state: inboxIn(ids), asks });
       return [stats.get("home")?.needsCount, stats.get("work")?.needsCount, inbox?.laneKeys.size];
     };
     expect(needing(["work"])).toEqual([0, 1, 1]);
     expect(needing(["home", "work"])).toEqual([1, 0, 0]);
+    // The launcher's project is archived.
+    expect(needing(["home", "work"], thread("parent", "old"))).toEqual([0, 1, 1]);
+    const side = thread("side", "repo", { approval: true });
+    const chat = { ...side, lineage: { ...side.lineage, sideChat: true } };
+    expect(needing(["home", "work"], parent, chat)).toEqual([0, 0, 0]);
   });
 
   it("groups open projects by Space, with unlisted ones in the default", () => {

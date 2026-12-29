@@ -80,6 +80,10 @@ const isFromUser = (message: Sent) =>
   message.linkedSender === undefined &&
   message.scheduledTaskId === undefined;
 
+/** The ids a server gives the messages of a thread that moved to it. */
+const isMovedId = (threadId: string, messageId: string) =>
+  messageId.startsWith(`${threadId}:`) && /^\d{6,}$/u.test(messageId.slice(threadId.length + 1));
+
 /** The page's messages of this thread, oldest first; a fork's inherited ones are its source's. */
 export function askLogFromItems(
   items: ReadonlyArray<Pick<OrchestrationV2ProjectedTurnItem, "visibility" | "item">>,
@@ -96,6 +100,7 @@ export function askLogFromItems(
         text: item.text,
         at: DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),
         fromUser: item.type === "user_message" && isFromUser(item),
+        moved: isMovedId(item.threadId, item.messageId),
       }),
     ];
   });

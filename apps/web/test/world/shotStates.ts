@@ -16,7 +16,61 @@ export interface ShotState {
 const shows = (text: string | RegExp) =>
   expect.element(page.getByText(text).first(), { timeout: 10_000 }).toBeVisible();
 
+const openCrew = async () => {
+  await page.getByRole("button", { name: /^Crew/ }).first().click({ timeout: 10_000 });
+  await expect
+    .element(page.getByRole("list", { name: "Failed" }), { timeout: 10_000 })
+    .toBeVisible();
+};
+
 export const SHOT_STATES: ReadonlyArray<ShotState> = [
+  {
+    name: "ws-overview",
+    path: "/",
+    ready: () => shows("Fill the gap in last year's readings"),
+  },
+  {
+    name: "ws-overview-library",
+    path: "/",
+    options: { space: "library" },
+    ready: () => shows("Barcode scanner skips the last digit"),
+  },
+  {
+    name: "ws-overview-split",
+    path: "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/double-booking",
+    ready: () => shows("What the second skipper sees"),
+  },
+  {
+    name: "ws-crew",
+    path: worldThreadPath("berth-calendar"),
+    ready: async () => {
+      await shows("The grid draws it as one block across both rows.");
+      await openCrew();
+      await shows(/Who keeps it\?/);
+    },
+  },
+  {
+    name: "ws-crew-lane",
+    path: worldThreadPath("berth-calendar"),
+    ready: async () => {
+      await openCrew();
+      await page
+        .getByRole("button", { name: /^Import the paper logbook/ })
+        .first()
+        .click();
+      await expect
+        .element(page.getByRole("button", { name: "Back to crew" }), { timeout: 10_000 })
+        .toBeVisible();
+    },
+  },
+  {
+    name: "ws-lane",
+    path: worldThreadPath("tides-backfill"),
+    ready: () =>
+      expect
+        .element(page.getByRole("button", { name: /^Back to Tide alerts/ }), { timeout: 10_000 })
+        .toBeVisible(),
+  },
   {
     name: "inbox-list",
     path: "/inbox",
@@ -37,7 +91,7 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
     path: worldThreadPath("berth-calendar"),
     ready: async () => {
       await shows("The grid draws it as one block across both rows.");
-      await shows("node scripts/move-bookings.ts --from old --to new");
+      await shows(/Who keeps it\?/);
       // The narrow size has no room for the thread's summary panel, which lists its children.
       if (window.innerWidth >= 1440) await shows("Build the week grid");
     },

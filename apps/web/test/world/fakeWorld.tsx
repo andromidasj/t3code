@@ -3,6 +3,14 @@
 // RedesignShots.browser.test.tsx does.
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
+  BearerConnectionCredential,
+  BearerConnectionProfile,
+  BearerConnectionRegistration,
+  BearerConnectionTarget,
+} from "@t3tools/client-runtime/connection";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import {
+  EnvironmentId,
   NodeId,
   ProjectId,
   ProviderSessionId,
@@ -31,6 +39,8 @@ import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { setAppearanceMode } from "~/hooks/useTheme";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentCatalog } from "~/connection/catalog";
 import {
   CLAUDE_PROVIDER,
   CODEX_PROVIDER,
@@ -322,6 +332,33 @@ export async function openWorld(path: string, options: OpenWorldOptions = {}) {
     vi.waitFor(() => expect(__isBoardReadingForTests()).toBe(false), { timeout: 5000 }),
   );
   return { router, now, [Symbol.asyncDispose]: () => stack.disposeAsync() };
+}
+
+/** A second machine, connected until disposed; `machine` on a thread puts it there. */
+export const WORKSHOP = EnvironmentId.make("environment-workshop");
+export async function connectWorkshop(): Promise<AsyncDisposable> {
+  const at = { environmentId: WORKSHOP, connectionId: "workshop", label: "Workshop" };
+  await runAtomCommand(
+    appAtomRegistry,
+    environmentCatalog.register,
+    new BearerConnectionRegistration({
+      target: new BearerConnectionTarget(at),
+      profile: new BearerConnectionProfile({
+        ...at,
+        httpBaseUrl: "https://workshop.example",
+        wsBaseUrl: "wss://workshop.example",
+      }),
+      credential: new BearerConnectionCredential({ token: "test-token" }),
+    }),
+    { reportFailure: false },
+  );
+  return {
+    [Symbol.asyncDispose]: async () => {
+      await runAtomCommand(appAtomRegistry, environmentCatalog.remove, WORKSHOP, {
+        reportFailure: false,
+      });
+    },
+  };
 }
 
 /** A world thread's route. */

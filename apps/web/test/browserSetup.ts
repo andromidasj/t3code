@@ -2,6 +2,7 @@ import { beforeEach } from "vite-plus/test";
 import { commands } from "vite-plus/test/browser";
 
 import { FORK_SETTINGS_STORAGE_KEY } from "../src/fork/forkSettingsKey";
+import { WORKSTREAMS_MODE_KEY } from "../src/fork/workstreamsModeKey";
 
 declare module "vite-plus/test/browser" {
   interface BrowserCommands {
@@ -49,6 +50,8 @@ beforeEach(async () => {
       disableHistorySwipeNavigation: false,
     }),
   );
+  // The Inbox suites test Inbox mode without Workstreams, whose own suites turn it on.
+  localStorage.setItem(WORKSTREAMS_MODE_KEY, JSON.stringify("off"));
   // The settings are kept in memory, so tell them storage changed, as another window's write does.
   window.dispatchEvent(new StorageEvent("storage", { key: FORK_SETTINGS_STORAGE_KEY }));
 });

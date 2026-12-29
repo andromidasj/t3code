@@ -266,6 +266,8 @@ export interface FakeThread {
   readonly delegatedTaskOf?: ThreadId;
   /** Makes this a thread settled at that ISO time, still in the shell. */
   readonly settledAt?: string;
+  /** The machine that holds it, once a test registers a second one; the first otherwise. */
+  readonly machine?: EnvironmentId;
   readonly id: ThreadId;
   readonly title: string;
   /** Defaults to the render project. */
@@ -625,13 +627,19 @@ const configSnapshot = () => ({
   type: "snapshot" as const,
   config: serverConfig(),
 });
-const shellSnapshot = (): OrchestrationV2ShellStreamItem => ({
+/** Threads that name no machine are on both, unless one of them does. */
+const isOn = (thread: FakeThread, environmentId: EnvironmentId) =>
+  threads.every((candidate) => candidate.machine === undefined) ||
+  (thread.machine ?? ENVIRONMENT_ID) === environmentId;
+const shellSnapshot = (environmentId = ENVIRONMENT_ID): OrchestrationV2ShellStreamItem => ({
   kind: "snapshot",
   snapshot: {
     schemaVersion: 1,
     snapshotSequence: sequence,
     projects,
-    threads: threads.filter((thread) => !thread.olderSettled && !thread.deleted).map(shellOf),
+    threads: threads
+      .filter((thread) => !thread.olderSettled && !thread.deleted && isOn(thread, environmentId))
+      .map(shellOf),
     archivedThreads: [],
   },
 });
@@ -710,7 +718,7 @@ const handlers: Record<string, RpcHandler> = {
     }),
   [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (_input, environmentId) =>
     subscribe<OrchestrationV2ShellStreamItem>(
-      [shellSnapshot(), { kind: "synchronized" }],
+      [shellSnapshot(environmentId), { kind: "synchronized" }],
       (queue) => {
         if (environmentId !== ENVIRONMENT_ID) return () => {};
         shellSubscriber = queue;

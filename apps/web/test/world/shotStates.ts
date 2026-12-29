@@ -1,5 +1,5 @@
 // What RedesignShots.browser.test.tsx opens and shoots. Add a state here to get its screenshots.
-import { expect } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { ENVIRONMENT_ID } from "../fakeEnvironment";
@@ -17,6 +17,9 @@ export interface ShotState {
 
 const shows = (text: string | RegExp) =>
   expect.element(page.getByText(text).first(), { timeout: 10_000 }).toBeVisible();
+
+/** The header's place in today, once every Board has answered. */
+const showsPlace = () => shows(/^\d+ of \d+$/);
 
 const article = () => expect.element(page.getByRole("article").first(), { timeout: 10_000 });
 const requestPath = (thread: string) =>
@@ -76,12 +79,18 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
   {
     name: "focus-approval",
     path: requestPath("calendar-migrate"),
-    ready: () => shows("node scripts/move-bookings.ts --from old --to new"),
+    ready: async () => {
+      await showsPlace();
+      await shows("node scripts/move-bookings.ts --from old --to new");
+    },
   },
   {
     name: "focus-question",
     path: requestPath("crane-schedule"),
-    ready: () => shows(/both need the slipway on Saturday/),
+    ready: async () => {
+      await showsPlace();
+      await shows(/both need the slipway on Saturday/);
+    },
   },
   {
     name: "focus-reply",
@@ -158,6 +167,11 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
     ready: async () => {
       await shows("When are the winter storage invoices due?");
       await page.getByRole("button", { name: /^Toggle main sidebar/ }).click();
+      // Centered on the whole window once the sidebar has slid away.
+      await vi.waitFor(() => {
+        const { left, width } = page.getByRole("article").first().element().getBoundingClientRect();
+        expect(Math.abs(left - (window.innerWidth - width) / 2)).toBeLessThan(2);
+      });
     },
   },
   {

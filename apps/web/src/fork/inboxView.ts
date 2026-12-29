@@ -31,6 +31,7 @@ import { isRunKey } from "./inboxRuns.logic";
 import { useInboxUiStore, type InboxListId } from "./inboxUiStore";
 import { useSidebarSpaceId } from "./sidebarSpace";
 import { resolveSpaces } from "./spaces.logic";
+import { readInboxHomeTab, useInboxHomeTab } from "./workstreamsMode";
 
 export type SidebarView = "inbox" | "threads";
 
@@ -108,16 +109,29 @@ export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPa
   };
 }
 
+type TabLocation = { readonly search: { readonly inboxTab?: unknown } };
+
 /**
- * The Inbox tab a location shows: the page's, or the open ask's. Back can restore an entry an
- * older build wrote (`parked`) without the route's validation, so the raw search is read here.
+ * The tab a location names, or Needs you, the default. Back can restore an entry an older build
+ * wrote (`parked`) without the route's validation, so the raw search is read here.
  */
-export const locationInboxTab = (location: { readonly search: { readonly inboxTab?: unknown } }) =>
+const namedInboxTab = (location: TabLocation): InboxTab =>
   readInboxTab(location.search.inboxTab) ?? "needs";
+
+/**
+ * The Inbox tab a location shows: the page's, or the open ask's. With Workstreams on, its overview
+ * lists all that Needs you does and stands in for it.
+ */
+export function locationInboxTab(location: TabLocation): InboxTab {
+  const tab = namedInboxTab(location);
+  return tab === "needs" ? readInboxHomeTab() : tab;
+}
 
 /** The Inbox tab the route shows (locationInboxTab). */
 export function useRouteInboxTab(): InboxTab {
-  return useLocation({ select: locationInboxTab });
+  const home = useInboxHomeTab();
+  const tab = useLocation({ select: namedInboxTab });
+  return tab === "needs" ? home : tab;
 }
 
 /**
@@ -184,7 +198,7 @@ function routePlace(router: Pick<AnyRouter, "state">): {
   const { location } = router.state;
   const { pathname, search } = location;
   if (isInboxLocation(location)) {
-    const tab = readInboxTab(search.inboxTab) ?? "needs";
+    const tab = locationInboxTab(location);
     // A thread request is Needs you's, kept as its open item.
     const item =
       typeof search.inboxItem === "string"

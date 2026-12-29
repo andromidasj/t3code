@@ -14,7 +14,7 @@ import {
   HandIcon,
   InboxIcon,
   KeyRoundIcon,
-  LayersIcon,
+  ListTreeIcon,
   LinkIcon,
   ListChecksIcon,
   ListTodoIcon,
@@ -89,7 +89,6 @@ import {
   inboxNeedsRows,
   isInboxRowNow,
   isClosedAsk,
-  listedNeeds,
   type InboxClosedAsk,
   type InboxClosedEntry,
   type InboxItemEntry,
@@ -390,8 +389,6 @@ export function InboxPage() {
     !filtered &&
     (search ?? "").trim() === "" &&
     unreadAsks === null &&
-    // What Workstreams holds may still wait: never a zero over that.
-    (all.work?.rows.length ?? 0) === 0 &&
     !pending;
   const connectBoard = () => void navigate({ to: "/settings/labs" });
   const boardFailed =
@@ -405,7 +402,6 @@ export function InboxPage() {
         onRetry={board.refresh}
       />
     );
-  const listed = listedNeeds(model);
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none [&_button:enabled]:cursor-pointer">
@@ -488,8 +484,7 @@ export function InboxPage() {
               key={place}
               openKey={selection?.key ?? null}
               projectPanelRef={projectPanelRef}
-              model={listed}
-              held={all.work === undefined ? 0 : all.work.rows.length - all.work.loose.length}
+              model={model}
               tab={tab}
               label={labels[tab]}
               filtered={filtered}
@@ -622,12 +617,7 @@ function InboxFindAsk(props: {
   const open = useStableCallback((resolved: string | null) => {
     const found = resolved === null ? null : findInboxAsk(props.all, resolved);
     if (found !== null) {
-      // An ask an effort holds opens from the overview, which lists it.
-      const held =
-        found.tab === "needs" &&
-        props.all.work !== undefined &&
-        !props.all.work.loose.includes(found.entry);
-      void openItem(found.entry.row, { tab: held ? "workstreams" : found.tab, replace: true });
+      void openItem(found.entry.row, { tab: found.tab, replace: true });
       return;
     }
     const closed = props.all.closed.find(
@@ -685,8 +675,6 @@ function InboxBoardFailed(props: {
 }
 
 function InboxMainList(props: {
-  /** How many asks and requests the Workstreams overview holds instead of Needs you. */
-  held: number;
   /** What the Split layout shows beside the list, whose row is marked; else null. */
   openKey: string | null;
   /** The right panel a project's pull requests open in. */
@@ -1047,7 +1035,6 @@ function InboxMainList(props: {
             filtered={props.filtered}
             query={searching ? (props.search ?? "").trim() : ""}
             unreadAsks={props.unreadAsks}
-            elsewhere={props.held > 0}
             refreshing={props.refreshing}
             onConnect={props.onConnect}
             onRefresh={props.onRefresh}
@@ -1097,29 +1084,11 @@ function InboxMainList(props: {
       )}
       {/* What closed is asks and jobs, so the projects' list doesn't lead there. */}
       {tab === "closed" || tab === "projects" ? null : (
-        <div className="flex flex-wrap px-1.5">
-          {tab === "needs" && props.held > 0 ? <InboxHeldLink count={props.held} /> : null}
+        <div className="flex px-1.5">
           <InboxRecentlyClosedLink count={model.closed.length} />
         </div>
       )}
     </InboxListBody>
-  );
-}
-
-/** After Needs you's rows: the asks and requests the overview lists under their efforts. */
-function InboxHeldLink(props: { count: number }) {
-  const gt = useGT();
-  const navigate = useNavigate();
-  return (
-    <Button
-      size="xs"
-      variant="ghost-muted"
-      onClick={() => void navigate({ to: INBOX_PATH, search: inboxTabSearch("workstreams") })}
-    >
-      <LayersIcon />
-      {gt({ context: "link to the asks listed with the efforts they belong to" })`In Workstreams`}
-      <span className="tabular-nums">{props.count}</span>
-    </Button>
   );
 }
 
@@ -1148,8 +1117,6 @@ function InboxTabEmpty(props: {
   /** The list's search, or empty while none. */
   readonly query: string;
   readonly unreadAsks: { readonly desk: string | null } | null;
-  /** The Workstreams overview holds asks and requests this list leaves out. */
-  readonly elsewhere: boolean;
   readonly refreshing: boolean;
   readonly onConnect: (() => void) | null;
   readonly onRefresh: () => void;
@@ -1177,13 +1144,11 @@ function InboxTabEmpty(props: {
               ...{
                 needs: {
                   icon: InboxIcon,
-                  title: props.elsewhere ? gt`No other asks` : gt`Nothing needs you`,
-                  detail: props.elsewhere
-                    ? gt`What waits on you is under its effort in Workstreams.`
-                    : gt`Asks from your bots show up here.`,
+                  title: gt`Nothing needs you`,
+                  detail: gt`Asks from your bots show up here.`,
                 },
                 workstreams: {
-                  icon: LayersIcon,
+                  icon: ListTreeIcon,
                   title: gt`Nothing underway`,
                   detail: gt`Start a thread, and it shows here with everything its agents run.`,
                 },

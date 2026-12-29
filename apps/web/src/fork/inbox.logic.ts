@@ -254,16 +254,8 @@ export interface InboxModel {
 export interface InboxWork {
   /** Every ask and thread request, in the overview's order, which its steps follow. */
   readonly rows: ReadonlyArray<InboxItemEntry | InboxRequestEntry>;
-  /** The asks no effort holds: all that Needs you lists beside it. */
-  readonly loose: ReadonlyArray<InboxItemEntry>;
   readonly streams: WorkstreamsModel;
 }
-
-/** Needs you as it lists: the whole of it, or with Workstreams on only what the overview doesn't. */
-export const listedNeeds = (model: InboxModel): InboxModel =>
-  model.work === undefined
-    ? model
-    : { ...model, needs: model.work.loose, requests: [], replies: [] };
 
 /** The model after a filter or search, with what the overview holds of it cut down as well. */
 function withKeptWork(model: InboxModel): InboxModel {
@@ -275,7 +267,6 @@ function withKeptWork(model: InboxModel): InboxModel {
     work: {
       ...work,
       rows: work.rows.filter((entry) => kept.has(entry)),
-      loose: work.loose.filter((entry) => kept.has(entry)),
     },
   };
 }
@@ -1203,11 +1194,8 @@ export function inboxTabCount(model: InboxModel, tab: InboxTab): number {
       // Workstreams lists the lanes under their efforts.
       return inboxRunningEntries(model).length + (model.work ? 0 : model.lanes.working.length);
     case "workstreams":
+    case "needs":
       return model.needs.length + model.requests.length;
-    case "needs": {
-      const listed = listedNeeds(model);
-      return listed.needs.length + listed.requests.length;
-    }
     case "snoozed":
       return inboxTabItems(model, tab).length;
   }
@@ -1226,7 +1214,7 @@ export function inboxSequence(
   if (tab === "running") return inboxRunningEntries(model);
   if (tab === "projects") return groupProjects(model.projects).flatMap((group) => group.entries);
   const asks = inboxTabAsks(model, tab, now);
-  return tab === "needs" ? [...asks, ...listedNeeds(model).replies] : asks;
+  return tab === "needs" ? [...asks, ...model.replies] : asks;
 }
 
 /** A tab's asks as it lists them, which its advance and Open Ask 1–9 follow: Needs you's with its thread requests. */
@@ -1236,7 +1224,7 @@ export function inboxTabAsks(
   now: number = Date.now(),
 ): ReadonlyArray<InboxItemEntry | InboxRequestEntry> {
   if (tab === "workstreams") return model.work?.rows ?? inboxNeedsRows(model, now);
-  return tab === "needs" ? inboxNeedsRows(listedNeeds(model), now) : inboxTabItems(model, tab);
+  return tab === "needs" ? inboxNeedsRows(model, now) : inboxTabItems(model, tab);
 }
 
 /**

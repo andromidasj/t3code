@@ -161,7 +161,7 @@ const sharedFilter = sharedValue<InboxFilter>();
 const pickedInbox = sharedResult(filterInbox);
 const workInbox = sharedResult((model: InboxModel, workstreams: WorkstreamsModel): InboxModel => ({
   ...model,
-  work: { rows: workRows(model, workstreams), loose: workstreams.looseAsks, streams: workstreams },
+  work: { rows: workRows(model, workstreams), streams: workstreams },
 }));
 
 /**

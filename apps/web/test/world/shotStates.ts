@@ -133,7 +133,7 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
   {
     name: "inbox-list",
     path: "/inbox",
-    ready: () => shows("No other asks"),
+    ready: () => lists("Send the 34 winter storage invoices?"),
   },
   {
     name: "ask-split",

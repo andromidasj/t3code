@@ -2,6 +2,7 @@ import type { RefObject } from "react";
 
 import { toastManager } from "~/components/ui/toast";
 
+import { freshenAsk } from "./boardSentAnswers";
 import { ATTACHED_ANSWER, boardAnswerMessage } from "./boardAnswer.logic";
 
 /** What the composer needs to answer the open Inbox item instead of sending a plain message. */
@@ -19,6 +20,8 @@ export interface ForkBoardAnswer {
    * answer goes out, past the send's own reservation.
    */
   readonly blockedReason: (options?: { readonly ownSend?: boolean }) => string | null;
+  /** What to say when the ask couldn't be read again before an answer. */
+  readonly uncheckedReason: string;
   /** Runs once the answer went out, with the thread it went to. */
   readonly onSent: (sent: {
     readonly environmentId: string;
@@ -44,10 +47,14 @@ export function readyForkBoardAnswer(answer: ForkBoardAnswer | null): ForkBoardA
 
 /**
  * Why the answer must not go out after all, after saying so: the ask changed, closed or moved
- * while the send prepared. Null to send.
+ * while the send prepared or since the Board was last read. Null to send.
  */
-export function forkBoardAnswerBlockedAtDispatch(answer: ForkBoardAnswer): string | null {
-  const reason = answer.blockedReason({ ownSend: true });
+export async function forkBoardAnswerBlockedAtDispatch(
+  answer: ForkBoardAnswer,
+): Promise<string | null> {
+  // A follow-up is a message to its bot, whatever the ask says by now.
+  const read = answer.followUp || (await freshenAsk(answer.itemKey));
+  const reason = read ? answer.blockedReason({ ownSend: true }) : answer.uncheckedReason;
   if (reason !== null) toastManager.add({ type: "info", title: reason });
   return reason;
 }

@@ -44,6 +44,7 @@ import { readWorktreeBaseBranch } from "~/worktreeRepositoryChoiceStore";
 import { plainBoardText } from "./board.logic";
 import { boardAnswerMessage, type BoardAnswerTarget } from "./boardAnswer.logic";
 import type { BoardItem } from "./boardData";
+import { freshenAsk } from "./boardSentAnswers";
 import {
   clearBoardNewThreadChoice,
   readBoardNewThread,
@@ -269,6 +270,12 @@ export function useSendBoardAnswer() {
             )
           : null;
       if (worktree?.kind === "failed") return worktree;
+      if (input.recheck !== undefined && !(await freshenAsk(itemKey))) {
+        return {
+          kind: "blocked",
+          message: messages(msg("Could not check this ask for changes. Nothing was sent.")),
+        };
+      }
       const blocked = input.recheck?.() ?? null;
       if (blocked !== null) return { kind: "blocked", message: blocked };
       const threadId = target.kind === "thread" ? ThreadId.make(target.threadId) : newThreadId();

@@ -9,11 +9,12 @@ import {
 
 import { askQuestionCount } from "./askQuestions.logic";
 import { askOpenRound, askReturn, askSentMessage, askTurnsHold } from "./askTurns.logic";
-import { boardItemKey, parseBoardItemKey, plainBoardText } from "./board.logic";
+import { boardItemKey, findBoardItem, parseBoardItemKey, plainBoardText } from "./board.logic";
 import type { BoardAnswerDestination } from "./boardAnswer.logic";
 import {
   awaitBoardRead,
   readLatestBoardSnapshot,
+  freshenBoard,
   useBoardData,
   type BoardData,
   type BoardDataSnapshot,
@@ -707,6 +708,12 @@ export function useAnsweredBoardData(active = true) {
 /** useAnsweredBoardData as last read, for a check at send time outside React. */
 export function readAnsweredBoardData(): BoardData | null {
   return withAnswersFromHere(readLatestBoardSnapshot().data, readBoardSentAnswers());
+}
+
+/** Makes sure an ask's Board was just read (freshenBoard) before an answer goes by what it says. */
+export async function freshenAsk(itemKey: string): Promise<boolean> {
+  const environmentId = findBoardItem(readAnsweredBoardData(), itemKey)?.desk.environmentId;
+  return environmentId == null || (await freshenBoard(environmentId));
 }
 
 const DestinationSchema = Schema.Union([

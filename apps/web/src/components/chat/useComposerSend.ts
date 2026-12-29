@@ -1738,7 +1738,8 @@ export function useComposerSend(input: ComposerSendInput) {
         throw new Error(liveFileBlockReason);
       }
       // Fork: the ask may have changed, gone to its bot or moved while this send prepared.
-      const boardAnswerBlock = forkBoardAnswer && forkBoardAnswerBlockedAtDispatch(forkBoardAnswer);
+      const boardAnswerBlock =
+        forkBoardAnswer && (await forkBoardAnswerBlockedAtDispatch(forkBoardAnswer));
       if (boardAnswerBlock) throw new Error(boardAnswerBlock);
       return turnAttachments;
     });

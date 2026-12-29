@@ -743,6 +743,8 @@ interface BoardDataStore {
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => BoardDataSnapshot;
   readonly refresh: () => void;
+  /** Reads again as the poll does, joining a read already out; false when it can't read this one. */
+  readonly recheck: (environmentId: string) => boolean;
 }
 
 /** What one store looks at: the connected environments (primary first) and the old setting. */
@@ -1109,6 +1111,11 @@ function createBoardDataStore(
     },
     getSnapshot: () => snapshot,
     refresh: () => load(true),
+    recheck: (environmentId) => {
+      if (!scope.environments.some((entry) => entry.environmentId === environmentId)) return false;
+      load();
+      return true;
+    },
   };
   return store;
 }
@@ -1131,6 +1138,40 @@ function storeFor(scope: BoardScope): BoardDataStore {
     stores.set(key, store);
   }
   return store;
+}
+
+/** How long an answer waits for its ask to be read again. */
+const RECHECK_TIMEOUT_MS = 12_000;
+
+/**
+ * Makes sure an environment's Boards were read, without error, within the last poll, reading them
+ * again when they weren't. False when they can't be: its machine is away, or the read failed.
+ */
+export async function freshenBoard(environmentId: string): Promise<boolean> {
+  const fresh = () => {
+    const last = lastResults.get(environmentId);
+    return (
+      last !== undefined &&
+      last.errors.length === 0 &&
+      last.statuses.every(
+        ({ readAt }) => readAt !== null && Date.now() - readAt < REFRESH_INTERVAL_MS,
+      )
+    );
+  };
+  // Nothing polls a Board while nothing shows one, as before the first read.
+  if (stores.size === 0 || fresh()) return true;
+  return await new Promise<boolean>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      stop();
+      resolve(fresh());
+    };
+    const stop = onBoardRead((read) => {
+      if (read === environmentId) finish();
+    });
+    const timer = setTimeout(finish, RECHECK_TIMEOUT_MS);
+    if (![...stores.values()].some((store) => store.recheck(environmentId))) finish();
+  });
 }
 
 const noSubscription = () => () => {};

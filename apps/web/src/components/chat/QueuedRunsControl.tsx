@@ -61,6 +61,7 @@ import { GuestMessageName } from "./guestMessageStyle";
 import { ModelMentionChip } from "./ModelMentionChip";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { BoardMessageText } from "~/fork/BoardMessageText";
+import { withoutAnswerMarkers } from "~/fork/threadAsks.logic";
 import { useCancelQueuedRun } from "~/fork/useCancelQueuedRun";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -331,7 +332,11 @@ export function QueuedRunsControl({
             ? ""
             : trimMessageText(
                 composerFileLinksToPlainText(
-                  replaceComposerContextReferences(item.text, (reference) => reference.label),
+                  // Fork: the ids an ask's answer carries are for its bot.
+                  replaceComposerContextReferences(
+                    withoutAnswerMarkers(item.text),
+                    (reference) => reference.label,
+                  ),
                 ),
               );
           const lastCollapsedRow = collapsible && !showAll && position === visibleItems.length - 1;

@@ -39,7 +39,7 @@ export interface AskLogStorage {
 export type OpenAsksByThread = ReadonlyMap<string, readonly ThreadAsk[]>;
 
 export interface ThreadAskCache {
-  /** Threads with an open ask, by sidebar key; a new map only when one changes. */
+  /** Listed threads with an open ask, by sidebar key; a new map only when one changes. */
   readonly snapshot: () => OpenAsksByThread;
   readonly subscribe: (listener: () => void) => () => void;
   /**
@@ -59,6 +59,9 @@ export interface ThreadAskCache {
   /** Forgets everything read from an environment the user removed, reads still running included. */
   readonly clearEnvironment: (environmentId: EnvironmentId) => void;
 }
+
+/** A failed read waits this many of its thread's intervals, unless the thread moves first. */
+const FAILED_EVERY = 10;
 
 interface ReadState {
   readonly state: string;
@@ -92,12 +95,12 @@ export function createThreadAskCache(options: {
   const running = new Map<string, Promise<unknown>>();
   const listeners = new Set<() => void>();
   let timer: ReturnType<typeof setTimeout> | null = null;
-  // Null until the first request says which threads are listed.
-  let scope: ReadonlySet<string> | null = null;
+  // None until a request says which threads are listed.
+  let scope: ReadonlySet<string> = new Set();
   const openInScope = (): OpenAsksByThread =>
     new Map(
       [...logs].flatMap(([key, log]) => {
-        const asks = scope === null || scope.has(key) ? openAsks(log) : [];
+        const asks = scope.has(key) ? openAsks(log) : [];
         return asks.length === 0 ? [] : [[key, asks] as const];
       }),
     );
@@ -111,13 +114,14 @@ export function createThreadAskCache(options: {
     const log = compactAskLog(read);
     if (JSON.stringify(logs.get(key)) === JSON.stringify(log)) return;
     logs.set(key, log);
-    if (scope !== null && !scope.has(key)) return;
+    if (!scope.has(key)) return;
     const asks = openAsks(log);
-    if (JSON.stringify(open.get(key) ?? []) === JSON.stringify(asks)) return;
-    const next = new Map(open);
-    if (asks.length === 0) next.delete(key);
-    else next.set(key, asks);
-    open = next;
+    if (JSON.stringify(open.get(key) ?? []) !== JSON.stringify(asks)) {
+      const next = new Map(open);
+      if (asks.length === 0) next.delete(key);
+      else next.set(key, asks);
+      open = next;
+    }
     emit();
   };
 
@@ -141,9 +145,13 @@ export function createThreadAskCache(options: {
   const dueAt = (key: string, request: AskReadRequest): number | null => {
     const last = reads.get(key);
     if (last === undefined) return 0;
-    if (last.failed) return last.at + options.retryAfterMs;
     if (last.state !== request.state) return 0;
-    return last.progress === request.progress ? null : last.at + request.progressEveryMs;
+    if (last.failed) {
+      return last.at + Math.min(options.retryAfterMs, request.progressEveryMs * FAILED_EVERY);
+    }
+    // Taking back a queued message moves nothing a row carries.
+    const queued = logs.get(key)?.some((entry) => entry.queued === true) === true;
+    return last.progress === request.progress && !queued ? null : last.at + request.progressEveryMs;
   };
 
   const pump = () => {
@@ -184,11 +192,7 @@ export function createThreadAskCache(options: {
       return () => listeners.delete(listener);
     },
     request: (requests, listed) => {
-      if (
-        scope === null ||
-        scope.size !== listed.size ||
-        [...listed].some((key) => !scope!.has(key))
-      ) {
+      if (scope.size !== listed.size || [...listed].some((key) => !scope.has(key))) {
         scope = listed;
         open = openInScope();
         emit();
@@ -201,10 +205,14 @@ export function createThreadAskCache(options: {
       }
       pump();
     },
-    readNow: async (ref) =>
-      openAsks(
-        await read(sidebarThreadKey({ environmentId: ref.environmentId, id: ref.threadId }), ref),
-      ),
+    readNow: async (ref) => {
+      const key = sidebarThreadKey({ environmentId: ref.environmentId, id: ref.threadId });
+      const log = await read(key, ref);
+      // Kept at the state of the last ordinary read, so the thread is still read again when due.
+      const { state, progress } = reads.get(key) ?? { state: "", progress: 0 };
+      options.storage?.save(key, { log: logs.get(key) ?? [], state, progress });
+      return openAsks(log);
+    },
     log: (key) => logs.get(key) ?? null,
     retryEnvironment: (environmentId) => {
       for (const [key, state] of reads) {

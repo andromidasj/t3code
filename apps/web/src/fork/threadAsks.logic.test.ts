@@ -4,10 +4,13 @@ import {
   ASK_LOG_TAIL,
   askAnswerMessage,
   askLogEntry,
+  askOutcomes,
+  askVersion,
   compactAskLog,
   joinAskLog,
   openAsks,
   parseAskEvents,
+  withoutAnswerMarkers,
   type AskMessage,
 } from "./threadAsks.logic";
 
@@ -73,20 +76,38 @@ describe("asks in a conversation", () => {
     expect(ask!.choices).toHaveLength(3);
   });
 
+  it("leaves the new question open when an answer to the one before it lands late", () => {
+    const first = bot(MERGE);
+    const [ask] = openAsks([first]);
+    const again = bot(MERGE.replace("to staging", "despite the failing check"));
+    const late = user(askAnswerMessage([{ ask: ask!, answer: "Merge it" }]));
+    expect(openAsks([first, again, late])).toMatchObject([{ messageId: again.messageId }]);
+    const outcomes = askOutcomes([first, late, again]);
+    expect(outcomes.get(askVersion(ask!))).toEqual({ state: "answered", answer: "Merge it" });
+    // Moved to another machine, the conversation may have other message ids.
+    expect(openIds([again, late])).toEqual([]);
+  });
+
   it("answers several asks in one message, with the user's note after them", () => {
     const text = askAnswerMessage(
       [
-        { ask: { id: "a", question: "Ship it?" }, answer: "Yes" },
-        { ask: { id: "b", question: "Which day?" }, answer: "Tuesday (ask:c) after lunch" },
+        { ask: { id: "a", question: "Ship it?", messageId: "m1" }, answer: "Yes" },
+        {
+          ask: { id: "b", question: "Which day?", messageId: "m2" },
+          answer: "Tuesday (ask:c) after lunch",
+        },
       ],
       "  Ping me when it is out.  ",
     );
     expect(text).toBe(
-      "**Ship it?**\nYes (ask:a)\n\n**Which day?**\nTuesday (ask c) after lunch (ask:b)\n\nPing me when it is out.",
+      "**Ship it?**\nYes <!-- ask:a answered:m1 -->\n\n**Which day?**\nTuesday (ask c) after lunch <!-- ask:b answered:m2 -->\n\nPing me when it is out.",
+    );
+    expect(withoutAnswerMarkers(text)).toBe(
+      "**Ship it?**\nYes\n\n**Which day?**\nTuesday (ask c) after lunch\n\nPing me when it is out.",
     );
     expect(user(text).events).toEqual([
-      { type: "answered", id: "a" },
-      { type: "answered", id: "b" },
+      { type: "answered", id: "a", askedBy: "m1", answer: "Yes" },
+      { type: "answered", id: "b", askedBy: "m2", answer: "Tuesday (ask c) after lunch" },
     ]);
   });
 
@@ -120,7 +141,7 @@ describe("asks in a conversation", () => {
       }),
     ]);
     expect(askAnswerMessage([{ ask: ask!, answer: "Yes" }])).toBe(
-      "**Merge the fix to main?**\nYes (ask:a)",
+      "**Merge the fix to main?**\nYes <!-- ask:a answered:m1 -->",
     );
   });
 });

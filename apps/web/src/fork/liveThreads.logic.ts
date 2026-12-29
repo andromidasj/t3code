@@ -14,13 +14,22 @@ import { isForkListedLineage } from "./sidebarLineage";
  * settled or snoozed.
  */
 export function isLiveThread(thread: EnvironmentThreadShell, now: string): boolean {
-  return (
-    thread.archivedAt === null &&
-    thread.settledOverride !== "settled" &&
-    isForkListedLineage(thread) &&
-    !effectiveSnoozed(thread, { now })
-  );
+  return isForkListedLineage(thread) && isUnparked(thread, now);
 }
+
+const isUnparked = (thread: EnvironmentThreadShell, now: string) =>
+  thread.archivedAt === null &&
+  thread.settledOverride !== "settled" &&
+  !effectiveSnoozed(thread, { now });
+
+/**
+ * A live thread whose conversation can hold an ask: also a workflow's agent, which the sidebar
+ * lists only while it needs the user.
+ */
+export const canHoldAsk = (thread: EnvironmentThreadShell, now: string): boolean =>
+  isUnparked(thread, now) &&
+  (isForkListedLineage(thread) ||
+    (thread.lineage.workflowStep === true && thread.lineage.sideChat !== true));
 
 /**
  * The list without the threads a Space's grid already shows, from every section; search still

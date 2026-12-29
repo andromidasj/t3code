@@ -94,6 +94,7 @@ import type { ChatMarkdownContextReference } from "../ChatMarkdown";
 import { cn } from "~/lib/utils";
 import { BoardMessageText } from "~/fork/BoardMessageText";
 import { withoutScheduledDeliveryDirective } from "~/fork/scheduledDelivery";
+import { withoutAnswerMarkers } from "~/fork/threadAsks.logic";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
@@ -1554,7 +1555,7 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
             >
               {(text) => (
                 <UserMessageBody
-                  text={text}
+                  text={withoutAnswerMarkers(text)}
                   renderContextReference={props.renderContextReference}
                   skills={props.skills}
                   markdownCwd={props.markdownCwd}

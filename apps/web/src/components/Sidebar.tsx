@@ -283,7 +283,6 @@ import { useForkSettings } from "~/fork/forkSettings";
 import { useInboxShown } from "~/fork/InboxItemScope";
 import { overlayOwnsKey } from "~/fork/inboxKeys";
 import { inboxDigitChordLabels } from "~/fork/inboxShortcuts.logic";
-import { NO_THREAD_NEEDS } from "~/fork/threadsInbox.logic";
 import { planThreadsInboxAdvance } from "~/fork/threadsInboxAdvance";
 import { ThreadsInboxNav } from "~/fork/ThreadsInboxNav";
 import { forkRowNeed } from "~/fork/threadsInboxRow";
@@ -2165,15 +2164,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's settle handler in the module-level settleAndAdvance registry
   useEffect(() => registerSettleAndAdvance(attemptSettleStable), [attemptSettleStable]);
   // Send-and-next stops at the end of the list (new thread) instead of wrapping to the top.
-  const readForkNeeds = useStableCallback(() => forkInbox?.needs ?? NO_THREAD_NEEDS);
+  const readForkShown = useStableCallback(() =>
+    forkInbox === null || forkInboxSpaceId === null
+      ? null
+      : { spaceId: forkInboxSpaceId, order: orderedRowKeys, needs: forkInbox.needs },
+  );
   const planNextThreadStable = useStableCallback((threadRef: ScopedThreadRef) =>
     forkInbox === null
       ? (planForwardNavigation(scopedThreadKey(threadRef), undefined, false) ?? (() => {}))
       : // Fork: on to the next thread that needs the user, where threads are the inbox.
         planThreadsInboxAdvance({
           ref: threadRef,
-          order: orderedRowKeys,
-          readNeeds: readForkNeeds,
+          readShown: readForkShown,
           open: (ref) => void navigateToThread(ref),
         }),
   );

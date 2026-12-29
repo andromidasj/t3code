@@ -35,14 +35,16 @@ export const openAsk = (key: string, version: string): void =>
 
 export const foldAsks = (key: string, folded: boolean): void => patch(key, { folded });
 
-/** Keeps `pick` for the ask and opens the next one left. Returns the panel as it then is. */
+/** Keeps the answer to `ask` and opens the next one left. Returns the panel as it then is. */
 export function pickAsk(
   key: string,
   asks: readonly ThreadAsk[],
-  version: string,
-  pick: AskPick,
+  ask: ThreadAsk,
+  { answer, choice }: Pick<AskPick, "answer" | "choice">,
 ): AskPanelModel {
   const state = read(key);
+  const version = askVersion(ask);
+  const pick = { answer, choice, done: true, question: ask.question };
   const skipped = new Set(state.skipped);
   skipped.delete(version);
   const picks = { ...state.picks, [version]: pick };
@@ -52,21 +54,33 @@ export function pickAsk(
   return askPanelModel(asks, next);
 }
 
-/** Keeps what the user writes as the ask's answer, and the ask open under it. */
-export function writeAsk(key: string, version: string, answer: string): void {
+/** Keeps what the user is writing to answer `ask`, and the ask open under it. */
+export function writeAsk(key: string, ask: ThreadAsk, answer: string): void {
   const state = read(key);
+  const version = askVersion(ask);
   const skipped = new Set(state.skipped);
   skipped.delete(version);
-  const picks = { ...state.picks, [version]: { answer, choice: null } };
+  const pick = { answer, choice: null, done: false, question: ask.question };
+  const picks = { ...state.picks, [version]: pick };
   patch(key, { picks, skipped, opened: version });
 }
 
 export const setAskProblem = (key: string, problem: string | null): void => patch(key, { problem });
 
-/** Leaves the ask open for later and opens the next one left. Returns the panel as it then is. */
+/** Drops an answer that never went out. */
+export function dropPick(key: string, version: string): void {
+  const { [version]: _pick, ...picks } = read(key).picks;
+  patch(key, { picks });
+}
+
+/**
+ * Leaves the ask open for later, with any words begun, and opens the next one left. Returns the
+ * panel as it then is.
+ */
 export function skipAsk(key: string, asks: readonly ThreadAsk[], version: string): AskPanelModel {
   const state = read(key);
-  const { [version]: _pick, ...picks } = state.picks;
+  const { [version]: was, ...others } = state.picks;
+  const picks = was?.choice === null ? { ...others, [version]: { ...was, done: false } } : others;
   const skipped = new Set(state.skipped).add(version);
   const opened = askAfter(askPanelModel(asks, { ...state, picks, skipped }), version);
   const next = { ...state, picks, skipped, opened };

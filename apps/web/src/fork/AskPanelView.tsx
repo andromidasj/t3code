@@ -1,9 +1,18 @@
 import { useGT } from "gt-react";
-import { CheckIcon, ChevronDownIcon, CircleIcon, MinusIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CircleIcon,
+  MessageCircleQuestionIcon,
+  MinusIcon,
+  TextSearchIcon,
+  XIcon,
+} from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { ComposerBanner } from "~/components/chat/ComposerBanner";
+import { MessageCopyButton } from "~/components/chat/MessageCopyButton";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 import { Spinner } from "~/components/ui/spinner";
@@ -11,7 +20,7 @@ import { Textarea } from "~/components/ui/textarea";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
-import type { AskPanelModel, AskPanelRow } from "./askPanel.logic";
+import type { AskPanelModel, AskPanelRow, UnsentPick } from "./askPanel.logic";
 
 // Longer choices read better as a column of rows than as wrapping buttons.
 const INLINE_CHOICE_LENGTH = 44;
@@ -31,8 +40,12 @@ export interface AskPanelViewProps {
   readonly onOpen: (version: string) => void;
   readonly onChoose: (row: AskPanelRow, choice: number) => void;
   readonly onWords: (row: AskPanelRow, text: string) => void;
-  readonly onWordsDone: (row: AskPanelRow) => void;
+  /** The words are finished; `send` sends every answer now. */
+  readonly onWordsDone: (row: AskPanelRow, send: boolean) => void;
   readonly onSkip: (row: AskPanelRow) => void;
+  readonly onShowInChat: (row: AskPanelRow) => void;
+  /** Absent where side chats aren't available. */
+  readonly onExplain: ((row: AskPanelRow) => void) | undefined;
   readonly onSend: () => void;
 }
 
@@ -270,20 +283,20 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow; readonl
                 className={cn(
                   "flex min-h-8 max-w-full cursor-pointer items-center gap-2 rounded-lg border px-2 py-1 text-start text-foreground text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-64 pointer-coarse:min-h-11",
                   picked
-                    ? "border-foreground/60 bg-foreground/8"
-                    : choice.recommended
-                      ? "border-primary/45 bg-primary/6 hover:bg-primary/12"
-                      : "border-input bg-popover hover:bg-accent dark:bg-input/32 dark:hover:bg-input/64",
+                    ? "border-primary/60 bg-primary/12"
+                    : "border-input bg-popover hover:bg-accent dark:bg-input/32 dark:hover:bg-input/64",
                 )}
               >
                 {index < 9 || picked ? (
-                  <Kbd>
-                    {picked ? (
-                      <CheckIcon aria-label={gt`Picked`} />
-                    ) : (
-                      `${props.digitPrefix}${index + 1}`
-                    )}
-                  </Kbd>
+                  <span className="shrink-0 whitespace-nowrap">
+                    <Kbd>
+                      {picked ? (
+                        <CheckIcon aria-label={gt`Picked`} />
+                      ) : (
+                        `${props.digitPrefix}${index + 1}`
+                      )}
+                    </Kbd>
+                  </span>
                 ) : null}
                 <span className="min-w-0 font-medium" dir={textDirection(choice.label)}>
                   {choice.label}
@@ -313,21 +326,20 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow; readonl
               if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
               event.preventDefault();
               event.stopPropagation();
-              if (event.metaKey || event.ctrlKey) props.onSend();
-              else props.onWordsDone(row);
+              props.onWordsDone(row, event.metaKey || event.ctrlKey);
             }}
           />
           <Button
             size="sm"
             variant="outline"
-            disabled={sending || row.state !== "picked" || pick?.choice !== null}
-            onClick={() => props.onWordsDone(row)}
+            disabled={sending || pick?.choice !== null || pick.answer.trim() === ""}
+            onClick={() => props.onWordsDone(row, false)}
           >
             {only ? gt({ context: "send the answers" })`Send` : gt`Next`}
           </Button>
         </div>
       ) : null}
-      <div className="-ms-2 flex items-center gap-1">
+      <div className="-ms-2 flex flex-wrap items-center gap-x-1">
         {writing ? null : (
           <Button
             size="xs"
@@ -346,7 +358,60 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow; readonl
         >
           {gt({ context: "leave this question open and go on" })`Skip for now`}
         </Button>
+        <Button size="xs" variant="ghost-muted" onClick={() => props.onShowInChat(row)}>
+          <TextSearchIcon aria-hidden />
+          <span className="sr-only @sm:not-sr-only">
+            {gt({ context: "scroll the chat to where the question was asked" })`Show in chat`}
+          </span>
+        </Button>
+        {props.onExplain === undefined ? null : (
+          <Button size="xs" variant="ghost-muted" onClick={() => props.onExplain?.(row)}>
+            <MessageCircleQuestionIcon aria-hidden />
+            <span className="sr-only @sm:not-sr-only">
+              {gt({ context: "ask the bot to explain its question in a side chat" })`Explain`}
+            </span>
+          </Button>
+        )}
       </div>
     </div>
+  );
+}
+
+/** Answers that never went out, because their question changed or closed first. */
+export function UnsentAnswers(props: {
+  readonly picks: readonly UnsentPick[];
+  readonly onDismiss: (version: string) => void;
+}) {
+  const gt = useGT();
+  return (
+    <ComposerBanner.Attachment>
+      <ComposerBanner.Root data-testid="ask-unsent" variant="warning">
+        {props.picks.map(({ version, question, answer }) => (
+          <ComposerBanner.Row key={version}>
+            <ComposerBanner.Content>
+              <span className="min-w-0 flex-1 py-1 wrap-anywhere">
+                <span className="block text-muted-foreground" dir={textDirection(question)}>
+                  {gt`Not sent, the question changed or closed: ${{ question }}`}
+                </span>
+                <span className="line-clamp-3 text-foreground" dir={textDirection(answer)}>
+                  {answer}
+                </span>
+              </span>
+            </ComposerBanner.Content>
+            <ComposerBanner.Actions>
+              <MessageCopyButton text={answer} />
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt`Dismiss`}
+                onClick={() => props.onDismiss(version)}
+              >
+                <XIcon />
+              </Button>
+            </ComposerBanner.Actions>
+          </ComposerBanner.Row>
+        ))}
+      </ComposerBanner.Root>
+    </ComposerBanner.Attachment>
   );
 }

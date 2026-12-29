@@ -5,6 +5,7 @@ import { askPanelKey, clearSentPicks, readAskPanel, setAskProblem } from "./askP
 import { holdAsks } from "./askSend";
 import { readOpenAsks } from "./threadAskStore";
 import { askAnswerMessage } from "./threadAsks.logic";
+import { readThreadsInboxSpace } from "./threadsInboxMode";
 
 const BLOCKED = {
   changed: msg("The question changed or was answered elsewhere, so nothing was sent."),
@@ -24,6 +25,7 @@ export interface AskPicksSend {
 }
 
 const picksOf = (ref: ScopedThreadRef) => {
+  if (readThreadsInboxSpace() === null) return [];
   const key = askPanelKey(ref);
   return readAskPanel(key, readOpenAsks().get(key) ?? []).answers;
 };

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { WorkflowRunsSnapshot } from "@t3tools/contracts/workflow";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -14,11 +15,14 @@ import { sharedResult } from "./sharedResult";
 import { resolveSpaces, type SidebarSpace } from "./spaces.logic";
 import {
   spaceWorkflowSnapshot,
+  threadWorkflowQuestions,
+  waitingWorkflows,
   workflowWaits,
   type MachineWorkflows,
+  type ThreadWorkflowQuestion,
   type WorkflowWaits,
 } from "./spaceWorkflows.logic";
-import { threadsInboxSpaces } from "./threadsInboxMode";
+import { threadsInboxSpaces, useThreadsInboxSpace } from "./threadsInboxMode";
 
 // The server's own count can't be told by Space, so the runs themselves are watched.
 const liveWorkflowsAtom = Atom.make((get) =>
@@ -37,7 +41,8 @@ const machineWorkflowsAtom = Atom.make((get): readonly MachineWorkflows[] => {
   );
   const saved = get(savedWorkflowWaitsAtom);
   return get(environmentSummaries.environmentIdsAtom).flatMap((environmentId) => {
-    const snapshot = live.get(environmentId) ?? saved[environmentId] ?? null;
+    const listed = live.get(environmentId);
+    const snapshot = listed ? waitingWorkflows(listed) : (saved[environmentId] ?? null);
     return snapshot === null ? [] : [{ environmentId, snapshot, reached: live.has(environmentId) }];
   });
 });
@@ -93,6 +98,20 @@ export function useSaveWorkflowWaits(): void {
     }
     for (const environmentId of off) saveWorkflowWaits(environmentId, null);
   }, [live, off]);
+}
+
+const NO_QUESTIONS: readonly ThreadWorkflowQuestion[] = [];
+
+/** The open workflow questions that belong to the thread, while its Space's threads are the inbox. */
+export function useThreadWorkflowQuestions(
+  threadRef: ScopedThreadRef,
+): readonly ThreadWorkflowQuestion[] {
+  const settings = useForkSettings();
+  const watched = useThreadsInboxSpace() !== null;
+  const machines = useAtomValue(watched ? machineWorkflowsAtom : noMachinesAtom);
+  return watched
+    ? threadWorkflowQuestions(machines, resolveSpaces(settings), threadRef)
+    : NO_QUESTIONS;
 }
 
 /** The Space the Workflows page is narrowed to, while it still exists. */

@@ -63,6 +63,7 @@ it("stops an answer whose ask was answered elsewhere, asked anew or can't be che
 it("keeps a sent answer's asks aside until the conversation shows it, or it never does", async () => {
   const { cache, say } = thread();
   say("m1", "assistant", ask("ship", "Ship it?"));
+  cache.request([], new Set(["mac:t1"]));
   const [ship] = await cache.readNow(REF);
   const sending = () => askSending(REF, askVersion(ship!));
   const lost = holdAsks(REF, [ship!], cache)!.sent("m2");

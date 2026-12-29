@@ -60,13 +60,19 @@ describe("what needs the user", () => {
   it("reading clears a finished reply only", () => {
     const failed = shell("failed");
     const approval = { ...shell(), hasPendingApprovals: true };
-    expect(need(shell())).toEqual({ kind: "reply", since: at(ENDED), asks: 0 });
+    expect(need(shell())).toEqual({
+      kind: "reply",
+      since: at(ENDED),
+      asks: 0,
+      onlyAsks: false,
+    });
     expect(need(shell(), { read: true })).toBeNull();
     expect(need(failed, { read: true })?.kind).toBe("failed");
     expect(need(approval, { read: true })?.kind).toBe("approval");
     expect(need(shell(), { read: true, asks: [ask] })).toEqual({
       kind: "ask",
       since: ask.since,
+      onlyAsks: true,
       asks: 1,
     });
   });
@@ -97,7 +103,10 @@ describe("what needs the user", () => {
 describe("the one list", () => {
   const waits = (entries: Record<string, number>, kind: ThreadNeedKind = "ask") =>
     new Map<string, ThreadNeed>(
-      Object.entries(entries).map(([key, since]) => [key, { kind, since, asks: 1 }]),
+      Object.entries(entries).map(([key, since]) => [
+        key,
+        { kind, since, asks: 1, onlyAsks: true },
+      ]),
     );
   const base = { listed: ["a", "b", "c", "d"], working: ["w"], hidden: ["lane"], held: null };
   const keyOf = (key: string) => key;
@@ -136,12 +145,18 @@ describe("the one list", () => {
   it("goes on to the next one that needs the user, in the order shown, and past the end", () => {
     const order = ["b", "c", "a", "d"];
     const needs = waits({ b: 1, c: 3 });
-    const next = (current: string | null, passedOver = new Set<string>()) =>
-      nextNeedingKey({ order, current, needs, passedOver });
+    const next = (current: string | null, skipped = new Set<string>()) =>
+      nextNeedingKey({ order, current, needs, skipped });
     expect(next("b")).toBe("c");
     expect(next("c")).toBe("b");
     expect(next("d")).toBe("b");
     expect(next("c", new Set(["b"]))).toBeNull();
+    // Skipping its questions doesn't hide what else it waits with.
+    const both = need({ ...shell(), hasPendingApprovals: true }, { asks: [ask], read: true })!;
+    expect(both).toMatchObject({ kind: "approval", asks: 1, onlyAsks: false });
+    expect(
+      nextNeedingKey({ order, current: "c", needs: new Map([["b", both]]), skipped: new Set("b") }),
+    ).toBe("b");
     expect(next(null)).toBe("b");
   });
 });

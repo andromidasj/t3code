@@ -686,14 +686,20 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
 
      The same id later replaces the ask; `<!-- ask:mergeUndo closed -->` withdraws it; no list means
      an answer in words. Fenced code asks nothing. Any other message leaves it open. An answer is an ordinary
-     message of yours with the question, your choice and `(ask:mergeUndo)` at a line's end, which
-     is what closes it: an ask can stay too long but never vanish.
+     message of yours with the question, your choice and `<!-- ask:mergeUndo answered:<message id> -->` at a
+     line's end, which is what closes it: an ask can stay too long but never vanish. The web chat and the
+     official iOS app hide the comment; `(ask:mergeUndo)` typed at a line's end counts too.
      The panel over the message box shows one question at a time. A lone ask sends as you pick;
      of several, all go in one message after the last pick or skip, or with ⌘Enter ("Send 2 now"). Digits
      pick (⌥ with a digit while typing). A skipped ask stays open and is passed over by "next"
      until the app reloads. With a message typed, picks wait for it and go along with ⌘Enter; Enter
      sends the message alone. Just before sending, the asks are read again, and an answer whose ask
-     changed or closed meanwhile isn't sent. After a send: a tick, then the next thread that needs you,
+     changed or closed meanwhile isn't sent: the panel keeps showing it, to copy or dismiss. **Answer in
+     words** is its own field, and a draft in it outlasts a switch of question or thread, not a reload.
+     **Show in chat** goes to the question in the conversation, however far back, and **Explain** asks the
+     bot about it in a side chat, where nothing answers or closes the ask. While the panel is open the
+     chat shows an open ask as its question alone and an answered one with your answer; **Show full text**
+     opens the rest, and with the panel folded the chat has it all. After a send: a tick, then the next thread that needs you,
      with the side panels closed, or "All clear".
      Workflows counts the open questions and the runs paused for a person on every connected
      machine, for runs tagged `space:<name>` (the Space's name in lower case with dashes, or the tag
@@ -701,7 +707,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      waiting runs a machine reports without saying whose they are. A machine that can't be reached keeps what
      last waited there in the count and its threads' open asks in the list, a restart included; answering
      one says that nothing was sent. It opens Workflows on Needs you with only this Space's
-     runs, one machine at a time, with a button for each. A run that waits marks its Space's dot too.
+     runs, one machine at a time, with a button for each. An open question of a run tagged
+     `thread:<thread id>` on the thread's own machine also shows over that thread's message box, under any
+     asks, with **Open** to answer it there; the thread doesn't need you for it. A run that waits marks its Space's dot too.
 
    - Artifacts: the pages, plans and images your bots make, with every version of each. Its row is
      under Projects in the Inbox's places, or under Board with Spaces off, and its number is how

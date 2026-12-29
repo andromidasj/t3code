@@ -6,6 +6,7 @@ import { HOME_SPACE, type SidebarSpace } from "./spaces.logic";
 import {
   spaceWorkflowSnapshot,
   spaceWorkflowSlug,
+  threadWorkflowQuestions,
   waitingWorkflows,
   workflowWaits,
 } from "./spaceWorkflows.logic";
@@ -45,12 +46,14 @@ const list = (
   questions: asking.map((runId) => ({
     runId,
     name: "ok",
-    request: {},
+    request: { title: "Merge it?" },
     askedAt: "2026-03-01T10:00:00.000Z",
     thread: null,
   })),
   ...(unlisted === undefined ? {} : { unlisted }),
 });
+
+const waiting = (...listed: Parameters<typeof list>) => waitingWorkflows(list(...listed));
 
 describe("workflows by Space", () => {
   it("counts questions and runs paused for a person, on every machine, by the Space's tag", () => {
@@ -59,7 +62,7 @@ describe("workflows by Space", () => {
         {
           environmentId: LAPTOP,
           reached: true,
-          snapshot: list(
+          snapshot: waiting(
             [
               run("asks", { tags: ["space:harbour-cafe"], status: "waiting" }),
               run("paused-asks", { tags: ["space:plants"], status: "paused" }),
@@ -72,7 +75,9 @@ describe("workflows by Space", () => {
         {
           environmentId: TOWER,
           reached: true,
-          snapshot: list([run("paused", { tags: ["nightly", "space:plants"], status: "paused" })]),
+          snapshot: waiting([
+            run("paused", { tags: ["nightly", "space:plants"], status: "paused" }),
+          ]),
         },
       ],
       resolved,
@@ -103,7 +108,13 @@ describe("workflows by Space", () => {
 
   it("keeps what a full list leaves out apart, since its Space can't be told", () => {
     const waits = workflowWaits(
-      [{ environmentId: LAPTOP, reached: true, snapshot: list([], [], { runs: 2, questions: 3 }) }],
+      [
+        {
+          environmentId: LAPTOP,
+          reached: true,
+          snapshot: waiting([], [], { runs: 2, questions: 3 }),
+        },
+      ],
       resolved,
     );
     expect(waits.bySpace.size).toBe(0);
@@ -128,6 +139,31 @@ describe("workflows by Space", () => {
     );
     expect(waits.bySpace.get("garden")).toMatchObject({ count: 1, machines: [{ reached: false }] });
     expect(waits.bySpace.get("harbour")?.count).toBe(1);
+  });
+
+  it("gives a thread the open questions of its own machine's runs tagged for it", () => {
+    const snapshot = list(
+      [
+        run("merge", { tags: ["space:plants", "thread:t1"] }),
+        run("child", { parentRunId: "merge" }),
+        run("other", { tags: ["thread:t2"] }),
+        run("quiet", { tags: ["thread:t1"] }),
+      ],
+      ["merge", "child", "other"],
+    );
+    const machines = [
+      { environmentId: LAPTOP, snapshot: waitingWorkflows(snapshot), reached: false },
+      { environmentId: TOWER, snapshot: null, reached: false },
+    ];
+    const of = (environmentId: EnvironmentId, threadId: string) =>
+      threadWorkflowQuestions(machines, resolved, { environmentId, threadId });
+    const question = { name: "ok", title: "Merge it?", spaceId: "garden", reached: false };
+    expect(of(LAPTOP, "t1")).toEqual([
+      { ...question, runId: "merge", environmentId: LAPTOP },
+      { ...question, runId: "child", environmentId: LAPTOP },
+    ]);
+    expect(of(LAPTOP, "t")).toEqual([]);
+    expect(of(TOWER, "t1")).toEqual([]);
   });
 
   it("takes a tag typed with or without its prefix", () => {

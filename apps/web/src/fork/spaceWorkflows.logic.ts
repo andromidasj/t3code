@@ -1,9 +1,11 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { readWorkflowQuestion } from "@t3tools/client-runtime/workflows";
 import type { WorkflowRun, WorkflowRunsSnapshot } from "@t3tools/contracts/workflow";
 
 import type { ResolvedSpaces, SidebarSpace } from "./spaces.logic";
 
 const TAG_PREFIX = "space:";
+const THREAD_PREFIX = "thread:";
 
 /** What of a run says whose it is and whether it waits. */
 type ListedRun = Pick<
@@ -11,16 +13,22 @@ type ListedRun = Pick<
   "runId" | "parentRunId" | "tags" | "status" | "resumesAt" | "title"
 >;
 
+interface ListedQuestion {
+  readonly runId: string;
+  readonly name: string;
+  readonly title: string;
+}
+
 export interface WorkflowList {
   readonly runs: readonly ListedRun[];
-  readonly questions: ReadonlyArray<{ readonly runId: string }>;
+  readonly questions: readonly ListedQuestion[];
   readonly unlisted?: WorkflowRunsSnapshot["unlisted"];
 }
 
 const pausedForPerson = (run: ListedRun) => run.status === "paused" && run.resumesAt === null;
 
 /** The list's waiting runs and questions, with the runs above them, whose tags say whose they are. */
-export function waitingWorkflows(list: WorkflowList): WorkflowList {
+export function waitingWorkflows(list: WorkflowRunsSnapshot): WorkflowList {
   const byId = new Map(list.runs.map((run) => [run.runId, run]));
   const kept = new Set<string>();
   const keep = (runId: string | null) => {
@@ -41,7 +49,11 @@ export function waitingWorkflows(list: WorkflowList): WorkflowList {
         resumesAt,
         title,
       })),
-    questions: list.questions.map(({ runId }) => ({ runId })),
+    questions: list.questions.map((question) => ({
+      runId: question.runId,
+      name: question.name,
+      title: readWorkflowQuestion(question).title,
+    })),
     ...(list.unlisted === undefined ? {} : { unlisted: list.unlisted }),
   };
 }
@@ -71,21 +83,59 @@ export function workflowRunSpaces(
     const name = spaceWorkflowSlug(space);
     if (name !== "" && !spaceBySlug.has(name)) spaceBySlug.set(name, space.id);
   }
-  const byId = new Map(runs.map((run) => [run.runId, run]));
+  const tagsOf = nearestTags(runs, (tag) => tag.toLowerCase().startsWith(TAG_PREFIX));
   return (runId) => {
+    const named = tagsOf(runId).map((tag) => spaceBySlug.get(slug(tag.slice(TAG_PREFIX.length))));
+    return named.find((id) => id !== undefined) ?? resolved.defaultSpace.id;
+  };
+}
+
+/** A run's own tags `matches` takes, or those of the nearest run above it that has any. */
+function nearestTags(runs: readonly ListedRun[], matches: (tag: string) => boolean) {
+  const byId = new Map(runs.map((run) => [run.runId, run]));
+  return (runId: string): readonly string[] => {
     const seen = new Set<string>();
     let run = byId.get(runId);
     while (run !== undefined && !seen.has(run.runId)) {
       seen.add(run.runId);
-      const tags = (run.tags ?? []).filter((tag) => tag.toLowerCase().startsWith(TAG_PREFIX));
-      if (tags.length > 0) {
-        const named = tags.map((tag) => spaceBySlug.get(slug(tag.slice(TAG_PREFIX.length))));
-        return named.find((id) => id !== undefined) ?? resolved.defaultSpace.id;
-      }
+      const tags = (run.tags ?? []).filter(matches);
+      if (tags.length > 0) return tags;
       run = run.parentRunId === null ? undefined : byId.get(run.parentRunId);
     }
-    return resolved.defaultSpace.id;
+    return [];
   };
+}
+
+/** An open workflow question that belongs to a thread, which points to it. */
+export interface ThreadWorkflowQuestion extends ListedQuestion {
+  readonly environmentId: EnvironmentId;
+  readonly spaceId: string;
+  /** False while its machine can't be reached: it was open when it last was. */
+  readonly reached: boolean;
+}
+
+/**
+ * The questions of the runs tagged `thread:<its id>` on the thread's own machine, those they
+ * invoked included.
+ */
+export function threadWorkflowQuestions(
+  machines: readonly MachineWorkflows[],
+  resolved: Pick<ResolvedSpaces, "spaces" | "defaultSpace">,
+  thread: { readonly environmentId: EnvironmentId; readonly threadId: string },
+): readonly ThreadWorkflowQuestion[] {
+  const machine = machines.find((entry) => entry.environmentId === thread.environmentId);
+  if (machine?.snapshot == null) return [];
+  const { runs, questions } = machine.snapshot;
+  const tagsOf = nearestTags(runs, (tag) => tag.startsWith(THREAD_PREFIX));
+  const spaceOf = workflowRunSpaces(runs, resolved);
+  return questions
+    .filter(({ runId }) => tagsOf(runId).includes(THREAD_PREFIX + thread.threadId))
+    .map((question) => ({
+      ...question,
+      environmentId: thread.environmentId,
+      spaceId: spaceOf(question.runId),
+      reached: machine.reached,
+    }));
 }
 
 /** One machine's part of what waits on the user in a Space. */

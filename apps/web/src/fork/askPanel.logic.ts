@@ -5,6 +5,10 @@ export interface AskPick {
   readonly answer: string;
   /** The choice picked; null for an answer in the user's words. */
   readonly choice: number | null;
+  /** False while the user is still writing it, which no send takes along. */
+  readonly done: boolean;
+  /** The question it answers, to name it once that is no longer open. */
+  readonly question: string;
 }
 
 /** A thread's panel: picks and skips are of one ask as asked (askVersion), so a new one is open. */
@@ -52,7 +56,7 @@ export function askPanelModel(
   const rows = asks.map((ask): AskPanelRow => {
     const version = askVersion(ask);
     const pick = state.picks[version] ?? null;
-    const picked = pick !== null && pick.answer.trim() !== "";
+    const picked = pick !== null && pick.done && pick.answer.trim() !== "";
     return {
       ask,
       version,
@@ -71,6 +75,27 @@ export function askPanelModel(
     left: rows.filter((row) => row.state === "left").length,
   };
 }
+
+export interface UnsentPick extends AskPick {
+  readonly version: string;
+}
+
+/**
+ * Picks and words for asks that are no longer open: the bot asked anew or closed them, or they
+ * were answered elsewhere. They never go to the ask that came instead.
+ */
+export const unsentPicks = (
+  asks: readonly ThreadAsk[],
+  state: AskPanelState,
+  sending: ReadonlySet<string> | undefined,
+): readonly UnsentPick[] => {
+  const open = new Set(asks.map(askVersion));
+  return Object.entries(state.picks).flatMap(([version, pick]) =>
+    pick.answer.trim() === "" || open.has(version) || sending?.has(version) === true
+      ? []
+      : [{ ...pick, version }],
+  );
+};
 
 /** The next ask to open after `version` is picked or skipped: the next one left, from the top again. */
 export function askAfter(model: AskPanelModel, version: string): string | null {

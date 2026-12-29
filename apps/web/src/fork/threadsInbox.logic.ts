@@ -15,6 +15,8 @@ export interface ThreadNeed {
   readonly since: number;
   /** How many asks are open in it. */
   readonly asks: number;
+  /** It waits only with its asks, so skipping them all leaves nothing in it for now. */
+  readonly onlyAsks: boolean;
 }
 
 const ms = (value: string | null | undefined): number => Date.parse(value ?? "");
@@ -70,11 +72,17 @@ export function threadNeed(input: {
       : asks.length > 0
         ? "ask"
         : ended;
-  return kind === null ? null : { kind, since: Math.min(...since), asks: asks.length };
+  return kind === null
+    ? null
+    : {
+        kind,
+        since: Math.min(...since),
+        asks: asks.length,
+        onlyAsks: request === null && ended === null,
+      };
 }
 
 export type ThreadNeeds = ReadonlyMap<string, ThreadNeed>;
-export const NO_THREAD_NEEDS: ThreadNeeds = new Map();
 
 /** Where the open thread's row was when it was opened, which it keeps while it stays open. */
 export interface HeldRow {
@@ -158,15 +166,23 @@ export function heldRow<T>(
 export function nextNeedingKey(input: {
   readonly order: readonly string[];
   readonly current: string | null;
-  readonly needs: Pick<ThreadNeeds, "has">;
-  /** Threads whose asks the user skipped for now. */
-  readonly passedOver: ReadonlySet<string>;
+  readonly needs: ThreadNeeds;
+  /** Threads whose asks the user skipped for now, which anything else still brings back. */
+  readonly skipped: ReadonlySet<string>;
 }): string | null {
   const { order, current } = input;
   const at = current === null ? -1 : order.indexOf(current);
   return (
     [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].find(
-      (key) => key !== current && input.needs.has(key) && !input.passedOver.has(key),
+      (key) =>
+        key !== current && input.needs.has(key) && !passesOver(key, input.needs, input.skipped),
     ) ?? null
   );
 }
+
+/** Whether moving on passes the thread over: it waits only with asks the user skipped. */
+export const passesOver = (
+  key: string,
+  needs: ThreadNeeds,
+  skipped: ReadonlySet<string>,
+): boolean => skipped.has(key) && needs.get(key)?.onlyAsks === true;

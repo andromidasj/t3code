@@ -7,6 +7,8 @@ import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2RunStatus,
+  OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
@@ -61,6 +63,12 @@ const olderRead = createEnvironmentCommand(connectionAtomRuntime, {
   },
 });
 
+const UNSTARTED: ReadonlySet<OrchestrationV2RunStatus> = new Set([
+  "preparing",
+  "queued",
+  "starting",
+]);
+
 type Sent = Pick<
   OrchestrationV2ConversationMessage,
   "createdBy" | "senderThreadId" | "linkedSender" | "scheduledTaskId"
@@ -93,25 +101,40 @@ export function askLogFromItems(
   });
 }
 
-/** The user's messages waiting for the running turn to end, which have no place in it yet. */
+/**
+ * The user's messages waiting for the running turn to end, which have no place in it yet. The
+ * window also holds older prompts it left the items of out, and ones taken back before they ran.
+ */
 export function queuedAskLog(
-  messages: ReadonlyArray<OrchestrationV2ConversationMessage>,
-  items: ReadonlyArray<Pick<OrchestrationV2ProjectedTurnItem, "item">>,
+  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs" | "visibleTurnItems">,
 ): readonly AskLogEntry[] {
   const placed = new Set(
-    items.flatMap(({ item }) => (item.type === "user_message" ? [String(item.messageId)] : [])),
+    projection.visibleTurnItems.flatMap(({ item }) =>
+      item.type === "user_message" ? [String(item.messageId)] : [],
+    ),
   );
-  return messages.flatMap((message) =>
-    message.role !== "user" || placed.has(message.id) || !isFromUser(message)
+  const waiting = new Set(
+    projection.runs.flatMap((run) =>
+      run.startedAt === null && UNSTARTED.has(run.status) ? [String(run.userMessageId)] : [],
+    ),
+  );
+  return projection.messages.flatMap((message) =>
+    message.role !== "user" ||
+    placed.has(message.id) ||
+    !waiting.has(message.id) ||
+    !isFromUser(message)
       ? []
       : [
-          askLogEntry({
-            messageId: message.id,
-            role: "user",
-            text: message.text,
-            at: DateTime.toEpochMillis(message.createdAt),
-            fromUser: true,
-          }),
+          {
+            ...askLogEntry({
+              messageId: message.id,
+              role: "user",
+              text: message.text,
+              at: DateTime.toEpochMillis(message.createdAt),
+              fromUser: true,
+            }),
+            queued: true,
+          },
         ],
   );
 }
@@ -131,14 +154,14 @@ export const readThreadAskLog: AskLogReader = async ({ environmentId, threadId }
   );
   if (newest._tag !== "Success") throw new Error("The thread's messages did not load.");
   const { projection } = newest.value;
-  let log: readonly AskLogEntry[] = askLogFromItems(projection.visibleTurnItems).concat(
-    queuedAskLog(projection.messages, projection.visibleTurnItems),
-  );
+  const queued = queuedAskLog(projection);
+  const placed = known?.filter((entry) => entry.queued === undefined) ?? null;
+  let log = askLogFromItems(projection.visibleTurnItems);
   let cursor = newest.value.hasMoreHistory ? newest.value.historyCursor : null;
   for (;;) {
-    const joined = known === null ? null : joinAskLog(known, log);
-    if (joined !== null) return joined;
-    if (cursor === null) return log;
+    const joined = placed === null ? null : joinAskLog(placed, log);
+    if (joined !== null) return joined.concat(queued);
+    if (cursor === null) return log.concat(queued);
     const page = await runAtomCommand(
       appAtomRegistry,
       olderRead,

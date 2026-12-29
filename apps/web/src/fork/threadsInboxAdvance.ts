@@ -6,7 +6,7 @@ import { useRightPanelStore } from "~/rightPanelStore";
 
 import { readAskPanel, readSkippedThreads } from "./askPanelStore";
 import { readOpenAsks } from "./threadAskStore";
-import { nextNeedingKey, type ThreadNeeds } from "./threadsInbox.logic";
+import { nextNeedingKey, passesOver, type ThreadNeeds } from "./threadsInbox.logic";
 
 type InboxMomentKind =
   | { readonly kind: "sending" }
@@ -30,32 +30,46 @@ export const showMoment = (moment: InboxMomentKind | null): void =>
 export const endMoment = (id: number): void =>
   useInboxMomentStore.setState((state) => (state.moment?.id === id ? { moment: null } : state));
 
+/** The shown Space's list as it is when read. */
+export interface ThreadsInboxShown {
+  readonly spaceId: string;
+  /** The rows' keys, top to bottom. */
+  readonly order: readonly string[];
+  readonly needs: ThreadNeeds;
+}
+
 /**
- * Leaves `ref` for the next thread that needs the user, by the order shown when this is planned,
- * or says that none does. An ask neither answered nor skipped keeps them in the thread.
+ * Leaves `ref` for the next thread that needs the user in the Space this was planned in, by its
+ * list as the send lands, or says that none does. An ask neither answered nor skipped keeps them
+ * in the thread, and so does another Space they went to meanwhile.
  */
 export function planThreadsInboxAdvance(input: {
   readonly ref: ScopedThreadRef;
-  readonly order: readonly string[];
-  /** What needs the user as the send lands, not as it was planned. */
-  readonly readNeeds: () => ThreadNeeds;
+  /** Null while the shown Space's threads aren't its inbox. */
+  readonly readShown: () => ThreadsInboxShown | null;
   readonly open: (ref: ScopedThreadRef) => void;
 }): () => void {
+  const from = input.readShown()?.spaceId;
   return () => {
     const key = scopedThreadKey(input.ref);
     const asks = readOpenAsks();
-    if (readAskPanel(key, asks.get(key) ?? []).left > 0) {
+    const shown = input.readShown();
+    if (
+      shown === null ||
+      shown.spaceId !== from ||
+      readAskPanel(key, asks.get(key) ?? []).left > 0
+    ) {
       showMoment({ kind: "sent" });
       return;
     }
-    const needs = input.readNeeds();
-    const passedOver = readSkippedThreads(asks);
-    const next = nextNeedingKey({ order: input.order, current: key, needs, passedOver });
+    const { order, needs } = shown;
+    const skipped = readSkippedThreads(asks);
+    const next = nextNeedingKey({ order, current: key, needs, skipped });
     const nextRef = next === null ? null : parseScopedThreadKey(next);
     if (nextRef === null) {
       showMoment({
         kind: "clear",
-        skipped: input.order.filter((entry) => needs.has(entry) && passedOver.has(entry)).length,
+        skipped: order.filter((entry) => passesOver(entry, needs, skipped)).length,
       });
       return;
     }

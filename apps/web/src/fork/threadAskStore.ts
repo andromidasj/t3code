@@ -2,6 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { parseScopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import { create } from "zustand";
 
@@ -20,7 +21,7 @@ import {
   type SavedAskLog,
 } from "./threadAskCache";
 import { readThreadAskLog } from "./threadAskReads";
-import { askVersion } from "./threadAsks.logic";
+import { askOutcomes, askVersion, openAsks, type AskOutcome } from "./threadAsks.logic";
 
 const READ_CONCURRENCY = 2;
 const RETRY_AFTER_MS = 5 * 60_000;
@@ -37,30 +38,43 @@ const isSavedLog = (value: unknown): value is SavedAskLog => {
   return Array.isArray(log) && typeof state === "string" && typeof progress === "number";
 };
 
+const readSaved = (storage: Storage, key: string): SavedAskLog | null => {
+  try {
+    const value: unknown = JSON.parse(storage.getItem(key) ?? "null");
+    return isSavedLog(value) ? value : null;
+  } catch {
+    return null;
+  }
+};
+
 const savedKeys = (storage: Storage) =>
   Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter(
     (key): key is string => key?.startsWith(SAVED_PREFIX) === true,
   );
 
-const forgetSaved = (storage: Storage, prefix = SAVED_PREFIX) => {
-  for (const key of savedKeys(storage)) {
-    if (key.startsWith(prefix)) storage.removeItem(key);
-  }
-};
+/** Drops what is saved past `max`: logs with no open ask first, the oldest of them first. */
+export function trimSavedAskLogs(storage: Storage, max: number): void {
+  const extra = savedKeys(storage).map((key) => {
+    const saved = readSaved(storage, key);
+    return {
+      key,
+      open: saved !== null && openAsks(saved.log).length > 0,
+      at: saved?.log.at(-1)?.at ?? 0,
+    };
+  });
+  extra.sort((a, b) => Number(a.open) - Number(b.open) || a.at - b.at);
+  for (const { key } of extra.slice(0, Math.max(0, extra.length - max))) storage.removeItem(key);
+}
 
 /** What the last reads found, so a reload knows the open asks before it reads anything again. */
 const localLogs: AskLogStorage = {
   load: () => {
     const logs = new Map<string, SavedAskLog>();
     try {
-      const keys = savedKeys(localStorage);
-      if (keys.length > MAX_SAVED) {
-        forgetSaved(localStorage);
-        return logs;
-      }
-      for (const key of keys) {
-        const value: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
-        if (isSavedLog(value)) logs.set(key.slice(SAVED_PREFIX.length), value);
+      trimSavedAskLogs(localStorage, MAX_SAVED);
+      for (const key of savedKeys(localStorage)) {
+        const saved = readSaved(localStorage, key);
+        if (saved !== null) logs.set(key.slice(SAVED_PREFIX.length), saved);
       }
     } catch {
       // Unreadable storage costs one read per thread.
@@ -73,7 +87,7 @@ const localLogs: AskLogStorage = {
       try {
         localStorage.setItem(SAVED_PREFIX + key, value);
       } catch {
-        forgetSaved(localStorage);
+        trimSavedAskLogs(localStorage, Math.floor(savedKeys(localStorage).length / 2));
         localStorage.setItem(SAVED_PREFIX + key, value);
       }
     } catch {
@@ -82,7 +96,9 @@ const localLogs: AskLogStorage = {
   },
   removeEnvironment: (environmentId) => {
     try {
-      forgetSaved(localStorage, `${SAVED_PREFIX}${environmentId}:`);
+      for (const key of savedKeys(localStorage)) {
+        if (key.startsWith(`${SAVED_PREFIX}${environmentId}:`)) localStorage.removeItem(key);
+      }
     } catch {
       // Blocked storage saved nothing.
     }
@@ -133,6 +149,18 @@ export function useOpenAsks(): OpenAsksByThread {
 
 export const readOpenAsks = (): OpenAsksByThread =>
   withoutSending(threadAskCache.snapshot(), useSendingAsksStore.getState());
+
+const NO_OUTCOMES: ReadonlyMap<string, AskOutcome> = new Map();
+const outcomesOf = sharedResult(askOutcomes);
+
+/** What became of each ask the thread's conversation holds, by askVersion, as last read. */
+export function useAskOutcomes(ref: ScopedThreadRef | null): ReadonlyMap<string, AskOutcome> {
+  const key =
+    ref === null ? null : sidebarThreadKey({ environmentId: ref.environmentId, id: ref.threadId });
+  const read = () => (key === null ? null : threadAskCache.log(key));
+  const log = useSyncExternalStore(threadAskCache.subscribe, read, read);
+  return log === null ? NO_OUTCOMES : outcomesOf(log);
+}
 
 const threadState = (shell: EnvironmentThreadShell) =>
   JSON.stringify([
@@ -193,4 +221,6 @@ export function useReadThreadAsks(threadKeys: string, openThreadKey: string | nu
       for (const stop of stops) stop();
     };
   }, [connected, openThreadKey, registry, threadKeys]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops the reads and hides every ask once no Space's threads are its inbox
+  useEffect(() => () => threadAskCache.request([], new Set()), []);
 }

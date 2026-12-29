@@ -1,7 +1,7 @@
 /**
  * Asks a bot writes into its conversation, read from the messages alone; FORK.md has the format.
- * Only a later block, a `closed` marker or the user's own `(ask:id)` ends one, so an ask can stay
- * too long but never vanish.
+ * Only a later block, a `closed` marker or the user's own marked answer ends one, so an ask can
+ * stay too long but never vanish.
  */
 
 export interface AskChoice {
@@ -29,13 +29,21 @@ export const askVersion = (ask: Pick<ThreadAsk, "id" | "messageId">) =>
 export type AskEvent =
   | { readonly type: "asked"; readonly ask: Omit<ThreadAsk, "messageId" | "since"> }
   | { readonly type: "closed"; readonly id: string }
-  | { readonly type: "answered"; readonly id: string };
+  | {
+      readonly type: "answered";
+      readonly id: string;
+      /** The message whose ask it answers; absent for a marker the user typed. */
+      readonly askedBy?: string;
+      readonly answer?: string;
+    };
 
 /** One message of the conversation, with what it did to the thread's asks. */
 export interface AskLogEntry {
   readonly messageId: string;
   readonly at: number;
   readonly events?: readonly AskEvent[];
+  /** The user's, waiting for the running turn to end; it can still be taken back. */
+  readonly queued?: true;
 }
 
 export interface AskMessage {
@@ -49,12 +57,18 @@ export interface AskMessage {
 
 const ASK_ID = "[A-Za-z0-9][\\w.-]*";
 const MARKER = new RegExp(`<!--\\s*(?:ask:(${ASK_ID})(\\s+closed)?|(/ask))\\s*-->`, "gu");
-const ANSWER = new RegExp(`\\(ask:(${ASK_ID})\\)[ \\t]*$`, "gmu");
+// The hidden comment askAnswerMessage writes, or the same said in words.
+const ANSWER = new RegExp(
+  `^(.*?)[ \\t]*(?:<!--\\s*ask:(${ASK_ID})\\s+answered(?::(\\S+))?\\s*-->|\\(ask:(${ASK_ID})\\))[ \\t]*$`,
+  "gmu",
+);
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/u;
 const NUMBERED = /^\s{0,3}\d{1,2}[.)]\s+(.*)$/u;
 const RECOMMENDED = /\s*[([]recommended[)\]]\s*[.!]?\s*$/iu;
 
-/** Blanks fenced code, so a bot showing the format in a code block asks nothing. */
+const blank = (line: string) => " ".repeat(line.length);
+
+/** Blanks fenced code in place, so a bot showing the format in a code block asks nothing. */
 function withoutFencedCode(text: string): string {
   let fence: string | null = null;
   return text
@@ -64,7 +78,7 @@ function withoutFencedCode(text: string): string {
       if (fence === null) {
         if (match === null) return line;
         fence = match[1]!;
-        return "";
+        return blank(line);
       }
       const closes =
         match !== null &&
@@ -72,7 +86,7 @@ function withoutFencedCode(text: string): string {
         match[1]!.length >= fence.length &&
         match[2]!.trim() === "";
       if (closes) fence = null;
-      return "";
+      return blank(line);
     })
     .join("\n");
 }
@@ -126,34 +140,66 @@ function parseAskBody(id: string, body: string): Omit<ThreadAsk, "messageId" | "
   };
 }
 
-/** What a bot's message does to its thread's asks, in the order it wrote them. */
-export function parseAskEvents(text: string): readonly AskEvent[] {
+/** An ask block of a bot's message, and where it is written. */
+export interface AskBlock {
+  readonly start: number;
+  readonly end: number;
+  readonly event: Extract<AskEvent, { readonly type: "asked" | "closed" }>;
+}
+
+export function askBlocks(text: string): readonly AskBlock[] {
   if (!text.includes("<!--")) return [];
   const source = withoutFencedCode(text);
   const markers = [...source.matchAll(MARKER)];
-  return markers.flatMap((marker, index): AskEvent[] => {
+  return markers.flatMap((marker, index): AskBlock[] => {
     const [whole, id, closed] = marker;
     if (id === undefined) return [];
-    if (closed !== undefined) return [{ type: "closed", id }];
+    const start = marker.index;
+    const from = start + whole.length;
+    if (closed !== undefined) return [{ start, end: from, event: { type: "closed", id } }];
     // With no end marker the ask runs to the next marker, or the message's end.
-    const body = source
-      .slice(marker.index + whole.length, markers[index + 1]?.index)
-      .replace(/<!--[\s\S]*?(?:-->|$)/gu, "");
-    return [{ type: "asked", ask: parseAskBody(id, body) }];
+    const next = markers[index + 1];
+    const until = next?.index ?? source.length;
+    const body = source.slice(from, until).replace(/<!--[\s\S]*?(?:-->|$)/gu, "");
+    return [
+      {
+        start,
+        end: next?.[3] === undefined ? until : until + next[0].length,
+        event: { type: "asked", ask: parseAskBody(id, body) },
+      },
+    ];
   });
 }
 
-/** The asks a message from the user answers. */
-export function parseAnsweredAskIds(text: string): readonly string[] {
-  return [...new Set([...text.matchAll(ANSWER)].map((match) => match[1]!))];
+/** What a bot's message does to its thread's asks, in the order it wrote them. */
+export const parseAskEvents = (text: string): readonly AskEvent[] =>
+  askBlocks(text).map(({ event }) => event);
+
+/** The asks a message from the user answers, each once. */
+function parseAnswers(text: string): readonly AskEvent[] {
+  const answers = new Map<string, AskEvent>();
+  for (const [, answer = "", marked, askedBy, typed] of text.matchAll(ANSWER)) {
+    const id = marked ?? typed!;
+    answers.set(id, {
+      type: "answered",
+      id,
+      ...(askedBy === undefined ? {} : { askedBy }),
+      ...(answer === "" ? {} : { answer }),
+    });
+  }
+  return [...answers.values()];
 }
+
+/** A sent answer without its hidden markers, as the chat shows it. */
+export const withoutAnswerMarkers = (text: string): string =>
+  text.includes("ask:") ? text.replace(ANSWER, "$1") : text;
 
 export function askLogEntry(message: AskMessage): AskLogEntry {
   const events: readonly AskEvent[] =
     message.role === "assistant"
       ? parseAskEvents(message.text)
       : message.fromUser
-        ? parseAnsweredAskIds(message.text).map((id) => ({ type: "answered", id }))
+        ? parseAnswers(message.text)
         : [];
   return {
     messageId: message.messageId,
@@ -162,22 +208,55 @@ export function askLogEntry(message: AskMessage): AskLogEntry {
   };
 }
 
-/** The asks still open after `log`, which holds the conversation's messages oldest first. */
-export function openAsks(log: readonly AskLogEntry[]): readonly ThreadAsk[] {
+/** What became of an ask as one message asked it. */
+export type AskOutcome =
+  | { readonly state: "open" | "closed" | "replaced" }
+  | { readonly state: "answered"; readonly answer: string | null };
+
+/**
+ * Plays `log`, the conversation's messages oldest first. An answer ends only the ask it was
+ * written for: one that waited in the queue while the bot asked anew leaves the new ask open.
+ */
+function playAskLog(log: readonly AskLogEntry[]) {
   const open = new Map<string, ThreadAsk>();
+  const outcomes = new Map<string, AskOutcome>();
   for (const entry of log) {
     for (const event of entry.events ?? []) {
       if (event.type === "asked") {
-        open.set(event.ask.id, {
+        const before = open.get(event.ask.id);
+        if (before !== undefined) outcomes.set(askVersion(before), { state: "replaced" });
+        const ask = {
           ...event.ask,
           messageId: entry.messageId,
-          since: open.get(event.ask.id)?.since ?? entry.at,
-        });
-      } else open.delete(event.id);
+          since: before?.since ?? entry.at,
+        };
+        open.set(ask.id, ask);
+        outcomes.set(askVersion(ask), { state: "open" });
+        continue;
+      }
+      const ask = open.get(event.id);
+      if (ask === undefined) continue;
+      if (event.type === "answered") {
+        const { askedBy } = event;
+        const earlier =
+          askedBy !== undefined &&
+          askedBy !== ask.messageId &&
+          outcomes.has(askVersion({ id: ask.id, messageId: askedBy }));
+        if (earlier) continue;
+        outcomes.set(askVersion(ask), { state: "answered", answer: event.answer ?? null });
+      } else outcomes.set(askVersion(ask), { state: "closed" });
+      open.delete(event.id);
     }
   }
-  return [...open.values()];
+  return { open: [...open.values()], outcomes };
 }
+
+/** The asks still open after `log`. */
+export const openAsks = (log: readonly AskLogEntry[]): readonly ThreadAsk[] => playAskLog(log).open;
+
+/** What became of every ask in `log`, by askVersion. */
+export const askOutcomes = (log: readonly AskLogEntry[]): ReadonlyMap<string, AskOutcome> =>
+  playAskLog(log).outcomes;
 
 /** How many of the newest messages without asks a log keeps, to find where a later read joins it. */
 export const ASK_LOG_TAIL = 60;
@@ -191,7 +270,7 @@ export function compactAskLog(log: readonly AskLogEntry[]): readonly AskLogEntry
 /**
  * The log once `newest`, the conversation's newest messages, is read: everything from the first
  * message both hold is replaced, so a message since undone goes too. Null when they share none,
- * and older messages are needed to join them.
+ * and older messages are needed to join them. Both hold only messages with a place in it.
  */
 export function joinAskLog(
   log: readonly AskLogEntry[],
@@ -207,21 +286,22 @@ export function joinAskLog(
 
 /** One ask's answer: a choice's own words, or the user's. */
 export interface AskAnswer {
-  readonly ask: Pick<ThreadAsk, "id" | "question">;
+  readonly ask: Pick<ThreadAsk, "id" | "question" | "messageId">;
   readonly answer: string;
 }
 
-// The marker names an ask only where the message builder puts it.
-const withoutMarkers = (text: string) => text.replaceAll("(ask:", "(ask ");
+// The markers name an ask only where the message builder puts them.
+const withoutMarkers = (text: string) =>
+  text.replaceAll("(ask:", "(ask ").replaceAll("<!--", "<!- -");
 
 /**
- * One ordinary message that names each question and its answer in words, with the ask's id for the
- * bot, then whatever the user typed along.
+ * One ordinary message that names each question and its answer in words, then whatever the user
+ * typed along. The ask's id, for the bot, goes in a comment, which the clients leave out.
  */
 export function askAnswerMessage(answers: readonly AskAnswer[], note = ""): string {
   const parts = answers.map(
     ({ ask, answer }) =>
-      `**${withoutMarkers(ask.question)}**\n${withoutMarkers(answer.trim())} (ask:${ask.id})`,
+      `**${withoutMarkers(ask.question)}**\n${withoutMarkers(answer.trim())} <!-- ask:${ask.id} answered:${ask.messageId} -->`,
   );
   return [...parts, ...(note.trim() === "" ? [] : [note.trim()])].join("\n\n");
 }

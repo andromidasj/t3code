@@ -85,7 +85,16 @@ describe("thread ask cache", () => {
     // One that moved while the app was closed is read again.
     chat.say("assistant", "<!-- ask:mergeUndo closed -->");
     const later = open(chat, storage);
+    // Nothing shows until a Space whose threads are its inbox lists the thread.
+    expect(ids(later)).toEqual([]);
+    chat.fail(true);
+    later.request([request("run-3")], LISTED);
+    await settle();
     expect(ids(later)).toEqual(["mergeUndo"]);
+    later.request([], new Set());
+    expect(ids(later)).toEqual([]);
+    chat.fail(false);
+    later.retryEnvironment(THREAD.environmentId);
     later.request([request("run-3")], LISTED);
     await settle();
     expect(ids(later)).toEqual([]);
@@ -123,6 +132,54 @@ describe("thread ask cache", () => {
     cache.retryEnvironment(THREAD.environmentId);
     await settle();
     expect(ids(cache)).toEqual([]);
+  });
+
+  it("reads again as soon as a thread whose read failed moves", async () => {
+    const chat = conversation();
+    const cache = open(chat);
+    chat.fail(true);
+    cache.request([request("running")], LISTED);
+    await settle();
+    chat.fail(false);
+    chat.say("assistant", ASK);
+    cache.request([request("running", 1)], LISTED);
+    await settle();
+    expect(ids(cache)).toEqual([]);
+    cache.request([request("completed", 1)], LISTED);
+    await settle();
+    expect(ids(cache)).toEqual(["mergeUndo"]);
+  });
+
+  it("asks again once an answer still in the queue is taken back", async () => {
+    let queue: readonly AskLogEntry[] = [];
+    const say = (messageId: string, role: "user" | "assistant", text: string) =>
+      askLogEntry({ messageId, role, text, at: 1, fromUser: true });
+    const read = async () => [say("a", "assistant", ASK), ...queue];
+    const cache = createThreadAskCache({ read, concurrency: 1, retryAfterMs: 5_000 });
+    queue = [{ ...say("b", "user", "Merge it (ask:mergeUndo)"), queued: true }];
+    cache.request([request("run-1")], LISTED);
+    await settle();
+    expect(ids(cache)).toEqual([]);
+    queue = [];
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(ids(cache)).toEqual(["mergeUndo"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps an answer its check has seen through a reload that can't read anything", async () => {
+    const chat = conversation();
+    const storage = savedLogs();
+    chat.say("assistant", ASK);
+    const cache = open(chat, storage);
+    cache.request([request("run-1")], LISTED);
+    await settle();
+    chat.say("user", "Merge it (ask:mergeUndo)");
+    expect(await cache.readNow(THREAD)).toEqual([]);
+    chat.fail(true);
+    const reloaded = open(chat, storage);
+    reloaded.request([request("run-2")], LISTED);
+    await settle();
+    expect(ids(reloaded)).toEqual([]);
   });
 
   it("forgets a removed environment, a read still on its way included", async () => {

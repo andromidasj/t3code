@@ -6,7 +6,7 @@ import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { useQuietThreadShells } from "~/state/entities";
 
 import { useForkSettings } from "./forkSettings";
-import { isLiveThread } from "./liveThreads.logic";
+import { canHoldAsk } from "./liveThreads.logic";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import type { LauncherEdges } from "./sidebarLineage";
 import { resolveSpaceScope } from "./spacesView.logic";
@@ -64,7 +64,9 @@ function ReadThreadAsks() {
       const key = sidebarThreadKey(thread);
       return (
         thread.deletedAt === null &&
-        (key === openKey || isLiveThread(thread, now)) &&
+        // A side chat's copy of the conversation asks nothing.
+        thread.lineage.sideChat !== true &&
+        (key === openKey || canHoldAsk(thread, now)) &&
         scopes.some(
           (scope) =>
             scope === null || scope.threadKeys.has(key) || scope.requestThreadKeys?.has(key),

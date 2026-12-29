@@ -267,13 +267,18 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
             input.unresolvedLanes,
           )
         : undefined;
-      if (lane && root === shownSpace.id) inboxLaneKeys.add(key);
+      const own = spaceIdsByThreadKey.get(key) ?? [];
+      // A Space that doesn't read asks can't show its bot's lane, so the lane's own Space does.
+      const elsewhere = need?.kind === "ask" && root !== undefined && !inboxSpaceIds.has(root);
+      const spaceIds = !ofRoot
+        ? own
+        : elsewhere
+          ? own.filter((id) => inboxSpaceIds.has(id))
+          : root === undefined
+            ? []
+            : [root];
+      if (lane && spaceIds.includes(shownSpace.id)) inboxLaneKeys.add(key);
       if (need === null) continue;
-      const spaceIds = ofRoot
-        ? root === undefined
-          ? []
-          : [root]
-        : (spaceIdsByThreadKey.get(key) ?? []);
       for (const id of spaceIds) inboxCounts.set(id, (inboxCounts.get(id) ?? 0) + 1);
     }
   }

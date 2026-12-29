@@ -1756,8 +1756,6 @@ export function useComposerSend(input: ComposerSendInput) {
       // Fork: the ask may have changed, gone to its bot or moved while this send prepared.
       const boardAnswerBlock = forkBoardAnswer && forkBoardAnswerBlockedAtDispatch(forkBoardAnswer);
       if (boardAnswerBlock) throw new Error(boardAnswerBlock);
-      const askProblem = (await forkAskPicks?.check()) ?? null;
-      if (askProblem !== null) throw new Error(m(askProblem));
       return turnAttachments;
     });
     if (failure === null && turnAttachmentsResult._tag === "Failure") {
@@ -1791,6 +1789,15 @@ export function useComposerSend(input: ComposerSendInput) {
       if (compactResult._tag === "Failure") {
         failure = compactResult;
       }
+    }
+
+    // Fork: last, since compaction can take long enough for an ask to be answered elsewhere.
+    if (failure === null && forkAskPicks) {
+      const asksChecked = await settlePromise(async () => {
+        const askProblem = await forkAskPicks.check();
+        if (askProblem !== null) throw new Error(m(askProblem));
+      });
+      if (asksChecked._tag === "Failure") failure = asksChecked;
     }
 
     let backgroundDraftOpened = false;
@@ -1881,7 +1888,8 @@ export function useComposerSend(input: ComposerSendInput) {
           ...(freshArm === undefined ? {} : { freshContext: true }),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
-          waitForSession: true,
+          // Fork: an answer checked just now must not wait out a lost connection.
+          waitForSession: !forkAskPicks,
           onSent: messageSent.resolve,
         },
       });

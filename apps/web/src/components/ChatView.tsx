@@ -76,6 +76,8 @@ import { errorHasOwnAction, errorRowId, useErrorOutOfView } from "~/fork/errorRo
 import { StatusPill, StatusPillChip } from "../fork/StatusPill.tsx";
 import { InboxMomentChip } from "~/fork/InboxMomentChip";
 import { ThreadAskPanel } from "~/fork/ThreadAskPanel";
+import { ThreadWorkflowQuestions } from "~/fork/ThreadWorkflowQuestions";
+import { useThreadsInboxSpace } from "~/fork/threadsInboxMode";
 import { openPillRequest, useStatusPillStore } from "~/fork/statusPill";
 import { useStatusPill } from "~/fork/useStatusPill";
 import { useInboxMode, useRouteInboxRequest } from "~/fork/inboxView";
@@ -1389,6 +1391,7 @@ export default function ChatView(props: ChatViewProps) {
   );
   // Fork: Inbox mode has no Board tab.
   const forkInboxShown = useInboxMode();
+  const forkInboxSpace = useThreadsInboxSpace() !== null;
   const rightPanelState = withoutBoardTab(
     poppedOut ? withoutConversationSurfaces(storedRightPanelState) : storedRightPanelState,
     forkInboxShown,
@@ -4772,7 +4775,7 @@ export default function ChatView(props: ChatViewProps) {
                       onOpenThread={onOpenRelatedThreadStable}
                     />
                     {isDraftHeroState ? null : statusPill}
-                    {isServerThread && forkInbox === null && !embedded ? (
+                    {isServerThread && forkInbox === null && !embedded && forkInboxSpace ? (
                       <ThreadAskPanel
                         // Not the status pill's key beside it.
                         key={`asks:${routeThreadKey}`}
@@ -4789,7 +4792,21 @@ export default function ChatView(props: ChatViewProps) {
                             }),
                         }}
                         onSendWithMessage={() => composerRef.current?.sendAndNext()}
+                        onExplain={
+                          sideChatDisabledReason === null && sideChat.available
+                            ? (text, titleSeed) =>
+                                void sideChat.open({
+                                  text,
+                                  titleSeed,
+                                  attachments: [],
+                                  draftAttachments: [],
+                                })
+                            : undefined
+                        }
                       />
+                    ) : null}
+                    {isServerThread && forkInbox === null && !embedded ? (
+                      <ThreadWorkflowQuestions threadRef={routeThreadRef} />
                     ) : null}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>

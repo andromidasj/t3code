@@ -12,7 +12,7 @@ import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 
 import type { ThreadPlacementOverrides } from "./forkSettings";
 import { inboxThreadRequest } from "./inbox.logic";
-import { isLiveThread } from "./liveThreads.logic";
+import { canHoldAsk, isLiveThread } from "./liveThreads.logic";
 import {
   isBackgroundBotThread,
   isInboxLane,
@@ -64,11 +64,11 @@ export function countSidebarAttention(input: {
       counts[request.kind === "approval" ? "approval" : "input"] += 1;
       continue;
     }
-    if (!isLiveThread(thread, input.now)) continue;
-    if (input.asks.has(key)) {
+    if (input.asks.has(key) && canHoldAsk(thread, input.now)) {
       counts.input += 1;
       continue;
     }
+    if (!isLiveThread(thread, input.now)) continue;
     if ((thread.pendingGuestMessageCount ?? 0) > 0) {
       counts.request += 1;
       continue;

@@ -30,6 +30,7 @@ import { readResponseSubagents, useAssistantMessageText } from "../../state/enti
 import { MessageCopyButton } from "./MessageCopyButton";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
+import { useAskMessageText } from "~/fork/useAskMessageText";
 import { cn } from "~/lib/utils";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { readEnvironmentThreadsWithFamily, readThreadTurnItems } from "../../state/entities";
@@ -49,7 +50,15 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   const text = liveText ?? row.message.text;
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const emptyResponse = !row.message.streaming && text.trim().length === 0;
-  const messageText = emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text;
+  // Fork: an ask the panel over the composer shows is its question alone here.
+  const asks = useAskMessageText({
+    text: emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text,
+    messageId: row.message.id,
+    threadRef: ctx.threadRef,
+    target: ctx.citationRequest,
+    findActive: ctx.findActive,
+  });
+  const messageText = asks.text;
 
   return (
     <>
@@ -76,7 +85,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             <ChatMarkdown
               text={messageText}
               // Adding offsets only at completion replaces static list HTML and clears selections.
-              speechOffsets={ctx.readAloudEnabled && !emptyResponse}
+              speechOffsets={ctx.readAloudEnabled && !emptyResponse && asks.whole}
               renderInsights
               previewMarkdownFences
               cwd={ctx.markdownCwd}
@@ -117,6 +126,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             />
           </AssistantCitationSource>
         </div>
+        {asks.toggle}
         {!row.showAssistantMeta &&
         !row.assistantMetaBelow &&
         row.projectedItem?.item.status === "interrupted" ? (

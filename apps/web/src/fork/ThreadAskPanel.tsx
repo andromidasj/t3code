@@ -1,5 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useNavigate } from "@tanstack/react-router";
 import { use, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { planAdvanceToNextThread } from "~/advanceToNextThread";
@@ -12,20 +14,24 @@ import {
 import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
+import { openAssistantCitation } from "~/lib/assistantCitationNavigation";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { isMacPlatform } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
-import { AskPanelView } from "./AskPanelView";
+import { askExplainPrompt } from "./askChat.logic";
+import { AskPanelView, UnsentAnswers } from "./AskPanelView";
 import {
   askPanelModel,
   NEW_ASK_PANEL,
+  unsentPicks,
   type AskPanelModel,
   type AskPanelRow,
 } from "./askPanel.logic";
 import {
   askPanelKey,
+  dropPick,
   foldAsks,
   openAsk,
   pickAsk,
@@ -35,11 +41,12 @@ import {
   writeAsk,
 } from "./askPanelStore";
 import { registerAskSend } from "./askSendRegistry";
-import { useOpenAsks } from "./threadAskStore";
+import { useOpenAsks, useSendingAsksStore } from "./threadAskStore";
 import type { ThreadAsk } from "./threadAsks.logic";
 import { useSendAskPicks, type AskTurnSettings } from "./useSendAskPicks";
 
 const NO_ASKS: readonly ThreadAsk[] = [];
+const QUOTE_LENGTH = 500;
 
 /**
  * The open asks of a thread whose Space's threads are the inbox. A lone ask sends as it is
@@ -52,6 +59,8 @@ export function ThreadAskPanel(props: {
   readonly settings: AskTurnSettings;
   /** Sends the composer's message with the picks, and goes on. */
   readonly onSendWithMessage: () => void;
+  /** Asks the thread's bot in a side chat; absent where side chats aren't available. */
+  readonly onExplain: ((prompt: string, title: string) => void) | undefined;
 }) {
   const { threadRef, blocked } = props;
   const key = askPanelKey(threadRef);
@@ -63,6 +72,9 @@ export function ThreadAskPanel(props: {
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const backgroundThread = use(BackgroundThreadContext);
   const ownerDocument = useOwnerWindow().document;
+  const navigate = useNavigate();
+  const sending = useSendingAsksStore((all) => all[key]);
+  const unsent = unsentPicks(asks, state, sending);
   const model = askPanelModel(asks, state);
   const folded = state.folded || blocked;
   const shownRef = useRef(false);
@@ -91,7 +103,7 @@ export function ThreadAskPanel(props: {
     const choice = row.ask.choices[index];
     if (choice === undefined) return;
     setAskProblem(key, null);
-    settle(pickAsk(key, asks, row.version, { answer: choice.label, choice: index }));
+    settle(pickAsk(key, asks, row.ask, { answer: choice.label, choice: index }));
   });
   const current = model.current === null ? undefined : model.rows[model.current];
   const digits =
@@ -104,7 +116,8 @@ export function ThreadAskPanel(props: {
   );
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return;
-    const digit = digits === 0 ? null : pendingQuestionShortcutDigit(event);
+    // Ctrl with a digit is a Space's shortcut, which a provider's question takes and this doesn't.
+    const digit = digits === 0 || event.ctrlKey ? null : pendingQuestionShortcutDigit(event);
     if (digit !== null && digit <= digits && current !== undefined) {
       event.preventDefault();
       if (!event.repeat) choose(current, digit - 1);
@@ -134,7 +147,11 @@ export function ThreadAskPanel(props: {
     return () => ownerDocument.removeEventListener("keydown", onKeyDown);
   }, [listens, onKeyDown, ownerDocument]);
 
-  if (asks.length === 0) return null;
+  const unsentAnswers =
+    unsent.length === 0 ? null : (
+      <UnsentAnswers picks={unsent} onDismiss={(version) => dropPick(key, version)} />
+    );
+  if (asks.length === 0) return unsentAnswers;
   const sendKeys =
     shortcutLabelForCommand(keybindings, "composer.sendAndNextThread", {
       context: { composerFocus: true },
@@ -145,6 +162,7 @@ export function ThreadAskPanel(props: {
       data-fork-ask-panel={folded ? "folded" : "open"}
       data-pending-user-input-options={digits > 0 ? digits : undefined}
     >
+      {unsentAnswers}
       <AskPanelView
         model={model}
         folded={folded}
@@ -156,15 +174,38 @@ export function ThreadAskPanel(props: {
         onFold={(next) => foldAsks(key, next)}
         onOpen={(version) => openAsk(key, version)}
         onChoose={choose}
-        onWords={(row, text) => writeAsk(key, row.version, text)}
-        onWordsDone={(row) => {
-          if (row.pick?.choice !== null || row.pick === null || row.pick.answer.trim() === "") {
-            return;
+        onWords={(row, text) => writeAsk(key, row.ask, text)}
+        onWordsDone={(row, now) => {
+          const wrote = row.pick?.choice === null && row.pick.answer.trim() !== "";
+          if (wrote) {
+            const next = pickAsk(key, asks, row.ask, { answer: row.pick.answer, choice: null });
+            if (!now) settle(next);
           }
-          settle(pickAsk(key, asks, row.version, row.pick));
+          if (now) send();
         }}
         onSkip={(row) => settle(skipAsk(key, asks, row.version))}
         onSend={send}
+        onShowInChat={({ ask }) => {
+          const text = ask.question.slice(0, QUOTE_LENGTH);
+          openAssistantCitation(
+            navigate,
+            {
+              version: 1,
+              environmentId: threadRef.environmentId,
+              threadId: threadRef.threadId,
+              messageId: MessageId.make(ask.messageId),
+              text,
+              start: 0,
+              end: text.length,
+              prefix: "",
+              suffix: "",
+            },
+            null,
+          );
+        }}
+        onExplain={
+          props.onExplain && (({ ask }) => props.onExplain?.(askExplainPrompt(ask), ask.question))
+        }
       />
     </div>
   );

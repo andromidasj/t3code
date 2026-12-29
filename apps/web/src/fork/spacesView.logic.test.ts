@@ -5,6 +5,7 @@ import { makeThreadFixture } from "~/test-fixtures";
 
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import type { SidebarSpacesState } from "./spaces.logic";
+import type { ThreadAsk } from "./threadAsks.logic";
 import {
   buildSpacesView,
   conciseThreadLabel,
@@ -124,6 +125,7 @@ function view(
     readonly routeThreadKey?: string | null;
     readonly routeChanged?: boolean;
     readonly routeDraftProject?: { environmentId: EnvironmentId; projectId: ProjectId } | null;
+    readonly asks?: ReadonlyMap<string, readonly ThreadAsk[]>;
   } = {},
 ) {
   return buildSpacesView({
@@ -135,6 +137,7 @@ function view(
     routeDraftProject: input.routeDraftProject ?? null,
     now: NOW,
     localLastVisitedAt: {},
+    ...(input.asks ? { asks: input.asks } : {}),
   });
 }
 
@@ -149,6 +152,24 @@ const withGrid = (spaceId: string, gridThreadKeys: string[], labels = {}) => {
 };
 
 describe("Space membership", () => {
+  it("lists a lane's ask in its own Space when its launcher's doesn't read asks", () => {
+    const parent = thread("parent", "chief");
+    const lane = thread("lane", "repo", { delegatedFrom: "parent", bot: true });
+    const ask = { id: "a", question: "?", reason: null, choices: [], messageId: "m", since: 1 };
+    const asks = new Map([[key(lane), [ask]]]);
+    const base = state({ activeSpaceId: "work" });
+    const inboxIn = (ids: readonly string[]) => ({
+      ...base,
+      spaces: base.spaces.map((space) => ({ ...space, threadsInbox: ids.includes(space.id) })),
+    });
+    const needing = (ids: readonly string[]) => {
+      const { stats, inbox } = view([parent, lane], { state: inboxIn(ids), asks });
+      return [stats.get("home")?.needsCount, stats.get("work")?.needsCount, inbox?.laneKeys.size];
+    };
+    expect(needing(["work"])).toEqual([0, 1, 1]);
+    expect(needing(["home", "work"])).toEqual([1, 0, 0]);
+  });
+
   it("groups open projects by Space, with unlisted ones in the default", () => {
     const result = view([]);
     const names = (id: string) =>

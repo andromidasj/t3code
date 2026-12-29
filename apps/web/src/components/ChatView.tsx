@@ -76,6 +76,7 @@ import { errorHasOwnAction, errorRowId, useErrorOutOfView } from "~/fork/errorRo
 import { StatusPill, StatusPillChip } from "../fork/StatusPill.tsx";
 import { InboxMomentChip } from "~/fork/InboxMomentChip";
 import { askPanelListens, isAskSendKey } from "~/fork/askSendRegistry";
+import { isChatsKey } from "~/fork/chatKeys";
 import { ThreadAskPanel } from "~/fork/ThreadAskPanel";
 import { ThreadWorkflowQuestions } from "~/fork/ThreadWorkflowQuestions";
 import { unspentThreadTasks } from "~/fork/spentUserActions";
@@ -3670,6 +3671,8 @@ export default function ChatView(props: ChatViewProps) {
       },
       "thread.steerQueuedMessage": ({ event }) => {
         if (event.isComposing || event.keyCode === 229) return false;
+        // Fork: a key for something beside the chat, or while it is hidden, sends nothing waiting.
+        if (!isChatsKey(composerOverlayElement, event.target)) return false;
         // Fork: while the ask panel names this key, it sends the panel's answers.
         if (askPanelListens(activeThreadRef) && isAskSendKey(event, keybindings)) return false;
         // Leave Ctrl+Enter to dictation submission on non-Mac platforms.

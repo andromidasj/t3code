@@ -136,7 +136,11 @@ export function ThreadAskPanel(props: {
   // Folded by hand, the panel names no answers, so no key sends any.
   const listens =
     asks.length > 0 && (!folded || (model.allSkipped && !blocked)) && !backgroundThread;
-  const sendFromEmptyBox = useStableCallback(() => !boxInUse(threadRef) && sendOrGoOn());
+  const sendFromEmptyBox = useStableCallback(() => {
+    if (boxInUse(threadRef)) return false;
+    sendOrGoOn();
+    return true;
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets the send-and-next key in an empty message box do what it does here
   useEffect(
     () => (listens ? registerAskPanel(key, sendFromEmptyBox) : undefined),

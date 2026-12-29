@@ -703,7 +703,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      press or a new ask. The message box and the answers never go out together: with something in the box a pick
      only marks, the panel's Send takes the answers alone and leaves the box and the thread as they are, and ⌘Enter
      in the box sends the box alone. In an empty box ⌘Enter does what the panel's Send says, unless the panel is folded;
-     while the panel is open that key never sends a queued message, which off macOS it otherwise does. Words you are
+     while the panel is open that key never sends a queued message, which off macOS it otherwise does. No key sends a
+     queued message while the chat is hidden or something beside it has the focus. Words you are
      still writing go out only once their own button says Send. As its turn to send comes, behind any message of
      yours still going out, the asks are read again (for up to 10 seconds), and an answer whose ask changed or closed meanwhile isn't sent: the panel keeps showing it, to
      copy or dismiss. Two devices that answer the same ask within those seconds can still both reach the bot, as the

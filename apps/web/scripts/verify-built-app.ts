@@ -459,6 +459,8 @@ async function check(server: RunningServer) {
     });
     await step("send-a-message", async () => {
       await page.goto(`${origin}${thread("overdue-letters")}`);
+      // Enter does nothing until the thread's history is in.
+      await page.getByText("Sign it from the front desk.").filter({ visible: true }).waitFor();
       await page.getByRole("textbox", { name: /^Message/ }).click();
       await page.keyboard.insertText("One more thing: sign it from the whole library.");
       await page.keyboard.press("Enter");

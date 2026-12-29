@@ -284,11 +284,11 @@ interface Step {
 
 /** What the check opens, in order, without a reload between them. Edit the texts when a design moves them. */
 const steps = (thread: (id: string) => string): ReadonlyArray<Step> => [
-  { name: "inbox", path: "/inbox", shows: ["Send the 34 winter storage invoices?"] },
+  { name: "inbox", path: "/inbox", shows: ["When are the winter storage invoices due?"] },
   {
     name: "ask",
     path: "/inbox?inboxItem=harbour-hub/double-booking",
-    shows: ["What the second skipper sees"],
+    shows: ["Longest stay wins"],
   },
   {
     name: "running",
@@ -421,6 +421,23 @@ async function check(server: RunningServer) {
         }
       });
     }
+    await step("answer-an-ask", async () => {
+      await page.goto(`${origin}/inbox?inboxItem=harbour-hub/storage-due-date`);
+      await page.getByRole("button", { name: /End of the month/ }).waitFor({
+        timeout: STEP_TIMEOUT_MS,
+      });
+      await page.keyboard.press("2");
+      await page
+        .getByRole("heading", { name: "When are the winter storage invoices due?" })
+        .waitFor({ state: "detached", timeout: STEP_TIMEOUT_MS });
+      await until("the server to take the answer", async () => {
+        const threads = await Promise.all(
+          ["harbour-desk", "winter-storage"].map((id) => threadText(server, id)),
+        );
+        return threads.some((text) => text.includes("Board storage-due-date")) ? true : null;
+      });
+    });
+    await page.goto(`${origin}${thread("overdue-letters")}`);
     await step("send-a-message", async () => {
       await page.getByRole("textbox", { name: /^Message/ }).click();
       await page.keyboard.insertText("One more thing: sign it from the whole library.");

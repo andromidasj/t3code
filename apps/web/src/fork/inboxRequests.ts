@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentThreadShell, ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { createEnvironmentRpcCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { TurnItemId } from "@t3tools/contracts/baseSchemas";
@@ -17,7 +17,7 @@ import { create } from "zustand";
 import { selectPendingRequests } from "~/components/chat/threadSelections";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { useQuietThreadShell, useThreadStatus, useThreadStructureValue } from "~/state/entities";
+import { useQuietThreadShell, useThreadStructureValue } from "~/state/entities";
 import { environmentPresentations } from "~/state/presentation";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 
@@ -247,6 +247,9 @@ export function useInboxRequestThread(): EnvironmentThreadShell | null {
   return useAtomValue(key === null ? NO_THREAD_ATOM : requestThreadAtom(key));
 }
 
+const selectRequestIds = (structure: ThreadStructure | null) =>
+  structure?.runtimeRequests.map(({ id }) => id) ?? [];
+
 /**
  * Whether a thread's request still waits (requestStillWaits), read from the same live history the
  * message box takes its controls from, so a row, its draft and those controls never disagree.
@@ -255,14 +258,15 @@ export function useRequestWaits(threadRef: ScopedThreadRef | null, requestKey: s
   const ref = requestKey === null ? null : threadRef;
   const thread = useAtomValue(ref === null ? NO_THREAD_ATOM : requestThreadAtom(threadKey(ref)));
   const loaded = useThreadStructureValue(ref, selectPendingRequests);
-  // A history kept from an earlier visit can still ask the last request: until the live one is
-  // here, what the server's shell names waits too.
-  const current = useThreadStatus(ref) === "live";
+  const known = useThreadStructureValue(ref, selectRequestIds);
   const shell = useQuietThreadShell(ref);
+  if (requestKey === null) return false;
+  if (requestStillWaits(requestKey, thread, loaded)) return true;
+  // A history from an earlier visit can still lack a new request: there the server's shell decides.
   return (
-    requestKey !== null &&
-    (requestStillWaits(requestKey, thread, loaded) ||
-      (!current && requestStillWaits(requestKey, shell, null)))
+    shell !== null &&
+    !known.some((id) => inboxRequestKey(shell, id) === requestKey) &&
+    requestStillWaits(requestKey, shell, null)
   );
 }
 

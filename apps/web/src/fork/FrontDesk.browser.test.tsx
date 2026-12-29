@@ -695,7 +695,7 @@ it("answers a new approval while the thread's kept history still asks the last o
     await row(/Thread kept/).click();
     await vi.waitFor(() => expect(dockButtons(/Approve/)).toHaveLength(1));
   }
-  await using _env = await mountDesk({
+  await using env = await mountDesk({
     threads: [
       {
         ...next,
@@ -705,9 +705,14 @@ it("answers a new approval while the thread's kept history still asks the last o
       },
     ],
   });
-  await row(/Thread kept/).click();
-  await vi.waitFor(() => expect(target()).toMatch(/Thread kept/));
-  expect(target()).toMatch(/Answer\s*Thread kept/);
+  act(
+    () =>
+      void env.router.navigate({
+        to: "/inbox",
+        search: { inboxRequest: `${ENVIRONMENT_ID}:${next.id}:${id}` },
+      }),
+  );
+  await vi.waitFor(() => expect(target()).toMatch(/Answer\s*Thread kept/));
 });
 
 it("keeps an unsent answer where it was going when another device answers elsewhere", async () => {

@@ -672,6 +672,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      A thread needs you for an open ask, a pending approval or question, a failed run, or an unread
      reply in a thread you started or wrote in, whoever started it. Reading clears only the last; snoozing or settling
      clears all. A bot's hidden lane lists only while it has an ask or a request.
+     A background command that waits on you, such as a sign-in, counts until you write after it was marked
+     and a later run takes that up; then it reads as plain background work (`spentUserActions.ts`). The server
+     dates a mark once, so a later run marking the same command again, never cleared, doesn't count anew.
      Asks come from the messages alone, read again when a thread moves (two at a time, in the Spaces with the
      switch on, unsettled threads only) and kept on this Mac for the next launch:
 
@@ -693,7 +696,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      several go in one message, only from a button that says so ("Send 3 answers") or ⌘Enter, so any pick can
      change first. Digits pick (⌥ with a digit while typing). A skipped ask stays open and is passed over by
      "next" until the app reloads; with every one skipped the panel folds to a line, and opens again on a
-     press or a new ask. With a message typed, picks wait for it and go along with ⌘Enter; Enter
+     press or a new ask. With a message typed or being dictated, picks wait for it and go along with ⌘Enter; Enter
      sends the message alone. A command left there (`/side …`) stays put while the answers go. Words you are
      still writing go out only once their own button says Send. Just before sending, the asks are read again, and an answer whose ask
      changed or closed meanwhile isn't sent: the panel keeps showing it, to copy or dismiss. **Answer in
@@ -720,7 +723,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      **Ask about this** (A) on a run's question opens the thread of its latest finished agent beside the
      question, or over it in a narrow window, with the message box ready. Asking there answers nothing and
      changes no run: while it is open, numbers, Enter, J and K do nothing outside a field, and Escape goes back.
-     A run with no agent thread has no button.
+     A run with no agent thread, or one not read yet, has no button. When the run goes on to its next
+     question, the open thread says it is another step's, and the button opens the new question's.
+     The official server accepts an answer to a question another device just answered, and drops it. So the
+     app reads the run after each answer and says when yours wasn't used.
 
    - A workflow step's thread you wrote in lists as any other, with its workflow's name on the row, in every
      mode; the other steps stay hidden. `writtenSteps.ts` clears the shell's step mark where the web

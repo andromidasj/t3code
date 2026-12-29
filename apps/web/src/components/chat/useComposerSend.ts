@@ -343,6 +343,8 @@ interface ComposerSendInput {
   readonly linkCheckoutPullRequest: (threadRef: ScopedThreadRef, url: string) => void;
   /** Fork: set while the composer answers an Inbox item. */
   readonly forkBoardAnswer?: ForkBoardAnswerRef | null;
+  /** Fork: the thread whose picked answers go along; null where no panel shows them. */
+  readonly forkAsksRef: ScopedThreadRef | null;
 }
 
 /**
@@ -430,6 +432,7 @@ export function useComposerSend(input: ComposerSendInput) {
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
     forkBoardAnswer: forkBoardAnswerRef = null,
+    forkAsksRef,
   } = input;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const handleNewThread = useNewThreadHandler();
@@ -521,13 +524,14 @@ export function useComposerSend(input: ComposerSendInput) {
       // Fork: send-and-next takes the thread's picked answers along with a plain message.
       const askPicks =
         submissionIntent === "next" &&
-        activeThread &&
-        isServerThread &&
+        forkAsksRef !== null &&
         !directAnnotation &&
         !queuedRunEdit.isEditing &&
-        !isCommandDraft(promptRef.current) &&
-        composerRef.current?.getSendContext().multipleModelSelections === null
-          ? takeAskPicks(scopeThreadRef(environmentId, activeThread.id))
+        !isCommandDraft(detachedOverride?.prompt ?? promptRef.current) &&
+        // A send left behind for another thread has its own; the editor on screen is not its.
+        (detachedOverride?.sendContext ?? composerRef.current?.getSendContext())
+          ?.multipleModelSelections == null
+          ? takeAskPicks(forkAsksRef)
           : null;
       return sendComposerMessage(
         null,

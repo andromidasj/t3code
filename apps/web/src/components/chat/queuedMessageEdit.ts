@@ -34,6 +34,7 @@ import {
   isSameComposerContextPayload,
 } from "../../lib/composerContextRecords";
 import { removeInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { namesAnswerFiles, withoutAnswerMarkers } from "~/fork/threadAsks.logic";
 
 export function isQueuedImageAttachment(
   attachment: ChatAttachment,
@@ -108,13 +109,16 @@ export function recoverQueuedMessageEdit(input: {
 }): "kept" | "discarded" | "clean" {
   const store = useComposerDraftStore.getState();
   const draft = store.getComposerDraft(input.editTarget);
+  // Fork: the files a queued answer names stay with its run, so its text answers no ask from here.
+  const draftPrompt =
+    draft && namesAnswerFiles(draft.prompt) ? withoutAnswerMarkers(draft.prompt) : draft?.prompt;
   const strippedPrompt =
-    draft && (input.existingAttachmentContextIds?.length ?? 0) > 0
+    draftPrompt !== undefined && (input.existingAttachmentContextIds?.length ?? 0) > 0
       ? input.existingAttachmentContextIds!.reduce(
           (prompt, contextId) => removeInlineContextReference(prompt, contextId).prompt,
-          draft.prompt,
+          draftPrompt,
         )
-      : draft?.prompt;
+      : draftPrompt;
   const recoveredDraft =
     draft && strippedPrompt !== undefined && strippedPrompt !== draft.prompt
       ? { ...draft, prompt: strippedPrompt }

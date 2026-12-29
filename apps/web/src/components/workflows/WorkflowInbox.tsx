@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
+import { useCheckWorkflowAnswer } from "~/fork/workflowAnswerCheck";
 import { useWorkflowsOfSpace } from "~/fork/useSpaceWorkflows";
 import {
   askAboutThread,
@@ -264,6 +265,7 @@ export function WorkflowInbox({
     label: "workflow answer",
     reportFailure: false,
   });
+  const checkAnswer = useCheckWorkflowAnswer(environmentId);
   const [filter, setFilter] = useState<WorkflowInboxFilter>({
     text: "",
     kind: null,
@@ -456,11 +458,14 @@ export function WorkflowInbox({
   // Fork: the agent to ask about the question before answering it.
   const askThread = useAskAboutThread(
     environmentId,
-    ask === null || (detail.data == null && detail.error === null)
-      ? null
-      : askAboutThread(ask.question, detail.data?.steps ?? null),
+    ask === null || detail.data == null ? null : askAboutThread(ask.question, detail.data.steps),
   );
   const asking = shownTab !== null && "thread" in shownTab && ask !== null && !runOpen;
+  const askedAnother =
+    asking &&
+    askThread !== null &&
+    (shownTab.thread !== askThread.threadId ||
+      (shownTab.env ?? environmentId) !== (askThread.environmentId ?? environmentId));
   const roomBeside = useRoomBeside(root);
   const beside = asking && roomBeside.room;
   const links =
@@ -709,7 +714,7 @@ export function WorkflowInbox({
   // Fork: A, or the button beside Open run.
   const askAbout = (opener: HTMLButtonElement | null) => {
     if (selected === null) return;
-    if (asking) return closeLinked();
+    if (asking && !askedAnother) return closeLinked();
     if (askThread === null || runLayer) return;
     setReading(true);
     setArmed(null);
@@ -750,6 +755,14 @@ export function WorkflowInbox({
     const listed = open.find((candidate) => candidate.key === question.key) ?? row;
     setAnswered((current) => setIn(current, question.key, { row: listed, choice: choice.value }));
     setReasons((current) => setIn(current, question.key, undefined));
+    // Fork: the server accepts an answer that came too late, and drops it.
+    void checkAnswer(question.question, question.view.title, { choice: choice.value, reason }).then(
+      (used) => {
+        if (used) return;
+        setAnswered((current) => setIn(current, question.key, undefined));
+        if (reason !== "") setReasons((current) => setIn(current, question.key, reason));
+      },
+    );
     // Needs you is worked through, so it moves on; All runs stays on the run, which goes on.
     if (!allRuns) advance(question.key, picksAtAnswer);
   };
@@ -1073,6 +1086,7 @@ export function WorkflowInbox({
         backTo={runShown ? "run" : "question"}
         forkAsking={asking}
         forkBeside={beside}
+        forkAskedAnother={askedAnother}
         onBack={closeLinked}
       />
     );
@@ -1451,6 +1465,7 @@ export function WorkflowInbox({
               keysHere={KEY_AREAS.has(focusArea) && !asking}
               forkAsking={asking}
               forkBeside={beside}
+              forkAskedAnother={askedAnother}
               onAskAbout={askThread === null && !asking ? null : askAbout}
               viewer={viewer}
               narrow={!wide}
@@ -1692,6 +1707,7 @@ function InboxPreview({
   runDetail,
   forkAsking,
   forkBeside,
+  forkAskedAnother,
   onAskAbout,
 }: {
   readonly row: WorkflowInboxRow;
@@ -1726,6 +1742,8 @@ function InboxPreview({
   readonly forkAsking: boolean;
   /** Fork: it sits beside the question rather than over it. */
   readonly forkBeside: boolean;
+  /** Fork: it is another step's, so the button opens the question's own. */
+  readonly forkAskedAnother: boolean;
   /** Fork: opens that thread, or closes it; null when the run has none. */
   readonly onAskAbout: ((opener: HTMLButtonElement) => void) | null;
 }) {
@@ -1829,7 +1847,7 @@ function InboxPreview({
             <Button
               size="compact"
               variant="ghost"
-              aria-pressed={forkAsking}
+              aria-pressed={forkAsking && !forkAskedAnother}
               onClick={(event) => onAskAbout(event.currentTarget)}
             >
               <MessageCircleQuestionIcon aria-hidden />
@@ -2123,6 +2141,7 @@ function LinkedViewer({
   backTo,
   forkAsking,
   forkBeside,
+  forkAskedAnother,
   onBack,
 }: {
   readonly environmentId: EnvironmentId;
@@ -2142,6 +2161,8 @@ function LinkedViewer({
   readonly forkAsking: boolean;
   /** Fork: it sits beside the question rather than over it. */
   readonly forkBeside: boolean;
+  /** Fork: its agent is not the one the question comes from now. */
+  readonly forkAskedAnother: boolean;
   readonly onBack: () => void;
 }) {
   const gt = useGT();
@@ -2175,7 +2196,13 @@ function LinkedViewer({
           {backTo === "run" ? <T>Back to run</T> : <T>Back to question</T>}
           <Kbd>Esc</Kbd>
         </Button>
-        <span className="flex-1" />
+        {forkAskedAnother ? (
+          <span className="min-w-0 flex-1 truncate text-xs text-warning-foreground" role="status">
+            <T>Another step’s thread, not this question’s</T>
+          </span>
+        ) : (
+          <span className="flex-1" />
+        )}
         {openPage === null ? null : (
           <Button
             size="icon-xs"

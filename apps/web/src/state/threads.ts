@@ -29,6 +29,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Stream from "effect/Stream";
 
 import { environmentCatalog } from "../connection/catalog";
+import { unspentUserActionSnapshots } from "../fork/spentUserActions";
 import { writtenStepSnapshots } from "../fork/writtenSteps";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
@@ -90,8 +91,9 @@ export const startComposerTurn: typeof threadEnvironment.startTurn = {
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
-  // Fork: a workflow step the user wrote in is a thread like any other.
-  snapshotAtom: writtenStepSnapshots(threadEnvironment.snapshotAtom),
+  // Fork: a workflow step the user wrote in is a thread like any other, and with threads as the
+  // inbox a "waits on you" mark ends once the user has written past it.
+  snapshotAtom: unspentUserActionSnapshots(writtenStepSnapshots(threadEnvironment.snapshotAtom)),
   shellStateAtom: environmentShell.stateValueAtom,
   threadFamilyAtom: threadFamilies.familyAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,

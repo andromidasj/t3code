@@ -61,6 +61,7 @@ import { useEnvironmentSessionId } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+import { useCheckWorkflowAnswer } from "~/fork/workflowAnswerCheck";
 import { WorkflowText, workflowThreadHere } from "~/fork/WorkflowText";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
@@ -2012,6 +2013,7 @@ function WorkflowQuestionCard({
   const answer = useAtomCommand(serverEnvironment.answerWorkflowQuestion, {
     label: "workflow answer",
   });
+  const checkAnswer = useCheckWorkflowAnswer(environmentId);
   const threadEnvironmentId =
     question.thread?.environmentId == null
       ? environmentId
@@ -2039,6 +2041,10 @@ function WorkflowQuestionCard({
       },
     });
     setBusy(false);
+    // Fork: the server accepts an answer that came too late, and drops it.
+    if (result._tag === "Success") {
+      void checkAnswer(question, view.title, { choice: choice.value, reason: given });
+    }
     reportFailure(gt`Could not answer the question`, result);
   };
   return (

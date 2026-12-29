@@ -42,27 +42,33 @@ export function dropAskFiles(key: string, version: string): void {
   for (const { id } of draft.files) removeFile(draftId, id);
 }
 
-/** How many files each of the asks holds, again whenever one comes or goes. */
-export function useAskFileCount(key: string, versions: readonly string[]) {
+/** The ids of the files each of the asks holds, again whenever one comes or goes. */
+export function useAskFileIds(
+  key: string,
+  versions: readonly string[],
+): (version: string) => readonly string[] {
   const targets = versions.map((version) =>
     composerTargetKey(replyAttachmentsDraftId(askFilesItem(key, version))),
   );
   // As text, so typing in any composer, which changes the store too, renders nothing here.
   const drafted = useComposerDraftStore(({ draftsByThreadKey }) =>
-    targets
-      .map((target) => {
+    JSON.stringify(
+      targets.map((target) => {
         const draft = draftsByThreadKey[target];
-        return draft === undefined ? 0 : draft.images.length + draft.files.length;
-      })
-      .join(),
+        return draft === undefined ? [] : [...draft.images, ...draft.files].map(({ id }) => id);
+      }),
+    ),
   );
   const preparing = usePreparingComposerImageStore(({ byTargetKey }) =>
-    targets
-      .map((target) => byTargetKey[target]?.filter((image) => !image.hidden).length ?? 0)
-      .join(),
+    JSON.stringify(
+      targets.map(
+        (target) => byTargetKey[target]?.filter((image) => !image.hidden).map(({ id }) => id) ?? [],
+      ),
+    ),
   );
-  return (version: string): number => {
+  const ids = [drafted, preparing].map((text) => JSON.parse(text) as readonly string[][]);
+  return (version) => {
     const at = versions.indexOf(version);
-    return at < 0 ? 0 : Number(drafted.split(",")[at]) + Number(preparing.split(",")[at]);
+    return at < 0 ? [] : ids.flatMap((all) => all[at] ?? []);
   };
 }

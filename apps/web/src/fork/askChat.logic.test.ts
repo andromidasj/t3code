@@ -49,14 +49,20 @@ describe("asks in the chat", () => {
     expect(unsentPicks([ship!, name!], state, undefined, new Map())).toEqual([]);
     const changed = [{ ...name!, messageId: "m3" }];
     expect(unsentPicks(changed, state, new Set(["ship\nm1"]), new Map())).toEqual([
-      { version: "name\nm1", question: name!.question, answer: "Hold until", files: 0 },
+      {
+        version: "name\nm1",
+        part: "words",
+        question: name!.question,
+        answer: "Hold until",
+        files: 0,
+      },
     ]);
     expect(askPanelModel(changed, state)).toMatchObject({ answers: [], left: 1 });
     // One the conversation holds arrived, though its send seemed to fail.
     const arrived = new Map([
       ["ship\nm1", { state: "answered", answer: "No", messageId: "m2" } as const],
     ]);
-    const tried = { "ship\nm1": { messageId: "m2", answer: "No", files: 0 } };
+    const tried = { "ship\nm1": { messageId: "m2", answer: "No", files: [] } };
     expect(unsentPicks([name!], { ...state, tried }, undefined, arrived)).toEqual([]);
     // The same answer from another device doesn't hide this one.
     expect(unsentPicks([name!], state, undefined, arrived)).toHaveLength(1);
@@ -65,12 +71,37 @@ describe("asks in the chat", () => {
     expect(unsentPicks([], closed, undefined, new Map())).toMatchObject([{ answer: "Hold until" }]);
   });
 
+  it("gives back a choice and the words kept beside it, and files put in place of sent ones", () => {
+    const version = "ship\nm1";
+    const state = {
+      ...NEW_ASK_PANEL,
+      picks: { [version]: { answer: "No", choice: 1, question: ship!.question } },
+      words: { [version]: { text: "Wait for QA", question: ship!.question } },
+    };
+    expect(unsentPicks([], state, undefined, new Map(), () => ["a"])).toMatchObject([
+      { part: "choice", answer: "No", files: 0 },
+      { part: "words", answer: "Wait for QA", files: 1 },
+    ]);
+    const arrived = new Map([
+      [version, { state: "answered", answer: null, messageId: "m2" } as const],
+    ]);
+    const files = {
+      ...NEW_ASK_PANEL,
+      picks: { [version]: { answer: "", choice: null, question: ship!.question } },
+      tried: { [version]: { messageId: "m2", answer: "", files: ["a"] } },
+    };
+    expect(unsentPicks([], files, undefined, arrived, () => ["a"])).toEqual([]);
+    expect(unsentPicks([], files, undefined, arrived, () => ["b"])).toMatchObject([{ files: 1 }]);
+  });
+
   it("lets an open field's words or files, no longer a choice picked before, be the answer", () => {
     const version = "ship\nm1";
     const picks = { [version]: { answer: "No", choice: 1, question: ship!.question } };
     const open = { ...NEW_ASK_PANEL, picks, writing: new Set([version]) };
     const answers = (state: AskPanelState, files = 0) =>
-      askPanelModel([ship!], state, () => files).answers.map(({ answer }) => answer);
+      askPanelModel([ship!], state, () => ["a", "b"].slice(0, files)).answers.map(
+        ({ answer }) => answer,
+      );
     expect(answers(open)).toEqual(["No"]);
     expect(answers(open, 1)).toEqual([]);
     // Back to the choices: what was attached stays aside, and the choice stands again.

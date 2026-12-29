@@ -77,6 +77,7 @@ import { StatusPill, StatusPillChip } from "../fork/StatusPill.tsx";
 import { InboxMomentChip } from "~/fork/InboxMomentChip";
 import { ThreadAskPanel } from "~/fork/ThreadAskPanel";
 import { ThreadWorkflowQuestions } from "~/fork/ThreadWorkflowQuestions";
+import { unspentThreadTasks } from "~/fork/spentUserActions";
 import { useThreadsInboxSpace } from "~/fork/threadsInboxMode";
 import { openPillRequest, useStatusPillStore } from "~/fork/statusPill";
 import { useStatusPill } from "~/fork/useStatusPill";
@@ -1392,6 +1393,9 @@ export default function ChatView(props: ChatViewProps) {
   // Fork: Inbox mode has no Board tab.
   const forkInboxShown = useInboxMode();
   const forkInboxSpace = useThreadsInboxSpace() !== null;
+  // Fork: the thread whose asks this chat answers; an embedded chat shows no panel for them.
+  const forkAsksRef =
+    isServerThread && forkInbox === null && !embedded && forkInboxSpace ? routeThreadRef : null;
   const rightPanelState = withoutBoardTab(
     poppedOut ? withoutConversationSurfaces(storedRightPanelState) : storedRightPanelState,
     forkInboxShown,
@@ -1931,7 +1935,10 @@ export default function ChatView(props: ChatViewProps) {
     shellBackgroundTasks === null ? routeThreadDetailRef : null,
     selectPendingBackgroundTasks,
   );
-  const pendingBackgroundTasks = shellBackgroundTasks ?? projectedBackgroundTasks;
+  // Fork: with threads as the inbox, a "waits on you" mark ends once the user has written past it.
+  const pendingBackgroundTasks = forkInboxSpace
+    ? unspentThreadTasks(serverThreadShell, shellBackgroundTasks ?? projectedBackgroundTasks)
+    : (shellBackgroundTasks ?? projectedBackgroundTasks);
   // The background work line shows each task's own item, so it follows the items while it shows.
   const backgroundWorkTurnItems =
     useQuietThreadProjection(pendingBackgroundTasks.length > 0 ? routeThreadDetailRef : null)
@@ -3975,6 +3982,7 @@ export default function ChatView(props: ChatViewProps) {
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
     forkBoardAnswer: forkInbox?.sendRef ?? null,
+    forkAsksRef,
   });
 
   const onWorktreeSetupWorkLocally = () => {
@@ -4775,11 +4783,11 @@ export default function ChatView(props: ChatViewProps) {
                       onOpenThread={onOpenRelatedThreadStable}
                     />
                     {isDraftHeroState ? null : statusPill}
-                    {isServerThread && forkInbox === null && !embedded && forkInboxSpace ? (
+                    {forkAsksRef !== null ? (
                       <ThreadAskPanel
                         // Not the status pill's key beside it.
                         key={`asks:${routeThreadKey}`}
-                        threadRef={routeThreadRef}
+                        threadRef={forkAsksRef}
                         blocked={
                           pendingApprovals.length > 0 ||
                           pendingUserInputs.length > 0 ||
@@ -4994,6 +5002,7 @@ export default function ChatView(props: ChatViewProps) {
                                 threadOwesWork={threadOwesWorkStable}
                                 captureDetachedSend={captureDetachedSend}
                                 pinForkInboxSend={pinForkInboxSend}
+                                forkAsksRef={forkAsksRef}
                                 onResume={onComposerResumeStable}
                                 onInterrupt={onInterruptStable}
                                 onPreviousActivePendingUserInputQuestion={

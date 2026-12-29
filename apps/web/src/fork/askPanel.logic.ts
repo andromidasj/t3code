@@ -20,7 +20,8 @@ export interface AskWords {
 export interface AskTry {
   readonly messageId: string;
   readonly answer: string;
-  readonly files: number;
+  /** Their ids, since a file put in place of another is not the one that went. */
+  readonly files: readonly string[];
 }
 
 /** A thread's panel: picks and skips are of one ask as asked (askVersion), so a new one is open. */
@@ -63,9 +64,9 @@ export interface AskPanelRow {
   readonly files: number;
 }
 
-/** How many files the field for words of an ask holds. */
-export type AskFileCount = (version: string) => number;
-const NO_FILES: AskFileCount = () => 0;
+/** The ids of the files the field for words of an ask holds. */
+export type AskFileIds = (version: string) => readonly string[];
+const NO_FILES: AskFileIds = () => [];
 
 /** Whether the open field holds an answer, settled or not. */
 export const hasWritten = (row: AskPanelRow): boolean =>
@@ -92,13 +93,13 @@ export interface AskPanelModel {
 export function askPanelModel(
   asks: readonly ThreadAsk[],
   state: AskPanelState = NEW_ASK_PANEL,
-  fileCount: AskFileCount = NO_FILES,
+  filesOf: AskFileIds = NO_FILES,
 ): AskPanelModel {
   const rows = asks.map((ask): AskPanelRow => {
     const version = askVersion(ask);
     const words = state.words[version]?.text ?? "";
     const writing = ask.choices.length === 0 || state.writing.has(version);
-    const files = fileCount(version);
+    const files = filesOf(version).length;
     const settled = state.picks[version] ?? null;
     // What the open field holds is the answer to be, so a choice picked before waits behind it.
     const written = writing && (words.trim() !== "" || files > 0);
@@ -130,6 +131,22 @@ export function askPanelModel(
   };
 }
 
+/** Whether the words' own button is the one that sends: they count, and no other ask is left. */
+export const wordsSend = (model: AskPanelModel, row: AskPanelRow) =>
+  row.writing &&
+  row.state !== "skipped" &&
+  !model.rows.some((other) => other !== row && other.state === "left");
+
+/** The open field's words when Send counts them; null while it sends the settled answers alone. */
+export const shownWords = (model: AskPanelModel): AskPanelRow | null => {
+  const row = model.current === null ? undefined : model.rows[model.current];
+  return row !== undefined && hasWritten(row) && wordsSend(model, row) ? row : null;
+};
+
+/** Whether the panel shows a button that sends. */
+export const sendsShown = (model: AskPanelModel): boolean =>
+  model.answers.length > 0 || shownWords(model) !== null;
+
 /** Whether the panel shows its one line: folded by hand, or with every open ask left for later. */
 export function panelFolded(
   state: AskPanelState | undefined,
@@ -147,6 +164,8 @@ export const askDrafts = (state: AskPanelState): readonly string[] => [
 
 export interface UnsentPick {
   readonly version: string;
+  /** A choice picked, or words with their files; one ask can hold both. */
+  readonly part: "choice" | "words";
   readonly question: string;
   /** Blank when it was only files. */
   readonly answer: string;
@@ -163,34 +182,59 @@ export const unsentPicks = (
   state: AskPanelState,
   sending: ReadonlySet<string> | undefined,
   outcomes: ReadonlyMap<string, AskOutcome>,
-  fileCount: AskFileCount = NO_FILES,
+  filesOf: AskFileIds = NO_FILES,
 ): readonly UnsentPick[] => {
   const open = new Set(asks.map(askVersion));
-  const arrived = (version: string, answer: string, files: number) => {
+  const arrived = (version: string, answer: string, files: readonly string[]) => {
     const outcome = outcomes.get(version);
     const tried = state.tried[version];
     return (
       outcome?.state === "answered" &&
       tried !== undefined &&
       outcome.messageId === tried.messageId &&
-      answer === tried.answer.trim() &&
-      files === tried.files
+      answer.trim() === tried.answer.trim() &&
+      files.length === tried.files.length &&
+      files.every((id) => tried.files.includes(id))
     );
   };
-  return askDrafts(state).flatMap((version) => {
+  return askDrafts(state).flatMap((version): readonly UnsentPick[] => {
     if (open.has(version) || sending?.has(version) === true) return [];
     const pick = state.picks[version];
     const words = state.words[version];
-    const files = fileCount(version);
-    const writing = state.writing.has(version) && (!!words?.text.trim() || files > 0);
-    const unsent =
-      pick === undefined || (pick.choice !== null && writing)
-        ? { question: words?.question ?? "", answer: words?.text ?? "", files }
-        : { question: pick.question, answer: pick.answer, files: pick.choice === null ? files : 0 };
-    const empty = unsent.answer.trim() === "" && unsent.files === 0;
-    return empty || arrived(version, unsent.answer.trim(), unsent.files)
-      ? []
-      : [{ ...unsent, version }];
+    const files = filesOf(version);
+    const picked = pick !== undefined && pick.choice === null ? pick : undefined;
+    const said = picked?.answer ?? words?.text ?? "";
+    const written = said.trim() !== "" || files.length > 0;
+    // Words in an open field were to be the answer in place of the choice; a closed field's wait
+    // beside it.
+    const chosen =
+      pick !== undefined && pick.choice !== null && !(written && state.writing.has(version))
+        ? pick
+        : undefined;
+    return [
+      ...(chosen === undefined || arrived(version, chosen.answer, [])
+        ? []
+        : [
+            {
+              version,
+              part: "choice" as const,
+              question: chosen.question,
+              answer: chosen.answer,
+              files: 0,
+            },
+          ]),
+      ...(!written || arrived(version, said, files)
+        ? []
+        : [
+            {
+              version,
+              part: "words" as const,
+              question: (picked ?? words ?? pick)?.question ?? "",
+              answer: said,
+              files: files.length,
+            },
+          ]),
+    ];
   });
 };
 

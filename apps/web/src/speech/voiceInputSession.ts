@@ -632,6 +632,28 @@ export function useVoiceOwnerPresented(ownerKey: string | null): boolean {
   );
 }
 
+function subscribeSessions(listener: () => void): () => void {
+  const subscribe = () => [...sessions.keys()].map((session) => session.subscribe(listener));
+  let stops = subscribe();
+  const stop = () => {
+    for (const each of stops) each();
+  };
+  const follow = () => {
+    stop();
+    stops = subscribe();
+    listener();
+  };
+  registryListeners.add(follow);
+  return () => {
+    registryListeners.delete(follow);
+    stop();
+  };
+}
+
+/** Fork: whether words are still being dictated into this draft, or turned into text. */
+export const useActiveVoiceInput = (ownerKey: string): boolean =>
+  useSyncExternalStore(subscribeSessions, () => hasActiveVoiceInput(ownerKey));
+
 /** Fork: the session recording into one of these drafts, for a panel whose closing drops it. */
 export function voiceInputSessionFor(...ownerKeys: ReadonlyArray<string>) {
   let found: VoiceInputSession | null = null;

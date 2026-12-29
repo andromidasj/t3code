@@ -23,6 +23,8 @@ import { textDirection } from "~/textDirection";
 
 import {
   hasWritten,
+  sendsShown,
+  wordsSend,
   type AskPanelModel,
   type AskPanelRow,
   type UnsentPick,
@@ -61,6 +63,8 @@ export interface AskPanelViewProps {
   /** Absent where side chats aren't available. */
   readonly onExplain: ((row: AskPanelRow) => void) | undefined;
   readonly onSend: () => void;
+  /** Sends what the panel's Send button names, wherever the key for it is pressed. */
+  readonly onSendShown: () => void;
 }
 
 /**
@@ -167,12 +171,6 @@ function useSendLabel() {
       ? gt`${plural({ count }, { one: part`Send ${{ count }} answer`, other: part`Send ${{ count }} answers` })}`
       : gt({ context: "send the answers" })`Send`;
 }
-
-/** Whether the words' own button is the one that sends: they count, and no other ask is left. */
-const wordsSend = (model: AskPanelModel, row: AskPanelRow) =>
-  row.writing &&
-  row.state !== "skipped" &&
-  !model.rows.some((other) => other !== row && other.state === "left");
 
 function AskPanelFooter(
   props: AskPanelViewProps & { readonly many: boolean; readonly shown: AskPanelRow },
@@ -379,8 +377,7 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
           onAttach={() => props.onOpenWords(row)}
           onDone={() => props.onWordsDone(row, sendsWords)}
           onSendKey={() => {
-            if (sendsWords && hasWritten(row)) props.onWordsDone(row, true);
-            else if (model.answers.length > 0) props.onSend();
+            if (sendsShown(model)) props.onSendShown();
             else props.onWordsDone(row, false);
           }}
           onClose={ask.choices.length === 0 ? undefined : closeWords}
@@ -444,38 +441,41 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
 /** Answers that never went out, because their question changed or closed first. */
 export function UnsentAnswers(props: {
   readonly picks: readonly UnsentPick[];
-  readonly onDismiss: (version: string) => void;
+  readonly onDismiss: (pick: UnsentPick) => void;
 }) {
   const gt = useGT();
   const fileCount = useFileCountLabel();
   return (
     <ComposerBanner.Attachment>
       <ComposerBanner.Root data-testid="ask-unsent" variant="warning">
-        {props.picks.map(({ version, question, answer, files }) => (
-          <ComposerBanner.Row key={version}>
-            <ComposerBanner.Content>
-              <span className="min-w-0 flex-1 py-1 wrap-anywhere">
-                <span className="block text-muted-foreground" dir={textDirection(question)}>
-                  {gt`Not sent, the question changed or closed: ${{ question }}`}
+        {props.picks.map((pick) => {
+          const { version, part, question, answer, files } = pick;
+          return (
+            <ComposerBanner.Row key={`${version}:${part}`}>
+              <ComposerBanner.Content>
+                <span className="min-w-0 flex-1 py-1 wrap-anywhere">
+                  <span className="block text-muted-foreground" dir={textDirection(question)}>
+                    {gt`Not sent, the question changed or closed: ${{ question }}`}
+                  </span>
+                  <span className="line-clamp-3 text-foreground" dir={textDirection(answer)}>
+                    {[answer, files > 0 ? fileCount(files) : ""].filter(Boolean).join(" · ")}
+                  </span>
                 </span>
-                <span className="line-clamp-3 text-foreground" dir={textDirection(answer)}>
-                  {[answer, files > 0 ? fileCount(files) : ""].filter(Boolean).join(" · ")}
-                </span>
-              </span>
-            </ComposerBanner.Content>
-            <ComposerBanner.Actions>
-              {answer === "" ? null : <MessageCopyButton text={answer} />}
-              <Button
-                size="icon-xs"
-                variant="ghost-muted"
-                aria-label={gt`Dismiss`}
-                onClick={() => props.onDismiss(version)}
-              >
-                <XIcon />
-              </Button>
-            </ComposerBanner.Actions>
-          </ComposerBanner.Row>
-        ))}
+              </ComposerBanner.Content>
+              <ComposerBanner.Actions>
+                {answer === "" ? null : <MessageCopyButton text={answer} />}
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gt`Dismiss`}
+                  onClick={() => props.onDismiss(pick)}
+                >
+                  <XIcon />
+                </Button>
+              </ComposerBanner.Actions>
+            </ComposerBanner.Row>
+          );
+        })}
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
   );

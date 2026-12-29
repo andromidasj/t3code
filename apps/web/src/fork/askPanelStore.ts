@@ -9,6 +9,7 @@ import {
   type AskPanelState,
   type AskPick,
   type AskTry,
+  type UnsentPick,
 } from "./askPanel.logic";
 import { dropAskFiles, readAskFiles } from "./askFiles";
 import { sidebarThreadKey } from "./sidebarHierarchy";
@@ -42,7 +43,8 @@ export const readAskPanel = (
   key: string,
   asks: readonly ThreadAsk[],
   state: AskPanelState = read(key),
-): AskPanelModel => askPanelModel(asks, state, (version) => readAskFiles(key, version).length);
+): AskPanelModel =>
+  askPanelModel(asks, state, (version) => readAskFiles(key, version).map(({ id }) => id));
 
 /** Keeps the change to `version`, and opens the next ask left, or stays on it when none is. */
 function goOn(
@@ -137,8 +139,17 @@ function forget(key: string, versions: readonly string[]): void {
 export const tryAsks = (key: string, tried: Readonly<Record<string, AskTry>>): void =>
   patch(key, { tried: { ...read(key).tried, ...tried } });
 
-/** Drops an answer that never went out. */
-export const dropPick = (key: string, version: string): void => forget(key, [version]);
+/** Drops an answer that never went out: the choice picked, or the words and their files. */
+export function dropUnsent(key: string, { version, part }: UnsentPick): void {
+  const { picks, words, writing } = read(key);
+  if (part === "choice") return patch(key, { picks: omit(picks, [version]) });
+  dropAskFiles(key, version);
+  patch(key, {
+    picks: picks[version]?.choice === null ? omit(picks, [version]) : picks,
+    words: omit(words, [version]),
+    writing: without(writing, version),
+  });
+}
 
 /**
  * Leaves the ask open for later, with any words begun, and opens the next one left. Returns the

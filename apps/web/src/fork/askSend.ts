@@ -89,7 +89,9 @@ export function holdAsks(
     landed: async (messageId) => {
       const until = Date.now() + LANDED_WITHIN_MS;
       for (const delay of LANDED_AFTER_MS) {
-        await wait(delay);
+        // A read that fails just before the end leaves less than the next delay.
+        await wait(Math.min(delay, until - Date.now()));
+        if (Date.now() >= until) break;
         const late = wait(until - Date.now()).then(() => null);
         const found = await Promise.race([holds(messageId), late]);
         if (found !== null) return found;

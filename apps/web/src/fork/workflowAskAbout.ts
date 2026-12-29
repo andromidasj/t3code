@@ -15,14 +15,18 @@ export interface AskAboutThread {
 
 /**
  * The thread to ask about a question in: the run's latest finished agent step's, else its latest
- * agent's. `steps` is null until the run is read.
+ * agent's. Null while the steps, read apart from the question, end before it was asked.
  */
 export function askAboutThread(
-  question: Pick<WorkflowQuestion, "thread">,
-  steps: readonly Pick<WorkflowStep, "kind" | "threadId" | "environmentId" | "endedAt">[] | null,
+  question: Pick<WorkflowQuestion, "thread" | "name">,
+  steps: readonly Pick<WorkflowStep, "kind" | "name" | "threadId" | "environmentId" | "endedAt">[],
 ): AskAboutThread | null {
+  const asked = steps.some(
+    ({ kind, name, endedAt }) => kind === "ask" && name === question.name && endedAt === null,
+  );
+  if (!asked) return null;
   let latest: { readonly at: number; readonly thread: AskAboutThread } | null = null;
-  for (const { kind, threadId, environmentId, endedAt } of steps ?? []) {
+  for (const { kind, threadId, environmentId, endedAt } of steps) {
     if (kind !== "agent" || threadId === null || endedAt === null) continue;
     const at = Date.parse(endedAt);
     if (latest === null || at >= latest.at) latest = { at, thread: { threadId, environmentId } };

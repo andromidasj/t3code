@@ -126,6 +126,17 @@ describe("queued message file edits", () => {
     });
   });
 
+  it("answers no ask from a recovered draft whose files stayed with the run", () => {
+    const store = useComposerDraftStore.getState();
+    const queued =
+      "**Which figures?**\n(see attached) <!-- ask:data answered:m1 -->\nAttached: tides.csv";
+    store.setPrompt(editTarget, `${queued}\nThe new ones.`);
+    expect(recoverQueuedMessageEdit({ ...originalMessage, originalText: queued })).toBe("kept");
+    expect(store.getComposerDraft(threadTarget)?.prompt).toBe(
+      "**Which figures?**\n(see attached)\nAttached: tides.csv\nThe new ones.",
+    );
+  });
+
   it.each([
     {
       edit: "changed model",

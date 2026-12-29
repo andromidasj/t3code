@@ -80,7 +80,7 @@ export const askPicksNow = (ref: ScopedThreadRef | null): string | null => {
 /** Whether a send that waited since `pressed` would take other answers; says so in the panel. */
 export function askPicksChanged(ref: ScopedThreadRef | null, pressed: string | null): boolean {
   const now = askPicksNow(ref);
-  if (ref === null || now === null || now === pressed) return false;
+  if (ref === null || now === pressed) return false;
   setAskProblem(askPanelKey(ref), BLOCKED.repicked);
   return true;
 }
@@ -163,7 +163,7 @@ export function takeAskPicks(ref: ScopedThreadRef): AskPicksSend | null {
         Object.fromEntries(
           parts.map(({ ask, answer, files }) => [
             askVersion(ask),
-            { messageId, answer, files: files.length },
+            { messageId, answer, files: files.map(({ id }) => id) },
           ]),
         ),
       );

@@ -41,6 +41,8 @@ interface MarkdownFileLinkProps {
   targetPath: string;
   iconPath: string;
   isAppBundle?: boolean;
+  /** Fork: a plain click gives the menu, where opening it is a choice of its own. */
+  menuOnClick?: boolean;
   workspaceRelativePath: string | null;
   panelPath: string | null;
   label: string;
@@ -72,6 +74,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   href,
   targetPath,
   iconPath,
+  menuOnClick = false,
   isAppBundle = false,
   workspaceRelativePath,
   panelPath,
@@ -369,6 +372,10 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       handleOpenInEditor();
       return;
     }
+    if (menuOnClick) {
+      handleContextMenu(event);
+      return;
+    }
     if (useBrowserPrimaryAction) {
       handleOpenInBrowser();
       return;
@@ -484,6 +491,7 @@ function areMarkdownFileLinkPropsEqual(
     previous.copyMarkdown === next.copyMarkdown &&
     previous.theme === next.theme &&
     previous.isAppBundle === next.isAppBundle &&
+    previous.menuOnClick === next.menuOnClick &&
     previous.onOpen === next.onOpen &&
     previous.onOpenInPanel === next.onOpenInPanel &&
     previous.resolveOpenInDiff === next.resolveOpenInDiff &&

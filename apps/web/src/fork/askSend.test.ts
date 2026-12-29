@@ -81,6 +81,21 @@ it("looks for an answer whose send failed, and holds its ask until it knows", as
   const unread = holdAsks(REF, [ship!], hung)!.landed("m4");
   await vi.advanceTimersByTimeAsync(20_000);
   expect(await unread).toBe(false);
+  // Reads that each fail a while after they start leave no time for the last delay in full.
+  const failing: (() => void)[] = [];
+  const failsLate = () =>
+    new Promise<never>((_, reject) => failing.push(() => reject(new Error("offline"))));
+  const other = { ...ship!, messageId: "m9" };
+  let known: boolean | null = null;
+  void holdAsks(REF, [other], { ...cache, readNow: failsLate })!
+    .landed("m5")
+    .then((found) => (known = found));
+  for (let read = 1; read <= 5; read += 1) {
+    await vi.advanceTimersByTimeAsync(3_500);
+    for (const fail of failing.splice(0)) fail();
+  }
+  await vi.advanceTimersByTimeAsync(2_500);
+  expect(known).toBe(false);
 });
 
 it("keeps a sent answer's asks aside until the conversation shows it, or it never does", async () => {

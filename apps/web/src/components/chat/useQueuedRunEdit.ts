@@ -297,6 +297,8 @@ export function useQueuedRunEdit(input: {
   const canMoveEditToStash =
     editing !== null &&
     editing.existingAttachments.length === 0 &&
+    // Fork: an answer whose files stayed behind would still close its ask when sent from there.
+    !namesAnswerFiles(editing.originalText) &&
     (editing.context?.records ?? []).every(
       (record) =>
         isDraftOwnedRecord(record) ||

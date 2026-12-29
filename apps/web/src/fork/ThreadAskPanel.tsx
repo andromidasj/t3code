@@ -23,23 +23,26 @@ import { openAssistantCitation } from "~/lib/assistantCitationNavigation";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { isMacPlatform } from "~/lib/utils";
+import { useActiveVoiceInput } from "~/speech/voiceInputSession";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import { askExplainPrompt } from "./askChat.logic";
-import { useAskFileCount } from "./askFiles";
+import { useAskFileIds } from "./askFiles";
 import { AskPanelView, UnsentAnswers } from "./AskPanelView";
 import {
   askDrafts,
   askPanelModel,
   hasWritten,
   NEW_ASK_PANEL,
+  sendsShown,
+  shownWords,
   unsentPicks,
   type AskPanelRow,
 } from "./askPanel.logic";
 import {
   askPanelKey,
   closeWords,
-  dropPick,
+  dropUnsent,
   foldAsks,
   openAsk,
   openWords,
@@ -86,16 +89,18 @@ export function ThreadAskPanel(props: {
     return composerDraftHasUserContent(draft) ? "message" : null;
   });
   const preparing = usePreparingComposerImages(composerTargetKey(threadRef)).length > 0;
-  const withMessage = drafted === "message" || (drafted === null && preparing);
+  // Words still being dictated are a message to be, so the picks wait for them.
+  const dictating = useActiveVoiceInput(composerTargetKey(threadRef));
+  const withMessage = drafted === "message" || (drafted === null && (preparing || dictating));
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const backgroundThread = use(BackgroundThreadContext);
   const ownerDocument = useOwnerWindow().document;
   const navigate = useNavigate();
   const sending = useSendingAsksStore((all) => all[key]);
   const versions = [...new Set([...asks.map(askVersion), ...askDrafts(state)])];
-  const fileCount = useAskFileCount(key, versions);
-  const unsent = unsentPicks(asks, state, sending, useAskOutcomes(threadRef), fileCount);
-  const model = askPanelModel(asks, state, fileCount);
+  const filesOf = useAskFileIds(key, versions);
+  const unsent = unsentPicks(asks, state, sending, useAskOutcomes(threadRef), filesOf);
+  const model = askPanelModel(asks, state, filesOf);
   const folded = state.folded || blocked || model.allSkipped;
   const shownRef = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells a send that lands later whether its thread still shows
@@ -109,6 +114,13 @@ export function ThreadAskPanel(props: {
   const send = useStableCallback(() => {
     if (withMessage) props.onSendWithMessage();
     else sendAlone();
+  });
+  const wordsDone = (row: AskPanelRow) =>
+    pickAsk(key, asks, row.ask, { answer: row.words, choice: null });
+  const sendShown = useStableCallback(() => {
+    const words = shownWords(model);
+    if (words !== null) wordsDone(words);
+    send();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets the composer's send-and-next key send the picks when it holds no message
   useEffect(
@@ -148,7 +160,7 @@ export function ThreadAskPanel(props: {
     const goesOn = model.allSkipped && !withMessage;
     if (
       event.repeat ||
-      (model.answers.length === 0 && !goesOn) ||
+      (!sendsShown(model) && !goesOn) ||
       isEditableFocused(event.target) ||
       (event.target instanceof Element && event.target.closest('[role="dialog"]') !== null)
     ) {
@@ -160,7 +172,7 @@ export function ThreadAskPanel(props: {
     if (command !== "composer.sendAndNextThread") return;
     event.preventDefault();
     if (goesOn) sendAskPicksAlone(threadRef);
-    else send();
+    else sendShown();
   });
   const listens =
     asks.length > 0 && (!folded || (model.allSkipped && !blocked)) && !backgroundThread;
@@ -173,7 +185,7 @@ export function ThreadAskPanel(props: {
 
   const unsentAnswers =
     unsent.length === 0 ? null : (
-      <UnsentAnswers picks={unsent} onDismiss={(version) => dropPick(key, version)} />
+      <UnsentAnswers picks={unsent} onDismiss={(pick) => dropUnsent(key, pick)} />
     );
   if (asks.length === 0) return unsentAnswers;
   const sendKeys =
@@ -206,7 +218,7 @@ export function ThreadAskPanel(props: {
         onWords={(row, text) => writeAsk(key, row.ask, text)}
         onWordsDone={(row, sends) => {
           if (!hasWritten(row)) return;
-          pickAsk(key, asks, row.ask, { answer: row.words, choice: null });
+          wordsDone(row);
           if (sends) send();
         }}
         onSkip={(row) => {
@@ -214,6 +226,7 @@ export function ThreadAskPanel(props: {
           skipAsk(key, asks, row.version);
         }}
         onSend={send}
+        onSendShown={sendShown}
         onShowInChat={({ ask }) => {
           const text = ask.question.slice(0, QUOTE_LENGTH);
           openAssistantCitation(

@@ -1383,6 +1383,8 @@ function useChatMarkdownState(
             : fileLinkMeta.filePath
         }
         isAppBundle={isAppBundle}
+        // Fork: text shown outside its chat names an app to look at, not to start.
+        menuOnClick={isAppBundle && filesEnvironmentId !== undefined}
         workspaceRelativePath={fileLinkMeta.workspaceRelativePath}
         panelPath={isAppBundle ? null : panelPath}
         label={fileLinkLabel(

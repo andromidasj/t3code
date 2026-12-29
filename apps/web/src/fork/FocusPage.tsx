@@ -68,9 +68,10 @@ import {
 import {
   heldEntry,
   releaseHeldAnswer,
-  takeUnsentAnswers,
+  recoverUnsentAnswers,
   undoHeldAnswer,
   useFocusOutbox,
+  type UnsentAnswer,
 } from "./focusOutbox";
 import { FocusWait } from "./FocusWait";
 import {
@@ -328,7 +329,7 @@ export function FocusPage() {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- another Space is another page of answers
     [spaceKey],
   );
-  const bringBack = useStableCallback((unsent: ReturnType<typeof takeUnsentAnswers>[number]) => {
+  const bringBack = useStableCallback((unsent: UnsentAnswer) => {
     // Something typed for the ask stays its draft, and the answer is only named.
     const drafted = hasInboxReply(unsent.key);
     if (!drafted) saveReply(unsent.key, unsent.answer);
@@ -352,7 +353,10 @@ export function FocusPage() {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an answer that hadn't gone out when the app closed comes back once
   useEffect(() => {
-    if (ready) for (const unsent of takeUnsentAnswers()) bringBack(unsent);
+    if (!ready) return;
+    const leaving = new AbortController();
+    recoverUnsentAnswers(bringBack, leaving.signal);
+    return () => leaving.abort();
   }, [bringBack, ready]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- answers, moves and keys outside this page act through it while it shows
   useLayoutEffect(() => {

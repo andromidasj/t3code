@@ -4,23 +4,46 @@ import {
   enterOutbox,
   HOLD_MS,
   inFocusOutbox,
+  recoverUnsentAnswers,
   releaseHeldAnswer,
-  takeUnsentAnswers,
   undoHeldAnswer,
   useFocusOutbox,
   type OutboxTurn,
+  type UnsentAnswer,
 } from "./focusOutbox";
 import { useFocusStore } from "./focusView";
 
-const UNSENT = "t3code:fork:r1:unsent-answers";
-const storage = () => {
-  const values = new Map<string, string>();
+const UNSENT = "t3code:fork:r1:unsent:";
+/** The browser's storage, whose stored keys are its own properties. */
+const storage = (): Storage =>
+  Object.create({
+    getItem(this: Record<string, string>, key: string) {
+      return this[key] ?? null;
+    },
+    setItem(this: Record<string, string>, key: string, value: string) {
+      this[key] = value;
+    },
+    removeItem(this: Record<string, string>, key: string) {
+      delete this[key];
+    },
+  });
+/** Every window's lock manager: a lock goes to the next in line once its holder is done. */
+const lockManager = () => {
+  const lines = new Map<string, Promise<unknown>>();
   return {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => void values.set(key, value),
-    removeItem: (key: string) => void values.delete(key),
+    request: (name: string, ...rest: ReadonlyArray<unknown>) => {
+      const run = rest.at(-1) as () => unknown;
+      const turn = (lines.get(name) ?? Promise.resolve()).then(run);
+      lines.set(name, turn);
+      return turn;
+    },
   };
 };
+/** The answers kept in case their window closes. */
+const kept = () =>
+  Object.keys(localStorage)
+    .filter((key) => key.startsWith(UNSENT))
+    .map((key) => JSON.parse(localStorage.getItem(key)!).answers);
 
 /** What went out, in order; each stays out until the test ends it. */
 let out: string[];
@@ -49,6 +72,7 @@ const done = () => useFocusStore.getState().queues.shop?.done;
 
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.stubGlobal("navigator", {});
   out = [];
   turns = new Map();
   late = [];
@@ -83,7 +107,7 @@ it("takes the held answer back in its place, unsent", async () => {
   await vi.advanceTimersByTimeAsync(HOLD_MS);
   expect(out).toEqual([]);
   expect(done()).toEqual(["b"]);
-  expect(takeUnsentAnswers()).toEqual([]);
+  expect(kept()).toEqual([]);
 });
 
 it("ignores a second decision on an ask until the first is over", async () => {
@@ -158,13 +182,45 @@ it("keeps an answer to bring back until it really goes out", async () => {
   releaseHeldAnswer();
   await settle();
   // Waiting behind another: closed now, it was never sent.
-  expect(JSON.parse(localStorage.getItem(UNSENT)!)).toEqual({ a: "Harbor photo" });
-  expect(takeUnsentAnswers()).toEqual([]);
+  expect(kept()).toEqual([{ a: "Harbor photo" }]);
   turns.get("c")!.end(true);
   await settle();
   expect(out).toEqual(["c", "a"]);
-  expect(JSON.parse(localStorage.getItem(UNSENT)!)).toEqual({});
-  localStorage.setItem(UNSENT, JSON.stringify({ z: "Plain blue" }));
-  expect(takeUnsentAnswers()).toEqual([{ key: "z", answer: "Plain blue" }]);
-  expect(takeUnsentAnswers()).toEqual([]);
+  expect(kept()).toEqual([]);
+});
+
+it.each([
+  ["with locks", () => ({ locks: lockManager() })],
+  ["without them, as over plain http", () => ({})],
+])("leaves another window's answer to it while it can still send it, %s", async (_, navigator) => {
+  vi.stubGlobal("navigator", navigator());
+  // Behind one that takes all its time.
+  enter("c");
+  enter("a", { hold: true, answer: "Harbor photo" });
+  await settle();
+  vi.resetModules();
+  const other = await import("./focusOutbox");
+  const back: UnsentAnswer[] = [];
+  other.recoverUnsentAnswers((unsent) => back.push(unsent), new AbortController().signal);
+  await vi.advanceTimersByTimeAsync(29_999);
+  expect(kept()).toEqual([{ a: "Harbor photo" }]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(out).toEqual(["c", "a"]);
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(back).toEqual([]);
+});
+
+it("without locks, brings an answer back once its window could no longer send it", async () => {
+  vi.setSystemTime(1_000_000);
+  localStorage.setItem(
+    `${UNSENT}gone`,
+    JSON.stringify({ locked: false, until: 1_010_000, answers: { z: "Plain blue" } }),
+  );
+  const back: UnsentAnswer[] = [];
+  recoverUnsentAnswers((unsent) => back.push(unsent), new AbortController().signal);
+  await vi.advanceTimersByTimeAsync(9_999);
+  expect(back).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(back).toEqual([{ key: "z", answer: "Plain blue" }]);
+  expect(kept()).toEqual([]);
 });

@@ -12,20 +12,50 @@ const PLAIN_LIMIT_MS = 30_000;
 /** With files to upload, or a new thread to set up. */
 const SLOW_LIMIT_MS = 120_000;
 
-const UNSENT_KEY = "t3code:fork:r1:unsent-answers";
-const UnsentSchema = Schema.Record(Schema.String, Schema.String);
-const NO_UNSENT: typeof UnsentSchema.Type = {};
+/** Each window keeps its own, so none takes or clears what another can still send. */
+const UNSENT_PREFIX = "t3code:fork:r1:unsent:";
+const OWN_KEY = `${UNSENT_PREFIX}${Math.random().toString(36).slice(2)}`;
+const UnsentSchema = Schema.NullOr(
+  Schema.Struct({
+    /** Its window holds the lock of the same name for as long as it is open. */
+    locked: Schema.Boolean,
+    /** Without a lock: by then every one of these has gone out or failed, were its window open. */
+    until: Schema.Number,
+    answers: Schema.Record(Schema.String, Schema.String),
+  }),
+);
+const readUnsent = (at: string) => readLocalStorageValue(at, null, UnsentSchema);
 
-const writeUnsent = (update: (current: typeof UnsentSchema.Type) => typeof UnsentSchema.Type) =>
-  writeLocalStorageValue(UNSENT_KEY, update, NO_UNSENT, UnsentSchema);
+const unsent = new Map<string, string>();
+let unsentUntil = 0;
+let lock: "none" | "asked" | "held" = "none";
 
-const forgetUnsent = (key: string) =>
-  writeUnsent((current) => {
-    if (current[key] === undefined) return current;
-    const rest = { ...current };
-    delete rest[key];
-    return rest;
-  });
+const writeUnsent = () =>
+  writeLocalStorageValue(
+    OWN_KEY,
+    unsent.size === 0
+      ? null
+      : { locked: lock === "held", until: unsentUntil, answers: Object.fromEntries(unsent) },
+    null,
+    UnsentSchema,
+  );
+
+const forgetUnsent = (key: string) => {
+  if (unsent.delete(key)) writeUnsent();
+};
+
+function holdWindowLock() {
+  // Plain http has no locks.
+  if (lock !== "none" || navigator.locks === undefined) return;
+  lock = "asked";
+  navigator.locks
+    .request(OWN_KEY, () => {
+      lock = "held";
+      writeUnsent();
+      return new Promise<never>(() => {});
+    })
+    .catch(() => (lock = "none"));
+}
 
 export interface OutboxEntry {
   /** The ask's or the request's key; it has one at a time. */
@@ -154,7 +184,13 @@ export function enterOutbox(input: {
   };
   waiting.set(key, record);
   // A typed reply is its own draft; a picked option has no other copy if the app closes.
-  if (hold) writeUnsent((current) => ({ ...current, [key]: answer }));
+  if (hold) {
+    holdWindowLock();
+    const longest = [...waiting.values()].reduce((ms, { limit }) => ms + limit, HOLD_MS);
+    unsentUntil = Math.max(unsentUntil, Date.now() + longest);
+    unsent.set(key, answer);
+    writeUnsent();
+  }
   useFocusOutbox.setState((state) => ({
     entries: [...state.entries, { key, answer, left: hold, stage: hold ? "held" : "queued" }],
   }));
@@ -184,15 +220,59 @@ export function undoHeldAnswer(): string | null {
   return held.key;
 }
 
-/** Takes the answers that never went out before the app last closed, each once. */
-export function takeUnsentAnswers(): ReadonlyArray<{
+export interface UnsentAnswer {
   readonly key: string;
   readonly answer: string;
-}> {
-  const unsent = Object.entries(readLocalStorageValue(UNSENT_KEY, NO_UNSENT, UnsentSchema));
-  const left = unsent.filter(([key]) => !waiting.has(key));
-  for (const [key] of left) forgetUnsent(key);
-  return left.map(([key, answer]) => ({ key, answer }));
+}
+
+function takeUnsent(at: string, bringBack: (unsent: UnsentAnswer) => void) {
+  const record = readUnsent(at);
+  if (record === null) return;
+  const answers = Object.entries(record.answers);
+  const left = answers.filter(([key]) => waiting.has(key));
+  writeLocalStorageValue(
+    at,
+    left.length === 0 ? null : { ...record, answers: Object.fromEntries(left) },
+    null,
+    UnsentSchema,
+  );
+  for (const [key, answer] of answers) if (!waiting.has(key)) bringBack({ key, answer });
+}
+
+function recoverUnsent(
+  at: string,
+  bringBack: (unsent: UnsentAnswer) => void,
+  signal: AbortSignal,
+): void {
+  const record = signal.aborted ? null : readUnsent(at);
+  if (record === null) return;
+  if (record.locked && navigator.locks !== undefined) {
+    // Granted once its window is gone; refused when `signal` ends the wait.
+    navigator.locks.request(at, { signal }, () => takeUnsent(at, bringBack)).catch(() => {});
+    return;
+  }
+  const left = record.until - Date.now();
+  if (left > 0) setTimeout(() => recoverUnsent(at, bringBack, signal), left);
+  else takeUnsent(at, bringBack);
+}
+
+/**
+ * Hands over the answers that never went out before their window closed, each once. Those of a
+ * window still open are waited for until `signal`, as it may yet send them.
+ */
+export function recoverUnsentAnswers(
+  bringBack: (unsent: UnsentAnswer) => void,
+  signal: AbortSignal,
+): void {
+  let keys: ReadonlyArray<string>;
+  try {
+    keys = Object.keys(window.localStorage);
+  } catch {
+    return;
+  }
+  for (const at of keys) {
+    if (at.startsWith(UNSENT_PREFIX) && at !== OWN_KEY) recoverUnsent(at, bringBack, signal);
+  }
 }
 
 export function __resetFocusOutboxForTests(): void {
@@ -201,5 +281,7 @@ export function __resetFocusOutboxForTests(): void {
     resolve(false);
   }
   waiting.clear();
+  unsent.clear();
+  writeUnsent();
   useFocusOutbox.setState({ entries: [] });
 }

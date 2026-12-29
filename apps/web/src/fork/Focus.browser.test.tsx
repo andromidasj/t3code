@@ -18,7 +18,7 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -29,6 +29,10 @@ import "~/components/ChatView";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { startWorkspaceFocusIn } from "~/lib/workspaceFocus";
+import {
+  holdQuestionAttachmentPreparation,
+  questionAttachmentDraftId,
+} from "~/questionAttachments";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import {
@@ -295,7 +299,13 @@ const decisions = () =>
 const editor = () => page.getByRole("textbox", { name: /^Message/ });
 const insertText = (text: string) => cdp().send("Input.insertText", { text });
 
-const UNSENT_KEY = "t3code:fork:r1:unsent-answers";
+/** What another window left on its way, under the lock it holds while it is open. */
+const OTHER_WINDOW = "t3code:fork:r1:unsent:other";
+const leaveUnsent = () =>
+  localStorage.setItem(
+    OTHER_WINDOW,
+    JSON.stringify({ locked: true, until: 0, answers: { "bakery/note": "Hold" } }),
+  );
 const COVER = "Which cover should the reader survey use?";
 const NOTE = "Send the launch note?";
 const HOURS = "What should the holiday hours say?";
@@ -490,10 +500,10 @@ it("asks again when an answer doesn't go out", async () => {
 });
 
 it("brings an answer that hadn't gone out when the app closed back as a draft", async () => {
-  localStorage.setItem(UNSENT_KEY, JSON.stringify({ "bakery/note": "Hold" }));
+  leaveUnsent();
   await using _env = await mountFocus();
   await expect.element(page.getByText("Your last answer wasn't sent")).toBeVisible();
-  expect(localStorage.getItem(UNSENT_KEY)).not.toContain("Hold");
+  expect(localStorage.getItem(OTHER_WINDOW)).toBeNull();
   await page.getByRole("button", { name: "Open", exact: true }).click();
   await expect.element(card(NOTE)).toBeVisible();
   await tray()
@@ -504,11 +514,34 @@ it("brings an answer that hadn't gone out when the app closed back as a draft", 
 });
 
 it("keeps what was typed for an ask over an answer left unsent, and names that", async () => {
-  localStorage.setItem(UNSENT_KEY, JSON.stringify({ "bakery/note": "Hold" }));
+  leaveUnsent();
   localStorage.setItem(`${REPLY_DRAFT_KEY}bakery/note`, JSON.stringify("Wait for Ana"));
   await using _env = await mountFocus();
   await expect.element(page.getByText(/closed before “Hold” went out/)).toBeVisible();
   expect(localStorage.getItem(`${REPLY_DRAFT_KEY}bakery/note`)).toContain("Wait for Ana");
+});
+
+it("leaves an answer to the window it was given in until that window closes", async () => {
+  const open = Promise.withResolvers<void>();
+  const opened = Promise.withResolvers<void>();
+  void navigator.locks.request(OTHER_WINDOW, () => {
+    opened.resolve();
+    return open.promise;
+  });
+  await opened.promise;
+  leaveUnsent();
+  await using _env = await mountFocus();
+  await expect.element(card(COVER)).toBeVisible();
+  await vi.waitFor(async () =>
+    expect((await navigator.locks.query()).pending?.map(({ name }) => name)).toContain(
+      OTHER_WINDOW,
+    ),
+  );
+  expect(page.getByText("Your last answer wasn't sent").query()).toBeNull();
+  expect(localStorage.getItem(OTHER_WINDOW)).toContain("Hold");
+  open.resolve();
+  await expect.element(page.getByText("Your last answer wasn't sent")).toBeVisible();
+  expect(localStorage.getItem(OTHER_WINDOW)).toBeNull();
 });
 
 it("keeps Undo in reach while a reply is written", async () => {
@@ -798,6 +831,64 @@ it("keeps an answer started in a question's thread: its options wait for it", as
   await expect.element(tray().getByRole("button", { name: "Continue" })).toBeVisible();
   expect(tray().getByRole("button", { name: /West/ }).query()).toBeNull();
 });
+
+it.each(["types", "attaches", "is still attaching"] as const)(
+  "drops an option still in line when the user %s an answer of their own",
+  async (does) => {
+    await using _env = await mountFocus({
+      threads: [askingThread("region", { kind: "question", options: ["East", "West"] })],
+      holdCommand: (command) => command.type === "message.dispatch",
+      path: "/inbox?inboxItem=bakery%2Fcover",
+    });
+    await expect.element(card(COVER)).toBeVisible();
+    await userEvent.keyboard("1");
+    await page.getByRole("button", { name: /up next/ }).click();
+    await page.getByRole("menuitem", { name: "Which region first?" }).click();
+    await tray().getByRole("button", { name: /West/ }).click();
+    await vi.waitFor(() =>
+      expect(outbox()).toEqual(["bakery/cover sending", expect.stringMatching(/ queued$/)]),
+    );
+    const draftId = questionAttachmentDraftId(
+      ENVIRONMENT_ID,
+      threadWithHistory("region", 1).id,
+      "region-request",
+      "region",
+    );
+    if (does === "types") {
+      await tray()
+        .getByRole("button", { name: /^Reply/ })
+        .click();
+      const field = page.getByRole("textbox").last();
+      await field.click();
+      await insertText("South, then East");
+    } else if (does === "attaches") {
+      const file = new File(["map"], "map.txt", { type: "text/plain" });
+      useComposerDraftStore.getState().addFiles(draftId, [
+        {
+          type: "file",
+          id: "map",
+          name: file.name,
+          mimeType: file.type,
+          sizeBytes: file.size,
+          file,
+        },
+      ]);
+    } else {
+      const preparing = holdQuestionAttachmentPreparation(draftId);
+      onTestFinished(preparing.release);
+    }
+    await act(() => acceptPendingCommand());
+    await expect
+      .element(page.getByText("Your option wasn't sent, because you started your own answer."))
+      .toBeVisible();
+    expect(outbox()).toEqual([]);
+    expect(decisions()).toEqual([]);
+    if (does === "types") {
+      await page.getByRole("button", { name: /Back to the answers/ }).click();
+      await expect.element(tray().getByRole("button", { name: "Continue" })).toBeVisible();
+    }
+  },
+);
 
 it("never offers to approve a command it can't show whole", async () => {
   await using _env = await mountFocus({

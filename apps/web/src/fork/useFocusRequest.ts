@@ -21,8 +21,13 @@ import { useGT } from "gt-react";
 
 import { countPreparingComposerImages } from "~/components/chat/preparingComposerImages";
 import { selectPendingRequests } from "~/components/chat/threadSelections";
+import { toastManager } from "~/components/ui/toast";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import { questionAttachmentDraftId, usePendingUserInputAnswers } from "~/questionAttachments";
+import {
+  countQuestionAttachments,
+  questionAttachmentDraftId,
+  usePendingUserInputAnswers,
+} from "~/questionAttachments";
 import { useThreadStructureValue } from "~/state/entities";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
@@ -83,6 +88,21 @@ function useQuestionDrafted(entry: InboxRequestEntry, shown: FocusRequestShown):
   return typed || attached || (draftId !== null && countPreparingComposerImages(draftId) > 0);
 }
 
+/** The same, read now: its answer going out would delete what was typed or attached meanwhile. */
+function readQuestionDrafted(
+  { environmentId, id: threadId }: InboxRequestEntry["thread"],
+  requestId: RuntimeRequestId,
+  questionId: string,
+): boolean {
+  const key = userInputDraftKey(environmentId, threadId, requestId);
+  const typed = usePendingUserInputAnswers.getState()[key]?.[questionId]?.customAnswer ?? "";
+  const draftId = questionAttachmentDraftId(environmentId, threadId, requestId, questionId);
+  return (
+    typed.trim() !== "" ||
+    countQuestionAttachments([draftId]) + countPreparingComposerImages(draftId) > 0
+  );
+}
+
 const noteFailed = (key: string, reason: string | null) =>
   useFocusStore.setState((state) => {
     const failed = { ...state.failed };
@@ -137,6 +157,7 @@ export function useFocusRequest(entry: InboxRequestEntry, onAnswered: () => void
     label: string,
     failed: string,
     send: () => Promise<AtomCommandResult<unknown, unknown>>,
+    superseded: () => boolean = () => false,
   ) => {
     if (locked) return undefined;
     // In line at the press; null for a second one, which can come before the first one renders.
@@ -148,7 +169,16 @@ export function useFocusRequest(entry: InboxRequestEntry, onAnswered: () => void
     });
     if (turn === null) return undefined;
     noteFailed(entry.key, null);
-    if (!(await turn.ready) || !turn.start()) return undefined;
+    if (!(await turn.ready)) return undefined;
+    if (superseded()) {
+      turn.end(false);
+      toastManager.add({
+        type: "info",
+        title: gt`Your option wasn't sent, because you started your own answer.`,
+      });
+      return undefined;
+    }
+    if (!turn.start()) return undefined;
     const result = await send();
     if (result._tag === "Success") {
       noteFailed(entry.key, null);
@@ -192,11 +222,15 @@ export function useFocusRequest(entry: InboxRequestEntry, onAnswered: () => void
         [question.id]: togglePendingUserInputOptionSelection(question, undefined, value),
       });
       if (answers === null) return;
-      await respond(value, gt`Couldn't send the answer.`, () =>
-        respondToUserInput({
-          environmentId,
-          input: { threadId, requestId: input.requestId, answers },
-        }),
+      await respond(
+        value,
+        gt`Couldn't send the answer.`,
+        () =>
+          respondToUserInput({
+            environmentId,
+            input: { threadId, requestId: input.requestId, answers },
+          }),
+        () => readQuestionDrafted(entry.thread, input.requestId, question.id),
       );
     },
   };

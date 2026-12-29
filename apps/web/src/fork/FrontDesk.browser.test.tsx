@@ -18,6 +18,7 @@ import "./InboxPage";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import {
   ENVIRONMENT_ID,
+  PROJECT_ID,
   acceptPendingCommand,
   answerRpc,
   dispatchedCommands,
@@ -28,7 +29,15 @@ import {
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
-import { BOARD, DESK_THREAD, OTHER_THREAD, REPLY_THREAD, mountInbox } from "../../test/inbox";
+import {
+  BOARD,
+  DESK_THREAD,
+  OTHER_PROJECT,
+  OTHER_THREAD,
+  REPLY_THREAD,
+  SPACES,
+  mountInbox,
+} from "../../test/inbox";
 import { act } from "../../test/render";
 import { updateForkSettings } from "./forkSettings";
 import { FRONT_DESK_LANDING_KEY } from "./forkSettingsKey";
@@ -304,6 +313,77 @@ it("keeps each Space's draft through a switch, an upload running or not", async 
   await vi.waitFor(() => {
     expect(target()).toMatch(/New work in\s*render/);
     expect(typed()).toBe("Studio's own");
+  });
+});
+
+it("starts new work in the project it names, each with its own draft", async () => {
+  await using _env = await mountDesk({ oneSpace: true });
+  const launched: Array<readonly [string, string]> = [];
+  using _launch = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    (input: OrchestrationV2ThreadLaunchInput) => {
+      launched.push([input.projectId, input.initialMessage?.text ?? ""]);
+      return Effect.never;
+    },
+  );
+  const pickProject = async (from: RegExp, to: RegExp) => {
+    await page.getByRole("button", { name: from }).click();
+    await page.getByRole("menuitem", { name: to }).click();
+  };
+  await vi.waitFor(() => expect(target()).toMatch(/New work in\s*render/));
+  // Left empty, so the app may hand its draft on to the next project.
+  await pickProject(/New work starts in render/, /^Other/);
+  await vi.waitFor(() => expect(target()).toMatch(/New work in\s*Other/));
+  await userEvent.click(editor());
+  await typeTo(/New work in\s*Other/, "Count the buoys");
+
+  await pickProject(/New work starts in Other/, /^render/);
+  await vi.waitFor(() => {
+    expect(target()).toMatch(/New work in\s*render/);
+    expect(typed()).toBe("");
+  });
+  await userEvent.click(editor());
+  await typeTo(/New work in\s*render/, "Sort the list");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launched).toEqual([[PROJECT_ID, "Sort the list"]]), {
+    timeout: 5000,
+  });
+
+  await pickProject(/New work starts in render/, /^Other/);
+  await vi.waitFor(() => expect(typed()).toBe("Count the buoys"));
+  await userEvent.click(editor());
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launched[1]).toEqual([OTHER_PROJECT, "Count the buoys"]), {
+    timeout: 5000,
+  });
+});
+
+it("carries a gone thread's text to its own Space's new work only", async () => {
+  const gone: FakeThread = { ...threadWithHistory("gone", 1), deleted: true };
+  await using env = await mountDesk({ threads: [gone], board: null, oneSpace: true });
+  useComposerDraftStore
+    .getState()
+    .setPrompt({ environmentId: ENVIRONMENT_ID, threadId: gone.id }, "Studio only");
+  act(
+    () =>
+      void env.router.navigate({
+        to: "/inbox",
+        search: { deskThread: `${ENVIRONMENT_ID}:${gone.id}` },
+      }),
+  );
+  await page.getByRole("button", { name: "Use it for new work" }).click();
+  await expect.element(page.getByText(/Where should new work in this Space start/)).toBeVisible();
+
+  act(() => updateForkSettings({ spaces: SPACES, activeSpaceId: "elsewhere" }));
+  await vi.waitFor(() => expect(target()).toMatch(/New work in\s*Other/));
+  await userEvent.click(editor());
+  await typeTo(/New work in\s*Other/, "Elsewhere");
+  expect(typed()).toBe("Elsewhere");
+
+  act(() => updateForkSettings({ activeSpaceId: "studio" }));
+  await vi.waitFor(() => {
+    expect(target()).toMatch(/New work in\s*render/);
+    expect(typed()).toBe("Studio only");
   });
 });
 

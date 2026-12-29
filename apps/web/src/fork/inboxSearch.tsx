@@ -6,6 +6,7 @@ import { createContext, use, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 
+import { readFocusTab } from "./focusView";
 import { useForkSettings } from "./forkSettings";
 import { inboxAriaKeyShortcut } from "./inboxShortcuts.logic";
 import { inboxSearchKey, setInboxSearch, useInboxUiStore, type InboxListId } from "./inboxUiStore";
@@ -36,6 +37,16 @@ export function openInboxSearch(router: Pick<AnyRouter, "state" | "navigate">): 
   const { location } = router.state;
   const tab = locationInboxTab(location);
   const input = document.querySelector<HTMLInputElement>(INBOX_SEARCH_INPUT);
+  if (readFocusTab(tab)) {
+    if (input === null) {
+      focusOnMount = true;
+      void router.navigate({ to: INBOX_PATH, search: { inboxWait: true } });
+    } else {
+      input.focus();
+      input.select();
+    }
+    return;
+  }
   // The Split layout's list shows beside what is open, unless the panel covers it.
   const split = readInboxSplit();
   if (split) useInboxUiStore.setState({ splitMaximized: false });

@@ -24,6 +24,7 @@ import { page } from "vite-plus/test/browser";
 import { AppRoot } from "~/AppRoot";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { __isBoardReadingForTests, __resetBoardDataForTests } from "~/fork/boardData";
+import { useFocusStore } from "~/fork/focusView";
 import { DEFAULT_FORK_SETTINGS, updateForkSettings, type InboxLayout } from "~/fork/forkSettings";
 import { useInboxUiStore } from "~/fork/inboxUiStore";
 import { resetLauncherCache } from "~/fork/useLaunchedLanes";
@@ -288,6 +289,7 @@ export async function openWorld(path: string, options: OpenWorldOptions = {}) {
     }
   }
   useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
+  useFocusStore.setState(useFocusStore.getInitialState(), true);
   useInboxUiStore.setState({
     expandedKey: null,
     spaceReturn: null,

@@ -3,6 +3,7 @@ import { createContext, use, useEffect, type ReactNode } from "react";
 
 import { boardAskState } from "./board.logic";
 import { useAnsweredBoardData } from "./boardSentAnswers";
+import { useFocusTab } from "./focusView";
 import { inboxTabItems } from "./inbox.logic";
 import {
   INBOX_PATH,
@@ -20,13 +21,14 @@ const ScopedInboxItemContext = createContext<string | null>(null);
 /**
  * Hands the app's chat the route's `inboxItem` in Inbox mode while the active Space's Inbox lists
  * the item. Sits above the chat, so the Space's scoping never re-renders it. The Split layout
- * shows an ask beside its list, so a route to one over its thread goes there.
+ * shows an ask beside its list, and Focus in its place, so a route to one over its thread goes there.
  */
 export function ForkInboxItemScope(props: { readonly children: ReactNode }) {
   const routeItem = useRouteInboxItem();
   const scoped = useInboxItemScope(routeItem);
   const inboxMode = useInboxMode();
-  const split = useInboxSplit();
+  const focus = useFocusTab();
+  const split = useInboxSplit() || focus;
   const tab = useRouteInboxTab();
   const routeRequest = useRouteInboxRequest();
   if (split && (scoped !== null || routeRequest !== null)) {

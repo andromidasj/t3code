@@ -23,6 +23,9 @@ export const INBOX_SHORTCUT_IDS = [
   "listOpen",
   "openLastAnswer",
   "searchList",
+  "reply",
+  "later",
+  "unfold",
 ] as const;
 
 export type InboxShortcutId = (typeof INBOX_SHORTCUT_IDS)[number];
@@ -61,6 +64,10 @@ export const DEFAULT_INBOX_SHORTCUTS: InboxShortcuts = {
   listOpen: "enter",
   openLastAnswer: "mod+alt+o",
   searchList: "mod+f",
+  // Focus's own, bare letters like the answer digits: they act only outside a text field.
+  reply: "r",
+  later: "s",
+  unfold: "e",
 };
 
 /** Whether a value can be the action's shortcut; a digit key takes any digit 1–9, kept as given. */
@@ -348,6 +355,9 @@ const YIELDS_TO: Readonly<Record<InboxShortcutId, (command: string) => boolean>>
   openLastAnswer: () => false,
   // A focused preview takes its keys in its own frame.
   searchList: (command) => command === "preview.find",
+  reply: () => false,
+  later: () => false,
+  unfold: () => false,
 };
 
 /** The app commands each action deliberately takes over while the Inbox is shown. */
@@ -366,6 +376,9 @@ const TAKES_OVER: Readonly<Record<InboxShortcutId, (command: string) => boolean>
   listOpen: () => false,
   openLastAnswer: () => false,
   searchList: (command) => command === "chat.find",
+  reply: () => false,
+  later: () => false,
+  unfold: () => false,
 };
 
 /**

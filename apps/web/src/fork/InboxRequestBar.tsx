@@ -8,6 +8,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadShell } from "~/state/entities";
 
+import { focusPageActions, readFocusTab, useFocusTab } from "./focusView";
 import { useForkSettings } from "./forkSettings";
 import {
   findInboxRequest,
@@ -138,6 +139,7 @@ export function InboxRequestBar(props: {
   const { inboxShortcuts } = useForkSettings();
   const entry = findInboxRequest(model, props.requestKey);
   const barRef = useRef<HTMLDivElement>(null);
+  const focus = useFocusTab();
 
   const spaceId = useActiveSpaceViewKey();
   const threadKey = scopedThreadKey(props.threadRef);
@@ -164,6 +166,10 @@ export function InboxRequestBar(props: {
     const listed = listedRequest?.key === props.requestKey ? listedRequest : null;
     if (listed === null && !threadLoaded) return;
     listedRequest = null;
+    if (readFocusTab("needs")) {
+      focusPageActions()?.advance(props.requestKey);
+      return;
+    }
     const current = new Map(rows.map((row) => [row.key, row]));
     // The thread's next request opens first, staying on the thread, before the next row; a
     // search governs only the rows between threads.
@@ -226,6 +232,8 @@ export function InboxRequestBar(props: {
     return () => document.removeEventListener("keydown", onEscape);
   }, [onEscape]);
 
+  // Focus's own header says it; this stays for the request's keys.
+  if (focus) return <div ref={barRef} data-inbox-request-bar className="h-px" />;
   return (
     <InboxDetailToolbar
       ref={barRef}

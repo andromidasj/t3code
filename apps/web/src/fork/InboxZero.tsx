@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { AlarmClockIcon, ChevronRightIcon } from "lucide-react";
+import { AlarmClockIcon, ChevronRightIcon, ListTodoIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import {
@@ -120,7 +120,12 @@ function InboxZeroScene(props: { readonly variant: InboxZeroVariant }) {
  * lands. Its scene follows the sun where the Mac's clock is set, picked as it opens; under it, how
  * many asks are snoozed (View opens Snoozed) and the way to Recently closed.
  */
-export function InboxZero(props: { readonly closedToday: number; readonly snoozed: number }) {
+export function InboxZero(props: {
+  readonly closedToday: number;
+  readonly snoozed: number;
+  /** Focus's asks that aren't for today, and the way to them. */
+  readonly wait?: { readonly count: number; readonly onOpen: () => void };
+}) {
   const gt = useGT();
   const navigate = useNavigate();
   const [variant] = useState(() => inboxZeroVariant(Date.now(), systemTimeZone()));
@@ -142,6 +147,16 @@ export function InboxZero(props: { readonly closedToday: number; readonly snooze
         </div>
       </div>
       <div className="flex flex-col items-center gap-3 pt-6">
+        {props.wait === undefined ? null : (
+          <div data-inbox-zero-wait className="inbox-zero-pill">
+            <ListTodoIcon aria-hidden className="inbox-zero-clock size-3.5" />
+            <span>{gt`${{ count: props.wait.count }} can wait`}</span>
+            <button type="button" onClick={props.wait.onOpen} className="inbox-zero-view">
+              {gt({ context: "opens the asks that can wait" })`View`}
+              <ChevronRightIcon aria-hidden className="size-3.5" />
+            </button>
+          </div>
+        )}
         {props.snoozed === 0 ? null : (
           <div data-inbox-zero-snoozed className="inbox-zero-pill">
             <AlarmClockIcon aria-hidden className="inbox-zero-clock size-3.5" />

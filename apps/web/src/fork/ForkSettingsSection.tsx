@@ -1,6 +1,7 @@
 import { useHomeProfile } from "./HomeProfile";
 import { useHomeOnLaunch } from "./boardSource";
 import { BoardSourcesStatus } from "./BoardFileSettings";
+import { useNeedsView } from "./focusView";
 import { T, useGT, part, plural } from "gt-react";
 import { PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
 
@@ -44,6 +45,7 @@ export function ForkSettingsSection() {
   const alternateKey = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
   const [homeOnLaunch, setHomeOnLaunch] = useHomeOnLaunch();
   const inboxMode = isInboxMode(settings);
+  const [needsView, setNeedsView] = useNeedsView();
   const boardPages = isBoardPagesMode(settings);
   const boardUrlInvalid =
     settings.boardUrl.trim() !== "" && normalizeBoardUrl(settings.boardUrl) === null;
@@ -213,6 +215,30 @@ export function ForkSettingsSection() {
                 {gt`New Space`}
               </Button>
             </div>
+          }
+        />
+      ) : null}
+      {inboxMode ? (
+        <SettingsRow
+          devicePreference
+          title={gt`What needs you`}
+          description={gt`Focus shows one decision at a time; List shows them all under Needs you.`}
+          control={
+            <SettingsSelect
+              label={gt`What needs you`}
+              value={needsView}
+              options={[
+                {
+                  value: "focus",
+                  label: gt({ context: "shows what needs the user one at a time" })`Focus`,
+                },
+                {
+                  value: "list",
+                  label: gt({ context: "shows what needs the user as a list" })`List`,
+                },
+              ]}
+              onChange={setNeedsView}
+            />
           }
         />
       ) : null}

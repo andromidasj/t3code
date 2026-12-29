@@ -56,6 +56,9 @@ export function ForkInboxShortcutsSection(props: {
     listOpen: gt`Inbox: Open the Selected Ask`,
     openLastAnswer: gt`Inbox: Open the Last Answer's Thread`,
     searchList: gt`Inbox: Search the List`,
+    reply: gt`Focus: Reply`,
+    later: gt`Focus: Later`,
+    unfold: gt`Focus: Show or Hide the Evidence`,
   };
   const sizeLabels: Record<PanelSizeId, string> = {
     twoThirds: gt`Right panel size: Two thirds`,

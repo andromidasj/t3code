@@ -743,6 +743,7 @@ interface BoardDataStore {
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => BoardDataSnapshot;
   readonly refresh: () => void;
+  readonly catchUp: (environmentId: string | null) => Promise<void>;
 }
 
 /** What one store looks at: the connected environments (primary first) and the old setting. */
@@ -988,8 +989,9 @@ function createBoardDataStore(
     loading: true,
   };
   const listeners = new Set<() => void>();
-  let inflight = false;
+  let inflight: Promise<void> | null = null;
   let lastStartedAt = 0;
+  let lastEndedAt = 0;
   let interval: ReturnType<typeof setInterval> | null = null;
   let firstLoad: ReturnType<typeof setTimeout> | null = null;
 
@@ -1021,11 +1023,10 @@ function createBoardDataStore(
 
   const load = (asked = false) => {
     if (asked && !snapshot.loading) publish({ loading: true });
-    if (inflight) return;
-    inflight = true;
+    if (inflight !== null) return inflight;
     readsOut += 1;
     lastStartedAt = Date.now();
-    void (async () => {
+    inflight = (async () => {
       try {
         const { readBoardDeclaration } = await import("./readBoardFile");
         await loadBoards(
@@ -1054,15 +1055,17 @@ function createBoardDataStore(
           },
         );
       } finally {
-        inflight = false;
+        inflight = null;
+        lastEndedAt = Date.now();
         readsOut -= 1;
         if (snapshot.loading) publish({ loading: false });
       }
     })();
+    return inflight;
   };
 
   const onFocus = () => {
-    if (Date.now() - lastStartedAt >= FOCUS_MIN_GAP_MS) load();
+    if (Date.now() - lastStartedAt >= FOCUS_MIN_GAP_MS) void load();
   };
 
   const stopInterval = () => {
@@ -1073,13 +1076,13 @@ function createBoardDataStore(
     stopInterval();
     if (document.visibilityState === "hidden") return;
     if (firstLoad === null) onFocus();
-    interval = setInterval(() => load(), REFRESH_INTERVAL_MS);
+    interval = setInterval(() => void load(), REFRESH_INTERVAL_MS);
   };
 
   const start = () => {
     firstLoad = setTimeout(() => {
       firstLoad = null;
-      load();
+      void load();
     }, FIRST_LOAD_DELAY_MS);
     onVisibility();
     window.addEventListener("focus", onFocus);
@@ -1108,7 +1111,13 @@ function createBoardDataStore(
       };
     },
     getSnapshot: () => snapshot,
-    refresh: () => load(true),
+    refresh: () => void load(true),
+    catchUp: async (environmentId) => {
+      const recent = Date.now() - lastEndedAt <= REFRESH_INTERVAL_MS + READ_TIMEOUT_MS;
+      if (!recent || (environmentId !== null && snapshot.failed.includes(environmentId))) {
+        await load();
+      }
+    },
   };
   return store;
 }
@@ -1136,9 +1145,15 @@ function storeFor(scope: BoardScope): BoardDataStore {
 const noSubscription = () => () => {};
 const emptySnapshot = () => EMPTY_SNAPSHOT;
 const noRefresh = () => {};
+const noCatchUp = async () => {};
 
 export interface BoardDataHandle extends BoardDataSnapshot {
   readonly refresh: () => void;
+  /**
+   * Before a send: reads again when the last read missed its turn, or failed on `environmentId`, and
+   * resolves once that read is over.
+   */
+  readonly catchUp: (environmentId: string | null) => Promise<void>;
 }
 
 /** Connected environments this client may read files on, primary first, as a store scope. */
@@ -1188,5 +1203,9 @@ export function useBoardData(active: boolean): BoardDataHandle {
     store?.getSnapshot ?? emptySnapshot,
     emptySnapshot,
   );
-  return { ...snapshot, refresh: store?.refresh ?? noRefresh };
+  return {
+    ...snapshot,
+    refresh: store?.refresh ?? noRefresh,
+    catchUp: store?.catchUp ?? noCatchUp,
+  };
 }

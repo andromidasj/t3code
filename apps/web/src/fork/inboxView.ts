@@ -84,6 +84,8 @@ export interface InboxPageSearch extends InboxSearch {
   readonly inboxRun?: string | undefined;
   /** The project Projects shows, by its desk and name (BoardProjectEntry's key). */
   readonly inboxProject?: string | undefined;
+  /** Focus's list of what can wait, or a row opened from it. */
+  readonly inboxWait?: true | undefined;
 }
 
 export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPageSearch {
@@ -105,6 +107,7 @@ export function inboxPageSearchFromUrl(search: Record<string, unknown>): InboxPa
     ...(closed === null ? {} : { inboxClosed: closed }),
     ...(run === null ? {} : { inboxRun: run }),
     ...(project === null ? {} : { inboxProject: project }),
+    ...(search.inboxWait === true ? { inboxWait: true } : {}),
   };
 }
 
@@ -434,7 +437,7 @@ export const isInboxMode = (settings: Pick<ForkSettings, "spacesEnabled" | "boar
 
 export const useInboxMode = (): boolean => isInboxMode(useForkSettings());
 
-const readInboxMode = (): boolean => isInboxMode(readForkSettings());
+export const readInboxMode = (): boolean => isInboxMode(readForkSettings());
 
 /** The Split layout: an open ask shows in a panel beside its list, not in the list's place. */
 const isInboxSplit = (

@@ -72,6 +72,8 @@ import {
   useBoardSentAnswers,
   type BoardSentAnswers,
 } from "./boardSentAnswers";
+import { FocusPage } from "./FocusPage";
+import { useFocusTab } from "./focusView";
 import { updateForkSettings } from "./forkSettings";
 import { groupProjects, type ProjectGroup } from "./homeProjects.logic";
 import { useSpaceOfDesk } from "./useSpaceScope";
@@ -193,11 +195,18 @@ type InboxListEntry =
   | InboxRunEntry
   | InboxProjectEntry;
 
-/**
- * The Space's Inbox in the main panel, in the pull requests page's shell: one place's list under
- * its toolbar, or what it opened alone (Full) or in the right panel beside the list (Split).
- */
+/** The Space's Inbox in the main panel: Focus on Needs you, unless its list is picked instead. */
 export function InboxPage() {
+  const focus = useFocusTab();
+  const { inboxFind } = useSearch({ from: "/_chat/inbox" });
+  return focus && inboxFind === undefined ? <FocusPage /> : <InboxListPage />;
+}
+
+/**
+ * The Inbox's lists, in the pull requests page's shell: one place's list under its toolbar, or
+ * what it opened alone (Full) or in the right panel beside the list (Split).
+ */
+function InboxListPage() {
   const gt = useGT();
   const inboxMode = useInboxMode();
   const split = useInboxSplit();
@@ -555,7 +564,7 @@ function useOpenSplitRequestInFull(all: InboxModel, requestKey: string | null) {
  * page), once its Board is read: in its tab and Space, else on Recently closed when it closed
  * lately, else the list, with a notice that it's gone or that its Board can't be read.
  */
-function InboxFindAsk(props: {
+export function InboxFindAsk(props: {
   find: BoardAskRef;
   /** The ask itself, by its merged key, when its address showed it gone: no other desk's. */
   gone: string | null;
@@ -620,7 +629,7 @@ function InboxFindAsk(props: {
 }
 
 /** Over the list while a Board's read fails: whose, and a way to try again. */
-function InboxBoardFailed(props: {
+export function InboxBoardFailed(props: {
   readonly machines: ReadonlyArray<string>;
   readonly error: string;
   readonly refreshing: boolean;
@@ -1075,7 +1084,7 @@ function InboxRecentlyClosedLink(props: { count: number }) {
 }
 
 /** A tab with no rows: what that means, and the one thing to do about it. */
-function InboxTabEmpty(props: {
+export function InboxTabEmpty(props: {
   readonly tab: InboxTab;
   readonly filtered: boolean;
   /** The list's search, or empty while none. */
@@ -1146,10 +1155,10 @@ const askThreadRef = (row: BoardItemRow) => scopedLinkRef(row.item.thread);
 const askOwnerThreadRef = (row: BoardItemRow) => scopedLinkRef(row.item.thread ?? row.desk.thread);
 
 /** An ask's kind as the Board draws it. */
-const askGlyph = (type: string): LucideIcon =>
+export const askGlyph = (type: string): LucideIcon =>
   type === "send" ? SendIcon : type === "decide" ? SplitIcon : ListTodoIcon;
 
-const REQUEST_GLYPHS: Readonly<Record<InboxRequestEntry["request"], LucideIcon>> = {
+export const REQUEST_GLYPHS: Readonly<Record<InboxRequestEntry["request"], LucideIcon>> = {
   secret: KeyRoundIcon,
   link: LinkIcon,
   approval: ShieldQuestionMarkIcon,
@@ -1491,7 +1500,7 @@ const InboxEndedRunRow = memo(function InboxEndedRunRow(
 }, sameRow);
 
 /** A thread's row: one with an unseen reply in Needs you, or a settled one in Recently closed. */
-const InboxThreadRow = memo(function InboxThreadRow(props: {
+export const InboxThreadRow = memo(function InboxThreadRow(props: {
   readonly entry: InboxReplyEntry | InboxSettledEntry;
   readonly index: number;
   readonly source: string;
@@ -1527,7 +1536,7 @@ const InboxThreadRow = memo(function InboxThreadRow(props: {
  * A thread waiting on the user, among Needs you's asks: its title, the card's own title, what it
  * asks for, its machine and how long it has waited.
  */
-const InboxRequestRow = memo(function InboxRequestRow(props: {
+export const InboxRequestRow = memo(function InboxRequestRow(props: {
   readonly entry: InboxRequestEntry;
   readonly index: number;
   readonly machine: string;

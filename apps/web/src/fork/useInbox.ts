@@ -61,6 +61,7 @@ import {
   type BoardSentAnswers,
 } from "./boardSentAnswers";
 import { useForkSettings } from "./forkSettings";
+import { focusPageActions, readFocusTab } from "./focusView";
 import { inboxKeyActs, pressedShortcut } from "./inboxKeys";
 import { useBringInboxReply } from "./inboxReply";
 import { dropSecondPress } from "./inboxSecondPress";
@@ -491,8 +492,8 @@ export function useInboxMessageBlock(
 
 /**
  * Opens a Board item where inboxItemLocation puts it (Split: beside its list), in this Space even
- * when that thread is another's, with what was typed for it before its answers went elsewhere. One
- * Running opens unfolded, to show what the bot does with the answer. It counts as read once its
+ * when that thread is another's, with what was typed for it before its answers went elsewhere;
+ * Focus shows it in place. One Running opens unfolded, to show what the bot does with the answer. It counts as read once its
  * card shows (InboxItemView).
  */
 export function useOpenInboxItem() {
@@ -508,13 +509,16 @@ export function useOpenInboxItem() {
       readonly tab?: InboxTab;
       /** The user just moved it: say so when attachments can't come along. */
       readonly changed?: boolean;
+      /** Focus opens it from its list of what can wait. */
+      readonly wait?: boolean;
     } = {},
   ) => {
     const tab = options.tab ?? locationInboxTab(router.state.location);
+    const inPage = readInboxSplit() || readFocusTab(tab);
     const sent = findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item);
     // Split corrects itself once open; Full would leave the ask behind with a missing chat.
     const lookup =
-      sent !== null || readInboxSplit()
+      sent !== null || inPage
         ? null
         : boardThreadsKnown(
             boardRoutingRefs(row, readBoardAnswerRoute(row.key, row.item.thread)).filter(
@@ -536,12 +540,15 @@ export function useOpenInboxItem() {
             ThreadId.make(location.params.threadId),
           );
     bringReply(row.key, threadRef, options.changed);
-    if (isInboxAskInProgress(row.item, sent)) {
+    if (isInboxAskInProgress(row.item, sent) && !readFocusTab(tab)) {
       useInboxUiStore.setState({ expandedKey: row.key });
     }
-    if (readInboxSplit()) {
+    if (inPage) {
       countSplitOpen();
-      await navigate({ to: INBOX_PATH, search: location.search, replace });
+      const search = options.wait
+        ? { ...location.search, inboxWait: true as const }
+        : location.search;
+      await navigate({ to: INBOX_PATH, search, replace });
       return;
     }
     if (threadRef !== null) keepSpaceForRoute(threadRef);
@@ -606,7 +613,7 @@ export function inboxAskThreadWaits(
 export function useOpenInboxRequest() {
   const navigate = useNavigate();
   return (entry: InboxRequestEntry, options: { readonly replace?: boolean } = {}) => {
-    if (readInboxSplit()) {
+    if (readInboxSplit() || readFocusTab("needs")) {
       countSplitOpen();
       return navigate({
         to: INBOX_PATH,
@@ -832,6 +839,10 @@ function useInboxAdvance(model: InboxModel) {
     const { search } = router.state.location;
     if (search.inboxItem !== answeredKey) return;
     const tab = locationInboxTab(router.state.location);
+    if (readFocusTab(tab)) {
+      focusPageActions()?.advance(answeredKey);
+      return;
+    }
     const next = nextInboxAsk(inboxTabAsks(searched, tab), answeredKey);
     if (next === null) {
       void navigate({ to: INBOX_PATH, search: inboxTabSearch(tab) });
@@ -871,8 +882,13 @@ export function useBackToInboxList() {
   const navigate = useNavigate();
   const router = useRouter();
   return () => {
-    if (readInboxSplit() && focusOpenInboxRow()) return;
     const { location } = router.state;
+    const focus = readFocusTab(locationInboxTab(location)) ? focusPageActions() : null;
+    if (focus !== null) {
+      focus.back();
+      return;
+    }
+    if (readInboxSplit() && focusOpenInboxRow()) return;
     // The open ask is its tab's selection already (InboxAskSteps), so the list focuses its row.
     useInboxUiStore.setState({ sentNotice: null });
     void navigate({ to: INBOX_PATH, search: inboxTabSearch(locationInboxTab(location)) });
@@ -1001,6 +1017,7 @@ export function useMoveInboxAsk(
 function shownInboxSurface(): HTMLElement | null {
   const surfaces = [
     document.querySelector<HTMLElement>("[data-inbox-list]"),
+    document.querySelector<HTMLElement>("[data-focus-page]"),
     document.querySelector<HTMLElement>("[data-fork-inbox-card]"),
     document.querySelector<HTMLElement>("[data-inbox-request-bar]"),
     document.querySelector<HTMLElement>(INBOX_SPLIT_PANE),
@@ -1008,9 +1025,11 @@ function shownInboxSurface(): HTMLElement | null {
   return surfaces.find((node) => node !== null && isWorkspaceElementVisible(node)) ?? null;
 }
 
-/** Whether the Split layout's panel shows a thread's chat, and the list beside it isn't in use. */
+/** Whether the Split layout's panel or Focus shows a thread's chat, and no list beside it is in use. */
 const splitChatHasKeys = (event: KeyboardEvent) =>
-  document.querySelector(`${INBOX_SPLIT_PANE} [data-chat-canvas]`) !== null &&
+  document.querySelector(
+    `${INBOX_SPLIT_PANE} [data-chat-canvas], [data-focus-page] [data-chat-canvas]`,
+  ) !== null &&
   !(event.target instanceof Element && event.target.closest("[data-inbox-list]") !== null);
 
 /**
@@ -1065,6 +1084,10 @@ export function useInboxStepKeys(model: InboxModel) {
       // A digit past the tab's last ask opens nothing.
       event.preventDefault();
       event.stopPropagation();
+      if (readFocusTab(tab)) {
+        focusPageActions()?.jump(jump);
+        return;
+      }
       const entry = inboxTabAsks(model, tab)[jump - 1];
       if (entry !== undefined) void openEntry(entry, tab);
       return;
@@ -1092,6 +1115,10 @@ export function useInboxStepKeys(model: InboxModel) {
     }
     event.preventDefault();
     event.stopPropagation();
+    if (readFocusTab(tab)) {
+      focusPageActions()?.step(id === "next" ? 1 : -1);
+      return;
+    }
     const nextKey = stepInbox(sequence, currentKey, id === "next" ? 1 : -1);
     const entry = sequence.find((candidate) => candidate.key === nextKey);
     if (entry !== undefined) void openEntry(entry, tab);

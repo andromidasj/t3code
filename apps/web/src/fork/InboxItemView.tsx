@@ -20,6 +20,7 @@ import {
   type RefCallback,
   Fragment,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -29,7 +30,6 @@ import {
 } from "react";
 import { create } from "zustand";
 
-import ChatMarkdown from "~/components/ChatMarkdown";
 import { AssistantSelectionToolbar } from "~/components/chat/AssistantSelectionToolbar";
 import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
 import type { TimelineViewport } from "~/components/chat/timelineViewport";
@@ -47,10 +47,8 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
-import { useRightPanelStore } from "~/rightPanelStore";
 import {
   useProject,
-  useProjects,
   useQuietThreadProjection,
   useQuietThreadShells,
   useThreadShell,
@@ -69,11 +67,8 @@ import { askDetails, splitAskQuestions } from "./askQuestions.logic";
 import {
   askTextRevision,
   boardItemDomain,
-  boardTodayContext,
   findBoardItem,
-  findDeskThreadRef,
   plainBoardText,
-  rewriteBoardThreadLinks,
   type BoardItemRow,
 } from "./board.logic";
 import {
@@ -85,8 +80,10 @@ import {
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardNotReadyNote } from "./BoardItemDetailPanel";
 import { AskBoardLinks } from "./BoardItemLink";
-import { rewriteAskItemLinks, type AskItemTarget } from "./boardLinks";
+import { useAskMarkdown } from "./askMarkdown";
 import { boardItemTypeLabel } from "./boardRows";
+import { FOCUS_ARTICLE_CLASS, FocusCard } from "./FocusCard";
+import { useFocusTab } from "./focusView";
 import { useForkSettings } from "./forkSettings";
 import {
   inboxMovePlace,
@@ -144,8 +141,6 @@ import { useInboxOpened } from "./inboxOpened";
 import { useInboxReplyHere } from "./inboxReply";
 import { ASK_LINK_CLASS, SentAnswerLink, SentTime } from "./SentAnswerLink";
 import { useInboxUiStore } from "./inboxUiStore";
-import { askFileFolder, openInboxFile } from "./InboxFileTab";
-import { useInboxPanelLink } from "./InboxRightPanel";
 import {
   inboxMessageBlock,
   inboxAskThreadWaits,
@@ -232,7 +227,7 @@ export function useAnswerableAskKey(itemKey: string | null): string | null {
 }
 
 /** Marks the ask a card shows as read on this device, as it reads now. */
-function useMarkInboxAskRead(row: BoardItemRow | null) {
+export function useMarkInboxAskRead(row: BoardItemRow | null) {
   const opened = useInboxOpened();
   const unread = row !== null && isInboxAskUnread(opened, row.key, row.item);
   const readMark = row === null ? null : `${row.key} ${inboxReadMark(row.item)}`;
@@ -340,6 +335,7 @@ export function InboxAskToolbar(props: {
   const { itemKey, threadRef } = props;
   const { row, sentAnswers } = useInboxItem(itemKey);
   const tab = useRouteInboxTab();
+  const focus = useFocusTab();
   const backToList = useBackToInboxList();
   const openThread = useOpenThread();
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
@@ -347,6 +343,8 @@ export function InboxAskToolbar(props: {
     onCopy: (askId) => toastManager.add({ type: "success", title: gt`Copied`, description: askId }),
   });
   const conversationLabel = expanded ? gt`Hide conversation` : gt`Show full conversation`;
+  // Focus's own header has these.
+  if (focus) return null;
   return (
     <InboxDetailToolbar tab={tab} onBack={backToList} steps={<InboxAskSteps itemKey={itemKey} />}>
       {row === null ? null : (
@@ -411,6 +409,8 @@ export function InboxItemCard(props: {
   useInboxReplyHere(row, props.threadRef);
   const messageBlock = useInboxMessageBlock(row, props.threadRef, sentAnswers);
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
+  const focus = useFocusTab() && !expanded;
+  const titleId = useId();
   const { bottomInset = 0 } = props;
   // The composer floats over the timeline, so only what clears it counts as shown.
   const observeAnswers = (node: HTMLElement | null) => {
@@ -437,7 +437,38 @@ export function InboxItemCard(props: {
       </div>
     );
   }
-  const content = (
+  const answers = (
+    <>
+      {props.pendingApproval && !expanded ? (
+        <p
+          data-ask-chrome
+          className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs"
+        >
+          {gt`This thread is waiting for your approval.`}
+          <Button size="xs" variant="outline" onClick={() => toggleInboxConversation(itemKey)}>
+            {gt`Show conversation`}
+          </Button>
+        </p>
+      ) : null}
+      <div ref={resetVisibility} data-ask-chrome>
+        <InboxAnswerButtons
+          answersRef={observeAnswers}
+          row={row}
+          sent={sentAnswers}
+          inbox={props.inbox}
+          threadRef={props.threadRef}
+          composerRef={props.composerRef}
+          pendingQuestion={props.pendingQuestion}
+        />
+      </div>
+    </>
+  );
+  const content = focus ? (
+    <>
+      <FocusCard row={row} titleId={titleId} threadRef={props.threadRef} panelRef={null} />
+      <div className="flex flex-col gap-3">{answers}</div>
+    </>
+  ) : (
     <>
       <InboxItemHeader itemKey={itemKey} />
       <div className={INBOX_CARD_CLASS}>
@@ -446,28 +477,7 @@ export function InboxItemCard(props: {
           environmentId={props.threadRef.environmentId}
           threadRef={props.threadRef}
         >
-          {props.pendingApproval && !expanded ? (
-            <p
-              data-ask-chrome
-              className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs"
-            >
-              {gt`This thread is waiting for your approval.`}
-              <Button size="xs" variant="outline" onClick={() => toggleInboxConversation(itemKey)}>
-                {gt`Show conversation`}
-              </Button>
-            </p>
-          ) : null}
-          <div ref={resetVisibility} data-ask-chrome>
-            <InboxAnswerButtons
-              answersRef={observeAnswers}
-              row={row}
-              sent={sentAnswers}
-              inbox={props.inbox}
-              threadRef={props.threadRef}
-              composerRef={props.composerRef}
-              pendingQuestion={props.pendingQuestion}
-            />
-          </div>
+          {answers}
         </InboxAskBody>
       </div>
     </>
@@ -490,8 +500,10 @@ export function InboxItemCard(props: {
       data-ask-message={messageId}
       // Where a click on a quote of it puts focus.
       tabIndex={-1}
-      aria-label={gt`Ask`}
-      className="chat-content-lane flex flex-col gap-3 py-4 outline-none"
+      {...(focus ? { "aria-labelledby": titleId } : { "aria-label": gt`Ask` })}
+      className={
+        focus ? FOCUS_ARTICLE_CLASS : "chat-content-lane flex flex-col gap-3 py-4 outline-none"
+      }
     >
       {expanded ? (
         // Under the conversation, its own surface keeps the ask from reading as a chat message.
@@ -530,60 +542,7 @@ function InboxAskBody(props: {
 }) {
   const gt = useGT();
   const { item, desk } = props.row;
-  const panelRef = props.threadRef ?? props.panelRef ?? null;
-  const linkClicks = useInboxPanelLink(panelRef);
-  const folder = askFileFolder(item.path);
-  const resolved = new Map<string, AskItemTarget>();
-  const askLinks = {
-    environmentId: desk.environmentId ?? null,
-    resolved,
-    open: (target: AskItemTarget) => {
-      if (panelRef !== null) {
-        useRightPanelStore
-          .getState()
-          .openBoard(panelRef, { itemKey: target.key, itemDone: target.done, scope: null });
-      }
-    },
-  };
-  // Its files are the desk's, on the desk's own machine in whichever panel hosts the ask, even when
-  // its answers go to a thread on another machine.
-  const projects = useProjects();
-  const threads = useQuietThreadShells();
-  const { environmentId: deskEnvironment, mediaThread } = boardTodayContext(
-    desk,
-    findDeskThreadRef(desk, projects, threads),
-    threads,
-    props.environmentId,
-  );
-  const filesEnvironmentId =
-    deskEnvironment === null ? undefined : EnvironmentId.make(deskEnvironment);
-  const onOpenFile =
-    panelRef === null || folder === null || filesEnvironmentId === undefined
-      ? undefined
-      : (path: string, line: number | undefined) =>
-          openInboxFile(panelRef, filesEnvironmentId, folder, path, line);
-  const markdown = (text: string, inline = false) => (
-    <ChatMarkdown
-      inline={inline}
-      text={rewriteAskItemLinks(rewriteBoardThreadLinks(text), desk, resolved)}
-      cwd={folder ?? undefined}
-      environmentId={props.environmentId ?? undefined}
-      threadRef={props.threadRef}
-      filesEnvironmentId={filesEnvironmentId}
-      mediaThreadRef={
-        mediaThread === null
-          ? undefined
-          : scopeThreadRef(
-              EnvironmentId.make(mediaThread.environmentId),
-              ThreadId.make(mediaThread.threadId),
-            )
-      }
-      pullRequestPanelRef={props.panelRef ?? undefined}
-      onOpenFileInPanel={onOpenFile}
-      // A linked ask stays a link: an inline card would answer it outside this Space's Inbox.
-      boardItemCards={false}
-    />
-  );
+  const { askLinks, linkClicks, markdown } = useAskMarkdown(props);
   const { details, questions } = splitAskQuestions(askDetails(item));
   const folds = item.details === null ? [] : item.folds;
   const returned = askBack(item);
@@ -1194,7 +1153,7 @@ function addAnswerToComposer(composerRef: InboxComposerRef, answer: string): boo
  * An ask's scrolling container, which opens each ask at its top, as a new ask opens, however the
  * last one was scrolled; a Space switch back to the ask brings back its scroll (takeInboxScroll).
  */
-function InboxAskScroll(
+export function InboxAskScroll(
   props: { readonly itemKey: string } & Omit<ComponentProps<"div">, "ref" | "onScroll">,
 ) {
   const { itemKey, ...rest } = props;

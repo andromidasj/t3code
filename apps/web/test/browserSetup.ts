@@ -49,6 +49,8 @@ beforeEach(async () => {
       disableHistorySwipeNavigation: false,
     }),
   );
+  // Fork: Needs you's own tests cover its list; Focus's turn it on.
+  localStorage.setItem("t3code:fork:r1:needs-view", JSON.stringify("list"));
   // The settings are kept in memory, so tell them storage changed, as another window's write does.
   window.dispatchEvent(new StorageEvent("storage", { key: FORK_SETTINGS_STORAGE_KEY }));
 });

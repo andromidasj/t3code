@@ -191,6 +191,8 @@ export function BoardItemAnswer({
   answersRef?: RefCallback<HTMLElement> | undefined;
   /** Where the reply field and where answers go sit instead, as a chat's composer; null until there. */
   dock?: HTMLElement | null;
+  /** Shows nothing but the docked reply field: the answers are elsewhere (Focus's tray). */
+  replyOnly?: boolean;
   /** Labels the first nine buttons with their answer key, as the Inbox's item view binds them. */
   numbered?: boolean;
   /** The thread shows a provider question, which may take the answer key from the buttons. */
@@ -648,6 +650,57 @@ export function BoardItemAnswer({
   // Held still while it goes out, as the text is.
   const attachments = attached.strip && <div inert={pending !== null}>{attached.strip}</div>;
 
+  const dockedField =
+    props.dock == null
+      ? null
+      : createPortal(
+          <>
+            <ComposerSurface.Shell>
+              <ComposerSurface.Host>
+                <form
+                  ref={attached.bindForm}
+                  className={cn(
+                    "relative z-10 flex flex-col rounded-2xl",
+                    attached.dragActive && DROP_CLASS,
+                  )}
+                  onSubmit={onSubmit}
+                >
+                  {attachments && <div className="px-3.5 pt-3">{attachments}</div>}
+                  <textarea
+                    className="field-sizing-content max-h-[calc(8lh+1rem)] min-h-[2lh] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-base text-foreground outline-none wrap-anywhere placeholder:text-muted-foreground/70 disabled:opacity-64 sm:text-sm"
+                    {...field}
+                  />
+                  <div className="flex min-w-0 items-end gap-2 px-2.5 pb-2.5">
+                    <div className="@container/answer-route flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 ps-1 text-muted-foreground text-xs">
+                      {status}
+                    </div>
+                    <div className="flex h-8 shrink-0 items-center">{attached.button}</div>
+                    <button
+                      type="submit"
+                      // Not `disabled`: focus stays here through its own send.
+                      aria-disabled={replyDisabled || undefined}
+                      aria-label={gt`Send`}
+                      className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs outline-none hover:bg-message-action-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-disabled:pointer-events-none aria-disabled:bg-foreground/12 aria-disabled:text-muted-foreground aria-disabled:shadow-none"
+                    >
+                      {pending === null ? (
+                        <ArrowUpIcon aria-hidden className="size-4" />
+                      ) : (
+                        <Spinner size="sm" aria-hidden />
+                      )}
+                    </button>
+                  </div>
+                </form>
+              </ComposerSurface.Host>
+            </ComposerSurface.Shell>
+            {/* The chat composer's bottom inset, so stepping between asks moves nothing. */}
+            <div
+              aria-hidden
+              className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
+            />
+          </>,
+          props.dock,
+        );
+  if (props.replyOnly) return dockedField;
   return (
     <section aria-label={gt`Answer`} className="flex flex-col gap-2">
       {!props.optionsOnly &&
@@ -806,55 +859,7 @@ export function BoardItemAnswer({
           {status}
         </div>
       )}
-      {props.dock == null
-        ? null
-        : createPortal(
-            <>
-              <ComposerSurface.Shell>
-                <ComposerSurface.Host>
-                  <form
-                    ref={attached.bindForm}
-                    className={cn(
-                      "relative z-10 flex flex-col rounded-2xl",
-                      attached.dragActive && DROP_CLASS,
-                    )}
-                    onSubmit={onSubmit}
-                  >
-                    {attachments && <div className="px-3.5 pt-3">{attachments}</div>}
-                    <textarea
-                      className="field-sizing-content max-h-[calc(8lh+1rem)] min-h-[2lh] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-base text-foreground outline-none wrap-anywhere placeholder:text-muted-foreground/70 disabled:opacity-64 sm:text-sm"
-                      {...field}
-                    />
-                    <div className="flex min-w-0 items-end gap-2 px-2.5 pb-2.5">
-                      <div className="@container/answer-route flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 ps-1 text-muted-foreground text-xs">
-                        {status}
-                      </div>
-                      <div className="flex h-8 shrink-0 items-center">{attached.button}</div>
-                      <button
-                        type="submit"
-                        // Not `disabled`: focus stays here through its own send.
-                        aria-disabled={replyDisabled || undefined}
-                        aria-label={gt`Send`}
-                        className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs outline-none hover:bg-message-action-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-disabled:pointer-events-none aria-disabled:bg-foreground/12 aria-disabled:text-muted-foreground aria-disabled:shadow-none"
-                      >
-                        {pending === null ? (
-                          <ArrowUpIcon aria-hidden className="size-4" />
-                        ) : (
-                          <Spinner size="sm" aria-hidden />
-                        )}
-                      </button>
-                    </div>
-                  </form>
-                </ComposerSurface.Host>
-              </ComposerSurface.Shell>
-              {/* The chat composer's bottom inset, so stepping between asks moves nothing. */}
-              <div
-                aria-hidden
-                className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
-              />
-            </>,
-            props.dock,
-          )}
+      {dockedField}
     </section>
   );
 }
@@ -905,13 +910,14 @@ function ReturnedNote(props: {
 }
 
 /** Picks where one item's answers go on this Mac: a listed place or a pasted thread link. */
-function AnswerRouteMenu(props: {
+export function AnswerRouteMenu(props: {
   desk: BoardDesk;
   readChoices: () => ReadonlyArray<BoardAnswerChoice>;
   currentKey: string | null;
   overridden: boolean;
   onPick: (destination: BoardAnswerDestination | null) => void;
-  onPaste: () => void;
+  /** Unset where there is no field to paste a link in. */
+  onPaste?: () => void;
 }) {
   const gt = useGT();
   const [choices, setChoices] = useState<ReadonlyArray<BoardAnswerChoice>>([]);
@@ -963,8 +969,10 @@ function AnswerRouteMenu(props: {
             </MenuRadioGroup>
           </Fragment>
         ))}
-        <MenuSeparator />
-        <MenuItem onClick={props.onPaste}>{gt`Paste a thread link…`}</MenuItem>
+        {props.onPaste === undefined && !props.overridden ? null : <MenuSeparator />}
+        {props.onPaste === undefined ? null : (
+          <MenuItem onClick={props.onPaste}>{gt`Paste a thread link…`}</MenuItem>
+        )}
         {props.overridden ? (
           <MenuItem onClick={() => props.onPick(null)}>{gt`Back to the default`}</MenuItem>
         ) : null}

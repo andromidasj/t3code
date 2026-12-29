@@ -663,6 +663,18 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      ask to ask. In a closed ask, a job or a project only the step keys move, not ↑/↓. In a narrow window the
      panel lies over the list and one Escape closes it. With no project open, a Projects card's pull request opens in the page's
      own right panel in both; from an open project in Split it is one of that project's tabs.
+   - Focus (a redesign trial): with Inbox mode on, Needs you opens as Focus, today's decisions one at a
+     time; Settings → Labs → **What needs you** turns it back into the list (`t3code:fork:r1:needs-view`).
+     Today is every waiting approval or question, and the asks that are urgent, for now, due or back with
+     a bot's reply; everything else is under **can wait** (`?inboxWait=true`), whose rows answer in place.
+     One rule, `splitFocus`, is behind the sidebar's count, a Space's dot and the page. The order is fixed
+     when a sitting starts: what arrives joins the end, an urgent one also says so in the header, and half
+     an hour away starts a new sitting. Digits answer, R replies in the ask's own chat, S moves it, E opens
+     the rest of the ask, ⌘G shows the whole conversation; all act only outside a field and can be
+     changed in Keybindings. The tray never changes height. A Board copy older than a poll is read again
+     before an answer goes, and an ask that changed keeps what was typed and sends nothing. An approval
+     shows its whole command and takes no digit; a secret, a link, a plan or several questions open the
+     thread. The list's suites run with the view set to the list (`test/browserSetup.ts`).
    - Artifacts: the pages, plans and images your bots make, with every version of each. Its row is
      under Projects in the Inbox's places, or under Board with Spaces off, and its number is how
      many changed since you last looked on this device (what a machine had when the page first

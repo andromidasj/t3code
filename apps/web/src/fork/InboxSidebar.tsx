@@ -2,7 +2,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/e
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { AlarmClockIcon, BotIcon, FolderKanbanIcon, InboxIcon } from "lucide-react";
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -18,6 +18,8 @@ import { useAnsweredBoardData } from "./boardSentAnswers";
 import { FORK_SIDEBAR_ICON, FORK_SIDEBAR_TEXT, ForkSidebarMenu } from "./ForkSidebarMenu";
 import { InboxCountChip } from "./InboxCountChip";
 import { inboxWidgets, InboxWidgetSlot } from "./InboxProjects";
+import { useFocusMode } from "./focusView";
+import { useFocus } from "./useFocus";
 import { useForkSettings } from "./forkSettings";
 import {
   findInboxRequest,
@@ -61,8 +63,11 @@ import { useInbox, useOpenInboxItem, useOpenInboxRequest } from "./useInbox";
 
 export function useInboxTabLabels(): Readonly<Record<InboxTab, string>> {
   const gt = useGT();
+  const focus = useFocusMode();
   return {
-    needs: gt({ context: "inbox tab of asks waiting on the user" })`Needs you`,
+    needs: focus
+      ? gt({ context: "the place that shows what needs the user one at a time" })`Focus`
+      : gt({ context: "inbox tab of asks waiting on the user" })`Needs you`,
     running: gt({ context: "inbox list of answered asks a bot is acting on" })`Running`,
     projects: gt({ context: "inbox list of the bots' projects" })`Projects`,
     closed: gt({ context: "inbox list of asks closed in the last 7 days" })`Recently closed`,
@@ -80,11 +85,22 @@ export function Age(props: { at: string }) {
   return relative.status === "relative" ? <>{relative.label}</> : null;
 }
 
-/** Whether "/" lands on the shown Space's Inbox: the section it last showed. */
+let landed = false;
+
+/**
+ * Whether "/" lands on the shown Space's Inbox: the section it last showed, or with Focus the
+ * app's first landing, so the first decision is on screen as it opens.
+ */
 export function useForkInboxHome(): boolean {
   const inboxMode = useInboxMode();
+  const focus = useFocusMode();
   const view = useLastSidebarView(useActiveSpaceViewKey());
-  return inboxMode && view === "inbox";
+  const [first] = useState(!landed);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the app's first landing is over once "/" has shown, for the rest of this page load
+  useEffect(() => {
+    landed = true;
+  }, []);
+  return inboxMode && (view === "inbox" || (focus && first));
 }
 
 /**
@@ -343,6 +359,8 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
   const openKey = shown && tab === "projects" ? openProject : null;
   const widgets = inboxWidgets(props.all.projects);
   const openHasRow = widgets.some((widget) => widget.key === `project:${openKey}`);
+  const focusMode = useFocusMode();
+  const focus = useFocus(focusMode);
   const { inboxShortcuts } = useForkSettings();
   const openInboxLabel = inboxShortcutLabel(inboxShortcuts, "openInbox", navigator.platform);
   const openInboxAria = inboxAriaKeyShortcut(inboxShortcuts, "openInbox", navigator.platform);
@@ -358,7 +376,9 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
     <nav aria-label={gt`Inbox sections`}>
       <ForkSidebarMenu>
         {SIDEBAR_TABS.map((id) => {
-          const count = inboxTabCount(props.all, id);
+          // Focus counts today's decisions, as its own page does.
+          const count =
+            id === "needs" && focusMode ? focus.today.length : inboxTabCount(props.all, id);
           const active = shown && tab === id && !(id === "projects" && openHasRow);
           // Needs you names Open Needs you's key, which opens the Space's last Inbox place.
           const keyLabel = id === "needs" ? openInboxLabel : null;
@@ -397,7 +417,7 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
                     <span className="flex flex-col gap-0.5">
                       <span>{`${labels[id]} · ${keyLabel}`}</span>
                       <span className="text-muted-foreground">
-                        {gt`From Needs you, the same key goes back to your last thread.`}
+                        {gt`From ${{ place: labels[id] }}, the same key goes back to your last thread.`}
                       </span>
                     </span>
                   </TooltipPopup>

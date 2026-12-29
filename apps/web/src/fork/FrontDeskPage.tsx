@@ -4,7 +4,14 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { AlarmClockIcon, ArchiveIcon, BotIcon, InboxIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import { useComposerHandleContext } from "~/composerHandleContext";
 import { PullRequestListGhost } from "~/components/pullRequest/PullRequestGhosts";
@@ -22,6 +29,7 @@ import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import {
   inboxAskPanelRef,
@@ -72,7 +80,6 @@ import {
   inboxMovePlace,
   inboxNeedsRows,
   inboxTabCount,
-  isInboxRowNow,
   type InboxItemEntry,
   type InboxTab,
 } from "./inbox.logic";
@@ -107,8 +114,13 @@ import {
   type InboxMoveChoice,
 } from "./useInbox";
 
-/** Rows a section lists before "Show more". Everything to answer first always lists. */
-const SHOWN: Readonly<Record<DeskSection, number>> = { needs: 8, back: 6, moving: 6 };
+/** Rows a section lists before "N more", so all three show at once in a window of common height. */
+const SHOWN: Readonly<Record<"columns" | "stacked", Readonly<Record<DeskSection, number>>>> = {
+  columns: { needs: 10, back: 4, moving: 5 },
+  stacked: { needs: 5, back: 3, moving: 4 },
+};
+/** The page's width, in pixels, from which its sections sit in two columns. */
+const TWO_COLUMNS_FROM = 1120;
 const NO_HOLDS: ReadonlyMap<string, DeskHold> = new Map();
 
 /** The desk's rows for the shown Space, as they stand now. */
@@ -282,12 +294,13 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
   const closeSide = () => useRightPanelStore.getState().close(hostRef);
   const showConversation = () => useRightPanelStore.getState().openInboxAsk(hostRef);
   const [conversation, setConversation] = useState<HTMLElement | null>(null);
-  const [askSlot, setAskSlot] = useState<HTMLElement | null>(null);
   const [layoutElement, setLayoutElement] = useState<HTMLElement | null>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   useDeskScroll(listRef, contentRef, targetKey);
+  // What opens on the right takes the second column's place.
+  const columns = useIsWide(listRef) && !sideOpen;
 
   useClosedSidebarOnFirstDesk();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each visit reads again the thread requests' cards not read yet from their environments
@@ -297,13 +310,13 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
     if (event.defaultPrevented || event.isComposing) return;
     const digit = inboxDigitFromEvent(event, inboxShortcuts, navigator.platform, "answer");
     if (digit === null || target.kind !== "ask") return;
-    if (!inboxKeyActs(event, "answer", inboxShortcuts, { router, surface: listRef.current }))
+    if (!inboxKeyActs(event, "answer", inboxShortcuts, { router, surface: dockRef.current }))
       return;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
-    listRef.current
-      ?.querySelector<HTMLElement>(`[data-desk-open="true"] [data-board-option="${digit}"]`)
+    dockRef.current
+      ?.querySelector<HTMLElement>(`[data-desk-answers] [data-board-option="${digit}"]`)
       ?.click();
   });
   const onEscape = useStableCallback((event: KeyboardEvent) => {
@@ -373,15 +386,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
     switch (row.kind) {
       case "item": {
         const latest = findBoardItem(answered.data, row.key) ?? row.row;
-        return (
-          <DeskAskBody
-            row={latest}
-            selected={selected}
-            panelRef={hostRef}
-            composerRef={composerRef ?? NO_COMPOSER}
-            dock={askSlot}
-          />
-        );
+        return <DeskAskBody row={latest} panelRef={hostRef} />;
       }
       case "request":
         return <DeskRequestBody entry={row} />;
@@ -416,15 +421,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
               selected && target.kind === "ask" && askRow !== null
                 ? {
                     key: target.key,
-                    body: (
-                      <DeskAskBody
-                        row={askRow}
-                        selected
-                        panelRef={hostRef}
-                        composerRef={composerRef ?? NO_COMPOSER}
-                        dock={askSlot}
-                      />
-                    ),
+                    body: <DeskAskBody row={askRow} panelRef={hostRef} />,
                   }
                 : null
             }
@@ -432,24 +429,14 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
         );
     }
   };
-  const section = (id: DeskSection, label: string) => (
+  const section = (id: DeskSection, label: string, empty: string) => (
     <DeskSectionList
       key={id}
       label={label}
       rows={sections[id]}
-      shown={
-        id === "needs"
-          ? Math.max(
-              SHOWN.needs,
-              sections.needs.filter(
-                (row) =>
-                  row.kind !== "reply" &&
-                  row.kind !== "moving" &&
-                  isInboxRowNow(row, Date.parse(now)),
-              ).length,
-            )
-          : SHOWN[id]
-      }
+      shown={SHOWN[columns ? "columns" : "stacked"][id]}
+      // Two columns keep every heading, so nothing changes sides as rows come and go.
+      empty={columns ? empty : null}
       open={holds}
       targetKey={targetKey}
       renderRow={(row, index) => rows(id, row, index)}
@@ -526,7 +513,10 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
           >
             <div
               ref={contentRef}
-              className="chat-content-lane flex min-h-full flex-col gap-6 pt-3 pb-6"
+              className={cn(
+                "flex min-h-full flex-col gap-4 pt-3 pb-6",
+                columns ? "mx-auto w-full max-w-6xl" : "chat-content-lane",
+              )}
             >
               {board.error === null ? null : (
                 <InboxBoardFailed
@@ -557,17 +547,30 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
                   </EmptyHeader>
                 </Empty>
               ) : (
-                <>
-                  {section("needs", gt({ context: "Front desk section" })`Needs you`)}
-                  {section(
-                    "back",
-                    gt({ context: "Front desk section of threads with a new answer" })`Came back`,
+                <div
+                  data-desk-columns={columns ? 2 : 1}
+                  className={cn(
+                    columns ? "grid grid-cols-2 items-start gap-x-8" : "flex flex-col gap-4",
                   )}
+                >
                   {section(
-                    "moving",
-                    gt({ context: "Front desk section of work bots are doing" })`Moving`,
+                    "needs",
+                    gt({ context: "Front desk section" })`Needs you`,
+                    gt`Nothing needs you.`,
                   )}
-                </>
+                  <div className="flex min-w-0 flex-col gap-4 empty:hidden">
+                    {section(
+                      "back",
+                      gt({ context: "Front desk section of threads with a new answer" })`Came back`,
+                      gt({ context: "no threads have a new answer" })`No new replies.`,
+                    )}
+                    {section(
+                      "moving",
+                      gt({ context: "Front desk section of work bots are doing" })`Moving`,
+                      gt({ context: "no bots are working" })`Nothing is running.`,
+                    )}
+                  </div>
+                </div>
               )}
               <DeskPlaces all={all} />
             </div>
@@ -597,7 +600,6 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
                 itemKey={target.key}
                 row={askRow}
                 loaded={answered.data !== null}
-                onSlot={setAskSlot}
               />
             ) : targetThread === null ? null : (
               <DeskThreadDock
@@ -643,8 +645,6 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
   );
 }
 
-const NO_COMPOSER = { current: null };
-
 /**
  * The thread the message box writes to; null for new work and for an ask, which finds its own. A
  * request's thread stays known once it is gone, so what was typed for it can still be kept.
@@ -658,6 +658,20 @@ function useTargetThread(target: DeskTarget): ScopedThreadRef | null {
   if (target.kind !== "request") return null;
   if (named !== null && held?.key !== target.key) setHeld({ key: target.key, threadRef: named });
   return named ?? (held?.key === target.key ? held.threadRef : null);
+}
+
+/** Whether the page has room for two columns, known before it first paints. */
+function useIsWide(ref: RefObject<HTMLElement | null>): boolean {
+  const [wide, setWide] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- watches the page's own width, which the sidebar and the right side change as well as the window
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (element === null) return;
+    const measure = () => setWide(element.offsetWidth >= TWO_COLUMNS_FROM);
+    measure();
+    return observeResize(element, measure);
+  }, [ref]);
+  return wide;
 }
 
 /** The page opens with the sidebar closed the first time on a device; its toggle stays the user's. */
@@ -773,6 +787,8 @@ function DeskSectionList(props: {
   readonly label: string;
   readonly rows: ReadonlyArray<DeskRow>;
   readonly shown: number;
+  /** What stands in for its rows while there are none; null to leave the section out then. */
+  readonly empty: string | null;
   readonly open: ReadonlyMap<string, DeskHold>;
   readonly targetKey: string | null;
   readonly renderRow: (row: DeskRow, index: number) => ReactNode;
@@ -782,12 +798,19 @@ function DeskSectionList(props: {
   const gt = useGT();
   const { rows, open, targetKey } = props;
   const [all, setAll] = useState(false);
-  if (rows.length === 0) return null;
+  if (rows.length === 0) {
+    return props.empty === null ? null : (
+      <div className="flex min-w-0 flex-col">
+        <InboxGroup label={props.label} rows={[]} />
+        <p className="px-3 py-1.5 text-muted-foreground text-sm">{props.empty}</p>
+      </div>
+    );
+  }
   // An open row past the fold still shows, where it was opened.
   const visible = rows.filter((row, index) => all || index < props.shown || open.has(row.key));
   const more = rows.length - visible.length;
   return (
-    <div className="flex flex-col items-start gap-1">
+    <div className="flex min-w-0 flex-col items-start gap-1">
       <InboxGroup
         label={props.label}
         count={rows.length}

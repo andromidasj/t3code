@@ -29,6 +29,7 @@ import {
 } from "react";
 import { create } from "zustand";
 
+import { useComposerHandleContext } from "~/composerHandleContext";
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { AssistantSelectionToolbar } from "~/components/chat/AssistantSelectionToolbar";
 import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
@@ -515,6 +516,9 @@ export function InboxItemCard(props: {
   );
 }
 
+/** Details up to this long, a few lines, read in place where longer ones fold. */
+const SHORT_DETAILS = 280;
+
 /**
  * An ask's text on its card, with its links opening beside it (`panelRef` for one with no thread).
  * `children`, its answers, go under that text, and above it while its bot has the ask.
@@ -526,6 +530,8 @@ export function InboxAskBody(props: {
   readonly threadRef: ScopedThreadRef | undefined;
   /** The page's own right panel, for an ask without a thread or beside a list. */
   readonly panelRef?: ScopedThreadRef | null;
+  /** Folds long details, for one of several open in a list. */
+  readonly foldsDetails?: boolean;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
@@ -589,9 +595,16 @@ export function InboxAskBody(props: {
   const returned = askBack(item);
   const open = askOpenRound(item);
   const earlier = open?.earlier ?? [];
+  const foldsDetails =
+    props.foldsDetails === true && item.summary !== "" && details.length > SHORT_DETAILS;
   const text = (
     <>
-      <AskText summary={item.summary} details={details} renderMarkdown={markdown} />
+      <AskText
+        summary={item.summary}
+        details={foldsDetails ? "" : details}
+        renderMarkdown={markdown}
+      />
+      {foldsDetails ? <AskFold title={gt`Details`}>{markdown(details)}</AskFold> : null}
       {folds.map((fold) => (
         <AskFold key={fold.title} title={fold.title}>
           {markdown(fold.text)}
@@ -1434,68 +1447,93 @@ export function InboxDockAnswer(props: {
 const NO_ADVANCE: Pick<ForkInboxRoute, "advanceRef"> = { advanceRef: { current: null } };
 
 /**
- * An ask opened in place on Front desk, under its row: its text, then its answers. `selected` is the
- * ask the page's message box writes to; one whose answers start a new thread puts its reply field
- * there itself, in `dock`.
+ * An ask opened in place on Front desk, under its row: its text, and how it stands once answered. Its
+ * answers sit over the page's message box (InboxDockAnswers).
  */
 export function InboxAskInPlace(props: {
   readonly row: BoardItemRow;
-  readonly selected: boolean;
   /** The thread its answers go to; null when they start one. */
   readonly threadRef: ScopedThreadRef | null;
   /** The page's right side, where its links open. */
   readonly panelRef: ScopedThreadRef;
-  readonly composerRef: InboxComposerRef;
-  readonly dock: HTMLElement | null;
 }) {
-  const { row, threadRef, selected } = props;
-  const { sent, sentAnswers } = useInboxItem(row.key);
+  const { row, threadRef } = props;
+  const { sent } = useInboxItem(row.key);
   useMarkInboxAskRead(row);
-  const openItem = useOpenInboxItem();
-  const deskEnvironment = row.desk.environmentId;
-  const environmentId =
-    threadRef?.environmentId ??
-    (deskEnvironment == null ? null : EnvironmentId.make(deskEnvironment));
-  const reopen = () => void openItem(row, { replace: true, changed: true });
   return (
     <div data-fork-inbox-card className="flex min-w-0 flex-col gap-3">
       <AskTurnLine item={row.item} desk={row.desk} />
       <InboxAskBody
         row={row}
-        environmentId={environmentId}
+        environmentId={threadRef?.environmentId ?? deskMachine(row)}
         threadRef={threadRef ?? undefined}
         panelRef={props.panelRef}
+        foldsDetails
       >
-        {threadRef !== null ? (
-          <InboxAnswerButtons
-            row={row}
-            sent={sentAnswers}
-            inbox={NO_ADVANCE}
-            threadRef={threadRef}
-            composerRef={props.composerRef}
-            pendingQuestion={false}
-          />
-        ) : isInboxAskInProgress(row.item, sent) ? (
-          <InboxAskProgress row={row} panelThreadRef={null} />
-        ) : (
-          <BoardItemAnswer
-            key={row.key}
-            itemKey={row.key}
-            item={row.item}
-            desk={row.desk}
-            markdownEnvironmentId={environmentId}
-            panelThreadRef={null}
-            dock={selected ? props.dock : null}
-            numbered={selected}
-            // The thread the answer started takes the next message on it.
-            onSent={reopen}
-            onPickDestination={reopen}
-          />
-        )}
+        {isInboxAskInProgress(row.item, sent) ? (
+          <InboxAskProgress row={row} panelThreadRef={threadRef} />
+        ) : null}
       </InboxAskBody>
     </div>
   );
 }
+
+const deskMachine = (row: BoardItemRow) =>
+  row.desk.environmentId == null ? null : EnvironmentId.make(row.desk.environmentId);
+
+/**
+ * The answers of the ask Front desk's message box writes to, right over that box. One whose answers
+ * start a new thread puts its reply field in `slot`.
+ */
+export function InboxDockAnswers(props: {
+  readonly row: BoardItemRow;
+  readonly threadRef: ScopedThreadRef | null;
+  readonly slot: HTMLElement | null;
+}) {
+  const { row, threadRef } = props;
+  const { sentAnswers } = useInboxItem(row.key);
+  const composerRef = useComposerHandleContext();
+  const openItem = useOpenInboxItem();
+  const reopen = () => void openItem(row, { replace: true, changed: true });
+  if (threadRef === null) {
+    return (
+      <BoardItemAnswer
+        key={row.key}
+        itemKey={row.key}
+        item={row.item}
+        desk={row.desk}
+        markdownEnvironmentId={deskMachine(row)}
+        panelThreadRef={null}
+        dock={props.slot}
+        numbered
+        // The thread the answer started takes the next message on it.
+        onSent={reopen}
+        onPickDestination={reopen}
+      />
+    );
+  }
+  return (
+    <InboxAnswerButtons
+      row={row}
+      sent={sentAnswers}
+      inbox={NO_ADVANCE}
+      threadRef={threadRef}
+      composerRef={composerRef ?? NO_COMPOSER}
+      pendingQuestion={false}
+    />
+  );
+}
+
+/** Whether an ask still takes one of its answers over `threadRef`, for the message box to show them. */
+export function useHasDockAnswers(row: BoardItemRow | null, threadRef: ScopedThreadRef | null) {
+  const { sent } = useAnsweredBoardData(true);
+  const { block } = useInboxAnswerBlock(row, threadRef, sent);
+  if (row === null || block === "answered" || block === "working") return false;
+  // With no thread to write to, its answers also hold the reply field and where that goes.
+  return threadRef === null || (block !== "moved" && boardItemAnswers(row.item).length > 0);
+}
+
+const NO_COMPOSER: InboxComposerRef = { current: null };
 
 /**
  * Above the composer: the Latest ask bar while the card's answers are scrolled away. Owns the

@@ -246,6 +246,7 @@ import {
   deriveCanInterruptRunningThread,
   findLatestTaskList,
   isLatestRunSettled,
+  type PendingApproval,
   type PendingUserInput,
   type TimelineEntry,
 } from "../session-logic";
@@ -555,6 +556,7 @@ const EMPTY_TURN_ITEMS: ThreadStructure["turnItems"] = [];
 const EMPTY_RUNS: ThreadStructure["runs"] = [];
 const EMPTY_AUTO_UPDATE_ENVIRONMENTS: ReadonlyArray<EnvironmentPresentation> = [];
 const EMPTY_COMPOSER_BANNER_ITEMS: ReadonlyArray<ComposerBannerStackItem> = [];
+const EMPTY_PENDING_APPROVALS: PendingApproval[] = [];
 const EMPTY_PENDING_USER_INPUTS: PendingUserInput[] = [];
 /** Fork: about what the message box sends next, so they stay on it. */
 const DOCKED_NOTICE_IDS: ReadonlySet<string> = new Set([
@@ -3476,7 +3478,9 @@ export default function ChatView(props: ChatViewProps) {
     visibleTurnItems: pillRows,
     namedRequestId: activeThreadShell?.source.pendingRuntimeRequest?.id ?? null,
     movedOnAt: activeThreadShell?.latestUserAuthoredMessageAt ?? null,
-    pendingApprovals,
+    // Over a Front desk ask, the thread's approvals have a row of their own on the page.
+    pendingApprovals:
+      forkDock !== undefined && forkInbox !== null ? EMPTY_PENDING_APPROVALS : pendingApprovals,
     // Without a message box there is nowhere to type an answer.
     pendingUserInputs: composerMounted ? pendingUserInputs : EMPTY_PENDING_USER_INPUTS,
     activeUserInput: activePendingUserInput,
@@ -4825,8 +4829,8 @@ export default function ChatView(props: ChatViewProps) {
                         pendingQuestion={pendingUserInputs.length > 0}
                       />
                     )}
-                    {/* Fork: over an ask in Front desk, whose own row lists each of these. */}
-                    {forkDock !== undefined && forkInbox !== null ? null : (
+                    {/* Fork: Front desk's message box names one thread; each of these has its own row there. */}
+                    {forkDock !== undefined ? null : (
                       <ChildThreadApprovals
                         threadRef={activeThreadRef}
                         onOpenThread={onOpenRelatedThreadStable}

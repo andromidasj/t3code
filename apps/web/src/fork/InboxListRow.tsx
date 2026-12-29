@@ -39,7 +39,7 @@ export function InboxListRow(props: {
       role="listitem"
       style={style}
       className={cn(
-        "group/row relative flex min-h-14 items-center rounded-md",
+        "group/row relative flex min-h-14 items-center rounded-md in-[[data-front-desk]]:min-h-12",
         props.shown
           ? "bg-accent forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
           : "hover:bg-accent/60",
@@ -62,7 +62,7 @@ export function InboxListRow(props: {
         aria-current={props.shown || undefined}
         aria-expanded={props.expanded}
         onClick={props.onOpen}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch px-3 py-2.5 text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-1 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch px-3 py-2.5 text-left outline-none in-[[data-front-desk]]:py-1.5 after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-1 focus-visible:after:ring-ring focus-visible:after:ring-inset"
       >
         {drawn ? props.children : null}
       </button>
@@ -95,7 +95,9 @@ export function InboxRowLines(props: {
   return (
     <>
       {props.mark ? (
-        <span className="absolute top-[1.0625rem] left-[3px] flex">{props.mark}</span>
+        <span className="absolute top-[1.0625rem] left-[3px] flex in-[[data-front-desk]]:top-[0.8125rem]">
+          {props.mark}
+        </span>
       ) : null}
       <span className="mt-0.5 flex w-4 shrink-0 justify-center self-start">
         <props.glyph aria-hidden className="size-4 text-muted-foreground" />
@@ -177,7 +179,7 @@ export function InboxRowActions(props: {
 }) {
   return (
     <span className="relative w-0 self-start any-pointer-coarse:w-auto any-pointer-coarse:self-center">
-      <span className="pointer-events-none absolute top-2 right-2 flex items-center gap-0.5 opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 has-focus-visible:pointer-events-auto has-focus-visible:opacity-100 has-data-popup-open:pointer-events-auto has-data-popup-open:opacity-100 any-pointer-coarse:pointer-events-auto any-pointer-coarse:static any-pointer-coarse:pr-2 any-pointer-coarse:opacity-100">
+      <span className="pointer-events-none absolute top-2 right-2 in-[[data-front-desk]]:top-1 flex items-center gap-0.5 opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 has-focus-visible:pointer-events-auto has-focus-visible:opacity-100 has-data-popup-open:pointer-events-auto has-data-popup-open:opacity-100 any-pointer-coarse:pointer-events-auto any-pointer-coarse:static any-pointer-coarse:pr-2 any-pointer-coarse:opacity-100">
         <span className="contents @max-md/inbox:hidden any-pointer-coarse:hidden">
           {props.children}
         </span>

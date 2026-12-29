@@ -41,7 +41,13 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
   {
     name: "ask-returned",
     path: "/inbox?inboxItem=harbour-hub/crane-or-regatta",
-    ready: () => shows(/Friday costs nothing extra/),
+    // Its row's summary says this too, hidden while the ask is open.
+    ready: () =>
+      expect
+        .poll(() => document.querySelector("[data-fork-inbox-card]")?.textContent, {
+          timeout: 10_000,
+        })
+        .toMatch(/Friday costs nothing extra/),
   },
   {
     name: "hub-thread",
@@ -128,10 +134,8 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
     path: "/inbox",
     ready: async () => {
       await writesTo(/New work in/);
-      await page
-        .getByRole("button", { name: /sidebar/i })
-        .first()
-        .click();
+      const triggers = document.querySelectorAll<HTMLElement>('[data-sidebar="trigger"]');
+      [...triggers].find((trigger) => trigger.getBoundingClientRect().left >= 0)?.click();
       await expect.element(page.getByRole("navigation", { name: "Inbox sections" })).toBeVisible();
     },
   },

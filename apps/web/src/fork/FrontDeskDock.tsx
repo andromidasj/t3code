@@ -40,6 +40,7 @@ import { useAnsweredBoardData } from "./boardSentAnswers";
 import { matchDeskThreads, type DeskHubChoice } from "./frontDesk.logic";
 import { rememberDeskDraft, useDeskDrafts, useDeskFocus } from "./frontDeskStore";
 import { isInboxAskInProgress } from "./inbox.logic";
+import { InboxDockAnswers, useHasDockAnswers } from "./InboxItemView";
 import { useHasInboxReply, useInboxReplyHere } from "./inboxReply";
 import { useAskThread } from "./InboxSplit";
 import { InboxSplitChat } from "./InboxSplitChat";
@@ -273,8 +274,6 @@ const pendingCarry: { from: ComposerThreadTarget | null } = { from: null };
 export function DeskAskDock(props: {
   readonly page: DeskDockPage;
   readonly itemKey: string;
-  /** Where an ask that starts a new thread puts its reply field. */
-  readonly onSlot: (slot: HTMLElement | null) => void;
   /** The ask as listed now; null once its Board drops it, or before it is read. */
   readonly row: BoardItemRow | null;
   /** Its Board has been read, so a missing ask is gone. */
@@ -292,6 +291,9 @@ export function DeskAskDock(props: {
     useThreadShell(threadRef)?.source.pendingRuntimeRequest?.kind === "user_input";
   useInboxReplyHere(props.row, threadRef);
   const { sent } = useAnsweredBoardData(true);
+  // Where an ask that starts a new thread puts its reply field.
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const answersShow = useHasDockAnswers(props.row, threadRef) && !questionFirst;
   if (row === null) {
     return (
       <p className="chat-content-lane px-1 py-3 text-muted-foreground text-sm">
@@ -336,16 +338,28 @@ export function DeskAskDock(props: {
       )}
       {threadRef === null ? (
         <span className="shrink-0">{gt`· starts a new thread`}</span>
-      ) : (
+      ) : answersShow ? null : (
+        // Its answers say where they go, and let that be changed.
         <AskThreadName threadRef={threadRef} />
       )}
     </TargetLine>
   );
+  const answers = answersShow ? (
+    <div className="chat-composer-lane">
+      <div
+        data-desk-answers
+        className="chat-content-lane max-h-[30dvh] overflow-y-auto px-1 pt-0.5 pb-2"
+      >
+        <InboxDockAnswers key={row.key} row={row} threadRef={threadRef} slot={slot} />
+      </div>
+    </div>
+  ) : null;
   if (threadRef === null) {
     return (
       <>
         {line}
-        <div ref={props.onSlot} data-board-keys className="chat-composer-lane pb-4 sm:pb-5" />
+        {answers}
+        <div ref={setSlot} data-board-keys className="chat-composer-lane pb-4 sm:pb-5" />
       </>
     );
   }
@@ -357,6 +371,7 @@ export function DeskAskDock(props: {
       ) : (
         <MovedAskNotice row={row} threadRef={threadRef} />
       )}
+      {answers}
       <div className="flex min-w-0">
         <InboxSplitChat
           key={`${scopedThreadKey(threadRef)}|${itemKey}`}

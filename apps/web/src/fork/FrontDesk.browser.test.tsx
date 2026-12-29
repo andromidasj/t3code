@@ -1,7 +1,12 @@
 import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
 import { NodeId, RuntimeRequestId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2ThreadLaunchInput,
+} from "@t3tools/contracts/orchestrationV2";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -14,6 +19,7 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import {
   ENVIRONMENT_ID,
   acceptPendingCommand,
+  answerRpc,
   dispatchedCommands,
   rejectPendingCommand,
   takeOffline,
@@ -22,7 +28,7 @@ import {
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
-import { BOARD, OTHER_THREAD, REPLY_THREAD, mountInbox } from "../../test/inbox";
+import { BOARD, DESK_THREAD, OTHER_THREAD, REPLY_THREAD, mountInbox } from "../../test/inbox";
 import { act } from "../../test/render";
 import { updateForkSettings } from "./forkSettings";
 import { FRONT_DESK_LANDING_KEY } from "./forkSettingsKey";
@@ -129,16 +135,18 @@ it("keeps a draft each for new work, a reply and an answer, with its image and t
 
 it("runs the trial: starts work, answers an ask, continues a thread and finds the draft again", async () => {
   await using _env = await mountDesk();
+  const launched: string[] = [];
+  using _launch = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    (input: OrchestrationV2ThreadLaunchInput) => {
+      launched.push(input.initialMessage?.text ?? "");
+      return Effect.never;
+    },
+  );
   await userEvent.click(editor());
   await typeTo(/New work in/, "Sort the mooring list");
   await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() =>
-    expect(
-      dispatchedCommands().some(
-        (command) => "text" in command && command.text === "Sort the mooring list",
-      ),
-    ).toBe(true),
-  );
+  await vi.waitFor(() => expect(launched).toEqual(["Sort the mooring list"]), { timeout: 5000 });
   await vi.waitFor(() => expect(typed()).toBe(""));
   await vi.waitFor(() => expect(target()).toMatch(/New work in/));
   await userEvent.click(editor());
@@ -313,14 +321,7 @@ it("puts a failed send back in its own target's draft", async () => {
   await row(/Thread reply/).click();
   await typeTo(/Reply to/, "Goes nowhere");
   await userEvent.keyboard("{Enter}");
-  await vi.waitFor(
-    () =>
-      expect([typed(), dispatchedCommands().map(({ type }) => type)]).toEqual([
-        "",
-        ["message.dispatch"],
-      ]),
-    { timeout: 5000 },
-  );
+  await vi.waitFor(() => expect(messages()).toHaveLength(1), { timeout: 5000 });
   await row(/Send the launch note\?/).click();
   await typeTo(/Answer/, "Mine");
   await act(() => rejectPendingCommand("The machine is full."));
@@ -400,6 +401,89 @@ it("shows a whole command to approve in the message box, with neither answer foc
   expect(focused).not.toMatch(/^(Approve|Deny|Decline)/);
 });
 
+it("approves nothing over the message box but the request it names", async () => {
+  const lane = {
+    ...threadAskingApproval("lane", "vp build --mode production"),
+    delegatedTaskOf: REPLY_THREAD.id,
+  };
+  const deskLane = {
+    ...threadAskingApproval("desk-lane", "rm -rf build"),
+    delegatedTaskOf: DESK_THREAD.id,
+  };
+  await using _env = await mountDesk({ threads: [lane, deskLane] });
+  const approve = () =>
+    [...document.querySelectorAll("[data-desk-dock] button")].filter((button) =>
+      /Approve/.test(button.textContent),
+    );
+  await row(/Thread reply/).click();
+  await typeTo(/Reply to\s*Thread reply/, "Carry on");
+  expect(approve()).toEqual([]);
+
+  act(() => updateFakeThread(threadAskingApproval("desk", "vp deploy")));
+  await expect.element(row(/Thread desk$|vp deploy/)).toBeVisible();
+  await row(/Send the launch note\?/).click();
+  await typeTo(/Answer\s*Send the launch note\?/, "On Friday");
+  expect(approve()).toEqual([]);
+  // What is typed is the ask's answer, never a no to that command.
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(sentTexts()).toEqual(["Board copy: On Friday"]), { timeout: 5000 });
+
+  await row(/Thread lane/).click();
+  await vi.waitFor(() => {
+    expect(target()).toMatch(/Answer\s*Thread lane/);
+    expect(approve().length).toBeGreaterThan(0);
+  });
+});
+
+it("keeps an ask's answers over the message box, and answers with their number", async () => {
+  await using _env = await mountDesk();
+  const ask = row(/Send the launch note\?/);
+  (ask.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(document.querySelector("[data-desk-answers]")).not.toBeNull());
+  expect(list().element().querySelector("[data-board-option]")).toBeNull();
+  await expect.element(ask).toHaveFocus();
+  await userEvent.keyboard("2");
+  await vi.waitFor(() => expect(sentTexts()).toEqual(["Board copy: Hold"]), { timeout: 5000 });
+  await vi.waitFor(() => expect(document.querySelector("[data-desk-answers]")).toBeNull());
+  await toNew();
+});
+
+it("shows two columns while there is room, one beside an open side, and folds long lists", async () => {
+  const [width, height] = [window.innerWidth, window.innerHeight];
+  onTestFinished(() => page.viewport(width, height));
+  await page.viewport(1440, 900);
+  const board = structuredClone(BOARD);
+  const extra = board.desks[0]!.items[1]!;
+  board.desks[0]!.items.push(
+    ...Array.from({ length: 12 }, (_, index) => ({
+      ...extra,
+      id: `extra-${index}`,
+      ask: `Extra ask ${index + 1}`,
+    })),
+  );
+  await using _env = await mountDesk({ board });
+  const columns = () =>
+    document.querySelector("[data-desk-columns]")?.getAttribute("data-desk-columns");
+  const needs = () =>
+    page.getByRole("region", { name: "Needs you" }).element().querySelectorAll("[data-desk-row]");
+  await vi.waitFor(() => expect(columns()).toBe("2"));
+  expect(needs()).toHaveLength(10);
+  await expect.element(page.getByRole("region", { name: "Moving" })).toBeVisible();
+
+  await row(/Thread reply/).click();
+  await typeTo(/Reply to/, "Half");
+  await page.getByRole("button", { name: "Show conversation" }).click();
+  await vi.waitFor(() => expect(columns()).toBe("1"));
+  expect(needs()).toHaveLength(5);
+  expect(typed()).toBe("Half");
+  await expect.element(row(/Thread reply/)).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("button", { name: /more: Needs you/ }).click();
+  expect(needs().length).toBeGreaterThan(12);
+  await page.getByRole("button", { name: "Hide conversation" }).click();
+  await vi.waitFor(() => expect(columns()).toBe("2"));
+});
+
 it("offers the thread for a request with no text", async () => {
   await using _env = await mountDesk({ threads: [threadAskingApproval("blank", undefined)] });
   await row(/Thread blank/).click();
@@ -467,10 +551,12 @@ it("says a machine is offline, keeps what is typed and sends nothing until it is
   const offline = takeOffline(
     new ConnectionTransientError({ reason: "network", detail: "The machine is asleep." }),
   );
-  onTestFinished(() => offline[Symbol.dispose]());
   await vi.waitFor(() => expect(target()).toMatch(/\(offline\)/));
   await userEvent.click(editor());
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(typed()).toBe("For later"));
   expect(messages()).toEqual([]);
+  offline[Symbol.dispose]();
+  await vi.waitFor(() => expect(target()).not.toMatch(/\(offline\)/), { timeout: 8000 });
+  expect(typed()).toBe("For later");
 });

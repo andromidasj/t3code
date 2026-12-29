@@ -315,7 +315,13 @@ export interface DeskAsk {
  */
 export function useDeskAsk(itemKey: string | null, listed: BoardItemRow | null): DeskAsk {
   const [held, setHeld] = useState(listed);
-  if (listed !== null && listed !== held) setHeld(listed);
+  // Each look-up makes a new row around the Board's own item, which only a new read replaces.
+  if (
+    listed !== null &&
+    (listed.key !== held?.key || listed.item !== held.item || listed.desk !== held.desk)
+  ) {
+    setHeld(listed);
+  }
   const row = listed ?? (held?.key === itemKey ? held : null);
   const now = useAskThread(row);
   const opens = useInboxUiStore((state) => state.splitOpens);

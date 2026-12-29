@@ -12,11 +12,15 @@ import { isInboxMode } from "./inboxView";
 import {
   isBackgroundBotThread,
   isInboxLane,
+  isWorkstreamLane,
   toggleThreadPlacementOverride,
+  withPlacementOverride,
   type LaunchedLaneKeys,
   type SidebarHierarchyThread,
 } from "./sidebarHierarchy";
 import { readForkLauncherEdges } from "./useLaunchedLanes";
+import { readOwnerEdges } from "./workstreamOwnership";
+import { readWorkstreamsMode } from "./workstreamsMode";
 
 const MENU_ID = "fork-thread-placement";
 export type ThreadPlacementMenuId = typeof MENU_ID;
@@ -59,11 +63,19 @@ export function withThreadPlacementItem<T extends string>(
     readonly toMain: string;
     readonly toBackground: string;
     readonly toRunning: string;
+    readonly toWorkstreams: string;
   },
 ): readonly ContextMenuItem<T | typeof MENU_ID>[] {
   const settings = readForkSettings();
   const inboxMode = isInboxMode(settings);
   if (!input.eligible || (input.thread.group != null && !inboxMode)) return items;
+  if (readWorkstreamsMode()) {
+    const { now, automatic } = workstreamPlacement(input.thread, settings.threadPlacementOverrides);
+    // The user's own thread has no parent to nest under.
+    if (now === "main" && automatic === "main") return items;
+    const label = now === "background" ? labels.toMain : labels.toWorkstreams;
+    return [...items, { id: MENU_ID, label, separatorBefore: true }];
+  }
   const target = threadPlacementTarget(
     input.thread,
     settings.threadPlacementOverrides,
@@ -80,10 +92,33 @@ export function withThreadPlacementItem<T extends string>(
   ];
 }
 
+/** Where Workstreams lists the thread, and where its rule alone would. */
+function workstreamPlacement(
+  thread: SidebarHierarchyThread,
+  overrides: ThreadPlacementOverrides,
+): { readonly now: ThreadPlacement; readonly automatic: ThreadPlacement } {
+  const owners = readOwnerEdges(readThreadShells());
+  const place = (by?: ThreadPlacementOverrides) =>
+    isWorkstreamLane(thread, by, owners) ? "background" : "main";
+  return { now: place(overrides), automatic: place() };
+}
+
 /** Applies the entry: flips the thread to the other side, keeping the saved map minimal. */
 export function applyThreadPlacement(thread: SidebarHierarchyThread): void {
   const settings = readForkSettings();
   const { threadPlacementOverrides } = settings;
+  if (readWorkstreamsMode()) {
+    const { now, automatic } = workstreamPlacement(thread, threadPlacementOverrides);
+    updateForkSettings({
+      threadPlacementOverrides: withPlacementOverride(
+        threadPlacementOverrides,
+        thread,
+        now === "background" ? "main" : "background",
+        automatic,
+      ),
+    });
+    return;
+  }
   const inboxMode = isInboxMode(settings);
   const launcherEdges = readForkLauncherEdges(readThreadShells());
   updateForkSettings({

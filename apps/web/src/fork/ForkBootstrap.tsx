@@ -19,6 +19,7 @@ import {
 } from "./inboxView";
 import { SettleWhenDone } from "./SettleWhenDoneWatcher";
 import { useComposerProjectMentionRegistrySync } from "./useComposerProjectMentions";
+import { WorkstreamOwnerReads } from "./workstreamOwnership";
 
 // Once per app session: leaving the Board and coming back to "/" must not redirect again.
 let launchHandled = false;
@@ -26,7 +27,7 @@ let launchHandled = false;
 /**
  * Fork behavior that needs the router: the Board and Home keys and launch page (not in Inbox
  * mode), where the Board's Back returns, each Space's last Inbox place and thread, the end of the
- * Inbox's "Sent to" bar, the `@` mentions chip, and background lanes that settle once done.
+ * Inbox's "Sent to" bar, the `@` mentions chip, background lanes that settle once done, and who launched each lane.
  */
 export function ForkBootstrap() {
   const navigate = useNavigate();
@@ -79,5 +80,10 @@ export function ForkBootstrap() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  return <SettleWhenDone />;
+  return (
+    <>
+      <SettleWhenDone />
+      <WorkstreamOwnerReads />
+    </>
+  );
 }

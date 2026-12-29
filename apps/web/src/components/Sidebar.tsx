@@ -300,7 +300,7 @@ import type { LauncherEdges } from "~/fork/sidebarLineage";
 import { isSidePanelMenuId } from "~/fork/sidePanelLanes";
 import { useForkLaneSidePanel } from "~/fork/useForkLaneSidePanel";
 import { applyThreadPlacement, isThreadPlacementMenuId } from "~/fork/threadPlacementMenu";
-import { useForkLauncherEdges } from "~/fork/useLaunchedLanes";
+import { useSidebarLauncherEdges } from "~/fork/workstreamOwnership";
 import { isSpaceGridMenuId, useSidebarSpaces } from "~/fork/useSidebarSpaces";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
@@ -1284,7 +1284,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
   // Fork: a lane launched in the same environment follows the thread that launched it.
-  const forkLauncherEdges = useForkLauncherEdges();
+  const forkLauncherEdges = useSidebarLauncherEdges();
   const forkSpaces = useSidebarSpaces({
     groups: projectGroups,
     launcherEdges: forkLauncherEdges,

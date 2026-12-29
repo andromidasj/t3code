@@ -10,9 +10,12 @@ import {
   type SidebarHierarchyThread,
   type SidebarHierarchyView,
 } from "./sidebarHierarchy";
+import { useWorkstreamsMode } from "./workstreamsMode";
 
 const COLLAPSED_PARENTS_KEY = "t3code:fork:sidebar-collapsed-parents";
 const OPEN_FINISHED_KEY = "t3code:fork:sidebar-open-finished";
+/** Workstreams folds every effort until it is opened, so it keeps the open ones instead. */
+const OPEN_WORKSTREAMS_KEY = "t3code:fork:r2:open-streams";
 const ParentKeys = Schema.Array(Schema.String);
 const NO_KEYS: readonly string[] = [];
 
@@ -106,7 +109,7 @@ export interface ForkNestedThreads {
  */
 export function resolveRowExpanded<T>(input: {
   readonly parentKey: string;
-  readonly collapsed: ReadonlySet<string>;
+  readonly collapsed: Pick<ReadonlySet<string>, "has">;
   readonly routeRowParent: string | null;
   readonly routeClosedByUser: boolean;
   readonly rowToggleHidden: boolean;
@@ -166,7 +169,20 @@ export function useForkNestedThreads<T extends SidebarHierarchyThread>(input: {
     NO_KEYS,
     ParentKeys,
   );
-  const collapsed = new Set(collapsedList);
+  const [openStreamList, setOpenStreams] = useLocalStorage(
+    OPEN_WORKSTREAMS_KEY,
+    NO_KEYS,
+    ParentKeys,
+  );
+  const workstreams = useWorkstreamsMode();
+  const openStreams = new Set(openStreamList);
+  const collapsed: Pick<ReadonlySet<string>, "has"> = workstreams
+    ? { has: (key: string) => !openStreams.has(key) }
+    : new Set(collapsedList);
+  const saveCollapsed = (parentKey: string, next: boolean) =>
+    workstreams
+      ? setOpenStreams((keys) => savedParentKeys(keys, parentKey, !next))
+      : setCollapsed((keys) => savedParentKeys(keys, parentKey, next));
   const openFinished = new Set(openFinishedList);
   const { hierarchy, routeThreadKey } = input;
   const nestedByParentKey = hierarchy.nestedByParentKey;
@@ -211,13 +227,13 @@ export function useForkNestedThreads<T extends SidebarHierarchyThread>(input: {
     isRowExpanded: expanded,
     toggleRow: (parentKey) => {
       if (expanded(parentKey)) {
-        setCollapsed((keys) => savedParentKeys(keys, parentKey, true));
+        saveCollapsed(parentKey, true);
         setState({
           ...current,
           rowClosedForRoute: routeRowParent === parentKey ? routeThreadKey : null,
         });
       } else {
-        setCollapsed((keys) => savedParentKeys(keys, parentKey, false));
+        saveCollapsed(parentKey, false);
         setState({ ...current, rowClosedForRoute: null });
       }
     },
@@ -247,7 +263,7 @@ export function useForkNestedThreads<T extends SidebarHierarchyThread>(input: {
         setState({ ...current, tile: { key: parentKey, routeKey: null } });
         return;
       }
-      if (collapsed.has(parentKey)) setCollapsed((keys) => savedParentKeys(keys, parentKey, false));
+      if (collapsed.has(parentKey)) saveCollapsed(parentKey, false);
       if (current.rowClosedForRoute !== null) setState({ ...current, rowClosedForRoute: null });
     },
     visibleChildKeys,

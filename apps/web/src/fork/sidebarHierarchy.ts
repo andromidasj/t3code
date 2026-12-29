@@ -131,6 +131,32 @@ export function isInboxLane(
   return isBotOpened(thread) && !isPointedAtUser(thread);
 }
 
+/** Something above the thread is known to have started it: its lineage, a delegation or a launch. */
+function hasOwner(thread: SidebarHierarchyThread, launchedLanes?: LaunchedLaneKeys): boolean {
+  const { parentThreadId, relationshipToParent } = thread.lineage;
+  // A fork the user made is work of their own.
+  if (parentThreadId != null) {
+    return relationshipToParent !== "fork" || thread.source.createdBy !== "user";
+  }
+  return thread.delegatedFrom != null || launchedLanes?.has(sidebarThreadKey(thread)) === true;
+}
+
+/**
+ * Workstreams' rule for the sidebar's Threads: a thread that another one started nests under it,
+ * even once the user wrote in it, and an agent's thread nothing is known to have started leaves
+ * the list. A pin, a 👉 title and Move to main sidebar keep its own row.
+ */
+export function isWorkstreamLane(
+  thread: SidebarHierarchyThread,
+  placementOverrides?: ThreadPlacementOverrides,
+  launchedLanes?: LaunchedLaneKeys,
+): boolean {
+  if (thread.pinnedAt != null || thread.group != null) return false;
+  const override = placementOverrides?.[sidebarThreadKey(thread)];
+  if (override !== undefined) return override === "background";
+  return !isPointedAtUser(thread) && (isBotOpened(thread) || hasOwner(thread, launchedLanes));
+}
+
 /** Something waits on the user, the title points at them (👉) or the last run failed. */
 function needsAttention(thread: SidebarHierarchyThread): boolean {
   return (
@@ -161,8 +187,23 @@ export function toggleThreadPlacementOverride(
   launchedLanes?: LaunchedLaneKeys,
   inboxMode = false,
 ): ThreadPlacementOverrides {
+  return withPlacementOverride(
+    overrides,
+    thread,
+    target,
+    autoThreadPlacement(thread, launchedLanes, inboxMode),
+  );
+}
+
+/** toggleThreadPlacementOverride for a list whose own rule puts the thread at `automatic`. */
+export function withPlacementOverride(
+  overrides: ThreadPlacementOverrides,
+  thread: SidebarHierarchyThread,
+  target: ThreadPlacement,
+  automatic: ThreadPlacement,
+): ThreadPlacementOverrides {
   const key = sidebarThreadKey(thread);
-  if (autoThreadPlacement(thread, launchedLanes, inboxMode) === target) {
+  if (automatic === target) {
     if (!(key in overrides)) return overrides;
     const { [key]: _dropped, ...rest } = overrides;
     return rest;

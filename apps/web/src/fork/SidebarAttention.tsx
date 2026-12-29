@@ -21,7 +21,7 @@ import {
   type SidebarAttentionKind,
 } from "./sidebarAttention.logic";
 import { sidebarThreadKey } from "./sidebarHierarchy";
-import { sharedLauncherEdges, useForkLauncherSenders } from "./useLaunchedLanes";
+import { useRequestLaunchers } from "./workstreamOwnership";
 
 // The sidebar row's status colors; the badge fills with them.
 const KIND_CLASS: Record<SidebarAttentionKind, string> = {
@@ -61,7 +61,7 @@ function useSidebarAttention(): SidebarAttention {
   );
   const settings = useForkSettings();
   // Read only: the sidebar schedules lookups, and another scheduler would retry failed reads.
-  const launcherEdges = sharedLauncherEdges(threads, useForkLauncherSenders());
+  const launcherEdges = useRequestLaunchers(threads);
   const nowMinute = useNowMinute();
   return countSidebarAttention({
     threads:

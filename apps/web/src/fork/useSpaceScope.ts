@@ -12,11 +12,8 @@ import { sharedResult, sharedValue } from "./sharedResult";
 import { useSidebarSpaceId } from "./sidebarSpace";
 import { resolveSpaceScope, type SpaceScope } from "./spacesView.logic";
 import type { LauncherEdges } from "./sidebarLineage";
-import {
-  sharedLauncherEdges,
-  useForkLauncherSenders,
-  useUnresolvedLaneKeys,
-} from "./useLaunchedLanes";
+import { useRequestLaunchers, useUnplacedLanes } from "./workstreamOwnership";
+import { useWorkstreamsMode } from "./workstreamsMode";
 
 const NO_EDGES: LauncherEdges = new Map();
 const NO_THREADS: readonly EnvironmentThreadShell[] = [];
@@ -39,11 +36,11 @@ export function useSpaceScope(threads: readonly EnvironmentThreadShell[]): Space
   const settings = useForkSettings();
   const sidebarSpaceId = useSidebarSpaceId();
   const groups = useSidebarProjectGroups();
-  const senders = useForkLauncherSenders();
+  const workstreams = useWorkstreamsMode();
+  const launchers = useRequestLaunchers(threads);
   const now = `${useNowMinute()}:00.000Z`;
-  const unresolvedLanes = useUnresolvedLaneKeys(settings.spacesEnabled ? threads : NO_THREADS, now);
+  const unresolvedLanes = useUnplacedLanes(settings.spacesEnabled ? threads : NO_THREADS, now);
   if (!settings.spacesEnabled) return null;
-  const launchers = sharedLauncherEdges(threads, senders);
   const { spaces, defaultSpaceId } = settings;
   const activeSpaceId = sidebarSpaceId ?? settings.activeSpaceId;
   return sharedSpaceScope(
@@ -51,7 +48,7 @@ export function useSpaceScope(threads: readonly EnvironmentThreadShell[]): Space
       state: { spaces, defaultSpaceId, activeSpaceId },
       groups,
       threads,
-      launcherEdges: settings.sidebarHierarchyEnabled ? launchers : NO_EDGES,
+      launcherEdges: settings.sidebarHierarchyEnabled || workstreams ? launchers : NO_EDGES,
       requestLaunchers: launchers,
       unresolvedLanes,
     }),

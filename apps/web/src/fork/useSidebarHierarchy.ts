@@ -17,6 +17,7 @@ import {
   type LauncherEdges,
   type LineageThread,
 } from "./sidebarLineage";
+import { useWorkstreamsMode } from "./workstreamsMode";
 
 const NO_THREADS: readonly never[] = [];
 const NO_KEYS: ReadonlySet<string> = new Set();
@@ -34,7 +35,8 @@ export interface ForkSidebarHierarchyInput<T> {
 
 /**
  * The sidebar's partition with bots' background lanes nested under the thread that spawned
- * them, or in Inbox mode left to its Running; upstream's when the hierarchy is off. Threads the
+ * them, or in Inbox mode left to its Running (Workstreams nests them); upstream's when the
+ * hierarchy is off. Threads the
  * Space's grid shows leave the list.
  */
 export function useForkSidebarHierarchy<
@@ -47,10 +49,12 @@ export function useForkSidebarHierarchy<
 ): P & { readonly forkHierarchy: SidebarHierarchyView<T> } {
   const settings = useForkSettings();
   const { sidebarHierarchyEnabled, threadPlacementOverrides } = settings;
+  const workstreams = useWorkstreamsMode();
   return withoutThreadsShownAbove(
     applyHybridThreads<T, P>(partition, {
       enabled: sidebarHierarchyEnabled,
       inboxMode: isInboxMode(settings),
+      workstreams,
       lineageThreads: input.lineageThreads ?? NO_THREADS,
       unlistedChildren: input.unlistedChildren ?? NO_THREADS,
       tileParentKeys: input.tileParentKeys ?? NO_KEYS,

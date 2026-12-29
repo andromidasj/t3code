@@ -54,8 +54,7 @@ import {
 } from "./spaces.logic";
 import type { LauncherEdges } from "./sidebarLineage";
 import { buildSpacesView, type SpacesView } from "./spacesView.logic";
-import { resolveLauncherEdges } from "./launchedLanes";
-import { useForkLauncherSenders, useUnresolvedLaneKeys } from "./useLaunchedLanes";
+import { useRequestLaunchers, useUnplacedLanes } from "./workstreamOwnership";
 import {
   withThreadPlacementItem,
   type ThreadPlacementMenuInput,
@@ -191,7 +190,7 @@ export function useSidebarSpaces(input: {
   const router = useRouter();
   const settings = useForkSettings();
   const threads = useQuietThreadShells();
-  const launcherSenders = useForkLauncherSenders();
+  const requestLaunchers = useRequestLaunchers(threads);
   // `YYYY-MM-DDTHH:mm` in UTC; badges only need snooze wakes to the minute.
   const nowMinute = useNowMinute();
   const localLastVisitedAt = useUiStateStore((store) => store.threadLastVisitedAtById);
@@ -211,10 +210,7 @@ export function useSidebarSpaces(input: {
   );
   const { routeReveal } = input;
   const enabled = settings.spacesEnabled;
-  const unresolvedLanes = useUnresolvedLaneKeys(
-    enabled ? threads : NO_THREADS,
-    `${nowMinute}:00.000Z`,
-  );
+  const unresolvedLanes = useUnplacedLanes(enabled ? threads : NO_THREADS, `${nowMinute}:00.000Z`);
   const state: SidebarSpacesState = {
     spaces: settings.spaces,
     defaultSpaceId: settings.defaultSpaceId,
@@ -247,7 +243,7 @@ export function useSidebarSpaces(input: {
           !routeKept,
         routeDraftProject: input.routeDraftProject,
         ...(input.launcherEdges ? { launcherEdges: input.launcherEdges } : {}),
-        requestLaunchers: resolveLauncherEdges(threads, launcherSenders),
+        requestLaunchers,
         unresolvedLanes,
         now: `${nowMinute}:00.000Z`,
         localLastVisitedAt,
@@ -491,6 +487,7 @@ export function useSidebarSpaces(input: {
             toMain: gt`Move to main sidebar`,
             toBackground: gt`Nest under parent`,
             toRunning: gt`Move to Running`,
+            toWorkstreams: gt`Move to Workstreams`,
           }),
           sidePanel,
           gt`Open in side panel`,

@@ -8,7 +8,9 @@ import { useFocusStore } from "./focusView";
 /** How long an answer can be taken back before it goes out. */
 export const HOLD_MS = 4_000;
 
-const HELD_KEY = "t3code:fork:r1:held-answer";
+/** Each window keeps its own held answer, so one never clears or sends another's. */
+const HELD_PREFIX = "t3code:fork:r1:held-answer:";
+const OWN_KEY = `${HELD_PREFIX}${Math.random().toString(36).slice(2)}`;
 const HeldRecord = Schema.NullOr(
   Schema.Struct({ key: Schema.String, answer: Schema.String, until: Schema.Number }),
 );
@@ -25,11 +27,21 @@ export const useFocusHold = create<FocusHoldState>(() => ({ held: null, going: [
 /** The held answer's send, true once it went out, and the timer that starts it. */
 let waiting: {
   readonly send: () => Promise<boolean>;
+  /** Its record reached the disk, so one missing later was taken by another window. */
+  readonly recorded: boolean;
   readonly timer: ReturnType<typeof setTimeout>;
 } | null = null;
 
 const writeRecord = (record: typeof HeldRecord.Type) =>
-  writeLocalStorageValue(HELD_KEY, record, null, HeldRecord);
+  writeLocalStorageValue(OWN_KEY, record, null, HeldRecord);
+const readRecord = (key: string) => readLocalStorageValue(key, null, HeldRecord);
+
+/** One window at a time sends for an ask; the next then finds it answered. */
+const sendAlone = (key: string, send: () => Promise<boolean>): Promise<boolean> =>
+  // Plain http has no locks.
+  navigator.locks === undefined
+    ? send()
+    : navigator.locks.request(`t3code:fork:r1:answer:${key}`, send);
 
 /** Offers a finished ask again, in the place it had. */
 function reopenFocusRow(key: string) {
@@ -49,13 +61,19 @@ function reopenFocusRow(key: string) {
 export function releaseHeldAnswer(): void {
   const { held } = useFocusHold.getState();
   if (held === null || waiting === null) return;
-  const { send, timer } = waiting;
+  const { send, timer, recorded } = waiting;
   clearTimeout(timer);
   waiting = null;
+  if (recorded && readRecord(OWN_KEY) === null) {
+    // This window slept through the moment, and another one took the answer back as a draft.
+    reopenFocusRow(held.key);
+    useFocusHold.setState({ held: null });
+    return;
+  }
   // Gone from the disk before it goes out: a reload must never offer what may have been sent.
   writeRecord(null);
   useFocusHold.setState((state) => ({ held: null, going: [...state.going, held.key] }));
-  void send()
+  void sendAlone(held.key, send)
     .catch(() => false)
     .then((sent) => {
       if (!sent) reopenFocusRow(held.key);
@@ -68,8 +86,12 @@ export function releaseHeldAnswer(): void {
 /** Holds an answer for a moment before `send`; the one before it goes out now. */
 export function holdAnswer(key: string, answer: string, send: () => Promise<boolean>): void {
   releaseHeldAnswer();
-  waiting = { send, timer: setTimeout(releaseHeldAnswer, HOLD_MS) };
   writeRecord({ key, answer, until: Date.now() + HOLD_MS });
+  waiting = {
+    send,
+    recorded: readRecord(OWN_KEY) !== null,
+    timer: setTimeout(releaseHeldAnswer, HOLD_MS),
+  };
   useFocusHold.setState({ held: { key, answer } });
 }
 
@@ -85,18 +107,39 @@ export function undoHeldAnswer(): string | null {
   return held.key;
 }
 
-const readRecord = () => readLocalStorageValue(HELD_KEY, null, HeldRecord);
+type HeldRecord = NonNullable<typeof HeldRecord.Type>;
 
-/** When to look for an answer a closed window left unsent; null with none. Another window's own
- * answer goes out, and off the disk, by then. */
-export function leftAnswerDelay(): number | null {
-  const record = useFocusHold.getState().held === null ? readRecord() : null;
-  return record === null ? null : Math.max(0, record.until + 1_000 - Date.now());
+/** The answers other windows hold, or left unsent when they closed. */
+function otherRecords(): ReadonlyArray<{ readonly at: string; readonly record: HeldRecord }> {
+  let keys: ReadonlyArray<string>;
+  try {
+    keys = Object.keys(window.localStorage);
+  } catch {
+    return [];
+  }
+  return keys.flatMap((at) => {
+    const record = at.startsWith(HELD_PREFIX) && at !== OWN_KEY ? readRecord(at) : null;
+    return record === null ? [] : [{ at, record }];
+  });
 }
 
-/** Takes the answer a closed window left unsent, once. */
-export function takeLeftAnswer(): { readonly key: string; readonly answer: string } | null {
-  const record = leftAnswerDelay() === 0 ? readRecord() : null;
-  if (record !== null) writeRecord(null);
-  return record;
+/** An open window's answer goes out, and off the disk, by this long after its moment. */
+const LEFT_MS = 1_000;
+
+/** When to look for answers closed windows left unsent; null with none. */
+export function leftAnswerDelay(): number | null {
+  const others = otherRecords();
+  if (others.length === 0) return null;
+  const last = Math.max(...others.map(({ record }) => record.until));
+  return Math.max(0, last + LEFT_MS - Date.now());
+}
+
+/** Takes the answers closed windows left unsent, each once. */
+export function takeLeftAnswers(): ReadonlyArray<{
+  readonly key: string;
+  readonly answer: string;
+}> {
+  const left = otherRecords().filter(({ record }) => record.until + LEFT_MS <= Date.now());
+  for (const { at } of left) writeLocalStorageValue(at, null, null, HeldRecord);
+  return left.map(({ record }) => ({ key: record.key, answer: record.answer }));
 }

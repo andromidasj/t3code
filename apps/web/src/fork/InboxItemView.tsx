@@ -85,6 +85,7 @@ import { boardItemTypeLabel } from "./boardRows";
 import { FOCUS_ARTICLE_CLASS, FocusAnswerList, FocusCard } from "./FocusCard";
 import { focusAnswersCut } from "./FocusTray";
 import { useFocusTab } from "./focusView";
+import { useAskDestination, useFocusAnswer } from "./useFocusAnswer";
 import { useForkSettings } from "./forkSettings";
 import {
   inboxMovePlace,
@@ -410,7 +411,9 @@ export function InboxItemCard(props: {
   useInboxReplyHere(row, props.threadRef);
   const messageBlock = useInboxMessageBlock(row, props.threadRef, sentAnswers);
   const expanded = useInboxUiStore((state) => state.expandedKey === itemKey);
-  const focus = useFocusTab() && !expanded;
+  const focusTab = useFocusTab();
+  const focus = focusTab && !expanded;
+  const Answers = focusTab ? FocusChatAnswers : InboxAnswerButtons;
   const titleId = useId();
   const { bottomInset = 0 } = props;
   // The composer floats over the timeline, so only what clears it counts as shown.
@@ -455,7 +458,7 @@ export function InboxItemCard(props: {
       ) : null}
       {focus ? null : (
         <div ref={resetVisibility} data-ask-chrome>
-          <InboxAnswerButtons
+          <Answers
             answersRef={observeAnswers}
             row={row}
             sent={sentAnswers}
@@ -957,6 +960,15 @@ export function InboxAskSteps(props: { readonly itemKey: string }) {
   );
 }
 
+/** The answers in Focus's conversation, held for Undo as its tray's are. */
+function FocusChatAnswers(props: ComponentProps<typeof InboxAnswerButtons>) {
+  const { row, inbox } = props;
+  const answer = useFocusAnswer(row, useAskDestination(row), () =>
+    inbox.advanceRef.current?.(row.key),
+  );
+  return <InboxAnswerButtons {...props} onAnswer={(option) => void answer.send(option)} />;
+}
+
 /**
  * The item's answers: the card's buttons (numbered, with where answers go), or for the Latest ask
  * bar (`bar`) one line of them. An item Running lists shows its answer instead; one whose answers
@@ -966,6 +978,7 @@ function InboxAnswerButtons({
   answersRef,
   ...props
 }: {
+  readonly onAnswer?: (answer: string) => void;
   readonly bar?: boolean;
   /** The card's answers, or what stands in for them, for the Latest ask bar to watch. */
   readonly answersRef?: RefCallback<HTMLElement>;
@@ -1046,6 +1059,7 @@ function InboxAnswerButtons({
           return addAnswerToComposer(props.composerRef, answer);
         }}
         onSent={() => props.inbox.advanceRef.current?.(row.key)}
+        onAnswer={props.onAnswer}
         {...(card
           ? { onPickDestination: () => void openItem(row, { replace: true, changed: true }) }
           : {})}
@@ -1384,6 +1398,7 @@ export function InboxItemComposerBar(props: {
           },
         },
   );
+  const Answers = useFocusTab() ? FocusChatAnswers : InboxAnswerButtons;
   const { sendRef, advanceRef } = props.inbox;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the composer's send and the card's buttons, which run outside React, the item they answer and what opens next
   useLayoutEffect(() => {
@@ -1490,7 +1505,7 @@ export function InboxItemComposerBar(props: {
           {sentBar === null ? null : <InboxSentBar entry={sentBar} />}
           {showBar ? (
             <LatestAskBar row={row} inProgress={isInboxAskInProgress(row.item, sent)}>
-              <InboxAnswerButtons
+              <Answers
                 bar
                 row={row}
                 sent={sentAnswers}

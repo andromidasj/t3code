@@ -44,6 +44,7 @@ import { useMoveInboxAsk } from "./useInbox";
 export function FocusTray(props: {
   readonly destination: ReactNode;
   readonly actions: ReactNode;
+  /** What stands in the way now; null for what just happened. */
   readonly status: ReactNode;
   /** What the status line says while nothing just happened. */
   readonly idle?: string | null;
@@ -69,15 +70,13 @@ export function FocusTray(props: {
             <div className="flex h-21 min-w-0 flex-col justify-center sm:h-19">
               {props.children}
             </div>
-            <div
-              role="status"
-              className="peer flex h-5 min-w-0 items-center gap-1.5 ps-1 text-muted-foreground text-xs empty:hidden"
-            >
-              {props.status}
+            <div className="flex h-5 min-w-0 items-center gap-1.5 ps-1 text-muted-foreground text-xs">
+              <div role="status" className="peer flex min-w-0 items-center gap-1.5 empty:hidden">
+                {props.status ?? <FocusSentLine />}
+              </div>
+              <p className="hidden min-w-0 truncate peer-empty:block">{props.idle}</p>
+              <FocusUndoButton named={props.status !== null} />
             </div>
-            <p className="hidden h-5 min-w-0 items-center ps-1 text-muted-foreground text-xs peer-empty:flex">
-              <span className="truncate">{props.idle}</span>
-            </p>
           </section>
         </ComposerSurface.Host>
       </ComposerSurface.Shell>
@@ -130,9 +129,10 @@ export const focusAnswersCut = (labels: ReadonlyArray<string>): boolean =>
 /** The answers, each on its digit. The recommended one is filled. */
 export function FocusOptions(props: {
   readonly options: ReadonlyArray<{ readonly label: string; readonly recommended?: boolean }>;
-  readonly pending: string | null;
+  /** The place of the one going out. Two may read alike, so a place names one, not its words. */
+  readonly pending: number | null;
   readonly locked: boolean;
-  readonly onPick: (label: string) => void;
+  readonly onPick: (index: number) => void;
 }) {
   const gt = useGT();
   const { inboxShortcuts } = useForkSettings();
@@ -152,7 +152,8 @@ export function FocusOptions(props: {
           digit === null ? null : inboxAnswerLabel(inboxShortcuts, digit, navigator.platform);
         const button = (
           <Button
-            key={option.label}
+            // oxlint-disable-next-line react/no-array-index-key -- a decision's answers never reorder, and two may read alike
+            key={index}
             size={oneRow ? "multiline" : "default"}
             variant={option.recommended ? "default" : "outline"}
             className="min-w-0 justify-start text-start"
@@ -167,7 +168,7 @@ export function FocusOptions(props: {
             onClick={(event) => {
               // A double-click's second click was meant for the decision before.
               if (event.detail > 1 || props.locked) return;
-              props.onPick(option.label);
+              props.onPick(index);
             }}
           >
             {keyLabel === null ? null : (
@@ -187,13 +188,14 @@ export function FocusOptions(props: {
               {option.label}
             </span>
             {option.recommended ? <span className="sr-only">{gt`(recommended)`}</span> : null}
-            {props.pending === option.label ? <Spinner size="sm" aria-hidden /> : null}
+            {props.pending === index ? <Spinner size="sm" aria-hidden /> : null}
           </Button>
         );
         return oneRow || option.label.length <= CELL_CHARS ? (
           button
         ) : (
-          <SharedTooltipTrigger key={option.label} render={button} label={option.label} />
+          // oxlint-disable-next-line react/no-array-index-key -- as its button
+          <SharedTooltipTrigger key={index} render={button} label={option.label} />
         );
       })}
     </div>
@@ -246,27 +248,34 @@ export function FocusAskTray(props: {
   const machine = environments.find(
     (entry) => entry.environmentId === placed?.environmentId,
   )?.label;
+  const goTo = (picked: Parameters<typeof destination.pick>[0]) => {
+    destination.pick(picked);
+    props.onRouted();
+  };
+  const routeMenu = (
+    <AnswerRouteMenu
+      desk={desk}
+      readChoices={destination.readChoices}
+      currentKey={placed === null ? null : boardDestinationKey(placed)}
+      overridden={destination.overridden}
+      onPick={goTo}
+    />
+  );
   return (
     <FocusTray
       idle={props.idle}
       destination={
         placed === null ? (
-          <span className="truncate">{gt`Nowhere to send answers yet`}</span>
+          <>
+            <span className="truncate">
+              {destination.gone ? gt`Its thread is gone` : gt`Nowhere to send answers yet`}
+            </span>
+            {destination.gone && answer.open ? routeMenu : null}
+          </>
         ) : (
           <>
             <FocusDestination target={placed} />
-            {answer.open ? (
-              <AnswerRouteMenu
-                desk={desk}
-                readChoices={destination.readChoices}
-                currentKey={boardDestinationKey(placed)}
-                overridden={destination.overridden}
-                onPick={(picked) => {
-                  destination.pick(picked);
-                  props.onRouted();
-                }}
-              />
-            ) : null}
+            {answer.open ? routeMenu : null}
             {placed.kind === "new" && connected && answer.open ? (
               <BoardNewThreadControls
                 itemKey={row.key}
@@ -279,12 +288,14 @@ export function FocusAskTray(props: {
       }
       actions={
         <>
-          <FocusTrayButton shortcut="reply" data-focus-reply onClick={props.onReply}>
-            {draft && answer.open ? <SquarePenIcon /> : <ReplyIcon />}
-            {draft && answer.open
-              ? gt({ context: "opens an unsent reply" })`Draft`
-              : gt({ context: "verb, opens the field to write an answer" })`Reply`}
-          </FocusTrayButton>
+          {destination.gone || answer.held !== null ? null : (
+            <FocusTrayButton shortcut="reply" data-focus-reply onClick={props.onReply}>
+              {draft && answer.open ? <SquarePenIcon /> : <ReplyIcon />}
+              {draft && answer.open
+                ? gt({ context: "opens an unsent reply" })`Draft`
+                : gt({ context: "verb, opens the field to write an answer" })`Reply`}
+            </FocusTrayButton>
+          )}
           {props.place === null || !answer.open ? null : (
             <Menu>
               <MenuTrigger
@@ -318,9 +329,7 @@ export function FocusAskTray(props: {
           </span>
         ) : answer.pending !== null ? (
           <span>{gt`Sending…`}</span>
-        ) : (
-          <FocusSentLine />
-        )
+        ) : null
       }
     >
       {answer.held !== null ? (
@@ -335,6 +344,12 @@ export function FocusAskTray(props: {
         <FocusTrayNote action={<FocusNextButton onNext={props.onNext} />}>
           {gt`The bot is working on your answer.`}
         </FocusTrayNote>
+      ) : destination.gone ? (
+        <FocusGonePlace
+          instead={destination.instead}
+          draft={draft}
+          onPick={() => goTo(destination.instead)}
+        />
       ) : options.length === 0 ? (
         <div className="grid h-14">
           <Button
@@ -349,12 +364,42 @@ export function FocusAskTray(props: {
       ) : (
         <FocusOptions
           options={options}
-          pending={answer.pending}
+          pending={
+            answer.pending === null
+              ? null
+              : options.findIndex((option) => option.label === answer.pending)
+          }
           locked={answer.locked}
-          onPick={(label) => void answer.send(label)}
+          onPick={(index) => void answer.send(options[index]!.label)}
         />
       )}
     </FocusTray>
+  );
+}
+
+/** An ask whose thread is gone: its answer goes elsewhere only once the user says so. */
+function FocusGonePlace(props: {
+  readonly instead: ReturnType<typeof useAskDestination>["instead"];
+  /** Something was typed for it, which goes along. */
+  readonly draft: boolean;
+  readonly onPick: () => void;
+}) {
+  const gt = useGT();
+  const name = useDestinationName(props.instead);
+  return (
+    <FocusTrayNote
+      action={
+        props.instead === null ? null : (
+          <Button size="default" className="max-w-56" onClick={props.onPick}>
+            <span className="min-w-0 truncate">{gt`Use ${{ thread: name }}`}</span>
+          </Button>
+        )
+      }
+    >
+      {props.draft
+        ? gt`The thread this answer was for is gone. Pick where it should go. Your draft is kept.`
+        : gt`The thread this answer was for is gone. Pick where it should go.`}
+    </FocusTrayNote>
   );
 }
 
@@ -386,7 +431,7 @@ export function FocusDestination(props: { readonly target: FocusTarget }) {
   );
 }
 
-/** "Answered "Harbor photo"  Undo": the answer before this decision, while it can be taken back. */
+/** "Answered "Harbor photo"": the answer before this decision, while it can be taken back. */
 function FocusHeldLine(props: { readonly answer: string }) {
   const gt = useGT();
   return (
@@ -395,24 +440,40 @@ function FocusHeldLine(props: { readonly answer: string }) {
       <span className="min-w-0 truncate">
         {gt`Answered “${{ answer: boardAnswerPreview(props.answer) }}”`}
       </span>
-      <FocusUndoButton />
     </span>
   );
 }
 
-/** Takes the held answer back, and opens its ask again. */
-export function FocusUndoButton() {
+/**
+ * Takes the held answer back, and opens its ask again; nothing while none is held. `named` says
+ * which answer, where no line beside it does.
+ */
+export function FocusUndoButton(props: { readonly named?: boolean }) {
+  const gt = useGT();
+  const held = useFocusHold((state) => state.held);
   const { inboxShortcuts } = useForkSettings();
   const keyLabel = inboxShortcutLabel(inboxShortcuts, "undo", navigator.platform);
+  if (held === null) return null;
   return (
     <button
       type="button"
-      data-focus-undo
-      className={cn("shrink-0 cursor-pointer", ASK_LINK_CLASS)}
+      className={cn(
+        "flex shrink-0 cursor-pointer items-center text-xs",
+        props.named && "ms-auto max-w-48",
+        ASK_LINK_CLASS,
+      )}
       aria-keyshortcuts={inboxAriaKeyShortcut(inboxShortcuts, "undo", navigator.platform)}
       onClick={() => focusPageActions()?.undo()}
     >
-      <T context="takes back the answer just given">Undo</T>
+      {props.named ? (
+        <span className="min-w-0 truncate">
+          {gt({
+            context: "takes back the answer just given",
+          })`Undo “${{ answer: boardAnswerPreview(held.answer) }}”`}
+        </span>
+      ) : (
+        <T context="takes back the answer just given">Undo</T>
+      )}
       {keyLabel === null ? null : (
         <Kbd aria-hidden className="ms-1.5">
           {keyLabel}
@@ -437,7 +498,7 @@ export function FocusSentLine() {
     if (at === null) return;
     const timer = setTimeout(
       () => useFocusStore.setState((state) => (state.sent?.at === at ? { sent: null } : state)),
-      SENT_LINE_MS,
+      Math.max(0, at + SENT_LINE_MS - Date.now()),
     );
     return () => clearTimeout(timer);
   }, [at]);

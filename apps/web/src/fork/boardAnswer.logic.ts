@@ -305,6 +305,12 @@ export function resolveBoardAnswerTarget(routing: BoardAnswerRouting): BoardAnsw
   );
 }
 
+/** The place this ask names, or was sent to by hand, is gone: anywhere else is a new choice. */
+export const boardAnswerPlaceGone = (routing: BoardAnswerRouting): boolean =>
+  routing.override === null
+    ? threadLinkDestination(routing.itemThread, routing.findThread) === "gone"
+    : presentPick(routing.override, routing.findThread) === null;
+
 export type BoardAnswerChoiceRole =
   | "item"
   | "desk"

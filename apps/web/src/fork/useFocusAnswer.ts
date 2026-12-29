@@ -8,6 +8,7 @@ import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environment
 import { matchDeskProjects, type BoardItemRow } from "./board.logic";
 import {
   boardAnswerChoices,
+  boardAnswerPlaceGone,
   boardDestinationKey,
   boardItemRouting,
   boardRoutingRefs,
@@ -15,6 +16,7 @@ import {
   type BoardAnswerDestination,
 } from "./boardAnswer.logic";
 import {
+  boardAnswerSending,
   toastBoardSendFailure,
   useSendBoardAnswer,
   type BoardAnswerSendResult,
@@ -28,8 +30,10 @@ import {
   useBoardSentAnswers,
 } from "./boardSentAnswers";
 import { useBoardThreads } from "./boardThreads";
-import { holdAnswer, useFocusHold } from "./focusHold";
-import { useFocusStore } from "./focusView";
+import { holdAnswer, releaseHeldAnswer, useFocusHold } from "./focusHold";
+import { focusPageActions, useFocusStore } from "./focusView";
+import { readInboxMoveAt } from "./inboxMoves";
+import { readActiveSpaceViewKey } from "./inboxView";
 import { boardAnswerRecheck } from "./useInbox";
 
 /** Where an ask's answers go now, and a way to send them elsewhere (as BoardItemAnswer has it). */
@@ -43,11 +47,16 @@ export function useAskDestination(row: BoardItemRow) {
   const routing = boardItemRouting(row, override, { environments, projects, threads, findThread });
   const target = resolveBoardAnswerTarget(routing);
   const usual = resolveBoardAnswerTarget({ ...routing, override: null });
-  const placed = target.kind === "thread" || target.kind === "new" ? target : null;
+  const found = target.kind === "thread" || target.kind === "new" ? target : null;
+  const gone = boardAnswerPlaceGone(routing);
+  const placed = gone ? null : found;
   return {
     target,
-    /** Null when the ask and its desk name nowhere to send answers. */
+    /** Null when the ask names nowhere to send answers, or somewhere that is gone. */
     placed,
+    /** Its thread is gone; `instead` is where answers can go once the user says so. */
+    gone,
+    instead: gone ? found : null,
     connected: placed !== null && connectedIds.includes(placed.environmentId),
     environmentId: placed === null ? null : EnvironmentId.make(placed.environmentId),
     overridden: override !== null,
@@ -55,6 +64,7 @@ export function useAskDestination(row: BoardItemRow) {
     pick: (destination: BoardAnswerDestination | null) =>
       setOverride(
         destination !== null &&
+          !gone &&
           (usual.kind === "thread" || usual.kind === "new") &&
           boardDestinationKey(destination) === boardDestinationKey(usual)
           ? null
@@ -102,6 +112,7 @@ export function useFocusAnswer(
     answer: string,
     target: NonNullable<typeof placed>,
     recheck: () => string | null,
+    space: string | null,
   ): Promise<boolean> => {
     const changed = recheck();
     const result: BoardAnswerSendResult =
@@ -122,15 +133,28 @@ export function useFocusAnswer(
         messageId: result.messageId,
       }),
     );
-    useFocusStore.setState({ sent: { key: row.key, at: Date.now() } });
+    // Another Space's line would name an answer that isn't its own.
+    if (readActiveSpaceViewKey() === space) {
+      useFocusStore.setState({ sent: { key: row.key, at: Date.now() } });
+    }
     return true;
   };
 
   const send = async (answer: string) => {
     // Read synchronously: a second press can come before the first one renders.
     if (locked || placed === null || going.current) return;
+    if (boardAnswerSending(row.key)) {
+      setError(gt`Another answer for this ask is still sending.`);
+      return;
+    }
     going.current = true;
-    const recheck = boardAnswerRecheck(row, environments, gt);
+    const space = readActiveSpaceViewKey();
+    const movedAt = readInboxMoveAt(row.key);
+    const unchanged = boardAnswerRecheck(row, environments, gt);
+    const recheck = () =>
+      readInboxMoveAt(row.key) === movedAt
+        ? unchanged()
+        : gt`You moved this ask, so your answer wasn't sent.`;
     setPending(answer);
     setError(null);
     await catchUp(row.desk.environmentId ?? null);
@@ -142,8 +166,10 @@ export function useFocusAnswer(
       else toastBoardSendFailure({ kind: "blocked", message: changed }, gt);
       return;
     }
-    holdAnswer(row.key, answer, () => deliver(answer, placed, recheck));
-    onSent();
+    holdAnswer(row.key, answer, () => deliver(answer, placed, recheck, space));
+    // Left meanwhile: Undo shows nowhere, so nothing is held for it.
+    if (focusPageActions() === null || readActiveSpaceViewKey() !== space) releaseHeldAnswer();
+    else onSent();
   };
   return { send, sent, held, pending, error, locked, open };
 }

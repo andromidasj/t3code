@@ -44,7 +44,12 @@ import {
 } from "./boardAnswer.logic";
 import type { HeldThread } from "./boardAnswer.logic";
 import { boardAnswerSending, toastBoardSendFailure, useSendBoardAnswer } from "./boardAnswerSend";
-import { boardRunStepStatuses, type BoardData, type BoardDesk } from "./boardData";
+import {
+  boardRunStepStatuses,
+  readLatestBoardSnapshot,
+  type BoardData,
+  type BoardDesk,
+} from "./boardData";
 import { boardThreadsKnown, readBoardThread, useBoardThreads } from "./boardThreads";
 import { boardProjectEntries } from "./homeProjects.logic";
 import { inboxEndedRuns, noteSeenRuns, type RunBoard, type SeenRuns } from "./inboxRuns.logic";
@@ -342,6 +347,10 @@ export function resolveInboxItemTarget(
   );
 }
 
+/** Focus answers only what it could just read: the machine whose Board failed may have moved on. */
+export const focusBoardUnread = (row: BoardItemRow): boolean =>
+  readFocusTab("needs") && readLatestBoardSnapshot().failed.includes(row.desk.environmentId ?? "");
+
 /**
  * For an answer that waits before it goes out, as on its uploads: reads the ask now, and the
  * returned check says why it can't go where it was going any more, or null.
@@ -360,6 +369,7 @@ export function boardAnswerRecheck(
   const asked = revision(row.item);
   const goingTo = place(row);
   return () => {
+    if (focusBoardUnread(row)) return gt`The Board can't be read now, so nothing was sent.`;
     const latest = findBoardItem(readAnsweredBoardData(), row.key);
     if (latest === null) return gt`This ask is no longer on the board.`;
     if (standingAnswer(latest, undefined) !== null) return gt`This ask is already answered.`;
@@ -963,7 +973,9 @@ export function useMoveInboxAsk(
     const latest = findBoardItem(readAnsweredBoardData(), row.key);
     const target = latest === null ? null : resolveInboxItemTarget(latest, environments);
     const block = latest === null ? null : inboxAnswerBlock(latest, threadRef, { environments });
+    const unread = focusBoardUnread(row);
     if (
+      unread ||
       latest === null ||
       target === null ||
       (target.kind !== "thread" && target.kind !== "new") ||
@@ -976,8 +988,9 @@ export function useMoveInboxAsk(
       toastManager.add({
         type: "info",
         title: gt`Nothing was sent.`,
-        description:
-          block === "answered"
+        description: unread
+          ? gt`The Board can't be read now. Try again in a moment.`
+          : block === "answered"
             ? gt`This ask is already answered.`
             : block === "working"
               ? gt`The bot is working on your answer.`

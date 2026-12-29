@@ -201,6 +201,8 @@ export function BoardItemAnswer({
   onAddToDraft?: (answer: string) => boolean;
   /** Runs after this Mac picks where the item's answers go, to open the ask there. */
   onPickDestination?: (destination: BoardAnswerDestination | null) => void;
+  /** Takes an option picked here instead of sending it. */
+  onAnswer?: ((answer: string) => void) | undefined;
 }) {
   const gt = useGT();
   const { item, itemKey } = props;
@@ -795,7 +797,8 @@ export function BoardItemAnswer({
                     if (!locked) addToMessage(option.label);
                     return;
                   }
-                  void send(option.label);
+                  if (props.onAnswer) props.onAnswer(option.label);
+                  else void send(option.label);
                 }}
               >
                 {isPicked(option.label) ? <CheckIcon /> : null}

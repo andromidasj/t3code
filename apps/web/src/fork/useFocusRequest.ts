@@ -8,10 +8,11 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  ThreadPendingApproval,
-  ThreadPendingUserInput,
-  ThreadUserInputQuestion,
+import {
+  userInputDraftKey,
+  type ThreadPendingApproval,
+  type ThreadPendingUserInput,
+  type ThreadUserInputQuestion,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
@@ -19,13 +20,17 @@ import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy
 import { useGT } from "gt-react";
 import { useRef, useState } from "react";
 
+import { countPreparingComposerImages } from "~/components/chat/preparingComposerImages";
 import { selectPendingRequests } from "~/components/chat/threadSelections";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { questionAttachmentDraftId, usePendingUserInputAnswers } from "~/questionAttachments";
 import { useThreadStructureValue } from "~/state/entities";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { releaseHeldAnswer } from "./focusHold";
 import { useFocusStore } from "./focusView";
 import type { InboxRequestEntry } from "./inbox.logic";
 
@@ -52,6 +57,32 @@ export const isPlainQuestion = (input: ThreadPendingUserInput): boolean => {
     question.options.every((option) => option.preview === undefined)
   );
 };
+
+/** Whether the question's own field in its thread holds an answer, which an option would discard. */
+function useQuestionDrafted(entry: InboxRequestEntry, shown: FocusRequestShown): boolean {
+  const { environmentId, id: threadId } = entry.thread;
+  const asked = shown.kind === "question" ? shown : null;
+  const typed = usePendingUserInputAnswers((state) => {
+    if (asked === null) return false;
+    const drafts = state[userInputDraftKey(environmentId, threadId, asked.input.requestId)];
+    return (drafts?.[asked.question.id]?.customAnswer ?? "").trim() !== "";
+  });
+  const draftId =
+    asked === null
+      ? null
+      : questionAttachmentDraftId(
+          environmentId,
+          threadId,
+          asked.input.requestId,
+          asked.question.id,
+        );
+  const attached = useComposerDraftStore((state) => {
+    const draft = draftId === null ? undefined : state.getComposerDraft(draftId);
+    return (draft?.images.length ?? 0) + (draft?.files.length ?? 0) > 0;
+  });
+  // Uploads still compressing count too, and the card is drawn again as they land.
+  return typed || attached || (draftId !== null && countPreparingComposerImages(draftId) > 0);
+}
 
 /**
  * The open request, read from its own thread by its id, and its answers. An approval or an answer
@@ -93,6 +124,7 @@ export function useFocusRequest(entry: InboxRequestEntry, onAnswered: () => void
     shown.kind === "approval"
       ? shown.approval.responseCapability === "live"
       : shown.kind === "question" && shown.input.responseCapability !== "not_resumable";
+  const drafted = useQuestionDrafted(entry, shown);
   const locked = !live || !connected || !canOperate || pending !== null;
 
   const respond = async (
@@ -103,6 +135,8 @@ export function useFocusRequest(entry: InboxRequestEntry, onAnswered: () => void
     // Read synchronously: a second press can come before the first one renders.
     if (locked || going.current) return undefined;
     going.current = true;
+    // Answers go out in the order they were given.
+    releaseHeldAnswer();
     setPending(label);
     setError(null);
     const result = await send();
@@ -124,6 +158,7 @@ export function useFocusRequest(entry: InboxRequestEntry, onAnswered: () => void
     shown,
     connected,
     canOperate,
+    drafted,
     live,
     locked,
     pending,
@@ -135,7 +170,7 @@ export function useFocusRequest(entry: InboxRequestEntry, onAnswered: () => void
       );
     },
     answer: async (value: string) => {
-      if (shown.kind !== "question") return;
+      if (shown.kind !== "question" || drafted) return;
       const { input, question } = shown;
       const answers = buildPendingUserInputAnswers([question], {
         [question.id]: togglePendingUserInputOptionSelection(question, undefined, value),

@@ -2,7 +2,11 @@ import * as Schema from "effect/Schema";
 import { create } from "zustand";
 
 import { requestCustomSnooze } from "~/components/customSnoozeDialogStore";
-import { useLocalStorage, writeLocalStorageValue } from "~/hooks/useLocalStorage";
+import {
+  readLocalStorageValue,
+  useLocalStorage,
+  writeLocalStorageValue,
+} from "~/hooks/useLocalStorage";
 
 import { retireSentNotice } from "./inboxUiStore";
 import {
@@ -55,6 +59,13 @@ export function useInboxMoveRecords(): {
   const pending = usePendingMoves((state) => state.moves);
   return { stored, shown: movesShown(stored, pending) };
 }
+
+/** When this Mac last moved an ask, counting a move still going out; null for never. */
+export const readInboxMoveAt = (key: string): string | null =>
+  (
+    usePendingMoves.getState().moves[key] ??
+    readLocalStorageValue(MOVES_KEY, NO_MOVES, MovesSchema)[key]
+  )?.at ?? null;
 
 /** Shows a move while its answer goes out; `sent` then stores it, or drops it on failure. */
 export function holdInboxMove(key: string, record: InboxMoveRecord): (sent: boolean) => void {

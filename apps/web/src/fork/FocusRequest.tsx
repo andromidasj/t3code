@@ -2,6 +2,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   fullAccessOverrideExplanation,
   PUSH_HOOKS_APPROVAL_QUESTION,
+  approvalTextParts,
   type ThreadPendingApproval,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { useGT, useMessages } from "gt-react";
@@ -19,7 +20,6 @@ import {
   FocusDestination,
   FocusNextButton,
   FocusOptions,
-  FocusSentLine,
   FocusTray,
   FocusTrayButton,
   FocusTrayNote,
@@ -119,7 +119,7 @@ function ApprovalBody(props: { readonly approval: ThreadPendingApproval }) {
       <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-sm">
         {approval.pushHooks ? (
           <PushHooksApprovalDetails pushHooks={approval.pushHooks} />
-        ) : approval.detail === undefined ? (
+        ) : !approval.detail?.trim() ? (
           <p className="text-muted-foreground">
             {gt`The thread didn't say what it wants to do. Open it to see before you answer.`}
           </p>
@@ -147,8 +147,9 @@ function OptionDetails(props: {
   if (!props.options.some((option) => option.description !== option.label)) return null;
   return (
     <ol className="flex list-decimal flex-col gap-2 ps-5 text-sm marker:text-muted-foreground">
-      {props.options.map((option) => (
-        <li key={option.label}>
+      {props.options.map((option, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- a question's options never reorder, and two may read alike
+        <li key={index}>
           <span className="font-medium">{option.label}</span>
           {option.description === option.label ? null : (
             <p className="text-muted-foreground">{option.description}</p>
@@ -158,6 +159,13 @@ function OptionDetails(props: {
     </ol>
   );
 }
+
+/** Whether an approval's card shows all it would do, so it can be answered beside it. */
+const approvalShown = (approval: ThreadPendingApproval): "whole" | "cut" | "unnamed" => {
+  if (approval.pushHooks) return "whole";
+  if (!approval.detail?.trim()) return "unnamed";
+  return approvalTextParts(approval.detail).hiddenLength > 0 ? "cut" : "whole";
+};
 
 const optionValue = (option: { readonly label: string; readonly value?: string | undefined }) =>
   option.value ?? option.label;
@@ -182,12 +190,14 @@ export function FocusRequestTray(props: {
   const machine = environments.find(
     (entry) => entry.environmentId === props.entry.thread.environmentId,
   )?.label;
-  const unnamed = shown.kind === "approval" && !shown.approval.pushHooks && !shown.approval.detail;
+  const seen = shown.kind === "approval" ? approvalShown(shown.approval) : null;
   const inTray =
-    !props.over && (shown.kind === "question" || (shown.kind === "approval" && !unnamed));
+    !props.over && ((shown.kind === "question" && !request.drafted) || seen === "whole");
   const openHere = (
     <Button data-focus-reply size="default" onClick={props.onOpen}>
-      {gt`Open thread`}
+      {request.drafted
+        ? gt({ context: "verb, goes on with an unsent answer" })`Continue`
+        : gt`Open thread`}
       <ArrowUpRightIcon />
     </Button>
   );
@@ -237,9 +247,7 @@ export function FocusRequestTray(props: {
           <span className="min-w-0 truncate">{gt`You can read this thread, but not answer it.`}</span>
         ) : request.pending !== null ? (
           <span>{gt`Sending…`}</span>
-        ) : (
-          <FocusSentLine />
-        )
+        ) : null
       }
     >
       {props.over ? (
@@ -248,7 +256,11 @@ export function FocusRequestTray(props: {
         </FocusTrayNote>
       ) : shown.kind === "loading" ? (
         note(request.connected ? gt`Loading what it asks…` : gt`Its thread can't be read now.`)
-      ) : shown.kind === "thread" || unnamed ? (
+      ) : seen === "cut" ? (
+        note(gt`This is too long to show whole here. Read it in its thread before you answer.`)
+      ) : shown.kind === "question" && request.drafted ? (
+        note(gt`You started your own answer to this one.`)
+      ) : shown.kind === "thread" || seen === "unnamed" ? (
         note(
           entry.request === "secret"
             ? gt`Enter the secret in its thread, where it stays private.`
@@ -272,14 +284,14 @@ export function FocusRequestTray(props: {
         <FocusOptions
           options={shown.question.options.map((option) => ({ label: option.label }))}
           pending={
-            shown.question.options.find((option) => optionValue(option) === request.pending)
-              ?.label ?? null
+            request.pending === null
+              ? null
+              : shown.question.options.findIndex(
+                  (option) => optionValue(option) === request.pending,
+                )
           }
           locked={request.locked}
-          onPick={(label) => {
-            const option = shown.question.options.find((candidate) => candidate.label === label);
-            if (option !== undefined) void request.answer(optionValue(option));
-          }}
+          onPick={(index) => void request.answer(optionValue(shown.question.options[index]!))}
         />
       )}
     </FocusTray>

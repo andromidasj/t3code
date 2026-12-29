@@ -35,7 +35,7 @@ import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 
 import { askCitationMessageId } from "./askCitation";
 import { findBoardItem, boardAskState, plainBoardText, type BoardItemRow } from "./board.logic";
-import { boardItemAnswers } from "./boardAnswer.logic";
+import { boardAnswerPreview, boardItemAnswers } from "./boardAnswer.logic";
 import { BoardItemAnswer } from "./BoardItemAnswer";
 import { BoardRefreshStatus } from "./boardPanels";
 import { readBoardSentAnswers, useAnsweredBoardData } from "./boardSentAnswers";
@@ -43,6 +43,7 @@ import {
   EMPTY_FOCUS_QUEUE,
   focusProgress,
   nextFocus,
+  shownFocusQueue,
   stepFocus,
   type FocusRow,
 } from "./focus.logic";
@@ -55,8 +56,15 @@ import {
   FocusNextButton,
   FocusTray,
   FocusTrayNote,
+  FocusUndoButton,
 } from "./FocusTray";
-import { leftAnswerDelay, releaseHeldAnswer, takeLeftAnswer, undoHeldAnswer } from "./focusHold";
+import {
+  leftAnswerDelay,
+  releaseHeldAnswer,
+  takeLeftAnswers,
+  undoHeldAnswer,
+  useFocusHold,
+} from "./focusHold";
 import { FocusWait } from "./FocusWait";
 import {
   focusPageActions,
@@ -125,6 +133,9 @@ const focusArticle = (node: HTMLElement | null) => {
   node.focus({ preventScroll: true });
 };
 
+/** The chat composer's editor, or the field an ask without a thread is answered in. */
+const REPLY_FIELD = '[contenteditable="true"], [data-focus-reply-dock] textarea';
+
 /** What was answered goes with it: a reply or conversation left open must not open on the next. */
 const closeChat = () => {
   useFocusStore.setState({ replyKey: null });
@@ -148,7 +159,10 @@ export function FocusPage() {
   const openItem = useOpenInboxItem();
   const panelRef = useInboxPanelRef();
   const { inboxShortcuts } = useForkSettings();
-  const spaceReturn = useInboxUiStore((state) => state.spaceReturn);
+  // A Space switch brings back the ask it was left on. One whose Board can't say is not waited for.
+  const returning = useInboxUiStore(
+    (state) => state.spaceReturn !== null && !(ready && state.spaceReturn.waitingFor !== null),
+  );
   const answered = useAnsweredBoardData(true);
   const requestThread = useInboxRequestThread();
   const pageRef = useRef<HTMLDivElement>(null);
@@ -180,7 +194,7 @@ export function FocusPage() {
   );
 
   // An address that names nothing here: gone, or its machine can't say.
-  const missing = shown === null && routeKey !== null && spaceReturn === null;
+  const missing = shown === null && routeKey !== null && !returning;
   const goneAsk =
     missing && inboxItem !== undefined && boardAskState(board, inboxItem) !== "unknown"
       ? inboxItem
@@ -200,7 +214,7 @@ export function FocusPage() {
     return row === undefined ? goTo({}) : open(row, waiting);
   };
 
-  const adopted = unnamed && spaceReturn === null ? currentKey : null;
+  const adopted = unnamed && !returning ? currentKey : null;
   const adopt = useStableCallback(() => {
     const row = currentKey === null ? undefined : focus.rows.get(currentKey);
     if (row !== undefined) void open(row, false);
@@ -220,7 +234,7 @@ export function FocusPage() {
     if (shownIn.current === entered) return;
     shownIn.current = entered;
     // A Space left on its Inbox is brought back to its own place by the sidebar.
-    if (spaceReturn !== null || routeKey === null || focus.rows.has(routeKey)) return;
+    if (returning || routeKey === null || focus.rows.has(routeKey)) return;
     void goTo(inWait ? { inboxWait: true } : {});
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a Space not opened before keeps the address of the one it was entered from, whose decision isn't its own
@@ -253,8 +267,13 @@ export function FocusPage() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [startAgain]);
 
+  // The sitting as it can be gone through now: a row whose machine is away is stepped over.
+  const shownQueue = (queue = readFocusQueue(spaceKey)) =>
+    shownFocusQueue(queue, (key) => key === currentKey || focus.rows.has(key));
+  const left = useRef(false);
   const advance = useStableCallback((key: string) => {
-    if (key !== currentKey) return;
+    // An answer can go through after the page, or the ask, was left: the user is elsewhere now.
+    if (left.current || key !== currentKey) return;
     const sent = readBoardSentAnswers()[key];
     if (sent !== undefined && Date.now() - Date.parse(sent.sentAt) < 60_000) {
       useFocusStore.setState({ sent: { key, at: Date.now() } });
@@ -263,7 +282,7 @@ export function FocusPage() {
     if (inWait) {
       closeChat();
       void goTo({ inboxWait: true });
-    } else void openKey(nextFocus(readFocusQueue(spaceKey), key));
+    } else void openKey(nextFocus(shownQueue(), key));
   });
   const closeReply = () => {
     // The same card stands where the chat was, scrolled as it was left.
@@ -288,7 +307,7 @@ export function FocusPage() {
       ? place < 0
         ? null
         : (keys[place + by] ?? null)
-      : stepFocus(readFocusQueue(spaceKey), currentKey, by);
+      : stepFocus(shownQueue(), currentKey, by);
     if (next !== null) void openKey(next, inWait);
   });
   const jump = useStableCallback((place: number) => {
@@ -305,19 +324,24 @@ export function FocusPage() {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- another Space is another page of answers
     [spaceKey],
   );
-  const bringBack = useStableCallback((left: { readonly key: string; readonly answer: string }) => {
-    if (!hasInboxReply(left.key)) saveReply(left.key, left.answer);
-    const row = focus.rows.get(left.key);
+  const bringBack = useStableCallback((unsent: ReturnType<typeof takeLeftAnswers>[number]) => {
+    // Something typed for the ask stays its draft, and the answer is only named.
+    const drafted = hasInboxReply(unsent.key);
+    if (!drafted) saveReply(unsent.key, unsent.answer);
+    const row = focus.rows.get(unsent.key);
     toastManager.add({
       type: "info",
       title: gt`Your last answer wasn't sent`,
-      description: gt`T3 Code closed before it went out. It is kept as a draft.`,
+      description: drafted
+        ? gt`T3 Code closed before “${{ answer: boardAnswerPreview(unsent.answer) }}” went out. Answer it again.`
+        : gt`T3 Code closed before it went out. It is kept as a draft.`,
+      ...(drafted ? { timeout: 0 } : {}),
       ...(row === undefined
         ? {}
         : {
             actionProps: {
               children: gt({ context: "opens the ask whose answer wasn't sent" })`Open`,
-              onClick: () => void openKey(left.key),
+              onClick: () => void openKey(unsent.key),
             },
           }),
     });
@@ -327,23 +351,25 @@ export function FocusPage() {
     const delay = ready ? leftAnswerDelay() : null;
     if (delay === null) return;
     const timer = setTimeout(() => {
-      const left = takeLeftAnswer();
-      if (left !== null) bringBack(left);
+      for (const unsent of takeLeftAnswers()) bringBack(unsent);
     }, delay);
     return () => clearTimeout(timer);
   }, [bringBack, ready]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- answers, moves and keys outside this page act through it while it shows
-  useLayoutEffect(
-    () => registerFocusPage({ advance, back, step, undo, jump }),
-    [advance, back, step, undo, jump],
-  );
+  useLayoutEffect(() => {
+    left.current = false;
+    const unregister = registerFocusPage({ advance, back, step, undo, jump });
+    return () => {
+      left.current = true;
+      unregister();
+    };
+  }, [advance, back, step, undo, jump]);
 
   const reply = useStableCallback(() => {
     if (shown === null) return;
     armInboxScroll(readActiveSpaceViewKey(), inboxScrollPlace({ item: shown.key }));
     useFocusStore.setState({ replyKey: shown.key });
-    if (shown.kind === "item")
-      requestWorkspaceFocus({ area: "composer", selector: '[contenteditable="true"]' });
+    if (shown.kind === "item") requestWorkspaceFocus({ area: "composer", selector: REPLY_FIELD });
   });
 
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
@@ -368,8 +394,13 @@ export function FocusPage() {
       matchesInboxShortcut(event, inboxShortcuts, id, platform);
     if (matches("reply")) press("reply", "[data-focus-tray] [data-focus-reply]");
     else if (matches("later")) press("later", "[data-focus-tray] [data-focus-later]");
-    else if (matches("undo")) press("undo", "[data-focus-undo]");
-    else if (matches("unfold")) press("unfold", "[data-focus-evidence]");
+    else if (matches("undo")) {
+      // Not through its button: it works wherever the page shows, while an answer is held.
+      if (useFocusHold.getState().held === null) return;
+      if (!inboxKeyActs(event, "undo", inboxShortcuts, scope)) return;
+      event.preventDefault();
+      if (!event.repeat) undo();
+    } else if (matches("unfold")) press("unfold", "[data-focus-evidence]");
     else if (matches("conversation")) press("conversation", "[data-focus-conversation]");
     else if (matches("back") && (expanded || replying || inWait)) {
       if (!inboxKeyActs(event, "back", inboxShortcuts, scope)) return;
@@ -385,8 +416,9 @@ export function FocusPage() {
 
   const connectBoard = () => void navigate({ to: "/settings/labs" });
   const [replyTo, setReplyTo] = useState<string | null>(null);
-  const progress = focusProgress(focus.queue, currentKey);
-  const following = nextFocus(focus.queue, currentKey);
+  const queue = shownQueue(focus.queue);
+  const progress = focusProgress(queue, currentKey);
+  const following = nextFocus(queue, currentKey);
   const followingRow = following === null ? undefined : focus.rows.get(following);
   const nameOf = useFocusRowName();
   const idle =
@@ -422,13 +454,20 @@ export function FocusPage() {
               <FocusProgressLine
                 {...progress}
                 current={currentKey}
-                queue={focus.queue}
+                queue={queue}
                 rows={today}
                 onOpen={(key) => void openKey(key)}
               />
             )}
             <div className="min-w-0 flex-1" />
             <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+              {/* A chat, or an ask that can't be read, has no tray to say it. */}
+              {(shown !== null && (replying || expanded)) ||
+              (shown === null && routeKey !== null) ? (
+                <span className="flex px-2 text-muted-foreground">
+                  <FocusUndoButton named />
+                </span>
+              ) : null}
               {otherUrgent.length === 0 || !ready ? null : (
                 <Button size="xs" variant="ghost" onClick={() => void openKey(otherUrgent[0]!.key)}>
                   <Badge size="sm" variant="error">
@@ -493,7 +532,7 @@ export function FocusPage() {
                 panelRef={panelRef}
                 open={replying}
                 onOpen={reply}
-                onSkip={() => void openKey(nextFocus(readFocusQueue(spaceKey), shown.key))}
+                onSkip={() => void openKey(nextFocus(shownQueue(), shown.key))}
                 advance={advance}
               />
             )
@@ -642,7 +681,8 @@ function FocusAsk(props: {
   const threadRef =
     answer.sent !== null ? refOf(answer.sent) : placed?.kind === "thread" ? refOf(placed) : null;
   const inChat = threadRef !== null && panelRef !== null && (props.replying || props.expanded);
-  const docked = props.replying && threadRef === null;
+  // With its thread gone the tray stands in for the reply until another place is picked.
+  const docked = props.replying && threadRef === null && !(destination.gone && answer.open);
   const [dock, setDock] = useState<HTMLElement | null>(null);
   useMarkInboxAskRead(row);
   useInboxReplyHere(threadRef === null && !props.over ? row : null, null);
@@ -691,7 +731,11 @@ function FocusAsk(props: {
     );
   }
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div
+      data-board-keys
+      tabIndex={-1}
+      className="relative flex min-h-0 flex-1 flex-col outline-none"
+    >
       {threadRef === null || panelRef === null ? null : (
         <FocusConversationButton itemKey={row.key} expanded={false} />
       )}
@@ -712,7 +756,7 @@ function FocusAsk(props: {
             props.onCloseReply();
           }}
         >
-          <div ref={setDock} />
+          <div ref={setDock} data-focus-reply-dock />
           <BoardItemAnswer
             key={row.key}
             itemKey={row.key}

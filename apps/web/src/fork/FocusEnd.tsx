@@ -8,7 +8,7 @@ import { useEnvironments } from "~/state/environments";
 import { deskAsksRead } from "./board.logic";
 import type { BoardDesk } from "./boardData";
 import { FOCUS_ARTICLE_CLASS } from "./FocusCard";
-import { FocusSentLine } from "./FocusTray";
+import { FocusSentLine, FocusUndoButton } from "./FocusTray";
 import { inboxClosedDay, inboxTabCount, isClosedAsk } from "./inbox.logic";
 import { InboxGroup } from "./InboxListRow";
 import { InboxBoardFailed, InboxTabEmpty, InboxThreadRow } from "./InboxPage";
@@ -51,9 +51,10 @@ export function FocusEnd(props: {
         />
         <div
           role="status"
-          className="pointer-events-none absolute inset-x-0 top-3 flex justify-center text-muted-foreground text-xs *:pointer-events-auto"
+          className="pointer-events-none absolute inset-x-0 top-3 flex justify-center gap-1.5 text-muted-foreground text-xs *:pointer-events-auto"
         >
           <FocusSentLine />
+          <FocusUndoButton />
         </div>
       </div>
     );
@@ -70,28 +71,29 @@ export function FocusEnd(props: {
           />
         )}
         {replies.length === 0 ? (
-          <InboxTabEmpty
-            tab="needs"
-            filtered={false}
-            query=""
-            unreadAsks={
-              failed || unread.length > 0
-                ? { desk: !failed && unread.length === 1 ? unread[0]!.name : null }
-                : null
-            }
-            refreshing={board.loading}
-            onConnect={board.source === null ? props.onConnect : null}
-            onRefresh={board.refresh}
-            onClearFilter={() => {}}
-            onClearSearch={() => {}}
-          />
+          <>
+            <SentRow />
+            <InboxTabEmpty
+              tab="needs"
+              filtered={false}
+              query=""
+              unreadAsks={
+                failed || unread.length > 0
+                  ? { desk: !failed && unread.length === 1 ? unread[0]!.name : null }
+                  : null
+              }
+              refreshing={board.loading}
+              onConnect={board.source === null ? props.onConnect : null}
+              onRefresh={board.refresh}
+              onClearFilter={() => {}}
+              onClearSearch={() => {}}
+            />
+          </>
         ) : (
           <>
             {/* The question's place on the card before it. */}
             <header className="flex min-w-0 flex-col gap-2.5">
-              <p role="status" className="flex h-4 items-center text-muted-foreground text-xs">
-                <FocusSentLine />
-              </p>
+              <SentRow />
               <h2 className="font-semibold text-2xl leading-tight tracking-tight">
                 {allRead
                   ? gt`That's every decision for today`
@@ -128,6 +130,18 @@ export function FocusEnd(props: {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** The last answer, while it can be taken back and for a moment after. */
+function SentRow() {
+  return (
+    <div className="flex h-4 items-center gap-1.5 text-muted-foreground text-xs">
+      <div role="status" className="flex min-w-0 items-center">
+        <FocusSentLine />
+      </div>
+      <FocusUndoButton />
     </div>
   );
 }

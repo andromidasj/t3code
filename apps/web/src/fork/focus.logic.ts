@@ -101,6 +101,12 @@ const sameKeys = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
 export const focusWaiting = (queue: FocusQueue): ReadonlyArray<string> =>
   queue.order.filter((key) => !queue.done.includes(key));
 
+/** The sitting without the rows still to do that can't be shown now, which keep their places in it. */
+export function shownFocusQueue(queue: FocusQueue, shown: (key: string) => boolean): FocusQueue {
+  const order = queue.order.filter((key) => queue.done.includes(key) || shown(key));
+  return order.length === queue.order.length ? queue : { order, done: queue.done };
+}
+
 /** What follows a row: the next one still to do, then the earliest one passed over; null at the end. */
 export function nextFocus(queue: FocusQueue, current: string | null): string | null {
   const waiting = focusWaiting(queue).filter((key) => key !== current);

@@ -42,6 +42,7 @@ import {
 import { act } from "../../test/render";
 import { updateForkSettings } from "./forkSettings";
 import { FRONT_DESK_LANDING_KEY } from "./forkSettingsKey";
+import { countSplitOpen } from "./inboxUiStore";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Inbox suite's harness: a fake driver for the environment's socket
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -639,9 +640,9 @@ it("drops an approval answered elsewhere, and never puts the thread's next one i
 });
 
 it("keeps an open approval its own once the thread's history lists an older one first", async () => {
-  const older = threadAskingApproval("asks", "vp build");
-  const newer = threadAskingApproval("asks", "rm -rf build");
-  const newerId = RuntimeRequestId.make("asks-request-2");
+  const older = threadAskingApproval("queue", "vp build");
+  const newer = threadAskingApproval("queue", "rm -rf build");
+  const newerId = RuntimeRequestId.make("queue-request-2");
   const history = Promise.withResolvers<void>();
   const both = {
     ...older,
@@ -649,7 +650,7 @@ it("keeps an open approval its own once the thread's history lists an older one 
       ...older.items,
       {
         ...newer.items.at(-1)!,
-        id: TurnItemId.make("asks-item-2"),
+        id: TurnItemId.make("queue-item-2"),
         requestId: newerId,
         ordinal: 3,
       },
@@ -663,6 +664,8 @@ it("keeps an open approval its own once the thread's history lists an older one 
       },
     ],
     pendingRuntimeRequest: { ...newer.pendingRuntimeRequest!, id: newerId },
+    // The server's shell names one request, never the older ones.
+    officialShell: true,
     detailHeld: history.promise,
   } as FakeThread;
   await using _env = await mountDesk({ threads: [both] });
@@ -671,16 +674,55 @@ it("keeps an open approval its own once the thread's history lists an older one 
       .getState()
       .setPrompt({ environmentId: ENVIRONMENT_ID, threadId: both.id }, "Meant as a reply"),
   );
-  await row(/Thread asks/).click();
-  await vi.waitFor(() => expect(target()).toMatch(/Answer\s*Thread asks/));
+  await row(/Thread queue/).click();
+  await vi.waitFor(() => expect(target()).toMatch(/Answer\s*Thread queue/));
   history.resolve();
   await vi.waitFor(() => expect(dockButtons(/Approve/)).toHaveLength(1), { timeout: 5000 });
   // The list goes on to the older one; the open one still waits, with a draft of its own.
   await expect.element(page.getByText(/also waits for your approval/)).toBeVisible();
   expect(document.querySelector("[data-desk-dock]")!.textContent).toContain("rm -rf build");
-  expect(target()).toMatch(/Answer\s*Thread asks/);
+  expect(target()).toMatch(/Answer\s*Thread queue/);
   expect(typed()).toBe("");
   expect(page.getByText("This was already answered.").query()).toBeNull();
+});
+
+/** The threads whose history this device keeps for the next start. */
+const keptHistories = () =>
+  new Promise<string>((resolve, reject) => {
+    const open = indexedDB.open("t3code:connection-runtime");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const keys = open.result.transaction("thread").objectStore("thread").getAllKeys();
+      keys.onsuccess = () => {
+        open.result.close();
+        resolve(keys.result.join("\n"));
+      };
+    };
+  });
+
+it("answers a new approval while the thread's history kept on this device still asks the last one", async () => {
+  const last = threadAskingApproval("kept", "vp build");
+  const next = threadAskingApproval("kept", "rm -rf build");
+  const id = RuntimeRequestId.make("kept-request-2");
+  {
+    await using _before = await mountDesk({ threads: [last] });
+    await row(/Thread kept/).click();
+    await vi.waitFor(() => expect(dockButtons(/Approve/)).toHaveLength(1));
+    await expect.poll(keptHistories, { timeout: 5000 }).toContain(last.id);
+  }
+  await using _env = await mountDesk({
+    threads: [
+      {
+        ...next,
+        runtimeRequests: [{ ...next.runtimeRequests![0]!, id }],
+        pendingRuntimeRequest: { ...next.pendingRuntimeRequest!, id },
+        detailHeld: new Promise<void>(() => {}),
+      },
+    ],
+  });
+  await row(/Thread kept/).click();
+  await vi.waitFor(() => expect(target()).toMatch(/Thread kept/));
+  expect(target()).toMatch(/Answer\s*Thread kept/);
 });
 
 it("keeps an unsent answer where it was going when another device answers elsewhere", async () => {
@@ -706,9 +748,8 @@ it("keeps an unsent answer where it was going when another device answers elsewh
   });
   await refreshBoard();
   await vi.waitFor(() => expect(target()).toMatch(/Follow up on/));
-  await row(/Thread reply/).click();
-  await vi.waitFor(() => expect(target()).toMatch(/Reply to/));
-  await row(/Send the launch note\?/).click();
+  // Any other way to it looks its thread up again.
+  act(() => countSplitOpen());
   await expect.element(page.getByText(/answers go to another thread now/)).toBeVisible();
   const draftOver = (threadId: typeof DESK_THREAD.id) =>
     useComposerDraftStore
@@ -845,8 +886,8 @@ it("asks before an answer goes out on a Board it can't read, and keeps what was 
   await userEvent.keyboard("{Enter}");
   await expect.element(dialog).toBeVisible();
   // Another ask can be on screen by now, so it says which one, where to and what.
-  for (const part of ["Send the launch note?", "Goes to: Thread desk", "Only on Friday"]) {
-    await expect.element(dialog.getByText(part)).toBeVisible();
+  for (const part of ["Ask: Send the launch note?", "Goes to: Thread desk", "Only on Friday"]) {
+    expect(dialog.element().textContent).toContain(part);
   }
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await vi.waitFor(() => expect(typed()).toBe("Only on Friday"));
@@ -855,7 +896,7 @@ it("asks before an answer goes out on a Board it can't read, and keeps what was 
   // A button's answer asks as well, and goes out once.
   await page.getByRole("button", { name: /^Send it/ }).click();
   await expect.element(dialog).toBeVisible();
-  await expect.element(dialog.getByText("Your answer: Send it")).toBeVisible();
+  expect(dialog.element().textContent).toContain("Your answer: Send it");
   expect(messages()).toEqual([]);
   await dialog.getByRole("button", { name: "Send anyway" }).click();
   await vi.waitFor(() => expect(sentTexts()).toEqual(["Board copy: Send it"]), { timeout: 5000 });

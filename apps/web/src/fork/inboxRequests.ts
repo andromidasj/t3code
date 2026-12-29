@@ -17,7 +17,7 @@ import { create } from "zustand";
 import { selectPendingRequests } from "~/components/chat/threadSelections";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { useThreadStructureValue } from "~/state/entities";
+import { useQuietThreadShell, useThreadStatus, useThreadStructureValue } from "~/state/entities";
 import { environmentPresentations } from "~/state/presentation";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 
@@ -255,7 +255,15 @@ export function useRequestWaits(threadRef: ScopedThreadRef | null, requestKey: s
   const ref = requestKey === null ? null : threadRef;
   const thread = useAtomValue(ref === null ? NO_THREAD_ATOM : requestThreadAtom(threadKey(ref)));
   const loaded = useThreadStructureValue(ref, selectPendingRequests);
-  return requestKey !== null && requestStillWaits(requestKey, thread, loaded);
+  // A history kept from an earlier visit can still ask the last request: until the live one is
+  // here, what the server's shell names waits too.
+  const current = useThreadStatus(ref) === "live";
+  const shell = useQuietThreadShell(ref);
+  return (
+    requestKey !== null &&
+    (requestStillWaits(requestKey, thread, loaded) ||
+      (!current && requestStillWaits(requestKey, shell, null)))
+  );
 }
 
 /** The thread's live state a missing card is read again on: its item count and request. */

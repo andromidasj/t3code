@@ -136,7 +136,7 @@ export function BoardNewThreadControls(props: {
     <ComposerHandleContext value={null}>
       <div
         data-board-new-thread
-        className="flex min-w-0 max-w-full items-center gap-0.5 @max-lg/answer-route:[&_[data-composer-label]]:hidden"
+        className="flex min-w-0 max-w-full items-center gap-0.5 @max-lg/answer-route:[&_[data-composer-label]]:hidden @max-sm/answer-route:shrink-0"
       >
         <ProviderModelPicker
           environmentId={environmentId}
@@ -148,7 +148,7 @@ export function BoardNewThreadControls(props: {
           modelOptionsByInstance={modelOptions}
           size="xs"
           popupAlign="start"
-          triggerClassName="group/model-trigger min-w-13 data-popup-open:bg-accent data-popup-open:text-foreground"
+          triggerClassName="group/model-trigger min-w-13 @max-sm/answer-route:max-w-20 data-popup-open:bg-accent data-popup-open:text-foreground"
           triggerSuffix={effort.suffix}
           triggerDetail={effort.detail}
           effortColumn={<ComposerEffortColumn traits={traits} />}

@@ -828,11 +828,12 @@ it("keeps what is typed in a question's thread while its option is on the way", 
       {
         ...thread,
         pendingRuntimeRequest: null,
-        items: thread.items.map((item) =>
-          item.type === "user_input_request"
-            ? { ...item, status: "completed", answers: { region: "West" } }
-            : item,
-        ),
+        runtimeRequests: thread.runtimeRequests!.map((request) => ({
+          ...request,
+          status: "resolved" as const,
+          resolvedAt: DateTime.makeUnsafe(AT),
+          answers: { region: "West" },
+        })),
       },
       { detail: true },
     ),
@@ -1220,12 +1221,10 @@ it("counts places among what is left, and what is done beside them, after leavin
   await expect.element(card("Question number 1?")).toBeVisible();
   expect(progress()).toBe("1 of 13");
   expect(doneCount()).toBeUndefined();
-  for (const next of [2, 3]) {
-    await vi.waitFor(async () => {
-      await userEvent.keyboard("1");
-      expect(card(`Question number ${next}?`).query()).not.toBeNull();
-    });
-  }
+  // Each is pressed once: another digit so soon after is meant for the next one.
+  await userEvent.keyboard("1");
+  await vi.waitFor(() => expect(doneCount()).toBe("1 done"));
+  await userEvent.keyboard("2");
   const reads = () => {
     expect(progress()).toBe("1 of 11");
     expect(doneCount()).toBe("2 done");
@@ -1234,10 +1233,12 @@ it("counts places among what is left, and what is done beside them, after leavin
   };
   await vi.waitFor(reads);
   await letGo();
+  const { inboxItem } = env.router.state.location.search as { readonly inboxItem?: string };
+  expect(inboxItem).toMatch(/^bakery\/ask-/);
 
   await act(() => env.router.navigate({ to: `/${ENVIRONMENT_ID}/${OTHER_THREAD.id}` }));
   await page.getByRole("button", { name: /^Focus/ }).click();
-  await expect.element(card("Question number 3?")).toBeVisible();
+  await vi.waitFor(() => expect(env.router.state.location.search).toMatchObject({ inboxItem }));
   await vi.waitFor(reads);
   await openMenu();
   await vi.waitFor(() => expect(menuRows()).toHaveLength(11));
@@ -1461,6 +1462,7 @@ it("keeps the tray's and the header's parts apart at every width", async () => {
   await expect.element(tray()).toMatchTextContent("New thread in Bakery");
   const main = document.querySelector<HTMLElement>("[data-focus-page]")!;
   main.style.flex = "none";
+  const wrong: string[] = [];
   for (let width = 340; width <= 1100; width += 20) {
     main.style.width = `${width}px`;
     const route = document.querySelector("[data-focus-route]")!;
@@ -1471,13 +1473,14 @@ it("keeps the tray's and the header's parts apart at every width", async () => {
       ...actions.querySelectorAll("button"),
     ];
     expect(parts.length, `parts at ${width}`).toBeGreaterThan(4);
-    expect(crowded(parts, card), `tray at ${width}`).toEqual([]);
+    wrong.push(...crowded(parts, card).map((what) => `tray at ${width}: ${what}`));
     const header = main.querySelector("header")!;
     const top = header.querySelectorAll(
       "h1, button, [data-focus-marks], [data-focus-done], [data-focus-wait]",
     );
-    expect(crowded([...new Set(top)], header), `header at ${width}`).toEqual([]);
+    wrong.push(...crowded([...new Set(top)], header).map((what) => `header at ${width}: ${what}`));
   }
+  expect(wrong).toEqual([]);
 });
 
 const flash = () => document.querySelector("[data-focus-flash]");

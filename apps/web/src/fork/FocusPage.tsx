@@ -215,6 +215,17 @@ export function FocusPage() {
     if (goneRequest) leaveRequest();
   }, [goneRequest, leaveRequest]);
 
+  const shownIn = useRef(spaceKey);
+  const enterSpace = useStableCallback((entered: string) => {
+    if (shownIn.current === entered) return;
+    shownIn.current = entered;
+    // A Space left on its Inbox is brought back to its own place by the sidebar.
+    if (spaceReturn !== null || routeKey === null || focus.rows.has(routeKey)) return;
+    void goTo(inWait ? { inboxWait: true } : {});
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a Space not opened before keeps the address of the one it was entered from, whose decision isn't its own
+  useEffect(() => enterSpace(spaceKey), [enterSpace, spaceKey]);
+
   const slow = !ready && board.data !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one timer for how long today waits on a machine that doesn't answer
   useEffect(() => {

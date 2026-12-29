@@ -30,7 +30,8 @@ import {
 import { readLatestBoardSnapshot } from "./boardData";
 import { readForkSettings } from "./forkSettings";
 import { act } from "../../test/render";
-import { openWorld, WORKSHOP, worldThreadPath } from "../../test/world/fakeWorld";
+import { fakeWorldThread, openWorld, WORKSHOP, worldThreadPath } from "../../test/world/fakeWorld";
+import { WORLD_PROJECTS, WORLD_THREADS } from "../../test/world/worldThreads";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Inbox suite's harness: a fake driver for the environment's socket
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -468,6 +469,134 @@ describe("the overview", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each([
+    {
+      change: "destination",
+      edit: async () => {
+        await page.getByRole("button", { name: "Change where answers go" }).first().click();
+        await page
+          .getByRole("menuitemradio", { name: /Winter storage invoices/ })
+          .first()
+          .click();
+      },
+      says: /answers go somewhere else now\. Check where, then send it again\./,
+    },
+    {
+      change: "text",
+      edit: () => page.getByRole("textbox", { name: "Reply" }).fill("End of April"),
+      says: /Nothing was sent\. Check your answer, then send it again\./,
+    },
+    {
+      change: "attachments",
+      edit: async () => {
+        const clipboardData = new DataTransfer();
+        clipboardData.items.add(new File(["Rates"], "rates.txt", { type: "text/plain" }));
+        page
+          .getByRole("textbox", { name: "Reply" })
+          .element()
+          .dispatchEvent(
+            new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+          );
+        await expect
+          .element(page.getByRole("button", { name: "Remove rates.txt" }).first())
+          .toBeVisible();
+      },
+      says: /Nothing was sent\. Check your answer, then send it again\./,
+    },
+  ])("sends no reply anyway once its $change changed", async ({ edit, says }) => {
+    let down = false;
+    const launches: Array<unknown> = [];
+    using _launch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, (input) => {
+      launches.push(input);
+      return Effect.die("gone");
+    });
+    await using world = await openWorld(worldThreadPath("fuel-dock"), {
+      layout: "split",
+      board: (board) => () => (down ? "no Board" : board),
+    });
+    localStorage.setItem(
+      "t3code:fork:board-answer-routes",
+      JSON.stringify({
+        "harbour-hub/storage-due-date": {
+          destination: {
+            kind: "new",
+            environmentId: ENVIRONMENT_ID,
+            projectId: WORLD_PROJECTS.harbour.id,
+            projectTitle: WORLD_PROJECTS.harbour.title,
+          },
+          forThread: `t3-thread://v2/${ENVIRONMENT_ID}/winter-storage`,
+        },
+      }),
+    );
+    await act(() => world.router.history.push(STORAGE_ASK));
+    const reply = page.getByRole("textbox", { name: "Reply" });
+    await expect.element(reply, WAIT).toBeVisible();
+    await reply.fill("End of March");
+    down = true;
+    vi.setSystemTime(world.now + 120_000);
+    try {
+      await userEvent.click(reply);
+      await userEvent.keyboard("{Enter}");
+      const notice = page.getByText("The Board couldn't be checked");
+      await expect.element(notice, WAIT).toBeVisible();
+      await edit();
+      await page.getByRole("button", { name: "Send anyway" }).click();
+      await expect.element(page.getByText(says).first(), WAIT).toBeVisible();
+      await expect.element(notice).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(launches).toEqual([]);
+    expect(dispatchedCommands().filter(({ type }) => type === "message.dispatch")).toEqual([]);
+  });
+
+  it.each([
+    { since: "its thread asked something", asks: true, typed: "Ask the office" },
+    { since: "its words changed", asks: false, typed: "End of April" },
+  ])("sends nothing anyway from an ask's composer once $since", async ({ asks, typed }) => {
+    let down = false;
+    let idle: FakeThread | undefined;
+    await using world = await openWorld(STORAGE_ASK, {
+      layout: "split",
+      board: (board) => () => (down ? "no Board" : board),
+      threads: (threads) => {
+        idle = threads.find(({ id }) => id === "winter-storage");
+        return threads;
+      },
+    });
+    const composer = page.getByRole("textbox", { name: /^Message / }).first();
+    await composer.click(WAIT);
+    await userEvent.keyboard("End of March");
+    down = true;
+    vi.setSystemTime(world.now + 120_000);
+    try {
+      await userEvent.keyboard("{Enter}");
+      const notice = page.getByText("The Board couldn't be checked");
+      await expect.element(notice, WAIT).toBeVisible();
+      await expect.element(composer).toMatchTextContent("End of March");
+      if (asks) {
+        const storage = WORLD_THREADS.find(({ id }) => id === "winter-storage")!;
+        const asking = fakeWorldThread(
+          { ...storage, state: "question", waitsOn: "Who signs the invoices?" },
+          world.now,
+        );
+        updateFakeThread({ ...idle!, ...asking }, { detail: true });
+        await expect.element(page.getByText("Who signs the invoices?").first(), WAIT).toBeVisible();
+      }
+      await composer.fill(typed);
+      await page.getByRole("button", { name: "Send anyway" }).click();
+      await expect
+        .element(page.getByText("Nothing was sent. Check your answer, then send it again."), WAIT)
+        .toBeVisible();
+      await expect.element(notice).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+    await expect.element(composer).toMatchTextContent(typed);
+    expect(approvals()).toEqual([]);
+    expect(dispatchedCommands().filter(({ type }) => type === "message.dispatch")).toEqual([]);
   });
 
   it("snoozes nothing when the bot wrote again while the time was being picked", async () => {

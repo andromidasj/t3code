@@ -16,11 +16,11 @@ export interface AskWords {
   readonly question: string;
 }
 
-/** An answer whose send seemed to fail, to know it by should it have arrived all the same. */
+/** What was last sent for an ask, to tell the draft it came from, which stays, from a newer one. */
 export interface AskTry {
   readonly messageId: string;
   readonly answer: string;
-  /** Their ids, since a file put in place of another is not the one that went. */
+  /** Their revisions, since a file edited or put in place of another is not the one that went. */
   readonly files: readonly string[];
 }
 
@@ -64,9 +64,9 @@ export interface AskPanelRow {
   readonly files: number;
 }
 
-/** The ids of the files the field for words of an ask holds. */
-export type AskFileIds = (version: string) => readonly string[];
-const NO_FILES: AskFileIds = () => [];
+/** The revisions of the files the field for words of an ask holds. */
+export type AskFileRevisions = (version: string) => readonly string[];
+const NO_FILES: AskFileRevisions = () => [];
 
 /** Whether the open field holds an answer, settled or not. */
 export const hasWritten = (row: AskPanelRow): boolean =>
@@ -76,7 +76,10 @@ export interface AskPanelModel {
   readonly rows: readonly AskPanelRow[];
   /** The open ask's place in the rows; null once every one is picked or skipped. */
   readonly current: number | null;
-  /** The answers to send, in the order asked. */
+  /**
+   * The answers Send names and takes, in the order asked: those settled on, and the open field's
+   * words once no other ask is left. Every way to send reads them here.
+   */
   readonly answers: ReadonlyArray<
     AskAnswer & {
       readonly ask: ThreadAsk;
@@ -93,7 +96,7 @@ export interface AskPanelModel {
 export function askPanelModel(
   asks: readonly ThreadAsk[],
   state: AskPanelState = NEW_ASK_PANEL,
-  filesOf: AskFileIds = NO_FILES,
+  filesOf: AskFileRevisions = NO_FILES,
 ): AskPanelModel {
   const rows = asks.map((ask): AskPanelRow => {
     const version = askVersion(ask);
@@ -118,34 +121,29 @@ export function askPanelModel(
   });
   const opened = rows.findIndex((row) => row.version === state.opened);
   const firstLeft = rows.findIndex((row) => row.state === "left");
+  const current = opened >= 0 ? opened : firstLeft >= 0 ? firstLeft : null;
   return {
     rows,
-    current: opened >= 0 ? opened : firstLeft >= 0 ? firstLeft : null,
-    answers: rows.flatMap(({ ask, pick, state: rowState }) =>
-      pick !== null && rowState === "picked"
-        ? [{ ask, answer: pick.answer, inWords: pick.choice === null }]
-        : [],
-    ),
+    current,
+    answers: rows.flatMap((row, index) => {
+      const { ask, pick } = row;
+      if (pick !== null && row.state === "picked") {
+        return [{ ask, answer: pick.answer, inWords: pick.choice === null }];
+      }
+      return index === current && hasWritten(row) && wordsSend(rows, row)
+        ? [{ ask, answer: row.words, inWords: true }]
+        : [];
+    }),
     left: rows.filter((row) => row.state === "left").length,
     allSkipped: rows.length > 0 && rows.every((row) => row.state === "skipped"),
   };
 }
 
 /** Whether the words' own button is the one that sends: they count, and no other ask is left. */
-export const wordsSend = (model: AskPanelModel, row: AskPanelRow) =>
+export const wordsSend = (rows: readonly AskPanelRow[], row: AskPanelRow) =>
   row.writing &&
   row.state !== "skipped" &&
-  !model.rows.some((other) => other !== row && other.state === "left");
-
-/** The open field's words when Send counts them; null while it sends the settled answers alone. */
-export const shownWords = (model: AskPanelModel): AskPanelRow | null => {
-  const row = model.current === null ? undefined : model.rows[model.current];
-  return row !== undefined && hasWritten(row) && wordsSend(model, row) ? row : null;
-};
-
-/** Whether the panel shows a button that sends. */
-export const sendsShown = (model: AskPanelModel): boolean =>
-  model.answers.length > 0 || shownWords(model) !== null;
+  !rows.some((other) => other !== row && other.state === "left");
 
 /** Whether the panel shows its one line: folded by hand, or with every open ask left for later. */
 export function panelFolded(
@@ -173,25 +171,25 @@ export interface UnsentPick {
 }
 
 /**
- * Picks and words for asks that are no longer open: the bot asked anew or closed them, or they
- * were answered elsewhere, but not one the conversation holds after a send that seemed to fail.
- * They never go to the ask that came instead.
+ * Picks and words for asks that are no longer open, unless they are what was sent: the bot asked
+ * anew or closed them, or they were answered elsewhere. They never go to the ask that came instead.
  */
 export const unsentPicks = (
   asks: readonly ThreadAsk[],
   state: AskPanelState,
   sending: ReadonlySet<string> | undefined,
   outcomes: ReadonlyMap<string, AskOutcome>,
-  filesOf: AskFileIds = NO_FILES,
+  filesOf: AskFileRevisions = NO_FILES,
 ): readonly UnsentPick[] => {
   const open = new Set(asks.map(askVersion));
   const arrived = (version: string, answer: string, files: readonly string[]) => {
     const outcome = outcomes.get(version);
     const tried = state.tried[version];
     return (
-      outcome?.state === "answered" &&
       tried !== undefined &&
-      outcome.messageId === tried.messageId &&
+      // A conversation no longer read this far back says nothing against it.
+      (outcome === undefined ||
+        (outcome.state === "answered" && outcome.messageId === tried.messageId)) &&
       answer.trim() === tried.answer.trim() &&
       files.length === tried.files.length &&
       files.every((id) => tried.files.includes(id))

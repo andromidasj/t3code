@@ -34,7 +34,7 @@ describe("asks in the chat", () => {
     expect(shrink(true, "copy")).toBeNull();
   });
 
-  it("sends no answer still being written, and keeps one whose question changed", () => {
+  it("sends an answer still being written once no other ask is left, never to a changed question", () => {
     const pick = { answer: "No", choice: 1, question: ship!.question };
     const words = { text: "Hold until", question: name!.question };
     const state = {
@@ -44,8 +44,9 @@ describe("asks in the chat", () => {
       writing: new Set(["name\nm1"]),
     };
     const model = askPanelModel([ship!, name!], state);
-    expect(model.answers.map(({ ask }) => ask.id)).toEqual(["ship"]);
+    expect(model.answers.map(({ answer }) => answer)).toEqual(["No", "Hold until"]);
     expect(model.left).toBe(1);
+    expect(askPanelModel([ship!, name!], { ...state, picks: {} }).answers).toEqual([]);
     expect(unsentPicks([ship!, name!], state, undefined, new Map())).toEqual([]);
     const changed = [{ ...name!, messageId: "m3" }];
     expect(unsentPicks(changed, state, new Set(["ship\nm1"]), new Map())).toEqual([
@@ -64,6 +65,8 @@ describe("asks in the chat", () => {
     ]);
     const tried = { "ship\nm1": { messageId: "m2", answer: "No", files: [] } };
     expect(unsentPicks([name!], { ...state, tried }, undefined, arrived)).toEqual([]);
+    // Nor is one gone from as far back as the conversation is read, once sent.
+    expect(unsentPicks([name!], { ...state, tried }, undefined, new Map())).toEqual([]);
     // The same answer from another device doesn't hide this one.
     expect(unsentPicks([name!], state, undefined, arrived)).toHaveLength(1);
     // Nor do words whose field was closed go without a trace when their question does.
@@ -103,7 +106,7 @@ describe("asks in the chat", () => {
         ({ answer }) => answer,
       );
     expect(answers(open)).toEqual(["No"]);
-    expect(answers(open, 1)).toEqual([]);
+    expect(answers(open, 1)).toEqual([""]);
     // Back to the choices: what was attached stays aside, and the choice stands again.
     expect(answers({ ...open, writing: new Set() }, 1)).toEqual(["No"]);
     const settled = { [version]: { answer: "", choice: null, question: ship!.question } };

@@ -85,7 +85,7 @@ vi.mock(import("../../state/server"), async (original) => {
 // Fork: reads a real run back after an answer, which the doubles above have none of.
 vi.mock(import("../../fork/workflowAnswerCheck"), async (original) => ({
   ...(await original()),
-  useCheckWorkflowAnswer: () => () => Promise.resolve(true),
+  useCheckWorkflowAnswer: () => () => Promise.resolve("used" as const),
 }));
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),

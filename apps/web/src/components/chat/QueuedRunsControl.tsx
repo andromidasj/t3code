@@ -61,7 +61,7 @@ import { GuestMessageName } from "./guestMessageStyle";
 import { ModelMentionChip } from "./ModelMentionChip";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { BoardMessageText } from "~/fork/BoardMessageText";
-import { withoutAnswerMarkers } from "~/fork/threadAsks.logic";
+import { answersAsk, withoutAnswerMarkers } from "~/fork/threadAsks.logic";
 import { useCancelQueuedRun } from "~/fork/useCancelQueuedRun";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -252,6 +252,7 @@ export function QueuedRunsControl({
       if (
         !latest ||
         latest.context?.guest !== undefined ||
+        answersAsk(latest.text) ||
         props.editingRunId !== null ||
         props.isSavingEdit === true ||
         props.editBlockedReason !== null ||
@@ -475,6 +476,9 @@ export function QueuedRunsControl({
                       render={<span className="flex shrink-0" />}
                       label={
                         props.editBlockedReason ??
+                        (answersAsk(item.text)
+                          ? gt`Remove this answer to change it. Your question comes back with it.`
+                          : null) ??
                         (item.serverIndex === queued.length - 1 && props.editShortcutLabel
                           ? gt`Edit in the composer (${{ shortcut: props.editShortcutLabel }})`
                           : gt`Edit in the composer`)
@@ -487,6 +491,7 @@ export function QueuedRunsControl({
                         disabled={
                           item.runId === null ||
                           !item.editable ||
+                          answersAsk(item.text) ||
                           busyRunId !== null ||
                           props.isSavingEdit === true ||
                           props.editBlockedReason !== null

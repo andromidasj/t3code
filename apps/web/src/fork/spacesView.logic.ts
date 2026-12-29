@@ -17,6 +17,7 @@ import {
   sidebarThreadKey,
   threadNeedsMe,
 } from "./sidebarHierarchy";
+import { hasSpentMark } from "./spentUserActions";
 import {
   indexLineageThreads,
   isForkListedLineage,
@@ -291,6 +292,8 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   for (const [key, thread] of lineage) {
     if (!isLiveThread(thread, input.now)) continue;
     const inboxLane = input.inboxMode === true && isInboxLane(thread, input.placementOverrides);
+    // The sign-in a user wrote past ends only where threads are the inbox, whose count is above.
+    const spentMark = hasSpentMark(thread);
     const needs = inboxLane
       ? isWaitingOnUser(thread)
       : threadNeedsMe(thread, input.placementOverrides, input.launcherEdges);
@@ -300,7 +303,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
       isUnread(thread);
     // A request waits in its root thread's Space only, as its Needs you lists it.
     const requestSpace =
-      needs && inboxThreadRequest(thread) !== null
+      spentMark || (needs && inboxThreadRequest(thread) !== null)
         ? requestSpaceId(
             thread,
             lineage,
@@ -317,7 +320,7 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
           : [requestSpace];
     for (const spaceId of spaceIds) {
       const count = counts.get(spaceId)!;
-      if (needs) count.needs += 1;
+      if (needs || spentMark) count.needs += 1;
       if (unread) count.unread += 1;
     }
     const running = isThreadRunning(thread);

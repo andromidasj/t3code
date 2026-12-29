@@ -126,8 +126,8 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
-import { isCommandDraft, takeAskPicks, type AskPicksSend } from "~/fork/askPicks";
 import { releaseBoardAnswer, reserveBoardAnswer } from "~/fork/boardAnswerSend";
+import { withoutAnswerMarkers } from "~/fork/threadAsks.logic";
 import {
   forkBoardAnswerBlockedAtDispatch,
   forkBoardAnswerText,
@@ -343,8 +343,6 @@ interface ComposerSendInput {
   readonly linkCheckoutPullRequest: (threadRef: ScopedThreadRef, url: string) => void;
   /** Fork: set while the composer answers an Inbox item. */
   readonly forkBoardAnswer?: ForkBoardAnswerRef | null;
-  /** Fork: the thread whose picked answers go along; null where no panel shows them. */
-  readonly forkAsksRef: ScopedThreadRef | null;
 }
 
 /**
@@ -432,7 +430,6 @@ export function useComposerSend(input: ComposerSendInput) {
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
     forkBoardAnswer: forkBoardAnswerRef = null,
-    forkAsksRef,
   } = input;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const handleNewThread = useNewThreadHandler();
@@ -521,18 +518,6 @@ export function useComposerSend(input: ComposerSendInput) {
     pinnedAnswer?: ForkBoardAnswer | null,
   ) => {
     if (forkBoardAnswerRef === null && pinnedAnswer === undefined) {
-      // Fork: send-and-next takes the thread's picked answers along with a plain message.
-      const askPicks =
-        submissionIntent === "next" &&
-        forkAsksRef !== null &&
-        !directAnnotation &&
-        !queuedRunEdit.isEditing &&
-        !isCommandDraft(detachedOverride?.prompt ?? promptRef.current) &&
-        // A send left behind for another thread has its own; the editor on screen is not its.
-        (detachedOverride?.sendContext ?? composerRef.current?.getSendContext())
-          ?.multipleModelSelections == null
-          ? takeAskPicks(forkAsksRef)
-          : null;
       return sendComposerMessage(
         null,
         e,
@@ -540,8 +525,7 @@ export function useComposerSend(input: ComposerSendInput) {
         submissionIntent,
         directAnnotation,
         detachedOverride,
-        askPicks,
-      ).finally(() => askPicks?.end());
+      );
     }
     e?.preventDefault();
     if (directAnnotation) {
@@ -594,7 +578,6 @@ export function useComposerSend(input: ComposerSendInput) {
       readonly prompt: string;
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
     },
-    forkAskPicks: AskPicksSend | null = null,
   ) => {
     e?.preventDefault();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -1183,7 +1166,8 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     const threadIdForSend = activeThread.id;
     const sendSnapshot = snapshotComposerSend({
-      prompt: promptForSend,
+      // Fork: an answer brought back by a rewind, the history or a paste closes no ask from here.
+      prompt: withoutAnswerMarkers(promptForSend),
       images: composerImages,
       files: composerFiles,
       terminalContexts: composerTerminalContexts,
@@ -1352,9 +1336,7 @@ export function useComposerSend(input: ComposerSendInput) {
       effort: ctxSelectedPromptEffort,
       text: forkBoardAnswer
         ? forkBoardAnswerText(forkBoardAnswer, messageTextForSend)
-        : forkAskPicks !== null
-          ? forkAskPicks.text(messageTextForSend, composerAttachmentsSnapshot.length)
-          : messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+        : messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
     });
     if (
       isCurrentRouteThread() &&
@@ -1795,17 +1777,6 @@ export function useComposerSend(input: ComposerSendInput) {
       }
     }
 
-    // Fork: last, since compaction can take long enough for an ask to be answered elsewhere.
-    let forkAskFiles: Awaited<ReturnType<AskPicksSend["attachments"]>> = [];
-    if (failure === null && forkAskPicks) {
-      const asksChecked = await settlePromise(async () => {
-        forkAskFiles = await forkAskPicks.attachments(m);
-        const askProblem = await forkAskPicks.check();
-        if (askProblem !== null) throw new Error(m(askProblem));
-      });
-      if (asksChecked._tag === "Failure") failure = asksChecked;
-    }
-
     let backgroundDraftOpened = false;
     let turnStartSucceeded = false;
     if (failure === null && turnAttachmentsResult._tag === "Success") {
@@ -1874,7 +1845,7 @@ export function useComposerSend(input: ComposerSendInput) {
           message: {
             messageId: messageIdForSend,
             role: "user",
-            attachments: [...turnAttachmentsResult.value, ...forkAskFiles],
+            attachments: turnAttachmentsResult.value,
             ...withMessageContext({
               text: outgoingMessageText,
               context: buildOutgoingMessageContext(
@@ -1894,9 +1865,7 @@ export function useComposerSend(input: ComposerSendInput) {
           ...(freshArm === undefined ? {} : { freshContext: true }),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
-          // Fork: an answer checked just now goes out now or not at all.
-          waitForSession: !forkAskPicks,
-          resendAfterSocketLoss: !forkAskPicks,
+          waitForSession: true,
           onSent: messageSent.resolve,
         },
       });
@@ -1925,11 +1894,10 @@ export function useComposerSend(input: ComposerSendInput) {
         }
       }
       const startResult = await startPromise;
-      if (startResult._tag === "Failure" && !(await forkAskPicks?.landed(messageIdForSend))) {
+      if (startResult._tag === "Failure") {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
-        forkAskPicks?.sent(messageIdForSend);
         // Fork: an Inbox answer's receipt keeps its message, which Show in thread opens.
         forkBoardAnswer?.onSent({
           environmentId,

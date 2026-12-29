@@ -74,7 +74,7 @@ import {
   threadEnvironment,
 } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { namesAnswerFiles } from "~/fork/threadAsks.logic";
+import { withoutAnswerMarkers } from "~/fork/threadAsks.logic";
 import { useCancelQueuedRun } from "~/fork/useCancelQueuedRun";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type { ChatComposerHandle } from "./ChatComposer";
@@ -139,7 +139,8 @@ async function submitQueuedRunEdit(input: {
 }): Promise<string | null> {
   const m = await getMessages();
   const { environmentId, draftTarget, editing, content } = input;
-  const editText = trimMessageText(content.prompt);
+  // Fork: only the panel over the message box answers an ask.
+  const editText = trimMessageText(withoutAnswerMarkers(content.prompt));
   const newAttachments = [...content.images, ...content.files];
   const uploadFiles = async (files: ReadonlyArray<ComposerFileAttachment>) => {
     const m = await getMessages();
@@ -167,17 +168,6 @@ async function submitQueuedRunEdit(input: {
       throw new Error((await getMessages())(msg("Retry or remove failed uploads before saving.")));
     return uploaded;
   };
-  // Fork: an answer whose file went would still close its ask, or point at another file.
-  if (
-    editing.existingAttachments.length < editing.originalAttachments.length &&
-    namesAnswerFiles(editText)
-  ) {
-    return m(
-      msg(
-        "This message names its files beside your answers. Put the files back, or delete the message and answer again.",
-      ),
-    );
-  }
   try {
     const uploads = await prepareQueuedEditAttachments({
       existingAttachments: editing.existingAttachments,
@@ -297,8 +287,6 @@ export function useQueuedRunEdit(input: {
   const canMoveEditToStash =
     editing !== null &&
     editing.existingAttachments.length === 0 &&
-    // Fork: an answer whose files stayed behind would still close its ask when sent from there.
-    !namesAnswerFiles(editing.originalText) &&
     (editing.context?.records ?? []).every(
       (record) =>
         isDraftOwnedRecord(record) ||

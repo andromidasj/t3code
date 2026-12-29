@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   ASK_LOG_TAIL,
   askAnswerMessage,
-  namesAnswerFiles,
   askLogEntry,
   askOutcomes,
   askVersion,
@@ -96,41 +95,28 @@ describe("asks in a conversation", () => {
     const elsewhere = openAsks([bot(MERGE)])[0]!;
     const here = bot(MERGE);
     const [ask] = openAsks([here]);
-    const copied = askAnswerMessage([{ ask: elsewhere, answer: "Merge it" }], "Any risks?");
+    const copied = askAnswerMessage([{ ask: elsewhere, answer: "Merge it" }]);
     expect(openIds([here, user(copied)])).toEqual(["mergeUndo"]);
     // A thread that moved to another machine has new message ids, and its answers the old ones.
     const moved = askLogEntry({ ...message("user", copied), moved: true });
     expect(openIds([here, moved])).toEqual([]);
-    const emptied = askAnswerMessage([{ ask: ask!, answer: "Merge it" }], "Run the tests.");
+    const emptied = `${askAnswerMessage([{ ask: ask!, answer: "Merge it" }])}\n\nRun the tests.`;
     expect(openIds([here, user(emptied.replace("Merge it ", ""))])).toEqual(["mergeUndo"]);
   });
 
-  it("tells a message that names an answer's files from one that doesn't", () => {
-    const [ask] = openAsks([bot("<!-- ask:csv -->\nWhich figures?\n<!-- /ask -->")]);
-    const said = (answer: string, files?: readonly string[]) =>
-      namesAnswerFiles(askAnswerMessage([{ ask: ask!, answer, ...(files ? { files } : {}) }]));
-    expect(said("", ["sales.csv"])).toBe(true);
-    expect(said("These", ["a.csv (file 1)", "b.csv (file 2)"])).toBe(true);
-    expect(said("These")).toBe(false);
-    expect(namesAnswerFiles("Attached: sales.csv\n(see attached)")).toBe(false);
-  });
-
-  it("answers several asks in one message, with the user's note after them", () => {
-    const text = askAnswerMessage(
-      [
-        { ask: { id: "a", question: "Ship it?", messageId: "m1" }, answer: "Yes" },
-        {
-          ask: { id: "b", question: "Which day?", messageId: "m2" },
-          answer: "Tuesday <!--more--> (ask:c)",
-        },
-      ],
-      "  Ping me when it is out.  ",
-    );
+  it("answers several asks in one message", () => {
+    const text = askAnswerMessage([
+      { ask: { id: "a", question: "Ship it?", messageId: "m1" }, answer: "Yes" },
+      {
+        ask: { id: "b", question: "Which day?", messageId: "m2" },
+        answer: "Tuesday <!--more--> (ask:c)",
+      },
+    ]);
     expect(text).toBe(
-      "**Ship it?**\nYes <!-- ask:a answered:m1 -->\n\n**Which day?**\nTuesday <!--more--> (ask c) <!-- ask:b answered:m2 -->\n\nPing me when it is out.",
+      "**Ship it?**\nYes <!-- ask:a answered:m1 -->\n\n**Which day?**\nTuesday <!--more--> (ask c) <!-- ask:b answered:m2 -->",
     );
     expect(withoutAnswerMarkers(text)).toBe(
-      "**Ship it?**\nYes\n\n**Which day?**\nTuesday <!--more--> (ask c)\n\nPing me when it is out.",
+      "**Ship it?**\nYes\n\n**Which day?**\nTuesday <!--more--> (ask c)",
     );
     expect(user(text).events).toEqual([
       { type: "answered", id: "a", askedBy: "m1", answer: "Yes" },

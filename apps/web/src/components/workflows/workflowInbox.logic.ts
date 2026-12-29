@@ -40,8 +40,12 @@ export interface WorkflowInboxRow {
   readonly item: "issue" | "pr" | "other";
 }
 
+export const workflowAskKey = (question: WorkflowQuestion): string =>
+  `${workflowQuestionKey(question)}@${question.askedAt}`;
+
 const workflowInboxAsk = (question: WorkflowQuestion): WorkflowInboxAsk => ({
-  key: workflowQuestionKey(question),
+  // Fork: a question asked again under its name is another question.
+  key: workflowAskKey(question),
   question,
   view: readWorkflowQuestion(question),
   kind: question.kind ?? "",

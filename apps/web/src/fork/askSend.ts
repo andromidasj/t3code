@@ -5,12 +5,15 @@ import type { ThreadAskCache } from "./threadAskCache";
 import { threadAskCache, useSendingAsksStore } from "./threadAskStore";
 import { askVersion, type ThreadAsk } from "./threadAsks.logic";
 
-/** When to look for a sent answer in its conversation before its asks show again. */
+/** When to look for a sent answer in its conversation before its asks can be answered again. */
 const CONFIRM_AFTER_MS = [0, 3_000, 15_000, 60_000];
+
+/** A check that takes longer says too little by then: the ask may have been answered elsewhere. */
+const CHECK_WITHIN_MS = 10_000;
 
 /** When to look for an answer whose send failed, which the machine may still have taken. */
 const LANDED_AFTER_MS = [1_000, 2_000, 3_000, 4_000, 5_000];
-/** How long that may take, reads that hang included: until then the ask shows nowhere. */
+/** How long that may take, reads that hang included. */
 const LANDED_WITHIN_MS = 20_000;
 
 const threadKeyOf = (ref: ScopedThreadRef) =>
@@ -40,7 +43,10 @@ export interface AskHold {
    * can't be read: a new try is checked against the conversation first.
    */
   readonly landed: (messageId: string) => Promise<boolean>;
-  /** The answer went out as `messageId`; its asks stay aside until the conversation shows it. */
+  /**
+   * The answer went out as `messageId`; its asks take no other until the conversation shows it, or
+   * shows that it was withdrawn.
+   */
   readonly sent: (messageId: string) => Promise<void>;
   /** It didn't go out, so its asks can be answered again. */
   readonly release: () => void;
@@ -78,12 +84,10 @@ export function holdAsks(
   return {
     release,
     check: async () => {
-      let open: ReadonlySet<string>;
-      try {
-        open = new Set((await cache.readNow(ref)).map(askVersion));
-      } catch {
-        return "unread";
-      }
+      const late = wait(CHECK_WITHIN_MS).then(() => null);
+      const asks = await Promise.race([cache.readNow(ref).catch(() => null), late]);
+      if (asks === null) return "unread";
+      const open = new Set(asks.map(askVersion));
       return versions.every((version) => open.has(version)) ? null : "changed";
     },
     landed: async (messageId) => {
@@ -100,9 +104,13 @@ export function holdAsks(
       return false;
     },
     sent: async (messageId) => {
+      let missing = 0;
       for (const delay of CONFIRM_AFTER_MS) {
         if (delay > 0) await wait(delay);
-        if (await holds(messageId)) break;
+        const found = await holds(messageId);
+        if (found === false) missing += 1;
+        // Read twice without it, the message was taken back out of the queue.
+        if (found === true || missing === 2) break;
       }
       release();
     },

@@ -18,7 +18,6 @@ export function AskWordsField(props: {
   readonly panelKey: string;
   readonly environmentId: EnvironmentId;
   readonly row: AskPanelRow;
-  readonly disabled: boolean;
   readonly autoFocus: boolean;
   readonly doneLabel: string;
   readonly sends: boolean;
@@ -33,13 +32,13 @@ export function AskWordsField(props: {
 }) {
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { row, disabled, onClose } = props;
+  const { row, onClose } = props;
   const { ask, version } = row;
   const attached = useBoardReplyAttachments({
     itemKey: askFilesItem(props.panelKey, version),
     environmentId: props.environmentId,
     shown: true,
-    accepting: !disabled,
+    accepting: true,
     onError: props.onProblem,
     onAttach: props.onAttach,
   });
@@ -83,7 +82,6 @@ export function AskWordsField(props: {
         <Textarea
           size="sm"
           rows={1}
-          disabled={disabled}
           autoFocus={props.autoFocus}
           value={row.words}
           aria-label={gt`Your answer to: ${{ question: ask.question }}`}
@@ -114,7 +112,7 @@ export function AskWordsField(props: {
           type="submit"
           size="sm"
           variant={props.sends ? "default" : "outline"}
-          disabled={disabled || !hasWritten(row)}
+          disabled={!hasWritten(row)}
         >
           {props.doneLabel}
         </Button>

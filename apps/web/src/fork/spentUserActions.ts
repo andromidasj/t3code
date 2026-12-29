@@ -14,29 +14,37 @@ import { resolveSpaces } from "./spaces.logic";
 type Shell = OrchestrationV2ThreadShell;
 type Task = OrchestrationV2PendingBackgroundTask;
 
+/** The marked task behind each plain one, for a Space that still counts it. */
+const marked = new WeakMap<Task, Task>();
+
 /** Left running like a dev server: it neither asks for the user nor holds the thread at Working. */
-const asPlainWork = ({
-  needsUserAction: _,
-  needsUserActionAt: _at,
-  awaited: _awaited,
-  ...task
-}: Task): Task => (task.kind === "background_task" ? { ...task, kind: "command" } : task);
+function asPlainWork(task: Task): Task {
+  const { needsUserAction: _, needsUserActionAt: _at, awaited: _awaited, ...rest } = task;
+  const plain: Task = rest.kind === "background_task" ? { ...rest, kind: "command" } : rest;
+  marked.set(plain, task);
+  return plain;
+}
+
+/** Whether the thread holds a spent mark, which still asks for the user where threads aren't the inbox. */
+export const hasSpentMark = (thread: {
+  readonly pendingBackgroundTasks?: readonly Task[] | undefined;
+}): boolean => thread.pendingBackgroundTasks?.some((task) => marked.has(task)) === true;
 
 /**
  * The tasks without the "waits on you" marks that are spent: the user wrote after the mark and a
- * later run took that up. A message steered into the run that set it leaves the mark, and so does
- * a missing time.
+ * run that took that up has started since. A message steered into the run that set it leaves the
+ * mark, and so do one still queued behind that run and a missing time.
  */
 function unspentTasks(
   tasks: readonly Task[],
   wroteAt: number | null,
-  lastRunAt: number | null,
+  lastStartAt: number | null,
 ): readonly Task[] {
-  if (wroteAt === null || lastRunAt === null) return tasks;
+  if (wroteAt === null || lastStartAt === null) return tasks;
   const spent = ({ needsUserAction, needsUserActionAt }: Task) =>
     needsUserAction === true &&
     needsUserActionAt !== undefined &&
-    Date.parse(needsUserActionAt) < Math.min(wroteAt, lastRunAt);
+    Date.parse(needsUserActionAt) < Math.min(wroteAt, lastStartAt);
   return tasks.some(spent) ? tasks.map((task) => (spent(task) ? asPlainWork(task) : task)) : tasks;
 }
 
@@ -50,7 +58,7 @@ export const unspentThreadTasks = (
   unspentTasks(
     tasks,
     isoMillis(shell?.latestUserAuthoredMessageAt),
-    isoMillis(shell?.latestRun?.requestedAt),
+    isoMillis(shell?.latestRun?.startedAt),
   );
 
 const millis = (at: DateTime.Utc | null | undefined) =>
@@ -69,7 +77,7 @@ export function withoutSpentUserActions(threads: readonly Shell[]): readonly She
     const pendingBackgroundTasks = unspentTasks(
       tasks,
       millis(thread.latestUserAuthoredMessageAt),
-      millis(thread.latestRunRequestedAt),
+      millis(thread.latestRunStartedAt),
     );
     if (pendingBackgroundTasks === tasks) return thread;
     changed = true;

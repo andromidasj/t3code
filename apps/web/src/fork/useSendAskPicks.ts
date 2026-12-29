@@ -29,12 +29,14 @@ export interface AskTurnSettings {
 
 /**
  * Sends the thread's picked answers as one message of their own, behind whatever its bot is
- * doing, then goes on to the next thread that needs the user unless they left meanwhile.
+ * doing, then goes on to the next thread that needs the user, unless they left meanwhile or have
+ * something in the message box, which never goes along.
  */
 export function useSendAskPicks(
   ref: ScopedThreadRef,
   settings: AskTurnSettings,
   isShown: () => boolean,
+  isBoxInUse: () => boolean,
 ): () => void {
   const messages = useMessages();
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
@@ -68,7 +70,7 @@ export function useSendAskPicks(
         environmentId: ref.environmentId,
         input: {
           threadId: ref.threadId,
-          message: { messageId, role: "user", text: picks.text("", 0), attachments },
+          message: { messageId, role: "user", text: picks.text(), attachments },
           createdAt,
           runtimeMode: settings.runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
@@ -84,7 +86,8 @@ export function useSendAskPicks(
     void send()
       .finally(picks.end)
       .then((sent) => {
-        if (!sent) showMoment(null);
+        // "Sent" beside a message still in the box would read as said of that.
+        if (!sent || (isShown() && isBoxInUse())) showMoment(null);
         else if (advance !== null && isShown()) advance();
         else showMoment({ kind: "sent" });
       });

@@ -3982,7 +3982,6 @@ export default function ChatView(props: ChatViewProps) {
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
     forkBoardAnswer: forkInbox?.sendRef ?? null,
-    forkAsksRef,
   });
 
   const onWorktreeSetupWorkLocally = () => {
@@ -4803,7 +4802,6 @@ export default function ChatView(props: ChatViewProps) {
                               interactionMode: DEFAULT_INTERACTION_MODE,
                             }),
                         }}
-                        onSendWithMessage={() => composerRef.current?.sendAndNext()}
                         onExplain={
                           sideChatDisabledReason === null && sideChat.available
                             ? (text, titleSeed) =>

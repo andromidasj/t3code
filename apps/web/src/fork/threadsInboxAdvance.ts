@@ -4,8 +4,8 @@ import { create } from "zustand";
 
 import { useRightPanelStore } from "~/rightPanelStore";
 
-import { readAskPanel, readSkippedThreads } from "./askPanelStore";
-import { readOpenAsks } from "./threadAskStore";
+import { readAskPanel, readPassedOver } from "./askPanelStore";
+import { readAsksToAnswer } from "./threadAskStore";
 import { nextNeedingKey, passesOver, type ThreadNeeds } from "./threadsInbox.logic";
 
 type InboxMomentKind =
@@ -40,8 +40,8 @@ export interface ThreadsInboxShown {
 
 /**
  * Leaves `ref` for the next thread that needs the user in the Space this was planned in, by its
- * list as the send lands, or says that none does. An ask neither answered nor skipped keeps them
- * in the thread, and so does another Space they went to meanwhile.
+ * list as the send lands, or says that none does. An ask neither sent nor skipped keeps them in
+ * the thread, and so does another Space they went to meanwhile.
  */
 export function planThreadsInboxAdvance(input: {
   readonly ref: ScopedThreadRef;
@@ -52,19 +52,23 @@ export function planThreadsInboxAdvance(input: {
   const from = input.readShown()?.spaceId;
   return () => {
     const key = scopedThreadKey(input.ref);
-    const asks = readOpenAsks();
     const shown = input.readShown();
     if (
       shown === null ||
       shown.spaceId !== from ||
-      readAskPanel(key, asks.get(key) ?? []).left > 0
+      readAskPanel(key, readAsksToAnswer(key)).rows.some((row) => row.state !== "skipped")
     ) {
       showMoment({ kind: "sent" });
       return;
     }
     const { order, needs } = shown;
-    const skipped = readSkippedThreads(asks);
-    const next = nextNeedingKey({ order, current: key, needs, skipped });
+    const { skipped, sent } = readPassedOver(order);
+    const next = nextNeedingKey({
+      order,
+      current: key,
+      needs,
+      skipped: new Set([...skipped, ...sent]),
+    });
     const nextRef = next === null ? null : parseScopedThreadKey(next);
     if (nextRef === null) {
       showMoment({

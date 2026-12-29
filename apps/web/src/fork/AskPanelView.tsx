@@ -23,7 +23,6 @@ import { textDirection } from "~/textDirection";
 
 import {
   hasWritten,
-  sendsShown,
   wordsSend,
   type AskPanelModel,
   type AskPanelRow,
@@ -40,11 +39,10 @@ export interface AskPanelViewProps {
   readonly environmentId: EnvironmentId;
   readonly model: AskPanelModel;
   readonly folded: boolean;
-  readonly sending: boolean;
   /** Written before a choice's digit: the composer holds the keyboard, where a bare digit types. */
   readonly digitPrefix: string;
-  /** The composer holds a message, which the answers go out with. */
-  readonly withMessage: boolean;
+  /** The message box holds something, which stays there when the answers go. */
+  readonly hasMessage: boolean;
   readonly sendKeys: string;
   /** Why the last answer didn't go out. */
   readonly problem: string | null;
@@ -63,8 +61,6 @@ export interface AskPanelViewProps {
   /** Absent where side chats aren't available. */
   readonly onExplain: ((row: AskPanelRow) => void) | undefined;
   readonly onSend: () => void;
-  /** Sends what the panel's Send button names, wherever the key for it is pressed. */
-  readonly onSendShown: () => void;
 }
 
 /**
@@ -177,10 +173,11 @@ function AskPanelFooter(
 ) {
   const gt = useGT();
   const sendLabel = useSendLabel();
-  const { model, many, withMessage, problem } = props;
+  const { model, many, hasMessage, problem } = props;
   const count = model.answers.length;
-  const sends = count > 0 && !(hasWritten(props.shown) && wordsSend(model, props.shown));
-  if (!sends && !many && problem === null) return null;
+  const sends = count > 0 && !(hasWritten(props.shown) && wordsSend(model.rows, props.shown));
+  const staysBehind = hasMessage && count > 0;
+  if (!sends && !many && problem === null && !staysBehind) return null;
   return (
     <div className="flex min-h-8 items-center justify-end gap-3 ps-3 pe-2 pb-1">
       <span
@@ -191,19 +188,17 @@ function AskPanelFooter(
         )}
       >
         {problem ??
-          (withMessage && count > 0
-            ? gt`Goes out with the message you're writing.`
+          (staysBehind
+            ? gt`The message you're writing stays in its box.`
             : gt`Your answers go out together when you send them.`)}
       </span>
       {sends ? (
         <Button
           size="xs"
-          variant={withMessage || model.left === 0 ? "default" : "outline"}
-          disabled={props.sending}
+          variant={model.left === 0 ? "default" : "outline"}
           onClick={props.onSend}
           data-testid="ask-panel-send"
         >
-          {props.sending ? <Spinner /> : null}
           {sendLabel(count, many)}
           <span className="font-normal opacity-70">{props.sendKeys}</span>
         </Button>
@@ -282,11 +277,11 @@ function AskRow(props: {
 function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
   const gt = useGT();
   const sendLabel = useSendLabel();
-  const { row, sending, model } = props;
+  const { row, model } = props;
   const { ask, pick, writing } = row;
   // Only what the user just opened or closed takes the keyboard, not a thread they come back to.
   const [turned, setTurned] = useState(false);
-  const sendsWords = wordsSend(model, row);
+  const sendsWords = wordsSend(model.rows, row);
   // The way back to the choices takes the room of their labels.
   const labels = writing ? "sr-only @lg:not-sr-only" : "sr-only @sm:not-sr-only";
   const others = model.answers.filter((answer) => answer.ask !== ask).length;
@@ -327,10 +322,9 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
                 key={index}
                 type="button"
                 aria-pressed={picked}
-                disabled={sending}
                 onClick={() => props.onChoose(row, index)}
                 className={cn(
-                  "flex min-h-8 max-w-full cursor-pointer items-center gap-2 rounded-lg border px-2 py-1 text-start text-foreground text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-64 pointer-coarse:min-h-11",
+                  "flex min-h-8 max-w-full cursor-pointer items-center gap-2 rounded-lg border px-2 py-1 text-start text-foreground text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-11",
                   picked
                     ? "border-primary/60 bg-primary/12"
                     : "border-input bg-popover hover:bg-accent dark:bg-input/32 dark:hover:bg-input/64",
@@ -365,7 +359,6 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
           panelKey={props.panelKey}
           environmentId={props.environmentId}
           row={row}
-          disabled={sending}
           autoFocus={turned}
           doneLabel={
             sendsWords
@@ -377,7 +370,7 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
           onAttach={() => props.onOpenWords(row)}
           onDone={() => props.onWordsDone(row, sendsWords)}
           onSendKey={() => {
-            if (sendsShown(model)) props.onSendShown();
+            if (model.answers.length > 0) props.onSend();
             else props.onWordsDone(row, false);
           }}
           onClose={ask.choices.length === 0 ? undefined : closeWords}
@@ -390,7 +383,6 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
             key="words"
             size="xs"
             variant="ghost-muted"
-            disabled={sending}
             autoFocus={turned}
             onClick={() => {
               setTurned(true);
@@ -400,23 +392,12 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
             {gt`Answer in words`}
           </Button>
         ) : ask.choices.length === 0 ? null : (
-          <Button
-            key="choices"
-            size="xs"
-            variant="ghost-muted"
-            disabled={sending}
-            onClick={closeWords}
-          >
+          <Button key="choices" size="xs" variant="ghost-muted" onClick={closeWords}>
             <ArrowLeftIcon aria-hidden />
             {gt`Back to choices`}
           </Button>
         )}
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          disabled={sending}
-          onClick={() => props.onSkip(row)}
-        >
+        <Button size="xs" variant="ghost-muted" onClick={() => props.onSkip(row)}>
           {gt({ context: "leave this question open and go on" })`Skip for now`}
         </Button>
         <Button size="xs" variant="ghost-muted" onClick={() => props.onShowInChat(row)}>
@@ -435,6 +416,25 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
         )}
       </div>
     </div>
+  );
+}
+
+/** The answers on their way out, until the conversation holds them. */
+export function SendingAnswers({ count }: { readonly count: number }) {
+  const gt = useGT();
+  return (
+    <ComposerBanner.Attachment>
+      <ComposerBanner.Root data-testid="ask-sending">
+        <ComposerBanner.Row>
+          <ComposerBanner.Content>
+            <Spinner className="size-3.5" />
+            <span className="min-w-0 truncate text-muted-foreground">
+              {gt`${plural({ count }, { one: part`Sending your answer…`, other: part`Sending ${{ count }} answers…` })}`}
+            </span>
+          </ComposerBanner.Content>
+        </ComposerBanner.Row>
+      </ComposerBanner.Root>
+    </ComposerBanner.Attachment>
   );
 }
 

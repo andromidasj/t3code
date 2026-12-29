@@ -1,5 +1,4 @@
 import * as Schema from "effect/Schema";
-import * as Atom from "effect/reactivity/Atom";
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import {
@@ -40,6 +39,7 @@ import { useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode
 
 import { useCheckWorkflowAnswer } from "~/fork/workflowAnswerCheck";
 import { useWorkflowsOfSpace } from "~/fork/useSpaceWorkflows";
+import { KeptWorkflowReasons, withReason, workflowReasonsAtom } from "~/fork/workflowReasons";
 import {
   askAboutThread,
   leavesAskAbout,
@@ -92,6 +92,7 @@ import {
   workflowInboxQueue,
   workflowInboxRows,
   workflowInboxRunList,
+  workflowAskKey,
   workflowInboxRunRows,
   workflowInboxStep,
   type WorkflowInboxAsk,
@@ -101,11 +102,6 @@ import {
 } from "./workflowInbox.logic";
 
 const isWorkflowRequestError = Schema.is(WorkflowRequestError);
-
-// Unsent reasons outlive the inbox, which unmounts while its environment reconnects.
-const workflowReasonsAtom = Atom.family((_environmentId: EnvironmentId) =>
-  Atom.make<ReadonlyMap<string, string>>(new Map()).pipe(Atom.keepAlive),
-);
 
 const EVERY_KIND = "*";
 const EVERY_WORKFLOW = "";
@@ -194,6 +190,8 @@ interface Answered {
   /** The question's row as Needs you lists it, so it keeps its place there once answered. */
   readonly row: WorkflowInboxRow;
   readonly choice: string;
+  /** Fork: whether the run was seen to go on with it. */
+  readonly outcome: "checking" | "used" | "unknown";
 }
 
 export type WorkflowsScope = "needs-you" | "all";
@@ -284,7 +282,7 @@ export function WorkflowInbox({
   // Read on demand: only the preview shows the draft, so typing re-renders it, not the list.
   const registry = useContext(RegistryContext);
   const reasonFor = (key: string) =>
-    registry.get(workflowReasonsAtom(environmentId)).get(key)?.trim() ?? "";
+    registry.get(workflowReasonsAtom(environmentId)).get(key)?.text.trim() ?? "";
   const setReasons = useAtomSet(workflowReasonsAtom(environmentId));
   const [armed, setArmed] = useState<{ readonly key: string; readonly choice: string } | null>(
     null,
@@ -337,6 +335,8 @@ export function WorkflowInbox({
   const allRuns = scope === "all";
   const open = snapshot === undefined ? [] : workflowInboxRows(snapshot);
   const openKeys = new Set(open.map((row) => row.key));
+  // Fork: those a Space narrows the page past are still open.
+  const everyOpenKey = new Set((every.data?.questions ?? []).map(workflowAskKey));
   /** A question still to decide here: open on the server and not answered in this session. */
   const askOpen = (ask: WorkflowInboxAsk | null): ask is WorkflowInboxAsk =>
     ask !== null && openKeys.has(ask.key) && !answered.has(ask.key);
@@ -463,8 +463,8 @@ export function WorkflowInbox({
   const asking = shownTab !== null && "thread" in shownTab && ask !== null && !runOpen;
   const askedAnother =
     asking &&
-    askThread !== null &&
-    (shownTab.thread !== askThread.threadId ||
+    (askThread === null ||
+      shownTab.thread !== askThread.threadId ||
       (shownTab.env ?? environmentId) !== (askThread.environmentId ?? environmentId));
   const roomBeside = useRoomBeside(root);
   const beside = asking && roomBeside.room;
@@ -753,15 +753,14 @@ export function WorkflowInbox({
     }
     // Kept as Needs you lists it, whichever scope it was answered in.
     const listed = open.find((candidate) => candidate.key === question.key) ?? row;
-    setAnswered((current) => setIn(current, question.key, { row: listed, choice: choice.value }));
-    setReasons((current) => setIn(current, question.key, undefined));
+    const given = { row: listed, choice: choice.value };
+    setAnswered((current) => setIn(current, question.key, { ...given, outcome: "checking" }));
     // Fork: the server accepts an answer that came too late, and drops it.
     void checkAnswer(question.question, question.view.title, { choice: choice.value, reason }).then(
-      (used) => {
-        if (used) return;
-        setAnswered((current) => setIn(current, question.key, undefined));
-        if (reason !== "") setReasons((current) => setIn(current, question.key, reason));
-      },
+      (outcome) =>
+        setAnswered((current) =>
+          setIn(current, question.key, outcome === "lost" ? undefined : { ...given, outcome }),
+        ),
     );
     // Needs you is worked through, so it moves on; All runs stays on the run, which goes on.
     if (!allRuns) advance(question.key, picksAtAnswer);
@@ -1373,7 +1372,9 @@ export function WorkflowInbox({
                       asks={askOpen(row.ask)}
                       current={row.key === current?.key}
                       answered={
-                        answered.get(askKey)?.choice ??
+                        (answered.get(askKey)?.outcome === "unknown"
+                          ? gt`Not confirmed`
+                          : answered.get(askKey)?.choice) ??
                         (row.key === closedElsewhere?.key ? gt`Closed elsewhere` : null)
                       }
                       pending={pending.get(askKey) ?? null}
@@ -1384,6 +1385,12 @@ export function WorkflowInbox({
                 }}
               />
             </div>
+          )}
+          {snapshot === undefined ? null : (
+            <KeptWorkflowReasons
+              environmentId={environmentId}
+              canDecide={(key) => everyOpenKey.has(key) && !answered.has(key)}
+            />
           )}
           <footer className="flex shrink-0 items-center gap-3 border-t px-3 py-1.5 text-xs text-muted-foreground">
             <span className="min-w-0 flex-1 truncate tabular-nums">
@@ -1451,6 +1458,7 @@ export function WorkflowInbox({
               ask={ask}
               kindLabel={kindLabel(ask.kind)}
               answered={answered.get(ask.key)?.choice ?? null}
+              outcome={answered.get(ask.key)?.outcome ?? null}
               closedElsewhere={!openKeys.has(ask.key) && !answered.has(ask.key)}
               pending={pending.get(ask.key) ?? null}
               error={errors.get(ask.key) ?? null}
@@ -1466,12 +1474,14 @@ export function WorkflowInbox({
               forkAsking={asking}
               forkBeside={beside}
               forkAskedAnother={askedAnother}
-              onAskAbout={askThread === null && !asking ? null : askAbout}
+              onAskAbout={askThread === null ? null : askAbout}
               viewer={viewer}
               narrow={!wide}
               onBack={() => setReading(false)}
               onReason={(value) =>
-                setReasons((current) => setIn(current, ask.key, value === "" ? undefined : value))
+                setReasons((current) =>
+                  withReason(current, ask.key, { text: value, title: ask.view.title }),
+                )
               }
               onArm={(choice) => setArmed(choice === null ? null : { key: ask.key, choice })}
               onSubmit={(choice) => void submit(selected, choice)}
@@ -1684,6 +1694,7 @@ function InboxPreview({
   ask,
   kindLabel,
   answered,
+  outcome,
   closedElsewhere,
   pending,
   error,
@@ -1714,6 +1725,7 @@ function InboxPreview({
   readonly ask: WorkflowInboxAsk;
   readonly kindLabel: string;
   readonly answered: string | null;
+  readonly outcome: Answered["outcome"] | null;
   readonly closedElsewhere: boolean;
   readonly pending: string | null;
   readonly error: string | null;
@@ -1748,7 +1760,7 @@ function InboxPreview({
   readonly onAskAbout: ((opener: HTMLButtonElement) => void) | null;
 }) {
   const gt = useGT();
-  const reason = useAtomValue(workflowReasonsAtom(environmentId)).get(ask.key) ?? "";
+  const reason = useAtomValue(workflowReasonsAtom(environmentId)).get(ask.key)?.text ?? "";
   const [reasonFocused, setReasonFocused] = useState(false);
   const { view } = ask;
   const { run } = row;
@@ -1904,10 +1916,26 @@ function InboxPreview({
           </p>
         ) : answered !== null ? (
           <p className="flex items-center gap-2 text-sm">
-            <CheckIcon aria-hidden className="size-4 text-success" />
-            <T>
-              Answered <Var>{answered}</Var>. The run goes on without you.
-            </T>
+            {outcome === "used" ? (
+              <>
+                <CheckIcon aria-hidden className="size-4 text-success" />
+                <T>
+                  Answered <Var>{answered}</Var>. The run goes on without you.
+                </T>
+              </>
+            ) : outcome === "checking" ? (
+              <>
+                <Spinner className="size-4" />
+                <T>
+                  Sent <Var>{answered}</Var>. Waiting for the run to take it.
+                </T>
+              </>
+            ) : (
+              <T>
+                Sent <Var>{answered}</Var>, but the run hasn’t shown that it took it. Open the run
+                to check.
+              </T>
+            )}
           </p>
         ) : (
           <>
@@ -2198,7 +2226,7 @@ function LinkedViewer({
         </Button>
         {forkAskedAnother ? (
           <span className="min-w-0 flex-1 truncate text-xs text-warning-foreground" role="status">
-            <T>Another step’s thread, not this question’s</T>
+            <T>May not be this question’s thread</T>
           </span>
         ) : (
           <span className="flex-1" />

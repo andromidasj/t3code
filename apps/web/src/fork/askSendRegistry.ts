@@ -1,32 +1,17 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
-import { planAdvanceToNextThread } from "~/advanceToNextThread";
-
 import { askPanelKey } from "./askPanelStore";
-import { hasAskPicks, skippedAllAsks } from "./askPicks";
 
-const sends = new Map<string, () => void>();
+const panels = new Map<string, () => boolean>();
 
-export function registerAskSend(key: string, send: () => void): () => void {
-  sends.set(key, send);
+/** `send` does what the panel's send-and-next key does, or returns false with nothing to send. */
+export function registerAskPanel(key: string, send: () => boolean): () => void {
+  panels.set(key, send);
   return () => {
-    if (sends.get(key) === send) sends.delete(key);
+    if (panels.get(key) === send) panels.delete(key);
   };
 }
 
-/**
- * What send-and-next does with nothing typed: sends the thread's picks on their own, or goes on
- * when its asks were all left for later. False when neither applies.
- */
-export function sendAskPicksAlone(ref: ScopedThreadRef | null): boolean {
-  if (ref === null) return false;
-  if (skippedAllAsks(ref)) {
-    const advance = planAdvanceToNextThread(ref);
-    advance?.();
-    return advance !== null;
-  }
-  if (!hasAskPicks(ref)) return false;
-  const send = sends.get(askPanelKey(ref));
-  send?.();
-  return send !== undefined;
-}
+/** The send-and-next key pressed in an empty message box; false when the panel has no use for it. */
+export const sendFromAskPanel = (ref: ScopedThreadRef | null): boolean =>
+  ref !== null && panels.get(askPanelKey(ref))?.() === true;

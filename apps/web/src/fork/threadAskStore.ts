@@ -21,7 +21,13 @@ import {
   type SavedAskLog,
 } from "./threadAskCache";
 import { readThreadAskLog } from "./threadAskReads";
-import { askOutcomes, askVersion, openAsks, type AskOutcome } from "./threadAsks.logic";
+import {
+  askOutcomes,
+  askVersion,
+  openAsks,
+  type AskOutcome,
+  type ThreadAsk,
+} from "./threadAsks.logic";
 
 const READ_CONCURRENCY = 2;
 const RETRY_AFTER_MS = 5 * 60_000;
@@ -114,41 +120,21 @@ export const threadAskCache = createThreadAskCache({
 });
 onEnvironmentRemoved(threadAskCache.clearEnvironment);
 
-/**
- * Answers on their way out, by thread: their asks step aside until the conversation shows the
- * message, and come back if it never does.
- */
+/** The asks with an answer on its way out, by thread, each open until its conversation says not. */
 export const useSendingAsksStore = create<Readonly<Record<string, ReadonlySet<string>>>>(
   () => ({}),
 );
 
-const withoutSending = sharedResult(
-  (
-    open: OpenAsksByThread,
-    sending: Readonly<Record<string, ReadonlySet<string>>>,
-  ): OpenAsksByThread => {
-    if (Object.keys(sending).length === 0) return open;
-    return new Map(
-      [...open].flatMap(([key, asks]) => {
-        const left = asks.filter((ask) => sending[key]?.has(askVersion(ask)) !== true);
-        return left.length === 0 ? [] : [[key, left] as const];
-      }),
-    );
-  },
-);
+/** Every thread's open asks as last read, by sidebar key. */
+export const useOpenAsks = (): OpenAsksByThread =>
+  useSyncExternalStore(threadAskCache.subscribe, threadAskCache.snapshot, threadAskCache.snapshot);
+export const readOpenAsks = (): OpenAsksByThread => threadAskCache.snapshot();
 
-/** Every thread's asks still to answer, as last read, by sidebar key. */
-export function useOpenAsks(): OpenAsksByThread {
-  const open = useSyncExternalStore(
-    threadAskCache.subscribe,
-    threadAskCache.snapshot,
-    threadAskCache.snapshot,
-  );
-  return withoutSending(open, useSendingAsksStore());
+/** The thread's open asks that have no answer on its way. */
+export function readAsksToAnswer(key: string): readonly ThreadAsk[] {
+  const sending = useSendingAsksStore.getState()[key];
+  return (readOpenAsks().get(key) ?? []).filter((ask) => sending?.has(askVersion(ask)) !== true);
 }
-
-export const readOpenAsks = (): OpenAsksByThread =>
-  withoutSending(threadAskCache.snapshot(), useSendingAsksStore.getState());
 
 const NO_OUTCOMES: ReadonlyMap<string, AskOutcome> = new Map();
 const outcomesOf = sharedResult(askOutcomes);

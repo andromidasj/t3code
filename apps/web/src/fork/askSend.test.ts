@@ -56,6 +56,12 @@ it("stops an answer whose ask was answered elsewhere, asked anew or can't be che
   say("m2", "assistant", ask("ship", "Ship it tomorrow?"));
   expect(await both.check()).toBe("changed");
   both.release();
+  const slow = { ...cache, readNow: () => new Promise<never>(() => {}) };
+  const unread = holdAsks(REF, [name!], slow)!;
+  const checked = unread.check();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await checked).toBe("unread");
+  unread.release();
   say("m3", "user", askAnswerMessage([{ ask: name!, answer: "No" }]));
   expect(await holdAsks(REF, [name!], cache)!.check()).toBe("changed");
 });
@@ -98,16 +104,16 @@ it("looks for an answer whose send failed, and holds its ask until it knows", as
   expect(known).toBe(false);
 });
 
-it("keeps a sent answer's asks aside until the conversation shows it, or it never does", async () => {
+it("keeps a sent answer's asks aside until the conversation shows it, or is read twice without it", async () => {
   const { cache, say } = thread();
   say("m1", "assistant", ask("ship", "Ship it?"));
   cache.request([], new Set(["mac:t1"]));
   const [ship] = await cache.readNow(REF);
   const sending = () => askSending(REF, askVersion(ship!));
   const lost = holdAsks(REF, [ship!], cache)!.sent("m2");
-  await vi.advanceTimersByTimeAsync(4_000);
+  await vi.advanceTimersByTimeAsync(2_000);
   expect(sending()).toBe(true);
-  await vi.advanceTimersByTimeAsync(80_000);
+  await vi.advanceTimersByTimeAsync(1_000);
   await lost;
   expect(sending()).toBe(false);
   expect(cache.snapshot().size).toBe(1);

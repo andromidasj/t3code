@@ -11,9 +11,9 @@ import {
   type AskTry,
   type UnsentPick,
 } from "./askPanel.logic";
-import { dropAskFiles, readAskFiles } from "./askFiles";
+import { dropAskFiles, readAskFiles, releaseAskFiles } from "./askFiles";
 import { sidebarThreadKey } from "./sidebarHierarchy";
-import type { OpenAsksByThread } from "./threadAskCache";
+import { readAsksToAnswer } from "./threadAskStore";
 import { askVersion, type ThreadAsk } from "./threadAsks.logic";
 
 /**
@@ -44,7 +44,9 @@ export const readAskPanel = (
   asks: readonly ThreadAsk[],
   state: AskPanelState = read(key),
 ): AskPanelModel =>
-  askPanelModel(asks, state, (version) => readAskFiles(key, version).map(({ id }) => id));
+  askPanelModel(asks, state, (version) =>
+    readAskFiles(key, version).map(({ revision }) => revision),
+  );
 
 /** Keeps the change to `version`, and opens the next ask left, or stays on it when none is. */
 function goOn(
@@ -124,18 +126,7 @@ export function writeAsk(key: string, ask: ThreadAsk, text: string): void {
 
 export const setAskProblem = (key: string, problem: string | null): void => patch(key, { problem });
 
-function forget(key: string, versions: readonly string[]): void {
-  for (const version of versions) dropAskFiles(key, version);
-  const { picks, words, writing, tried } = read(key);
-  patch(key, {
-    picks: omit(picks, versions),
-    words: omit(words, versions),
-    tried: omit(tried, versions),
-    writing: new Set([...writing].filter((version) => !versions.includes(version))),
-  });
-}
-
-/** Notes what a send that seemed to fail carried for each ask. */
+/** Notes what a message carried for each ask. */
 export const tryAsks = (key: string, tried: Readonly<Record<string, AskTry>>): void =>
   patch(key, { tried: { ...read(key).tried, ...tried } });
 
@@ -167,17 +158,37 @@ export function skipAsk(key: string, asks: readonly ThreadAsk[], version: string
   return next;
 }
 
-/** Forgets the picks an answer took along, and anything else begun for their asks. */
-export function clearSentPicks(key: string, asks: readonly ThreadAsk[]): void {
-  forget(key, asks.map(askVersion));
-  patch(key, { opened: null });
+/**
+ * The answers went out as `tried` says. Their drafts stay, and show again should the message be
+ * withdrawn before its bot takes it; words set aside for a `chosen` answer go.
+ */
+export function noteSentAsks(
+  key: string,
+  tried: Readonly<Record<string, AskTry>>,
+  chosen: readonly string[],
+): void {
+  for (const version of Object.keys(tried)) {
+    if (chosen.includes(version)) dropAskFiles(key, version);
+    else releaseAskFiles(key, version);
+  }
+  tryAsks(key, tried);
+  patch(key, { words: omit(read(key).words, chosen), opened: null });
 }
 
-/** The threads whose every open ask was skipped, which moving on passes over. */
-export const readSkippedThreads = (asks: OpenAsksByThread): ReadonlySet<string> =>
-  new Set(
-    [...asks].flatMap(([key, open]) => {
-      const { skipped } = read(key);
-      return open.every((ask) => skipped.has(askVersion(ask))) ? [key] : [];
-    }),
-  );
+/**
+ * The threads whose open asks moving on passes over: each was `skipped` or has its answer on its
+ * way, or all of them do (`sent`).
+ */
+export function readPassedOver(keys: readonly string[]): {
+  readonly skipped: ReadonlySet<string>;
+  readonly sent: ReadonlySet<string>;
+} {
+  const skipped = new Set<string>();
+  const sent = new Set<string>();
+  for (const key of keys) {
+    const asks = readAsksToAnswer(key);
+    if (asks.length === 0) sent.add(key);
+    else if (asks.every((ask) => read(key).skipped.has(askVersion(ask)))) skipped.add(key);
+  }
+  return { skipped, sent };
+}

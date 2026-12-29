@@ -204,12 +204,8 @@ const ANSWER_COMMENT = new RegExp(
 export const withoutAnswerMarkers = (text: string): string =>
   text.includes("<!--") ? text.replace(ANSWER_COMMENT, "") : text;
 
-const ANSWER_FILES = new RegExp(
-  `(?:^\\(see attached\\)[ \\t]*<!--\\s*ask:${ASK_ID}\\s+answered|<!--\\s*ask:${ASK_ID}\\s+answered(?::\\S+)?\\s*-->[ \\t]*\\nAttached: )`,
-  "mu",
-);
-/** Whether a sent message says which of its files answer an ask. */
-export const namesAnswerFiles = (text: string): boolean => ANSWER_FILES.test(text);
+/** Whether the message answers an ask, as the panel over the message box writes it. */
+export const answersAsk = (text: string): boolean => withoutAnswerMarkers(text) !== text;
 
 export function askLogEntry(message: AskMessage): AskLogEntry {
   const events: readonly AskEvent[] =
@@ -320,18 +316,18 @@ const withoutMarkers = (text: string) =>
   text.replace(TYPED_ANSWER, "(ask ").replace(/<!--(?=\s*ask:)/gu, "<!- -");
 
 /**
- * One ordinary message that names each question and its answer in words, then whatever the user
- * typed along. The ask's id, for the bot, goes in a comment, which the clients leave out.
+ * One ordinary message that names each question and its answer in words. The ask's id, for the
+ * bot, goes in a comment, which the clients leave out.
  */
-export function askAnswerMessage(answers: readonly AskAnswer[], note = ""): string {
-  const parts = answers.map(({ ask, answer, files = [] }) => {
-    const said = withoutMarkers(answer.trim() || ATTACHED_ANSWER);
-    const attached = withoutMarkers(files.join(", ").replace(/\s+/gu, " "));
-    return [
-      `**${withoutMarkers(ask.question)}**`,
-      `${said} <!-- ask:${ask.id} answered:${ask.messageId} -->`,
-      ...(files.length === 0 ? [] : [`Attached: ${attached}`]),
-    ].join("\n");
-  });
-  return [...parts, ...(note.trim() === "" ? [] : [note.trim()])].join("\n\n");
-}
+export const askAnswerMessage = (answers: readonly AskAnswer[]): string =>
+  answers
+    .map(({ ask, answer, files = [] }) => {
+      const said = withoutMarkers(answer.trim() || ATTACHED_ANSWER);
+      const attached = withoutMarkers(files.join(", ").replace(/\s+/gu, " "));
+      return [
+        `**${withoutMarkers(ask.question)}**`,
+        `${said} <!-- ask:${ask.id} answered:${ask.messageId} -->`,
+        ...(files.length === 0 ? [] : [`Attached: ${attached}`]),
+      ].join("\n");
+    })
+    .join("\n\n");

@@ -55,7 +55,13 @@ vi.mock("../lib/archivedThreadsState", () => ({ refreshArchivedThreadsForEnviron
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
   readEnvironmentServerConfigLoaded: () => true,
-  readThreadShell: () => ({ title: "Thread", projectId: "project", environmentId: "env" }),
+  readThreadShell: ({ threadId }: { readonly threadId: string }) => ({
+    title: "Thread",
+    projectId: "project",
+    environmentId: "env",
+    id: threadId,
+    ...cascade.children.find((child) => child.id === threadId),
+  }),
 }));
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand: (command: unknown) =>
@@ -101,6 +107,18 @@ describe("settling a parent", () => {
     expect(settledIds(commands.unsettle).toSorted()).toEqual(
       ["finished-lane", "parent", "running-lane"].toSorted(),
     );
+  });
+
+  it("leaves open a lane that asked something while its parent's own settle was in flight", async () => {
+    commands.settle.mockImplementationOnce(async () => {
+      cascade.children = [
+        { environmentId: env, id: "running-lane" },
+        { environmentId: env, id: "finished-lane", hasPendingUserInput: true },
+      ];
+      return { _tag: "Success", value: undefined };
+    });
+    await useThreadActions().settleThread(parent);
+    expect(settledIds(commands.settle)).toEqual(["parent", "running-lane"]);
   });
 
   it("publishes one Undo only after every lane settles, so it restores the whole cascade", async () => {

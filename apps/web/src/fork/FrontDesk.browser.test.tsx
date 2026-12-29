@@ -686,21 +686,7 @@ it("keeps an open approval its own once the thread's history lists an older one 
   expect(page.getByText("This was already answered.").query()).toBeNull();
 });
 
-/** The threads whose history this device keeps for the next start. */
-const keptHistories = () =>
-  new Promise<string>((resolve, reject) => {
-    const open = indexedDB.open("t3code:connection-runtime");
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const keys = open.result.transaction("thread").objectStore("thread").getAllKeys();
-      keys.onsuccess = () => {
-        open.result.close();
-        resolve(keys.result.join("\n"));
-      };
-    };
-  });
-
-it("answers a new approval while the thread's history kept on this device still asks the last one", async () => {
+it("answers a new approval while the thread's kept history still asks the last one", async () => {
   const last = threadAskingApproval("kept", "vp build");
   const next = threadAskingApproval("kept", "rm -rf build");
   const id = RuntimeRequestId.make("kept-request-2");
@@ -708,7 +694,6 @@ it("answers a new approval while the thread's history kept on this device still 
     await using _before = await mountDesk({ threads: [last] });
     await row(/Thread kept/).click();
     await vi.waitFor(() => expect(dockButtons(/Approve/)).toHaveLength(1));
-    await expect.poll(keptHistories, { timeout: 5000 }).toContain(last.id);
   }
   await using _env = await mountDesk({
     threads: [

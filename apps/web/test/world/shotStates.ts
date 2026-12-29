@@ -1,8 +1,11 @@
 // What RedesignShots.browser.test.tsx opens and shoots. Add a state here to get its screenshots.
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
-import { worldThreadPath, type OpenWorldOptions } from "./fakeWorld";
+import { ENVIRONMENT_ID, switchOffMachine, type FakeThread } from "../fakeEnvironment";
+import { WORKSHOP, worldThreadPath, type OpenWorldOptions } from "./fakeWorld";
+import { WORLD_PROJECTS } from "./worldThreads";
 
 export interface ShotState {
   /** The screenshot's file name, and what `-t` picks. */
@@ -15,6 +18,15 @@ export interface ShotState {
 
 const shows = (text: string | RegExp) =>
   expect.element(page.getByText(text).first(), { timeout: 10_000 }).toBeVisible();
+
+const notInLibrary = ({ projectId }: FakeThread) =>
+  projectId !== WORLD_PROJECTS.library.id && projectId !== WORLD_PROJECTS.reading.id;
+
+const TIDE_ALERTS = {
+  environmentId: ENVIRONMENT_ID,
+  threadId: ThreadId.make("tide-alerts"),
+  title: "Tide alerts for small boats",
+};
 
 const openCrew = async () => {
   await page.getByRole("button", { name: /^Crew/ }).first().click({ timeout: 10_000 });
@@ -39,6 +51,37 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
     name: "ws-overview-split",
     path: "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/double-booking",
     ready: () => shows("What the second skipper sees"),
+  },
+  {
+    name: "ws-overview-calm",
+    path: "/",
+    // A Space with nothing in it yet.
+    options: { space: "library", threads: (threads) => threads.filter(notInLibrary) },
+    ready: () => shows("Nothing underway"),
+  },
+  {
+    name: "ws-overview-offline",
+    path: "/",
+    options: {
+      workshop: true,
+      threads: (threads) =>
+        threads.map((thread) =>
+          thread.id === "tides-backfill"
+            ? { ...thread, machine: WORKSHOP, launchedBy: undefined, delegatedFrom: TIDE_ALERTS }
+            : thread,
+        ),
+    },
+    ready: async () => {
+      await shows("Workshop");
+      switchOffMachine(WORKSHOP);
+      await shows("Workshop, offline");
+    },
+  },
+  {
+    name: "ws-overview-board-failed",
+    path: "/",
+    options: { board: () => ({}) },
+    ready: () => shows("Fill the gap in last year's readings"),
   },
   {
     name: "ws-crew",

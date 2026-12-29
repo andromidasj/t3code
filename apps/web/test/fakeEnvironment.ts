@@ -38,11 +38,12 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/provi
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { ServerConfig } from "@t3tools/contracts/server";
 import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
-import type {
-  ConnectionAttemptError,
-  ConnectionCatalogEntry,
-  EnvironmentConnectionLease,
-  RouteCheck,
+import {
+  ConnectionTransientError,
+  type ConnectionAttemptError,
+  type ConnectionCatalogEntry,
+  type EnvironmentConnectionLease,
+  type RouteCheck,
 } from "@t3tools/client-runtime/connection";
 import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
@@ -259,7 +260,7 @@ export interface FakeThread {
    * Makes this a lane a bot launched over MCP from that thread in this environment: no parent in
    * its lineage, only a first message (`turn-item:message:<id>`) whose sender names the launcher.
    */
-  readonly launchedBy?: ThreadId;
+  readonly launchedBy?: ThreadId | undefined;
   /** When it last moved (an ISO time), instead of the fixtures' shared time. */
   readonly activeAt?: string;
   /** Makes this a lane an agent delegated from that thread with `delegate_task`. */
@@ -817,6 +818,20 @@ const session: Omit<EnvironmentConnectionLease["session"], "client"> = {
   closed: Effect.never,
 };
 
+const MACHINE_OFF = new ConnectionTransientError({ reason: "network", detail: "Switched off" });
+/** The machines a test switched off, and what closes the sessions they had. */
+const machinesOff = new Set<EnvironmentId>();
+const closeSession = new Map<EnvironmentId, Deferred.Deferred<never, ConnectionAttemptError>>();
+
+/** Takes a connected machine offline: its session closes, and none opens until it is back on. */
+export function switchOffMachine(environmentId: EnvironmentId): void {
+  machinesOff.add(environmentId);
+  const closed = closeSession.get(environmentId);
+  if (closed !== undefined) Effect.runSync(Deferred.fail(closed, MACHINE_OFF));
+}
+export const switchOnMachine = (environmentId: EnvironmentId) =>
+  void machinesOff.delete(environmentId);
+
 /**
  * Stands in for client-runtime's ConnectionDriver: every connection opens the session above, so
  * a second registered machine starts with the same project and threads. Live updates reach only
@@ -827,8 +842,12 @@ export const fakeDriver = {
     entry: ConnectionCatalogEntry,
   ): Effect.Effect<EnvironmentConnectionLease, ConnectionAttemptError, Scope.Scope> =>
     // Like the real driver, a connection is not up until its session is ready.
-    session.ready.pipe(
-      Effect.as({
+    Effect.gen(function* () {
+      if (machinesOff.has(entry.target.environmentId)) return yield* MACHINE_OFF;
+      yield* session.ready;
+      const closed = yield* Deferred.make<never, ConnectionAttemptError>();
+      closeSession.set(entry.target.environmentId, closed);
+      return {
         prepared: {
           environmentId: entry.target.environmentId,
           label: entry.target.label,
@@ -837,10 +856,14 @@ export const fakeDriver = {
           httpAuthorization: null,
           target: entry.target,
         },
-        session: { ...session, client: clientOf(entry.target.environmentId) },
+        session: {
+          ...session,
+          client: clientOf(entry.target.environmentId),
+          closed: Deferred.await(closed),
+        },
         refusedRouteIds: [],
-      }),
-    ),
+      };
+    }),
   preflight: () => Effect.succeed(true),
   checkHost: () => Effect.succeed<RouteCheck>("unchecked"),
 };

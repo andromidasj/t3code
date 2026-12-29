@@ -35,6 +35,7 @@ import { __isBoardReadingForTests, __resetBoardDataForTests } from "~/fork/board
 import { DEFAULT_FORK_SETTINGS, updateForkSettings, type InboxLayout } from "~/fork/forkSettings";
 import { useInboxUiStore } from "~/fork/inboxUiStore";
 import { resetLauncherCache } from "~/fork/useLaunchedLanes";
+import { resetLaneOwners } from "~/fork/workstreamOwnerStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { setAppearanceMode } from "~/hooks/useTheme";
 import { useRightPanelStore } from "~/rightPanelStore";
@@ -47,6 +48,7 @@ import {
   ENVIRONMENT_ID,
   installFakeEnvironment,
   launchedLaneWithHistory,
+  switchOnMachine,
   threadWithHistory,
   type FakeThread,
 } from "../fakeEnvironment";
@@ -266,6 +268,8 @@ export interface OpenWorldOptions {
   readonly height?: number;
   /** Changes the world's threads first: drop some, or add one built with `fakeWorldThread`. */
   readonly threads?: (threads: ReadonlyArray<FakeThread>) => ReadonlyArray<FakeThread>;
+  /** Connects the second machine too. */
+  readonly workshop?: boolean;
   /** Changes the Board first. */
   readonly board?: (board: ReturnType<typeof worldBoard>) => unknown;
 }
@@ -297,6 +301,7 @@ export async function openWorld(path: string, options: OpenWorldOptions = {}) {
       localStorage.removeItem(key);
     }
   }
+  resetLaneOwners();
   useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
   useInboxUiStore.setState({
     expandedKey: null,
@@ -331,12 +336,14 @@ export async function openWorld(path: string, options: OpenWorldOptions = {}) {
   stack.defer(() =>
     vi.waitFor(() => expect(__isBoardReadingForTests()).toBe(false), { timeout: 5000 }),
   );
+  if (options.workshop) stack.use(await connectWorkshop());
   return { router, now, [Symbol.asyncDispose]: () => stack.disposeAsync() };
 }
 
 /** A second machine, connected until disposed; `machine` on a thread puts it there. */
 export const WORKSHOP = EnvironmentId.make("environment-workshop");
 export async function connectWorkshop(): Promise<AsyncDisposable> {
+  switchOnMachine(WORKSHOP);
   const at = { environmentId: WORKSHOP, connectionId: "workshop", label: "Workshop" };
   await runAtomCommand(
     appAtomRegistry,

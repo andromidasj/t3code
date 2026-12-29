@@ -2,7 +2,7 @@
 import type * as Context from "effect/Context";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -12,11 +12,12 @@ import "./InboxPage";
 import {
   dispatchedCommands,
   ENVIRONMENT_ID,
+  switchOffMachine,
   updateFakeThread,
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
-import { connectWorkshop, openWorld, WORKSHOP, worldThreadPath } from "../../test/world/fakeWorld";
+import { openWorld, WORKSHOP, worldThreadPath } from "../../test/world/fakeWorld";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Inbox suite's harness: a fake driver for the environment's socket
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -32,10 +33,24 @@ const WAIT = { timeout: 10_000 };
 const under = (effort: string) => page.getByRole("list", { name: `Under ${effort}` });
 const group = (name: string) => page.getByRole("region", { name, exact: true });
 const card = () => page.getByRole("region", { name: /^Request from / });
+/** The world with one thread changed. */
+const changed =
+  (id: string, change: (thread: FakeThread) => Partial<FakeThread>) =>
+  (threads: ReadonlyArray<FakeThread>) =>
+    threads.map((thread) => (thread.id === id ? { ...thread, ...change(thread) } : thread));
 const approvals = () =>
   dispatchedCommands().filter(
     (command) => command.type.includes("approval") || command.type.includes("runtime-request"),
   );
+
+const LANE_OF_TIDE_ALERTS: Partial<FakeThread> = {
+  launchedBy: undefined,
+  delegatedFrom: {
+    environmentId: ENVIRONMENT_ID,
+    threadId: ThreadId.make("tide-alerts"),
+    title: "Tide alerts for small boats",
+  },
+};
 
 /** The thread once its request is answered: at work again, with nothing asked. */
 const answered = (thread: FakeThread): FakeThread => ({
@@ -66,27 +81,13 @@ describe("the overview", () => {
 
   it("finds a failed lane on another machine, and its parent, from where the app lands", async () => {
     await using world = await openWorld("/", {
-      threads: (threads) =>
-        threads.map((thread) =>
-          thread.id === "tides-backfill"
-            ? {
-                ...thread,
-                machine: WORKSHOP,
-                launchedBy: undefined,
-                delegatedFrom: {
-                  environmentId: ENVIRONMENT_ID,
-                  threadId: ThreadId.make("tide-alerts"),
-                  title: "Tide alerts for small boats",
-                },
-              }
-            : thread,
-        ) as ReadonlyArray<FakeThread>,
+      workshop: true,
+      threads: changed("tides-backfill", () => ({ machine: WORKSHOP, ...LANE_OF_TIDE_ALERTS })),
     });
-    await using _workshop = await connectWorkshop();
     const lanes = under("Tide alerts for small boats 🌊🚤");
     const lane = lanes.getByRole("button", { name: /^Fill the gap/ });
     await expect.element(lane, WAIT).toBeVisible();
-    await expect.element(lane.getByText("Workshop")).toBeVisible();
+    await expect.poll(() => lane.element().textContent, WAIT).toContain("Workshop");
     await lane.click();
     await vi.waitFor(() =>
       expect(world.router.state.location.pathname).toBe(`/${WORKSHOP}/tides-backfill`),
@@ -95,6 +96,53 @@ describe("the overview", () => {
     await vi.waitFor(() =>
       expect(world.router.state.location.pathname).toBe(worldThreadPath("tide-alerts")),
     );
+  });
+
+  it("keeps an offline machine's failed lane in sight and says its machine is off", async () => {
+    await using _world = await openWorld("/", {
+      workshop: true,
+      threads: changed("tides-backfill", () => ({ machine: WORKSHOP, ...LANE_OF_TIDE_ALERTS })),
+    });
+    const lane = under("Tide alerts for small boats 🌊🚤").getByRole("button", {
+      name: /^Fill the gap/,
+    });
+    await expect.element(lane.getByText("Workshop", { exact: true }), WAIT).toBeVisible();
+    switchOffMachine(WORKSHOP);
+    await expect.element(lane.getByText("Workshop, offline"), WAIT).toBeVisible();
+    await expect.element(lane.getByText("Failed")).toBeVisible();
+  });
+
+  it("keeps lanes whose parent is gone, as Unlinked in their project", async () => {
+    await using _world = await openWorld("/inbox?inboxTab=workstreams", {
+      threads: (threads) => threads.filter((thread) => thread.id !== "tide-alerts"),
+    });
+    await expect
+      .element(page.getByRole("button", { name: /^Fill the gap/ }).first(), WAIT)
+      .toBeVisible();
+    await expect
+      .element(group("Unlinked in tide-tables").getByText("Compute low water for each pontoon"))
+      .toBeVisible();
+  });
+
+  it("keeps an answer being typed through a Space switch and back", async () => {
+    await using world = await openWorld(
+      "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/double-booking",
+      { layout: "split" },
+    );
+    const composer = page.getByRole("textbox", { name: /^Message / }).first();
+    await composer.click(WAIT);
+    await userEvent.keyboard("Keep the first booking");
+    const space = (name: RegExp) =>
+      page.getByRole("navigation", { name: "Spaces" }).getByRole("button", { name });
+    await space(/^Bakery/).click();
+    await vi.waitFor(() => expect(world.router.state.location.search.inboxItem).toBeUndefined());
+    await space(/^Harbour/).click();
+    await vi.waitFor(() =>
+      expect(world.router.state.location.search.inboxItem).toBe("harbour-hub/double-booking"),
+    );
+    await expect
+      .element(page.getByRole("textbox", { name: /^Message / }).first(), WAIT)
+      .toMatchTextContent("Keep the first booking");
   });
 
   it("finds a lane by search and leaves only its effort", async () => {
@@ -110,22 +158,16 @@ describe("the overview", () => {
 
   it("puts agents' threads without a launcher in a group of their own", async () => {
     await using _world = await openWorld("/inbox?inboxTab=workstreams", {
-      threads: (threads) =>
-        threads.map((thread) =>
-          thread.id === "tides-low-water"
-            ? {
-                ...thread,
-                launchedBy: undefined,
-                items: thread.items.slice(1),
-                shell: {
-                  ...thread.shell,
-                  createdBy: "agent",
-                  creationSource: "mcp",
-                  latestUserAuthoredMessageAt: null,
-                },
-              }
-            : thread,
-        ) as ReadonlyArray<FakeThread>,
+      threads: changed("tides-low-water", (thread) => ({
+        launchedBy: undefined,
+        items: thread.items.slice(1),
+        shell: {
+          ...thread.shell,
+          createdBy: "agent",
+          creationSource: "mcp",
+          latestUserAuthoredMessageAt: null,
+        },
+      })),
     });
     await expect
       .element(
@@ -191,5 +233,42 @@ describe("a child's request", () => {
     await expect.element(card().getByText(/Who keeps it\?/), WAIT).toBeVisible();
     await expect.poll(() => card().getByText("1 of 2").query()).toBeNull();
     expect(approvals()).toHaveLength(1);
+  });
+
+  it("offers no approval for a request that doesn't say what it would do", async () => {
+    await using world = await openWorld(worldThreadPath("berth-calendar"), {
+      threads: changed("calendar-migrate", (thread) => ({
+        items: thread.items.map((item) =>
+          item.type === "approval_request" ? { ...item, prompt: undefined } : item,
+        ) as FakeThread["items"],
+      })),
+    });
+    await card().getByRole("button", { name: "Next request" }).click(WAIT);
+    await expect.element(card().getByText(/doesn't say what it would do/), WAIT).toBeVisible();
+    expect(
+      card()
+        .getByRole("button", { name: /^Approve/ })
+        .query(),
+    ).toBeNull();
+    await card().getByRole("button", { name: "Open thread" }).click();
+    await vi.waitFor(() =>
+      expect(
+        world.router.state.location.pathname === worldThreadPath("calendar-migrate") ||
+          page.getByRole("button", { name: "Back to crew" }).query() !== null,
+      ).toBe(true),
+    );
+  });
+
+  it("answers once while the key is held down", async () => {
+    await using _world = await openWorld(worldThreadPath("berth-calendar"));
+    await card().getByRole("button", { name: "Next request" }).click(WAIT);
+    const approve = card()
+      .getByRole("button", { name: /^Approve/ })
+      .first();
+    await expect.element(approve, WAIT).toBeVisible();
+    (approve.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter>4/}");
+    await vi.waitFor(() => expect(approvals()).toHaveLength(1));
+    expect(approvals()[0]).toMatchObject({ threadId: "calendar-migrate" });
   });
 });

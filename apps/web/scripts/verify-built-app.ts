@@ -284,6 +284,7 @@ interface Step {
 
 /** What the check opens, in order, without a reload between them. Edit the texts when a design moves them. */
 const steps = (thread: (id: string) => string): ReadonlyArray<Step> => [
+  { name: "workstreams", path: "/", shows: ["Winter storage invoices", "Your answer"] },
   { name: "inbox", path: "/inbox", shows: ["Send the 34 winter storage invoices?"] },
   {
     name: "ask",

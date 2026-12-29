@@ -42,6 +42,8 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
 
 const WAIT = { timeout: 10_000 };
 const CRANE_ASK = "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/crane-or-regatta";
+/** An ask whose thread is idle, so its composer sends a message. */
+const STORAGE_ASK = "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/storage-due-date";
 const under = (effort: string) => page.getByRole("list", { name: `Under ${effort}` });
 const group = (name: string) => page.getByRole("region", { name, exact: true });
 const card = () => page.getByRole("region", { name: /^Request from / });
@@ -403,18 +405,18 @@ describe("the overview", () => {
           .getByRole("textbox", { name: /^Message / })
           .first()
           .click(WAIT);
-        await userEvent.keyboard("Friday works{Enter}");
+        await userEvent.keyboard("End of March{Enter}");
       },
-      sent: "Board crane-or-regatta: Friday works",
+      sent: "Board storage-due-date: End of March",
     },
     {
       how: "from its buttons",
       answer: () =>
         page
-          .getByRole("button", { name: /^Regatta at noon/ })
+          .getByRole("button", { name: /^End of the month/ })
           .first()
           .click(WAIT),
-      sent: "Board crane-or-regatta: Regatta at noon",
+      sent: "Board storage-due-date: End of the month",
     },
     {
       how: "to snooze it",
@@ -422,11 +424,11 @@ describe("the overview", () => {
         await page.getByRole("button", { name: "Snooze", exact: true }).first().click(WAIT);
         await page.getByRole("menuitem", { name: "No wake time" }).click();
       },
-      sent: "Board crane-or-regatta: Park",
+      sent: "Board storage-due-date: Park",
     },
   ])("sends an answer $how only on a second press while the Board is down", async (example) => {
     let down = false;
-    await using world = await openWorld(CRANE_ASK, {
+    await using world = await openWorld(STORAGE_ASK, {
       layout: "split",
       board: (board) => () => (down ? "no Board" : board),
     });
@@ -442,8 +444,8 @@ describe("the overview", () => {
       await example.answer();
       await expect.element(page.getByText("The Board couldn't be checked"), WAIT).toBeVisible();
       expect(messages()).toEqual([]);
-      if (example.sent.endsWith("Friday works")) {
-        await expect.element(composer).toMatchTextContent("Friday works");
+      if (example.sent.endsWith("End of March")) {
+        await expect.element(composer).toMatchTextContent("End of March");
       }
       await page.getByRole("button", { name: "Send anyway" }).click();
       await vi.waitFor(() => expect(messages()).toEqual([example.sent]), WAIT);
@@ -492,16 +494,16 @@ describe("the overview", () => {
   it("keeps an answer back when its ask changed while the thread compacted for it", async () => {
     let item: { readonly id: string; ask: string } | undefined;
     const claude = ProviderInstanceId.make("claudeAgent");
-    await using world = await openWorld(CRANE_ASK, {
+    await using world = await openWorld(STORAGE_ASK, {
       layout: "split",
       holdCommand: (command) => command.type === "message.dispatch",
       board: (board) => {
         item = board.desks
           .flatMap((desk): ReadonlyArray<NonNullable<typeof item>> => desk.items)
-          .find(({ id }) => id === "crane-or-regatta");
+          .find(({ id }) => id === "storage-due-date");
         return board;
       },
-      threads: changed("crane-schedule", (thread) => coldOn(claude, thread)),
+      threads: changed("winter-storage", (thread) => coldOn(claude, thread)),
     });
     const texts = () =>
       dispatchedCommands().flatMap((command) =>
@@ -512,9 +514,9 @@ describe("the overview", () => {
       .element(page.getByRole("button", { name: "Compact and send" }).first(), WAIT)
       .toBeVisible();
     await composer.click(WAIT);
-    await userEvent.keyboard("Friday works{Enter}");
+    await userEvent.keyboard("End of March{Enter}");
     await vi.waitFor(() => expect(texts()).toEqual(["/compact"]), WAIT);
-    item!.ask = "Move the crane, the regatta start or both?";
+    item!.ask = "When are the winter and spring storage invoices due?";
     vi.setSystemTime(world.now + 120_000);
     try {
       await acceptPendingCommand();
@@ -524,7 +526,7 @@ describe("the overview", () => {
     } finally {
       vi.useRealTimers();
     }
-    await expect.element(composer, WAIT).toMatchTextContent("Friday works");
+    await expect.element(composer, WAIT).toMatchTextContent("End of March");
     expect(texts()).toEqual(["/compact"]);
   });
 

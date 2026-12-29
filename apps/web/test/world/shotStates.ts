@@ -19,6 +19,10 @@ export interface ShotState {
 const shows = (text: string | RegExp) =>
   expect.element(page.getByText(text).first(), { timeout: 10_000 }).toBeVisible();
 
+/** As `shows`, on the page and not in the sidebar beside it. */
+const lists = (text: string) =>
+  expect.element(page.getByRole("main").getByText(text).first(), { timeout: 10_000 }).toBeVisible();
+
 const notInLibrary = ({ projectId }: FakeThread) =>
   projectId !== WORLD_PROJECTS.library.id && projectId !== WORLD_PROJECTS.reading.id;
 
@@ -39,14 +43,14 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
   {
     name: "ws-overview",
     path: "/",
-    ready: () => shows("Fill the gap in last year's readings"),
+    ready: () => lists("Fill the gap in last year's readings"),
   },
   {
     name: "ws-overview-closed",
     path: "/",
     // With the sidebar closed.
     ready: async () => {
-      await shows("Fill the gap in last year's readings");
+      await lists("Fill the gap in last year's readings");
       await page.getByRole("button", { name: "Toggle main sidebar" }).first().click();
       await expect
         .element(page.getByText("In other Spaces").first(), { timeout: 5_000 })
@@ -57,7 +61,7 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
     name: "ws-overview-library",
     path: "/",
     options: { space: "library" },
-    ready: () => shows("Barcode scanner skips the last digit"),
+    ready: () => lists("Barcode scanner skips the last digit"),
   },
   {
     name: "ws-overview-split",
@@ -84,16 +88,16 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
         ),
     },
     ready: async () => {
-      await shows("Workshop");
+      await lists("Workshop");
       switchOffMachine(WORKSHOP);
-      await shows("Workshop, offline");
+      await lists("Offline");
     },
   },
   {
     name: "ws-overview-board-failed",
     path: "/",
     options: { board: () => ({}) },
-    ready: () => shows("Fill the gap in last year's readings"),
+    ready: () => lists("Fill the gap in last year's readings"),
   },
   {
     name: "ws-crew",
@@ -129,7 +133,7 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
   {
     name: "inbox-list",
     path: "/inbox",
-    ready: () => shows("Send the 34 winter storage invoices?"),
+    ready: () => shows("No other asks"),
   },
   {
     name: "ask-split",

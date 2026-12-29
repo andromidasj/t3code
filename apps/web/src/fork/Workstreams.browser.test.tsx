@@ -17,6 +17,7 @@ import {
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
+import { readForkSettings } from "./forkSettings";
 import { openWorld, WORKSHOP, worldThreadPath } from "../../test/world/fakeWorld";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Inbox suite's harness: a fake driver for the environment's socket
@@ -141,16 +142,15 @@ describe("the overview", () => {
   });
 
   it("asks where an ask's answers go, and snoozes nothing, once its thread is gone", async () => {
-    await using _world = await openWorld("/inbox?inboxTab=needs", {
-      threads: (threads) =>
-        threads.filter(({ id }) => id !== "crane-schedule" && id !== "harbour-desk"),
-    });
-    const row = page.getByRole("listitem").filter({ hasText: /crane/i }).first();
-    await expect.element(row, WAIT).toBeVisible();
-    (row.element() as HTMLElement).dispatchEvent(
-      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    await using _world = await openWorld(
+      "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/crane-or-regatta",
+      {
+        layout: "split",
+        threads: (threads) =>
+          threads.filter(({ id }) => id !== "crane-schedule" && id !== "harbour-desk"),
+      },
     );
-    await page.getByRole("menuitem", { name: "Snooze" }).click(WAIT);
+    await page.getByRole("button", { name: "Snooze", exact: true }).first().click(WAIT);
     await page.getByRole("menuitem", { name: "No wake time" }).click();
     await expect.element(page.getByText(/This ask's thread is gone\./), WAIT).toBeVisible();
     expect(dispatchedCommands().filter(({ type }) => type === "message.dispatch")).toEqual([]);
@@ -179,6 +179,12 @@ describe("the overview", () => {
     const space = (name: RegExp) =>
       page.getByRole("navigation", { name: "Spaces" }).getByRole("button", { name });
     await space(/^Bakery/).click();
+    await vi.waitFor(() => expect(readForkSettings().activeSpaceId).toBe("bakery"));
+    // A Space not shown before keeps what is open until something of its own is picked.
+    await page
+      .getByRole("navigation", { name: "Inbox sections" })
+      .getByRole("button", { name: /^Workstreams/ })
+      .click();
     await vi.waitFor(() => expect(world.router.state.location.search.inboxItem).toBeUndefined());
     await space(/^Harbour/).click();
     await vi.waitFor(() =>

@@ -297,6 +297,7 @@ export async function openWorld(path: string, options: OpenWorldOptions = {}) {
   __resetBoardDataForTests();
   resetLauncherCache();
   // What an earlier test left on this device.
+  localStorage.removeItem("chat_thread_sidebar_open");
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith("t3code:fork:") && key !== "t3code:fork:settings:v1") {
       localStorage.removeItem(key);

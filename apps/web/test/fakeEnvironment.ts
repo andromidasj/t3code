@@ -625,10 +625,22 @@ let pendingDispatches: Array<{
   >;
 }> = [];
 let sequence = 1;
-const configSnapshot = () => ({
+/** A second machine a test names itself, by its own name. */
+interface FakeMachine {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+}
+const configOf = (machine: FakeMachine | null): ServerConfig =>
+  machine === null
+    ? serverConfig()
+    : {
+        ...serverConfig(),
+        environment: { ...serverConfig().environment, ...machine },
+      };
+const configSnapshot = (machine: FakeMachine | null = null) => ({
   version: 1 as const,
   type: "snapshot" as const,
-  config: serverConfig(),
+  config: configOf(machine),
 });
 /** Threads that name no machine are on both, unless one of them does. */
 const isOn = (thread: FakeThread, environmentId: EnvironmentId) =>
@@ -656,8 +668,9 @@ const publishSnapshots = () => {
   }
 };
 const configSubscribers = new Set<Queue.Queue<ReturnType<typeof configSnapshot>>>();
-const subscribeConfig = () =>
-  subscribe([configSnapshot()], (queue) => {
+const subscribeConfig = (machine: FakeMachine | null = null) =>
+  subscribe([configSnapshot(machine)], (queue) => {
+    if (machine !== null) return () => {};
     configSubscribers.add(queue);
     return () => {
       configSubscribers.delete(queue);
@@ -796,7 +809,7 @@ const handlers: Record<string, RpcHandler> = {
         if (vcsStatusSubscriber === queue) vcsStatusSubscriber = null;
       };
     }),
-  [WS_METHODS.subscribeServerConfig]: subscribeConfig,
+  [WS_METHODS.subscribeServerConfig]: () => subscribeConfig(),
 };
 
 // Unanswered calls stay pending, like a server that has not replied yet.
@@ -812,7 +825,7 @@ const clientOf = (environmentId: EnvironmentId) =>
 
 const session: Omit<EnvironmentConnectionLease["session"], "client"> = {
   initialConfig: Effect.sync(serverConfig),
-  subscribeServerConfig: subscribeConfig,
+  subscribeServerConfig: () => subscribeConfig(),
   ready: Effect.void,
   probe: Effect.void,
   inboundFrames: Effect.succeed(0),
@@ -849,6 +862,9 @@ export const fakeDriver = {
       yield* session.ready;
       const closed = yield* Deferred.make<never, ConnectionAttemptError>();
       closeSession.set(entry.target.environmentId, closed);
+      const { environmentId, label } = entry.target;
+      const named = threads.some((thread) => thread.machine === environmentId);
+      const machine = named ? { environmentId, label } : null;
       return {
         prepared: {
           environmentId: entry.target.environmentId,
@@ -861,6 +877,8 @@ export const fakeDriver = {
         session: {
           ...session,
           client: clientOf(entry.target.environmentId),
+          initialConfig: Effect.sync(() => configOf(machine)),
+          subscribeServerConfig: () => subscribeConfig(machine),
           closed: Deferred.await(closed),
         },
         refusedRouteIds: [],

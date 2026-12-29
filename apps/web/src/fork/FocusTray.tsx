@@ -267,9 +267,7 @@ export function FocusAskTray(props: {
       destination={
         placed === null ? (
           <>
-            <span className="truncate">
-              {destination.gone ? gt`Its thread is gone` : gt`Nowhere to send answers yet`}
-            </span>
+            <span className="truncate">{gt`Nowhere to send answers yet`}</span>
             {destination.gone && answer.open ? routeMenu : null}
           </>
         ) : (

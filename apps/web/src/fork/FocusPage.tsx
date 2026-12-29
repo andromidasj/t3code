@@ -270,6 +270,7 @@ export function FocusPage() {
   // The sitting as it can be gone through now: a row whose machine is away is stepped over.
   const shownQueue = (queue = readFocusQueue(spaceKey)) =>
     shownFocusQueue(queue, (key) => key === currentKey || focus.rows.has(key));
+  const heldKey = useFocusHold((state) => state.held?.key ?? null);
   const left = useRef(false);
   const advance = useStableCallback((key: string) => {
     // An answer can go through after the page, or the ask, was left: the user is elsewhere now.
@@ -429,6 +430,11 @@ export function FocusPage() {
         : gt({
             context: "names the decision after this one",
           })`Next: ${{ title: nameOf(followingRow) }}`;
+  // A chat, the list and an ask that can't be read have no tray to offer it in.
+  const undoHere =
+    shown !== null
+      ? replying || expanded
+      : routeKey !== null || (inWait && !wait.some((row) => row.key === heldKey));
   const otherUrgent = focus.urgent.filter((row) => row.key !== currentKey);
 
   return (
@@ -461,9 +467,7 @@ export function FocusPage() {
             )}
             <div className="min-w-0 flex-1" />
             <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
-              {/* A chat, or an ask that can't be read, has no tray to say it. */}
-              {(shown !== null && (replying || expanded)) ||
-              (shown === null && routeKey !== null) ? (
+              {undoHere ? (
                 <span className="flex px-2 text-muted-foreground">
                   <FocusUndoButton named />
                 </span>

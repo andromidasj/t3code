@@ -230,7 +230,8 @@ function FocusWaitAnswers(props: {
   const openThread = useOpenThread();
   const place = inboxMovePlace(props.focus.all, row.key);
   const owner = scopedLinkRef(row.item.thread ?? row.desk.thread);
-  const options = inlineOptions(boardItemAnswers(row.item));
+  // Opened, it says where the answer can go instead.
+  const options = destination.gone ? null : inlineOptions(boardItemAnswers(row.item));
   const given = answer.held ?? answer.sent?.answer;
   if (!answer.open) {
     return (
@@ -298,11 +299,13 @@ function FocusWaitAnswers(props: {
         )}
       >
         {answer.error ??
-          (placed === null
-            ? gt`Nowhere to send answers yet`
-            : destination.connected
-              ? gt`To ${{ thread: name }}`
-              : gt`Its machine is offline`)}
+          (destination.gone
+            ? gt`Its thread is gone`
+            : placed === null
+              ? gt`Nowhere to send answers yet`
+              : destination.connected
+                ? gt`To ${{ thread: name }}`
+                : gt`Its machine is offline`)}
       </span>
     </div>
   );

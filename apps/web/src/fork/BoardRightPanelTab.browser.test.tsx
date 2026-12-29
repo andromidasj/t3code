@@ -113,6 +113,7 @@ async function setup(stack: DisposableStack, board: object = BOARD) {
     unasked: [],
     failed: [],
     refresh: () => {},
+    catchUp: () => Promise.resolve(),
   });
   stack.defer(() => vi.mocked(useBoardData).mockRestore());
   stack.defer(() => localStorage.removeItem("t3code:fork:board-tab-view"));

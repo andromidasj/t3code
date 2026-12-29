@@ -23,6 +23,7 @@ import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { startWorkspaceFocusIn } from "~/lib/workspaceFocus";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import {
@@ -241,6 +242,8 @@ async function mountFocus(
   const router = getRouter(createMemoryHistory({ initialEntries: [options.path ?? "/inbox"] }));
   await router.load();
   stack.defer(() => router.history.push("/"));
+  // The app starts it as it loads.
+  stack.defer(startWorkspaceFocusIn(document));
   stack.use(await render(<AppRoot router={router} />, { router: false }));
   stack.defer(() =>
     vi.waitFor(() => expect(__isBoardReadingForTests()).toBe(false), { timeout: 5000 }),

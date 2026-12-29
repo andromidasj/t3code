@@ -5,6 +5,7 @@ import {
   holdAnswer,
   leftAnswerDelay,
   releaseHeldAnswer,
+  releaseHeldBefore,
   takeLeftAnswers,
   undoHeldAnswer,
   useFocusHold,
@@ -65,6 +66,20 @@ it("takes an answer back in its place, unsent", async () => {
   expect(send).not.toHaveBeenCalled();
   expect(queue()).toEqual({ order: ["a", "b", "c"], done: ["b"] });
   expect(leftAnswerDelay()).toBeNull();
+});
+
+it("keeps holding the next answer while the one before goes out, and lets it go before any other", () => {
+  const next = vi.fn(() => Promise.resolve(true));
+  holdAnswer("a", "Yes", () => {
+    releaseHeldBefore("a");
+    return new Promise(() => {});
+  });
+  holdAnswer("b", "No", next);
+  releaseHeldBefore("a");
+  expect(next).not.toHaveBeenCalled();
+  releaseHeldBefore("c");
+  expect(next).toHaveBeenCalledOnce();
+  useFocusHold.setState({ going: [] });
 });
 
 it("holds one at a time: the next one sends the one before", () => {

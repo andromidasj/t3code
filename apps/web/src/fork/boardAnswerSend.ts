@@ -44,7 +44,7 @@ import { readWorktreeBaseBranch } from "~/worktreeRepositoryChoiceStore";
 import { plainBoardText } from "./board.logic";
 import { boardAnswerMessage, type BoardAnswerTarget } from "./boardAnswer.logic";
 import type { BoardItem } from "./boardData";
-import { releaseHeldAnswer } from "./focusHold";
+import { releaseHeldBefore } from "./focusHold";
 import {
   clearBoardNewThreadChoice,
   readBoardNewThread,
@@ -56,8 +56,7 @@ const sendingItems = new Set<string>();
 
 /** Takes an item's one in-flight answer, for the Inbox's composer; false while one is going out. */
 export function reserveBoardAnswer(itemKey: string): boolean {
-  // Answers go out in the order they were given.
-  releaseHeldAnswer();
+  releaseHeldBefore(itemKey);
   if (sendingItems.has(itemKey)) return false;
   sendingItems.add(itemKey);
   return true;

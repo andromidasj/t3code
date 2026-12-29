@@ -398,6 +398,7 @@ it("opens on the first decision, and an answer brings the next with the tray whe
   expect(trayBox()).toEqual(box);
   // The second answer sends the first; its own moment is still on.
   await vi.waitFor(() => expect(sentTexts()).toEqual(["Board cover: Harbor photo"]));
+  await expect.element(tray().getByRole("button", { name: /^Undo/ })).toBeVisible();
   await letGo();
   await vi.waitFor(() =>
     expect(sentTexts()).toEqual(["Board cover: Harbor photo", "Board note: Hold"]),

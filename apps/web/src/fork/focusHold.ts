@@ -83,6 +83,11 @@ export function releaseHeldAnswer(): void {
     });
 }
 
+/** Answers go out in the order given: the held one before `key`'s, unless that one was itself held. */
+export function releaseHeldBefore(key: string): void {
+  if (!useFocusHold.getState().going.includes(key)) releaseHeldAnswer();
+}
+
 /** Holds an answer for a moment before `send`; the one before it goes out now. */
 export function holdAnswer(key: string, answer: string, send: () => Promise<boolean>): void {
   releaseHeldAnswer();

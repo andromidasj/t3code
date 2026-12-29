@@ -1,5 +1,6 @@
 import { useGT, part, plural } from "gt-react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { useState } from "react";
 
 import { ProjectFavicon, type ProjectFaviconProject } from "~/components/ProjectFavicon";
 import { RelativeTime } from "~/components/RelativeTime";
@@ -10,6 +11,7 @@ import { cn } from "~/lib/utils";
 import type { ActionNeededRow, ActionNeededThread } from "./actionNeeded.logic";
 import { SpaceTag } from "./spaceLook";
 import type { SidebarSpace } from "./spaces.logic";
+import { useWorkstreamsMode } from "./workstreamsMode";
 
 type Row = ActionNeededRow<ActionNeededThread>;
 
@@ -31,6 +33,9 @@ export function ActionNeededStrip(props: {
 }) {
   const gt = useGT();
   const { rows } = props;
+  // The overview lists this Space's; the other Spaces' wait behind one line.
+  const folds = useWorkstreamsMode();
+  const [open, setOpen] = useState(false);
   if (rows.length === 0) return null;
   const approvals = rows.filter((row) => row.kind === "approval").length;
   const inputs = rows.length - approvals;
@@ -40,6 +45,22 @@ export function ActionNeededStrip(props: {
       : approvals > 0
         ? gt`${plural({ count: approvals }, { one: part`${{ count: approvals }} approval`, other: part`${{ count: approvals }} approvals` })}`
         : gt`${plural({ count: inputs }, { one: part`${{ count: inputs }} question`, other: part`${{ count: inputs }} questions` })}`;
+  const heading = (
+    <>
+      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+      <span className="font-medium text-sidebar-foreground">
+        {folds
+          ? gt({
+              context: "sidebar strip of other Spaces' threads waiting on the user",
+            })`In other Spaces`
+          : gt({ context: "sidebar strip of threads waiting on the user" })`Action needed`}
+      </span>
+      <Badge size="sm" variant="warning">
+        {rows.length}
+      </Badge>
+      <span className="ms-auto truncate text-2xs text-sidebar-muted-foreground">{summary}</span>
+    </>
+  );
   return (
     <section
       data-testid="action-needed-strip"
@@ -47,31 +68,39 @@ export function ActionNeededStrip(props: {
       // Under the saved views, whose chips can wrap down to it, it keeps the gap it leaves the list.
       className="mx-2 mb-1.5 overflow-hidden [[data-testid=sidebar-filter-bar]+&]:mt-1.5 rounded-lg border border-sidebar-border bg-sidebar-control-surface/50"
     >
-      <div className="flex h-7 items-center gap-1.5 px-2.5 text-xs">
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
-        <span className="font-medium text-sidebar-foreground">
-          {gt({ context: "sidebar strip of threads waiting on the user" })`Action needed`}
-        </span>
-        <Badge size="sm" variant="warning">
-          {rows.length}
-        </Badge>
-        <span className="ms-auto truncate text-2xs text-sidebar-muted-foreground">{summary}</span>
-      </div>
-      <ul className="flex max-h-64 flex-col gap-px overflow-y-auto px-1 pb-1">
-        {rows.map((row) => (
-          <ActionNeededRowView
-            key={row.key}
-            row={row}
-            project={
-              row.parent === null
-                ? (props.projectByKey.get(projectKeyOf(row.thread)) ?? null)
-                : (props.projectByKey.get(projectKeyOf(row.parent)) ?? null)
-            }
-            space={row.spaceId === null ? null : (props.spaceById.get(row.spaceId) ?? null)}
-            onOpen={props.onOpen}
+      {folds ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          {heading}
+          <ChevronDownIcon
+            aria-hidden
+            className={cn("size-3 shrink-0 text-sidebar-muted-foreground", !open && "-rotate-90")}
           />
-        ))}
-      </ul>
+        </button>
+      ) : (
+        <div className="flex h-7 items-center gap-1.5 px-2.5 text-xs">{heading}</div>
+      )}
+      {folds && !open ? null : (
+        <ul className="flex max-h-64 flex-col gap-px overflow-y-auto px-1 pb-1">
+          {rows.map((row) => (
+            <ActionNeededRowView
+              key={row.key}
+              row={row}
+              project={
+                row.parent === null
+                  ? (props.projectByKey.get(projectKeyOf(row.thread)) ?? null)
+                  : (props.projectByKey.get(projectKeyOf(row.parent)) ?? null)
+              }
+              space={row.spaceId === null ? null : (props.spaceById.get(row.spaceId) ?? null)}
+              onOpen={props.onOpen}
+            />
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

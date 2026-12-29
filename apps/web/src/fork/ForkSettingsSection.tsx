@@ -35,6 +35,7 @@ import { renameSidebarFilterPreset } from "./sidebarHierarchy";
 import { resolveSpaces } from "./spaces.logic";
 import { isBoardPagesMode, isInboxMode } from "./inboxView";
 import { useDeleteSavedView } from "./useDeleteSavedView";
+import { setWorkstreamsMode, useWorkstreamsMode } from "./workstreamsMode";
 
 /** Settings this fork adds, saved on this Mac only. Shown under Settings, Labs. */
 export function ForkSettingsSection() {
@@ -44,6 +45,7 @@ export function ForkSettingsSection() {
   const alternateKey = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
   const [homeOnLaunch, setHomeOnLaunch] = useHomeOnLaunch();
   const inboxMode = isInboxMode(settings);
+  const workstreams = useWorkstreamsMode();
   const boardPages = isBoardPagesMode(settings);
   const boardUrlInvalid =
     settings.boardUrl.trim() !== "" && normalizeBoardUrl(settings.boardUrl) === null;
@@ -70,6 +72,20 @@ export function ForkSettingsSection() {
           />
         }
       />
+      {inboxMode ? (
+        <SettingsRow
+          devicePreference
+          title={gt`Workstreams`}
+          description={gt`Open on your efforts, each with everything agents run under it, and nest those threads in the sidebar.`}
+          control={
+            <Switch
+              checked={workstreams}
+              onCheckedChange={(checked) => setWorkstreamsMode(Boolean(checked))}
+              aria-label={gt`Workstreams`}
+            />
+          }
+        />
+      ) : null}
       <SettingsRow
         devicePreference
         title={gt`Home profile`}

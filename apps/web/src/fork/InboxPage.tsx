@@ -14,6 +14,7 @@ import {
   HandIcon,
   InboxIcon,
   KeyRoundIcon,
+  LayersIcon,
   LinkIcon,
   ListChecksIcon,
   ListTodoIcon,
@@ -88,6 +89,7 @@ import {
   inboxNeedsRows,
   isInboxRowNow,
   isClosedAsk,
+  listedNeeds,
   type InboxClosedAsk,
   type InboxClosedEntry,
   type InboxItemEntry,
@@ -115,6 +117,7 @@ import {
 import { InboxEmpty, InboxListBody, InboxReadFailed, useInboxListProps } from "./InboxListShell";
 import { useInboxOpened, type InboxOpened } from "./inboxOpened";
 import { useCoveredListPlace } from "./inboxRowDrawing";
+import { NewWorkButton } from "./NewWorkButton";
 import { InboxZero } from "./InboxZero";
 import { InboxSearchField, InboxSearchQuery, SearchHighlight, useInboxSearch } from "./inboxSearch";
 import { inboxSearchKey, setInboxSearch, useInboxUiStore } from "./inboxUiStore";
@@ -180,6 +183,7 @@ import {
   useOpenInboxItem,
   useOpenLastAnswerKey,
 } from "./useInbox";
+import { WorkstreamsOverview } from "./WorkstreamsOverview";
 
 const findEndedRun = (model: InboxModel, key: string): InboxEndedRunEntry | null =>
   model.closed.find(
@@ -204,7 +208,7 @@ export function InboxPage() {
   const tab = useRouteInboxTab();
   const { inboxItem, inboxRequest, inboxFind, inboxFindIn, inboxClosed, inboxRun, inboxProject } =
     useSearch({ from: "/_chat/inbox" });
-  const { all, model: picked, filter, setFilter, data } = useInbox(inboxMode);
+  const { all, model: picked, workstreams, filter, setFilter, data, space } = useInbox(inboxMode);
   const { environments } = useEnvironments();
   const spaceReturn = useInboxUiStore((state) => state.spaceReturn);
   const model = useSearchedInboxModel(picked);
@@ -244,6 +248,10 @@ export function InboxPage() {
   const [shownAsk, setShownAsk] = useState<string | null>(null);
   if (askRow !== null && askRow.key !== shownAsk) setShownAsk(askRow.key);
   if (!inboxMode) return <Navigate to="/" replace />;
+  // The overview's place, on a device that turned it off since.
+  if (tab === "workstreams" && workstreams === null) {
+    return <Navigate to={INBOX_PATH} search={{}} replace />;
+  }
 
   // Every desk of the Space's Board, so one with only Today or jobs can be picked too.
   const desks = data?.desks ?? [];
@@ -382,8 +390,22 @@ export function InboxPage() {
     !filtered &&
     (search ?? "").trim() === "" &&
     unreadAsks === null &&
+    // What Workstreams holds may still wait: never a zero over that.
+    (all.work?.rows.length ?? 0) === 0 &&
     !pending;
   const connectBoard = () => void navigate({ to: "/settings/labs" });
+  const boardFailed =
+    board.error === null ? null : (
+      <InboxBoardFailed
+        machines={board.failed.map(
+          (id) => environments.find((entry) => entry.environmentId === id)?.label ?? "",
+        )}
+        error={board.error}
+        refreshing={board.loading}
+        onRetry={board.refresh}
+      />
+    );
+  const listed = listedNeeds(model);
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none [&_button:enabled]:cursor-pointer">
@@ -439,13 +461,35 @@ export function InboxPage() {
             <InboxAskPanel key={askKey} itemKey={askKey} panelRef={panelRef} />
           ) : !split && detail !== null ? (
             detail.content
+          ) : tab === "workstreams" && workstreams !== null ? (
+            <WorkstreamsOverview
+              key={place}
+              workstreams={workstreams}
+              inbox={all}
+              openKey={selection?.key ?? null}
+              label={labels[tab]}
+              search={search}
+              ready={!firstRead}
+              notice={boardFailed}
+              toolbar={
+                <>
+                  <BoardRefreshStatus
+                    board={{ ...board, error: null }}
+                    onConnect={connectBoard}
+                    outlined
+                  />
+                  <NewWorkButton space={space} board={data} />
+                </>
+              }
+            />
           ) : (
             /* Keyed so the list opens afresh, and takes focus, on each tab and in each Space. */
             <InboxMainList
               key={place}
               openKey={selection?.key ?? null}
               projectPanelRef={projectPanelRef}
-              model={model}
+              model={listed}
+              held={all.work === undefined ? 0 : all.work.rows.length - all.work.loose.length}
               tab={tab}
               label={labels[tab]}
               filtered={filtered}
@@ -458,18 +502,7 @@ export function InboxPage() {
               onRefresh={board.refresh}
               refreshing={board.loading}
               onClearFilter={() => setFilter(NO_INBOX_FILTER)}
-              notice={
-                board.error === null ? null : (
-                  <InboxBoardFailed
-                    machines={board.failed.map(
-                      (id) => environments.find((entry) => entry.environmentId === id)?.label ?? "",
-                    )}
-                    error={board.error}
-                    refreshing={board.loading}
-                    onRetry={board.refresh}
-                  />
-                )
-              }
+              notice={boardFailed}
               toolbar={
                 <>
                   <ListFilterMenu {...filterProps} />
@@ -521,8 +554,12 @@ function useReopenSplit(all: InboxModel, tab: InboxTab, place: string): (() => v
   if (last === null || last.place !== place) return null;
   const { key } = last;
   const ask = findInboxAsk(all, key);
-  if (ask !== null && ask.tab === tab) return () => void openItem(ask.entry.row, { tab });
-  const request = tab === "needs" ? findInboxRequest(all, key) : null;
+  // The overview lists Needs you's asks and requests under their efforts.
+  const listsNeeds = tab === "needs" || tab === "workstreams";
+  if (ask !== null && (ask.tab === tab || (listsNeeds && ask.tab === "needs"))) {
+    return () => void openItem(ask.entry.row, { tab });
+  }
+  const request = listsNeeds ? findInboxRequest(all, key) : null;
   if (request !== null) return () => void openRequest(request);
   if (tab === "running" && all.runs.some((entry) => entry.key === key)) return () => openRun(key);
   if (tab === "projects" && all.projects.some((entry) => entry.key === key)) {
@@ -585,7 +622,12 @@ function InboxFindAsk(props: {
   const open = useStableCallback((resolved: string | null) => {
     const found = resolved === null ? null : findInboxAsk(props.all, resolved);
     if (found !== null) {
-      void openItem(found.entry.row, { tab: found.tab, replace: true });
+      // An ask an effort holds opens from the overview, which lists it.
+      const held =
+        found.tab === "needs" &&
+        props.all.work !== undefined &&
+        !props.all.work.loose.includes(found.entry);
+      void openItem(found.entry.row, { tab: held ? "workstreams" : found.tab, replace: true });
       return;
     }
     const closed = props.all.closed.find(
@@ -643,6 +685,8 @@ function InboxBoardFailed(props: {
 }
 
 function InboxMainList(props: {
+  /** How many asks and requests the Workstreams overview holds instead of Needs you. */
+  held: number;
   /** What the Split layout shows beside the list, whose row is marked; else null. */
   openKey: string | null;
   /** The right panel a project's pull requests open in. */
@@ -906,7 +950,11 @@ function InboxMainList(props: {
     }
   };
 
-  const lanes = tab === "running" ? [...model.lanes.working, ...model.lanes.finished] : [];
+  // Workstreams lists the lanes under their efforts.
+  const lanes =
+    tab === "running" && model.work === undefined
+      ? [...model.lanes.working, ...model.lanes.finished]
+      : [];
   const results = places.size + replies.length + lanes.length;
   const empty = results === 0;
   const listRef = useRef<HTMLDivElement>(null);
@@ -999,6 +1047,7 @@ function InboxMainList(props: {
             filtered={props.filtered}
             query={searching ? (props.search ?? "").trim() : ""}
             unreadAsks={props.unreadAsks}
+            elsewhere={props.held > 0}
             refreshing={props.refreshing}
             onConnect={props.onConnect}
             onRefresh={props.onRefresh}
@@ -1048,11 +1097,29 @@ function InboxMainList(props: {
       )}
       {/* What closed is asks and jobs, so the projects' list doesn't lead there. */}
       {tab === "closed" || tab === "projects" ? null : (
-        <div className="flex px-1.5">
+        <div className="flex flex-wrap px-1.5">
+          {tab === "needs" && props.held > 0 ? <InboxHeldLink count={props.held} /> : null}
           <InboxRecentlyClosedLink count={model.closed.length} />
         </div>
       )}
     </InboxListBody>
+  );
+}
+
+/** After Needs you's rows: the asks and requests the overview lists under their efforts. */
+function InboxHeldLink(props: { count: number }) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  return (
+    <Button
+      size="xs"
+      variant="ghost-muted"
+      onClick={() => void navigate({ to: INBOX_PATH, search: inboxTabSearch("workstreams") })}
+    >
+      <LayersIcon />
+      {gt({ context: "link to the asks listed with the efforts they belong to" })`In Workstreams`}
+      <span className="tabular-nums">{props.count}</span>
+    </Button>
   );
 }
 
@@ -1081,6 +1148,8 @@ function InboxTabEmpty(props: {
   /** The list's search, or empty while none. */
   readonly query: string;
   readonly unreadAsks: { readonly desk: string | null } | null;
+  /** The Workstreams overview holds asks and requests this list leaves out. */
+  readonly elsewhere: boolean;
   readonly refreshing: boolean;
   readonly onConnect: (() => void) | null;
   readonly onRefresh: () => void;
@@ -1108,8 +1177,15 @@ function InboxTabEmpty(props: {
               ...{
                 needs: {
                   icon: InboxIcon,
-                  title: gt`Nothing needs you`,
-                  detail: gt`Asks from your bots show up here.`,
+                  title: props.elsewhere ? gt`No other asks` : gt`Nothing needs you`,
+                  detail: props.elsewhere
+                    ? gt`What waits on you is under its effort in Workstreams.`
+                    : gt`Asks from your bots show up here.`,
+                },
+                workstreams: {
+                  icon: LayersIcon,
+                  title: gt`Nothing underway`,
+                  detail: gt`Start a thread, and it shows here with everything its agents run.`,
                 },
                 running: {
                   icon: BotIcon,

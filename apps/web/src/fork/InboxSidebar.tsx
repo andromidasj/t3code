@@ -1,7 +1,7 @@
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { AlarmClockIcon, BotIcon, FolderKanbanIcon, InboxIcon } from "lucide-react";
+import { AlarmClockIcon, BotIcon, FolderKanbanIcon, InboxIcon, ListTreeIcon } from "lucide-react";
 import { useEffect, useLayoutEffect } from "react";
 
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
@@ -58,10 +58,15 @@ import type { SpaceScope } from "./spacesView.logic";
 import { useInboxShown } from "./InboxItemScope";
 import { useInboxUiStore } from "./inboxUiStore";
 import { useInbox, useOpenInboxItem, useOpenInboxRequest } from "./useInbox";
+import { countNeeds, type WorkstreamsModel } from "./workstreams.logic";
+import { useInboxHomeTab, useWorkstreamsMode } from "./workstreamsMode";
 
 export function useInboxTabLabels(): Readonly<Record<InboxTab, string>> {
   const gt = useGT();
   return {
+    workstreams: gt({
+      context: "inbox tab of the user's efforts and what runs under them",
+    })`Workstreams`,
     needs: gt({ context: "inbox tab of asks waiting on the user" })`Needs you`,
     running: gt({ context: "inbox list of answered asks a bot is acting on" })`Running`,
     projects: gt({ context: "inbox list of the bots' projects" })`Projects`,
@@ -80,11 +85,15 @@ export function Age(props: { at: string }) {
   return relative.status === "relative" ? <>{relative.label}</> : null;
 }
 
-/** Whether "/" lands on the shown Space's Inbox: the section it last showed. */
+/**
+ * Whether "/" lands on the shown Space's Inbox: the section it last showed, or always while
+ * Workstreams is on, whose overview it opens.
+ */
 export function useForkInboxHome(): boolean {
   const inboxMode = useInboxMode();
   const view = useLastSidebarView(useActiveSpaceViewKey());
-  return inboxMode && view === "inbox";
+  const workstreams = useWorkstreamsMode();
+  return workstreams || (inboxMode && view === "inbox");
 }
 
 /**
@@ -109,17 +118,19 @@ function useSidebarSection(
   const openRequest = useOpenInboxRequest();
   const board = useAnsweredBoardData(useInboxMode());
   const router = useRouter();
+  const home = useInboxHomeTab();
   // The tab's list where its open ask closed or left it puts focus near it (focusInboxList). A
   // Space switch also brings back where that place was scrolled. Either way a remembered ask its
   // Board hasn't read yet (or failed to) stays the place: its list shows meanwhile, under the
   // ask's route, which is returned to wait on. `replace` takes that route's place.
   const openInboxPlace = useStableCallback((spaceSwitch: boolean, replace: boolean = false) => {
     const left = readSidebarViewRoute(spaceId);
-    const tab = readInboxTab(left.inbox?.tab) ?? "needs";
+    const tab = readInboxTab(left.inbox?.tab) ?? home;
     const key = left.inbox?.item ?? null;
     const ask = inboxTabItems(model, tab).find((entry) => entry.key === key);
     // A thread request is Needs you's while its thread still waits; else the list.
-    const request = tab === "needs" && key !== null ? findInboxRequest(model, key) : null;
+    const listsNeeds = tab === "needs" || tab === "workstreams";
+    const request = listsNeeds && key !== null ? findInboxRequest(model, key) : null;
     if (request !== null) {
       void openRequest(request, { replace });
       return null;
@@ -257,12 +268,12 @@ function useSidebarSection(
       replace: true,
     });
   });
-  // Needs you's list from another tab of the Inbox: its selection and scroll as last left.
-  const openNeedsYou = () => {
-    armInboxScroll(spaceId, inboxScrollPlace({ tab: "needs" }));
-    void navigate({ to: INBOX_PATH, search: inboxTabSearch("needs") });
+  // The home list from another tab of the Inbox: its selection and scroll as last left.
+  const openHome = () => {
+    armInboxScroll(spaceId, inboxScrollPlace({ tab: home }));
+    void navigate({ to: INBOX_PATH, search: inboxTabSearch(home) });
   };
-  return { shown, choose, openNeedsYou };
+  return { shown, choose, home, openHome };
 }
 
 /**
@@ -281,8 +292,8 @@ export function InboxSections(props: {
   const { inboxShortcuts } = useForkSettings();
   const inboxMode = useInboxMode();
   const router = useRouter();
-  const { all, model, space } = useInbox(inboxMode);
-  const { shown, choose, openNeedsYou } = useSidebarSection(
+  const { all, model, workstreams, space } = useInbox(inboxMode);
+  const { shown, choose, home, openHome } = useSidebarSection(
     props.spaceId,
     model,
     space,
@@ -296,7 +307,7 @@ export function InboxSections(props: {
     event.preventDefault();
     // An ask is under the tab it was opened from (its route's inboxTab), a thread request Needs you's.
     if (!shown) choose("inbox");
-    else if (locationInboxTab(router.state.location) !== "needs") openNeedsYou();
+    else if (locationInboxTab(router.state.location) !== home) openHome();
     else choose("threads");
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the window's Open Needs you key, which goes back to the thread from the Inbox, while Inbox mode is on
@@ -308,7 +319,7 @@ export function InboxSections(props: {
   if (!inboxMode || props.hidden) return null;
   return (
     <div data-fork-space-slide className="flex flex-col pt-1 not-pointer-fine:pt-4">
-      <InboxSectionRows all={all} />
+      <InboxSectionRows all={all} workstreams={workstreams} />
       <h2 className="px-2 pt-3 pb-1 font-medium text-sidebar-muted-foreground text-xs">
         <T context="sidebar section that lists threads">Threads</T>
       </h2>
@@ -317,6 +328,7 @@ export function InboxSections(props: {
 }
 
 const PLACE_ICONS: Readonly<Record<SidebarTab, React.ReactNode>> = {
+  workstreams: <ListTreeIcon aria-hidden className={FORK_SIDEBAR_ICON} />,
   needs: <InboxIcon aria-hidden className={FORK_SIDEBAR_ICON} />,
   running: <BotIcon aria-hidden className={FORK_SIDEBAR_ICON} />,
   projects: <FolderKanbanIcon aria-hidden className={FORK_SIDEBAR_ICON} />,
@@ -325,12 +337,21 @@ const PLACE_ICONS: Readonly<Record<SidebarTab, React.ReactNode>> = {
 
 /**
  * The Inbox's places, each with its whole count (the main list's picks narrow only that list):
- * Needs you, amber while it holds any, Running, with a dot while it does, Snoozed, and
+ * Workstreams, or Needs you, both amber while they hold any, and Running; then Snoozed, and
  * Projects over the Space's project widgets. They open the main panel's list; the row of a project
  * open there stands in for Projects as the selected one.
  */
-function InboxSectionRows(props: { readonly all: InboxModel }) {
+function InboxSectionRows(props: {
+  readonly all: InboxModel;
+  /** Null while Workstreams is off. */
+  readonly workstreams: WorkstreamsModel | null;
+}) {
   const gt = useGT();
+  const home: InboxTab = props.workstreams === null ? "needs" : "workstreams";
+  // The overview lists what the two others do; Running's jobs are a link at its foot.
+  const tabs = SIDEBAR_TABS.filter((id) =>
+    props.workstreams === null ? id !== "workstreams" : id !== "needs" && id !== "running",
+  );
   const tab = useRouteInboxTab();
   const inboxShown = useInboxShown();
   // The open place is still the Space's the swipe leaves.
@@ -357,11 +378,14 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
   return (
     <nav aria-label={gt`Inbox sections`}>
       <ForkSidebarMenu>
-        {SIDEBAR_TABS.map((id) => {
-          const count = inboxTabCount(props.all, id);
+        {tabs.map((id) => {
+          const count =
+            props.workstreams !== null && id === "workstreams"
+              ? countNeeds(props.workstreams)
+              : inboxTabCount(props.all, id);
           const active = shown && tab === id && !(id === "projects" && openHasRow);
           // Needs you names Open Needs you's key, which opens the Space's last Inbox place.
-          const keyLabel = id === "needs" ? openInboxLabel : null;
+          const keyLabel = id === home ? openInboxLabel : null;
           const rowProps = {
             isActive: active,
             "aria-current": active ? "page" : undefined,
@@ -380,7 +404,10 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
                 />
               ) : null}
               {count === 0 ? null : (
-                <InboxCountChip count={count} tone={id === "needs" ? "warning" : undefined} />
+                <InboxCountChip
+                  count={count}
+                  tone={id === "needs" || id === "workstreams" ? "warning" : undefined}
+                />
               )}
             </>
           );
@@ -397,7 +424,7 @@ function InboxSectionRows(props: { readonly all: InboxModel }) {
                     <span className="flex flex-col gap-0.5">
                       <span>{`${labels[id]} · ${keyLabel}`}</span>
                       <span className="text-muted-foreground">
-                        {gt`From Needs you, the same key goes back to your last thread.`}
+                        {gt`From there, the same key goes back to your last thread.`}
                       </span>
                     </span>
                   </TooltipPopup>

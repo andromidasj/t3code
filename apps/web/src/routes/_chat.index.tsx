@@ -30,7 +30,8 @@ import {
 } from "../state/environments";
 import { expectsPrimaryEnvironment, useEnvironmentShellHasSnapshot } from "../state/shell";
 import { useForkInboxHome } from "../fork/InboxSidebar";
-import { INBOX_PATH } from "../fork/inboxView";
+import { INBOX_PATH, inboxTabSearch } from "../fork/inboxView";
+import { useInboxHomeTab } from "../fork/workstreamsMode";
 
 const PRIMARY_STARTUP_TIMEOUT_MS = 5_000;
 
@@ -39,13 +40,16 @@ function ChatIndexRouteView() {
   const { environments, isReady } = useEnvironments();
   // Fork: a Space last showing its Inbox lands on the Inbox's main list.
   const forkInboxActive = useForkInboxHome();
+  const forkInboxTab = useInboxHomeTab();
 
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  if (forkInboxActive) return <Navigate to={INBOX_PATH} replace />;
+  if (forkInboxActive) {
+    return <Navigate to={INBOX_PATH} search={inboxTabSearch(forkInboxTab)} replace />;
+  }
   return <IndexDraftLanding />;
 }
 

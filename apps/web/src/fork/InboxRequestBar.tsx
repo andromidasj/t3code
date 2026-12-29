@@ -11,7 +11,7 @@ import { useThreadShell } from "~/state/entities";
 import { useForkSettings } from "./forkSettings";
 import {
   findInboxRequest,
-  inboxNeedsRows,
+  inboxTabAsks,
   nextInboxAsk,
   type InboxItemEntry,
   type InboxRequestEntry,
@@ -38,6 +38,7 @@ import {
   useOpenInboxEntry,
   useSearchedInboxModel,
 } from "./useInbox";
+import { useInboxHomeTab } from "./workstreamsMode";
 
 /** How a thread request's row and bar name what it asks for. */
 export function useInboxRequestLabels(): Readonly<Record<InboxRequestKind, string>> {
@@ -136,13 +137,14 @@ export function InboxRequestBar(props: {
   const openEntry = useOpenInboxEntry();
   const backToList = useBackToInboxList();
   const { inboxShortcuts } = useForkSettings();
+  const home = useInboxHomeTab();
   const entry = findInboxRequest(model, props.requestKey);
   const barRef = useRef<HTMLDivElement>(null);
 
   const spaceId = useActiveSpaceViewKey();
   const threadKey = scopedThreadKey(props.threadRef);
   const threadLoaded = useThreadShell(props.threadRef) !== null;
-  const rows = inboxNeedsRows(searched, Date.parse(`${useNowMinute()}:00.000Z`));
+  const rows = inboxTabAsks(searched, home, Date.parse(`${useNowMinute()}:00.000Z`));
   const present = entry !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps Needs you's rows as they read while the request was listed, which the advance below reads after it leaves
   useLayoutEffect(() => {
@@ -175,7 +177,7 @@ export function InboxRequestBar(props: {
       (listed === null || listed.spaceId === readActiveSpaceViewKey())
     ) {
       dropSecondPress();
-      void openEntry(sameThread, "needs", { replace: true });
+      void openEntry(sameThread, home, { replace: true });
       return;
     }
     const next =
@@ -187,10 +189,10 @@ export function InboxRequestBar(props: {
           );
     const open = next === null ? undefined : current.get(next.key);
     if (open === undefined) {
-      void navigate({ to: INBOX_PATH, search: inboxTabSearch("needs"), replace: true });
+      void navigate({ to: INBOX_PATH, search: inboxTabSearch(home), replace: true });
     } else {
       dropSecondPress();
-      void openEntry(open, "needs", { replace: true });
+      void openEntry(open, home, { replace: true });
     }
   });
   const unlisted = present ? null : `${threadLoaded}:${spaceId}`;
@@ -232,7 +234,7 @@ export function InboxRequestBar(props: {
       data-inbox-request-bar
       role="region"
       aria-label={gt`Waiting on you`}
-      tab="needs"
+      tab={home}
       onBack={backToList}
       steps={<InboxAskSteps itemKey={props.requestKey} />}
     >

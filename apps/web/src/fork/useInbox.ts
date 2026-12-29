@@ -77,6 +77,7 @@ import {
   inboxTabAsks,
   inboxThreadWaits,
   nextInboxAsk,
+  NO_INBOX_FILTER,
   resolveInboxFilter,
   searchInbox,
   stepInbox,
@@ -124,6 +125,9 @@ import { filterSpaceRequestThreads, filterSpaceThreads, type SpaceScope } from "
 import { readForkLauncherEdges } from "./useLaunchedLanes";
 import { keepSpaceForRoute } from "./useSidebarSpaces";
 import { useSpaceScope } from "./useSpaceScope";
+import { useWorkstreamsOf } from "./useWorkstreams";
+import { workRows, type WorkstreamsModel } from "./workstreams.logic";
+import { readInboxHomeTab } from "./workstreamsMode";
 
 const NO_THREADS: ReadonlyArray<never> = [];
 const NO_DESKS: ReadonlyArray<BoardDesk> = [];
@@ -153,6 +157,10 @@ const inboxInput = sharedValue<Parameters<typeof buildInbox>[0]>();
 const sharedInbox = sharedResult(buildInbox);
 const sharedFilter = sharedValue<InboxFilter>();
 const pickedInbox = sharedResult(filterInbox);
+const workInbox = sharedResult((model: InboxModel, workstreams: WorkstreamsModel): InboxModel => ({
+  ...model,
+  work: { rows: workRows(model, workstreams), loose: workstreams.looseAsks },
+}));
 
 /**
  * The shown Space's Inbox, narrowed the way the Board and Home are (useSpaceScope), before its
@@ -277,15 +285,20 @@ function useSeenRuns(board: RunBoard | null, now: number): SeenRuns {
 /**
  * The shown Space's Inbox with its desk, domain and label picks applied, as every list and count
  * shows it; `all` is the Inbox before the picks, for their chips, `data` the Space's Board and
- * `space` what the Space holds (null with Spaces off or one Space).
+ * `space` what the Space holds (null with Spaces off or one Space), `workstreams` its efforts
+ * (null while Workstreams is off).
  */
 export function useInbox(active: boolean) {
-  const { model: all, data, space } = useUnfilteredInboxModel(active);
+  const { model: whole, data, space } = useUnfilteredInboxModel(active);
+  const workstreams = useWorkstreamsOf(active ? whole : null, space);
+  const all = workstreams === null ? whole : workInbox(whole, workstreams);
   const [saved, setFilter] = useInboxFilter(useActiveSpaceViewKey());
+  // The overview has no picks: they narrow the asks, and it shows what runs beside them.
+  const picks = useRouteInboxTab() === "workstreams" ? NO_INBOX_FILTER : saved;
   const filter = sharedFilter(
-    resolveInboxFilter(saved, inboxFacets(all, "needs", saved), data?.desks ?? NO_DESKS),
+    resolveInboxFilter(picks, inboxFacets(all, "needs", picks), data?.desks ?? NO_DESKS),
   );
-  return { all, model: pickedInbox(all, filter), filter, setFilter, data, space };
+  return { all, model: pickedInbox(all, filter), workstreams, filter, setFilter, data, space };
 }
 
 /** The shown Space's Inbox as its lists show it (see useInbox). */
@@ -606,11 +619,12 @@ export function inboxAskThreadWaits(
 export function useOpenInboxRequest() {
   const navigate = useNavigate();
   return (entry: InboxRequestEntry, options: { readonly replace?: boolean } = {}) => {
+    const search = { inboxRequest: entry.key, ...inboxTabSearch(readInboxHomeTab()) };
     if (readInboxSplit()) {
       countSplitOpen();
       return navigate({
         to: INBOX_PATH,
-        search: { inboxRequest: entry.key },
+        search,
         replace: options.replace ?? false,
       });
     }
@@ -618,7 +632,7 @@ export function useOpenInboxRequest() {
     return navigate({
       to: "/$environmentId/$threadId",
       params: { environmentId: entry.thread.environmentId, threadId: entry.thread.id },
-      search: { inboxRequest: entry.key },
+      search,
       replace: options.replace ?? false,
     });
   };

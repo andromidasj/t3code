@@ -66,7 +66,7 @@ export function inboxSearchFromUrl(search: Record<string, unknown>): InboxSearch
   const key = askKeyFromUrl(search.inboxItem);
   if (key !== null) return { inboxItem: key, ...inboxTabSearchFromUrl(search) };
   const request = askKeyFromUrl(search.inboxRequest);
-  return request === null ? {} : { inboxRequest: request };
+  return request === null ? {} : { inboxRequest: request, ...inboxTabSearchFromUrl(search) };
 }
 
 /**

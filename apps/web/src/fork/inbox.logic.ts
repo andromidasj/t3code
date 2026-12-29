@@ -58,8 +58,15 @@ import {
 } from "./sidebarHierarchy";
 import { isForkListedLineage, type LauncherEdges } from "./sidebarLineage";
 
-/** The Inbox's tabs, in header order. */
-export const INBOX_TABS = ["needs", "running", "snoozed", "projects", "closed"] as const;
+/** The Inbox's tabs, in header order. Workstreams is the overview (useWorkstreamsMode). */
+export const INBOX_TABS = [
+  "workstreams",
+  "needs",
+  "running",
+  "snoozed",
+  "projects",
+  "closed",
+] as const;
 export type InboxTab = (typeof INBOX_TABS)[number];
 
 const isInboxTab = (value: unknown): value is InboxTab =>
@@ -239,6 +246,35 @@ export interface InboxModel {
   readonly notReady: ReadonlyArray<InboxItemEntry>;
   /** What finished in the last 7 days, newest first. */
   readonly closed: ReadonlyArray<InboxClosedEntry>;
+  /** What the overview holds of it, while Workstreams is on. */
+  readonly work?: InboxWork;
+}
+
+export interface InboxWork {
+  /** Every ask and thread request, in the overview's order, which its steps follow. */
+  readonly rows: ReadonlyArray<InboxItemEntry | InboxRequestEntry>;
+  /** The asks no effort holds: all that Needs you lists beside it. */
+  readonly loose: ReadonlyArray<InboxItemEntry>;
+}
+
+/** Needs you as it lists: the whole of it, or with Workstreams on only what the overview doesn't. */
+export const listedNeeds = (model: InboxModel): InboxModel =>
+  model.work === undefined
+    ? model
+    : { ...model, needs: model.work.loose, requests: [], replies: [] };
+
+/** The model after a filter or search, with what the overview holds of it cut down as well. */
+function withKeptWork(model: InboxModel): InboxModel {
+  const { work } = model;
+  if (work === undefined) return model;
+  const kept = new Set<InboxItemEntry | InboxRequestEntry>([...model.needs, ...model.requests]);
+  return {
+    ...model,
+    work: {
+      rows: work.rows.filter((entry) => kept.has(entry)),
+      loose: work.loose.filter((entry) => kept.has(entry)),
+    },
+  };
 }
 
 export const EMPTY_INBOX: InboxModel = {
@@ -1037,6 +1073,8 @@ export function inboxTabItems(model: InboxModel, tab: InboxTab): ReadonlyArray<I
     case "closed":
     case "projects":
       return [];
+    case "workstreams":
+      return model.needs;
     case "running":
       return [...model.inflight.stuck, ...model.inflight.acting];
     default:
@@ -1095,10 +1133,10 @@ function inboxTabTagged(model: InboxModel, tab: InboxTab): ReadonlyArray<InboxTa
 }
 
 /** The tabs that list live asks: Closed lists what left the Board, Projects the desks' plans. */
-export type InboxAskTab = Exclude<InboxTab, "closed" | "projects">;
+export type InboxAskTab = Exclude<InboxTab, "closed" | "projects" | "workstreams">;
 
 const ASK_TABS = INBOX_TABS.filter(
-  (tab): tab is InboxAskTab => tab !== "closed" && tab !== "projects",
+  (tab): tab is InboxAskTab => tab !== "closed" && tab !== "projects" && tab !== "workstreams",
 );
 
 /** The tab an ask sits in now and its entry there, or null when the Inbox doesn't list it. */
@@ -1151,9 +1189,14 @@ export function inboxTabCount(model: InboxModel, tab: InboxTab): number {
     case "projects":
       return model.projects.length;
     case "running":
-      return inboxRunningEntries(model).length + model.lanes.working.length;
-    case "needs":
-      return inboxTabItems(model, tab).length + model.requests.length;
+      // Workstreams lists the lanes under their efforts.
+      return inboxRunningEntries(model).length + (model.work ? 0 : model.lanes.working.length);
+    case "workstreams":
+      return model.needs.length + model.requests.length;
+    case "needs": {
+      const listed = listedNeeds(model);
+      return listed.needs.length + listed.requests.length;
+    }
     case "snoozed":
       return inboxTabItems(model, tab).length;
   }
@@ -1172,7 +1215,7 @@ export function inboxSequence(
   if (tab === "running") return inboxRunningEntries(model);
   if (tab === "projects") return groupProjects(model.projects).flatMap((group) => group.entries);
   const asks = inboxTabAsks(model, tab, now);
-  return tab === "needs" ? [...asks, ...model.replies] : asks;
+  return tab === "needs" ? [...asks, ...listedNeeds(model).replies] : asks;
 }
 
 /** A tab's asks as it lists them, which its advance and Open Ask 1–9 follow: Needs you's with its thread requests. */
@@ -1181,7 +1224,8 @@ export function inboxTabAsks(
   tab: InboxTab,
   now: number = Date.now(),
 ): ReadonlyArray<InboxItemEntry | InboxRequestEntry> {
-  return tab === "needs" ? inboxNeedsRows(model, now) : inboxTabItems(model, tab);
+  if (tab === "workstreams") return model.work?.rows ?? inboxNeedsRows(model, now);
+  return tab === "needs" ? inboxNeedsRows(listedNeeds(model), now) : inboxTabItems(model, tab);
 }
 
 /**
@@ -1229,7 +1273,8 @@ export function filterInbox(model: InboxModel, filter: InboxFilter): InboxModel 
   if (!isInboxFilterActive(filter)) return model;
   const passes = (entry: InboxTaggedEntry) => passesInboxFilter(entry, filter);
   const keep = <T extends InboxTaggedEntry>(entries: ReadonlyArray<T>) => entries.filter(passes);
-  return {
+  return withKeptWork({
+    ...model,
     runs: keep(model.runs),
     lanes: model.lanes,
     projects: keep(model.projects),
@@ -1240,7 +1285,7 @@ export function filterInbox(model: InboxModel, filter: InboxFilter): InboxModel 
     snoozed: keep(model.snoozed),
     notReady: keep(model.notReady),
     closed: model.closed.filter((entry) => entry.kind === "settled" || passes(entry)),
-  };
+  });
 }
 
 /** A thread's title by its link, for search; undefined for one this client doesn't hold. */
@@ -1276,13 +1321,15 @@ export function searchInbox(
     ]);
   };
   switch (tab) {
+    case "workstreams":
+      return model;
     case "needs":
-      return {
+      return withKeptWork({
         ...model,
         needs: model.needs.filter(item),
         requests: model.requests.filter((entry) => hit([entry.thread.title, entry.title])),
         replies: model.replies.filter((entry) => hit([entry.thread.title])),
-      };
+      });
     case "running":
       return {
         ...model,

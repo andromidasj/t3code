@@ -138,7 +138,9 @@ export function InboxSearchField(props: {
             ? gt`Search projects`
             : props.tab === "artifacts"
               ? gt`Search artifacts`
-              : gt`Search asks, summaries, desks and threads`
+              : props.tab === "workstreams"
+                ? gt`Search workstreams`
+                : gt`Search asks, summaries, desks and threads`
         }
         onChange={(event) => setQuery(event.currentTarget.value)}
         onKeyDown={(event) => {

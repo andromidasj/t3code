@@ -697,7 +697,8 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      The panel over the message box shows one question at a time. A lone ask sends as you pick;
      several go in one message, only from a button that says so ("Send 3 answers") or ⌘Enter, so any pick can
      change first. Digits pick (⌥ with a digit while typing), as they do for a bot's own question, only while the chat shows and has
-     the focus or nothing does (`chatKeys.ts`). A skipped ask stays open and is passed over by
+     the focus or nothing does (`chatKeys.ts`). The second click of a double-click that began in the panel
+     reaches nothing, as the next question or thread is under it by then (`askPairedClick.ts`). A skipped ask stays open and is passed over by
      "next" until the app reloads; with every one skipped the panel folds to a line, and opens again on a
      press or a new ask. The message box and the answers never go out together: with something in the box a pick
      only marks, the panel's Send takes the answers alone and leaves the box and the thread as they are, and ⌘Enter

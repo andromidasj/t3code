@@ -28,6 +28,7 @@ import { isMacPlatform } from "~/lib/utils";
 import { hasActiveVoiceInput } from "~/speech/voiceInputSession";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
+import "./askPairedClick";
 import { askExplainPrompt } from "./askChat.logic";
 import { useAskFileRevisions } from "./askFiles";
 import { AskPanelView, SendingAnswers, UnsentAnswers } from "./AskPanelView";

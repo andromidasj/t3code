@@ -1,3 +1,6 @@
+import { useGT } from "gt-react";
+import { CheckIcon } from "lucide-react";
+
 import { Spinner } from "~/components/ui/spinner";
 import { Kbd } from "~/components/ui/kbd";
 import { cn } from "~/lib/utils";
@@ -20,25 +23,35 @@ export function WorkflowChoiceRow(props: {
   readonly name: string;
   readonly description: string | null;
   readonly armed: boolean;
+  /** The answer that went out. */
+  readonly chosen: boolean;
   readonly pending: boolean;
   readonly disabled: boolean;
   readonly onChoose: () => void;
 }) {
+  const gt = useGT();
   const { description } = props;
   const recommended = description === null ? undefined : RECOMMENDED.exec(description)?.[0];
   return (
     <button
       type="button"
       disabled={props.disabled}
-      aria-pressed={props.armed}
+      aria-pressed={props.armed || props.chosen}
       onClick={props.onChoose}
       className={cn(
-        choiceRowClass(props.armed),
+        choiceRowClass(props.armed || props.chosen),
+        props.chosen && "disabled:opacity-100",
         "w-full shrink-0 items-start py-1.5 pointer-coarse:py-3",
       )}
     >
       <span className="flex w-5.5 shrink-0 justify-center">
-        <Kbd variant="outline">{props.place}</Kbd>
+        <Kbd variant="outline">
+          {props.chosen ? (
+            <CheckIcon aria-label={gt`Picked`} className="text-foreground" />
+          ) : (
+            props.place
+          )}
+        </Kbd>
       </span>
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5 wrap-anywhere">
         <span dir="auto" className="min-w-0 font-medium">

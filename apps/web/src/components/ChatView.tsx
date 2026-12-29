@@ -75,6 +75,7 @@ import { InboxRequestBar } from "~/fork/InboxRequestBar";
 import { errorHasOwnAction, errorRowId, useErrorOutOfView } from "~/fork/errorRow";
 import { StatusPill, StatusPillChip } from "../fork/StatusPill.tsx";
 import { InboxMomentChip } from "~/fork/InboxMomentChip";
+import { askPanelListens, isAskSendKey } from "~/fork/askSendRegistry";
 import { ThreadAskPanel } from "~/fork/ThreadAskPanel";
 import { ThreadWorkflowQuestions } from "~/fork/ThreadWorkflowQuestions";
 import { unspentThreadTasks } from "~/fork/spentUserActions";
@@ -3669,6 +3670,8 @@ export default function ChatView(props: ChatViewProps) {
       },
       "thread.steerQueuedMessage": ({ event }) => {
         if (event.isComposing || event.keyCode === 229) return false;
+        // Fork: while the ask panel names this key, it sends the panel's answers.
+        if (askPanelListens(activeThreadRef) && isAskSendKey(event, keybindings)) return false;
         // Leave Ctrl+Enter to dictation submission on non-Mac platforms.
         if (
           (composerRef.current?.isVoiceInputActive() || hasPresentedActiveVoiceInput()) &&

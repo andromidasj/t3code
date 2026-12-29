@@ -4,10 +4,10 @@ import { resolveShortcutCommand } from "~/keybindings";
 
 import { askPanelKey } from "./askPanelStore";
 
-const panels = new Map<string, () => boolean>();
+const panels = new Map<string, () => void>();
 
-/** `send` does what the panel's send-and-next key does, or returns false with nothing to send. */
-export function registerAskPanel(key: string, send: () => boolean): () => void {
+/** `send` does what the panel's send-and-next key does. */
+export function registerAskPanel(key: string, send: () => void): () => void {
   panels.set(key, send);
   return () => {
     if (panels.get(key) === send) panels.delete(key);
@@ -22,6 +22,13 @@ export const isAskSendKey = (
   resolveShortcutCommand(event, keybindings, { context: { composerFocus: true } }) ===
   "composer.sendAndNextThread";
 
-/** The panel's send key pressed in the message box; false when the panel has no use for it. */
-export const sendFromAskPanel = (ref: ScopedThreadRef | null): boolean =>
-  ref !== null && panels.get(askPanelKey(ref))?.() === true;
+/** Whether a thread's panel asks something, which makes the key it names its own. */
+export const askPanelListens = (ref: ScopedThreadRef | null): boolean =>
+  ref !== null && panels.has(askPanelKey(ref));
+
+/** The panel's send key pressed in an empty message box; false without a panel to take it. */
+export function sendFromAskPanel(ref: ScopedThreadRef | null): boolean {
+  if (ref === null || !askPanelListens(ref)) return false;
+  panels.get(askPanelKey(ref))?.();
+  return true;
+}

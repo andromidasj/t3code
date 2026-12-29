@@ -216,13 +216,13 @@ function setup() {
 }
 
 describe("WorkflowInbox", () => {
-  it("answers only on confirm, stays put on failure, advances on success, and ends clear", async () => {
+  it("answers only on confirm, stays put on failure, moves on by key only, and ends clear", async () => {
     setup();
     await using _ = await desktop();
     state.snapshot = {
       workflows: [],
-      runs: [run("a", "#1 Crash"), run("b", "#2 Slow")],
-      questions: [question("a", 1), question("b", 2)],
+      runs: [run("a", "#1 Crash"), run("b", "#2 Slow"), run("c", "#3 Typo")],
+      questions: [question("a", 1), question("b", 2), question("c", 3)],
     };
     state.commands = [];
     state.fail = "This question is no longer open";
@@ -262,12 +262,20 @@ describe("WorkflowInbox", () => {
     // The answered row keeps its place, showing what was said.
     expect(document.querySelector("[role=option]")?.textContent).toContain("Bug");
 
-    await screen.getByRole("button", { name: /Intended/ }).click();
+    // A click stays on the question it answered, so a second one can't answer the next.
+    await screen.getByRole("button", { name: /Intended/ }).dblClick();
+    await expect.element(screen.getByText("Answered Intended", { exact: false })).toBeVisible();
+    await expect.element(screen.getByText("b: bug or intended?")).toBeVisible();
+    await userEvent.keyboard("j");
+    await expect.element(screen.getByText("c: bug or intended?")).toBeVisible();
+    await userEvent.keyboard("1");
+    await userEvent.keyboard("{Enter}");
     await expect.element(screen.getByText("Queue clear.")).toBeVisible();
     expect(state.commands).toEqual([
       { runId: "a", name: "triage", choice: "Bug" },
       { runId: "a", name: "triage", choice: "Bug" },
       { runId: "b", name: "triage", choice: "Intended" },
+      { runId: "c", name: "triage", choice: "Bug" },
     ]);
   });
 

@@ -450,12 +450,18 @@ export function WorkflowInbox({
     environmentId,
     ask === null || detail.data == null ? null : askAboutThread(ask.question, detail.data.steps),
   );
-  const asking = shownTab !== null && "thread" in shownTab && ask !== null && !runOpen;
+  // Fork: however a thread was opened over a question, the keys are its message box's.
+  const inThread = shownTab !== null && "thread" in shownTab && ask !== null;
+  if (inThread && armed !== null) setArmed(null);
+  const asking = inThread && !runOpen;
   const askedAnother =
     asking &&
     (askThread === null ||
       shownTab.thread !== askThread.threadId ||
       (shownTab.env ?? environmentId) !== (askThread.environmentId ?? environmentId));
+  // On narrow screens one of the list and the detail shows.
+  const listHidden = !wide && reading && (selected !== null || namedMissing || shownTab !== null);
+  const previewHidden = !wide && !listHidden;
   const roomBeside = useRoomBeside(root);
   const beside = asking && roomBeside.room;
   const links =
@@ -669,6 +675,16 @@ export function WorkflowInbox({
     setNamed(null);
   });
 
+  // Fork: from an answered question J goes where Next does, also up to one passed over.
+  const nextAsk =
+    allRuns || ask === null || askOpen(ask) || current === null
+      ? null
+      : workflowInboxNext(queue, current.key, (key) => key !== current.key && stops(key));
+  const stepped = (step: 1 | -1) =>
+    step === 1 && nextAsk !== null
+      ? nextAsk
+      : workflowInboxStep(queue, current?.key ?? null, step, stops);
+
   /** L: the subject, or else the first linked item, in place of the detail; again, closed. */
   const toggleLinked = () => {
     if (selected === null || links === null) return;
@@ -706,7 +722,13 @@ export function WorkflowInbox({
     focusViewer();
   };
 
-  const submit = async (row: WorkflowInboxRow, choice: WorkflowQuestionChoice) => {
+  // Fork: only a key moves on. After a click the answered question stays under the pointer, so a
+  // second click never lands on the next one's choice.
+  const submit = async (
+    row: WorkflowInboxRow,
+    choice: WorkflowQuestionChoice,
+    movesOn: boolean,
+  ) => {
     const question = row.ask;
     if (!askOpen(question) || choiceUnderway(decisions.get(question.key)) || !canAnswer) return;
     if (choice.requireReason && reasonFor(question.key) === "") {
@@ -715,13 +737,19 @@ export function WorkflowInbox({
       return;
     }
     setArmed(null);
+    // The pressed button is disabled now, where it would swallow J.
+    const pressed = document.activeElement;
+    if (!movesOn && pressed instanceof HTMLElement && detailSection.current?.contains(pressed)) {
+      focusList();
+      pressed.blur();
+    }
     const picksAtAnswer = picks.current;
     // Kept as Needs you lists it, whichever scope it was answered in.
     const listed = open.find((candidate) => candidate.key === question.key) ?? row;
     setGiven((current) => new Map(current).set(question.key, listed));
     if (!(await answer(question.question, question.view.title, choice.value))) return;
     // Needs you is worked through, so it moves on; All runs stays on the run, which goes on.
-    if (!allRuns) advance(question.key, picksAtAnswer);
+    if (!allRuns && movesOn) advance(question.key, picksAtAnswer);
   };
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
@@ -742,7 +770,7 @@ export function WorkflowInbox({
         const choice = ask.view.choices.find((candidate) => candidate.value === armed.choice);
         if (choice !== undefined) {
           event.preventDefault();
-          void submit(selected, choice);
+          void submit(selected, choice, true);
         }
       }
       return;
@@ -757,7 +785,7 @@ export function WorkflowInbox({
     }
     // Fork: beside a thread the keys are its message box's, wherever focus slips to, so what is
     // typed there never picks or confirms an answer.
-    if (asking && area !== "field" && area !== "widget") {
+    if (inThread && area !== "field" && area !== "widget") {
       if (area === "outside" || !leavesAskAbout(event)) return;
       event.preventDefault();
       return closeLinked();
@@ -774,7 +802,7 @@ export function WorkflowInbox({
     // A focused button's own Enter must not answer too, so arming from one hands focus to the
     // list, where the Enter that follows confirms.
     const arm = (toList: boolean) => {
-      if (!/^[1-9]$/.test(event.key) || !deciding) return false;
+      if (!/^[1-9]$/.test(event.key) || !deciding || previewHidden) return false;
       const choice = ask.view.choices[Number(event.key) - 1];
       if (choice === undefined || choiceUnderway(decisions.get(ask.key))) return false;
       event.preventDefault();
@@ -791,16 +819,16 @@ export function WorkflowInbox({
       return true;
     };
     const confirm = () => {
-      if (selected === null || ask === null || armed?.key !== ask.key) return;
+      if (selected === null || ask === null || armed?.key !== ask.key || previewHidden) return;
       const choice = ask.view.choices.find((candidate) => candidate.value === armed.choice);
       if (choice === undefined) return;
       event.preventDefault();
-      void submit(selected, choice);
+      void submit(selected, choice, true);
     };
     const navigate = () => {
       if (key === "j" || key === "k") {
         event.preventDefault();
-        pick(workflowInboxStep(queue, current?.key ?? null, key === "j" ? 1 : -1, stops));
+        pick(stepped(key === "j" ? 1 : -1));
         return true;
       }
       if (key === "l" && links !== null && links.inApp.length > 0) {
@@ -847,6 +875,9 @@ export function WorkflowInbox({
         } else if (escape) {
           event.preventDefault();
           closeLayerOf(event.target);
+        } else if (event.target === viewerScroll.current) {
+          // Fork: a linked item is read here, so the keys that decide wait for the list.
+          navigate();
         } else if (event.key === "Enter") confirm();
         else if (!arm(false)) navigate();
         return;
@@ -856,7 +887,7 @@ export function WorkflowInbox({
     }
     const move = (step: 1 | -1) => {
       event.preventDefault();
-      pick(workflowInboxStep(queue, current?.key ?? null, step, stops));
+      pick(stepped(step));
     };
     switch (key) {
       case "j":
@@ -951,7 +982,6 @@ export function WorkflowInbox({
   // Before LegendList loads, a scroll can move the rendered rows without moving the DOM scroller.
   const listLoaded = useRef(false);
   const scrolledTo = useRef<string | null>(null);
-  const listHidden = !wide && reading && (selected !== null || namedMissing || shownTab !== null);
   const scrollToPick = () => {
     const key = current?.key ?? null;
     // Hidden, the list has no size to scroll in: it scrolls once it shows again.
@@ -1041,6 +1071,7 @@ export function WorkflowInbox({
         boxRef={viewerBox}
         scrollRef={attachViewerScroll}
         backTo={runShown ? "run" : "question"}
+        forkTyping={inThread}
         forkAsking={asking}
         forkBeside={beside}
         forkAskedAnother={askedAnother}
@@ -1119,7 +1150,6 @@ export function WorkflowInbox({
     );
   }
 
-  const previewHidden = !wide && !listHidden;
   const linkActions = (
     <LinkActions hasInApp={(links?.inApp.length ?? 0) > 0} external={links?.external ?? []} />
   );
@@ -1416,7 +1446,11 @@ export function WorkflowInbox({
               kindLabel={kindLabel(ask.kind)}
               decision={decisions.get(ask.key)}
               given={isGiven(ask.key)}
-              closedElsewhere={!openKeys.has(ask.key) && !isGiven(ask.key)}
+              closedElsewhere={
+                !openKeys.has(ask.key) &&
+                !isGiven(ask.key) &&
+                choiceUnderway(decisions.get(ask.key)) === null
+              }
               armed={armed?.key === ask.key ? armed.choice : null}
               canAnswer={canAnswer}
               environmentId={environmentId}
@@ -1425,7 +1459,7 @@ export function WorkflowInbox({
               links={links ?? { inApp: [], external: [] }}
               isShown={(reference) => showsReference(shownTab, reference)}
               onOpenLink={openLink}
-              keysHere={KEY_AREAS.has(focusArea) && !asking}
+              keysHere={KEY_AREAS.has(focusArea) && focusLayer !== "viewer" && !inThread}
               forkAsking={asking}
               forkBeside={beside}
               forkAskedAnother={askedAnother}
@@ -1437,7 +1471,8 @@ export function WorkflowInbox({
                 setDecisions((current) => withReason(current, ask.key, ask.view.title, value))
               }
               onArm={(choice) => setArmed(choice === null ? null : { key: ask.key, choice })}
-              onSubmit={(choice) => void submit(selected, choice)}
+              onSubmit={(choice) => void submit(selected, choice, false)}
+              onNext={nextAsk === null ? null : () => pick(nextAsk)}
               onOpenRun={(opener) => (runLayer ? closeRun() : openRunDetail(opener))}
               runOpen={runLayer}
               runDetail={
@@ -1469,7 +1504,7 @@ export function WorkflowInbox({
           deciding={deciding}
           hasLinks={(links?.inApp.length ?? 0) > 0}
           canAskAbout={askThread !== null && !runLayer}
-          forkAsking={asking}
+          forkAsking={inThread}
         />
       ) : null}
     </div>
@@ -1664,6 +1699,7 @@ function InboxPreview({
   onReason,
   onArm,
   onSubmit,
+  onNext,
   onOpenRun,
   runOpen,
   runDetail,
@@ -1696,6 +1732,8 @@ function InboxPreview({
   readonly onReason: (value: string) => void;
   readonly onArm: (choice: string | null) => void;
   readonly onSubmit: (choice: WorkflowQuestionChoice) => void;
+  /** Fork: to the next question waiting, once this one is answered; null when none is. */
+  readonly onNext: (() => void) | null;
   readonly onOpenRun: (opener: HTMLButtonElement) => void;
   readonly runOpen: boolean;
   /** The question's run, shown in place of the question, under any linked item. */
@@ -1866,10 +1904,6 @@ function InboxPreview({
               the next one.
             </T>
           </p>
-        ) : given ? (
-          <p className="flex items-center gap-2 text-sm">
-            <DecisionNote decision={decision} />
-          </p>
         ) : (
           <>
             {/* Fork: a row per choice, shown whole; more than fit scroll, so the reason stays. */}
@@ -1881,70 +1915,89 @@ function InboxPreview({
                   name={choice.value}
                   description={choice.description}
                   armed={choice.value === armed}
+                  chosen={given && choice.value === decision?.sent?.choice}
                   pending={choice.value === pending}
                   disabled={locked}
                   onChoose={() => onSubmit(choice)}
                 />
               ))}
             </div>
-            <Textarea
-              ref={reasonRef}
-              size="sm"
-              rows={2}
-              className="mt-2"
-              value={reason}
-              dir={textDirection(reason) ?? "auto"}
-              disabled={locked}
-              aria-label={gt`Reason for ${{ title: view.title }}`}
-              placeholder={gt`Reason (r). Goes with whichever answer you pick.`}
-              onFocus={() => setReasonFocused(true)}
-              onBlur={() => setReasonFocused(false)}
-              onChange={(event) => onReason(event.currentTarget.value)}
-            />
-            <div className="mt-2 flex min-h-5 items-center gap-2 text-xs" aria-live="polite">
-              {pending !== null || error !== null ? (
+            {given ? (
+              // As tall as the reason and its hint, so the choices stay where they were pressed.
+              <div
+                className="mt-2 flex min-h-19 flex-wrap items-center gap-2 text-sm"
+                aria-live="polite"
+              >
                 <DecisionNote decision={decision} />
-              ) : armedChoice !== null ? (
-                <>
-                  <span>
-                    {needsReason ? (
-                      <T>
-                        <Var>{armedChoice.value}</Var> needs a reason. Write it, then press
-                      </T>
-                    ) : (
-                      <T>
-                        Answer <Var>{armedChoice.value}</Var>? Press
-                      </T>
-                    )}
-                  </span>
-                  <Kbd>
-                    {needsReason || reasonFocused
-                      ? isMacPlatform(navigator.platform)
-                        ? "⌘ Enter"
-                        : "Ctrl Enter"
-                      : "Enter"}
-                  </Kbd>
-                  <Button size="xs" variant="ghost" onClick={() => onArm(null)}>
-                    <T>Cancel</T>
-                    <Kbd>Esc</Kbd>
+                {onNext === null ? null : (
+                  <Button size="sm" variant="outline" className="ms-auto" onClick={onNext}>
+                    {gt({ context: "go on to the next question" })`Next`}
+                    <Kbd>J</Kbd>
                   </Button>
-                </>
-              ) : !canAnswer ? (
-                <span className="text-muted-foreground">
-                  <T>You can read this question but not answer it here.</T>
-                </span>
-              ) : decision?.sent != null ? (
-                <DecisionNote decision={decision} />
-              ) : (
-                <span className="text-muted-foreground">
-                  {keysHere ? (
-                    <T>Pick with a number, then confirm with Enter, or click a choice.</T>
+                )}
+              </div>
+            ) : (
+              <>
+                <Textarea
+                  ref={reasonRef}
+                  size="sm"
+                  rows={2}
+                  className="mt-2"
+                  value={reason}
+                  dir={textDirection(reason) ?? "auto"}
+                  disabled={locked}
+                  aria-label={gt`Reason for ${{ title: view.title }}`}
+                  placeholder={gt`Reason (r). Goes with whichever answer you pick.`}
+                  onFocus={() => setReasonFocused(true)}
+                  onBlur={() => setReasonFocused(false)}
+                  onChange={(event) => onReason(event.currentTarget.value)}
+                />
+                <div className="mt-2 flex min-h-5 items-center gap-2 text-xs" aria-live="polite">
+                  {pending !== null || error !== null ? (
+                    <DecisionNote decision={decision} />
+                  ) : armedChoice !== null ? (
+                    <>
+                      <span>
+                        {needsReason ? (
+                          <T>
+                            <Var>{armedChoice.value}</Var> needs a reason. Write it, then press
+                          </T>
+                        ) : (
+                          <T>
+                            Answer <Var>{armedChoice.value}</Var>? Press
+                          </T>
+                        )}
+                      </span>
+                      <Kbd>
+                        {needsReason || reasonFocused
+                          ? isMacPlatform(navigator.platform)
+                            ? "⌘ Enter"
+                            : "Ctrl Enter"
+                          : "Enter"}
+                      </Kbd>
+                      <Button size="xs" variant="ghost" onClick={() => onArm(null)}>
+                        <T>Cancel</T>
+                        <Kbd>Esc</Kbd>
+                      </Button>
+                    </>
+                  ) : !canAnswer ? (
+                    <span className="text-muted-foreground">
+                      <T>You can read this question but not answer it here.</T>
+                    </span>
+                  ) : decision?.sent != null ? (
+                    <DecisionNote decision={decision} />
                   ) : (
-                    <T>Click a choice, or press Esc and pick with a number.</T>
+                    <span className="text-muted-foreground">
+                      {keysHere ? (
+                        <T>Pick with a number, then confirm with Enter, or click a choice.</T>
+                      ) : (
+                        <T>Click a choice, or press Esc and pick with a number.</T>
+                      )}
+                    </span>
                   )}
-                </span>
-              )}
-            </div>
+                </div>
+              </>
+            )}
           </>
         )}
       </div>
@@ -2073,6 +2126,7 @@ function LinkedViewer({
   boxRef,
   scrollRef,
   backTo,
+  forkTyping,
   forkAsking,
   forkBeside,
   forkAskedAnother,
@@ -2091,7 +2145,9 @@ function LinkedViewer({
   readonly boxRef: React.RefObject<HTMLDivElement | null>;
   /** The scrolling body, which takes focus so the item can be read and tabbed through. */
   readonly scrollRef: (element: HTMLDivElement | null) => void;
-  /** Fork: a thread to talk the question through in, which takes focus at its message box. */
+  /** Fork: a thread opened over a question, which takes focus at its message box. */
+  readonly forkTyping: boolean;
+  /** Fork: that thread is to talk the question through in. */
   readonly forkAsking: boolean;
   /** Fork: it sits beside the question rather than over it. */
   readonly forkBeside: boolean;
@@ -2101,7 +2157,7 @@ function LinkedViewer({
 }) {
   const gt = useGT();
   const region = useRef<HTMLDivElement | null>(null);
-  useMessageBoxFocus(region, forkAsking);
+  useMessageBoxFocus(region, forkTyping);
   const attachRegion = (element: HTMLDivElement | null) => {
     region.current = element;
     scrollRef(element);

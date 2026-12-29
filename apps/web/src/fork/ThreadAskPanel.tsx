@@ -53,6 +53,7 @@ import {
   writeAsk,
 } from "./askPanelStore";
 import { isAskSendKey, registerAskPanel } from "./askSendRegistry";
+import { isChatsKey } from "./chatKeys";
 import { useAskOutcomes, useOpenAsks, useSendingAsksStore } from "./threadAskStore";
 import { askVersion, type ThreadAsk } from "./threadAsks.logic";
 import { useSendAskPicks, type AskTurnSettings } from "./useSendAskPicks";
@@ -105,6 +106,7 @@ export function ThreadAskPanel(props: {
   const unsent = unsentPicks(asks, state, sending, useAskOutcomes(threadRef), filesOf);
   const model = askPanelModel(asks, state, filesOf);
   const folded = state.folded || blocked || model.allSkipped;
+  const panelRef = useRef<HTMLDivElement>(null);
   const shownRef = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells a send that lands later whether its thread still shows
   useEffect(() => {
@@ -157,7 +159,12 @@ export function ThreadAskPanel(props: {
     () => isComposerEditorElement(ownerDocument.activeElement),
   );
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing || isSideChatShortcutTarget(event.target)) {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      isSideChatShortcutTarget(event.target) ||
+      !isChatsKey(panelRef.current, event.target)
+    ) {
       return;
     }
     // Ctrl with a digit is a Space's shortcut, which a provider's question takes and this doesn't.
@@ -202,6 +209,7 @@ export function ThreadAskPanel(props: {
   const mac = isMacPlatform(navigator.platform);
   return (
     <div
+      ref={panelRef}
       data-fork-ask-panel={folded ? "folded" : "open"}
       data-pending-user-input-options={digits > 0 ? digits : undefined}
     >

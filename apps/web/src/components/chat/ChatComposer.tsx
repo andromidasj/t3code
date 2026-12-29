@@ -413,7 +413,7 @@ import {
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
-import { isAskSendKey, sendFromAskPanel } from "~/fork/askSendRegistry";
+import { askPanelListens, isAskSendKey, sendFromAskPanel } from "~/fork/askSendRegistry";
 import { composerProjectMentionText } from "~/fork/composerProjectMentions";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
@@ -3193,6 +3193,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     if (
       options?.sendsQueuedMessage &&
+      // Fork: a key the ask panel names never sends a waiting answer instead.
+      !(options.forkAskSendKey && askPanelListens(forkAsksRef)) &&
       !activePendingProgress &&
       !isEditingQueuedMessage &&
       onSteerNextQueuedMessage()

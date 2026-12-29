@@ -696,11 +696,13 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      official iOS app hide the comment; `(ask:mergeUndo)` typed at a line's end counts too.
      The panel over the message box shows one question at a time. A lone ask sends as you pick;
      several go in one message, only from a button that says so ("Send 3 answers") or ⌘Enter, so any pick can
-     change first. Digits pick (⌥ with a digit while typing). A skipped ask stays open and is passed over by
+     change first. Digits pick (⌥ with a digit while typing), as they do for a bot's own question, only while the chat shows and has
+     the focus or nothing does (`chatKeys.ts`). A skipped ask stays open and is passed over by
      "next" until the app reloads; with every one skipped the panel folds to a line, and opens again on a
      press or a new ask. The message box and the answers never go out together: with something in the box a pick
      only marks, the panel's Send takes the answers alone and leaves the box and the thread as they are, and ⌘Enter
-     in the box sends the box alone. In an empty box ⌘Enter does what the panel's Send says, unless the panel is folded. Words you are
+     in the box sends the box alone. In an empty box ⌘Enter does what the panel's Send says, unless the panel is folded;
+     while the panel is open that key never sends a queued message, which off macOS it otherwise does. Words you are
      still writing go out only once their own button says Send. As its turn to send comes, behind any message of
      yours still going out, the asks are read again (for up to 10 seconds), and an answer whose ask changed or closed meanwhile isn't sent: the panel keeps showing it, to
      copy or dismiss. Two devices that answer the same ask within those seconds can still both reach the bot, as the
@@ -740,7 +742,10 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      question takes no second answer, in any view (`workflowDecisions.tsx`). An answer or reason that no run used
      stays under the list, to copy or dismiss, once its question closed. Reloading forgets them.
      A question's choices are one full-width row each (`choiceRow.tsx`, the ask panel's look), with the whole name
-     and description; more than fit scroll above the reason.
+     and description; more than fit scroll above the reason. A clicked choice stays on its question, marked, until
+     **Next** (J) or a pick in the list, so a second click can't answer the next run; one confirmed by key moves
+     on. The keys that decide work only while the choices show, and never from a field, a menu, a linked item or
+     with a thread open.
 
    - A workflow step's thread you wrote in lists as any other, with its workflow's name on the row, in every
      mode; the other steps stay hidden. `writtenSteps.ts` clears the shell's step mark where the web

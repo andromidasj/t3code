@@ -24,6 +24,7 @@ import { Kbd } from "../ui/kbd";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { isChatsKey } from "~/fork/chatKeys";
 import { inAnotherInboxRow } from "~/fork/inboxRow";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
@@ -208,7 +209,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   useEffect(() => {
     if (!activeQuestion || shortcutOptionCount === 0) return;
     const handler = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      // Fork: a key for something else, or while the chat is hidden, picks nothing.
+      if (event.defaultPrevented || !isChatsKey(optionsRef.current, event.target)) return;
       const digit = pendingQuestionShortcutDigit(event);
       if (digit === null) return;
       const optionIndex = digit - 1;

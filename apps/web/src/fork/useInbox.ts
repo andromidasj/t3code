@@ -1030,10 +1030,11 @@ export function useMoveInboxAsk(
     const result = await sendBoardMessage(
       {
         row: latest,
-        answer: text,
+        answer: null,
         recheck: boardAnswerRecheck(latest, environments, gt),
         gt,
         slow: target.kind === "new",
+        onLate: () => settle(false),
       },
       async (inLine) => {
         const sending = await sendAnswer({

@@ -426,9 +426,11 @@ export function BoardItemAnswer({
       return (
         <>
           <Spinner className="size-3.5" />
-          <span
-            className={quoteClass}
-          >{gt`Sending "${{ answer: readableBoardAnswer(pending) }}"…`}</span>
+          <span className={quoteClass}>
+            {pending === ""
+              ? gt`Sending…`
+              : gt`Sending "${{ answer: readableBoardAnswer(pending) }}"…`}
+          </span>
         </>
       );
     }

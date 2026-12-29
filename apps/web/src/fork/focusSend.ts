@@ -25,7 +25,8 @@ type SendInput = Parameters<ReturnType<typeof useSendBoardAnswer>>[0];
 export async function sendBoardMessage(
   input: {
     readonly row: BoardItemRow;
-    readonly answer: string;
+    /** As the user gave it; null for a move, whose message is the Board's own wording. */
+    readonly answer: string | null;
     /** Why it can't go where it was going any more, or null. */
     readonly recheck: () => string | null;
     readonly gt: ReturnType<typeof useGT>;
@@ -33,6 +34,8 @@ export async function sendBoardMessage(
     readonly hold?: boolean;
     /** It has files, or a new thread to set up. */
     readonly slow?: boolean;
+    /** Its time ran out, whatever becomes of it. */
+    readonly onLate?: () => void;
   },
   send: (inLine: Pick<SendInput, "turn" | "recheck">) => Promise<BoardAnswerSendResult>,
 ): Promise<BoardAnswerSendResult> {
@@ -41,17 +44,20 @@ export async function sendBoardMessage(
   if (boardAnswerSending(row.key)) return { kind: "skipped" };
   const turn = enterOutbox({
     key: row.key,
-    answer,
+    answer: answer ?? "",
     hold: input.hold === true,
     slow: input.slow === true,
     onLate: (started) => {
       abandonBoardAnswer(row.key);
-      const draft = input.hold === true && !hasInboxReply(row.key);
+      input.onLate?.();
+      const draft = answer !== null && input.hold === true && !hasInboxReply(row.key);
       if (draft) saveReply(row.key, answer);
-      const preview = boardAnswerPreview(answer);
       toastManager.add({
         type: "error",
-        title: gt`“${{ answer: preview }}” took too long to send`,
+        title:
+          answer === null
+            ? gt`Moving this ask took too long`
+            : gt`“${{ answer: boardAnswerPreview(answer) }}” took too long to send`,
         description: started
           ? gt`It may still have gone out. Check its thread before you answer again.`
           : draft

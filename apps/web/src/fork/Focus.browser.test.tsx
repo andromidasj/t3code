@@ -45,7 +45,7 @@ import {
   __resetBoardDataForTests,
   readLatestBoardSnapshot,
 } from "./boardData";
-import { __resetFocusOutboxForTests, releaseHeldAnswer } from "./focusOutbox";
+import { __resetFocusOutboxForTests, releaseHeldAnswer, useFocusOutbox } from "./focusOutbox";
 import { useFocusStore } from "./focusView";
 import { DEFAULT_FORK_SETTINGS, updateForkSettings, type InboxLayout } from "./forkSettings";
 import { REPLY_DRAFT_KEY } from "./inboxReply";
@@ -282,6 +282,7 @@ const sentTexts = () =>
   dispatchedCommands().flatMap((command) =>
     command.type === "message.dispatch" && "text" in command ? [command.text] : [],
   );
+const outbox = () => useFocusOutbox.getState().entries.map(({ key, stage }) => `${key} ${stage}`);
 /** Ends the moment an answer can be taken back in. */
 const letGo = () => act(() => void releaseHeldAnswer());
 const decisions = () =>
@@ -593,23 +594,37 @@ it("asks where an answer goes when its thread is gone and its desk has no projec
   await expect.element(tray().getByRole("button", { name: /^Change/ })).toBeVisible();
 });
 
-it("sends one answer at a time, in the order given", async () => {
+it("sends an answer, a typed reply and a move one at a time, in the order given", async () => {
   await using _env = await mountFocus({
     holdCommand: (command) => command.type === "message.dispatch",
   });
   await expect.element(card(COVER)).toBeVisible();
-  await tray()
-    .getByRole("button", { name: /Harbor photo/ })
-    .click();
-  await tray().getByRole("button", { name: /Hold/ }).click();
-  await expect.element(card(HOURS)).toBeVisible();
-  await letGo();
+  await userEvent.keyboard("1");
+  await expect.element(card(NOTE)).toBeVisible();
+  await userEvent.keyboard("r");
+  await expect.element(editor()).toBeVisible();
+  await vi.waitFor(() => expect(editor().element().contains(document.activeElement)).toBe(true));
+  await insertText("Wait a day");
+  await userEvent.keyboard("{Enter}");
+  // Sending the reply let the answer before it go, and waits for it.
   await vi.waitFor(() => expect(sentTexts()).toEqual(["Board cover: Harbor photo"]));
+  expect(outbox()).toEqual(["bakery/cover sending", "bakery/note queued"]);
   await act(() => acceptPendingCommand());
-  await vi.waitFor(() =>
-    expect(sentTexts()).toEqual(["Board cover: Harbor photo", "Board note: Hold"]),
-  );
+  await vi.waitFor(() => expect(sentTexts()[1]).toBe("Board note: Wait a day"));
+
+  // A move made meanwhile waits for the reply.
+  await page.getByRole("button", { name: /up next/ }).click();
+  await page.getByRole("menuitem", { name: HOURS }).click();
+  await tray()
+    .getByRole("button", { name: /^Later/ })
+    .click();
+  await page.getByRole("menuitem", { name: /^Tomorrow/ }).click();
+  await vi.waitFor(() => expect(outbox()).toEqual(["bakery/note sending", "bakery/sign queued"]));
+  expect(sentTexts()).toHaveLength(2);
   await act(() => acceptPendingCommand());
+  await vi.waitFor(() => expect(sentTexts()[2]).toMatch(/^Board sign: Snooze until/));
+  await act(() => acceptPendingCommand());
+  await vi.waitFor(() => expect(outbox()).toEqual([]));
 });
 
 it("keeps a reply on its way as it was sent when its card is opened again", async () => {

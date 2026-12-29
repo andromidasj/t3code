@@ -29,6 +29,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Stream from "effect/Stream";
 
 import { environmentCatalog } from "../connection/catalog";
+import { writtenStepSnapshots } from "../fork/writtenSteps";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -89,7 +90,8 @@ export const startComposerTurn: typeof threadEnvironment.startTurn = {
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
-  snapshotAtom: threadEnvironment.snapshotAtom,
+  // Fork: a workflow step the user wrote in is a thread like any other.
+  snapshotAtom: writtenStepSnapshots(threadEnvironment.snapshotAtom),
   shellStateAtom: environmentShell.stateValueAtom,
   threadFamilyAtom: threadFamilies.familyAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,

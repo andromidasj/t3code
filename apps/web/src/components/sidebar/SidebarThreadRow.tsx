@@ -158,6 +158,11 @@ import {
   isThreadWaiting,
   SidebarWaitingRequest,
 } from "~/fork/SidebarWaitingRequest";
+import {
+  HoverCardWorkflowStep,
+  showsWorkflowName,
+  SidebarWorkflowName,
+} from "~/fork/SidebarWorkflowName";
 import { forkNeedStatus, type ForkRowNeed } from "~/fork/threadsInboxRow";
 import {
   SidebarThreadHostPressureIcon,
@@ -384,6 +389,7 @@ function SidebarThreadTooltip({
         }
       >
         {isThreadWaiting(thread) ? <HoverCardWaitingRequest thread={thread} /> : null}
+        <HoverCardWorkflowStep thread={thread} />
         {projectDisplayName ? (
           <div className="flex min-w-0 items-center gap-2">
             {project ? (
@@ -1686,8 +1692,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </span>
         ) : null;
       case "environment":
-        if (props.environmentLabel === null) return null;
-        if (token.form === "compact") return compactEnvironment;
+        // Fork: a workflow step the user wrote in names its workflow beside its machine.
+        const workflow = showsWorkflowName(thread) ? <SidebarWorkflowName thread={thread} /> : null;
+        if (props.environmentLabel === null) return workflow;
+        if (token.form === "compact") {
+          return workflow === null ? (
+            compactEnvironment
+          ) : (
+            <>
+              {compactEnvironment}
+              {workflow}
+            </>
+          );
+        }
         const machine = (
           <span
             className={cn(
@@ -1703,7 +1720,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         );
         // Fork: a waiting thread says what it waits for in the machine's place.
         return props.preview || !isThreadWaiting(thread) ? (
-          machine
+          workflow === null ? (
+            machine
+          ) : (
+            <>
+              {machine}
+              {workflow}
+            </>
+          )
         ) : (
           <SidebarWaitingRequest
             thread={thread}

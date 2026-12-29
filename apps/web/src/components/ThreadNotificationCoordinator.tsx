@@ -59,6 +59,7 @@ import { useUiStateStore } from "../uiStateStore";
 import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { watchScheduledDelivery } from "../fork/scheduledNotificationGate";
+import { withWrittenSteps } from "../fork/writtenSteps";
 
 interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
@@ -389,7 +390,8 @@ export function startThreadNotifications(
     );
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
     const changed: Array<[NotificationState | undefined, NotificationState]> = [];
-    for (const rawThread of threads) {
+    // Fork: a workflow step the user wrote in notifies like any thread.
+    for (const rawThread of withWrittenSteps(threads)) {
       const sideChat = rawThread.lineage.sideChat === true;
       if (
         !sideChat &&

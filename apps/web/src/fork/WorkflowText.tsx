@@ -3,8 +3,13 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { WorkflowQuestion } from "@t3tools/contracts/workflow";
 
+import { useState } from "react";
+
 import ChatMarkdown from "~/components/ChatMarkdown";
+import { nextFileRevealRequestId } from "~/rightPanelStore";
 import { readProject, useQuietThreadShellSelector } from "~/state/entities";
+
+import { WorkflowFileDialog, type WorkflowFile } from "./WorkflowFileDialog";
 
 // The server reads a whole path without looking at the thread that must come with it.
 const NO_THREAD = ThreadId.make("workflow-run");
@@ -33,13 +38,20 @@ export function WorkflowText(props: {
     props.threadId === null ? NO_THREAD : ThreadId.make(props.threadId),
   );
   const folder = useQuietThreadShellSelector(threadRef, folderOf);
+  const [file, setFile] = useState<WorkflowFile | null>(null);
   return (
-    <ChatMarkdown
-      text={props.text}
-      cwd={folder}
-      filesEnvironmentId={props.environmentId}
-      mediaThreadRef={threadRef}
-      className={props.className}
-    />
+    <>
+      <ChatMarkdown
+        text={props.text}
+        cwd={folder}
+        filesEnvironmentId={props.environmentId}
+        mediaThreadRef={threadRef}
+        onOpenFileInPanel={(path, line) =>
+          setFile({ path, line, revealRequestId: nextFileRevealRequestId() })
+        }
+        className={props.className}
+      />
+      <WorkflowFileDialog threadRef={threadRef} folder={folder} file={file} onChange={setFile} />
+    </>
   );
 }

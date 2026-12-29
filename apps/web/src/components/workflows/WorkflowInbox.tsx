@@ -32,12 +32,20 @@ import {
   CircleDotIcon,
   ExternalLinkIcon,
   Maximize2Icon,
+  MessageCircleQuestionIcon,
   PanelsTopLeftIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { useWorkflowsOfSpace } from "~/fork/useSpaceWorkflows";
+import {
+  askAboutThread,
+  leavesAskAbout,
+  useAskAboutThread,
+  useMessageBoxFocus,
+  useRoomBeside,
+} from "~/fork/workflowAskAbout";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -445,6 +453,16 @@ export function WorkflowInbox({
       ? null
       : serverEnvironment.workflowRun({ environmentId, input: { runId: selected.runId } }),
   );
+  // Fork: the agent to ask about the question before answering it.
+  const askThread = useAskAboutThread(
+    environmentId,
+    ask === null || (detail.data == null && detail.error === null)
+      ? null
+      : askAboutThread(ask.question, detail.data?.steps ?? null),
+  );
+  const asking = shownTab !== null && "thread" in shownTab && ask !== null && !runOpen;
+  const roomBeside = useRoomBeside(root);
+  const beside = asking && roomBeside.room;
   const links =
     selected === null
       ? null
@@ -607,7 +625,7 @@ export function WorkflowInbox({
   // While a linked item is open, moving on shows the next row's own.
   const follow = (row: WorkflowInboxRow | null) => {
     if (shownTab === null || row === null || row.key === current?.key) return;
-    const primary = workflowInboxPrimaryLink(row);
+    const primary = asking ? null : workflowInboxPrimaryLink(row);
     if (primary === null) return closeLinked();
     // The opener belonged to the row being left.
     openedFrom.current = null;
@@ -621,6 +639,7 @@ export function WorkflowInbox({
     const active = document.activeElement;
     if (!detailSection.current?.contains(active)) return;
     if (
+      !asking &&
       viewerBox.current?.contains(active) &&
       next !== null &&
       workflowInboxPrimaryLink(next) !== null
@@ -652,6 +671,8 @@ export function WorkflowInbox({
   // answer's reply arrives.
   const advance = useStableCallback((from: string, picksAtAnswer: number) => {
     if (allRuns || picks.current !== picksAtAnswer) return;
+    // Fork: a message being written about the question keeps its thread.
+    if (asking && viewerBox.current?.contains(document.activeElement)) return;
     const next = workflowInboxNext(queue, from, (key) => key !== from && stops(key));
     const row = queue.find((candidate) => candidate.key === next) ?? null;
     keepFocusInQueue(row);
@@ -682,6 +703,18 @@ export function WorkflowInbox({
     if (showsReference(shownTab, reference)) return closeLinked();
     if (shownTab === null) openedFrom.current = opener;
     onOpenReference(selected.runId, reference, opener);
+    focusViewer();
+  };
+
+  // Fork: A, or the button beside Open run.
+  const askAbout = (opener: HTMLButtonElement | null) => {
+    if (selected === null) return;
+    if (asking) return closeLinked();
+    if (askThread === null || runLayer) return;
+    setReading(true);
+    setArmed(null);
+    openedFrom.current = opener;
+    onOpenThread(selected.runId, askThread);
     focusViewer();
   };
 
@@ -751,6 +784,13 @@ export function WorkflowInbox({
       event.target.closest("[role=dialog],[role=alertdialog]") !== null
     ) {
       return;
+    }
+    // Fork: beside a thread the keys are its message box's, wherever focus slips to, so what is
+    // typed there never picks or confirms an answer.
+    if (asking && area !== "field" && area !== "widget") {
+      if (area === "outside" || !leavesAskAbout(event)) return;
+      event.preventDefault();
+      return closeLinked();
     }
     const escape = event.key === "Escape";
     // A configured shortcut on this key keeps it: only the typed character counts then.
@@ -894,6 +934,11 @@ export function WorkflowInbox({
         if (runLayer) closeRun();
         else openRunDetail(null);
         return;
+      case "a":
+        if (askThread === null || runLayer) return;
+        event.preventDefault();
+        askAbout(null);
+        return;
       case "Enter":
         return confirm();
     }
@@ -1026,6 +1071,8 @@ export function WorkflowInbox({
         boxRef={viewerBox}
         scrollRef={attachViewerScroll}
         backTo={runShown ? "run" : "question"}
+        forkAsking={asking}
+        forkBeside={beside}
         onBack={closeLinked}
       />
     );
@@ -1131,14 +1178,20 @@ export function WorkflowInbox({
   );
 
   return (
-    <div ref={root} className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div ref={roomBeside.attach} className="flex min-h-0 min-w-0 flex-1 flex-col">
       {problemAlert}
       <div className="flex min-h-0 min-w-0 flex-1">
         <section
           aria-label={allRuns ? gt`Workflow runs` : gt`Questions waiting on you`}
           // An attribute, not a class: focus returns to the list once it is no longer hidden.
           hidden={listHidden}
-          className="flex min-h-0 w-full flex-col border-r md:w-[42%] md:max-w-[620px] md:min-w-[340px]"
+          className={cn(
+            "flex min-h-0 w-full flex-col border-r",
+            // Fork: the thread beside the question needs the list's room.
+            beside
+              ? "w-[26%] max-w-[420px] min-w-[280px] shrink-0"
+              : "md:w-[42%] md:max-w-[620px] md:min-w-[340px]",
+          )}
         >
           <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-2 py-1.5">
             <div className="relative min-w-36 flex-1">
@@ -1280,6 +1333,8 @@ export function WorkflowInbox({
               // Where the page puts focus back when what had it goes away, such as a choice
               // button disabled while its answer is sent; else it lands in the page header.
               data-workspace-focus-default
+              // Fork: narrowed for the thread beside the question, the rows keep their titles.
+              data-beside={beside ? "" : undefined}
               role="listbox"
               tabIndex={0}
               aria-label={allRuns ? gt`Runs` : gt`Questions`}
@@ -1393,7 +1448,10 @@ export function WorkflowInbox({
               links={links ?? { inApp: [], external: [] }}
               isShown={(reference) => showsReference(shownTab, reference)}
               onOpenLink={openLink}
-              keysHere={KEY_AREAS.has(focusArea)}
+              keysHere={KEY_AREAS.has(focusArea) && !asking}
+              forkAsking={asking}
+              forkBeside={beside}
+              onAskAbout={askThread === null && !asking ? null : askAbout}
               viewer={viewer}
               narrow={!wide}
               onBack={() => setReading(false)}
@@ -1432,6 +1490,8 @@ export function WorkflowInbox({
           back={focusLayer === "viewer" && runShown ? "run" : runLayer ? "decision" : "list"}
           deciding={deciding}
           hasLinks={(links?.inApp.length ?? 0) > 0}
+          canAskAbout={askThread !== null && !runLayer}
+          forkAsking={asking}
         />
       ) : null}
     </div>
@@ -1553,13 +1613,15 @@ function InboxRowItem({
       >
         {title}
       </span>
-      {node === null ? null : <WorkflowRunTrack node={node} className="hidden sm:flex" />}
+      {node === null ? null : (
+        <WorkflowRunTrack node={node} className="hidden sm:flex sm:group-data-beside/list:hidden" />
+      )}
       {answered !== null || pending !== null || asks || node === null ? (
         <>
           <span
             dir="auto"
             className={cn(
-              "w-28 shrink-0 truncate text-xs",
+              "w-28 shrink-0 truncate text-xs group-data-beside/list:w-auto group-data-beside/list:max-w-20",
               failed
                 ? "text-destructive-foreground"
                 : asks && pending === null
@@ -1628,6 +1690,9 @@ function InboxPreview({
   onOpenRun,
   runOpen,
   runDetail,
+  forkAsking,
+  forkBeside,
+  onAskAbout,
 }: {
   readonly row: WorkflowInboxRow;
   readonly ask: WorkflowInboxAsk;
@@ -1657,6 +1722,12 @@ function InboxPreview({
   readonly runOpen: boolean;
   /** The question's run, shown in place of the question, under any linked item. */
   readonly runDetail: ReactNode;
+  /** Fork: `viewer` is a thread to talk the question through in. */
+  readonly forkAsking: boolean;
+  /** Fork: it sits beside the question rather than over it. */
+  readonly forkBeside: boolean;
+  /** Fork: opens that thread, or closes it; null when the run has none. */
+  readonly onAskAbout: ((opener: HTMLButtonElement) => void) | null;
 }) {
   const gt = useGT();
   const reason = useAtomValue(workflowReasonsAtom(environmentId)).get(ask.key) ?? "";
@@ -1667,11 +1738,28 @@ function InboxPreview({
   const needsReason = armedChoice?.requireReason === true && reason.trim() === "";
   const locked = answered !== null || closedElsewhere || pending !== null || !canAnswer;
   if (locked && reasonFocused) setReasonFocused(false);
+  // Fork: a thread asked about the question takes its own column, or the question's cells.
+  const covered = forkAsking && !forkBeside;
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div
+      className={cn(
+        "min-h-0 flex-1",
+        forkAsking ? "grid grid-rows-[auto_minmax(0,1fr)_auto]" : "flex flex-col",
+        forkAsking &&
+          (forkBeside ? "grid-cols-[minmax(0,46fr)_minmax(0,54fr)]" : "grid-cols-[minmax(0,1fr)]"),
+      )}
+    >
       {/* The run's own header stands in for this one while the run shows; kept mounted so the
           button that opened the run takes focus back when it closes. */}
-      <header hidden={runOpen} className="flex shrink-0 items-start gap-2 border-b px-4 py-2.5">
+      <header
+        hidden={runOpen}
+        className={cn(
+          "flex shrink-0 items-start gap-2 border-b px-4 py-2.5",
+          forkBeside && "col-span-2",
+          // Fork: a phone gives the title its own line, above the two buttons.
+          narrow && "flex-wrap",
+        )}
+      >
         {narrow ? (
           <Button size="icon-sm" variant="ghost" aria-label={gt`Back to the list`} onClick={onBack}>
             <ArrowLeftIcon />
@@ -1731,7 +1819,24 @@ function InboxPreview({
             </div>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-1.5",
+            narrow && onAskAbout !== null && "w-full",
+          )}
+        >
+          {onAskAbout === null ? null : (
+            <Button
+              size="compact"
+              variant="ghost"
+              aria-pressed={forkAsking}
+              onClick={(event) => onAskAbout(event.currentTarget)}
+            >
+              <MessageCircleQuestionIcon aria-hidden />
+              <T>Ask about this</T>
+              {forkAsking ? null : <Kbd>A</Kbd>}
+            </Button>
+          )}
           <Button
             size="compact"
             variant="ghost"
@@ -1746,11 +1851,14 @@ function InboxPreview({
       </header>
       {/* The linked item covers the question rather than replacing it, so the question keeps
           its scroll and nothing around it moves when the item opens or closes. */}
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        className="relative col-start-1 row-start-2 flex min-h-0 flex-1 flex-col"
+        inert={covered}
+      >
         <ScrollArea
           className="min-h-0 flex-1"
           focusRing={false}
-          inert={viewer !== null || runDetail !== null}
+          inert={(viewer !== null && !forkAsking) || runDetail !== null}
         >
           <div className="max-w-[72ch] px-4 py-3">
             <h3 className="text-sm font-medium">{view.title}</h3>
@@ -1766,9 +1874,9 @@ function InboxPreview({
           </div>
         </ScrollArea>
         {runDetail}
-        {viewer}
+        {forkAsking ? null : viewer}
       </div>
-      <div className="shrink-0 border-t bg-card px-4 py-3">
+      <div className="col-start-1 row-start-3 shrink-0 border-t bg-card px-4 py-3" inert={covered}>
         {closedElsewhere ? (
           <p className="text-sm text-muted-foreground">
             <T>
@@ -1888,6 +1996,7 @@ function InboxPreview({
           </>
         )}
       </div>
+      {forkAsking ? viewer : null}
     </div>
   );
 }
@@ -2012,6 +2121,8 @@ function LinkedViewer({
   boxRef,
   scrollRef,
   backTo,
+  forkAsking,
+  forkBeside,
   onBack,
 }: {
   readonly environmentId: EnvironmentId;
@@ -2027,16 +2138,37 @@ function LinkedViewer({
   readonly boxRef: React.RefObject<HTMLDivElement | null>;
   /** The scrolling body, which takes focus so the item can be read and tabbed through. */
   readonly scrollRef: (element: HTMLDivElement | null) => void;
+  /** Fork: a thread to talk the question through in, which takes focus at its message box. */
+  readonly forkAsking: boolean;
+  /** Fork: it sits beside the question rather than over it. */
+  readonly forkBeside: boolean;
   readonly onBack: () => void;
 }) {
   const gt = useGT();
+  const region = useRef<HTMLDivElement | null>(null);
+  useMessageBoxFocus(region, forkAsking);
+  const attachRegion = (element: HTMLDivElement | null) => {
+    region.current = element;
+    scrollRef(element);
+  };
   const openReferencePage = useOpenReferencePage(environmentId);
   // A subject read from the run list says nothing of its state; the panel only shows one it has.
   const full: WorkflowRunReference | null =
     reference === null ? null : { state: null, steps: [], origin: "step", ...reference };
   const openPage = full === null ? null : openReferencePage(full);
   return (
-    <div ref={boxRef} className="absolute inset-0 isolate z-20 flex flex-col bg-background">
+    <div
+      ref={boxRef}
+      className={cn(
+        "isolate z-20 flex flex-col bg-background",
+        forkAsking
+          ? cn(
+              "row-span-2 row-start-2 min-h-0 min-w-0",
+              forkBeside ? "col-start-2 border-l" : "col-start-1",
+            )
+          : "absolute inset-0",
+      )}
+    >
       <div className="flex h-9 shrink-0 items-center gap-1 border-b px-2">
         <Button size="compact" variant="ghost" onClick={onBack}>
           <ArrowLeftIcon aria-hidden />
@@ -2066,7 +2198,7 @@ function LinkedViewer({
         )}
       </div>
       <div
-        ref={scrollRef}
+        ref={attachRegion}
         role="region"
         tabIndex={-1}
         aria-label={gt`Linked item`}
@@ -2194,6 +2326,8 @@ function ShortcutLegend({
   back,
   deciding,
   hasLinks,
+  canAskAbout,
+  forkAsking,
 }: {
   readonly area: FocusArea;
   /** What Esc in a layer goes back to. */
@@ -2201,6 +2335,10 @@ function ShortcutLegend({
   /** The picked row has a question open, which the list's keys decide. */
   readonly deciding: boolean;
   readonly hasLinks: boolean;
+  /** Fork: the question's run has an agent's thread to ask in. */
+  readonly canAskAbout: boolean;
+  /** Fork: that thread is open, and the keys are its message box's. */
+  readonly forkAsking: boolean;
 }) {
   const backHint =
     back === "decision" ? (
@@ -2216,7 +2354,13 @@ function ShortcutLegend({
       aria-label={gt`Keyboard shortcuts`}
       className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t px-3 py-1.5 text-xs text-muted-foreground"
     >
-      {area === "viewer" ? (
+      {forkAsking && area !== "field" && area !== "widget" ? (
+        area === "outside" ? null : (
+          <Hint keys={["Esc"]}>
+            <T>back to the decision</T>
+          </Hint>
+        )
+      ) : area === "viewer" ? (
         <>
           <Hint keys={["↑", "↓"]}>
             <T>scroll</T>
@@ -2287,6 +2431,11 @@ function ShortcutLegend({
           {deciding ? (
             <Hint keys={["R"]}>
               <T>reason</T>
+            </Hint>
+          ) : null}
+          {canAskAbout ? (
+            <Hint keys={["A"]}>
+              <T>ask about this</T>
             </Hint>
           ) : null}
           <Hint keys={["O"]}>{deciding ? <T>open run</T> : <T>read the run</T>}</Hint>

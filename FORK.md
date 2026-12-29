@@ -670,7 +670,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      the row; then the others; Working, Snoozed and Settled stay folded at the bottom. The open thread's
      row holds its place until you leave it. Board links and cards in messages keep working.
      A thread needs you for an open ask, a pending approval or question, a failed run, or an unread
-     reply in a thread you started. Reading clears only the last; snoozing or settling
+     reply in a thread you started or wrote in, whoever started it. Reading clears only the last; snoozing or settling
      clears all. A bot's hidden lane lists only while it has an ask or a request.
      Asks come from the messages alone, read again when a thread moves (two at a time, in the Spaces with the
      switch on, unsettled threads only) and kept on this Mac for the next launch:
@@ -715,7 +715,17 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      runs, one machine at a time, with a button for each. An open question of a run tagged
      `thread:<thread id>` on the thread's own machine also shows over that thread's message box, under any
      asks, with **Open** to answer it there; the thread doesn't need you for it. A run that waits marks its Space's dot too.
-     Images and files a run's question or agent links open, or download, from the machine they are on, with any Space.
+     Images and files a run's question or agent links open in the app from the machine they are on, or
+     download, with any Space; a file with no viewer opens its right-click menu.
+     **Ask about this** (A) on a run's question opens the thread of its latest finished agent beside the
+     question, or over it in a narrow window, with the message box ready. Asking there answers nothing and
+     changes no run: while it is open, numbers, Enter, J and K do nothing outside a field, and Escape goes back.
+     A run with no agent thread has no button.
+
+   - A workflow step's thread you wrote in lists as any other, with its workflow's name on the row, in every
+     mode; the other steps stay hidden. `writtenSteps.ts` clears the shell's step mark where the web
+     reads a machine's threads, so the contract's rule stays upstream's. A server sends only its newest
+     settled steps, so an old settled one leaves the list there.
 
    - Artifacts: the pages, plans and images your bots make, with every version of each. Its row is
      under Projects in the Inbox's places, or under Board with Spaces off, and its number is how

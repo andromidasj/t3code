@@ -10,7 +10,14 @@ import {
   MessagesSquareIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -703,6 +710,12 @@ function FocusAsk(props: {
     return () => onReplyTo(null);
   }, [onReplyTo, quotes]);
 
+  const leaveReply = (event: ReactKeyboardEvent) => {
+    if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    props.onCloseReply();
+  };
   const labels = boardItemAnswers(row.item).map((option) => option.label);
   const card = (
     <InboxAskScroll itemKey={row.key} className="chat-composer-lane min-h-0 flex-1 overflow-y-auto">
@@ -758,11 +771,10 @@ function FocusAsk(props: {
       ) : docked ? (
         <div
           className="chat-composer-lane relative shrink-0"
-          onKeyDown={(event) => {
-            if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            event.stopPropagation();
-            props.onCloseReply();
+          onKeyDown={leaveReply}
+          // The field's own Escape stops at the card.
+          onKeyDownCapture={(event) => {
+            if (event.target instanceof HTMLTextAreaElement) leaveReply(event);
           }}
         >
           <div ref={setDock} />

@@ -410,17 +410,27 @@ it("approves nothing over the message box but the request it names", async () =>
     ...threadAskingApproval("desk-lane", "rm -rf build"),
     delegatedTaskOf: DESK_THREAD.id,
   };
-  await using _env = await mountDesk({ threads: [lane, deskLane] });
+  await using env = await mountDesk({ threads: [lane, deskLane] });
   const approve = () =>
     [...document.querySelectorAll("[data-desk-dock] button")].filter((button) =>
       /Approve/.test(button.textContent),
     );
-  await row(/Thread reply/).click();
+  // A thread whose lane waits isn't back yet, so it is opened by its address.
+  act(
+    () =>
+      void env.router.navigate({
+        to: "/inbox",
+        search: { deskThread: `${ENVIRONMENT_ID}:${REPLY_THREAD.id}` },
+      }),
+  );
+  await vi.waitFor(() => expect(target()).toMatch(/Reply to\s*Thread reply/));
+  await userEvent.click(editor());
   await typeTo(/Reply to\s*Thread reply/, "Carry on");
   expect(approve()).toEqual([]);
 
   act(() => updateFakeThread(threadAskingApproval("desk", "vp deploy")));
-  await expect.element(row(/Thread desk$|vp deploy/)).toBeVisible();
+  await page.getByRole("button", { name: /more: Needs you/ }).click();
+  await expect.element(row(/vp deploy/)).toBeVisible();
   await row(/Send the launch note\?/).click();
   await typeTo(/Answer\s*Send the launch note\?/, "On Friday");
   expect(approve()).toEqual([]);

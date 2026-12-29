@@ -116,8 +116,44 @@ describe("the overview", () => {
     });
     await expect.element(lane.getByText("Workshop", { exact: true }), WAIT).toBeVisible();
     switchOffMachine(WORKSHOP);
-    await expect.element(lane.getByText("Workshop, offline"), WAIT).toBeVisible();
+    await expect.element(lane.getByText("Offline"), WAIT).toBeVisible();
     await expect.element(lane.getByText("Failed")).toBeVisible();
+  });
+
+  it("leaves a settled effort's failed lane open and in sight", async () => {
+    await using _world = await openWorld("/");
+    const settled = () =>
+      dispatchedCommands().flatMap((command) =>
+        command.type === "thread.settle" ? [command.threadId as string] : [],
+      );
+    await expect.element(under("Tide alerts for small boats 🌊🚤"), WAIT).toBeVisible();
+    await page
+      .getByRole("button", { name: "More for Tide alerts for small boats 🌊🚤" })
+      .click({ force: true });
+    await page.getByRole("menuitem", { name: "Settle" }).click();
+    // The finished lanes go along; the failed one and the one that asks stay.
+    await vi.waitFor(() => expect(settled()).toContain("tides-timezone"));
+    expect(settled()).toContain("tide-alerts");
+    expect(settled()).not.toContain("tides-backfill");
+    expect(settled()).not.toContain("tides-station");
+    await expect.element(page.getByText(/stayed open/).first(), WAIT).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /^Fill the gap/ }).first()).toBeVisible();
+  });
+
+  it("asks where an ask's answers go, and snoozes nothing, once its thread is gone", async () => {
+    await using _world = await openWorld("/inbox?inboxTab=needs", {
+      threads: (threads) =>
+        threads.filter(({ id }) => id !== "crane-schedule" && id !== "harbour-desk"),
+    });
+    const row = page.getByRole("listitem").filter({ hasText: /crane/i }).first();
+    await expect.element(row, WAIT).toBeVisible();
+    (row.element() as HTMLElement).dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    await page.getByRole("menuitem", { name: "Snooze" }).click(WAIT);
+    await page.getByRole("menuitem", { name: "No wake time" }).click();
+    await expect.element(page.getByText(/This ask's thread is gone\./), WAIT).toBeVisible();
+    expect(dispatchedCommands().filter(({ type }) => type === "message.dispatch")).toEqual([]);
   });
 
   it("keeps lanes whose parent is gone, as Unlinked in their project", async () => {

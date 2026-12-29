@@ -1,6 +1,8 @@
 import { useMessages, msg } from "gt-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { answerKey, releaseAnswer, takeAnswer, useTakenAnswers } from "~/fork/answerOnce";
 import { useStatusPillStore } from "~/fork/statusPill";
+import { readWorkstreamsMode, useWorkstreamsMode } from "~/fork/workstreamsMode";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
@@ -329,7 +331,7 @@ export function usePendingThreadRequests(input: {
     typeof composerDraftTarget === "string"
       ? composerDraftTarget
       : `${composerDraftTarget.environmentId}:${composerDraftTarget.threadId}`;
-  const [respondingRequestIds, setRespondingRequestIds] = useState<RuntimeRequestId[]>([]);
+  const [ownRespondingRequestIds, setRespondingRequestIds] = useState<RuntimeRequestId[]>([]);
   const [respondingUserInputRequestIds, setRespondingUserInputRequestIds] = useState<
     RuntimeRequestId[]
   >([]);
@@ -351,6 +353,21 @@ export function usePendingThreadRequests(input: {
     pendingRequests.userInputs.length === 0
       ? NO_PENDING_USER_INPUTS
       : derivePendingUserInputs(pendingRequests.userInputs);
+  // Fork: with Workstreams on, a request also shows above its parent's composer, and takes one
+  // answer from either place.
+  const takenAnswers = useTakenAnswers();
+  const answersOnce = useWorkstreamsMode();
+  const isTaken = (requestId: RuntimeRequestId) =>
+    answersOnce &&
+    activeThreadId !== null &&
+    takenAnswers.has(answerKey(environmentId, activeThreadId, requestId));
+  const takenApprovals = pendingApprovals.flatMap(({ requestId }) =>
+    isTaken(requestId) && !ownRespondingRequestIds.includes(requestId) ? [requestId] : [],
+  );
+  const respondingRequestIds =
+    takenApprovals.length === 0
+      ? ownRespondingRequestIds
+      : [...ownRespondingRequestIds, ...takenApprovals];
   // Fork: the question the status pill was asked to show, else the oldest.
   const pillThreadKey =
     activeThreadId === null ? "" : scopedThreadKey({ environmentId, threadId: activeThreadId });
@@ -372,7 +389,8 @@ export function usePendingThreadRequests(input: {
   };
   const activePendingIsResponding = activePendingUserInput
     ? activePendingUserInput.responseCapability === "not_resumable" ||
-      respondingUserInputRequestIds.includes(activePendingUserInput.requestId)
+      respondingUserInputRequestIds.includes(activePendingUserInput.requestId) ||
+      isTaken(activePendingUserInput.requestId)
     : false;
   const activePendingApproval = pendingApprovals[0] ?? null;
 
@@ -389,6 +407,8 @@ export function usePendingThreadRequests(input: {
     )
       return;
 
+    const taken = answerKey(environmentId, activeThreadId, requestId);
+    if (readWorkstreamsMode() && !takeAnswer(taken)) return;
     setRespondingRequestIds((existing) =>
       existing.includes(requestId) ? existing : [...existing, requestId],
     );
@@ -408,6 +428,7 @@ export function usePendingThreadRequests(input: {
         thrownErrorMessage(error, m) ?? m(msg("Failed to submit approval decision.")),
       );
     }
+    if (result._tag !== "Success") releaseAnswer(taken);
     setRespondingRequestIds((existing) => existing.filter((id) => id !== requestId));
     return result;
   };
@@ -423,6 +444,8 @@ export function usePendingThreadRequests(input: {
     if (!pendingInput || pendingInput.responseCapability === "not_resumable") return;
     const responseKey = JSON.stringify([environmentId, activeThreadId, requestId]);
     if (userInputResponsesInFlight.current.has(responseKey)) return;
+    const taken = answerKey(environmentId, activeThreadId, requestId);
+    if (readWorkstreamsMode() && !takeAnswer(taken)) return;
     userInputResponsesInFlight.current.add(responseKey);
     const answerDraftKey = userInputDraftKey(environmentId, activeThreadId, requestId);
     const answerDraftBeforePreparation = usePendingUserInputAnswers.getState()[answerDraftKey];
@@ -526,7 +549,14 @@ export function usePendingThreadRequests(input: {
       }
       return result;
     };
-    return prepareAndRespond().finally(() => {
+    let sent = false;
+    const respond = async () => {
+      const result = await prepareAndRespond();
+      sent = result?._tag === "Success";
+      return result;
+    };
+    return respond().finally(() => {
+      if (!sent) releaseAnswer(taken);
       userInputResponsesInFlight.current.delete(responseKey);
       setRespondingUserInputRequestIds((existing) => existing.filter((id) => id !== requestId));
     });

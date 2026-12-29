@@ -1060,7 +1060,10 @@ function createBoardDataStore(
             for (const listener of readListeners) listener(environmentId);
           },
         );
-        if (boardSnapshot(scope, results).failed.length === 0) lastGoodAt = Date.now();
+        lastGoodAt = boardSnapshot(scope, results).failed.length === 0 ? Date.now() : -Infinity;
+      } catch (error) {
+        lastGoodAt = -Infinity;
+        throw error;
       } finally {
         inflight = null;
         readsOut -= 1;
@@ -1118,7 +1121,8 @@ function createBoardDataStore(
     getSnapshot: () => snapshot,
     refresh: () => load(true),
     freshen: async () => {
-      if (listeners.size === 0 || Date.now() - lastGoodAt <= FRESH_MS) return;
+      const failed = boardSnapshot(scope, results).failed.length > 0;
+      if (listeners.size === 0 || (!failed && Date.now() - lastGoodAt <= FRESH_MS)) return;
       load();
       await inflight;
     },

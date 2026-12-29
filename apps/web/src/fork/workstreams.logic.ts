@@ -96,7 +96,7 @@ export interface WorkstreamsModel {
   /** Their threads with nothing under them. */
   readonly oneOffs: ReadonlyArray<Workstream>;
   readonly unlinked: ReadonlyArray<UnlinkedGroup>;
-  /** Agents' threads whose launcher is still being read, listed nowhere meanwhile. */
+  /** Agents' threads whose launcher is still being read; one that can't wait is listed anyway. */
   readonly placing: number;
   /** Asks no effort holds, listed on their own. */
   readonly looseAsks: ReadonlyArray<InboxItemEntry>;
@@ -330,6 +330,17 @@ function staysListed(stream: Workstream): boolean {
   return true;
 }
 
+/** An effort's state and counts, over its root, its crew and its asks. */
+function tally(
+  own: WorkState,
+  crew: ReadonlyArray<WorkThread>,
+  asks: ReadonlyArray<InboxItemEntry>,
+): Pick<Workstream, "state" | "counts"> {
+  const counts = { needs: asks.length, failed: 0, working: 0, waiting: 0, done: 0 };
+  for (const state of [own, ...crew.map((member) => member.state)]) counts[state] += 1;
+  return { counts, state: WORK_STATES.find((state) => counts[state] > 0) ?? "done" };
+}
+
 /**
  * The shown Space's efforts: each of the user's threads with everything under it, then what an
  * agent started that nothing names a launcher for, by project. `inSpace` picks roots, so an effort
@@ -382,29 +393,23 @@ export function buildWorkstreams(input: {
     if (!input.inSpace(key)) continue;
     const users = isUsersThread(thread);
     const own = workThread(thread, rules);
+    const under = crewUnder(key, owned, rules);
     if (above.kind === "unread" && !users && input.placing.has(key)) {
       placing += 1;
-      continue;
+      const pressing = worstState([own.state, ...under.crew.map((member) => member.state)]);
+      if (pressing !== "needs" && pressing !== "failed") continue;
     }
-    const under = crewUnder(key, owned, rules);
     const asks = users ? (asksByRoot.get(key) ?? []) : [];
     const pullRequests = rollUpPullRequests(lineageThreads(thread, under));
-    const counts = { needs: asks.length, failed: 0, working: 0, waiting: 0, done: 0 };
-    for (const member of [own, ...under.crew]) counts[member.state] += 1;
     const stream: Workstream = {
       ...own,
       ownState: own.state,
-      state: worstState([
-        ...(asks.length > 0 ? (["needs"] as const) : []),
-        own.state,
-        ...under.crew.map((member) => member.state),
-      ]),
+      ...tally(own.state, under.crew, asks),
       unread: own.unread || under.crew.some((member) => member.unread),
       at: Math.max(own.at, ...under.crew.map((member) => member.at)),
       ...under,
       asks,
       pullRequests,
-      counts,
     };
     if (!staysListed(stream)) continue;
     for (const ask of asks) held.add(ask);
@@ -475,7 +480,8 @@ export const countNeeds = (model: WorkstreamsModel): number =>
 
 /**
  * The efforts whose title, crew, asks or pull requests hold the query, any case. One matched only
- * by its crew keeps just the matching ones, so a failed lane is found with its effort beside it.
+ * by its crew keeps and counts just the matching ones, so a failed lane is found with its effort
+ * beside it.
  */
 export function searchWorkstreams(
   model: WorkstreamsModel,
@@ -499,7 +505,7 @@ export function searchWorkstreams(
       const asks = stream.asks.filter((ask) => has(askText(ask)));
       return crew.length + putAway.length + asks.length === 0
         ? []
-        : [{ ...stream, crew, putAway, asks }];
+        : [{ ...stream, crew, putAway, asks, ...tally(stream.ownState, crew, asks) }];
     });
   return {
     ...model,

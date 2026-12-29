@@ -25,7 +25,7 @@ import { useEnvironments } from "~/state/environments";
 import type { BoardData, BoardDesk } from "./boardData";
 import { useActiveSpaceViewKey } from "./inboxView";
 import type { SpaceScope } from "./spacesView.logic";
-import { hubKey, resolveHub } from "./workstreamHub.logic";
+import { hubKey, isTitleOnOtherMachine, resolveHub } from "./workstreamHub.logic";
 
 /** The project the user picked for each Space, while no single desk names one. */
 const HUBS_KEY = "t3code:fork:r2:hub";
@@ -107,6 +107,7 @@ export function NewWorkButton(props: {
             {gt({
               context: "button that starts new work in the project named",
             })`New in ${{ project: project.title }}`}
+            {isTitleOnOtherMachine(project, projects) ? ` · ${machine}` : null}
           </span>
         </TooltipTrigger>
         <TooltipPopup side="bottom">

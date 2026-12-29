@@ -20,6 +20,7 @@ import {
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
+import { readLatestBoardSnapshot } from "./boardData";
 import { readForkSettings } from "./forkSettings";
 import { openWorld, WORKSHOP, worldThreadPath } from "../../test/world/fakeWorld";
 
@@ -144,7 +145,10 @@ describe("the overview", () => {
     await expect.element(page.getByRole("button", { name: /^Fill the gap/ }).first()).toBeVisible();
   });
 
-  it("asks where an ask's answers go, and snoozes nothing, once its thread is gone", async () => {
+  it.each([
+    { left: "its desk's thread", gone: ["crane-schedule"] },
+    { left: "no thread", gone: ["crane-schedule", "harbour-desk"] },
+  ])("snoozes nothing once an ask's thread is gone, with $left left", async ({ gone }) => {
     // Its machine says it holds no such thread; without word from it the ask keeps its thread.
     using _titles = answerRpc(ORCHESTRATION_V2_WS_METHODS.getThreadTitles, () =>
       Effect.succeed({}),
@@ -155,9 +159,7 @@ describe("the overview", () => {
         layout: "split",
         threads: (threads) =>
           threads.map((thread) =>
-            thread.id === "crane-schedule" || thread.id === "harbour-desk"
-              ? { ...thread, deleted: true }
-              : thread,
+            gone.includes(thread.id) ? { ...thread, deleted: true } : thread,
           ),
       },
     );
@@ -237,6 +239,79 @@ describe("the overview", () => {
       .element(page.getByRole("textbox", { name: /^Message / }).first(), WAIT)
       .toMatchTextContent("Keep the first booking");
     await expect.element(page.getByText(/three boats booked/).first(), WAIT).toBeVisible();
+    expect(dispatchedCommands().filter(({ type }) => type === "message.dispatch")).toEqual([]);
+  });
+
+  it("reads a Board again after a failed read, however recent the good one before it", async () => {
+    let down = false;
+    let item: { readonly id: string; ask: string } | undefined;
+    await using world = await openWorld(
+      "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/double-booking",
+      {
+        layout: "split",
+        board: (board) => {
+          item = board.desks
+            .flatMap((desk): ReadonlyArray<NonNullable<typeof item>> => desk.items)
+            .find(({ id }) => id === "double-booking");
+          return () => (down ? "no Board" : board);
+        },
+      },
+    );
+    const composer = page.getByRole("textbox", { name: /^Message / }).first();
+    await composer.click(WAIT);
+    await userEvent.keyboard("Keep the first booking");
+    vi.setSystemTime(world.now + 10_000);
+    try {
+      down = true;
+      window.dispatchEvent(new Event("focus"));
+      await vi.waitFor(() => expect(readLatestBoardSnapshot().failed).not.toEqual([]), WAIT);
+      down = false;
+      item!.ask = "Who keeps the berth when three boats booked the same night?";
+      await userEvent.keyboard("{Enter}");
+      await expect
+        .element(page.getByText("This ask changed.", { exact: false }), WAIT)
+        .toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(dispatchedCommands().filter(({ type }) => type === "message.dispatch")).toEqual([]);
+  });
+
+  it("keeps an answer back when the bot wrote again since the ask was read", async () => {
+    let item: { readonly id: string; turn?: string; turns?: ReadonlyArray<unknown> } | undefined;
+    await using world = await openWorld(
+      "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/double-booking",
+      {
+        layout: "split",
+        board: (board) => {
+          item = board.desks
+            .flatMap((desk): ReadonlyArray<NonNullable<typeof item>> => desk.items)
+            .find(({ id }) => id === "double-booking");
+          return board;
+        },
+      },
+    );
+    const composer = page.getByRole("textbox", { name: /^Message / }).first();
+    await composer.click(WAIT);
+    await userEvent.keyboard("Keep the first booking");
+    item!.turn = "josh";
+    item!.turns = [
+      {
+        at: new Date(world.now + 60_000).toISOString(),
+        by: "bot",
+        kind: "reply",
+        text: "Should the office call the second skipper instead?",
+      },
+    ];
+    vi.setSystemTime(world.now + 120_000);
+    try {
+      await userEvent.keyboard("{Enter}");
+      await expect
+        .element(page.getByText("This ask changed.", { exact: false }), WAIT)
+        .toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
     expect(dispatchedCommands().filter(({ type }) => type === "message.dispatch")).toEqual([]);
   });
 
@@ -330,6 +405,32 @@ describe("a child's request", () => {
     updateFakeThread(answered(lane!), { detail: true });
     await expect.element(card().getByText(/Who keeps it\?/), WAIT).toBeVisible();
     await expect.poll(() => card().getByText("1 of 2").query()).toBeNull();
+    expect(approvals()).toHaveLength(1);
+  });
+
+  it("takes one answer from its card and from the lane open beside it", async () => {
+    await using _world = await openWorld(worldThreadPath("berth-calendar"));
+    await card().getByRole("button", { name: "Next request" }).click(WAIT);
+    await page.getByRole("button", { name: /^Crew/ }).click(WAIT);
+    await page
+      .getByRole("list", { name: "Needs you" })
+      .getByRole("button", { name: /^Move the old bookings/ })
+      .click(WAIT);
+    await expect.element(page.getByRole("button", { name: "Back to crew" }), WAIT).toBeVisible();
+    const approve = page.getByRole("button", { name: /^Approve/ });
+    const surfaces = () => document.querySelectorAll('[data-v2-item-type="approval_request"]');
+    await vi.waitFor(() => expect(surfaces().length).toBeGreaterThan(1), WAIT);
+    await approve.first().click();
+    await vi.waitFor(() => expect(approvals()).toHaveLength(1));
+    // Both show it taken, so neither offers a second answer.
+    for (const surface of surfaces()) {
+      for (const button of page
+        .elementLocator(surface)
+        .getByRole("button", { name: /^Approve/ })
+        .elements()) {
+        expect(button).toBeDisabled();
+      }
+    }
     expect(approvals()).toHaveLength(1);
   });
 

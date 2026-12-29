@@ -46,16 +46,16 @@ const readSavedOwners = (): LaneOwners =>
     ),
   );
 
-function saveOwner(key: string, owner: LaneOwner | null): void {
+function saveOwners(owners: LaneOwners): void {
   writeLocalStorageValue(
     OWNERS_KEY,
     (saved) => {
-      const { [key]: _old, ...rest } = saved;
-      const entries = Object.entries(rest).slice(1 - MAX_SAVED_OWNERS);
-      return Object.fromEntries([
-        ...entries,
-        [key, owner === null ? null : ([owner.key, owner.title] as const)],
-      ]);
+      const kept = Object.entries(saved).filter(([key]) => !owners.has(key));
+      const added = [...owners].map(
+        ([key, owner]) =>
+          [key, owner === null ? null : ([owner.key, owner.title] as const)] as const,
+      );
+      return Object.fromEntries([...kept, ...added].slice(-MAX_SAVED_OWNERS));
     },
     NO_OWNERS,
     OwnersSchema,
@@ -67,7 +67,8 @@ const makeCache = () =>
     concurrency: READS_AT_ONCE,
     retryAfterMs: RETRY_AFTER_MS,
     initialSenders: readSavedOwners(),
-    onAnswer: saveOwner,
+    onAnswer: (key, owner) => saveOwners(new Map([[key, owner]])),
+    onLearned: saveOwners,
   });
 
 // Read on first use, so a test's storage reset comes before it.
@@ -91,15 +92,16 @@ const launchedFromRead = createEnvironmentRpcCommand(connectionAtomRuntime, {
 async function readOwner(
   registry: AtomRegistry.AtomRegistry,
   ref: LaunchedLaneRef,
+  signal: AbortSignal,
 ): Promise<LaneOwner | null | undefined> {
-  const item = await readFirstTurnItem(registry, ref);
+  const item = await readFirstTurnItem(registry, ref, signal);
   const sender = ownerFromFirstItem(ref, item);
   if (sender !== null) return sender;
   const record = await runAtomCommand(
     registry,
     launchedFromRead,
     { environmentId: ref.environmentId, input: { threadId: ref.threadId, fields: [] } },
-    { reportFailure: false, reportDefect: false },
+    { reportFailure: false, reportDefect: false, signal },
   );
   if (record._tag !== "Success") throw new Error("The lane's record did not load.");
   const launcher = ownerFromLaunch(ref, record.value.thread.launchedFrom);
@@ -110,16 +112,6 @@ async function readOwner(
 
 /** A read nothing answers counts as failed, so its lane lists without an owner instead of waiting. */
 const READ_TIMEOUT_MS = 10_000;
-function answeredInTime<T>(read: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error("The lane's record took too long.")),
-      READ_TIMEOUT_MS,
-    );
-  });
-  return Promise.race([read, late]).finally(() => clearTimeout(timer));
-}
 
 /** The owners read so far, re-rendering as each arrives. */
 export function useLaneOwners(): LaneOwners {
@@ -138,14 +130,16 @@ export const readLaneOwners = (): LaneOwners => owners().snapshot();
 
 /** Takes what the older launcher lookup kept on this device, so those lanes aren't read again. */
 export function learnFromLaunchers(senders: LauncherSenders): void {
+  const learned = new Map<string, LaneOwner>();
   for (const [key, sender] of senders) {
     const lane = parseScopedThreadKey(key);
     if (sender === null || lane === null) continue;
-    owners().learn(key, {
+    learned.set(key, {
       key: sidebarThreadKey({ environmentId: lane.environmentId, id: sender }),
       title: null,
     });
   }
+  owners().learn(learned);
 }
 
 /**
@@ -181,7 +175,7 @@ export function useReadLaneOwners(lanes: ReadonlyArray<EnvironmentThreadShell>):
             started,
           },
         ],
-        (ref) => answeredInTime(readOwner(registry, ref)),
+        (ref) => readOwner(registry, ref, AbortSignal.timeout(READ_TIMEOUT_MS)),
       );
     };
     const asked = readWanted();

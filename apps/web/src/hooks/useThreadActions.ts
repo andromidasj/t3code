@@ -1102,7 +1102,7 @@ export function useThreadActions() {
   const settleLanes = async (
     parent: ScopedThreadRef,
     owners: readonly string[],
-    lanes: ReturnType<typeof readSettleCascade>,
+    cascade: ReturnType<typeof readSettleCascade>,
     options: {
       readonly settledParent: (() => void) | null;
       readonly quiet: boolean;
@@ -1112,6 +1112,10 @@ export function useThreadActions() {
   ) => {
     // With Workstreams on, a lane that failed stays open too, as nothing else would show it.
     const keepsFailed = readWorkstreamsMode();
+    // One may have failed or asked something while its parent's own settle was in flight.
+    const lanes = cascade.map(
+      (lane) => readThreadShell(scopeThreadRef(lane.environmentId, lane.id)) ?? lane,
+    );
     const staysOpen = (lane: (typeof lanes)[number]) =>
       isWaitingOnUser(lane) || (keepsFailed && lane.latestRun?.status === "failed");
     const waiting = lanes.filter(staysOpen);

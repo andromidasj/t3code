@@ -271,6 +271,13 @@ describe("buildWorkstreams", () => {
     expect(countNeeds(model)).toBe(1);
   });
 
+  it("lists an agent's thread that can't wait while its launcher is still being read", () => {
+    const [parent, lane] = [agents("parent"), agents("lane", ASKS)];
+    const placing = [parent];
+    expect(build([parent, lane], { placing, under: [[lane, parent]] }).unlinked).toHaveLength(1);
+    expect(build([parent], { placing }).unlinked).toEqual([]);
+  });
+
   it("makes an agent's thread the user wrote in an effort when nothing launched it", () => {
     const thread = agents("report", { latestUserAuthoredMessageAt: utc(25) });
     expect(build([thread], { unowned: [thread] }).oneOffs).toHaveLength(1);
@@ -336,6 +343,12 @@ describe("searchWorkstreams", () => {
       ["cover"],
     ]);
     expect(found.oneOffs).toEqual([]);
+    expect(found.efforts[0]).toMatchObject({ state: "failed", counts: { failed: 1, done: 1 } });
+    // What doesn't match isn't counted, so nothing says "failed" with no failure in sight.
+    expect(searchWorkstreams(model, "proof", () => "").efforts[0]).toMatchObject({
+      state: "done",
+      counts: { failed: 0, done: 2 },
+    });
     expect(searchWorkstreams(model, "reader", () => "").efforts[0]!.crew).toHaveLength(2);
   });
 });

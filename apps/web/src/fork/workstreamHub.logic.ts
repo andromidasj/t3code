@@ -24,3 +24,15 @@ export function resolveHub<P extends BoardProjectInput>(
   const chosen = projects.find((project) => hubKey(project) === picked && !project.archivedAt);
   return chosen === undefined ? null : { project: chosen, by: "user" };
 }
+
+/** Another machine has a project of the same name, so the name alone doesn't say which. */
+export const isTitleOnOtherMachine = (
+  project: BoardProjectInput,
+  projects: ReadonlyArray<BoardProjectInput>,
+): boolean =>
+  projects.some(
+    (other) =>
+      other.environmentId !== project.environmentId &&
+      !other.archivedAt &&
+      other.title.trim().toLowerCase() === project.title.trim().toLowerCase(),
+  );

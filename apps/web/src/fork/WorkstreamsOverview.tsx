@@ -59,6 +59,7 @@ import {
 } from "./useInbox";
 import { askText, useWorkRules } from "./useWorkstreams";
 import { PullRequestNote, useWorkLabel, WORK_TEXT_CLASS, WorkDot, WorkFacts } from "./workLook";
+import { isTitleOnOtherMachine } from "./workstreamHub.logic";
 import {
   countNeeds,
   isFoldedOneOff,
@@ -122,6 +123,8 @@ export function WorkstreamsOverview(props: {
   const requests = new Map(
     inbox.requests.map((entry) => [`${entry.thread.environmentId}:${entry.thread.id}`, entry]),
   );
+  const machineOf = ({ environmentId }: Pick<EnvironmentThreadShell, "environmentId">) =>
+    environments.find((entry) => entry.environmentId === environmentId)?.label ?? "";
   const actions: OverviewActions = {
     openKey,
     openThread: ({ thread }) => {
@@ -131,13 +134,15 @@ export function WorkstreamsOverview(props: {
     },
     openAsk: (ask) => void openInboxItem(ask.row, { tab: "workstreams" }),
     settle: (thread) => void settleThread(scopeThreadRef(thread.environmentId, thread.id)),
-    projectOf: (thread) =>
-      projects.find(
+    projectOf: (thread) => {
+      const own = projects.find(
         (project) =>
           project.environmentId === thread.environmentId && project.id === thread.projectId,
-      )?.title ?? "",
-    machineOf: (thread) =>
-      environments.find((entry) => entry.environmentId === thread.environmentId)?.label ?? "",
+      );
+      if (own === undefined) return "";
+      return isTitleOnOtherMachine(own, projects) ? `${own.title} · ${machineOf(own)}` : own.title;
+    },
+    machineOf,
   };
 
   const streams = listedStreams(model);

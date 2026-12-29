@@ -6,7 +6,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import type { ChatComposerHandle } from "~/components/chat/ChatComposer";
@@ -34,7 +34,7 @@ import {
 import { useInboxRequestLabels } from "./InboxRequestBar";
 import { dropSecondPress } from "./inboxSecondPress";
 import { inboxThreadTitle } from "./InboxSidebar";
-import { useAnswerOnce } from "./answerOnce";
+import { answerKey, isAnswerTaken } from "./answerOnce";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import { useCrew } from "./useWorkstreams";
 import { useWorkstreamsMode } from "./workstreamsMode";
@@ -90,10 +90,6 @@ function Requests(props: {
   const [shown, setShown] = useState<CrewRequestPlace>({ id: null, index: 0 });
   const place = crewRequestPlace(requests, shown);
   if (place !== shown) setShown(place);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a double click's second press, meant for the request just answered, must not reach the one that takes its place
-  useLayoutEffect(() => {
-    if (place.id !== null) dropSecondPress();
-  }, [place.id]);
   const request = requests[place.index];
   if (request === undefined) return null;
   const { thread } = request;
@@ -195,7 +191,6 @@ function Answerable(props: { readonly request: CrewRequest; readonly onOpen: () 
   const pendingRequests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(threadRef));
   const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
   const [error, setError] = useState<string | null>(null);
-  const once = useAnswerOnce(props.request.id);
   const promptRef = useRef("");
   const composerRef = useRef<ChatComposerHandle | null>(null);
   const answers = usePendingThreadRequests({
@@ -208,10 +203,7 @@ function Answerable(props: { readonly request: CrewRequest; readonly onOpen: () 
     setComposerDraftPrompt,
     promptRef,
     composerRef,
-    setThreadError: (_, message) => {
-      setError(message);
-      if (message !== null) once.release();
-    },
+    setThreadError: (_, message) => setError(message),
   });
   const approval = answers.pendingApprovals.find((entry) => entry.requestId === requestId);
   const question = answers.pendingUserInputs.find((entry) => entry.requestId === requestId);
@@ -232,7 +224,7 @@ function Answerable(props: { readonly request: CrewRequest; readonly onOpen: () 
       </InThread>
     );
   }
-  if (approval !== undefined && approvalTextParts(approval.detail ?? "").hiddenLength > 0) {
+  if (approval !== undefined && !fitsWhole(approval)) {
     return (
       <InThread onOpen={props.onOpen}>
         {gt`This one is too long to show in full here. Read it in its thread before you answer.`}
@@ -246,17 +238,12 @@ function Answerable(props: { readonly request: CrewRequest; readonly onOpen: () 
           approval={approval}
           environmentId={environmentId}
           canOperateThread={canOperate}
-          respondingRequestIds={
-            once.sent
-              ? [...answers.respondingRequestIds, approval.requestId]
-              : answers.respondingRequestIds
-          }
-          onRespondToApproval={async (asked, decision) => {
-            if (!once.take()) return;
+          respondingRequestIds={answers.respondingRequestIds}
+          onRespondToApproval={(asked, decision) => {
+            // The press's second click must not reach the request that takes this one's place.
+            dropSecondPress();
             setError(null);
-            const result = await answers.onRespondToApproval(asked, decision);
-            if (result?._tag !== "Success") once.release();
-            return result;
+            return answers.onRespondToApproval(asked, decision);
           }}
         />
       ) : question === undefined ? null : !hasPlainOptions(question) ||
@@ -268,14 +255,15 @@ function Answerable(props: { readonly request: CrewRequest; readonly onOpen: () 
         <Options
           question={question}
           threadRef={threadRef}
-          disabled={!canOperate || once.sent || answers.activePendingIsResponding}
+          disabled={!canOperate || answers.activePendingIsResponding}
           onOpen={props.onOpen}
           onPick={(questionId, value) => {
-            if (!once.take()) return;
+            if (isAnswerTaken(answerKey(environmentId, threadId, question.requestId))) return;
+            dropSecondPress();
             setError(null);
             if (answers.onSelectActivePendingUserInputOption(questionId, value)) {
               answers.onAdvanceActivePendingUserInputStable();
-            } else once.release();
+            }
           }}
         />
       )}
@@ -297,6 +285,14 @@ function Answerable(props: { readonly request: CrewRequest; readonly onOpen: () 
 const saysWhat = (approval: PendingApproval) =>
   approval.pushHooks !== undefined ||
   !["", approval.requestKind].includes((approval.detail ?? "").trim());
+
+/** All it would run can be shown here, a hook's commands too. */
+const fitsWhole = (approval: PendingApproval) =>
+  [
+    approval.detail ?? "",
+    ...(approval.pushHooks?.files ?? []),
+    ...(approval.pushHooks?.commands ?? []).map(({ command }) => command),
+  ].every((text) => approvalTextParts(text).hiddenLength === 0);
 
 /** One question with options to pick one of; anything else needs its thread's own form. */
 const hasPlainOptions = (request: PendingUserInput) =>

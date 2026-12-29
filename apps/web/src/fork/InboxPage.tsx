@@ -249,7 +249,13 @@ export function InboxPage() {
   if (!inboxMode) return <Navigate to="/" replace />;
   // The overview's place, on a device that turned it off since.
   if (tab === "workstreams" && workstreams === null) {
-    return <Navigate to={INBOX_PATH} search={{}} replace />;
+    return (
+      <Navigate
+        to={INBOX_PATH}
+        search={(previous) => ({ ...previous, inboxTab: undefined })}
+        replace
+      />
+    );
   }
 
   // Every desk of the Space's Board, so one with only Today or jobs can be picked too.

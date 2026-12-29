@@ -35,6 +35,7 @@ import { askTextRevision, boardForSpace, findBoardItem, type BoardItemRow } from
 import {
   boardDestinationKey,
   boardItemRouting,
+  isAskThreadGone,
   boardRoutingRefs,
   boardThreadLinkRef,
   resolveBoardAnswerTarget,
@@ -356,20 +357,28 @@ export function useInboxItemInSpace(itemKey: string | null): boolean {
  * the threads it can see, as BoardItemAnswer reads them (useVisibleThreadShells).
  */
 export function resolveInboxItemTarget(
+  ...[row, environments, override, findThread]: Parameters<typeof inboxItemRouting>
+): BoardAnswerTarget {
+  return resolveBoardAnswerTarget(inboxItemRouting(row, environments, override, findThread));
+}
+
+function inboxItemRouting(
   row: BoardItemRow,
   environments: ReadonlyArray<{ readonly environmentId: string; readonly label: string }>,
   override: BoardAnswerDestination | null = readBoardAnswerRoute(row.key, row.item.thread),
   findThread: FindBoardThread = readBoardThread,
-): BoardAnswerTarget {
-  return resolveBoardAnswerTarget(
-    boardItemRouting(row, override, {
-      environments,
-      projects: readProjects(),
-      threads: appAtomRegistry.get(environmentThreadShells.visibleThreadShellsAtom),
-      findThread,
-    }),
-  );
+) {
+  return boardItemRouting(row, override, {
+    environments,
+    projects: readProjects(),
+    threads: appAtomRegistry.get(environmentThreadShells.visibleThreadShellsAtom),
+    findThread,
+  });
 }
+
+/** What the ask asks now: a bot's new reply counts, though the ask's own words stay. */
+export const askRevision = (item: BoardItemRow["item"]): string =>
+  askTextRevision(item) + askReturnMark(item);
 
 /**
  * For an answer that waits before it goes out, as on its uploads: reads the ask now, and the
@@ -384,9 +393,7 @@ export function boardAnswerRecheck(
     const target = resolveInboxItemTarget(at, environments);
     return target.kind === "thread" || target.kind === "new" ? boardDestinationKey(target) : null;
   };
-  // A bot's new reply is what the ask now asks, though its own words stay.
-  const revision = (item: BoardItemRow["item"]) => askTextRevision(item) + askReturnMark(item);
-  const asked = revision(row.item);
+  const asked = askRevision(row.item);
   const goingTo = place(row);
   return () => {
     const latest = findBoardItem(readAnsweredBoardData(), row.key);
@@ -396,7 +403,7 @@ export function boardAnswerRecheck(
     if (place(latest) !== goingTo) {
       return gt`This ask's answers go somewhere else now. Check where, then send it again.`;
     }
-    return revision(latest.item) === asked
+    return askRevision(latest.item) === asked
       ? null
       : gt`This ask changed. Read it again before you answer.`;
   };
@@ -1003,13 +1010,8 @@ export function useMoveInboxAsk(
       });
       return;
     }
-    // Buttons that name no destination never start a new thread in place of one that is gone.
-    if (
-      target.kind === "new" &&
-      latest.item.thread !== null &&
-      readBoardAnswerRoute(latest.key, latest.item.thread)?.kind !== "new" &&
-      readWorkstreamsMode()
-    ) {
+    // Buttons that name no destination never send elsewhere in place of a thread that is gone.
+    if (isAskThreadGone(inboxItemRouting(latest, environments)) && readWorkstreamsMode()) {
       toastManager.add({
         type: "info",
         title: gt`Nothing was sent.`,
@@ -1028,6 +1030,7 @@ export function useMoveInboxAsk(
       item: latest.item,
       target,
       text: inboxMoveAnswer(move),
+      recheck: boardAnswerRecheck(latest, environments, gt),
     });
     settle(result.kind === "sent");
     if (result.kind === "sent") {

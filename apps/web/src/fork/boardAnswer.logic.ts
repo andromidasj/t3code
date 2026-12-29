@@ -305,6 +305,14 @@ export function resolveBoardAnswerTarget(routing: BoardAnswerRouting): BoardAnsw
   );
 }
 
+/**
+ * The thread the item names is gone and nothing was picked in its place, so an answer would go to
+ * a thread or project the item never named.
+ */
+export const isAskThreadGone = (routing: BoardAnswerRouting): boolean =>
+  presentPick(routing.override, routing.findThread) === null &&
+  threadLinkDestination(routing.itemThread, routing.findThread) === "gone";
+
 export type BoardAnswerChoiceRole =
   | "item"
   | "desk"

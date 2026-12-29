@@ -147,6 +147,7 @@ import { useInboxUiStore } from "./inboxUiStore";
 import { askFileFolder, openInboxFile } from "./InboxFileTab";
 import { useInboxPanelLink } from "./InboxRightPanel";
 import {
+  askRevision,
   inboxMessageBlock,
   inboxAskThreadWaits,
   inboxItemThread,
@@ -1374,7 +1375,11 @@ export function InboxItemComposerBar(props: {
   // Reads the Board at send time: a detached send can run after a refresh closed the item, and
   // one that waited on uploads must still answer the ask as it was when sent.
   const blockedReason =
-    (answeredKey: string, revision: string): ForkBoardAnswer["blockedReason"] =>
+    (
+      answeredKey: string,
+      revision: string,
+      revisionOf: typeof askRevision,
+    ): ForkBoardAnswer["blockedReason"] =>
     (options) => {
       const latest = findBoardItem(readAnsweredBoardData(), answeredKey);
       if (latest === null) return gt`This ask is no longer on the board.`;
@@ -1389,12 +1394,14 @@ export function InboxItemComposerBar(props: {
         case "moved":
           return gt`This ask's answers go to another thread now. Open it again from the Inbox.`;
         case null:
-          return askTextRevision(latest.item) === revision
+          return revisionOf(latest.item) === revision
             ? null
             : gt`This ask changed. Read it again before you answer.`;
       }
     };
   const followUp = row !== null && isInboxAskInProgress(row.item, sent);
+  // A follow-up isn't an answer to the bot's last reply, so a newer one doesn't stop it.
+  const revisionOf = followUp ? askTextRevision : askRevision;
   const publish = useStableCallback((): ForkBoardAnswer | null =>
     row === null
       ? null
@@ -1402,7 +1409,7 @@ export function InboxItemComposerBar(props: {
           itemKey: row.key,
           itemId: row.item.id,
           followUp,
-          blockedReason: blockedReason(row.key, askTextRevision(row.item)),
+          blockedReason: blockedReason(row.key, revisionOf(row.item), revisionOf),
           onSent: (answer) => {
             rememberBoardMessage(row.key, row.item, {
               answer: answer.answer.trim() === "" ? gt`(see attached)` : answer.answer.trim(),

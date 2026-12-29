@@ -80,6 +80,7 @@ import {
   boardDestinationKey,
   boardItemAnswers,
   boardItemRouting,
+  isAskThreadGone,
   boardRoutingRefs,
   readableBoardAnswer,
   resolveBoardAnswerTarget,
@@ -244,8 +245,10 @@ export function BoardItemAnswer({
     boardAnswerChoices(routing, matchDeskProjects(props.desk, projects), threads);
   const pickDestination = (destination: BoardAnswerDestination | null) => {
     if (attached.busyToMove()) return;
+    // With the ask's own thread gone, a pick says where to go even when that is the default.
     const same =
       destination !== null &&
+      !isAskThreadGone({ ...routing, override: null }) &&
       (defaultTarget.kind === "thread" || defaultTarget.kind === "new") &&
       boardDestinationKey(destination) === boardDestinationKey(defaultTarget);
     setOverride(same ? null : destination);

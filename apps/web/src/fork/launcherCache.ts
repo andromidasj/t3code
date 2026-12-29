@@ -26,8 +26,8 @@ export interface LauncherCache<Answer = ThreadId> {
    * message wasn't there yet waits for its `state` to move.
    */
   readonly request: (refs: readonly LaunchedLaneRef[], read: LauncherReader<Answer>) => void;
-  /** Takes an answer read elsewhere, so its lane is never read here. */
-  readonly learn: (key: string, answer: Answer | null) => void;
+  /** Takes answers read elsewhere, all at once, so their lanes are never read here. */
+  readonly learn: (answers: ReadonlyMap<string, Answer | null>) => void;
   /** Drops failure cooldowns and missing marks for `environmentId` so a reconnect retries right away. */
   readonly clearFailuresForEnvironment: (environmentId: EnvironmentId) => void;
 }
@@ -42,6 +42,7 @@ export function createLauncherCache<Answer = ThreadId>(options: {
   readonly now?: () => number;
   readonly initialSenders?: ReadonlyMap<string, Answer | null>;
   readonly onAnswer?: (key: string, sender: Answer | null) => void;
+  readonly onLearned?: (answers: ReadonlyMap<string, Answer | null>) => void;
 }): LauncherCache<Answer> {
   const now = options.now ?? Date.now;
   let senders: ReadonlyMap<string, Answer | null> = new Map(options.initialSenders);
@@ -113,8 +114,13 @@ export function createLauncherCache<Answer = ThreadId>(options: {
       }
       pump();
     },
-    learn: (key, answer) => {
-      if (!senders.has(key)) settle(key, answer);
+    learn: (answers) => {
+      const news = new Map([...answers].filter(([key]) => !senders.has(key)));
+      if (news.size === 0) return;
+      senders = new Map([...senders, ...news]);
+      unanswered = new Set([...unanswered].filter((lane) => !news.has(lane)));
+      options.onLearned?.(news);
+      notify();
     },
     clearFailuresForEnvironment: (environmentId) => {
       const prefix = `${environmentId}:`;

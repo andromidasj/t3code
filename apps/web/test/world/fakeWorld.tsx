@@ -292,7 +292,7 @@ export async function openWorld(path: string, options: OpenWorldOptions = {}) {
   );
   const board = worldBoard(ENVIRONMENT_ID, now);
   const served = options.board?.(board) ?? board;
-  stack.use(declareBoard(() => served));
+  stack.use(declareBoard(() => (typeof served === "function" ? served() : served)));
   stack.use(acceptAttachmentUploads());
   __resetBoardDataForTests();
   resetLauncherCache();

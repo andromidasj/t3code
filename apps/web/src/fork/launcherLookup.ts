@@ -21,6 +21,7 @@ const firstTurnItemRead = createEnvironmentRpcCommand(connectionAtomRuntime, {
 export async function readFirstTurnItem(
   registry: AtomRegistry.AtomRegistry,
   ref: LaunchedLaneRef,
+  signal?: AbortSignal,
 ): Promise<OrchestrationV2TurnItem | null> {
   const result = await runAtomCommand(
     registry,
@@ -29,7 +30,7 @@ export async function readFirstTurnItem(
       environmentId: ref.environmentId,
       input: { threadId: ref.threadId, itemId: launchMessageItemId(ref.threadId) },
     },
-    { reportFailure: false, reportDefect: false },
+    { reportFailure: false, reportDefect: false, signal },
   );
   if (result._tag !== "Success") throw new Error("The launched lane's first item did not load.");
   return result.value.item;

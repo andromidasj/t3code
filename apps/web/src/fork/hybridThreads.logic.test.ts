@@ -113,6 +113,7 @@ function hybrid(
     ...(options.placementOverrides ? { placementOverrides: options.placementOverrides } : {}),
     ...(options.launcherEdges ? { launcherEdges: options.launcherEdges } : {}),
     ...(options.inboxMode ? { inboxMode: true } : {}),
+    ...(options.workstreams ? { workstreams: true } : {}),
   });
 }
 
@@ -1134,5 +1135,35 @@ describe("adjacentRowKey", () => {
         rowsAfterActive: 0,
       }),
     ).toBe(key(root));
+  });
+});
+
+describe("applyHybridThreads with Workstreams", () => {
+  const hub = thread("hub", { createdBy: "user" });
+  const joined = thread("joined", {
+    from: "hub",
+    run: "running",
+    latestUserAuthoredMessageAt: "2026-12-22T20:00:00.000Z",
+  });
+  const orphan = thread("orphan");
+  const pinned = thread("pinned", { from: "hub", pinnedAt: "2026-12-22T20:00:00.000Z" });
+  const lists = { pinnedThreads: [pinned], activeThreads: [hub, joined, orphan] };
+
+  it("nests a lane the user wrote in, leaves out an unlinked one, and keeps a pin", () => {
+    const result = hybrid(lists, { workstreams: true });
+    expect(ids(result.pinnedThreads)).toEqual(["pinned"]);
+    expect(ids(result.activeThreads)).toEqual(["hub"]);
+    expect(ids(result.forkHierarchy.nestedByParentKey.get(key(hub))?.threads ?? [])).toContain(
+      "joined",
+    );
+    expect(ids(result.forkHierarchy.hiddenThreads)).toContain("orphan");
+  });
+
+  it("lists a lane the user moved to the main sidebar", () => {
+    const result = hybrid(lists, {
+      workstreams: true,
+      placementOverrides: { [key(orphan)]: "main" },
+    });
+    expect(ids(result.activeThreads)).toEqual(["hub", "orphan"]);
   });
 });

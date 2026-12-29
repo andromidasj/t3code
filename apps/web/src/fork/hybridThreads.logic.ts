@@ -13,6 +13,7 @@ import {
   isBackgroundBotThread,
   isInboxLane,
   isThreadRunning,
+  isWorkstreamLane,
   sidebarThreadKey,
   type ActiveChildStatus,
   type HiddenParentRow,
@@ -93,6 +94,8 @@ export interface HybridThreadsOptions<T> {
   readonly placementOverrides?: ThreadPlacementOverrides;
   /** Same-environment launched lanes' launchers, a parent where nothing else names one. */
   readonly launcherEdges?: LauncherEdges;
+  /** Workstreams: every thread another one started nests, and no other bot's thread lists. */
+  readonly workstreams?: boolean;
 }
 
 /**
@@ -105,16 +108,26 @@ export function applyHybridThreads<T extends HybridThread, P extends SidebarPart
   partition: P & SidebarPartitionLists<T>,
   options: HybridThreadsOptions<T>,
 ): P & { readonly forkHierarchy: SidebarHierarchyView<T> } {
+  if (options.workstreams === true) return nestWorkstreams<T, P>(partition, options);
   if (options.inboxMode === true) return withoutInboxLanes<T, P>(partition, options);
   if (!options.enabled) {
     return { ...partition, forkHierarchy: disabledSidebarHierarchy<T>() };
   }
+  return nestThreads<T, P>(partition, options, (thread) =>
+    isBackgroundBotThread(thread, options.placementOverrides, options.launcherEdges),
+  );
+}
+
+/** applyHybridThreads' nesting, for the threads `isLane` picks and every unlisted child. */
+function nestThreads<T extends HybridThread, P extends SidebarPartitionLists<T>>(
+  partition: P & SidebarPartitionLists<T>,
+  options: HybridThreadsOptions<T>,
+  isLane: (thread: T) => boolean,
+): P & { readonly forkHierarchy: SidebarHierarchyView<T> } {
   const { shownAboveKeys } = options;
   const keyOf = sidebarThreadKey;
   const unlistedChildKeys = new Set(options.unlistedChildren.map(keyOf));
-  const isBackground = (thread: T) =>
-    unlistedChildKeys.has(keyOf(thread)) ||
-    isBackgroundBotThread(thread, options.placementOverrides, options.launcherEdges);
+  const isBackground = (thread: T) => unlistedChildKeys.has(keyOf(thread)) || isLane(thread);
 
   const pool: T[] = [];
   const pooled = new Set<string>();
@@ -251,6 +264,36 @@ function withoutInboxLanes<T extends HybridThread, P extends SidebarPartitionLis
     snoozedThreads: partition.snoozedThreads.filter(isListed),
     searchableThreads: [...(partition.searchableThreads ?? []), ...options.unlistedChildren],
     forkHierarchy: { ...disabledSidebarHierarchy<T>(), enabled: true, hiddenThreads: lanes },
+  };
+}
+
+/**
+ * Workstreams' list: each effort's threads nest under its row, and a bot's thread that nothing
+ * lists as its parent leaves the list, as the overview has it under Unlinked. Search finds both.
+ */
+function nestWorkstreams<T extends HybridThread, P extends SidebarPartitionLists<T>>(
+  partition: P & SidebarPartitionLists<T>,
+  options: HybridThreadsOptions<T>,
+): P & { readonly forkHierarchy: SidebarHierarchyView<T> } {
+  const isLane = (thread: T) =>
+    isWorkstreamLane(thread, options.placementOverrides, options.launcherEdges);
+  const nested = nestThreads<T, P>(partition, options, isLane);
+  const isListed = (thread: T) => !isLane(thread);
+  return {
+    ...nested,
+    activeThreads: nested.activeThreads.filter(isListed),
+    workingThreads: nested.workingThreads.filter(isListed),
+    snoozedThreads: nested.snoozedThreads.filter(isListed),
+    searchableThreads: [...(partition.searchableThreads ?? []), ...options.unlistedChildren],
+    forkHierarchy: {
+      ...nested.forkHierarchy,
+      hiddenThreads: [
+        ...nested.forkHierarchy.hiddenThreads,
+        ...[...nested.activeThreads, ...nested.workingThreads, ...nested.snoozedThreads].filter(
+          isLane,
+        ),
+      ],
+    },
   };
 }
 

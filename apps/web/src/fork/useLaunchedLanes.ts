@@ -29,6 +29,7 @@ import type { LauncherEdges } from "./sidebarLineage";
 const LOOKUP_CONCURRENCY = 2;
 const RETRY_AFTER_MS = 5 * 60_000;
 const NO_EDGES: LauncherEdges = new Map();
+const NO_LANES: readonly LaunchedLaneRef[] = [];
 const PERSISTED_SENDERS_KEY = "t3code:fork:launched-lane-senders";
 const MAX_PERSISTED_SENDERS = 1_000;
 
@@ -118,12 +119,11 @@ export const sharedLauncherEdges = sharedResult(
 );
 
 /**
- * The launcher edges of same-environment launched lanes. Looks up each lane's launcher
- * (unansweredLaunchers) once (a lane
- * whose first message isn't there yet again as its thread moves). The edges are none while the
- * hierarchy is off. Until a lane's answer arrives it keeps no edge, so it stays where it lands.
+ * The launcher edges of same-environment launched lanes, each looked up once (again as its thread
+ * moves while its first message isn't there yet). Until the answer a lane keeps no edge, so it
+ * stays where it lands. None while the hierarchy is off; inactive, it looks nothing up.
  */
-export function useForkLauncherEdges(): LauncherEdges {
+export function useForkLauncherEdges(active = true): LauncherEdges {
   const threads: readonly EnvironmentThreadShell[] = useQuietThreadShells();
   const connectedEnvironmentIds = useConnectedEnvironmentIds();
   const settings = useForkSettings();
@@ -133,9 +133,8 @@ export function useForkLauncherEdges(): LauncherEdges {
   const senders = useForkLauncherSenders();
   const previousConnectedRef = useRef<ReadonlySet<EnvironmentId>>(new Set());
   const connectedSet = new Set(connectedEnvironmentIds);
-  const targets = sharedUnanswered(threads, senders, `${nowMinute}:00.000Z`).filter((ref) =>
-    connectedSet.has(ref.environmentId),
-  );
+  const unanswered = active ? sharedUnanswered(threads, senders, `${nowMinute}:00.000Z`) : NO_LANES;
+  const targets = unanswered.filter((ref) => connectedSet.has(ref.environmentId));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- queues connected environments' unanswered lanes in the session's launcher cache, again as a lane's live shell moves (its first message may land late), and clears failure cooldowns when an environment reconnects
   useEffect(() => {
@@ -173,6 +172,11 @@ export function useForkLauncherEdges(): LauncherEdges {
 /** The launcher edges the session has learned so far, for code outside React. */
 export function readForkLauncherEdges(threads: readonly EnvironmentThreadShell[]): LauncherEdges {
   return sharedLauncherEdges(threads, cache.snapshot());
+}
+
+/** Takes launchers another lookup read (workstreamOwnership.tsx), so they aren't read again here. */
+export function learnLauncherSenders(senders: ReadonlyMap<string, ThreadId>): void {
+  for (const [key, sender] of senders) cache.learn(key, sender);
 }
 
 /** The session's launcher answers so far, re-rendering as each arrives. */

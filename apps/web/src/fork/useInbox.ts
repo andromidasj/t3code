@@ -356,6 +356,10 @@ const readInboxItemRouting = (
     findThread,
   });
 
+/** Whether the last read of the ask's Board failed, so its bot may have moved on. */
+export const boardReadFailed = (row: BoardItemRow): boolean =>
+  readLatestBoardSnapshot().failed.includes(row.desk.environmentId ?? "");
+
 /**
  * Why Focus sends nothing for an ask, or null: the machine whose Board failed may have moved on,
  * and one whose thread is gone from a desk with no project has nowhere to go until the user says.
@@ -365,7 +369,7 @@ function focusBlock(
   environments: Parameters<typeof resolveInboxItemTarget>[1],
   gt: ReturnType<typeof useGT>,
 ): string | null {
-  if (readLatestBoardSnapshot().failed.includes(row.desk.environmentId ?? "")) {
+  if (boardReadFailed(row)) {
     return gt`The Board can't be read now, so nothing was sent.`;
   }
   return boardAnswerNeedsPlace(readInboxItemRouting(row, environments))

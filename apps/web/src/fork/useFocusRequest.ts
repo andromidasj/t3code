@@ -90,17 +90,16 @@ function useQuestionDrafted(entry: InboxRequestEntry, shown: FocusRequestShown):
   return typed || attached || (draftId !== null && countPreparingComposerImages(draftId) > 0);
 }
 
-/** The options picked for it in its thread. */
+/** The options picked for it in its thread; each pick there is a new list, also of the same one. */
 const readQuestionPicks = (
   { environmentId, id: threadId }: InboxRequestEntry["thread"],
   requestId: RuntimeRequestId,
   questionId: string,
-): string =>
-  JSON.stringify(
-    usePendingUserInputAnswers.getState()[userInputDraftKey(environmentId, threadId, requestId)]?.[
-      questionId
-    ]?.selectedOptionValues ?? [],
-  );
+): ReadonlyArray<string> | null => {
+  const key = userInputDraftKey(environmentId, threadId, requestId);
+  const picks = usePendingUserInputAnswers.getState()[key]?.[questionId]?.selectedOptionValues;
+  return picks === undefined || picks.length === 0 ? null : picks;
+};
 
 /** The same, read now: its answer going out would delete what was typed, said or attached meanwhile. */
 function readQuestionDrafted(
@@ -253,9 +252,13 @@ export function useFocusRequest(entry: InboxRequestEntry, onAnswered: () => void
           if (result._tag !== "Success") forget();
           return result;
         },
-        () =>
-          readQuestionDrafted(entry.thread, requestId, question.id) ||
-          readQuestionPicks(entry.thread, requestId, question.id) !== picks,
+        () => {
+          const now = readQuestionPicks(entry.thread, requestId, question.id);
+          return (
+            readQuestionDrafted(entry.thread, requestId, question.id) ||
+            (now !== null && now !== picks)
+          );
+        },
       );
     },
   };

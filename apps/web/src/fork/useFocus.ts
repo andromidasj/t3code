@@ -126,7 +126,8 @@ export function focusClearedToday(
     ...Object.keys(acted).filter(
       (key) =>
         actedToday(key) &&
-        (space === null || space.threadKeys.has(key.slice(0, key.lastIndexOf(":")))),
+        (space === null ||
+          [...space.requestThreadKeys].some((thread) => key.startsWith(`${thread}:`))),
     ),
   ]).size;
 }

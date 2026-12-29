@@ -220,11 +220,14 @@ it("without locks, sends nothing after its window slept past the time another on
     onLate: (started) => late.push(["a", started]),
   })!;
   vi.setSystemTime(Date.now() + 120_000);
+  // One given since doesn't bring it back.
+  own.enterOutbox({ key: "b", answer: "No", hold: true, onLate: () => {} });
+  expect(kept()).toEqual([{ b: "No" }]);
   await vi.advanceTimersByTimeAsync(HOLD_MS);
   expect(await turn.ready).toBe(true);
   expect(turn.start()).toBe(false);
   expect(late).toEqual([["a", false]]);
-  expect(own.useFocusOutbox.getState().entries).toEqual([]);
+  own.__resetFocusOutboxForTests();
   expect(kept()).toEqual([]);
 });
 

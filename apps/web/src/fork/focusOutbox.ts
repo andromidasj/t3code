@@ -26,19 +26,28 @@ const UnsentSchema = Schema.NullOr(
 );
 const readUnsent = (at: string) => readLocalStorageValue(at, null, UnsentSchema);
 
-const unsent = new Map<string, string>();
+/** Each with the time by which another window may have brought it back. */
+const unsent = new Map<string, { readonly answer: string; readonly until: number }>();
 let unsentUntil = 0;
 let lock: "none" | "asked" | "held" = "none";
 
-const writeUnsent = () =>
+/** Past its time without a lock: another window has it, and this one must not send it. */
+const givenUp = (key: string): boolean =>
+  lock !== "held" && Date.now() >= (unsent.get(key)?.until ?? Infinity);
+
+const writeUnsent = () => {
+  const answers = [...unsent].flatMap(([key, { answer }]) =>
+    givenUp(key) ? [] : [[key, answer] as const],
+  );
   writeLocalStorageValue(
     OWN_KEY,
-    unsent.size === 0
+    answers.length === 0
       ? null
-      : { locked: lock === "held", until: unsentUntil, answers: Object.fromEntries(unsent) },
+      : { locked: lock === "held", until: unsentUntil, answers: Object.fromEntries(answers) },
     null,
     UnsentSchema,
   );
+};
 
 const forgetUnsent = (key: string) => {
   if (unsent.delete(key)) writeUnsent();
@@ -188,7 +197,7 @@ export function enterOutbox(input: {
     holdWindowLock();
     const longest = [...waiting.values()].reduce((ms, { limit }) => ms + limit, HOLD_MS);
     unsentUntil = Math.max(unsentUntil, Date.now() + longest);
-    unsent.set(key, answer);
+    unsent.set(key, { answer, until: unsentUntil });
     writeUnsent();
   }
   useFocusOutbox.setState((state) => ({
@@ -200,8 +209,7 @@ export function enterOutbox(input: {
     ready: promise,
     start: () => {
       if (!mine()) return false;
-      // This window slept past the time another one waits: that one has brought the answer back.
-      if (lock !== "held" && unsent.has(key) && Date.now() >= unsentUntil) {
+      if (givenUp(key)) {
         remove(key, false);
         record.onLate(false);
         advanceOutbox();

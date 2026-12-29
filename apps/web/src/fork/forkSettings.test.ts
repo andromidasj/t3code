@@ -94,6 +94,7 @@ describe("inboxShortcuts", () => {
     expect(
       openInbox({ openInbox: "mod+alt+shift+i" }, { panelSizeShortcuts: { half: "mod+alt+f" } }),
     ).toBe("mod+alt+shift+i");
+    expect(openInbox({}, { panelSizeShortcuts: { half: "mod+alt+f" } })).toBe("mod+alt+shift+i");
     expect(openInbox({ openInbox: "mod+alt+shift+i", searchList: "mod+alt+f" })).toBe(
       "mod+alt+shift+i",
     );

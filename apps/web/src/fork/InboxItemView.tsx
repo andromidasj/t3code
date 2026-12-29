@@ -62,7 +62,7 @@ import { askCitationMessageId } from "./askCitation";
 import { AskQuestions } from "./AskQuestions";
 import { AskReturnedFolds, AskReturnedText, AskText } from "./AskReturned";
 import { AskBotTurn, AskFold, AskRounds, AskTurnLine } from "./AskTurns";
-import { askBack, askOpenRound, askReply } from "./askTurns.logic";
+import { askBack, askOpenRound, askReply, askReturnMark } from "./askTurns.logic";
 import { askDetails, splitAskQuestions } from "./askQuestions.logic";
 import {
   askTextRevision,
@@ -150,6 +150,7 @@ import {
   inboxMessageBlock,
   inboxAskThreadWaits,
   inboxItemThread,
+  boardReadFailed,
   resolveInboxItemTarget,
   scopedLinkRef,
   useBackToInboxList,
@@ -489,6 +490,7 @@ export function InboxItemCard(props: {
           row={row}
           environmentId={props.threadRef.environmentId}
           threadRef={props.threadRef}
+          panelRef={focusTab ? panelRef : null}
         >
           {answers}
         </InboxAskBody>
@@ -1362,9 +1364,14 @@ export function InboxItemComposerBar(props: {
   // Reads the Board at send time: a detached send can run after a refresh closed the item, and
   // one that waited on uploads must still answer the ask as it was when sent.
   const blockedReason =
-    (answeredKey: string, revision: string): ForkBoardAnswer["blockedReason"] =>
+    (answered: BoardItemRow, followUp: boolean): ForkBoardAnswer["blockedReason"] =>
     (options) => {
-      const latest = findBoardItem(readAnsweredBoardData(), answeredKey);
+      const latest = findBoardItem(readAnsweredBoardData(), answered.key);
+      // A message to a bot already at work on the ask needs no newer word from the Board.
+      const inLine = options?.inLine === true && !followUp;
+      if (inLine && boardReadFailed(latest ?? answered)) {
+        return gt`The Board can't be read now, so nothing was sent.`;
+      }
       if (latest === null) return gt`This ask is no longer on the board.`;
       // Answered or at work, the ask's buttons stop; a typed message still goes to its bot.
       const block = inboxMessageBlock(latest, props.threadRef, {
@@ -1377,7 +1384,8 @@ export function InboxItemComposerBar(props: {
         case "moved":
           return gt`This ask's answers go to another thread now. Open it again from the Inbox.`;
         case null:
-          return askTextRevision(latest.item) === revision
+          return askTextRevision(latest.item) === askTextRevision(answered.item) &&
+            !(inLine && askReturnMark(latest.item) !== askReturnMark(answered.item))
             ? null
             : gt`This ask changed. Read it again before you answer.`;
       }
@@ -1390,7 +1398,7 @@ export function InboxItemComposerBar(props: {
           itemKey: row.key,
           itemId: row.item.id,
           followUp,
-          blockedReason: blockedReason(row.key, askTextRevision(row.item)),
+          blockedReason: blockedReason(row, followUp),
           refresh: () => catchUpBoard(row.desk.environmentId ?? null),
           lateReason: gt`This answer took too long to send. Try again.`,
           onSent: (answer) => {

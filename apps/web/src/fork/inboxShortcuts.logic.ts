@@ -135,17 +135,19 @@ const sameShortcut = (value: unknown, other: string) => {
   return a != null && b != null && shortcutConflictKey(a) === shortcutConflictKey(b);
 };
 
-/** The old key saved as a default moves to the new one, unless another action has that. */
+/**
+ * The old key saved as a default, or none saved at all, takes the new one, and keeps to the old
+ * where another action has that.
+ */
 function fromOpenInboxDefault(
   record: Readonly<Record<string, unknown>>,
   taken: ReadonlyArray<string>,
 ): Readonly<Record<string, unknown>> {
   const { openInbox, ...others } = record;
+  if (openInbox !== undefined && !sameShortcut(openInbox, OLD_OPEN_INBOX)) return record;
   const next = DEFAULT_INBOX_SHORTCUTS.openInbox;
-  return sameShortcut(openInbox, OLD_OPEN_INBOX) &&
-    ![...Object.values(others), ...taken].some((value) => sameShortcut(value, next))
-    ? { ...others, openInbox: next }
-    : record;
+  const free = ![...Object.values(others), ...taken].some((value) => sameShortcut(value, next));
+  return { ...others, openInbox: free ? next : OLD_OPEN_INBOX };
 }
 
 /**

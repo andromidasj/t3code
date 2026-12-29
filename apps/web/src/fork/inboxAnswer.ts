@@ -19,9 +19,13 @@ export interface ForkBoardAnswer {
   readonly followUp: boolean;
   /**
    * Why the composer can't answer the item now, or null. `ownSend` checks again just before the
-   * answer goes out, past the send's own reservation.
+   * answer goes out, past the send's own reservation. `inLine` is for one that took its turn in
+   * Focus, over a Board that has to be readable and an ask its bot has not sent back since.
    */
-  readonly blockedReason: (options?: { readonly ownSend?: boolean }) => string | null;
+  readonly blockedReason: (options?: {
+    readonly ownSend?: boolean;
+    readonly inLine?: boolean;
+  }) => string | null;
   /** Reads the ask's Board again when its copy is old, for a send in Focus. */
   readonly refresh: () => Promise<void>;
   /** What a send that ran out of time says. */
@@ -87,7 +91,7 @@ export async function forkBoardAnswerBlockedAtDispatch(
   answer: ForkBoardAnswer,
 ): Promise<string | null> {
   const turn = reserved.get(answer)?.turn ?? null;
-  const readReason = () => answer.blockedReason({ ownSend: true });
+  const readReason = () => answer.blockedReason({ ownSend: true, inLine: turn !== null });
   const reason = await (async () => {
     if (turn === null) return readReason();
     if (!(await turn.ready)) return answer.lateReason;

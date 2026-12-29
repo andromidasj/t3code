@@ -147,7 +147,11 @@ describe("the overview", () => {
       {
         layout: "split",
         threads: (threads) =>
-          threads.filter(({ id }) => id !== "crane-schedule" && id !== "harbour-desk"),
+          threads.map((thread) =>
+            thread.id === "crane-schedule" || thread.id === "harbour-desk"
+              ? { ...thread, deleted: true }
+              : thread,
+          ),
       },
     );
     await page.getByRole("button", { name: "Snooze", exact: true }).first().click(WAIT);

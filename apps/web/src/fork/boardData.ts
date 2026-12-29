@@ -1160,6 +1160,8 @@ const emptySnapshot = () => EMPTY_SNAPSHOT;
 const noRefresh = () => {};
 
 export interface BoardDataHandle extends BoardDataSnapshot {
+  /** How many machines are asked for Boards now: none until one is connected and may be read. */
+  readonly machines: number;
   readonly refresh: () => void;
 }
 
@@ -1218,5 +1220,9 @@ export function useBoardData(active: boolean): BoardDataHandle {
     store?.getSnapshot ?? emptySnapshot,
     emptySnapshot,
   );
-  return { ...snapshot, refresh: store?.refresh ?? noRefresh };
+  return {
+    ...snapshot,
+    machines: scope.environments.length,
+    refresh: store?.refresh ?? noRefresh,
+  };
 }

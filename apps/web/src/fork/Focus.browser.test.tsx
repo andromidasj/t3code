@@ -4,9 +4,13 @@ import {
   ProjectId,
   ProviderSessionId,
   RuntimeRequestId,
+  ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ThreadLaunchInput,
+} from "@t3tools/contracts/orchestrationV2";
 import type { ProjectReadFileInput } from "@t3tools/contracts/project";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
@@ -33,6 +37,7 @@ import {
   answerRpc,
   installFakeEnvironment,
   acceptPendingCommand,
+  projectionOf,
   rejectPendingCommand,
   threadWithHistory,
   updateFakeThread,
@@ -556,12 +561,28 @@ it("sends nothing while the Board can't be read, and says so", async () => {
   await expect.element(card(NOTE)).toBeVisible();
 });
 
+/** Starts the new threads answers ask for, once `held` resolves; the first message of each. */
+function acceptLaunches(held: Promise<void> = Promise.resolve()) {
+  const texts: string[] = [];
+  const answered = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    (input: OrchestrationV2ThreadLaunchInput) => {
+      texts.push(input.initialMessage?.text ?? "");
+      const threadId = input.threadId ?? ThreadId.make("launched");
+      const projection = projectionOf({ id: threadId, title: input.title, runs: [], items: [] });
+      return Effect.promise(() => held).pipe(Effect.as({ threadId, projection, resumed: false }));
+    },
+  );
+  return { texts, [Symbol.dispose]: () => answered[Symbol.dispose]() };
+}
+
 const goneThread = (id: string) => `t3-thread://v2/${ENVIRONMENT_ID}/${id}`;
 const coverIn = (thread: string) =>
   ITEMS.map((item) => (item.id === "cover" ? { ...item, thread } : item));
 
 it("answers in a new thread in the desk once the ask's own thread is gone, and says so", async () => {
   using _titles = answerRpc(ORCHESTRATION_V2_WS_METHODS.getThreadTitles, () => Effect.succeed({}));
+  using launches = acceptLaunches();
   await using _env = await mountFocus({
     board: boardOf(coverIn(goneThread("thread-long-gone")), null),
   });
@@ -572,9 +593,7 @@ it("answers in a new thread in the desk once the ask's own thread is gone, and s
   await userEvent.keyboard("1");
   await expect.element(card(NOTE)).toBeVisible();
   await letGo();
-  await vi.waitFor(() =>
-    expect(JSON.stringify(dispatchedCommands())).toContain("Board cover: Harbor photo"),
-  );
+  await vi.waitFor(() => expect(launches.texts).toEqual(["Board cover: Harbor photo"]));
   await expect.element(tray().getByText("Sent “Harbor photo”")).toBeVisible();
 });
 
@@ -628,18 +647,16 @@ it("sends an answer, a typed reply and a move one at a time, in the order given"
 });
 
 it("keeps a reply on its way as it was sent when its card is opened again", async () => {
-  await using _env = await mountFocus({
-    board: boardOf(ITEMS, null),
-    holdCommand: () => true,
-  });
+  const launched = Promise.withResolvers<void>();
+  using launches = acceptLaunches(launched.promise);
+  await using _env = await mountFocus({ board: boardOf(ITEMS, null) });
   await expect.element(tray()).toMatchTextContent("New thread in Bakery");
   await userEvent.keyboard("r");
   const field = page.getByRole("textbox", { name: /answer|reply/i });
   await vi.waitFor(() => expect(document.activeElement).toBe(field.element()));
   await insertText("Harbor please");
   await userEvent.keyboard("{Enter}");
-  const sent = () => JSON.stringify(dispatchedCommands()).split("Harbor please").length - 1;
-  await vi.waitFor(() => expect(sent()).toBe(1));
+  await vi.waitFor(() => expect(launches.texts).toEqual(["Board cover: Harbor please"]));
   await page.getByRole("button", { name: /up next/ }).click();
   await page.getByRole("menuitem", { name: NOTE }).click();
   await expect.element(card(NOTE)).toBeVisible();
@@ -651,7 +668,9 @@ it("keeps a reply on its way as it was sent when its card is opened again", asyn
     .click();
   await expect.element(field).toHaveAttribute("readonly");
   await userEvent.keyboard("{Enter}");
-  expect(sent()).toBe(1);
+  launched.resolve();
+  await vi.waitFor(() => expect(outbox()).toEqual([]));
+  expect(launches.texts).toHaveLength(1);
 });
 
 it("writes a reply in the ask's own chat with R, and Escape brings the answers back with the draft kept", async () => {

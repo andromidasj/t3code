@@ -196,7 +196,10 @@ export function takeUnsentAnswers(): ReadonlyArray<{
 }
 
 export function __resetFocusOutboxForTests(): void {
-  for (const { timer } of waiting.values()) clearTimeout(timer);
+  for (const { timer, resolve } of waiting.values()) {
+    clearTimeout(timer);
+    resolve(false);
+  }
   waiting.clear();
   useFocusOutbox.setState({ entries: [] });
 }

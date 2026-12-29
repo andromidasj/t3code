@@ -156,7 +156,7 @@ export function FocusPage() {
   const gt = useGT();
   const labels = useInboxTabLabels();
   const focus = useFocus(true);
-  const { all, board, data, ready, spaceKey, today, wait } = focus;
+  const { all, board, data, ready, slow, spaceKey, today, wait } = focus;
   const { inboxItem, inboxRequest, inboxWait } = useSearch({ from: "/_chat/inbox" });
   const router = useRouter();
   const navigate = useNavigate();
@@ -245,7 +245,6 @@ export function FocusPage() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a Space not opened before keeps the address of the one it was entered from, whose decision isn't its own
   useEffect(() => enterSpace(spaceKey), [enterSpace, spaceKey]);
 
-  const slow = !ready && board.data !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one timer for how long today waits on a machine that doesn't answer
   useEffect(() => {
     if (!slow) return;

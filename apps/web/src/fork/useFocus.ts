@@ -60,13 +60,18 @@ export function useFocus(active: boolean) {
   // Until every Board has answered once, asks still arrive in no order of their own. A slow one is
   // waited for only so long (FocusPage).
   const started = useFocusStore((state) => state.started);
+  // The app also lists its threads a moment before it may read a Board, and a sitting begun then
+  // would put every request ahead of the urgent asks.
+  const early = board.machines === 0 && board.data === null && stored.order.length === 0;
   const pending =
+    early ||
     board.unanswered.length > 0 ||
     (board.data === null &&
       board.loading &&
       board.lastFetchedAt === null &&
       board.failed.length === 0);
-  const ready = active && (!pending || (started && board.data !== null));
+  const startable = early || board.data !== null;
+  const ready = active && (!pending || (started && startable));
   const changed = ready && queue !== stored;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the sitting's order, which the next read of the Inbox is laid over
   useEffect(() => {
@@ -84,6 +89,8 @@ export function useFocus(active: boolean) {
     queue,
     rows,
     ready,
+    /** Waiting on a machine, with something to show if it takes too long. */
+    slow: active && !ready && startable,
     /** Today's rows still to do, in order. */
     today: waiting,
     wait,

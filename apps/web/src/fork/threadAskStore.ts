@@ -8,6 +8,7 @@ import { create } from "zustand";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { environmentThreadShells } from "~/state/threads";
 
+import { onEnvironmentRemoved } from "./environmentRemoved";
 import { sharedResult } from "./sharedResult";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import {
@@ -18,7 +19,6 @@ import {
   type OpenAsksByThread,
   type SavedAskLog,
 } from "./threadAskCache";
-import { setAskCleanup } from "./threadAskCleanup";
 import { readThreadAskLog } from "./threadAskReads";
 import { askVersion } from "./threadAsks.logic";
 
@@ -96,7 +96,7 @@ export const threadAskCache = createThreadAskCache({
   retryAfterMs: RETRY_AFTER_MS,
   storage: localLogs,
 });
-setAskCleanup(threadAskCache.clearEnvironment);
+onEnvironmentRemoved(threadAskCache.clearEnvironment);
 
 /**
  * Answers on their way out, by thread: their asks step aside until the conversation shows the

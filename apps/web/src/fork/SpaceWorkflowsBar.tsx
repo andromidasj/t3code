@@ -30,9 +30,10 @@ export function SpaceWorkflowsBar(props: {
   const machines = bySpace.get(props.space.id)?.machines ?? [];
   const label = (id: EnvironmentId) =>
     environments.find((environment) => environment.environmentId === id)?.label ?? id;
-  const paused = machines.flatMap(({ environmentId, paused: runs }) =>
-    runs.map((run) => ({ environmentId, run })),
+  const paused = machines.flatMap(({ environmentId, reached, paused: runs }) =>
+    reached ? runs.map((run) => ({ environmentId, run })) : [],
   );
+  const unreached = machines.filter((machine) => !machine.reached);
   return (
     <div
       data-testid="space-workflows-bar"
@@ -87,6 +88,11 @@ export function SpaceWorkflowsBar(props: {
           ))}
         </span>
       )}
+      {unreached.map((machine) => (
+        <span key={machine.environmentId} className="text-warning-foreground">
+          {gt`${{ machine: label(machine.environmentId) }} can't be reached. Waiting there when last seen: ${{ count: machine.questions + machine.paused.length }}.`}
+        </span>
+      ))}
       {unlisted > 0 ? (
         <span className="text-muted-foreground">
           {gt`${{ count: unlisted }} more waiting in older runs that aren't listed here.`}

@@ -2,11 +2,14 @@ import { useAtomValue } from "@effect/atom-react";
 import type { WorkflowRunsSnapshot } from "@t3tools/contracts/workflow";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import { useEffect } from "react";
 
 import { workflowEnvironmentIdsAtom } from "~/components/workflows/useWorkflowEnvironmentIds";
+import { environmentPresentations, environmentSummaries } from "~/state/presentation";
 import { serverEnvironment } from "~/state/server";
 
 import { useForkSettings } from "./forkSettings";
+import { savedWorkflowWaitsAtom, saveWorkflowWaits } from "./savedWorkflowWaits";
 import { sharedResult } from "./sharedResult";
 import { resolveSpaces, type SidebarSpace } from "./spaces.logic";
 import {
@@ -18,7 +21,7 @@ import {
 import { threadsInboxSpaces } from "./threadsInboxMode";
 
 // The server's own count can't be told by Space, so the runs themselves are watched.
-const machineWorkflowsAtom = Atom.make((get): readonly MachineWorkflows[] =>
+const liveWorkflowsAtom = Atom.make((get) =>
   get(workflowEnvironmentIdsAtom).map((environmentId) => ({
     environmentId,
     snapshot: AsyncResult.getOrElse(
@@ -27,6 +30,24 @@ const machineWorkflowsAtom = Atom.make((get): readonly MachineWorkflows[] =>
     ),
   })),
 );
+/** Every machine's list; what last waited on one that can't be reached or hasn't answered yet. */
+const machineWorkflowsAtom = Atom.make((get): readonly MachineWorkflows[] => {
+  const live = new Map(
+    get(liveWorkflowsAtom).map(({ environmentId, snapshot }) => [environmentId, snapshot]),
+  );
+  const saved = get(savedWorkflowWaitsAtom);
+  return get(environmentSummaries.environmentIdsAtom).flatMap((environmentId) => {
+    const snapshot = live.get(environmentId) ?? saved[environmentId] ?? null;
+    return snapshot === null ? [] : [{ environmentId, snapshot, reached: live.has(environmentId) }];
+  });
+});
+/** The connected machines that have workflows off, whose last waits are over. */
+const workflowsOffAtom = Atom.make((get) => {
+  const configs = get(environmentPresentations.serverConfigsAtom);
+  return get(environmentSummaries.connectedEnvironmentIdsAtom).filter(
+    (id) => configs.get(id)?.settings.workflowsEnabled === false,
+  );
+});
 const NO_MACHINES: readonly MachineWorkflows[] = [];
 const noMachinesAtom = Atom.make(NO_MACHINES);
 
@@ -60,6 +81,19 @@ const sharedSpaceSnapshot = sharedResult(
       spaceId,
     ),
 );
+
+/** Keeps what waits on each machine for when it can't be reached. */
+export function useSaveWorkflowWaits(): void {
+  const live = useAtomValue(liveWorkflowsAtom);
+  const off = useAtomValue(workflowsOffAtom);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the machines' lists to this device's storage as they change
+  useEffect(() => {
+    for (const { environmentId, snapshot } of live) {
+      if (snapshot !== null) saveWorkflowWaits(environmentId, snapshot);
+    }
+    for (const environmentId of off) saveWorkflowWaits(environmentId, null);
+  }, [live, off]);
+}
 
 /** The Space the Workflows page is narrowed to, while it still exists. */
 export function useWorkflowsSpace(spaceId: string | undefined): SidebarSpace | null {

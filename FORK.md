@@ -698,7 +698,9 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      Workflows counts the open questions and the runs paused for a person on every connected
      machine, for runs tagged `space:<name>` (the Space's name in lower case with dashes, or the tag
      in its settings). Untagged runs, and tags no Space has, are the default Space's. "+" after the count means older
-     waiting runs a machine reports without saying whose they are. It opens Workflows on Needs you with only this Space's
+     waiting runs a machine reports without saying whose they are. A machine that can't be reached keeps what
+     last waited there in the count and its threads' open asks in the list, a restart included; answering
+     one says that nothing was sent. It opens Workflows on Needs you with only this Space's
      runs, one machine at a time, with a button for each. A run that waits marks its Space's dot too.
 
    - Artifacts: the pages, plans and images your bots make, with every version of each. Its row is

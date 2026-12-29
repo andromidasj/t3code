@@ -44,25 +44,32 @@ function SidebarWorkflowsRow({ space }: { readonly space: SidebarSpace }) {
   const { bySpace, unlisted } = useWorkflowWaits();
   const waits = bySpace.get(space.id);
   const count = waits?.count ?? 0;
-  if (!available && !onPage) return null;
+  if (!available && !onPage && count === 0) return null;
+  const machines = waits?.machines ?? [];
+  const unreached = machines.reduce(
+    (sum, machine) => (machine.reached ? sum : sum + machine.questions + machine.paused.length),
+    0,
+  );
   const name = gt({ context: "sidebar link to workflow runs" })`Workflows`;
   const shown = `${count > 99 ? "99" : count}${count > 99 || unlisted > 0 ? "+" : ""}`;
   const label =
     unlisted > 0
       ? gt`Workflows, ${{ count }} waiting on you here, and ${{ more: unlisted }} more in an older run whose Space is unknown`
-      : count > 0
-        ? gt`Workflows, ${{ count }} waiting on you`
-        : name;
+      : unreached > 0
+        ? gt`Workflows, ${{ count }} waiting on you, ${{ unreached }} of them when last seen on a machine that can't be reached now`
+        : count > 0
+          ? gt`Workflows, ${{ count }} waiting on you`
+          : name;
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         isActive={active}
         aria-current={active ? "page" : undefined}
         aria-label={label}
-        title={unlisted > 0 ? label : undefined}
+        title={unlisted > 0 || unreached > 0 ? label : undefined}
         onClick={() => {
           if (isMobile) setOpenMobile(false);
-          const env = waits?.machines[0]?.environmentId;
+          const env = (machines.find((machine) => machine.reached) ?? machines[0])?.environmentId;
           void navigate({
             to: "/workflows",
             search: { space: space.id, view: "queue", ...(env === undefined ? {} : { env }) },

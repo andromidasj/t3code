@@ -12,6 +12,7 @@ import type { LauncherEdges } from "./sidebarLineage";
 import { resolveSpaceScope } from "./spacesView.logic";
 import { useReadThreadAsks } from "./threadAskStore";
 import { threadsInboxSpaces } from "./threadsInboxMode";
+import { useSaveWorkflowWaits } from "./useSpaceWorkflows";
 import {
   sharedLauncherEdges,
   useForkLauncherSenders,
@@ -23,7 +24,17 @@ const NO_EDGES: LauncherEdges = new Map();
 /** Reads the asks of the Spaces whose threads are their inbox, whichever Space shows. */
 export function ThreadsInboxSync() {
   const on = threadsInboxSpaces(useForkSettings()).length > 0;
-  return on ? <ReadThreadAsks /> : null;
+  return on ? (
+    <>
+      <ReadThreadAsks />
+      <SaveWorkflowWaits />
+    </>
+  ) : null;
+}
+
+function SaveWorkflowWaits() {
+  useSaveWorkflowWaits();
+  return null;
 }
 
 /** The Spaces' unsettled threads, and the open one whatever its state. */

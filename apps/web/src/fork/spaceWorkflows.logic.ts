@@ -5,6 +5,47 @@ import type { ResolvedSpaces, SidebarSpace } from "./spaces.logic";
 
 const TAG_PREFIX = "space:";
 
+/** What of a run says whose it is and whether it waits. */
+type ListedRun = Pick<
+  WorkflowRun,
+  "runId" | "parentRunId" | "tags" | "status" | "resumesAt" | "title"
+>;
+
+export interface WorkflowList {
+  readonly runs: readonly ListedRun[];
+  readonly questions: ReadonlyArray<{ readonly runId: string }>;
+  readonly unlisted?: WorkflowRunsSnapshot["unlisted"];
+}
+
+const pausedForPerson = (run: ListedRun) => run.status === "paused" && run.resumesAt === null;
+
+/** The list's waiting runs and questions, with the runs above them, whose tags say whose they are. */
+export function waitingWorkflows(list: WorkflowList): WorkflowList {
+  const byId = new Map(list.runs.map((run) => [run.runId, run]));
+  const kept = new Set<string>();
+  const keep = (runId: string | null) => {
+    for (let id = runId; id !== null && !kept.has(id); id = byId.get(id)?.parentRunId ?? null) {
+      kept.add(id);
+    }
+  };
+  for (const { runId } of list.questions) keep(runId);
+  for (const run of list.runs) if (pausedForPerson(run)) keep(run.runId);
+  return {
+    runs: list.runs
+      .filter((run) => kept.has(run.runId))
+      .map(({ runId, parentRunId, tags, status, resumesAt, title }) => ({
+        runId,
+        parentRunId,
+        ...(tags === undefined ? {} : { tags }),
+        status,
+        resumesAt,
+        title,
+      })),
+    questions: list.questions.map(({ runId }) => ({ runId })),
+    ...(list.unlisted === undefined ? {} : { unlisted: list.unlisted }),
+  };
+}
+
 const slug = (text: string) =>
   text
     .normalize("NFKD")
@@ -22,7 +63,7 @@ export const spaceWorkflowSlug = (space: Pick<SidebarSpace, "name" | "workflowTa
  * without a tag, or with one no Space has, is the default Space's, so none goes unseen.
  */
 export function workflowRunSpaces(
-  runs: readonly WorkflowRun[],
+  runs: readonly ListedRun[],
   resolved: Pick<ResolvedSpaces, "spaces" | "defaultSpace">,
 ): (runId: string) => string {
   const spaceBySlug = new Map<string, string>();
@@ -52,7 +93,9 @@ export interface MachineWorkflowWaits {
   readonly environmentId: EnvironmentId;
   readonly questions: number;
   /** Runs paused until a person resumes them, with no question open. */
-  readonly paused: readonly WorkflowRun[];
+  readonly paused: readonly ListedRun[];
+  /** False while the machine can't be reached: these waited when it last was. */
+  readonly reached: boolean;
 }
 
 export interface SpaceWorkflowWaits {
@@ -68,7 +111,8 @@ export interface WorkflowWaits {
 
 export interface MachineWorkflows {
   readonly environmentId: EnvironmentId;
-  readonly snapshot: WorkflowRunsSnapshot | null;
+  readonly snapshot: WorkflowList | null;
+  readonly reached: boolean;
 }
 
 export function workflowWaits(
@@ -77,13 +121,13 @@ export function workflowWaits(
 ): WorkflowWaits {
   const bySpace = new Map<string, { count: number; machines: MachineWorkflowWaits[] }>();
   let unlisted = 0;
-  for (const { environmentId, snapshot } of machines) {
+  for (const { environmentId, snapshot, reached } of machines) {
     if (snapshot === null) continue;
     // A run can hold several questions, and a question's run is counted in both figures.
     unlisted += Math.max(snapshot.unlisted?.runs ?? 0, snapshot.unlisted?.questions ?? 0);
     const spaceOf = workflowRunSpaces(snapshot.runs, resolved);
     const asking = new Set(snapshot.questions.map((question) => question.runId));
-    const here = new Map<string, { questions: number; paused: WorkflowRun[] }>();
+    const here = new Map<string, { questions: number; paused: ListedRun[] }>();
     const of = (runId: string) => {
       const id = spaceOf(runId);
       const known = here.get(id) ?? { questions: 0, paused: [] };
@@ -92,14 +136,14 @@ export function workflowWaits(
     };
     for (const question of snapshot.questions) of(question.runId).questions += 1;
     for (const run of snapshot.runs) {
-      if (run.status === "paused" && run.resumesAt === null && !asking.has(run.runId)) {
+      if (pausedForPerson(run) && !asking.has(run.runId)) {
         of(run.runId).paused.push(run);
       }
     }
     for (const [id, waits] of here) {
       const space = bySpace.get(id) ?? { count: 0, machines: [] };
       space.count += waits.questions + waits.paused.length;
-      space.machines.push({ environmentId, ...waits });
+      space.machines.push({ environmentId, reached, ...waits });
       bySpace.set(id, space);
     }
   }

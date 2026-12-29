@@ -3,7 +3,12 @@ import type { WorkflowRun, WorkflowRunsSnapshot } from "@t3tools/contracts/workf
 import { describe, expect, it } from "vite-plus/test";
 
 import { HOME_SPACE, type SidebarSpace } from "./spaces.logic";
-import { spaceWorkflowSnapshot, spaceWorkflowSlug, workflowWaits } from "./spaceWorkflows.logic";
+import {
+  spaceWorkflowSnapshot,
+  spaceWorkflowSlug,
+  waitingWorkflows,
+  workflowWaits,
+} from "./spaceWorkflows.logic";
 
 const LAPTOP = EnvironmentId.make("env-laptop");
 const TOWER = EnvironmentId.make("env-tower");
@@ -53,6 +58,7 @@ describe("workflows by Space", () => {
       [
         {
           environmentId: LAPTOP,
+          reached: true,
           snapshot: list(
             [
               run("asks", { tags: ["space:harbour-cafe"], status: "waiting" }),
@@ -65,6 +71,7 @@ describe("workflows by Space", () => {
         },
         {
           environmentId: TOWER,
+          reached: true,
           snapshot: list([run("paused", { tags: ["nightly", "space:plants"], status: "paused" })]),
         },
       ],
@@ -96,11 +103,31 @@ describe("workflows by Space", () => {
 
   it("keeps what a full list leaves out apart, since its Space can't be told", () => {
     const waits = workflowWaits(
-      [{ environmentId: LAPTOP, snapshot: list([], [], { runs: 2, questions: 3 }) }],
+      [{ environmentId: LAPTOP, reached: true, snapshot: list([], [], { runs: 2, questions: 3 }) }],
       resolved,
     );
     expect(waits.bySpace.size).toBe(0);
     expect(waits.unlisted).toBe(3);
+  });
+
+  it("counts the same from what is kept of a machine that can't be reached", () => {
+    const snapshot = list(
+      [
+        run("parent", { tags: ["space:plants"] }),
+        run("child", { parentRunId: "parent" }),
+        run("paused", { status: "paused" }),
+        run("works"),
+      ],
+      ["child"],
+    );
+    const kept = waitingWorkflows(snapshot);
+    expect(kept.runs.map(({ runId }) => runId)).toEqual(["parent", "child", "paused"]);
+    const waits = workflowWaits(
+      [{ environmentId: LAPTOP, snapshot: kept, reached: false }],
+      resolved,
+    );
+    expect(waits.bySpace.get("garden")).toMatchObject({ count: 1, machines: [{ reached: false }] });
+    expect(waits.bySpace.get("harbour")?.count).toBe(1);
   });
 
   it("takes a tag typed with or without its prefix", () => {

@@ -12939,6 +12939,7 @@
   "62a79848dbd4f8fe": "The Board couldn't be checked",
   "ffb8e76de763b014": "Nothing was sent. This ask may have changed since it was last read.",
   "6613dec18998c6c2": "Send anyway",
+  "dd1f5d0231825812": "Nothing was sent. Check your answer, then send it again.",
   "8429dd8e381ed2bb": "为此请求输入的另一条回答会留在原处，因为这里已有一条。",
   "4ac5ab0b21253ca3": "添加的上下文会保留在原会话中。新会话在此处仅支持文本和文件。",
   "f90ca88af5954846": "请连接到看板项目或选择其他项目。",

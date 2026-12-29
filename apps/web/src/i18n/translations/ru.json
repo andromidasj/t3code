@@ -14658,6 +14658,7 @@
   "62a79848dbd4f8fe": "The Board couldn't be checked",
   "ffb8e76de763b014": "Nothing was sent. This ask may have changed since it was last read.",
   "6613dec18998c6c2": "Send anyway",
+  "dd1f5d0231825812": "Nothing was sent. Check your answer, then send it again.",
   "8429dd8e381ed2bb": "Другой ответ, набранный для этого запроса, остаётся на прежнем месте, так как здесь уже есть ответ.",
   "4ac5ab0b21253ca3": "Добавленный контекст остаётся в треде. Для нового треда здесь можно добавить только текст и файлы.",
   "f90ca88af5954846": "Подключитесь к проекту доски или выберите другой.",

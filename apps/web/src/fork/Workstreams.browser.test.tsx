@@ -21,6 +21,7 @@ import {
   answerRpc,
   dispatchedCommands,
   ENVIRONMENT_ID,
+  projectionOf,
   switchOffMachine,
   updateFakeThread,
   type FakeDriver,
@@ -207,7 +208,12 @@ describe("the overview", () => {
       ORCHESTRATION_V2_WS_METHODS.launchThread,
       (input: OrchestrationV2ThreadLaunchInput) => {
         launches.push(input.initialMessage?.text);
-        return Effect.never;
+        const threadId = input.threadId ?? ThreadId.make("launched");
+        return Effect.succeed({
+          threadId,
+          projection: projectionOf({ id: threadId, title: input.title, runs: [], items: [] }),
+          resumed: false,
+        });
       },
     );
     await using _world = await openWorld(CRANE_ASK, {
@@ -222,6 +228,11 @@ describe("the overview", () => {
         command.type === "message.dispatch" ? [command.threadId] : [],
       );
     await vi.waitFor(() => expect([messaged(), launches]).toEqual([sent, launched]), WAIT);
+    // Kept once it has gone, so the next test starts without it.
+    await vi.waitFor(
+      () => expect(localStorage.getItem("t3code:fork:inbox-moves")).toContain("crane-or-regatta"),
+      WAIT,
+    );
   });
 
   it("asks for a new choice when the thread picked for an ask's answers is gone", async () => {

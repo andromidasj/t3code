@@ -103,6 +103,16 @@ async function refreshBoard() {
   window.dispatchEvent(new Event("focus"));
 }
 
+const showAllNeeds = async () => {
+  const more = page.getByRole("button", { name: /more: Needs you/ });
+  if (more.query() !== null) await more.click();
+};
+
+const dockButtons = (name: RegExp) =>
+  [...document.querySelectorAll("[data-desk-dock] button")].filter((button) =>
+    name.test(button.textContent),
+  );
+
 const toNew = async () => {
   await page.getByRole("button", { name: "Back to new work" }).click();
   await vi.waitFor(() => expect(target()).toMatch(/New work in/));
@@ -411,10 +421,7 @@ it("approves nothing over the message box but the request it names", async () =>
     delegatedTaskOf: DESK_THREAD.id,
   };
   await using env = await mountDesk({ threads: [lane, deskLane] });
-  const approve = () =>
-    [...document.querySelectorAll("[data-desk-dock] button")].filter((button) =>
-      /Approve/.test(button.textContent),
-    );
+  const approve = () => dockButtons(/Approve/);
   // A thread whose lane waits isn't back yet, so it is opened by its address.
   act(
     () =>
@@ -429,7 +436,7 @@ it("approves nothing over the message box but the request it names", async () =>
   expect(approve()).toEqual([]);
 
   act(() => updateFakeThread(threadAskingApproval("desk", "vp deploy")));
-  await page.getByRole("button", { name: /more: Needs you/ }).click();
+  await showAllNeeds();
   await expect.element(row(/vp deploy/)).toBeVisible();
   await row(/Send the launch note\?/).click();
   await typeTo(/Answer\s*Send the launch note\?/, "On Friday");
@@ -502,6 +509,120 @@ it("offers the thread for a request with no text", async () => {
   await row(/Thread blank/).click();
   await vi.waitFor(() => expect(target()).toMatch(/Answer\s*Thread blank/));
   await expect.element(list().getByRole("button", { name: "Open thread" }).first()).toBeVisible();
+  expect(dockButtons(/Approve|Decline/)).toEqual([]);
+});
+
+it("drops an approval answered elsewhere, and never puts the thread's next one in its place", async () => {
+  const first = threadAskingApproval("asks", "vp build");
+  const second = threadAskingApproval("asks", "rm -rf build");
+  await using _env = await mountDesk({ threads: [first] });
+  await row(/Thread asks/).click();
+  await vi.waitFor(() => expect(dockButtons(/Approve/)).toHaveLength(1));
+  const next = {
+    ...second,
+    items: [
+      ...first.items.slice(0, -1),
+      {
+        ...second.items.at(-1)!,
+        id: TurnItemId.make("asks-item-2"),
+        requestId: RuntimeRequestId.make("asks-request-2"),
+      } as FakeThread["items"][number],
+    ],
+    runtimeRequests: [
+      {
+        ...second.runtimeRequests![0]!,
+        id: RuntimeRequestId.make("asks-request-2"),
+      },
+    ],
+    pendingRuntimeRequest: {
+      ...second.pendingRuntimeRequest!,
+      id: RuntimeRequestId.make("asks-request-2"),
+    },
+  } as FakeThread;
+  act(() => updateFakeThread(next));
+  await vi.waitFor(() => expect(target()).toMatch(/Reply to\s*Thread asks/));
+  expect(dockButtons(/Approve/)).toEqual([]);
+  await page.getByRole("button", { name: "Show it" }).click();
+  await vi.waitFor(() => {
+    expect(target()).toMatch(/Answer\s*Thread asks/);
+    expect(document.querySelector("[data-desk-dock]")!.textContent).toContain("rm -rf build");
+    expect(dockButtons(/Approve/)).toHaveLength(1);
+  });
+});
+
+it("keeps an answer that was to start a thread when the ask names one, until the user moves it", async () => {
+  const board = structuredClone(BOARD) as {
+    desks: Array<Omit<(typeof BOARD)["desks"][number], "thread"> & { thread?: string }>;
+  };
+  delete board.desks[0]!.thread;
+  await using _env = await mountDesk({ board });
+  await row(/Send the launch note\?/).click();
+  await vi.waitFor(() => expect(target()).toMatch(/starts a new thread/));
+  const field = page.getByRole("textbox", { name: "Reply" });
+  await expect.element(field).toHaveFocus();
+  await userEvent.keyboard("Only on Friday");
+  board.desks[0]!.thread = `t3-thread://v2/${ENVIRONMENT_ID}/${DESK_THREAD.id}`;
+  await refreshBoard();
+  await expect.element(page.getByText(/answers go somewhere else now/)).toBeVisible();
+  await expect.element(page.getByText("Only on Friday")).toBeVisible();
+  expect(messages()).toEqual([]);
+  await page.getByRole("button", { name: "Answer there" }).click();
+  await vi.waitFor(() => expect(typed()).toBe("Only on Friday"));
+  expect(messages()).toEqual([]);
+});
+
+it("holds an answer when its thread goes, though the desk has another", async () => {
+  const board = structuredClone(BOARD);
+  const link = `t3-thread://v2/${ENVIRONMENT_ID}/${REPLY_THREAD.id}`;
+  Object.assign(board.desks[0]!.items[1]!, { thread: link });
+  await using _env = await mountDesk({ board });
+  await row(/Send the launch note\?/).click();
+  await typeTo(/Answer\s*Send the launch note\?/, "Hold it");
+  act(() => updateFakeThread({ ...REPLY_THREAD, deleted: true }));
+  await expect.element(page.getByText(/What you wrote is still here/)).toBeVisible();
+  await expect.element(page.getByText("Hold it")).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  expect(messages()).toEqual([]);
+});
+
+it("shows an ask's conversation, and leaves a running thread unread until its own is shown", async () => {
+  const running = { ...threadWithHistory("long", 1), working: "running" as const };
+  await using env = await mountDesk({ threads: [running] });
+  await row(/Send the launch note\?/).click();
+  await vi.waitFor(() => expect(target()).toMatch(/Answer/));
+  await page.getByRole("button", { name: "Show conversation" }).click();
+  await expect.element(page.getByText("desk: question 0")).toBeVisible();
+  await page.getByRole("button", { name: "Hide conversation" }).click();
+
+  const visits = () =>
+    dispatchedCommands().filter(
+      (command) => command.type === "thread.visit" && command.threadId === running.id,
+    );
+  act(
+    () =>
+      void env.router.navigate({
+        to: "/inbox",
+        search: { deskThread: `${ENVIRONMENT_ID}:${running.id}` },
+      }),
+  );
+  await vi.waitFor(() => expect(target()).toMatch(/Reply to\s*Thread long/));
+  await userEvent.click(editor());
+  await typeTo(/Reply to/, "Also this");
+  expect(visits()).toEqual([]);
+});
+
+it("answers no ask with a digit pressed inside another open row", async () => {
+  await using _env = await mountDesk();
+  await row(/How much budget/).click();
+  const history = list().getByText("History");
+  await expect.element(history).toBeVisible();
+  await row(/Send the launch note\?/).click();
+  await vi.waitFor(() => expect(target()).toMatch(/Answer\s*Send the launch note\?/));
+  history.element().closest("summary")!.focus();
+  await userEvent.keyboard("1");
+  await row(/How much budget/).click();
+  await vi.waitFor(() => expect(target()).toMatch(/Answer\s*How much budget/));
+  expect(messages()).toEqual([]);
 });
 
 it("never reads a longer answer's row before it is opened, and keeps an opened row in place once read", async () => {

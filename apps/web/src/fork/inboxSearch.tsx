@@ -37,7 +37,7 @@ export function openInboxSearch(router: Pick<AnyRouter, "state" | "navigate">): 
   const tab = locationInboxTab(location);
   const input = document.querySelector<HTMLInputElement>(INBOX_SEARCH_INPUT);
   // The Split layout's list shows beside what is open, unless the panel covers it.
-  const split = readInboxSplit();
+  const split = readInboxSplit(tab);
   if (split) useInboxUiStore.setState({ splitMaximized: false });
   const onList =
     location.pathname === INBOX_PATH &&

@@ -239,7 +239,7 @@ export function ForkSettingsSection() {
           }
         />
       ) : null}
-      {inboxMode && landing === "inbox" ? (
+      {inboxMode ? (
         <SettingsRow
           devicePreference
           title={gt`Inbox layout`}

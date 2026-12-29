@@ -13,6 +13,7 @@ import {
   type RefObject,
 } from "react";
 
+import { queuedRunEditDraftId } from "~/composerDraftStore";
 import { useComposerHandleContext } from "~/composerHandleContext";
 import { PullRequestListGhost } from "~/components/pullRequest/PullRequestGhosts";
 import { Button } from "~/components/ui/button";
@@ -60,7 +61,7 @@ import {
   type DeskSections,
   type DeskTarget,
 } from "./frontDesk.logic";
-import { DeskAskDock, DeskNewDock, DeskThreadDock } from "./FrontDeskDock";
+import { DeskAskDock, DeskNewDock, DeskThreadDock, useDeskAsk } from "./FrontDeskDock";
 import {
   DeskAskBody,
   DeskMovingBody,
@@ -77,6 +78,7 @@ import {
   usePickedHub,
 } from "./frontDeskStore";
 import {
+  findInboxRequest,
   inboxMovePlace,
   inboxNeedsRows,
   inboxTabCount,
@@ -125,7 +127,8 @@ const NO_HOLDS: ReadonlyMap<string, DeskHold> = new Map();
 
 /** The desk's rows for the shown Space, as they stand now. */
 function useDeskSections(now: string) {
-  const { model, all, data, space } = useInbox(true);
+  // Unfiltered: the list's filters have no place here to show or clear them.
+  const { all: model, data, space } = useInbox(true);
   const projects = useProjects();
   const allThreads = useQuietThreadShells();
   const { threadPlacementOverrides } = useForkSettings();
@@ -167,7 +170,7 @@ function useDeskSections(now: string) {
     back: model.replies,
     moving,
   };
-  return { live, model, all, data, threads, projects: spaceProjects };
+  return { live, model, data, threads, projects: spaceProjects };
 }
 
 /** Each Space's page, afresh, so nothing open or typed in one shows in another. */
@@ -195,7 +198,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
   const connected = useConnectedEnvironmentIds();
   const board = useBoardData(true);
   const answered = useAnsweredBoardData(true);
-  const { live: read, model, all, data, threads, projects } = useDeskSections(now);
+  const { live: read, model, data, threads, projects } = useDeskSections(now);
   const firstRead =
     board.data === null &&
     board.loading &&
@@ -251,7 +254,12 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
     next.delete(key);
     setHolds(next);
   };
-  const focusComposer = () => composerRef?.current?.focusAtEnd();
+  // An ask that starts a thread has a reply field of its own instead.
+  const focusComposer = () => {
+    const composer = composerRef?.current;
+    if (composer) composer.focusAtEnd();
+    else dockRef.current?.querySelector<HTMLElement>("textarea")?.focus();
+  };
   // A click opens a row and puts the cursor in the message box; Enter opens it and stays on it, and
   // pressed again goes to the message box.
   const byPointer = useRef(false);
@@ -266,15 +274,35 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
       }
       return;
     }
+    const next = deskRowTarget(row);
+    // A row that names no one to write to only opens and closes.
+    if (next === null && holds.has(row.key)) {
+      closeRow(row.key);
+      return;
+    }
     const index = sections[section].findIndex((entry) => entry.key === row.key);
     setHolds(new Map(holds).set(row.key, { section, index: Math.max(0, index), row }));
-    const next = deskRowTarget(row);
     if (next !== null) go(next, { focus: pointer });
   });
 
-  const targetThread = useTargetThread(target);
-  const shell = useThreadShell(targetThread);
   const askRow = target.kind === "ask" ? findBoardItem(answered.data, target.key) : null;
+  const askKey = target.kind === "ask" ? target.key : null;
+  const ask = useDeskAsk(askKey, askRow);
+  const namedThread = useTargetThread(target);
+  const targetThread = askKey === null ? namedThread : ask.threadRef;
+  const shell = useThreadShell(targetThread);
+  const requestOpen = target.kind === "request" && findInboxRequest(model, target.key) !== null;
+  // Its approval has a row of its own; over anything else of that thread, the message box says so.
+  const approval =
+    targetThread === null
+      ? undefined
+      : model.requests.find(
+          (entry) =>
+            entry.request === "approval" &&
+            entry.thread.environmentId === targetThread.environmentId &&
+            entry.thread.id === targetThread.threadId &&
+            !(target.kind === "request" && target.key === entry.key),
+        );
   // Links read files and pull requests on the panel's own machine, so each machine has its panel.
   const machine =
     targetThread?.environmentId ??
@@ -309,6 +337,14 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
   const columns = useIsWide(listRef) && !sideOpen;
 
   useClosedSidebarOnFirstDesk();
+  const deskThread = deskTargetSearch(target).deskThread ?? null;
+  const lastThread = useRef(deskThread);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Back and Forward change the route with no handler here, and the Space opens again on the thread it last showed
+  useEffect(() => {
+    if (lastThread.current === deskThread) return;
+    lastThread.current = deskThread;
+    if (returning?.waitingFor !== null) rememberDeskThread(spaceKey, deskThread);
+  }, [deskThread, returning, spaceKey]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each visit reads again the thread requests' cards not read yet from their environments
   useEffect(() => retryInboxRequestCards(), []);
 
@@ -316,6 +352,9 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
     if (event.defaultPrevented || event.isComposing) return;
     const digit = inboxDigitFromEvent(event, inboxShortcuts, navigator.platform, "answer");
     if (digit === null || target.kind !== "ask") return;
+    // Focus inside another open row reads that one, so its digits never answer this ask.
+    const row = event.target instanceof Element && event.target.closest("[data-desk-row]");
+    if (row && row.getAttribute("data-desk-row") !== targetKey) return;
     if (!inboxKeyActs(event, "answer", inboxShortcuts, { router, surface: dockRef.current }))
       return;
     event.preventDefault();
@@ -334,7 +373,17 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
       event.target instanceof Element &&
       event.target.closest(".ProseMirror") !== null;
     if (event.defaultPrevented && !editorEscape) return;
-    if (!inboxKeyActs(event, "back", inboxShortcuts, { router, surface: listRef.current })) return;
+    // A reply field in the message box's place steps back as the composer does.
+    const replyField =
+      event.key === "Escape" &&
+      event.target instanceof HTMLTextAreaElement &&
+      dockRef.current?.contains(event.target) === true;
+    if (
+      !replyField &&
+      !inboxKeyActs(event, "back", inboxShortcuts, { router, surface: listRef.current })
+    ) {
+      return;
+    }
     // One step at a time: the right side, then the message box, then the open row.
     const row =
       targetKey === null
@@ -391,7 +440,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
         return <DeskAskBody row={latest} panelRef={hostRef} />;
       }
       case "request":
-        return <DeskRequestBody entry={row} />;
+        return <DeskRequestBody entry={row} waiting={findInboxRequest(model, row.key) !== null} />;
       case "reply":
         return (
           <DeskReplyBody
@@ -403,7 +452,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
         return (
           <DeskMovingBody
             entry={row}
-            target={targetThread === null ? null : scopedThreadKey(targetThread)}
+            target={askKey !== null || targetThread === null ? null : scopedThreadKey(targetThread)}
             panelRef={hostRef}
             onChoose={(part) =>
               go(
@@ -451,6 +500,12 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
   );
   const page = {
     hostRef,
+    spaceKey,
+    seen: conversationOpen || targetRow?.row.kind === "reply",
+    onApproval:
+      approval === undefined
+        ? null
+        : () => go({ kind: "request", key: approval.key }, { focus: true }),
     conversation: conversationOpen ? conversation : null,
     conversationOpen,
     onToggleConversation: () => (conversationOpen ? closeSide() : showConversation()),
@@ -576,7 +631,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
                   </div>
                 </div>
               )}
-              <DeskPlaces all={all} />
+              <DeskPlaces all={model} />
             </div>
           </div>
           <div ref={dockRef} data-desk-dock className="relative flex shrink-0 flex-col">
@@ -602,6 +657,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
                 key={target.key}
                 page={page}
                 itemKey={target.key}
+                ask={ask}
                 row={askRow}
                 loaded={answered.data !== null}
               />
@@ -610,6 +666,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
                 page={page}
                 threadRef={targetThread}
                 requestKey={target.kind === "request" ? target.key : null}
+                waiting={requestOpen}
               />
             )}
           </div>
@@ -625,8 +682,11 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
               hostRef,
               title: shell === null ? gt`Conversation` : inboxThreadTitle(shell.title, gt),
               threadRef: targetThread,
-              draftTarget: targetThread,
-              replyTo: target.kind === "ask" && targetThread === null ? target.key : null,
+              draftTarget:
+                targetThread !== null && askKey !== null
+                  ? queuedRunEditDraftId(targetThread, `inbox:${askKey}`)
+                  : targetThread,
+              replyTo: targetThread === null && !ask.moved ? askKey : null,
             }}
           >
             {targetThread === null ? (
@@ -650,7 +710,7 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
 }
 
 /**
- * The thread the message box writes to; null for new work and for an ask, which finds its own. A
+ * The thread the route names; null for new work and for an ask, which finds its own (useDeskAsk). A
  * request's thread stays known once it is gone, so what was typed for it can still be kept.
  */
 function useTargetThread(target: DeskTarget): ScopedThreadRef | null {

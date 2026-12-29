@@ -38,19 +38,27 @@ export function DeskAskBody(props: Omit<AskInPlaceProps, "threadRef">) {
 }
 
 /** What a thread asks for, in words. Its controls are T3's own, in the message box. */
-export function DeskRequestBody(props: { readonly entry: InboxRequestEntry }) {
+export function DeskRequestBody(props: {
+  readonly entry: InboxRequestEntry;
+  /** It still waits: false once answered here or elsewhere. */
+  readonly waiting: boolean;
+}) {
   const gt = useGT();
   const { entry } = props;
   const openThread = useOpenThread();
   const hint = {
-    approval: gt`Approve or decline it in the message box.`,
+    approval:
+      entry.title === null
+        ? gt`It came without its details. Open the thread to see what it asks.`
+        : gt`Approve or decline it in the message box.`,
     question: gt`Answer it in the message box.`,
     plan: gt`Reply in the message box, or open the thread to read the whole plan.`,
     secret: gt`Open the thread to enter it.`,
     link: gt`Open the thread to link the machine.`,
     action: gt`Open the thread to see what it needs.`,
   }[entry.request];
-  const elsewhere = entry.title === null || !["approval", "question"].includes(entry.request);
+  const elsewhere =
+    props.waiting && (entry.title === null || !["approval", "question"].includes(entry.request));
   return (
     <>
       {entry.title === null ? null : entry.request === "approval" ? (
@@ -60,7 +68,9 @@ export function DeskRequestBody(props: { readonly entry: InboxRequestEntry }) {
       ) : (
         <p className="text-sm leading-relaxed wrap-anywhere">{entry.title}</p>
       )}
-      <p className="text-muted-foreground text-sm">{hint}</p>
+      <p className="text-muted-foreground text-sm">
+        {props.waiting ? hint : gt`This was already answered.`}
+      </p>
       {elsewhere ? (
         <div>
           <Button

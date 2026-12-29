@@ -65,7 +65,7 @@ import { askCitationMessageId } from "./askCitation";
 import { AskQuestions } from "./AskQuestions";
 import { AskReturnedFolds, AskReturnedText, AskText } from "./AskReturned";
 import { AskBotTurn, AskFold, AskRounds, AskTurnLine } from "./AskTurns";
-import { askBack, askOpenRound, askReply } from "./askTurns.logic";
+import { askReturnMark, askBack, askOpenRound, askReply } from "./askTurns.logic";
 import { askDetails, splitAskQuestions } from "./askQuestions.logic";
 import {
   askTextRevision,
@@ -130,6 +130,8 @@ import {
 import { useBoardThreads } from "./boardThreads";
 import { clearBoardNewThreadChoice } from "./boardNewThread";
 import {
+  INBOX_PATH,
+  readActiveSpaceViewKey,
   inboxScrollPlace,
   rememberInboxFocus,
   inboxReadMark,
@@ -1359,6 +1361,9 @@ export function InboxItemPane(props: {
   );
 }
 
+/** What an ask asks: its own words, and its bot's last reply. */
+const askRevision = (item: BoardItemRow["item"]) => askTextRevision(item) + askReturnMark(item);
+
 /**
  * Hands the composer the open ask to answer, and the card's buttons what opens next once it is
  * answered (`advance`, null to stay on it).
@@ -1388,7 +1393,7 @@ function usePublishInboxAnswer(
         case "moved":
           return gt`This ask's answers go to another thread now. Open it again from the Inbox.`;
         case null:
-          return askTextRevision(latest.item) === revision
+          return askRevision(latest.item) === revision
             ? null
             : gt`This ask changed. Read it again before you answer.`;
       }
@@ -1401,7 +1406,7 @@ function usePublishInboxAnswer(
           itemKey: row.key,
           itemId: row.item.id,
           followUp,
-          blockedReason: blockedReason(row.key, askTextRevision(row.item)),
+          blockedReason: blockedReason(row.key, askRevision(row.item)),
           uncheckedReason: gt`Could not check this ask for changes. Your answer is still here.`,
           onSent: (answer) => {
             rememberBoardMessage(row.key, row.item, {
@@ -1495,6 +1500,8 @@ export function InboxDockAnswers(props: {
   const composerRef = useComposerHandleContext();
   const openItem = useOpenInboxItem();
   const reopen = () => void openItem(row, { replace: true, changed: true });
+  const router = useRouter();
+  const [spaceId] = useState(readActiveSpaceViewKey);
   if (threadRef === null) {
     return (
       <BoardItemAnswer
@@ -1506,8 +1513,17 @@ export function InboxDockAnswers(props: {
         panelThreadRef={null}
         dock={props.slot}
         numbered
-        // The thread the answer started takes the next message on it.
-        onSent={reopen}
+        // The thread the answer started takes the next message on it, unless the user went on.
+        onSent={() => {
+          const { pathname, search } = router.state.location;
+          if (
+            pathname === INBOX_PATH &&
+            search.inboxItem === row.key &&
+            readActiveSpaceViewKey() === spaceId
+          ) {
+            reopen();
+          }
+        }}
         onPickDestination={reopen}
       />
     );

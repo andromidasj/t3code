@@ -206,7 +206,10 @@ export function deskMoving(input: {
     addThread(thread, failed ? "failed" : "working", threadAt(thread));
   }
   for (const entry of model.runs) {
-    const project = model.projects.find((candidate) => candidate.runs.includes(entry)) ?? null;
+    // By key, as a named project's job is listed under a copy that names it.
+    const project =
+      model.projects.find((candidate) => candidate.runs.some(({ key }) => key === entry.key)) ??
+      null;
     const stalled = entry.run.state === "stalled" || entry.run.state === "offline";
     add(
       {
@@ -287,6 +290,12 @@ export interface DeskHold {
 
 const DESK_SECTIONS = ["needs", "back", "moving"] as const;
 
+/** What a row is about, the same in every section: an answered ask is one row of Moving. */
+const deskRowSubject = (row: DeskRow): string => {
+  const only = row.kind === "moving" && row.parts.length === 1 ? row.parts[0]! : null;
+  return only?.kind === "ask" ? only.entry.key : row.key;
+};
+
 /**
  * The page's rows with the open ones held where they were opened: a row that is answered, read or
  * reordered meanwhile keeps its section and place, and lists nowhere else.
@@ -296,8 +305,9 @@ export function holdDeskRows(
   holds: ReadonlyMap<string, DeskHold>,
 ): DeskSections {
   if (holds.size === 0) return live;
+  const subjects = new Set([...holds.values()].map(({ row }) => deskRowSubject(row)));
   const held = (section: DeskSection) => {
-    const rows = live[section].filter((row) => !holds.has(row.key));
+    const rows = live[section].filter((row) => !subjects.has(deskRowSubject(row)));
     const placed = [...holds.values()]
       .filter((hold) => hold.section === section)
       .toSorted((a, b) => a.index - b.index);
@@ -325,6 +335,7 @@ export function deskTargetRow(sections: DeskSections, target: DeskTarget): DeskH
     case "new":
       return null;
     case "ask":
+      return findDeskRow(sections, target.key) ?? findDeskRow(sections, `ask:${target.key}`);
     case "request":
       return findDeskRow(sections, target.key);
     case "thread": {

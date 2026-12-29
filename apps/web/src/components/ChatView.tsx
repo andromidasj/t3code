@@ -75,6 +75,7 @@ import {
 import { InboxRequestBar } from "~/fork/InboxRequestBar";
 import { errorHasOwnAction, errorRowId, useErrorOutOfView } from "~/fork/errorRow";
 import { StatusPill, StatusPillChip } from "~/fork/StatusPill";
+import { dockedRequests } from "~/fork/dockedRequests";
 import { openPillRequest, useStatusPillStore } from "~/fork/statusPill";
 import { useStatusPill } from "~/fork/useStatusPill";
 import { useInboxMode, useRouteInboxRequest } from "~/fork/inboxView";
@@ -246,7 +247,6 @@ import {
   deriveCanInterruptRunningThread,
   findLatestTaskList,
   isLatestRunSettled,
-  type PendingApproval,
   type PendingUserInput,
   type TimelineEntry,
 } from "../session-logic";
@@ -556,7 +556,6 @@ const EMPTY_TURN_ITEMS: ThreadStructure["turnItems"] = [];
 const EMPTY_RUNS: ThreadStructure["runs"] = [];
 const EMPTY_AUTO_UPDATE_ENVIRONMENTS: ReadonlyArray<EnvironmentPresentation> = [];
 const EMPTY_COMPOSER_BANNER_ITEMS: ReadonlyArray<ComposerBannerStackItem> = [];
-const EMPTY_PENDING_APPROVALS: PendingApproval[] = [];
 const EMPTY_PENDING_USER_INPUTS: PendingUserInput[] = [];
 /** Fork: about what the message box sends next, so they stay on it. */
 const DOCKED_NOTICE_IDS: ReadonlySet<string> = new Set([
@@ -577,6 +576,8 @@ const EMPTY_PENDING_FILE_SURFACE_IDS: ReadonlySet<string> = new Set();
  */
 interface ForkChatDock {
   readonly conversation: HTMLElement | null;
+  /** What the thread last said is on screen, so its reply counts as read. */
+  readonly seen: boolean;
   /** Runs once this chat's composer can take focus. */
   readonly onComposer: () => void;
 }
@@ -1605,7 +1606,9 @@ export default function ChatView(props: ChatViewProps) {
     activeProjectIsScratch && draftId !== null,
   );
   const hasMultipleEnvironments = logicalProjectEnvironments.length > 1;
-  const canAutoBalanceEnvironments = hasMultipleEnvironments && !activeProjectIsScratch;
+  // Fork: Front desk names the machine new work starts on, so its message box never picks another.
+  const canAutoBalanceEnvironments =
+    hasMultipleEnvironments && !activeProjectIsScratch && forkDock === undefined;
   const activeEnvironmentOption =
     logicalProjectEnvironments.find(
       (environment) => environment.environmentId === activeThread?.environmentId,
@@ -1701,7 +1704,11 @@ export default function ChatView(props: ChatViewProps) {
   // rule out a started thread: one whose machine is offline never loads its
   // messages, so it would otherwise be offered a machine picker that does nothing.
   const canChangeEnvironment =
-    hasMultipleEnvironments && !machineLocked && draftId !== null && !draftThread?.promotedTo;
+    hasMultipleEnvironments &&
+    !machineLocked &&
+    draftId !== null &&
+    !draftThread?.promotedTo &&
+    forkDock === undefined;
 
   const loadBalancingSettings = useClientSettings((settings) => ({
     loadBalancingEnabled: settings.loadBalancingEnabled,
@@ -1816,7 +1823,11 @@ export default function ChatView(props: ChatViewProps) {
     environmentId,
     activeThreadId,
     serverProjection,
-    pendingRequests: serverPendingRequests,
+    // Fork: Front desk's message box acts on nothing but the request it names.
+    pendingRequests:
+      forkDock === undefined || serverPendingRequests === null
+        ? serverPendingRequests
+        : dockedRequests(serverPendingRequests, routeThreadKey, forkInboxRequestKey),
     supportsQuestionAttachments,
     composerDraftTarget,
     setComposerDraftPrompt,
@@ -3478,9 +3489,7 @@ export default function ChatView(props: ChatViewProps) {
     visibleTurnItems: pillRows,
     namedRequestId: activeThreadShell?.source.pendingRuntimeRequest?.id ?? null,
     movedOnAt: activeThreadShell?.latestUserAuthoredMessageAt ?? null,
-    // Over a Front desk ask, the thread's approvals have a row of their own on the page.
-    pendingApprovals:
-      forkDock !== undefined && forkInbox !== null ? EMPTY_PENDING_APPROVALS : pendingApprovals,
+    pendingApprovals,
     // Without a message box there is nowhere to type an answer.
     pendingUserInputs: composerMounted ? pendingUserInputs : EMPTY_PENDING_USER_INPUTS,
     activeUserInput: activePendingUserInput,
@@ -5392,7 +5401,7 @@ export default function ChatView(props: ChatViewProps) {
       {embedded || backgroundThread || poppedOut ? null : (
         <ThreadHandoffFollower shell={activeThreadShell} />
       )}
-      <ThreadVisitWatermark threadRef={routeThreadRef} />
+      {forkDock?.seen === false ? null : <ThreadVisitWatermark threadRef={routeThreadRef} />}
       <ExpandedImageDialogHost
         threadKey={routeThreadKey}
         onAttachFile={canAttachPreviewFile ? onAttachPreviewFile : undefined}

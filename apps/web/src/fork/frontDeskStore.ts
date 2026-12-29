@@ -80,7 +80,10 @@ export const rememberDeskDraft = (at: string, draftId: DraftId): void => {
   writeLocalStorageValue(
     DRAFT_KEY,
     (current) => ({
-      ...current,
+      // The app hands an empty draft on, so one moves here from the place that had it.
+      ...Object.fromEntries(
+        Object.entries(current).map(([place, ids]) => [place, ids.filter((id) => id !== draftId)]),
+      ),
       [at]: [draftId, ...(current[at] ?? []).filter((id) => id !== draftId)].slice(0, 3),
     }),
     NO_DRAFTS,

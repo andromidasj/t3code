@@ -451,7 +451,7 @@ export const readFrontDesk = (): boolean => readInboxMode() && readFrontDeskLand
 
 /**
  * The Split layout: an open ask shows in a panel beside its list, not in the list's place. Front
- * desk keeps what it opens on its own page too, whichever layout is picked.
+ * desk keeps what Needs you opens on its own page too, whichever layout is picked.
  */
 const isInboxSplit = (
   settings: Pick<ForkSettings, "spacesEnabled" | "boardEnabled" | "inboxLayout">,
@@ -459,11 +459,13 @@ const isInboxSplit = (
 
 export const useInboxSplit = (): boolean => {
   const split = isInboxSplit(useForkSettings());
-  return useFrontDesk() || split;
+  const tab = useRouteInboxTab();
+  return (useFrontDesk() && tab === "needs") || split;
 };
 
-/** The Split layout, read now, for a check outside React. */
-export const readInboxSplit = (): boolean => readFrontDesk() || isInboxSplit(readForkSettings());
+/** The Split layout for what `tab` opens, read now, for a check outside React. */
+export const readInboxSplit = (tab: InboxTab): boolean =>
+  (tab === "needs" && readFrontDesk()) || isInboxSplit(readForkSettings());
 
 /** The Board's own pages, Home included: the Board on, outside Inbox mode. */
 export const isBoardPagesMode = (

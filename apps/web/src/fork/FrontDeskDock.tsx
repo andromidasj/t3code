@@ -18,8 +18,9 @@ import { useDeferredValue, useEffect, useState, type ReactNode } from "react";
 import ChatView from "~/components/ChatView";
 import { movePreparingComposerImagesToThread } from "~/components/chat/preparingComposerImages";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
-import { Button } from "~/components/ui/button";
+import { Button, InlineButton } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import {
   composerDraftHasUserContent,
@@ -30,24 +31,25 @@ import {
   type DraftId,
 } from "~/composerDraftStore";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
-import { readThreadShell, useThreadShell } from "~/state/entities";
+import { readThreadShell, useHiddenThreadKeys, useThreadShell } from "~/state/entities";
 import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 
 import { boardProjectKey, plainBoardText, type BoardItemRow } from "./board.logic";
-import { useAnsweredBoardData } from "./boardSentAnswers";
+import { boardDestinationKey } from "./boardAnswer.logic";
+import { findBoardSentAnswer, useAnsweredBoardData } from "./boardSentAnswers";
 import { matchDeskThreads, type DeskHubChoice } from "./frontDesk.logic";
 import { rememberDeskDraft, useDeskDrafts, useDeskFocus } from "./frontDeskStore";
 import { isInboxAskInProgress } from "./inbox.logic";
 import { InboxDockAnswers, useHasDockAnswers } from "./InboxItemView";
-import { useHasInboxReply, useInboxReplyHere } from "./inboxReply";
+import { REPLY_DRAFT_KEY, ReplyDraft, useHasInboxReply, useInboxReplyHere } from "./inboxReply";
 import { useAskThread } from "./InboxSplit";
 import { InboxSplitChat } from "./InboxSplitChat";
-import { countSplitOpen } from "./inboxUiStore";
+import { countSplitOpen, useInboxUiStore } from "./inboxUiStore";
 import { inboxThreadTitle } from "./InboxSidebar";
-import { useInboxMessageBlock, useOpenThread } from "./useInbox";
-import { findBoardSentAnswer } from "./boardSentAnswers";
+import { resolveInboxItemTarget, useInboxMessageBlock, useOpenThread } from "./useInbox";
 
 /** What a composer holds, taken along with the images still being read into it. */
 function moveDraft(from: ComposerThreadTarget, to: ComposerThreadTarget): void {
@@ -62,6 +64,11 @@ const useHasDraft = (target: ComposerThreadTarget): boolean =>
 interface DeskDockPage {
   /** The page's right side (its panel's own entry), where links and conversations open. */
   readonly hostRef: ScopedThreadRef;
+  readonly spaceKey: string | null;
+  /** What the target thread last said is on screen: its conversation, or its reply's open row. */
+  readonly seen: boolean;
+  /** Goes to the approval the target's thread waits for, which has its own row; null for none. */
+  readonly onApproval: (() => void) | null;
   /** The right side's conversation tab, while it shows. */
   readonly conversation: HTMLElement | null;
   readonly conversationOpen: boolean;
@@ -185,30 +192,44 @@ function useMachine(environmentId: string) {
   };
 }
 
+/** The thread also waits for an approval, whose controls show only once that is what's chosen. */
+function ApprovalNote(props: { readonly onOpen: () => void }) {
+  const gt = useGT();
+  return (
+    <div className="chat-content-lane flex min-h-7 items-center gap-1.5 px-1 pb-1 text-muted-foreground text-xs">
+      <span>{gt`Its thread also waits for your approval.`}</span>
+      <InlineButton onClick={props.onOpen}>{gt`Show it`}</InlineButton>
+    </div>
+  );
+}
+
 /** Writes to a thread: a reply, or an answer to what it asks for. */
 export function DeskThreadDock(props: {
   readonly page: DeskDockPage;
   readonly threadRef: ScopedThreadRef;
   readonly requestKey: string | null;
+  /** The request still waits. Once answered, what is typed is a reply to its thread. */
+  readonly waiting: boolean;
 }) {
   const gt = useGT();
   const { page, threadRef, requestKey } = props;
   const shell = useThreadShell(threadRef);
   const machine = useMachine(threadRef.environmentId);
   const title = shell === null ? gt`this thread` : inboxThreadTitle(shell.title, gt);
+  const reply = requestKey === null || (shell !== null && !props.waiting);
   return (
     <>
       <TargetLine
-        icon={requestKey === null ? ReplyIcon : MessageCircleQuestionMarkIcon}
+        icon={reply ? ReplyIcon : MessageCircleQuestionMarkIcon}
         spoken={
-          requestKey === null
+          reply
             ? gt`Replying to ${{ thread: title }} on ${{ machine: machine.label }}`
             : gt`Answering ${{ thread: title }} on ${{ machine: machine.label }}`
         }
         actions={<ThreadActions page={page} threadRef={threadRef} />}
       >
         <span className="shrink-0">
-          {requestKey === null ? (
+          {reply ? (
             <T context="over the message box, followed by a thread's title">Reply to</T>
           ) : (
             <T context="over the message box, followed by the thread whose question it answers">
@@ -219,6 +240,7 @@ export function DeskThreadDock(props: {
         <span className="min-w-0 truncate font-medium text-foreground">{title}</span>
         <Machine environmentId={threadRef.environmentId} />
       </TargetLine>
+      {page.onApproval === null ? null : <ApprovalNote onOpen={page.onApproval} />}
       <div className="flex min-w-0">
         <InboxSplitChat
           key={scopedThreadKey(threadRef)}
@@ -226,8 +248,8 @@ export function DeskThreadDock(props: {
           hostRef={page.hostRef}
           itemKey={null}
           requestKey={requestKey}
-          dock={{ conversation: page.conversation, onComposer: page.onComposer }}
-          fallback={<GoneDraft from={threadRef} onNew={page.onNew} />}
+          dock={{ conversation: page.conversation, seen: page.seen, onComposer: page.onComposer }}
+          fallback={<GoneDraft from={threadRef} page={page} />}
         />
       </div>
     </>
@@ -235,7 +257,7 @@ export function DeskThreadDock(props: {
 }
 
 /** In place of the composer of a thread that is gone: what was typed for it, and a way to keep it. */
-function GoneDraft(props: { readonly from: ComposerThreadTarget; readonly onNew: () => void }) {
+function GoneDraft(props: { readonly from: ComposerThreadTarget; readonly page: DeskDockPage }) {
   const gt = useGT();
   const kept = useComposerDraftStore((store) => store.getComposerDraft(props.from)?.prompt ?? "");
   const hasDraft = useHasDraft(props.from);
@@ -256,8 +278,10 @@ function GoneDraft(props: { readonly from: ComposerThreadTarget; readonly onNew:
           size="sm"
           variant="outline"
           onClick={() => {
-            if (hasDraft) pendingCarry.from = props.from;
-            props.onNew();
+            if (hasDraft) {
+              pendingCarry.current = { from: props.from, spaceKey: props.page.spaceKey };
+            }
+            props.page.onNew();
           }}
         >
           {hasDraft ? gt`Use it for new work` : gt`Start new work`}
@@ -267,13 +291,70 @@ function GoneDraft(props: { readonly from: ComposerThreadTarget; readonly onNew:
   );
 }
 
-/** A draft on its way to new work, whose own draft exists only once that shows. */
-const pendingCarry: { from: ComposerThreadTarget | null } = { from: null };
+/** A draft on its way to its Space's new work, whose own draft exists only once that shows. */
+const pendingCarry: {
+  current: { readonly from: ComposerThreadTarget; readonly spaceKey: string | null } | null;
+} = { current: null };
+
+/** An ask the message box answers, and where that goes. */
+export interface DeskAsk {
+  /** The ask as last listed: one that closes while it is answered keeps its message box. */
+  readonly row: BoardItemRow | null;
+  /** The thread its answers go to; null when they start one. */
+  readonly threadRef: ScopedThreadRef | null;
+  /** Its answers go elsewhere now, though something is typed for where they went. */
+  readonly moved: boolean;
+  /** The thread it goes to now where it was to start one, by its key; null for neither. */
+  readonly joins: string | null;
+}
+
+/**
+ * Pins where an ask's answers go while something is typed for it, whether to a thread or to a new
+ * one in a project: a Board edit or a thread that is gone never takes the text along. Until then it
+ * follows the ask, as it does once the user opens it again (`countSplitOpen`).
+ */
+export function useDeskAsk(itemKey: string | null, listed: BoardItemRow | null): DeskAsk {
+  const [held, setHeld] = useState(listed);
+  if (listed !== null && listed !== held) setHeld(listed);
+  const row = listed ?? (held?.key === itemKey ? held : null);
+  const now = useAskThread(row);
+  const opens = useInboxUiStore((state) => state.splitOpens);
+  const { environments } = useEnvironments();
+  const { sent } = useAnsweredBoardData(row !== null);
+  const drafted = useHasInboxReply(row?.key ?? "");
+  const [pin, setPin] = useState<{
+    readonly open: string;
+    readonly place: string | null;
+    readonly threadRef: ScopedThreadRef | null;
+  } | null>(null);
+  if (row === null) return { row, threadRef: null, moved: false, joins: null };
+  const open = `${opens}:${row.key}`;
+  const starts = now === null ? resolveInboxItemTarget(row, environments) : null;
+  const place =
+    now !== null
+      ? scopedThreadKey(now)
+      : starts?.kind === "new" || starts?.kind === "thread"
+        ? boardDestinationKey(starts)
+        : null;
+  // It was to start a thread, and names one by now: with nothing typed it opens over that one.
+  const joins = starts?.kind === "thread" ? place : null;
+  const pinned =
+    pin !== null &&
+    pin.open === open &&
+    // Nowhere to go isn't a place to hold: the Board or its projects are still coming.
+    pin.place !== null &&
+    drafted &&
+    findBoardSentAnswer(sent, row.key, row.item) === null;
+  if (pinned) return { row, threadRef: pin.threadRef, moved: pin.place !== place, joins: null };
+  if (pin?.open !== open || pin.place !== place) setPin({ open, place, threadRef: now });
+  return { row, threadRef: now, moved: false, joins };
+}
 
 /** Answers an ask, over the thread it was opened with: that never changes under what is typed. */
 export function DeskAskDock(props: {
   readonly page: DeskDockPage;
   readonly itemKey: string;
+  readonly ask: DeskAsk;
   /** The ask as listed now; null once its Board drops it, or before it is read. */
   readonly row: BoardItemRow | null;
   /** Its Board has been read, so a missing ask is gone. */
@@ -281,19 +362,30 @@ export function DeskAskDock(props: {
 }) {
   const gt = useGT();
   const { page, itemKey, loaded } = props;
-  // An ask that closes while it is being answered keeps its composer, and what is in it.
-  const [held, setHeld] = useState(props.row);
-  if (props.row !== null && props.row !== held) setHeld(props.row);
-  const row = props.row ?? held;
-  const threadRef = useAskThread(row);
+  const { row, threadRef, moved, joins } = props.ask;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Board gave the ask a thread while nothing was typed for it: its composer opens over that one, once per thread
+  useEffect(() => {
+    if (joins !== null) countSplitOpen();
+  }, [joins]);
+  const shell = useThreadShell(threadRef);
+  const hidden = useHiddenThreadKeys();
   // The thread's own question takes the message box, and its Submit, before any ask does.
-  const questionFirst =
-    useThreadShell(threadRef)?.source.pendingRuntimeRequest?.kind === "user_input";
-  useInboxReplyHere(props.row, threadRef);
+  const questionFirst = shell?.source.pendingRuntimeRequest?.kind === "user_input";
+  // What was typed for a thread that is gone waits there for the user to say where it goes.
+  const gone =
+    threadRef !== null && (shell?.deletedAt != null || hidden.has(scopedThreadKey(threadRef)));
+  useInboxReplyHere(moved || gone ? null : props.row, threadRef);
   const { sent } = useAnsweredBoardData(true);
   // Where an ask that starts a new thread puts its reply field.
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const answersShow = useHasDockAnswers(props.row, threadRef) && !questionFirst;
+  const answersShow = useHasDockAnswers(props.row, threadRef) && !questionFirst && !moved;
+  const onField = useStableCallback(() => page.onComposer());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the reply field sits in this element once it is there, and only a chat's composer says when it can take focus
+  useEffect(() => {
+    if (slot === null || !answersShow) return;
+    const frame = requestAnimationFrame(onField);
+    return () => cancelAnimationFrame(frame);
+  }, [slot, answersShow, onField]);
   if (row === null) {
     return (
       <p className="chat-content-lane px-1 py-3 text-muted-foreground text-sm">
@@ -358,8 +450,8 @@ export function DeskAskDock(props: {
     return (
       <>
         {line}
-        {answers}
-        <div ref={setSlot} data-board-keys className="chat-composer-lane pb-4 sm:pb-5" />
+        {moved ? <HeldReply itemKey={itemKey} /> : answers}
+        <div ref={setSlot} className="chat-composer-lane pb-4 sm:pb-5" />
       </>
     );
   }
@@ -369,8 +461,9 @@ export function DeskAskDock(props: {
       {props.row === null && loaded ? (
         <ClosedAskNotice itemKey={itemKey} threadRef={threadRef} onReply={page.onReply} />
       ) : (
-        <MovedAskNotice row={row} threadRef={threadRef} />
+        <MovedAskNotice row={row} threadRef={threadRef} moved={moved} />
       )}
+      {page.onApproval === null ? null : <ApprovalNote onOpen={page.onApproval} />}
       {answers}
       <div className="flex min-w-0">
         <InboxSplitChat
@@ -379,12 +472,9 @@ export function DeskAskDock(props: {
           hostRef={page.hostRef}
           itemKey={itemKey}
           requestKey={null}
-          dock={{ conversation: page.conversation, onComposer: page.onComposer }}
+          dock={{ conversation: page.conversation, seen: page.seen, onComposer: page.onComposer }}
           fallback={
-            <GoneDraft
-              from={queuedRunEditDraftId(threadRef, `inbox:${itemKey}`)}
-              onNew={page.onNew}
-            />
+            <GoneDraft from={queuedRunEditDraftId(threadRef, `inbox:${itemKey}`)} page={page} />
           }
         />
       </div>
@@ -445,15 +535,41 @@ function ClosedAskNotice(props: {
   );
 }
 
+/** What was typed for an ask that was to start a thread, now that its answers go elsewhere. */
+function HeldReply(props: { readonly itemKey: string }) {
+  const gt = useGT();
+  const [text] = useLocalStorage(REPLY_DRAFT_KEY + props.itemKey, null, ReplyDraft);
+  return (
+    <div className="chat-composer-lane">
+      <TargetNotice
+        action={
+          <Button size="xs" variant="outline" onClick={countSplitOpen}>
+            {gt`Answer there`}
+          </Button>
+        }
+      >
+        {gt`This ask's answers go somewhere else now. Your text is still here.`}
+      </TargetNotice>
+      {text === null ? null : (
+        <p className="chat-content-lane line-clamp-4 whitespace-pre-wrap rounded-2xl border border-border bg-card p-4 text-muted-foreground text-sm wrap-anywhere">
+          {text}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Its answers go to another thread now. Nothing typed moves until the user says so. */
 function MovedAskNotice(props: {
   readonly row: BoardItemRow;
   readonly threadRef: ScopedThreadRef;
+  readonly moved: boolean;
 }) {
   const gt = useGT();
   const { row, threadRef } = props;
   const { sent } = useAnsweredBoardData(true);
-  const moved = useInboxMessageBlock(row, threadRef, sent) === "moved";
+  const blocked = useInboxMessageBlock(row, threadRef, sent) === "moved";
+  const moved = props.moved || blocked;
   const hasDraft = useHasInboxReply(row.key);
   const follow = moved && !hasDraft;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Board moved where this ask's answers go while nothing was typed for it: its composer opens over the new place
@@ -475,7 +591,10 @@ function MovedAskNotice(props: {
 }
 
 /** The draft new work is written in: the newest not sent, or one whose send failed and came back. */
-function useNewWorkDraft(at: string): {
+function useNewWorkDraft(
+  at: string,
+  project: EnvironmentProject,
+): {
   readonly draftId: DraftId | null;
   readonly sending: boolean;
 } {
@@ -486,6 +605,9 @@ function useNewWorkDraft(at: string): {
       return (
         session !== null &&
         session.promotedTo == null &&
+        // The app may have handed an empty one on to another project, or another machine's copy.
+        session.environmentId === project.environmentId &&
+        session.projectId === project.id &&
         readThreadShell(scopeThreadRef(session.environmentId, session.threadId)) === null
       );
     });
@@ -607,7 +729,7 @@ function DeskDraftDock(
 ) {
   const gt = useGT();
   const { page, project, at } = props;
-  const { draftId, sending } = useNewWorkDraft(at);
+  const { draftId, sending } = useNewWorkDraft(at, project);
   const session = useComposerDraftStore((store) =>
     draftId === null ? null : store.getDraftSession(draftId),
   );
@@ -629,13 +751,16 @@ function DeskDraftDock(
   }, [missing, start]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- brings along what was typed for a thread that is gone, once the draft it moves to is there
   useEffect(() => {
-    const { from } = pendingCarry;
-    if (from === null || draftId === null) return;
-    pendingCarry.from = null;
-    if (!composerDraftHasUserContent(useComposerDraftStore.getState().getComposerDraft(draftId))) {
-      moveDraft(from, draftId);
-    }
-  }, [draftId]);
+    const carry = pendingCarry.current;
+    if (carry === null || draftId === null || carry.spaceKey !== props.spaceKey) return;
+    pendingCarry.current = null;
+    if (composerDraftHasUserContent(useComposerDraftStore.getState().getComposerDraft(draftId))) {
+      toastManager.add({
+        type: "info",
+        title: gt`New work already has a draft. The text for the thread that is gone stays with it.`,
+      });
+    } else moveDraft(carry.from, draftId);
+  }, [draftId, gt, props.spaceKey]);
   const parentPanel: SideChatParentPanel = {
     hostRef: page.hostRef,
     openToolDiff: () => {},
@@ -678,7 +803,7 @@ function DeskDraftDock(
             threadId={session.threadId}
             embedded={parentPanel}
             forkInboxPane={{ itemKey: null, requestKey: null }}
-            forkDock={{ conversation: null, onComposer: page.onComposer }}
+            forkDock={{ conversation: null, seen: false, onComposer: page.onComposer }}
           />
         </div>
       )}

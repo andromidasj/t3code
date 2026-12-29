@@ -107,6 +107,7 @@ import {
   locationInboxTab,
   readActiveSpaceViewKey,
   readInboxShown,
+  readFrontDesk,
   readInboxSplit,
   useActiveSpaceViewKey,
   useInboxFilter,
@@ -514,7 +515,7 @@ export function useOpenInboxItem() {
     const sent = findBoardSentAnswer(readBoardSentAnswers(), row.key, row.item);
     // Split corrects itself once open; Full would leave the ask behind with a missing chat.
     const lookup =
-      sent !== null || readInboxSplit()
+      sent !== null || readInboxSplit(tab)
         ? null
         : boardThreadsKnown(
             boardRoutingRefs(row, readBoardAnswerRoute(row.key, row.item.thread)).filter(
@@ -539,7 +540,7 @@ export function useOpenInboxItem() {
     if (isInboxAskInProgress(row.item, sent)) {
       useInboxUiStore.setState({ expandedKey: row.key });
     }
-    if (readInboxSplit()) {
+    if (readInboxSplit(tab)) {
       countSplitOpen();
       await navigate({ to: INBOX_PATH, search: location.search, replace });
       return;
@@ -606,7 +607,7 @@ export function inboxAskThreadWaits(
 export function useOpenInboxRequest() {
   const navigate = useNavigate();
   return (entry: InboxRequestEntry, options: { readonly replace?: boolean } = {}) => {
-    if (readInboxSplit()) {
+    if (readInboxSplit("needs")) {
       countSplitOpen();
       return navigate({
         to: INBOX_PATH,
@@ -871,8 +872,8 @@ export function useBackToInboxList() {
   const navigate = useNavigate();
   const router = useRouter();
   return () => {
-    if (readInboxSplit() && focusOpenInboxRow()) return;
     const { location } = router.state;
+    if (readInboxSplit(locationInboxTab(location)) && focusOpenInboxRow()) return;
     // The open ask is its tab's selection already (InboxAskSteps), so the list focuses its row.
     useInboxUiStore.setState({ sentNotice: null });
     void navigate({ to: INBOX_PATH, search: inboxTabSearch(locationInboxTab(location)) });
@@ -982,6 +983,7 @@ export function useMoveInboxAsk(
       item: latest.item,
       target,
       text: inboxMoveAnswer(move),
+      recheck: boardAnswerRecheck(latest, environments, gt),
     });
     settle(result.kind === "sent");
     if (result.kind === "sent") {
@@ -1050,6 +1052,8 @@ export function useInboxStepKeys(model: InboxModel) {
         (routeItem !== null && useInboxUiStore.getState().expandedKey === routeItem));
     if (
       !conversationShown &&
+      // Front desk has no search field, so the key stays the app's.
+      !(tab === "needs" && routeThread === null && readFrontDesk()) &&
       matchesInboxShortcut(event, inboxShortcuts, "searchList", platform) &&
       inboxKeyActs(event, "searchList", inboxShortcuts, {
         router,

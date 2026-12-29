@@ -17,6 +17,7 @@ import {
   holdDeskRows,
   matchDeskThreads,
   type DeskHold,
+  type DeskMovingEntry,
   type DeskSections,
 } from "./frontDesk.logic";
 import { boardProjectEntries } from "./homeProjects.logic";
@@ -163,6 +164,29 @@ describe("holdDeskRows", () => {
     const [before, after] = [ask("a", "2026-12-28T10:00:00Z"), ask("a", "2026-12-28T17:00:00Z")];
     const live: DeskSections = { needs: [after], back: [], moving: [] };
     expect(holdDeskRows(live, hold("needs", 0, before)).needs).toEqual([after]);
+  });
+
+  it("finds an answered ask in Moving, and lists it once while it is open in either place", () => {
+    const answered = ask("a");
+    const part = { kind: "ask", key: "a", title: "a", state: "working", at: null } as const;
+    const working: DeskMovingEntry = {
+      kind: "moving",
+      key: "ask:bakery/a",
+      title: "a",
+      state: "working",
+      at: null,
+      parts: [{ ...part, entry: answered }],
+      thread: null,
+      pulls: deskPulls([]),
+    };
+    const live: DeskSections = { needs: [], back: [], moving: [working] };
+    const target = deskRowTarget(working)!;
+    expect(deskTargetRow(live, target)?.row).toBe(working);
+    expect(holdDeskRows(live, hold("needs", 0, answered))).toEqual({
+      needs: [answered],
+      back: [],
+      moving: [],
+    });
   });
 });
 

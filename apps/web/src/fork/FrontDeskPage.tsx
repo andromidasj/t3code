@@ -195,7 +195,13 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
   const connected = useConnectedEnvironmentIds();
   const board = useBoardData(true);
   const answered = useAnsweredBoardData(true);
-  const { live, model, all, data, threads, projects } = useDeskSections(now);
+  const { live: read, model, all, data, threads, projects } = useDeskSections(now);
+  const firstRead =
+    board.data === null &&
+    board.loading &&
+    (board.unanswered.length > 0 || (board.lastFetchedAt === null && board.failed.length === 0));
+  // The Board says which work belongs together, so work under way waits for it.
+  const live = firstRead ? { ...read, moving: [] } : read;
   const [picked, pickHub] = usePickedHub(spaceKey);
   const known = useKnownHub(spaceKey);
   const hub = deskHub({ data, projects, picked, known });
@@ -367,10 +373,6 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
     search: null,
     clearSearch: () => {},
   });
-  const firstRead =
-    board.data === null &&
-    board.loading &&
-    (board.unanswered.length > 0 || (board.lastFetchedAt === null && board.failed.length === 0));
   const count = sections.needs.length + sections.back.length + sections.moving.length;
   const unread = board.failed.length > 0 || (data?.desks ?? []).some((desk) => !deskAsksRead(desk));
 
@@ -567,7 +569,9 @@ function SpaceDesk(props: { readonly spaceKey: string | null }) {
                     {section(
                       "moving",
                       gt({ context: "Front desk section of work bots are doing" })`Moving`,
-                      gt({ context: "no bots are working" })`Nothing is running.`,
+                      firstRead
+                        ? gt`Loading the board…`
+                        : gt({ context: "no bots are working" })`Nothing is running.`,
                     )}
                   </div>
                 </div>

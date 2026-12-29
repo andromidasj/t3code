@@ -22,6 +22,10 @@ const writesTo = (name: RegExp) =>
   expect
     .poll(() => document.querySelector("[data-desk-target]")?.textContent, { timeout: 10_000 })
     .toMatch(name);
+const cardSays = (text: RegExp) =>
+  expect
+    .poll(() => document.querySelector("[data-fork-inbox-card]")?.textContent, { timeout: 10_000 })
+    .toMatch(text);
 const loadedReply = () =>
   expect
     .poll(() => document.querySelector("[data-desk-answer]"), { timeout: 10_000 })
@@ -36,18 +40,14 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
   {
     name: "ask-split",
     path: "/inbox?inboxItem=harbour-hub/double-booking",
-    ready: () => shows("What the second skipper sees"),
+    // Front desk folds this with the ask's details.
+    ready: () => cardSays(/What the second skipper sees/),
   },
   {
     name: "ask-returned",
     path: "/inbox?inboxItem=harbour-hub/crane-or-regatta",
     // Its row's summary says this too, hidden while the ask is open.
-    ready: () =>
-      expect
-        .poll(() => document.querySelector("[data-fork-inbox-card]")?.textContent, {
-          timeout: 10_000,
-        })
-        .toMatch(/Friday costs nothing extra/),
+    ready: () => cardSays(/Friday costs nothing extra/),
   },
   {
     name: "hub-thread",
@@ -117,6 +117,9 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
     name: "desk-request",
     path: "/inbox",
     ready: async () => {
+      await writesTo(/New work in\s*harbour-hub/);
+      const more = page.getByRole("button", { name: /more: Needs you/ });
+      if (more.query() !== null) await more.click();
       await deskRow(/Move the old bookings into the new table/).click();
       await writesTo(/Answer/);
     },
@@ -125,8 +128,10 @@ export const SHOT_STATES: ReadonlyArray<ShotState> = [
     name: "desk-moving",
     path: "/inbox",
     ready: async () => {
-      await deskRow(/Berth booking calendar/).click();
-      await writesTo(/Reply to/);
+      await deskRow(/Berth calendar/).click();
+      await expect
+        .poll(() => document.querySelector("[data-desk-lane]"), { timeout: 10_000 })
+        .not.toBeNull();
     },
   },
   {

@@ -438,6 +438,7 @@ it("approves nothing over the message box but the request it names", async () =>
 it("keeps an ask's answers over the message box, and answers with their number", async () => {
   await using _env = await mountDesk();
   const ask = row(/Send the launch note\?/);
+  await expect.element(ask).toBeVisible();
   (ask.element() as HTMLElement).focus();
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(document.querySelector("[data-desk-answers]")).not.toBeNull());
@@ -467,8 +468,10 @@ it("shows two columns while there is room, one beside an open side, and folds lo
     document.querySelector("[data-desk-columns]")?.getAttribute("data-desk-columns");
   const needs = () =>
     page.getByRole("region", { name: "Needs you" }).element().querySelectorAll("[data-desk-row]");
-  await vi.waitFor(() => expect(columns()).toBe("2"));
-  expect(needs()).toHaveLength(10);
+  await vi.waitFor(() => {
+    expect(columns()).toBe("2");
+    expect(needs()).toHaveLength(10);
+  });
   await expect.element(page.getByRole("region", { name: "Moving" })).toBeVisible();
 
   await row(/Thread reply/).click();

@@ -263,6 +263,8 @@ export function DeskMovingBody(props: {
     const id = part.kind === "thread" ? part.thread.environmentId : partDesk(part)?.environmentId;
     return environments.find((environment) => environment.environmentId === id)?.label ?? "";
   };
+  // Its row names the machine; its lanes do when they run on more than one.
+  const severalMachines = new Set(entry.parts.map(machineOf)).size > 1;
   const links = new Map(
     entry.parts.flatMap((part) =>
       part.kind === "thread"
@@ -287,9 +289,11 @@ export function DeskMovingBody(props: {
                 {inboxThreadTitle(plainBoardText(part.title), gt)}
               </span>
               <span className="max-w-2/5 shrink-0 truncate text-muted-foreground text-xs">
-                {[labels[part.state], machineOf(part)].filter((text) => text !== "").join(" · ")}
+                {[labels[part.state], severalMachines ? machineOf(part) : ""]
+                  .filter((text) => text !== "")
+                  .join(" · ")}
               </span>
-              <span className="w-10 shrink-0 text-right text-muted-foreground text-xs tabular-nums">
+              <span className="min-w-12 shrink-0 whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums">
                 {part.at === null ? null : <Age at={part.at} />}
               </span>
             </>

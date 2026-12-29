@@ -30,6 +30,8 @@ import { hubKey, resolveHub } from "./workstreamHub.logic";
 /** The project the user picked for each Space, while no single desk names one. */
 const HUBS_KEY = "t3code:fork:r2:hub";
 const HubsSchema = Schema.Record(Schema.String, Schema.String);
+const withoutHub = (hubs: Readonly<Record<string, string>>, spaceKey: string) =>
+  Object.fromEntries(Object.entries(hubs).filter(([key]) => key !== spaceKey));
 const NO_HUBS: Readonly<Record<string, string>> = {};
 const NO_DESKS: ReadonlyArray<BoardDesk> = [];
 
@@ -126,7 +128,7 @@ export function NewWorkButton(props: {
           {hub.by === "desk" ? null : (
             <>
               <MenuSeparator />
-              <MenuItem onClick={() => setHubs(({ [spaceKey]: _forgotten, ...rest }) => rest)}>
+              <MenuItem onClick={() => setHubs((current) => withoutHub(current, spaceKey))}>
                 <RotateCcwIcon />
                 {gt`Choose where New starts again`}
               </MenuItem>

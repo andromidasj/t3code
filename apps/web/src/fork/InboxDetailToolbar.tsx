@@ -81,6 +81,7 @@ export function InboxDetailToolbar({
   const maximized = useInboxUiStore((state) => state.splitMaximized);
   const alone = !split || overList || maximized;
   const backTo = {
+    workstreams: gt`Back to Workstreams`,
     needs: gt`Back to Needs you`,
     running: gt`Back to Running`,
     projects: gt`Back to Projects`,

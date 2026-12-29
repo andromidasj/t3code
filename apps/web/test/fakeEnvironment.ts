@@ -38,16 +38,18 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/provi
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { ServerConfig } from "@t3tools/contracts/server";
 import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
-import {
-  ConnectionTransientError,
-  type ConnectionAttemptError,
-  type ConnectionCatalogEntry,
-  type EnvironmentConnectionLease,
-  type RouteCheck,
+import type {
+  ConnectionAttemptError,
+  ConnectionCatalogEntry,
+  EnvironmentConnectionLease,
+  RouteCheck,
 } from "@t3tools/client-runtime/connection";
 import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { APP_VERSION } from "~/branding";
+// Not from client-runtime/connection, whose driver the suites mock with this file: loading it from
+// here waits on that mock forever.
+import { ConnectionTransientError } from "../../../packages/client-runtime/src/connection/model.ts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

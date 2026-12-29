@@ -1359,6 +1359,12 @@ function useChatMarkdownState(
       mediaMimeTypeFromExtension(
         fileLinkMeta.basename.slice(fileLinkMeta.basename.lastIndexOf(".")),
       ) !== null;
+    // Fork: a whole path on the files' own machine downloads though no folder is known there.
+    const downloadFolder =
+      cwd ??
+      (filesEnvironmentId !== undefined && isHostPath(fileLinkMeta.filePath)
+        ? fileLinkMeta.filePath.replace(/(?<=[\\/])[^\\/]*$/u, "")
+        : undefined);
     const panelPath =
       fileLinkMeta.workspaceRelativePath !== null
         ? projectPanelPath(fileLinkMeta.workspaceRelativePath)
@@ -1432,10 +1438,10 @@ function useChatMarkdownState(
         }
         revealLabel={revealInFileManagerLabel}
         onDownload={
-          downloadFile && cwd && !isAppBundle
+          downloadFile && downloadFolder && !isAppBundle
             ? () =>
                 downloadFile(
-                  cwd,
+                  downloadFolder,
                   resolveHostPath().then(({ absolutePath }) => absolutePath),
                 )
             : undefined

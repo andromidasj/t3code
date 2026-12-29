@@ -690,12 +690,15 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      line's end, which is what closes it: an ask can stay too long but never vanish. The web chat and the
      official iOS app hide the comment; `(ask:mergeUndo)` typed at a line's end counts too.
      The panel over the message box shows one question at a time. A lone ask sends as you pick;
-     of several, all go in one message after the last pick or skip, or with ⌘Enter ("Send 2 now"). Digits
-     pick (⌥ with a digit while typing). A skipped ask stays open and is passed over by "next"
-     until the app reloads. With a message typed, picks wait for it and go along with ⌘Enter; Enter
+     several go in one message, only from a button that says so ("Send 3 answers") or ⌘Enter, so any pick can
+     change first. Digits pick (⌥ with a digit while typing). A skipped ask stays open and is passed over by
+     "next" until the app reloads; with every one skipped the panel folds to a line, and opens again on a
+     press or a new ask. With a message typed, picks wait for it and go along with ⌘Enter; Enter
      sends the message alone. Just before sending, the asks are read again, and an answer whose ask
      changed or closed meanwhile isn't sent: the panel keeps showing it, to copy or dismiss. **Answer in
-     words** is its own field, and a draft in it outlasts a switch of question or thread, not a reload.
+     words** is its own field, and takes pasted, dropped and picked files, which go out as attachments named
+     under their question; one that can't be uploaded stops the send. **Back to choices** or Escape closes the field:
+     what is in it stays a draft but answers nothing. A draft outlasts a switch of question or thread, not a reload.
      **Show in chat** goes to the question in the conversation, however far back, and **Explain** asks the
      bot about it in a side chat, where nothing answers or closes the ask. While the panel is open the
      chat shows an open ask as its question alone and an answered one with your answer; **Show full text**
@@ -710,6 +713,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      runs, one machine at a time, with a button for each. An open question of a run tagged
      `thread:<thread id>` on the thread's own machine also shows over that thread's message box, under any
      asks, with **Open** to answer it there; the thread doesn't need you for it. A run that waits marks its Space's dot too.
+     Images and files a run's question or agent links open, or download, from the machine they are on, with any Space.
 
    - Artifacts: the pages, plans and images your bots make, with every version of each. Its row is
      under Projects in the Inbox's places, or under Board with Spaces off, and its number is how

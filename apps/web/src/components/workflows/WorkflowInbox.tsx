@@ -51,7 +51,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
-import ChatMarkdown from "../ChatMarkdown";
+import { WorkflowText, workflowThreadHere } from "~/fork/WorkflowText";
 import { threadShortcutContext } from "../Sidebar.logic";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -1755,7 +1755,12 @@ function InboxPreview({
           <div className="max-w-[72ch] px-4 py-3">
             <h3 className="text-sm font-medium">{view.title}</h3>
             {view.body ? (
-              <ChatMarkdown text={view.body} cwd={undefined} className="mt-1.5 text-sm" />
+              <WorkflowText
+                text={view.body}
+                environmentId={environmentId}
+                threadId={workflowThreadHere(ask.question)}
+                className="mt-1.5 text-sm"
+              />
             ) : null}
             <Evidence steps={steps} />
           </div>

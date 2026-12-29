@@ -9,6 +9,7 @@ import {
   type AskPanelState,
   type AskPick,
 } from "./askPanel.logic";
+import { dropAskFiles, readAskFiles } from "./askFiles";
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import type { OpenAsksByThread } from "./threadAskCache";
 import { askVersion, type ThreadAsk } from "./threadAsks.logic";
@@ -30,10 +31,41 @@ const patch = (key: string, change: Partial<AskPanelState>) =>
     [key]: { ...(all[key] ?? NEW_ASK_PANEL), ...change },
   }));
 
+const without = (versions: ReadonlySet<string>, version: string) =>
+  new Set([...versions].filter((entry) => entry !== version));
+
+const omit = <T>(record: Readonly<Record<string, T>>, versions: readonly string[]) =>
+  Object.fromEntries(Object.entries(record).filter(([version]) => !versions.includes(version)));
+
+export const readAskPanel = (
+  key: string,
+  asks: readonly ThreadAsk[],
+  state: AskPanelState = read(key),
+): AskPanelModel => askPanelModel(asks, state, (version) => readAskFiles(key, version).length);
+
+/** Keeps the change to `version`, and opens the next ask left, or stays on it when none is. */
+function goOn(
+  key: string,
+  asks: readonly ThreadAsk[],
+  version: string,
+  state: AskPanelState,
+): AskPanelModel {
+  const next = { ...state, opened: askAfter(readAskPanel(key, asks, state), version) ?? version };
+  patch(key, next);
+  return readAskPanel(key, asks, next);
+}
+
 export const openAsk = (key: string, version: string): void =>
   patch(key, { opened: version, folded: false });
 
-export const foldAsks = (key: string, folded: boolean): void => patch(key, { folded });
+/** Folds the panel, or opens it: asks all left for later are then there to answer again. */
+export const foldAsks = (key: string, asks: readonly ThreadAsk[], folded: boolean): void =>
+  patch(
+    key,
+    !folded && readAskPanel(key, asks).allSkipped
+      ? { folded, skipped: new Set(), opened: null }
+      : { folded },
+  );
 
 /** Keeps the answer to `ask` and opens the next one left. Returns the panel as it then is. */
 export function pickAsk(
@@ -44,34 +76,63 @@ export function pickAsk(
 ): AskPanelModel {
   const state = read(key);
   const version = askVersion(ask);
-  const pick = { answer, choice, done: true, question: ask.question };
-  const skipped = new Set(state.skipped);
-  skipped.delete(version);
-  const picks = { ...state.picks, [version]: pick };
-  const opened = askAfter(askPanelModel(asks, { ...state, picks, skipped }), version);
-  const next = { ...state, picks, skipped, opened };
-  patch(key, next);
-  return askPanelModel(asks, next);
+  return goOn(key, asks, version, {
+    ...state,
+    picks: { ...state.picks, [version]: { answer, choice, question: ask.question } },
+    writing:
+      choice === null ? new Set(state.writing).add(version) : without(state.writing, version),
+    skipped: without(state.skipped, version),
+  });
 }
 
-/** Keeps what the user is writing to answer `ask`, and the ask open under it. */
-export function writeAsk(key: string, ask: ThreadAsk, answer: string): void {
+/** Opens the field for words of `ask`, with any written before. */
+export function openWords(key: string, ask: ThreadAsk): void {
   const state = read(key);
   const version = askVersion(ask);
-  const skipped = new Set(state.skipped);
-  skipped.delete(version);
-  const pick = { answer, choice: null, done: false, question: ask.question };
-  const picks = { ...state.picks, [version]: pick };
-  patch(key, { picks, skipped, opened: version });
+  const words = state.words[version] ?? { text: "", question: ask.question };
+  patch(key, {
+    words: { ...state.words, [version]: words },
+    writing: new Set(state.writing).add(version),
+    opened: version,
+  });
+}
+
+/** Closes that field: its words and files stay for when it opens again, and answer nothing. */
+export function closeWords(key: string, version: string): void {
+  const { picks, writing } = read(key);
+  patch(key, {
+    picks: picks[version]?.choice === null ? omit(picks, [version]) : picks,
+    writing: without(writing, version),
+    opened: version,
+  });
+}
+
+/** Keeps what the user is writing to answer `ask`, no answer until it is picked. */
+export function writeAsk(key: string, ask: ThreadAsk, text: string): void {
+  openWords(key, ask);
+  const { picks, words, skipped } = read(key);
+  const version = askVersion(ask);
+  patch(key, {
+    picks: omit(picks, [version]),
+    words: { ...words, [version]: { text, question: ask.question } },
+    skipped: without(skipped, version),
+  });
 }
 
 export const setAskProblem = (key: string, problem: string | null): void => patch(key, { problem });
 
-/** Drops an answer that never went out. */
-export function dropPick(key: string, version: string): void {
-  const { [version]: _pick, ...picks } = read(key).picks;
-  patch(key, { picks });
+function forget(key: string, versions: readonly string[]): void {
+  for (const version of versions) dropAskFiles(key, version);
+  const { picks, words, writing } = read(key);
+  patch(key, {
+    picks: omit(picks, versions),
+    words: omit(words, versions),
+    writing: new Set([...writing].filter((version) => !versions.includes(version))),
+  });
 }
+
+/** Drops an answer that never went out. */
+export const dropPick = (key: string, version: string): void => forget(key, [version]);
 
 /**
  * Leaves the ask open for later, with any words begun, and opens the next one left. Returns the
@@ -79,24 +140,21 @@ export function dropPick(key: string, version: string): void {
  */
 export function skipAsk(key: string, asks: readonly ThreadAsk[], version: string): AskPanelModel {
   const state = read(key);
-  const { [version]: was, ...others } = state.picks;
-  const picks = was?.choice === null ? { ...others, [version]: { ...was, done: false } } : others;
-  const skipped = new Set(state.skipped).add(version);
-  const opened = askAfter(askPanelModel(asks, { ...state, picks, skipped }), version);
-  const next = { ...state, picks, skipped, opened };
-  patch(key, next);
-  return askPanelModel(asks, next);
+  const next = goOn(key, asks, version, {
+    ...state,
+    picks: omit(state.picks, [version]),
+    skipped: new Set(state.skipped).add(version),
+  });
+  // Folded now, so one asked later is the one it opens on.
+  if (next.allSkipped) patch(key, { opened: null });
+  return next;
 }
 
-/** Forgets the picks an answer took along. */
+/** Forgets the picks an answer took along, and anything else begun for their asks. */
 export function clearSentPicks(key: string, asks: readonly ThreadAsk[]): void {
-  const picks = { ...read(key).picks };
-  for (const ask of asks) delete picks[askVersion(ask)];
-  patch(key, { picks, opened: null });
+  forget(key, asks.map(askVersion));
+  patch(key, { opened: null });
 }
-
-export const readAskPanel = (key: string, asks: readonly ThreadAsk[]): AskPanelModel =>
-  askPanelModel(asks, read(key));
 
 /** The threads whose every open ask was skipped, which moving on passes over. */
 export const readSkippedThreads = (asks: OpenAsksByThread): ReadonlySet<string> =>

@@ -3074,23 +3074,27 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly staysInThread?: boolean;
     },
   ) => {
-    // Fork: with answers picked, the send-and-next key sends them along behind the running turn.
+    // Fork: with answers picked, the send-and-next key sends them along behind the running turn;
+    // with nothing typed it sends them alone, or goes on past asks left for later.
     if (
       options?.fromShortcut &&
       (submissionIntent === "next" || submissionIntent === "alternate") &&
       activePendingProgress === null &&
-      !isEditingQueuedMessage &&
-      hasAskPicks(routeThreadRef)
+      !isEditingQueuedMessage
     ) {
-      event?.preventDefault();
       if (
         promptRef.current.trim() === "" &&
         !composerDraftHasUserContent(getComposerDraft(composerDraftTarget)) &&
         countPreparingComposerImages(attachmentTargetKey) === 0
       ) {
-        return sendAskPicksAlone(routeThreadRef);
+        if (sendAskPicksAlone(routeThreadRef)) {
+          event?.preventDefault();
+          return true;
+        }
+      } else if (hasAskPicks(routeThreadRef)) {
+        event?.preventDefault();
+        return submitComposer(event, "queue", "next");
       }
-      return submitComposer(event, "queue", "next");
     }
     const sendIntent = options?.staysInThread ? "foreground" : submissionIntent;
     if (voiceInputActive && !options?.afterDictation) {

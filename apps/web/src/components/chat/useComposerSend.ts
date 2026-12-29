@@ -1349,7 +1349,7 @@ export function useComposerSend(input: ComposerSendInput) {
       text: forkBoardAnswer
         ? forkBoardAnswerText(forkBoardAnswer, messageTextForSend)
         : forkAskPicks !== null
-          ? forkAskPicks.text(messageTextForSend)
+          ? forkAskPicks.text(messageTextForSend, composerAttachmentsSnapshot.length)
           : messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
     });
     if (
@@ -1792,8 +1792,10 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     // Fork: last, since compaction can take long enough for an ask to be answered elsewhere.
+    let forkAskFiles: Awaited<ReturnType<AskPicksSend["attachments"]>> = [];
     if (failure === null && forkAskPicks) {
       const asksChecked = await settlePromise(async () => {
+        forkAskFiles = await forkAskPicks.attachments(m);
         const askProblem = await forkAskPicks.check();
         if (askProblem !== null) throw new Error(m(askProblem));
       });
@@ -1868,7 +1870,7 @@ export function useComposerSend(input: ComposerSendInput) {
           message: {
             messageId: messageIdForSend,
             role: "user",
-            attachments: turnAttachmentsResult.value,
+            attachments: [...turnAttachmentsResult.value, ...forkAskFiles],
             ...withMessageContext({
               text: outgoingMessageText,
               context: buildOutgoingMessageContext(

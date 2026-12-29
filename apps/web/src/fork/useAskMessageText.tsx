@@ -7,6 +7,7 @@ import { BackgroundThreadContext } from "~/components/chat/backgroundThread";
 import { Button } from "~/components/ui/button";
 
 import { mayHoldAsk, shrinkAsks } from "./askChat.logic";
+import { panelFolded } from "./askPanel.logic";
 import { askPanelKey, useAskPanelStore } from "./askPanelStore";
 import { useAskOutcomes } from "./threadAskStore";
 import { useThreadsInboxSpace } from "./threadsInboxMode";
@@ -32,7 +33,7 @@ export function useAskMessageText(input: {
   const inMode = useThreadsInboxSpace() !== null;
   const background = use(BackgroundThreadContext);
   const folded = useAskPanelStore(
-    (all) => threadRef !== null && all[askPanelKey(threadRef)]?.folded === true,
+    (all) => threadRef !== null && panelFolded(all[askPanelKey(threadRef)], outcomes),
   );
   const [expanded, setExpanded] = useState(false);
   const [arrived, setArrived] = useState<string | null>(null);

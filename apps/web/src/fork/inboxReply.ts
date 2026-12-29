@@ -50,6 +50,7 @@ import { environmentThreadShells } from "~/state/threads";
 import type { BoardItemRow } from "./board.logic";
 import { boardAnswerSending } from "./boardAnswerSend";
 import { findBoardSentAnswer, readBoardSentAnswers } from "./boardSentAnswers";
+import { isMemoryDraft, itemDraftId } from "./memoryDrafts";
 import { sharedResult } from "./sharedResult";
 
 /** Where the Board's reply field, and an ask's card alone, keep what is typed for an item. */
@@ -59,13 +60,12 @@ export const ReplyDraft = Schema.NullOr(Schema.String);
 /**
  * That field's attachments: a composer draft of the ask's own, whichever machine the answer goes
  * to. Its prompt holds only the chips of files that came from a thread, for when they go back.
- * No colon, or the draft store would read a thread out of it.
  */
-export const replyAttachmentsDraftId = (itemKey: string) =>
-  DraftId.make(`fork-board-reply-${encodeURIComponent(itemKey)}`);
+export const replyAttachmentsDraftId = (itemKey: string) => DraftId.make(itemDraftId(itemKey));
 
 /** Saves the field's images as data URLs for a reload, whether or not its card still shows. */
 export async function saveReplyImages(target: ComposerThreadTarget): Promise<void> {
+  if (typeof target === "string" && isMemoryDraft(target)) return;
   const { appendPersistedAttachments, getComposerDraft } = useComposerDraftStore.getState();
   const draft = getComposerDraft(target);
   if (!draft || draft.images.length === 0) return;

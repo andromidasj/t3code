@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { askExplainPrompt, shrinkAsks } from "./askChat.logic";
-import { askPanelModel, NEW_ASK_PANEL, unsentPicks } from "./askPanel.logic";
+import { askPanelModel, NEW_ASK_PANEL, unsentPicks, type AskPanelState } from "./askPanel.logic";
 import { askAnswerMessage, askLogEntry, askOutcomes, openAsks } from "./threadAsks.logic";
 
 const block = (id: string, question: string) =>
@@ -35,21 +35,52 @@ describe("asks in the chat", () => {
   });
 
   it("sends no answer still being written, and keeps one whose question changed", () => {
-    const pick = { answer: "No", choice: 1, done: true, question: ship!.question };
-    const words = { answer: "Hold until", choice: null, done: false, question: name!.question };
-    const state = { ...NEW_ASK_PANEL, picks: { "ship\nm1": pick, "name\nm1": words } };
+    const pick = { answer: "No", choice: 1, question: ship!.question };
+    const words = { text: "Hold until", question: name!.question };
+    const state = {
+      ...NEW_ASK_PANEL,
+      picks: { "ship\nm1": pick },
+      words: { "name\nm1": words },
+      writing: new Set(["name\nm1"]),
+    };
     const model = askPanelModel([ship!, name!], state);
     expect(model.answers.map(({ ask }) => ask.id)).toEqual(["ship"]);
     expect(model.left).toBe(1);
     expect(unsentPicks([ship!, name!], state, undefined, new Map())).toEqual([]);
     const changed = [{ ...name!, messageId: "m3" }];
     expect(unsentPicks(changed, state, new Set(["ship\nm1"]), new Map())).toEqual([
-      { ...words, version: "name\nm1" },
+      { version: "name\nm1", question: name!.question, answer: "Hold until", files: 0 },
     ]);
     expect(askPanelModel(changed, state)).toMatchObject({ answers: [], left: 1 });
     // One the conversation holds arrived, though its send seemed to fail.
     const arrived = new Map([["ship\nm1", { state: "answered", answer: "No" } as const]]);
     expect(unsentPicks([name!], state, undefined, arrived)).toEqual([]);
+  });
+
+  it("lets an open field's words or files, no longer a choice picked before, be the answer", () => {
+    const version = "ship\nm1";
+    const picks = { [version]: { answer: "No", choice: 1, question: ship!.question } };
+    const open = { ...NEW_ASK_PANEL, picks, writing: new Set([version]) };
+    const answers = (state: AskPanelState, files = 0) =>
+      askPanelModel([ship!], state, () => files).answers.map(({ answer }) => answer);
+    expect(answers(open)).toEqual(["No"]);
+    expect(answers(open, 1)).toEqual([]);
+    // Back to the choices: what was attached stays aside, and the choice stands again.
+    expect(answers({ ...open, writing: new Set() }, 1)).toEqual(["No"]);
+    const settled = { [version]: { answer: "", choice: null, question: ship!.question } };
+    expect(answers({ ...open, picks: settled }, 1)).toEqual([""]);
+    expect(answers({ ...open, picks: settled })).toEqual([]);
+  });
+
+  it("names the files of each answer, beside a marker its bot still reads", () => {
+    const text = askAnswerMessage([
+      { ask: ship!, answer: "", files: ["image.png (file 1)"] },
+      { ask: name!, answer: "No" },
+    ]);
+    expect(text).toContain("Attached: image.png (file 1)\n\n**Rename it?**\nNo <!--");
+    const outcomes = askOutcomes([asked, entry("m2", "user", text)]);
+    expect(outcomes.get("ship\nm1")).toMatchObject({ answer: "(see attached)" });
+    expect(openAsks([asked, entry("m2", "user", text)])).toEqual([]);
   });
 
   it("explains a question with its reason and choices, and no marker", () => {

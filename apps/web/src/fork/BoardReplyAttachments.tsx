@@ -109,6 +109,8 @@ export function useBoardReplyAttachments(input: {
   /** The field takes files now. */
   readonly accepting: boolean;
   readonly onError: (error: string | null) => void;
+  /** Files are being added. */
+  readonly onAttach?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -246,6 +248,7 @@ export function useBoardReplyAttachments(input: {
   };
   const attach = (added: File[]) => {
     if (!accepting || added.length === 0 || sending()) return;
+    input.onAttach?.();
     void stageComposerAttachments(added);
   };
 
@@ -462,5 +465,6 @@ export function useBoardReplyAttachments(input: {
     formRef,
     bindForm,
     onPaste,
+    dropHandlers,
   };
 }

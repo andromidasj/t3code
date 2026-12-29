@@ -4,6 +4,8 @@
  * stay too long but never vanish.
  */
 
+import { ATTACHED_ANSWER } from "./boardAnswer.logic";
+
 export interface AskChoice {
   readonly label: string;
   readonly recommended: boolean;
@@ -296,6 +298,8 @@ export function joinAskLog(
 export interface AskAnswer {
   readonly ask: Pick<ThreadAsk, "id" | "question" | "messageId">;
   readonly answer: string;
+  /** What goes out attached for it. */
+  readonly files?: readonly string[];
 }
 
 // The markers name an ask only where the message builder puts them; anything else stays as typed.
@@ -308,9 +312,14 @@ const withoutMarkers = (text: string) =>
  * typed along. The ask's id, for the bot, goes in a comment, which the clients leave out.
  */
 export function askAnswerMessage(answers: readonly AskAnswer[], note = ""): string {
-  const parts = answers.map(
-    ({ ask, answer }) =>
-      `**${withoutMarkers(ask.question)}**\n${withoutMarkers(answer.trim())} <!-- ask:${ask.id} answered:${ask.messageId} -->`,
-  );
+  const parts = answers.map(({ ask, answer, files = [] }) => {
+    const said = withoutMarkers(answer.trim() || ATTACHED_ANSWER);
+    const attached = withoutMarkers(files.join(", ").replace(/\s+/gu, " "));
+    return [
+      `**${withoutMarkers(ask.question)}**`,
+      `${said} <!-- ask:${ask.id} answered:${ask.messageId} -->`,
+      ...(files.length === 0 ? [] : [`Attached: ${attached}`]),
+    ].join("\n");
+  });
   return [...parts, ...(note.trim() === "" ? [] : [note.trim()])].join("\n\n");
 }

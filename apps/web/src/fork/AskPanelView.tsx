@@ -1,5 +1,7 @@
-import { useGT } from "gt-react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { part, plural, useGT } from "gt-react";
 import {
+  ArrowLeftIcon,
   CheckIcon,
   ChevronDownIcon,
   CircleIcon,
@@ -8,7 +10,7 @@ import {
   TextSearchIcon,
   XIcon,
 } from "lucide-react";
-import { useState, type KeyboardEvent } from "react";
+import { useState } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { ComposerBanner } from "~/components/chat/ComposerBanner";
@@ -16,16 +18,24 @@ import { MessageCopyButton } from "~/components/chat/MessageCopyButton";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 import { Spinner } from "~/components/ui/spinner";
-import { Textarea } from "~/components/ui/textarea";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
-import type { AskPanelModel, AskPanelRow, UnsentPick } from "./askPanel.logic";
+import {
+  hasWritten,
+  type AskPanelModel,
+  type AskPanelRow,
+  type UnsentPick,
+} from "./askPanel.logic";
+import { AskWordsField } from "./AskWordsField";
 
 // Longer choices read better as a column of rows than as wrapping buttons.
 const INLINE_CHOICE_LENGTH = 44;
 
 export interface AskPanelViewProps {
+  /** The thread's panel (askPanelKey), and the machine its files go to. */
+  readonly panelKey: string;
+  readonly environmentId: EnvironmentId;
   readonly model: AskPanelModel;
   readonly folded: boolean;
   readonly sending: boolean;
@@ -39,9 +49,13 @@ export interface AskPanelViewProps {
   readonly onFold: (folded: boolean) => void;
   readonly onOpen: (version: string) => void;
   readonly onChoose: (row: AskPanelRow, choice: number) => void;
+  readonly onOpenWords: (row: AskPanelRow) => void;
+  /** Back to the choices. */
+  readonly onCloseWords: (row: AskPanelRow) => void;
   readonly onWords: (row: AskPanelRow, text: string) => void;
-  /** The words are finished; `send` sends every answer now. */
-  readonly onWordsDone: (row: AskPanelRow, send: boolean) => void;
+  /** The words are finished; `sends` sends every answer now. */
+  readonly onWordsDone: (row: AskPanelRow, sends: boolean) => void;
+  readonly onProblem: (problem: string | null) => void;
   readonly onSkip: (row: AskPanelRow) => void;
   readonly onShowInChat: (row: AskPanelRow) => void;
   /** Absent where side chats aren't available. */
@@ -58,12 +72,13 @@ export function AskPanelView(props: AskPanelViewProps) {
   const gt = useGT();
   const { model, folded } = props;
   const many = model.rows.length > 1;
-  const shown = model.rows[model.current ?? model.rows.length - 1];
+  const shown = model.rows[model.current ?? 0];
   if (shown === undefined) return null;
-  const position =
-    model.current === null
-      ? gt`All ${{ count: model.rows.length }} questions done`
-      : gt`Question ${{ place: model.current + 1 }} of ${{ count: model.rows.length }}`;
+  const position = model.allSkipped
+    ? many
+      ? gt`${{ count: model.rows.length }} questions for later`
+      : gt`For later`
+    : gt`Question ${{ place: model.rows.indexOf(shown) + 1 }} of ${{ count: model.rows.length }}`;
   const fold = (
     <Button
       size="icon-xs"
@@ -86,7 +101,7 @@ export function AskPanelView(props: AskPanelViewProps) {
               className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               onClick={() => props.onFold(false)}
             >
-              {many ? (
+              {many || model.allSkipped ? (
                 <span className="shrink-0 text-muted-foreground tabular-nums">{position}</span>
               ) : null}
               <span
@@ -121,7 +136,7 @@ export function AskPanelView(props: AskPanelViewProps) {
             className={cn("flex flex-col ps-3", many ? "gap-2 pe-1 pb-1 @2xl:flex-row" : "pe-1")}
           >
             <div className="flex min-w-0 flex-1 items-start gap-1">
-              <OpenAsk key={shown.version} {...props} row={shown} only={!many} />
+              <OpenAsk key={shown.version} {...props} row={shown} />
               {many ? null : fold}
             </div>
             {many ? (
@@ -138,18 +153,33 @@ export function AskPanelView(props: AskPanelViewProps) {
             ) : null}
           </div>
         </ComposerBanner.Scroll>
-        <AskPanelFooter {...props} many={many} />
+        <AskPanelFooter {...props} many={many} shown={shown} />
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
   );
 }
 
-function AskPanelFooter(props: AskPanelViewProps & { readonly many: boolean }) {
+/** Says how many answers a press sends; a thread's only ask needs no count. */
+function useSendLabel() {
   const gt = useGT();
+  return (count: number, many: boolean) =>
+    many
+      ? gt`${plural({ count }, { one: part`Send ${{ count }} answer`, other: part`Send ${{ count }} answers` })}`
+      : gt({ context: "send the answers" })`Send`;
+}
+
+/** Whether the words' own button is the one that sends: nothing else still wants an answer. */
+const wordsSend = (model: AskPanelModel, row: AskPanelRow) =>
+  row.writing && !model.rows.some((other) => other !== row && other.state === "left");
+
+function AskPanelFooter(
+  props: AskPanelViewProps & { readonly many: boolean; readonly shown: AskPanelRow },
+) {
+  const gt = useGT();
+  const sendLabel = useSendLabel();
   const { model, many, withMessage, problem } = props;
   const count = model.answers.length;
-  // One ask sends as it is picked; only a message to go with it leaves something to press.
-  const sends = count > 0 && (many || withMessage);
+  const sends = count > 0 && !(hasWritten(props.shown) && wordsSend(model, props.shown));
   if (!sends && !many && problem === null) return null;
   return (
     <div className="flex min-h-8 items-center justify-end gap-3 ps-3 pe-2 pb-1">
@@ -163,7 +193,7 @@ function AskPanelFooter(props: AskPanelViewProps & { readonly many: boolean }) {
         {problem ??
           (withMessage && count > 0
             ? gt`Goes out with the message you're writing.`
-            : gt`Your answers go out together, after the last one.`)}
+            : gt`Your answers go out together when you send them.`)}
       </span>
       {sends ? (
         <Button
@@ -174,14 +204,18 @@ function AskPanelFooter(props: AskPanelViewProps & { readonly many: boolean }) {
           data-testid="ask-panel-send"
         >
           {props.sending ? <Spinner /> : null}
-          {withMessage || model.left === 0
-            ? gt({ context: "send the answers" })`Send`
-            : gt`Send ${{ count }} now`}
+          {sendLabel(count, many)}
           <span className="font-normal opacity-70">{props.sendKeys}</span>
         </Button>
       ) : null}
     </div>
   );
+}
+
+function useFileCountLabel() {
+  const gt = useGT();
+  return (count: number) =>
+    gt`${plural({ count }, { one: part`${{ count }} file`, other: part`${{ count }} files` })}`;
 }
 
 /** One line of the list of asks: its state, its question and what was picked. */
@@ -192,8 +226,14 @@ function AskRow(props: {
 }) {
   const gt = useGT();
   const { open } = props;
-  const { ask, pick, state, version } = props.row;
-  const note = state === "picked" ? pick?.answer : state === "skipped" ? gt`Later` : null;
+  const fileCount = useFileCountLabel();
+  const { ask, pick, state, version, files } = props.row;
+  const note =
+    state === "picked"
+      ? pick?.answer.trim() || fileCount(files)
+      : state === "skipped"
+        ? gt`Later`
+        : null;
   return (
     <button
       type="button"
@@ -239,12 +279,21 @@ function AskRow(props: {
   );
 }
 
-function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow; readonly only: boolean }) {
+function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow }) {
   const gt = useGT();
-  const { row, sending, only } = props;
-  const { ask, pick } = row;
-  const [writes, setWrites] = useState(false);
-  const writing = writes || ask.choices.length === 0 || pick?.choice === null;
+  const sendLabel = useSendLabel();
+  const { row, sending, model } = props;
+  const { ask, pick, writing } = row;
+  // Only what the user just opened or closed takes the keyboard, not a thread they come back to.
+  const [turned, setTurned] = useState(false);
+  const sendsWords = wordsSend(model, row);
+  // The way back to the choices takes the room of their labels.
+  const labels = writing ? "sr-only @lg:not-sr-only" : "sr-only @sm:not-sr-only";
+  const others = model.answers.filter((answer) => answer.ask !== ask).length;
+  const closeWords = () => {
+    setTurned(true);
+    props.onCloseWords(row);
+  };
   const column = ask.choices.some((choice) => choice.label.length > INLINE_CHOICE_LENGTH);
   return (
     <div
@@ -312,42 +361,50 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow; readonl
         </div>
       )}
       {writing ? (
-        <div className="flex items-end gap-1.5">
-          <Textarea
-            size="sm"
-            rows={1}
-            disabled={sending}
-            autoFocus={writes}
-            value={pick?.choice === null ? pick.answer : ""}
-            aria-label={gt`Your answer to: ${{ question: ask.question }}`}
-            placeholder={gt`Answer in your own words`}
-            onChange={(event) => props.onWords(row, event.currentTarget.value)}
-            onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              event.stopPropagation();
-              props.onWordsDone(row, event.metaKey || event.ctrlKey);
-            }}
-          />
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={sending || pick?.choice !== null || pick.answer.trim() === ""}
-            onClick={() => props.onWordsDone(row, false)}
-          >
-            {only ? gt({ context: "send the answers" })`Send` : gt`Next`}
-          </Button>
-        </div>
+        <AskWordsField
+          panelKey={props.panelKey}
+          environmentId={props.environmentId}
+          row={row}
+          disabled={sending}
+          autoFocus={turned}
+          doneLabel={
+            sendsWords
+              ? sendLabel(others + 1, model.rows.length > 1)
+              : gt({ context: "go on to the next question" })`Next`
+          }
+          sends={sendsWords}
+          onWords={(text) => props.onWords(row, text)}
+          onAttach={() => props.onOpenWords(row)}
+          onDone={(now) => props.onWordsDone(row, now || sendsWords)}
+          onClose={ask.choices.length === 0 ? undefined : closeWords}
+          onProblem={props.onProblem}
+        />
       ) : null}
       <div className="-ms-2 flex flex-wrap items-center gap-x-1">
-        {writing ? null : (
+        {!writing ? (
           <Button
+            key="words"
             size="xs"
             variant="ghost-muted"
             disabled={sending}
-            onClick={() => setWrites(true)}
+            autoFocus={turned}
+            onClick={() => {
+              setTurned(true);
+              props.onOpenWords(row);
+            }}
           >
             {gt`Answer in words`}
+          </Button>
+        ) : ask.choices.length === 0 ? null : (
+          <Button
+            key="choices"
+            size="xs"
+            variant="ghost-muted"
+            disabled={sending}
+            onClick={closeWords}
+          >
+            <ArrowLeftIcon aria-hidden />
+            {gt`Back to choices`}
           </Button>
         )}
         <Button
@@ -360,14 +417,14 @@ function OpenAsk(props: AskPanelViewProps & { readonly row: AskPanelRow; readonl
         </Button>
         <Button size="xs" variant="ghost-muted" onClick={() => props.onShowInChat(row)}>
           <TextSearchIcon aria-hidden />
-          <span className="sr-only @sm:not-sr-only">
+          <span className={labels}>
             {gt({ context: "scroll the chat to where the question was asked" })`Show in chat`}
           </span>
         </Button>
         {props.onExplain === undefined ? null : (
           <Button size="xs" variant="ghost-muted" onClick={() => props.onExplain?.(row)}>
             <MessageCircleQuestionIcon aria-hidden />
-            <span className="sr-only @sm:not-sr-only">
+            <span className={labels}>
               {gt({ context: "ask the bot to explain its question in a side chat" })`Explain`}
             </span>
           </Button>
@@ -383,10 +440,11 @@ export function UnsentAnswers(props: {
   readonly onDismiss: (version: string) => void;
 }) {
   const gt = useGT();
+  const fileCount = useFileCountLabel();
   return (
     <ComposerBanner.Attachment>
       <ComposerBanner.Root data-testid="ask-unsent" variant="warning">
-        {props.picks.map(({ version, question, answer }) => (
+        {props.picks.map(({ version, question, answer, files }) => (
           <ComposerBanner.Row key={version}>
             <ComposerBanner.Content>
               <span className="min-w-0 flex-1 py-1 wrap-anywhere">
@@ -394,12 +452,12 @@ export function UnsentAnswers(props: {
                   {gt`Not sent, the question changed or closed: ${{ question }}`}
                 </span>
                 <span className="line-clamp-3 text-foreground" dir={textDirection(answer)}>
-                  {answer}
+                  {[answer, files > 0 ? fileCount(files) : ""].filter(Boolean).join(" · ")}
                 </span>
               </span>
             </ComposerBanner.Content>
             <ComposerBanner.Actions>
-              <MessageCopyButton text={answer} />
+              {answer === "" ? null : <MessageCopyButton text={answer} />}
               <Button
                 size="icon-xs"
                 variant="ghost-muted"

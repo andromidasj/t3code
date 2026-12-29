@@ -61,13 +61,14 @@ export function useSendAskPicks(
       const createdAt = new Date().toISOString();
       const saved = await settings.save(createdAt);
       if (saved._tag === "Failure") return fail(saved);
-      if ((await picks.check()) !== null) return false;
+      const attachments = await picks.attachments(messages).catch(() => null);
+      if (attachments === null || (await picks.check()) !== null) return false;
       const messageId = newMessageId();
       const result = await startTurn({
         environmentId: ref.environmentId,
         input: {
           threadId: ref.threadId,
-          message: { messageId, role: "user", text: picks.text(""), attachments: [] },
+          message: { messageId, role: "user", text: picks.text("", 0), attachments },
           createdAt,
           runtimeMode: settings.runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,

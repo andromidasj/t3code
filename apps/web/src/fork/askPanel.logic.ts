@@ -1,3 +1,4 @@
+import { ATTACHED_ANSWER } from "./boardAnswer.logic";
 import {
   answerAsRead,
   askVersion,
@@ -6,20 +7,29 @@ import {
   type ThreadAsk,
 } from "./threadAsks.logic";
 
-/** What the user means to answer, kept until it is sent. */
+/** What the user settled on as an answer, kept until it is sent. */
 export interface AskPick {
+  /** Blank when only its files answer. */
   readonly answer: string;
-  /** The choice picked; null for an answer in the user's words. */
+  /** The choice picked; null for an answer in the user's words, which takes its files along. */
   readonly choice: number | null;
-  /** False while the user is still writing it, which no send takes along. */
-  readonly done: boolean;
   /** The question it answers, to name it once that is no longer open. */
+  readonly question: string;
+}
+
+/** What the user writes to answer in words, no answer until they say so. */
+export interface AskWords {
+  readonly text: string;
   readonly question: string;
 }
 
 /** A thread's panel: picks and skips are of one ask as asked (askVersion), so a new one is open. */
 export interface AskPanelState {
   readonly picks: Readonly<Record<string, AskPick>>;
+  /** Kept as a draft while their field is closed. */
+  readonly words: Readonly<Record<string, AskWords>>;
+  /** The asks whose field for words is open beside the choices. */
+  readonly writing: ReadonlySet<string>;
   readonly skipped: ReadonlySet<string>;
   /** The ask the user opened, or null to show the first one left. */
   readonly opened: string | null;
@@ -30,6 +40,8 @@ export interface AskPanelState {
 
 export const NEW_ASK_PANEL: AskPanelState = {
   picks: {},
+  words: {},
+  writing: new Set(),
   skipped: new Set(),
   opened: null,
   folded: false,
@@ -43,30 +55,61 @@ export interface AskPanelRow {
   readonly version: string;
   readonly state: AskRowState;
   readonly pick: AskPick | null;
+  /** The field for words shows, holding `words` and `files` attachments. */
+  readonly writing: boolean;
+  readonly words: string;
+  readonly files: number;
 }
+
+/** How many files the field for words of an ask holds. */
+export type AskFileCount = (version: string) => number;
+const NO_FILES: AskFileCount = () => 0;
+
+/** Whether the open field holds an answer, settled or not. */
+export const hasWritten = (row: AskPanelRow): boolean =>
+  row.writing && (row.words.trim() !== "" || row.files > 0);
 
 export interface AskPanelModel {
   readonly rows: readonly AskPanelRow[];
   /** The open ask's place in the rows; null once every one is picked or skipped. */
   readonly current: number | null;
   /** The answers to send, in the order asked. */
-  readonly answers: ReadonlyArray<AskAnswer & { readonly ask: ThreadAsk }>;
+  readonly answers: ReadonlyArray<
+    AskAnswer & {
+      readonly ask: ThreadAsk;
+      /** Said in words, so the field's files go along. */
+      readonly inWords: boolean;
+    }
+  >;
   /** How many still want a pick or a skip. */
   readonly left: number;
+  /** Every ask was left for later, which folds the panel until one is asked or it is opened. */
+  readonly allSkipped: boolean;
 }
 
 export function askPanelModel(
   asks: readonly ThreadAsk[],
   state: AskPanelState = NEW_ASK_PANEL,
+  fileCount: AskFileCount = NO_FILES,
 ): AskPanelModel {
   const rows = asks.map((ask): AskPanelRow => {
     const version = askVersion(ask);
-    const pick = state.picks[version] ?? null;
-    const picked = pick !== null && pick.done && pick.answer.trim() !== "";
+    const words = state.words[version]?.text ?? "";
+    const writing = ask.choices.length === 0 || state.writing.has(version);
+    const files = fileCount(version);
+    const settled = state.picks[version] ?? null;
+    // What the open field holds is the answer to be, so a choice picked before waits behind it.
+    const written = writing && (words.trim() !== "" || files > 0);
+    const pick = settled !== null && settled.choice !== null && written ? null : settled;
+    const picked =
+      pick !== null && (pick.choice !== null || pick.answer.trim() !== "" || files > 0);
     return {
       ask,
       version,
       pick,
+      writing,
+      words,
+      files,
       state: picked ? "picked" : state.skipped.has(version) ? "skipped" : "left",
     };
   });
@@ -76,14 +119,31 @@ export function askPanelModel(
     rows,
     current: opened >= 0 ? opened : firstLeft >= 0 ? firstLeft : null,
     answers: rows.flatMap(({ ask, pick, state: rowState }) =>
-      pick !== null && rowState === "picked" ? [{ ask, answer: pick.answer }] : [],
+      pick !== null && rowState === "picked"
+        ? [{ ask, answer: pick.answer, inWords: pick.choice === null }]
+        : [],
     ),
     left: rows.filter((row) => row.state === "left").length,
+    allSkipped: rows.length > 0 && rows.every((row) => row.state === "skipped"),
   };
 }
 
-export interface UnsentPick extends AskPick {
+/** Whether the panel shows its one line: folded by hand, or with every open ask left for later. */
+export function panelFolded(
+  state: AskPanelState | undefined,
+  outcomes: ReadonlyMap<string, AskOutcome>,
+): boolean {
+  if (state === undefined) return false;
+  const open = [...outcomes].filter(([, outcome]) => outcome.state === "open");
+  return state.folded || (open.length > 0 && open.every(([version]) => state.skipped.has(version)));
+}
+
+export interface UnsentPick {
   readonly version: string;
+  readonly question: string;
+  /** Blank when it was only files. */
+  readonly answer: string;
+  readonly files: number;
 }
 
 /**
@@ -96,20 +156,28 @@ export const unsentPicks = (
   state: AskPanelState,
   sending: ReadonlySet<string> | undefined,
   outcomes: ReadonlyMap<string, AskOutcome>,
+  fileCount: AskFileCount = NO_FILES,
 ): readonly UnsentPick[] => {
   const open = new Set(asks.map(askVersion));
   const arrived = (version: string, answer: string) => {
     const outcome = outcomes.get(version);
-    return outcome?.state === "answered" && outcome.answer === answerAsRead(answer);
+    return (
+      outcome?.state === "answered" && outcome.answer === answerAsRead(answer || ATTACHED_ANSWER)
+    );
   };
-  return Object.entries(state.picks).flatMap(([version, pick]) =>
-    pick.answer.trim() === "" ||
-    open.has(version) ||
-    sending?.has(version) === true ||
-    arrived(version, pick.answer)
-      ? []
-      : [{ ...pick, version }],
-  );
+  return [...new Set([...Object.keys(state.picks), ...state.writing])].flatMap((version) => {
+    if (open.has(version) || sending?.has(version) === true) return [];
+    const pick = state.picks[version];
+    const words = state.words[version];
+    const files = fileCount(version);
+    const writing = state.writing.has(version) && (!!words?.text.trim() || files > 0);
+    const unsent =
+      pick === undefined || (pick.choice !== null && writing)
+        ? { question: words?.question ?? "", answer: words?.text ?? "", files }
+        : { question: pick.question, answer: pick.answer, files: pick.choice === null ? files : 0 };
+    const empty = unsent.answer.trim() === "" && unsent.files === 0;
+    return empty || arrived(version, unsent.answer.trim()) ? [] : [{ ...unsent, version }];
+  });
 };
 
 /** The next ask to open after `version` is picked or skipped: the next one left, from the top again. */

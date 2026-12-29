@@ -104,7 +104,7 @@ const commandFailure = (
  * Uploads the reply field's attachments as the chat composer does for a message, once those still
  * compressing are done. The field shows by itself when that was called off.
  */
-async function sendableAttachments(
+export async function sendableAttachments(
   environmentId: EnvironmentId,
   draftTarget: DraftId,
   messages: ReturnType<typeof useMessages>,

@@ -835,8 +835,13 @@ it("keeps an answer started in a question's thread: its options wait for it", as
 it.each(["types", "attaches", "is still attaching"] as const)(
   "drops an option still in line when the user %s an answer of their own",
   async (does) => {
+    // A thread of its own, as a question's draft outlives its test.
+    const thread = askingThread(does.replaceAll(" ", "-"), {
+      kind: "question",
+      options: ["East", "West"],
+    });
     await using _env = await mountFocus({
-      threads: [askingThread("region", { kind: "question", options: ["East", "West"] })],
+      threads: [thread],
       holdCommand: (command) => command.type === "message.dispatch",
       path: "/inbox?inboxItem=bakery%2Fcover",
     });
@@ -850,8 +855,8 @@ it.each(["types", "attaches", "is still attaching"] as const)(
     );
     const draftId = questionAttachmentDraftId(
       ENVIRONMENT_ID,
-      threadWithHistory("region", 1).id,
-      "region-request",
+      thread.id,
+      thread.pendingRuntimeRequest!.id,
       "region",
     );
     if (does === "types") {

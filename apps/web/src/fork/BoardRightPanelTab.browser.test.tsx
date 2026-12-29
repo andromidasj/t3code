@@ -112,6 +112,7 @@ async function setup(stack: DisposableStack, board: object = BOARD) {
     unanswered: [],
     unasked: [],
     failed: [],
+    machines: 1,
     refresh: () => {},
   });
   stack.defer(() => vi.mocked(useBoardData).mockRestore());

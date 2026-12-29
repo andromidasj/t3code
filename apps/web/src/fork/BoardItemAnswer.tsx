@@ -22,6 +22,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { composerDraftContentChanged } from "~/components/chat/composerSend.logic";
 import { ComposerSurface } from "~/components/chat/ComposerSurface";
 import { MarkdownThreadLink } from "~/components/chat/MarkdownThreadLink";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
@@ -110,6 +111,7 @@ import {
   inboxTakesBareDigits,
   questionTakesInboxAnswerKey,
 } from "./inboxShortcuts.logic";
+import { refuseSendAnyway } from "./inboxAnswer";
 import { inboxComposerItem } from "./inboxView";
 import {
   moveReplyAttachments,
@@ -278,18 +280,38 @@ export function BoardItemAnswer({
   // As the chat composer has an attachment that goes out without a word.
   const replyText = reply.trim() === "" && attached.count > 0 ? ATTACHED_ANSWER : reply;
 
-  /** Sends `answer`; `fromReply` when it is the Reply field's, which clears once it is sent. */
-  const send = async (answer: string, fromReply = false, unchecked = false) => {
+  /**
+   * Sends `answer`; `fromReply` when it is the Reply field's, which clears once it is sent.
+   * Send anyway passes the `recheck` of the press it repeats, which knows where that one went.
+   */
+  const send = async (answer: string, fromReply = false, sendAnyway?: () => string | null) => {
     const text = answer.trim();
     if (text === "" || locked || (fromReply && attached.busy())) return;
+    const recheck = sendAnyway ?? boardAnswerRecheck({ key: itemKey, ...row }, environments, gt);
+    const readReply = () => ({
+      text: readLocalStorageValue(REPLY_DRAFT_KEY + itemKey, null, ReplyDraft),
+      attached: useComposerDraftStore.getState().getComposerDraft(attached.draftId),
+    });
+    const pressed = readReply();
+    const retry = () => {
+      const blocked = recheck();
+      if (blocked !== null) {
+        toastBoardSendFailure({ kind: "blocked", message: blocked }, gt);
+        return;
+      }
+      const now = readReply();
+      const changed =
+        now.text !== pressed.text || composerDraftContentChanged(pressed.attached, now.attached);
+      void (fromReply && changed ? refuseSendAnyway() : send(answer, fromReply, recheck));
+    };
     const result = await sendAnswer({
       itemKey,
       item,
       target,
       text,
       attachmentsFrom: fromReply && attached.count > 0 ? attached.draftId : undefined,
-      recheck: boardAnswerRecheck({ key: itemKey, ...row }, environments, gt),
-      unchecked,
+      recheck,
+      unchecked: sendAnyway !== undefined,
       onStart: () => {
         setPending(text);
         setError(null);
@@ -304,7 +326,7 @@ export function BoardItemAnswer({
         return;
       case "blocked":
       case "unchecked":
-        toastBoardSendFailure(result, gt, () => void send(answer, fromReply, true));
+        toastBoardSendFailure(result, gt, retry);
         return;
       case "failed":
         // An upload can fail long after the card closed, which then has nowhere to say it.

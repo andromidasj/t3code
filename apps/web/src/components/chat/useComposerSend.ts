@@ -133,6 +133,7 @@ import {
   forkBoardAnswerText,
   offerSendAnyway,
   readyForkBoardAnswer,
+  refuseSendAnyway,
   type ForkBoardAnswer,
   type ForkBoardAnswerRef,
 } from "~/fork/inboxAnswer";
@@ -2122,12 +2123,18 @@ export function useComposerSend(input: ComposerSendInput) {
           composerTerminalContextsRef.current = composerTerminalContextsSnapshot;
         }
         if (forkBoardAnswer && boardUnchecked) {
+          const restored = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
           void offerSendAnyway(() => {
             if (forkBoardAnswerRef?.current?.itemKey !== forkBoardAnswer.itemKey) {
               toastManager.add({
                 type: "info",
                 title: m(msg("Open the ask again to send your answer.")),
               });
+              return;
+            }
+            const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+            if (!composerTakesMessage() || composerDraftContentChanged(restored, draft)) {
+              void refuseSendAnyway();
               return;
             }
             void onSendLatest(undefined, dispatchMode, submissionIntent, undefined, undefined, {
@@ -2178,6 +2185,13 @@ export function useComposerSend(input: ComposerSendInput) {
   };
 
   const onSendLatest = useStableCallback(onSend);
+  // Fork: false while what is typed answers the thread's question or edits a queued message.
+  const composerTakesMessage = useStableCallback(
+    () =>
+      !queuedRunEdit.isEditing &&
+      (!activePendingUserInput ||
+        composerRef.current?.getSendContext().answeringPendingUserInput === false),
+  );
   const notSentToastId = `chat-send-draft-not-sent:${draftId}`;
   // Auto balance can move a draft to another machine, and so to another key, while it stays open.
   const isStillOpen = () => currentRouteThreadKeyRef.current !== null;

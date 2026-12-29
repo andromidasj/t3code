@@ -67,11 +67,26 @@ export async function offerSendAnyway(send: () => void): Promise<void> {
     title: m(msg("The Board couldn't be checked")),
     description: m(msg("Nothing was sent. This ask may have changed since it was last read.")),
     timeout: 0,
-    actionProps: { children: m(msg("Send anyway")), onClick: send },
+    actionProps: {
+      children: m(msg("Send anyway")),
+      onClick: () => {
+        closeSendAnywayOffer();
+        send();
+      },
+    },
   });
 }
 
 export const closeSendAnywayOffer = () => toastManager.close("fork-board-unchecked");
+
+/** Send anyway sends what was pressed and nothing else, so a change since sends nothing. */
+export async function refuseSendAnyway(): Promise<void> {
+  const m = await getMessages();
+  toastManager.add({
+    type: "info",
+    title: m(msg("Nothing was sent. Check your answer, then send it again.")),
+  });
+}
 
 /**
  * Why the answer must not go out after all: the ask changed, closed or moved while the send

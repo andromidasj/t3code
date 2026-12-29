@@ -69,6 +69,7 @@ import { threadTitlesRead } from "../../state/orchestration";
 import { linkedThreadRouteParams } from "../../linkedThreadSurface";
 import { threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
+import { useWorkstreamsMode } from "../../fork/workstreamsMode";
 import { useChildThreadInputs, readThreadShell, waitForThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { environmentShell } from "../../state/shell";
@@ -595,7 +596,12 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     });
   };
   const onOpenRelatedThreadStable = useStableCallback(onOpenRelatedThread);
-  const childThreadInputs = useChildThreadInputs(activeThreadRef);
+  const waitingChildren = useChildThreadInputs(activeThreadRef);
+  // Fork: with Workstreams on, a card above the composer asks for every child but a side chat.
+  const crewCard = useWorkstreamsMode();
+  const childThreadInputs = crewCard
+    ? waitingChildren.filter((child) => child.lineage.sideChat === true)
+    : waitingChildren;
   const childInputNow = childInputNowItem(
     {
       childThreadInputs,

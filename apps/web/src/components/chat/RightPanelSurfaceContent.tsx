@@ -14,7 +14,6 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { lazy, Suspense, useState } from "react";
 import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
-import { ThreadSubagentsPanel } from "./ThreadSubagentsPanel";
 import type { ComposerImageAttachment, DraftId } from "../../composerDraftStore";
 import type { ShortcutMatchContext } from "../../keybindings";
 import { trackRequiredChunkLoad } from "../../lib/chunkReloadGuard";
@@ -41,6 +40,7 @@ import {
   ThreadPullRequestsPanel,
 } from "./rightPanelSurfacePreload";
 // Fork: a file an Inbox ask opened beside it, read on its desk's machine.
+import { CrewPanel } from "~/fork/CrewPanel";
 import { InboxFileTab } from "~/fork/InboxFileTab";
 
 const PreviewPanel = lazyPanel(async () => ({
@@ -422,7 +422,7 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
         </Suspense>
       );
     case "subagents":
-      return <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
+      return <CrewPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
     case "board":
       return (
         <Suspense fallback={null}>

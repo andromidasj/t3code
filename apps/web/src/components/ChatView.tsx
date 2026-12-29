@@ -7,7 +7,6 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { resolveThreadOrigin } from "@t3tools/client-runtime/thread-origin";
 import { useThreadTitle } from "../state/threadTitles";
-import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
@@ -72,6 +71,9 @@ import {
   withInboxAskTimeline,
 } from "~/fork/InboxItemView";
 import { InboxRequestBar } from "~/fork/InboxRequestBar";
+import { CREW_TAB_STATUS, useCrewPresence } from "~/fork/crewPresence";
+import { CrewRequestCard } from "~/fork/CrewRequestCard";
+import { WorkstreamBar } from "~/fork/WorkstreamBar";
 import { errorHasOwnAction, errorRowId, useErrorOutOfView } from "~/fork/errorRow";
 import { StatusPill, StatusPillChip } from "~/fork/StatusPill";
 import { openPillRequest, useStatusPillStore } from "~/fork/statusPill";
@@ -2509,10 +2511,12 @@ export default function ChatView(props: ChatViewProps) {
     childSubagentShells,
     reopenedRemoteTaskIds: reopenedRemoteTasks,
   });
+  const crewPresence = useCrewPresence(embedded ? null : routeThreadKey);
   const subagentsSurfaceAvailable =
     isServerThread &&
     activeThreadId !== null &&
-    (pendingSubagentTasks.length > 0 ||
+    (crewPresence !== null ||
+      pendingSubagentTasks.length > 0 ||
       (activeThreadShell?.runningSubagentCount ?? 0) > 0 ||
       hasAnyThreadSubagents({
         currentThreadId: activeThreadId,
@@ -4534,6 +4538,14 @@ export default function ChatView(props: ChatViewProps) {
                 threadRef={routeThreadRef}
               />
             )}
+            {embedded || routeThreadRef === null || !isServerThread ? null : (
+              <WorkstreamBar
+                key={routeThreadKey}
+                threadRef={routeThreadRef}
+                covered={forkInbox !== null || forkInboxRequestKey !== null}
+                onOpenCrew={addSubagentsSurfaceStable}
+              />
+            )}
             <div
               {...conversationArea}
               onPointerDownCapture={(event) => {
@@ -4762,7 +4774,8 @@ export default function ChatView(props: ChatViewProps) {
                         pendingQuestion={pendingUserInputs.length > 0}
                       />
                     )}
-                    <ChildThreadApprovals
+                    <CrewRequestCard
+                      overAsk={forkInbox !== null}
                       threadRef={activeThreadRef}
                       onOpenThread={onOpenRelatedThreadStable}
                     />
@@ -5280,7 +5293,10 @@ export default function ChatView(props: ChatViewProps) {
           pullRequestsAvailable={linkedItemsSurfaceAvailable}
           deviceAvailable={activeThreadRef !== null}
           subagentsAvailable={subagentsSurfaceAvailable}
-          subagentsStatus={subagentsTabStatus}
+          subagentsStatus={
+            crewPresence === null ? subagentsTabStatus : CREW_TAB_STATUS[crewPresence]
+          }
+          crew={crewPresence !== null}
           sideChatAvailable={sideChat.available}
           sideChatDisabledReason={sideChatDisabledReason}
         >

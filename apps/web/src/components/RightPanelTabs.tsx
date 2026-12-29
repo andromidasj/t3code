@@ -196,7 +196,9 @@ export interface RightPanelTabsProps {
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
   subagentsAvailable?: boolean;
-  subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
+  subagentsStatus?: "approval" | "user_input" | "running" | "failed" | null | undefined;
+  /** Fork: the Subagents tab lists every thread under this one, as its crew. */
+  crew?: boolean;
   sideChatAvailable?: boolean;
   /** Overrides the default reason while side chats are available but cannot start. */
   sideChatDisabledReason?: string | null;
@@ -405,6 +407,7 @@ function RightPanelEmptyState(props: {
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
   subagentsAvailable: boolean;
+  crew: boolean;
   sideChatAvailable: boolean;
   sideChatDisabledReason: string | null;
 }) {
@@ -476,8 +479,10 @@ function RightPanelEmptyState(props: {
     ...(props.onAddSubagents
       ? [
           {
-            label: msg("Subagents"),
-            description: msg("Watch and open subagents running for this thread."),
+            label: props.crew ? CREW_LABEL : msg("Subagents"),
+            description: props.crew
+              ? msg("Watch and open the threads working for this one.")
+              : msg("Watch and open subagents running for this thread."),
             icon: Bot,
             shortcut: "A",
             available: props.subagentsAvailable,
@@ -689,11 +694,14 @@ function RightPanelEmptyState(props: {
   );
 }
 
+const CREW_LABEL = msg("Crew");
+
 function surfaceTitle(
   surface: RightPanelSurface,
   sessions: Readonly<Record<string, PreviewSessionSnapshot>>,
   terminalLabelsById: ReadonlyMap<string, string>,
   resolve: MessageResolver = mSource,
+  crew = false,
 ): string {
   switch (surface.kind) {
     case "diff":
@@ -714,7 +722,7 @@ function surfaceTitle(
     case "pull-requests":
       return resolve(msg("Linked items"));
     case "subagents":
-      return resolve(msg("Subagents"));
+      return resolve(crew ? CREW_LABEL : msg("Subagents"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -793,7 +801,7 @@ function SurfaceIcon({
   theme: "light" | "dark";
   environmentId: EnvironmentId | null;
   pullRequestStatusSeed: PullRequestTabStatusSeed | undefined;
-  subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
+  subagentsStatus?: "approval" | "user_input" | "running" | "failed" | null | undefined;
 }) {
   switch (surface.kind) {
     case "preview":
@@ -831,7 +839,11 @@ function SurfaceIcon({
             <span
               className={cn(
                 "absolute -top-0.5 -right-0.5 size-1.5 rounded-full",
-                subagentsStatus === "running" ? "bg-muted-foreground" : "bg-info",
+                subagentsStatus === "running"
+                  ? "bg-muted-foreground"
+                  : subagentsStatus === "failed"
+                    ? "bg-destructive"
+                    : "bg-info",
               )}
               aria-hidden
             />
@@ -1134,7 +1146,7 @@ function RightPanelTab(
     theme: "light" | "dark";
     environmentId: EnvironmentId | null;
     pullRequestStatusSeed: PullRequestTabStatusSeed | undefined;
-    subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
+    subagentsStatus?: "approval" | "user_input" | "running" | "failed" | null | undefined;
     renaming: boolean;
     canRename: boolean;
     ownsDesktopTitleBar: boolean;
@@ -1506,7 +1518,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     ...(props.onAddSubagents
       ? [
           {
-            label: msg("Subagents"),
+            label: props.crew === true ? CREW_LABEL : msg("Subagents"),
             icon: Bot,
             shortcut: "A",
             available: props.subagentsAvailable === true,
@@ -1813,6 +1825,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                 props.previewSessions,
                 props.terminalLabelsById,
                 messages,
+                props.crew,
               ),
             }}`
           : gt`Workspace panel`
@@ -1892,6 +1905,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                         props.previewSessions,
                         props.terminalLabelsById,
                         messages,
+                        props.crew,
                       )}
                       audio={tabAudioState(
                         previewTabId ? (props.desktopByTabId[previewTabId] ?? null) : null,
@@ -2098,6 +2112,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             pullRequestsAvailable={props.pullRequestsAvailable}
             deviceAvailable={props.deviceAvailable}
             subagentsAvailable={props.subagentsAvailable === true}
+            crew={props.crew === true}
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
           />

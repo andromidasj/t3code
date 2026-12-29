@@ -44,6 +44,7 @@ import {
 import { useDiffPanelStore } from "../../diffPanelStore";
 import { useNavigate } from "@tanstack/react-router";
 import { hostSideThreadPanel } from "../../fork/sidePanelLanes";
+import { useWorkstreamsMode } from "../../fork/workstreamsMode";
 import { useOpenThreadFamily, useThreadLoadFailure } from "../ThreadRouteView";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useThreadPopout } from "../../threadPopoutStore";
@@ -73,6 +74,8 @@ export function SubagentPaneHeader(props: {
   readonly onClose?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  // Fork: with Workstreams on, that tab is the thread's crew.
+  const back = useWorkstreamsMode() ? gt`Back to crew` : gt`Back to subagents`;
   return (
     <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/60 pr-1.5 pl-2">
       {props.onBackToSubagents ? (
@@ -81,13 +84,13 @@ export function SubagentPaneHeader(props: {
             <Button
               variant="ghost-muted"
               size="icon-xs"
-              aria-label={gt`Back to subagents`}
+              aria-label={back}
               onClick={props.onBackToSubagents}
             >
               <ArrowLeftIcon />
             </Button>
           }
-          label={gt`Back to subagents`}
+          label={back}
           side="bottom"
         />
       ) : null}

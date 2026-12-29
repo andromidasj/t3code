@@ -21,6 +21,7 @@
     "vercel.ts",
     "gt.config.json",
     "test",
+    "scripts/verify-built-app.ts",
     "scripts/verify-built-boot.ts",
     "scripts/verify-eager-chunks.ts",
     "scripts/warm-dep-cache.ts",

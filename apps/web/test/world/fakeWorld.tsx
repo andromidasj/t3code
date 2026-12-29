@@ -273,6 +273,8 @@ export interface OpenWorldOptions {
   readonly workshop?: boolean;
   /** Changes the Board first. */
   readonly board?: (board: ReturnType<typeof worldBoard>) => unknown;
+  /** Commands left unanswered until `acceptPendingCommand`. */
+  readonly holdCommand?: NonNullable<Parameters<typeof installFakeEnvironment>[1]>["holdCommand"];
 }
 
 /** The app at `path` on the synthetic world, as a device that uses it daily: three Spaces, Inbox mode. */
@@ -283,6 +285,7 @@ export async function openWorld(path: string, options: OpenWorldOptions = {}) {
   stack.use(
     installFakeEnvironment(options.threads?.(threads) ?? threads, {
       acceptCommands: true,
+      ...(options.holdCommand ? { holdCommand: options.holdCommand } : {}),
       projects: Object.values(WORLD_PROJECTS).map(({ id, title }) => ({
         id: ProjectId.make(id),
         title,

@@ -8,6 +8,7 @@ import {
   boardItemAnswers,
   boardLinkThreadIds,
   fallbackDestination,
+  isAskThreadGone,
   readableBoardAnswer,
   resolveBoardAnswerTarget,
   type BoardAnswerRouting,
@@ -144,6 +145,14 @@ describe("resolveBoardAnswerTarget", () => {
       const override = { kind: "thread", environmentId: "env-bots", threadId: "picked" } as const;
       expect(resolveBoardAnswerTarget({ ...threads(), override })).toBe(project);
       expect(resolveBoardAnswerTarget({ ...threads("picked"), override })).toBe(override);
+    });
+
+    it("needs a new choice once the picked thread is gone, though the item's own is there", () => {
+      const itemThread = "t3-thread://v2/env-bots/old";
+      const override = { kind: "thread", environmentId: "env-bots", threadId: "picked" } as const;
+      expect(isAskThreadGone({ ...threads("old"), itemThread, override })).toBe(true);
+      expect(isAskThreadGone({ ...threads("old", "picked"), itemThread, override })).toBe(false);
+      expect(isAskThreadGone({ ...threads("old"), itemThread })).toBe(false);
     });
 
     it("keeps the item's thread while its machine can't say whether it is there", () => {

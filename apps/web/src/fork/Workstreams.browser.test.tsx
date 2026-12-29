@@ -1,7 +1,9 @@
 // Workstreams on the synthetic world: the overview, the sidebar, the crew and its requests.
 import type * as Context from "effect/Context";
-import { RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderThreadId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -12,6 +14,7 @@ import "~/index.css";
 import "~/components/ChatView";
 import "./InboxPage";
 import {
+  acceptPendingCommand,
   answerRpc,
   dispatchedCommands,
   ENVIRONMENT_ID,
@@ -55,6 +58,40 @@ const LANE_OF_TIDE_ALERTS: Partial<FakeThread> = {
     threadId: ThreadId.make("tide-alerts"),
     title: "Tide alerts for small boats",
   },
+};
+
+/** The thread on Claude with a long history whose cache went cold, so a send compacts first. */
+const coldOn = (instanceId: ProviderInstanceId, thread: FakeThread): Partial<FakeThread> => {
+  const driver = ProviderDriverKind.make("claudeAgent");
+  const modelSelection = { instanceId, model: "claude-opus-4-6" };
+  const at = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
+  return {
+    modelSelection,
+    runs: thread.runs.map((run) => ({ ...run, modelSelection, providerInstanceId: instanceId })),
+    providerThreads: [
+      {
+        id: ProviderThreadId.make("provider-thread-cold"),
+        driver,
+        providerInstanceId: instanceId,
+        providerSessionId: null,
+        appThreadId: thread.id,
+        ownerNodeId: null,
+        nativeThreadRef: { driver, nativeId: "native-cold", strength: "strong" },
+        nativeConversationHeadRef: null,
+        status: "idle",
+        firstRunOrdinal: 1,
+        lastRunOrdinal: thread.runs.length,
+        handoffIds: [],
+        forkedFrom: null,
+        pendingBackgroundTasks: [],
+        contextUsage: { usedTokens: 250_000, maxTokens: 1_000_000 },
+        nativeMetadata: null,
+        goal: null,
+        createdAt: at,
+        updatedAt: at,
+      },
+    ],
+  };
 };
 
 /** The thread once its request is answered: at work again, with nothing asked. */
@@ -166,7 +203,9 @@ describe("the overview", () => {
     );
     await page.getByRole("button", { name: "Snooze", exact: true }).first().click(WAIT);
     await page.getByRole("menuitem", { name: "No wake time" }).click();
-    await expect.element(page.getByText(/This ask's thread is gone\./), WAIT).toBeVisible();
+    await expect
+      .element(page.getByText(/The thread its answers go to is gone\./), WAIT)
+      .toBeVisible();
     expect(dispatchedCommands().filter(({ type }) => type === "message.dispatch")).toEqual([]);
   });
 
@@ -314,6 +353,145 @@ describe("the overview", () => {
       vi.useRealTimers();
     }
     expect(dispatchedCommands().filter(({ type }) => type === "message.dispatch")).toEqual([]);
+  });
+
+  it.each([
+    {
+      how: "typed in its composer",
+      answer: async () => {
+        await page
+          .getByRole("textbox", { name: /^Message / })
+          .first()
+          .click(WAIT);
+        await userEvent.keyboard("Friday works{Enter}");
+      },
+      sent: "Board crane-or-regatta: Friday works",
+    },
+    {
+      how: "from its buttons",
+      answer: () =>
+        page
+          .getByRole("button", { name: /^Regatta at noon/ })
+          .first()
+          .click(WAIT),
+      sent: "Board crane-or-regatta: Regatta at noon",
+    },
+    {
+      how: "to snooze it",
+      answer: async () => {
+        await page.getByRole("button", { name: "Snooze", exact: true }).first().click(WAIT);
+        await page.getByRole("menuitem", { name: "No wake time" }).click();
+      },
+      sent: "Board crane-or-regatta: Park",
+    },
+  ])("sends an answer $how only on a second press while the Board is down", async (example) => {
+    let down = false;
+    await using world = await openWorld(
+      "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/crane-or-regatta",
+      { layout: "split", board: (board) => () => (down ? "no Board" : board) },
+    );
+    const messages = () =>
+      dispatchedCommands().flatMap((command) =>
+        command.type === "message.dispatch" ? [command.text] : [],
+      );
+    const composer = page.getByRole("textbox", { name: /^Message / }).first();
+    await expect.element(composer, WAIT).toBeVisible();
+    down = true;
+    vi.setSystemTime(world.now + 120_000);
+    try {
+      await example.answer();
+      await expect.element(page.getByText("The Board couldn't be checked"), WAIT).toBeVisible();
+      expect(messages()).toEqual([]);
+      if (example.sent.endsWith("Friday works")) {
+        await expect.element(composer).toMatchTextContent("Friday works");
+      }
+      await page.getByRole("button", { name: "Send anyway" }).click();
+      await vi.waitFor(() => expect(messages()).toEqual([example.sent]), WAIT);
+      await expect.element(page.getByText("The Board couldn't be checked")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("snoozes nothing when the bot wrote again while the time was being picked", async () => {
+    let item: { readonly id: string; turn?: string; turns?: ReadonlyArray<unknown> } | undefined;
+    await using world = await openWorld(
+      "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/crane-or-regatta",
+      {
+        layout: "split",
+        board: (board) => {
+          item = board.desks
+            .flatMap((desk): ReadonlyArray<NonNullable<typeof item>> => desk.items)
+            .find(({ id }) => id === "crane-or-regatta");
+          return board;
+        },
+      },
+    );
+    await page.getByRole("button", { name: "Snooze", exact: true }).first().click(WAIT);
+    await page.getByRole("menuitem", { name: "Pick a date…", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Custom snooze" });
+    await expect.element(dialog).toBeVisible();
+    item!.turns = [
+      ...item!.turns!,
+      {
+        at: new Date(world.now + 60_000).toISOString(),
+        by: "bot",
+        kind: "reply",
+        text: "The firm needs a yes by noon.",
+      },
+    ];
+    vi.setSystemTime(world.now + 120_000);
+    try {
+      await dialog.getByRole("button", { name: "Snooze", exact: true }).click();
+      await expect
+        .element(page.getByText("This ask changed", { exact: false }), WAIT)
+        .toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(dispatchedCommands().filter(({ type }) => type === "message.dispatch")).toEqual([]);
+  });
+
+  it("keeps an answer back when its ask changed while the thread compacted for it", async () => {
+    let item: { readonly id: string; ask: string } | undefined;
+    const claude = ProviderInstanceId.make("claudeAgent");
+    await using world = await openWorld(
+      "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/crane-or-regatta",
+      {
+        layout: "split",
+        holdCommand: (command) => command.type === "message.dispatch",
+        board: (board) => {
+          item = board.desks
+            .flatMap((desk): ReadonlyArray<NonNullable<typeof item>> => desk.items)
+            .find(({ id }) => id === "crane-or-regatta");
+          return board;
+        },
+        threads: changed("crane-schedule", (thread) => coldOn(claude, thread)),
+      },
+    );
+    const texts = () =>
+      dispatchedCommands().flatMap((command) =>
+        command.type === "message.dispatch" ? [command.text] : [],
+      );
+    const composer = page.getByRole("textbox", { name: /^Message / }).first();
+    await expect
+      .element(page.getByRole("button", { name: "Compact and send" }).first(), WAIT)
+      .toBeVisible();
+    await composer.click(WAIT);
+    await userEvent.keyboard("Friday works{Enter}");
+    await vi.waitFor(() => expect(texts()).toEqual(["/compact"]), WAIT);
+    item!.ask = "Move the crane, the regatta start or both?";
+    vi.setSystemTime(world.now + 120_000);
+    try {
+      await acceptPendingCommand();
+      await expect
+        .element(page.getByText("This ask changed.", { exact: false }).first(), WAIT)
+        .toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+    await expect.element(composer, WAIT).toMatchTextContent("Friday works");
+    expect(texts()).toEqual(["/compact"]);
   });
 
   it("finds a lane by search and leaves only its effort", async () => {

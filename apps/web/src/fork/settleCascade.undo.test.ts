@@ -121,6 +121,16 @@ describe("settling a parent", () => {
     expect(settledIds(commands.settle)).toEqual(["parent", "running-lane"]);
   });
 
+  it("leaves alone a lane pinned, snoozed or taken over while its parent's own settle was in flight", async () => {
+    commands.settle.mockImplementationOnce(async () => {
+      cascade.children = [{ environmentId: env, id: "running-lane" }];
+      return { _tag: "Success", value: undefined };
+    });
+    await useThreadActions().settleThread(parent);
+    expect(settledIds(commands.settle)).toEqual(["parent", "running-lane"]);
+    expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Settled", count: 2 });
+  });
+
   it("publishes one Undo only after every lane settles, so it restores the whole cascade", async () => {
     const success = { _tag: "Success", value: undefined };
     const pending: Array<() => void> = [];

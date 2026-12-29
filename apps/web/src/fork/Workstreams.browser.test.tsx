@@ -1,6 +1,8 @@
 // Workstreams on the synthetic world: the overview, the sidebar, the crew and its requests.
 import type * as Context from "effect/Context";
 import { RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import * as Effect from "effect/Effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -10,6 +12,7 @@ import "~/index.css";
 import "~/components/ChatView";
 import "./InboxPage";
 import {
+  answerRpc,
   dispatchedCommands,
   ENVIRONMENT_ID,
   switchOffMachine,
@@ -142,6 +145,10 @@ describe("the overview", () => {
   });
 
   it("asks where an ask's answers go, and snoozes nothing, once its thread is gone", async () => {
+    // Its machine says it holds no such thread; without word from it the ask keeps its thread.
+    using _titles = answerRpc(ORCHESTRATION_V2_WS_METHODS.getThreadTitles, () =>
+      Effect.succeed({}),
+    );
     await using _world = await openWorld(
       "/inbox?inboxTab=workstreams&inboxItem=harbour-hub/crane-or-regatta",
       {

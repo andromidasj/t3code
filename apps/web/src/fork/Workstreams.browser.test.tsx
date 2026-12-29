@@ -29,6 +29,7 @@ import {
 } from "../../test/fakeEnvironment";
 import { readLatestBoardSnapshot } from "./boardData";
 import { readForkSettings } from "./forkSettings";
+import { act } from "../../test/render";
 import { openWorld, WORKSHOP, worldThreadPath } from "../../test/world/fakeWorld";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the Inbox suite's harness: a fake driver for the environment's socket
@@ -239,12 +240,11 @@ describe("the overview", () => {
     using _titles = answerRpc(ORCHESTRATION_V2_WS_METHODS.getThreadTitles, () =>
       Effect.succeed({}),
     );
-    await using _world = await openWorld(CRANE_ASK, {
+    await using world = await openWorld(worldThreadPath("fuel-dock"), {
       layout: "split",
       threads: changed("visitor-map", () => ({ deleted: true })),
     });
-    const snooze = page.getByRole("button", { name: "Snooze", exact: true }).first();
-    await expect.element(snooze, WAIT).toBeVisible();
+    // Picked on an earlier day, before the thread was deleted.
     localStorage.setItem(
       "t3code:fork:board-answer-routes",
       JSON.stringify({
@@ -254,7 +254,11 @@ describe("the overview", () => {
         },
       }),
     );
-    await snooze.click();
+    await act(() => world.router.history.push(CRANE_ASK));
+    await expect
+      .element(page.getByRole("article", { name: "Ask" }).getByText("Answers go to"), WAIT)
+      .toBeVisible();
+    await page.getByRole("button", { name: "Snooze", exact: true }).first().click(WAIT);
     await page.getByRole("menuitem", { name: "No wake time" }).click();
     await expect
       .element(page.getByText(/The thread you chose for its answers is gone\./), WAIT)

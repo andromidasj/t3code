@@ -2,10 +2,10 @@ import { parseScopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/en
 import { useEffect } from "react";
 
 import { useThreadActions } from "~/hooks/useThreadActions";
-import { useQuietThreadShell } from "~/state/entities";
+import { useQuietThreadShell, useQuietThreadShells } from "~/state/entities";
 
 import { useForkSettings } from "./forkSettings";
-import { followsSettledParent } from "./settleCascade";
+import { followsSettledParent, settlingLauncherEdges } from "./settleCascade";
 import {
   clearSettleWhenDoneFor,
   createSettleWhenDoneRunner,
@@ -31,7 +31,13 @@ export function SettleWhenDone() {
 
 function MarkedLanes({ marks }: { readonly marks: Readonly<Record<string, SettleWhenDoneMark>> }) {
   const { settleFinishedLane } = useThreadActions();
-  const launcherEdges = useForkLauncherEdges();
+  const settings = useForkSettings();
+  // Marks an older build made can hold a jobs thread's report, which no longer goes along.
+  const launcherEdges = settlingLauncherEdges(
+    useForkLauncherEdges(),
+    useQuietThreadShells(),
+    settings,
+  );
   return (
     <>
       {Object.entries(marks).map(([key, mark]) => (

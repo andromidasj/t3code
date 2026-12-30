@@ -10,6 +10,7 @@ import { threadNeed } from "./threadsInbox.logic";
 import {
   launchersThatRead,
   threadsReadByUser,
+  unlistedLaunchers,
   type ScheduledTasksByEnvironment,
 } from "./threadsReadByUser.logic";
 
@@ -63,12 +64,13 @@ function shown(
     readonly sender?: LaneSender;
     readonly tasks?: ScheduledTasksByEnvironment;
     readonly readAt?: string;
+    readonly titles?: ReadonlyMap<string, string>;
   } = {},
 ) {
   const [thread] = threads;
   const key = sidebarThreadKey(thread);
   const senders = new Map(options.sender === undefined ? [] : [[key, options.sender]]);
-  const readByUser = threadsReadByUser(threads, senders, options.tasks ?? NO_TASKS);
+  const readByUser = threadsReadByUser(threads, senders, options.tasks ?? NO_TASKS, options.titles);
   const hidden = isInboxLane(thread, threadsInboxPlacements(undefined, readByUser));
   const need = threadNeed({
     thread,
@@ -113,6 +115,39 @@ describe("threadsReadByUser", () => {
     expect(shown([thread], { tasks: tasks({ title: "Other" }) })).toBe("reply");
     expect(shown([thread], { tasks: tasks({ prompt: "Check." }) })).toBe("reply");
     expect(shown([thread], { tasks: new Map() })).toBe("hidden");
+    // Another task runs in the thread too, and what it says is for the user.
+    const both = [task, { ...task, title: "Digest", threadId: thread.id, prompt: "Report." }];
+    expect(
+      shown([thread], {
+        tasks: new Map([[env, both]]) as unknown as ScheduledTasksByEnvironment,
+      }),
+    ).toBe("reply");
+  });
+
+  it("takes a schedule the user set up as one, and what its thread launched as a report", () => {
+    const base = scheduled();
+    const own = { ...base, source: { ...base.source, createdBy: "user", creationSource: "web" } };
+    const digest = own as EnvironmentThreadShell;
+    expect(shown([digest])).toBe("reply");
+    expect(shown([lane(), digest], { sender: digest.id })).toBe("reply");
+  });
+
+  it("finds out what a launcher the server left out was, and hides its lane until then", () => {
+    const gone = ThreadId.make("mcp:launch:gone");
+    const key = sidebarThreadKey({ environmentId: env, id: gone });
+    const senders = new Map([[sidebarThreadKey(lane()), gone]]);
+    const asked = (thread: EnvironmentThreadShell) => [...unlistedLaunchers([thread], senders)];
+    expect(asked(lane())).toEqual([[env, [gone]]]);
+    expect(asked(lane({ run: "running" }))).toEqual([]);
+    expect(asked(lane({ worktreePath: "/tmp/lane" }))).toEqual([]);
+    expect(asked(lane({ settledOverride: "settled" }))).toEqual([]);
+
+    const titled = (title: string) =>
+      shown([lane()], { sender: gone, titles: new Map([[key, title]]) });
+    expect(shown([lane()], { sender: gone })).toBe("hidden");
+    expect(titled("Desk · scheduled jobs")).toBe("reply");
+    expect(titled("Desk · main")).toBe("hidden");
+    expect(shown([lane()], { sender: ThreadId.make("thread:project:p:old") })).toBe("reply");
   });
 
   it("lists what a jobs thread launched, but not a builder's lane or an ordinary thread's", () => {

@@ -5,7 +5,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { readThreadShells } from "~/state/entities";
 
-import { readForkSettings, type ThreadPlacementOverrides } from "./forkSettings";
+import { readForkSettings, type ForkSettings, type ThreadPlacementOverrides } from "./forkSettings";
 import { isBackgroundBotThread, sidebarThreadKey } from "./sidebarHierarchy";
 import {
   indexLineageThreads,
@@ -73,19 +73,23 @@ export function backgroundDescendants<T extends EnvironmentThreadShell>(
   });
 }
 
+/** The launchers whose settling takes their lanes along, as the user's Spaces work. */
+export const settlingLauncherEdges = (
+  edges: LauncherEdges,
+  threads: readonly EnvironmentThreadShell[],
+  settings: ForkSettings,
+): LauncherEdges =>
+  threadsInboxSpaces(settings).length > 0 ? launchersThatRead(edges, threads) : edges;
+
 /** What settling `target` settles along with it; none while nesting is off. */
 export function readSettleCascade(target: ScopedThreadRef): readonly EnvironmentThreadShell[] {
   const settings = readForkSettings();
   const { sidebarHierarchyEnabled, threadPlacementOverrides } = settings;
   if (!sidebarHierarchyEnabled) return [];
   const threads = readThreadShells();
-  const launcherEdges = readForkLauncherEdges(threads);
   return backgroundDescendants(scopedThreadKey(target), threads, {
     placementOverrides: threadPlacementOverrides,
-    launcherEdges:
-      threadsInboxSpaces(settings).length > 0
-        ? launchersThatRead(launcherEdges, threads)
-        : launcherEdges,
+    launcherEdges: settlingLauncherEdges(readForkLauncherEdges(threads), threads, settings),
     now: new Date().toISOString(),
   });
 }

@@ -65,6 +65,26 @@ it("counts what a closed sidebar hides", () => {
       launcherEdges: new Map(),
       inboxMode: false,
       asks: new Map([["env-1:x", []]]),
+      readByUser: new Set(),
     }),
   ).toEqual({ approval: 3, input: 0, request: 0, failed: 0, done: 1 });
+});
+
+it("counts a bot's report the user never opened, though its thread is a lane", () => {
+  const { lastVisitedAt: _, ...unopened } = shell("report", { lane: true });
+  const report = { ...unopened, createdAt: BEFORE };
+  const count = (readByUser: ReadonlySet<string>) =>
+    countSidebarAttention({
+      threads: [report],
+      openThreadKey: null,
+      now: NOW,
+      localLastVisitedAt: {},
+      placementOverrides: {},
+      launcherEdges: new Map(),
+      inboxMode: true,
+      asks: new Map(),
+      readByUser,
+    }).done;
+  expect(count(new Set())).toBe(0);
+  expect(count(new Set([sidebarThreadKey(report)]))).toBe(1);
 });

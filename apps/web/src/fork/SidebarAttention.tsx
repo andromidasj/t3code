@@ -23,6 +23,7 @@ import {
 import { sidebarThreadKey } from "./sidebarHierarchy";
 import { useOpenAsks } from "./threadAskStore";
 import { sharedLauncherEdges, useForkLauncherSenders } from "./useLaunchedLanes";
+import { useThreadsReadByUser } from "./useThreadsReadByUser";
 
 // The sidebar row's status colors; the badge fills with them.
 const KIND_CLASS: Record<SidebarAttentionKind, string> = {
@@ -76,6 +77,7 @@ function useSidebarAttention(): SidebarAttention {
     launcherEdges,
     inboxMode: isInboxMode(settings),
     asks: useOpenAsks(),
+    readByUser: useThreadsReadByUser(threads),
   });
 }
 

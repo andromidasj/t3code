@@ -52,6 +52,8 @@ export function countSidebarAttention(input: {
   readonly inboxMode: boolean;
   /** Asks still to answer, read from the conversations of Spaces whose threads are the inbox. */
   readonly asks: OpenAsksByThread;
+  /** Bots' threads that count as the user's own (threadsReadByUser). */
+  readonly readByUser: ReadonlySet<string>;
 }): SidebarAttention {
   const counts = { approval: 0, input: 0, request: 0, failed: 0, done: 0 };
   for (const thread of input.threads) {
@@ -73,16 +75,16 @@ export function countSidebarAttention(input: {
       counts.request += 1;
       continue;
     }
+    const reported = input.readByUser.has(key);
     const lane = input.inboxMode
       ? isInboxLane(thread, input.placementOverrides)
       : isBackgroundBotThread(thread, input.placementOverrides, input.launcherEdges);
-    if (lane) continue;
+    if (lane && !reported) continue;
     const visited = {
       ...thread,
-      lastVisitedAt: resolveThreadLastVisitedAt(
-        thread.lastVisitedAt,
-        input.localLastVisitedAt[key],
-      ),
+      lastVisitedAt:
+        resolveThreadLastVisitedAt(thread.lastVisitedAt, input.localLastVisitedAt[key]) ??
+        (reported ? thread.createdAt : undefined),
     };
     const status = resolveThreadListRowStatus(visited);
     if (status === "failed" || (status === "limited" && hasUnseenRunFailure(visited))) {

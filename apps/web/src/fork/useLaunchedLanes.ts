@@ -1,6 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
 
@@ -14,6 +15,8 @@ import { useForkSettings } from "./forkSettings";
 import { threadRequest } from "./threadRequest.logic";
 import {
   isAgentLaunched,
+  isLaunchedLane,
+  isScheduleOpened,
   launcherLookupTargets,
   namesNoLauncher,
   SENT_BY_SCRIPT,
@@ -125,6 +128,26 @@ const sharedWorkUnanswered = sharedResult(
     ),
 );
 
+/** The snoozed reports whose sender says whether the Snoozed shelf lists them (threadsReadByUser). */
+const sharedSnoozedUnanswered = sharedResult(
+  (threads: readonly EnvironmentThreadShell[], senders: LauncherSenders, now: string) =>
+    threads
+      .filter(
+        (thread) =>
+          thread.archivedAt === null &&
+          thread.settledOverride !== "settled" &&
+          thread.worktreePath === null &&
+          effectiveSnoozed(thread, { now }) &&
+          isLaunchedLane(thread) &&
+          !isScheduleOpened(thread) &&
+          !senders.has(sidebarThreadKey(thread)),
+      )
+      .map((thread): LaunchedLaneRef => ({
+        environmentId: thread.environmentId,
+        threadId: thread.id,
+      })),
+);
+
 /** resolveLauncherEdges over the loaded threads, worked out once for everything that nests by it. */
 export const sharedLauncherEdges = sharedResult(
   (threads: readonly EnvironmentThreadShell[], senders: LauncherSenders): LauncherEdges =>
@@ -154,9 +177,14 @@ export function useForkLauncherEdges(): LauncherEdges {
   const previousConnectedRef = useRef<ReadonlySet<EnvironmentId>>(new Set());
   const connectedSet = new Set(connectedEnvironmentIds);
   const now = `${nowMinute}:00.000Z`;
-  const workTargets =
-    threadsInboxSpaces(settings).length > 0 ? sharedWorkUnanswered(threads, senders, now) : NO_REFS;
-  const targets = [...sharedUnanswered(threads, senders, now), ...workTargets].filter((ref) =>
+  const inboxTargets =
+    threadsInboxSpaces(settings).length > 0
+      ? [
+          ...sharedWorkUnanswered(threads, senders, now),
+          ...sharedSnoozedUnanswered(threads, senders, now),
+        ]
+      : NO_REFS;
+  const targets = [...sharedUnanswered(threads, senders, now), ...inboxTargets].filter((ref) =>
     connectedSet.has(ref.environmentId),
   );
 

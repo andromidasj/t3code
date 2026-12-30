@@ -53,7 +53,6 @@ import {
   type SidebarSpacesState,
 } from "./spaces.logic";
 import type { LauncherEdges } from "./sidebarLineage";
-import { threadsInboxSpaces } from "./threadsInboxMode";
 import { buildSpacesView, type SpacesView } from "./spacesView.logic";
 import {
   sharedLauncherEdges,
@@ -230,10 +229,7 @@ export function useSidebarSpaces(input: {
     input.routeThreadRef !== null && keptRouteKeys.has(scopedThreadKey(input.routeThreadRef));
   const inboxMode = isInboxMode(settings);
   const asks = useOpenAsks();
-  const readByUser = useThreadsReadByUser(
-    threadsInboxSpaces(settings).length > 0 ? threads : NO_THREADS,
-    launcherSenders,
-  );
+  const readByUser = useThreadsReadByUser(threads);
   const runs = useThreadRuns();
   const reads = useThreadReads();
   const connected = useConnectedEnvironmentIds();

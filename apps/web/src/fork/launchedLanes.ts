@@ -46,15 +46,18 @@ export type LaneSender = ThreadId | typeof SENT_BY_SCRIPT | null;
 /** Each looked-up lane's sender by the lane's key. */
 export type LauncherSenders = ReadonlyMap<string, LaneSender>;
 
+const namesNoParent = (thread: LaunchedLaneThread): boolean =>
+  thread.lineage.parentThreadId === null &&
+  thread.delegatedFrom == null &&
+  thread.workflowRun == null &&
+  thread.deletedAt == null;
+
 /** A thread an agent launched over MCP in this environment with nothing naming its parent. */
 export function isAgentLaunched(thread: LaunchedLaneThread): boolean {
   return (
     thread.source.createdBy === "agent" &&
     thread.source.creationSource === "mcp" &&
-    thread.lineage.parentThreadId === null &&
-    thread.delegatedFrom == null &&
-    thread.workflowRun == null &&
-    thread.deletedAt == null
+    namesNoParent(thread)
   );
 }
 
@@ -69,12 +72,15 @@ export function isLaunchedLane(thread: LaunchedLaneThread): boolean {
 }
 
 /**
- * A thread a scheduled task opened. The server names the first message after the task and the time,
- * so launchMessageItemId can't find it; only these threads get an id of the server's own, though,
- * while whoever launches one over MCP names it.
+ * An id the server makes itself, which only a scheduled task's threads get: whoever else starts a
+ * thread names it. The server names their first message after the task and the time, so
+ * launchMessageItemId can't find it.
  */
+export const isScheduledThreadId = (id: ThreadId): boolean => id.startsWith("thread:project:");
+
+/** A thread a scheduled task opened, whether an agent or the user set the task up. */
 export const isScheduleOpened = (thread: LaunchedLaneThread): boolean =>
-  isAgentLaunched(thread) && thread.id.startsWith("thread:project:");
+  isScheduledThreadId(thread.id) && namesNoParent(thread);
 
 const CREATED_THREAD = "thread:mcp:";
 

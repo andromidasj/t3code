@@ -2943,7 +2943,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           activationY: dragActivationY ?? null,
         });
   const handleThreadDragEnd = (event: DragEndEvent) => {
-    if (projectFolders !== null) return;
+    // Fork: nor does anything move by hand where what needs the user orders the list.
+    if (projectFolders !== null || forkInbox !== null) return;
     // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
     const overId = event.collisions?.[0]?.id ?? event.over?.id;
     const planned = overId === undefined ? null : planDrop(String(event.active.id), String(overId));

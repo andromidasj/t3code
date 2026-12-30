@@ -100,6 +100,13 @@ describe("settleWhenDoneVerdict", () => {
     expect(verdict(shell("lane", { status: "interrupted" }))).toBe("clear");
   });
 
+  it("leaves a lane open that finished with an ask, and waits until its messages are read", () => {
+    const finished = shell("lane");
+    expect(settleWhenDoneVerdict(finished, { ...context, askHold: "asks" })).toBe("clear");
+    expect(settleWhenDoneVerdict(finished, { ...context, askHold: "unread" })).toBe("wait");
+    expect(settleWhenDoneVerdict(finished, { ...context, askHold: null })).toBe("settle");
+  });
+
   it("drops the mark once the user takes the lane over or it settled some other way", () => {
     const key = sidebarThreadKey(shell("lane"));
     expect(verdict(shell("lane", { latestUserAuthoredMessageAt: AT }))).toBe("clear");

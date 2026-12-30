@@ -160,6 +160,35 @@ describe("Space membership", () => {
     expect(needing(["home", "work"], parent, chat)).toEqual([0, 0, 0]);
   });
 
+  it("shows a grouped lane's ask in its launcher's Space when its own can't, and opens it there", () => {
+    const parent = thread("parent", "chief");
+    const lane = { ...thread("lane", "repo", { bot: true }), group: { id: "g", name: "G" } };
+    const ask = { id: "a", question: "?", reason: null, choices: [], messageId: "m", since: 1 };
+    const shown = (ids: readonly string[]) => {
+      const { shownSpace, stats, inbox } = buildSpacesView({
+        state: state({
+          spaces: state().spaces.map((entry) => ({
+            ...entry,
+            threadsInbox: ids.includes(entry.id),
+          })),
+        }),
+        groups,
+        threads: [parent, lane],
+        routeThreadKey: key(lane),
+        routeChanged: true,
+        routeDraftProject: null,
+        now: NOW,
+        localLastVisitedAt: {},
+        asks: new Map([[key(lane), [ask]]]),
+        workLaunchers: new Map([[key(lane), key(parent)]]),
+      });
+      return [shownSpace.id, stats.get("home")?.needsCount, inbox?.laneKeys.has(key(lane))];
+    };
+    expect(shown(["home"])).toEqual(["home", 1, true]);
+    expect(shown(["home", "work"])).toEqual(["work", 0, true]);
+    expect(shown([])).toEqual(["work", 0, undefined]);
+  });
+
   it("keeps a thread hidden by hand elsewhere in the list where threads are the inbox", () => {
     const failed = thread("failed", "chief", { run: "failed" });
     const { inbox } = buildSpacesView({

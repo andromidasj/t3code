@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import { parseScopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
@@ -132,6 +133,17 @@ export const useOpenAsks = (): OpenAsksByThread =>
 /** What each thread's last read found beside its asks, by sidebar key. */
 export const useThreadReads = (): ThreadReads =>
   useSyncExternalStore(threadAskCache.subscribe, threadAskCache.found, threadAskCache.found);
+/**
+ * What in its messages keeps a thread from being settled by itself: an open ask, or messages not
+ * read since its last run. Null also for a thread of no Space whose threads are its inbox.
+ */
+export function readAskHold(thread: EnvironmentThreadShell): "asks" | "unread" | null {
+  const key = sidebarThreadKey(thread);
+  if (!threadAskCache.lists(key)) return null;
+  if (readOpenAsks().has(key)) return "asks";
+  return threadAskCache.found().get(key)?.state === threadState(thread) ? null : "unread";
+}
+
 /** Whether useOpenAsks tells the thread's asks yet; after a load it doesn't at first. */
 export function useAsksKnown(key: string | null): boolean {
   const known = () => key !== null && threadAskCache.knows(key);

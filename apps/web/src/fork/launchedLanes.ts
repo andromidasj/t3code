@@ -2,7 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { TurnItemId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 
-import { sidebarThreadKey } from "./sidebarHierarchy";
+import { isThreadRunning, sidebarThreadKey } from "./sidebarHierarchy";
 import { indexLineageThreads, lineageRootThread, type LauncherEdges } from "./sidebarLineage";
 
 /**
@@ -161,17 +161,25 @@ export function launcherLookupTargets<T extends LaunchedLaneThread>(
 }
 
 /**
+ * An agent-launched lane whose work may be its launcher's still. Once the user wrote in it, it is
+ * theirs too, and only a run that goes on can be for the launcher.
+ */
+export const mayWorkForLauncher = (thread: EnvironmentThreadShell): boolean =>
+  isAgentLaunched(thread) &&
+  (thread.latestUserAuthoredMessageAt == null || isThreadRunning(thread));
+
+/**
  * The launchers still to look up only to tell whose work goes on: those of the lanes that stand on
  * their own (launcherLookupTargets has the rest).
  */
-export const workLookupTargets = <T extends LaunchedLaneThread>(
+export const workLookupTargets = <T extends EnvironmentThreadShell>(
   threads: readonly T[],
   senders: LauncherSenders,
 ): readonly LaunchedLaneRef[] =>
   threads
     .filter(
       (thread) =>
-        isAgentLaunched(thread) &&
+        mayWorkForLauncher(thread) &&
         !isLaunchedLane(thread) &&
         !senders.has(sidebarThreadKey(thread)),
     )

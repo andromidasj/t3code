@@ -1,5 +1,5 @@
 import { parseScopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { useQuietThreadShell } from "~/state/entities";
@@ -14,6 +14,7 @@ import {
   type SettleWhenDoneMark,
 } from "./settleWhenDone";
 import type { LauncherEdges } from "./sidebarLineage";
+import { readAskHold, threadAskCache } from "./threadAskStore";
 import { useForkLauncherEdges } from "./useLaunchedLanes";
 
 // Kept for the app session, so a remount never settles a lane twice at once.
@@ -85,6 +86,8 @@ function MarkedLane({
 }) {
   const thread = useQuietThreadShell(scopeThreadRef(mark.environmentId, mark.threadId));
   const { threadPlacementOverrides: placementOverrides } = useForkSettings();
+  const hold = () => (thread === null ? null : readAskHold(thread));
+  const askHold = useSyncExternalStore(threadAskCache.subscribe, hold, hold);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settles the marked lane on the server once its shell shows a clean finish, including a lane that finished while the app was closed
   useEffect(() => {
@@ -92,10 +95,10 @@ function MarkedLane({
       key: laneKey,
       mark,
       thread,
-      context: { placementOverrides, now: new Date().toISOString(), launcherEdges },
+      context: { placementOverrides, now: new Date().toISOString(), launcherEdges, askHold },
       settle,
     });
-  }, [laneKey, mark, thread, placementOverrides, settle, launcherEdges]);
+  }, [laneKey, mark, thread, placementOverrides, settle, launcherEdges, askHold]);
 
   return null;
 }

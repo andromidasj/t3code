@@ -72,9 +72,11 @@ export interface ThreadAskCache {
   readonly found: () => ThreadReads;
   /**
    * Whether the snapshot has told a listed thread's asks since this load: they were read, or were
-   * saved at the state it still has.
+   * saved and nothing moved since.
    */
   readonly knows: (key: string) => boolean;
+  /** Whether the thread is among those kept read. */
+  readonly lists: (key: string) => boolean;
   readonly subscribe: (listener: () => void) => () => void;
   /**
    * Reads the threads that moved since their last read, a few at a time. The snapshot holds only
@@ -238,6 +240,7 @@ export function createThreadAskCache(options: {
   return {
     snapshot: () => open,
     found: () => found,
+    lists: (key) => scope.has(key),
     knows: (key) => scope.has(key) && known.has(key),
     subscribe: (listener) => {
       listeners.add(listener);
@@ -251,7 +254,7 @@ export function createThreadAskCache(options: {
         wanted.set(sidebarThreadKey({ environmentId, id: threadId }), request);
       }
       const still = [...wanted].filter(
-        ([key, { state }]) => !known.has(key) && found.get(key)?.state === state,
+        ([key, asked]) => !known.has(key) && dueAt(key, asked) === null,
       );
       for (const [key] of still) known.add(key);
       const relisted = scope.size !== listed.size || [...listed].some((key) => !scope.has(key));

@@ -246,12 +246,24 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
   const resolved = resolveSpaces(input.state);
   const projects = indexSpaceProjects(resolved, input.groups);
   const lineage = indexLineageThreads(input.threads);
+  const inboxSpaceIds = new Set(
+    resolved.spaces.filter((space) => space.threadsInbox === true).map((space) => space.id),
+  );
+  const placements = threadsInboxPlacements(input.placementOverrides);
   const spaceIdsByThreadKey = new Map<string, ReadonlyArray<string>>();
   for (const [key, thread] of lineage) {
-    spaceIdsByThreadKey.set(
-      key,
-      threadSpaceIds(thread, lineage, projects.spaceByRefKey, input.launcherEdges),
-    );
+    const idsBy = (launchers: LauncherEdges | undefined) =>
+      threadSpaceIds(thread, lineage, projects.spaceByRefKey, launchers);
+    const own = idsBy(input.launcherEdges);
+    // A bot's lane with a group has no launcher to nest under. Where its own Space reads no asks,
+    // its launcher's is the one that can show them.
+    const byWork =
+      inboxSpaceIds.size > 0 &&
+      isInboxLane(thread, placements) &&
+      !own.some((id) => inboxSpaceIds.has(id))
+        ? idsBy(input.workLaunchers).filter((id) => inboxSpaceIds.has(id))
+        : [];
+    spaceIdsByThreadKey.set(key, [...own, ...byWork]);
   }
 
   const routeOwners =
@@ -277,15 +289,11 @@ export function buildSpacesView<T extends SpacesThread, G extends SpacesGroup>(i
       ...thread,
       lastVisitedAt: lastVisitedAt(sidebarThreadKey(thread), thread),
     });
-  const inboxSpaceIds = new Set(
-    resolved.spaces.filter((space) => space.threadsInbox === true).map((space) => space.id),
-  );
   const inboxNeeds = new Map<string, ThreadNeed>();
   const inboxLaneKeys = new Set<string>();
   const inboxCounts = new Map<string, number>();
   if (inboxSpaceIds.size > 0) {
     const launchers = input.requestLaunchers ?? input.launcherEdges;
-    const placements = threadsInboxPlacements(input.placementOverrides);
     for (const [key, thread] of lineage) {
       // Its parent's row and panel show what a side chat waits for.
       if (thread.lineage.sideChat === true) continue;

@@ -88,6 +88,7 @@ import {
   readSettleWhenDoneMarks,
   settlesWhenDone,
 } from "../fork/settleWhenDone";
+import { readAskHold } from "../fork/threadAskStore";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
@@ -1109,13 +1110,15 @@ export function useThreadActions() {
       readonly isCurrent?: () => boolean;
     },
   ) => {
-    const waiting = lanes.filter(isWaitingOnUser);
     const running = lanes.filter(settlesWhenDone);
+    const waiting = lanes.filter(
+      (lane) => isWaitingOnUser(lane) || (!running.includes(lane) && readAskHold(lane) !== null),
+    );
     const marked = new Set(running.map(sidebarThreadKey));
     const cancelMarks = () => clearSettleWhenDone(marked);
     const outcomes = await Promise.all(
       lanes
-        .filter((lane) => !isWaitingOnUser(lane) && !marked.has(sidebarThreadKey(lane)))
+        .filter((lane) => !waiting.includes(lane) && !marked.has(sidebarThreadKey(lane)))
         .filter((lane) => !options.quiet || finishedCleanly(lane))
         .map(async (lane) => {
           const ref = scopeThreadRef(lane.environmentId, lane.id);

@@ -19,8 +19,8 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  isAgentLaunched,
   isLaunchedLane,
+  mayWorkForLauncher,
   launcherLookupTargets,
   launchMessageItemId,
   resolveLauncherEdges,
@@ -281,20 +281,27 @@ describe("resolveLauncherEdges", () => {
     expect(resolveLauncherEdges([bot, pinned, touched], senders).size).toBe(0);
   });
 
-  it("still tells whose work a grouped, pinned or touched lane does", () => {
+  it("still tells whose work a grouped or pinned lane does, and a touched one while it runs", () => {
+    const touched = launched("touched", { latestUserAuthoredMessageAt: AT });
     const own = [
       launched("grouped", { group: { id: "g", name: "G" } }),
       launched("pinned", { pinnedAt: AT }),
-      launched("touched", { latestUserAuthoredMessageAt: AT }),
+      launched("busy", {
+        latestUserAuthoredMessageAt: AT,
+        latestRunCompletedAt: null,
+        activeRunId: RunId.make("busy-run"),
+        activityRunStatus: "running",
+        status: "running",
+      }),
     ];
-    const threads = [bot, launched("lane"), ...own];
+    const threads = [bot, launched("lane"), { ...touched, id: ThreadId.make("done") }, ...own];
     expect(workLookupTargets(threads, new Map()).map((ref) => ref.threadId)).toEqual(
       own.map((lane) => lane.id),
     );
     const senders = new Map(own.map((lane) => [key(lane), bot.id]));
     expect(workLookupTargets(threads, senders)).toEqual([]);
     expect(resolveLauncherEdges(threads, senders).size).toBe(0);
-    expect(resolveLauncherEdges(threads, senders, isAgentLaunched)).toEqual(
+    expect(resolveLauncherEdges(threads, senders, mayWorkForLauncher)).toEqual(
       new Map(own.map((lane) => [key(lane), key(bot)])),
     );
   });

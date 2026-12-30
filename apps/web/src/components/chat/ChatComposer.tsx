@@ -5190,18 +5190,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       />
     ) : null;
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
-  const alternateSendShortcutLabel = shortcutLabelForCommand(
-    keybindings,
-    "composer.sendAlternate",
-    {
-      context: {
-        composerFocus: true,
-        draftThreadRoute: routeKind === "draft",
-        turnRunning: true,
-        composerRequiresModifier: composerRequiresModifier(settings.sendShortcut, prompt),
-      },
-    },
-  );
+  // Fork: for the message the answers left behind, that key goes on to the next thread instead.
+  const alternateSendShortcutLabel =
+    messageLeftFor === attachmentTargetKey
+      ? null
+      : shortcutLabelForCommand(keybindings, "composer.sendAlternate", {
+          context: {
+            composerFocus: true,
+            draftThreadRoute: routeKind === "draft",
+            turnRunning: true,
+            composerRequiresModifier: composerRequiresModifier(settings.sendShortcut, prompt),
+          },
+        });
   const stopShortcutLabel =
     backgroundThread || forkInboxAsk
       ? null

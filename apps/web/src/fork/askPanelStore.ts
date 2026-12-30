@@ -114,7 +114,8 @@ function readSaved(): Readonly<Record<string, AskPanelState>> {
     const inWords = writing === true || pick?.choice === null;
     const kept = files ?? pick?.files;
     const lost = kept?.every((id) => held.includes(id)) === false;
-    const maybeSkipped = files === undefined && writing === true && pick?.choice !== null;
+    const unsettled = writing === true || (words?.text ?? "").trim() !== "";
+    const maybeSkipped = files === undefined && unsettled && pick?.choice !== null;
     const waits = skipped === true || lost || maybeSkipped;
     const stands = pick !== undefined && (!waits || pick.choice !== null);
     savedFiles.set(name, (kept ?? held).join());

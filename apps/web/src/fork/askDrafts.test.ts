@@ -254,6 +254,31 @@ it("sends nothing by itself that an older build may have saved as left for later
   expect(await answers()).toBe(1);
 });
 
+it("counts words from a closed field once it opens, but an older build's only once accepted", async () => {
+  const app = await load(ASKED);
+  app.writeAsk(KEY, app.ship, "Ship now");
+  app.closeWords(KEY, "ship\nm1");
+  const again = await load(ASKED);
+  again.openWords(KEY, again.ship);
+  expect(again.readAskPanel(KEY, [again.ship]).answers).toHaveLength(1);
+
+  const old = (draft: object) =>
+    localStorage.setItem("t3code:fork:ask-drafts:1:mac:t1\nship\nm1", JSON.stringify(draft));
+  const words = { text: "Ship now", question: "Ship it?" };
+  old({ words, writing: false });
+  const older = await load(ASKED);
+  older.openWords(KEY, older.ship);
+  expect(older.panel()).toMatchObject({ words: "Ship now", state: "skipped" });
+  expect(older.readAskPanel(KEY, [older.ship]).answers).toEqual([]);
+  older.writeAsk(KEY, older.ship, "Ship now!");
+  expect(older.readAskPanel(KEY, [older.ship]).answers).toHaveLength(1);
+
+  // A choice picked beside them was the answer, and stays it.
+  old({ words, writing: false, pick: { answer: "No", choice: 1, question: "Ship it?" } });
+  const chosen = await load(ASKED);
+  expect(chosen.readAskPanel(KEY, [chosen.ship]).answers).toMatchObject([{ answer: "No" }]);
+});
+
 it("misses a file that joined after the words, too", async () => {
   const app = await load(ASKED);
   app.writeAsk(KEY, app.ship, "Use this chart");

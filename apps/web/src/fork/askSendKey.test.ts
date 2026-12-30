@@ -16,6 +16,23 @@ const enter = (held: { readonly metaKey?: boolean; readonly shiftKey?: boolean }
   ...held,
 });
 
+it("leaves a key that is set to another way to send to that", () => {
+  const next = DEFAULT_RESOLVED_KEYBINDINGS.find(
+    ({ command }) => command === "composer.sendAndNextThread",
+  )!;
+  const keybindings = [
+    ...DEFAULT_RESOLVED_KEYBINDINGS.filter((binding) => binding !== next),
+    { ...next, command: "composer.sendAndNewThread" as const },
+  ];
+  const keys = (setting: Parameters<typeof askSendKey>[2], prompt: string) =>
+    [enter(), enter({ metaKey: true })].map((event) =>
+      askSendKey(event, keybindings, setting, prompt),
+    );
+  expect(keys("mod-enter-multiline", "Hold\noff")).toEqual([null, null]);
+  expect(keys("mod-enter-multiline", "Hold off")).toEqual(["send", null]);
+  expect(keys("mod-enter", "Hold off")).toEqual([null, null]);
+});
+
 it("reads Send's keys as the setting for sending has them", () => {
   const keys = (setting: Parameters<typeof askSendKey>[2], prompt: string) =>
     [enter(), enter({ metaKey: true }), enter({ metaKey: true, shiftKey: true })].map((event) =>

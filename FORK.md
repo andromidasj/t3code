@@ -710,7 +710,7 @@ Apple Silicon only. The updater replaces the app in place; do not use it to test
      messages, never one: the answers in the order asked, each with its files, and the box as an ordinary message, a slash
      command too. Enter, ⌘Enter and the button send the same from the box, a field for words or the chat, folded panel or not
      (`submitComposer`, `useSendAskPicks.ts`, `AskSendLabel.tsx`), and the setting for which key sends holds in all of them. Any other way to send,
-     as from a citation's comment or into a new thread, sends the message alone. A held key
+     as from a citation's comment or into a new thread, sends the message alone, on whatever key. A held key
      or a double-click sends one of the two, and a press that ends once the button says something else sends nothing (`pressOnce.ts`, `data-sends`). As the answers go the box keeps its text, files and caret, and takes the focus if it
      was in the panel. ⌘Enter goes on to the next thread only with nothing filled in left here, so with a message in the box
      it stays, and its next press sends that and goes on, though the bot is at work on the answers by then. In a field Enter goes to the next question while one is left. Words

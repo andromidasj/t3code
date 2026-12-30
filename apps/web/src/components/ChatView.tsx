@@ -4165,7 +4165,10 @@ export default function ChatView(props: ChatViewProps) {
         <QueuedRunsControl
           ref={queuedRunsControlRef}
           canOperateThread={canOperateThread}
-          steerShortcut={steerShortcut}
+          // Fork: off the Mac that key is Send's own wherever Send can have a label.
+          steerShortcut={
+            forkAsksRef !== null && !isMacPlatform(navigator.platform) ? null : steerShortcut
+          }
           editShortcutLabel={shortcutLabelForCommand(keybindings, "thread.editQueuedMessage", {
             context: { composerFocus: true },
           })}

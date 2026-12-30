@@ -28,6 +28,8 @@ export function askSendKey(
     context: { composerFocus: true, composerRequiresModifier: needsModifier },
   });
   if (command === "composer.sendAndNextThread") return "next";
+  // Set to another command, as to send into a new thread.
+  if (command?.startsWith("composer.") === true) return null;
   if (event.key !== "Enter" || event.shiftKey || event.altKey) return null;
   const mac = isMacPlatform(navigator.platform);
   const [mod, other] = mac ? [event.metaKey, event.ctrlKey] : [event.ctrlKey, event.metaKey];
